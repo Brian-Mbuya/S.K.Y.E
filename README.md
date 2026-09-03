@@ -1,83 +1,91 @@
 # Jarvis
 
-A personal assistant for one user. The LLM reasons; deterministic software owns
-storage, retrieval, scheduling, notifications, and permissions. See
-[`CLAUDE.md`](CLAUDE.md) for the working agreement and
+A private personal assistant for one user. The LLM reasons; deterministic
+software owns storage, retrieval, scheduling, notifications, and permissions.
+See [`CLAUDE.md`](CLAUDE.md) for the working agreement and
 [`docs/permissions.md`](docs/permissions.md) for the trust model.
 
-**Status: M0** — repository skeleton with an authenticated health check. Only
-`server/` has real code. `android/`, `home-agent/`, and `shared/` are placeholders
-for later milestones.
+**Status: M0** — FastAPI foundation, Supabase JWT verification, database
+migrations, a quiet readiness interface, CI, and Render deployment configuration.
+Only `server/` has real code. `android/`, `home-agent/`, and `shared/` are
+placeholders for later milestones.
 
 ## Monorepo layout
 
-```
-server/        FastAPI backend (Python 3.12, uv)
+```text
+server/        FastAPI backend and web interface (Python 3.12, uv)
 android/       Kotlin + Compose app        (M4b)
 home-agent/    Dell LAN MCP server         (M8)
 shared/        Cross-cutting assets (prompts, schemas)
 docs/          Design + operational docs
 docker/        Local Postgres + server image
 .github/       CI (ruff, mypy, pytest)
+render.yaml    Render Blueprint
 ```
 
 ## Prerequisites
 
-- [uv](https://docs.astral.sh/uv/) (`pipx install uv` or the official installer)
-- Docker (for local Postgres) — optional but recommended
-- A Supabase project (for real JWTs; not needed to run tests)
+- [uv](https://docs.astral.sh/uv/)
+- A Supabase project
+- Docker (optional for local Postgres)
 
-## Setup
+## Local setup
 
 ```bash
 cd server
 uv sync --dev
 ```
 
-Create your local env file (never committed):
+Copy the environment template and fill in the server-only values:
 
 ```bash
 cp ../.env.example .env
-# then edit server/.env — set SUPABASE_URL and DATABASE_URL
 ```
 
-### Auth model
-
-The `/me` route verifies Supabase JWTs. The default and recommended path is
-**asymmetric verification against your project's JWKS endpoint** (RS256/ES256):
-the backend holds only public keys and can never mint tokens. Set `SUPABASE_URL`
-and the JWKS URL is derived automatically. A legacy HS256 shared-secret path is
-available by setting `SUPABASE_JWT_SECRET`; it is auto-selected from the token's
-`alg` header.
+For Supabase, use the shared session pooler on port `5432` and percent-encode
+special characters in the database password. The backend expects the
+`postgresql+asyncpg://` driver prefix shown in `.env.example`.
 
 ## Run
-
-Start local Postgres (optional for M0 — no tables yet, but wires up the stack):
-
-```bash
-docker compose -f docker/docker-compose.yml up -d
-```
-
-Run the API:
 
 ```bash
 cd server
 uv run uvicorn app.main:app --reload
 ```
 
-- `GET /health` → `{"status":"ok","version":"..."}` (public)
-- `GET /me` → `{"user_id":"..."}` (requires `Authorization: Bearer <jwt>`)
+Open `http://127.0.0.1:8000/` for the interface.
+
+- `GET /health` is the public readiness check.
+- `GET /me` verifies a Supabase JWT and returns the authenticated user ID.
+
+The recommended Auth path verifies asymmetric Supabase tokens against the
+project's JWKS endpoint. `SUPABASE_JWT_SECRET` is only for legacy HS256 projects.
 
 ## Database migrations
 
-Alembic is initialised with one empty baseline migration. No tables are created
-in M0.
-
 ```bash
 cd server
-uv run alembic upgrade head      # applies the empty baseline
-uv run alembic revision -m "..." # create a new migration (later milestones)
+uv run alembic upgrade head
+uv run alembic revision -m "describe the change"
 ```
+
+## Deploy to Render
+
+The root `render.yaml` defines one Docker web service, binds to Render's runtime
+port, and uses `/health` for deployment health checks. The container applies
+pending migrations before starting the web server, which also works on Render's
+free service plan. Create a Blueprint from the repository, then enter these
+values when Render prompts for variables marked `sync: false`:
+
+- `SUPABASE_URL`
+- `DATABASE_URL`
+
+Real values stay in local `server/.env` and Render's environment settings; they
+are never committed to Git.
+
+Only add `SUPABASE_JWT_SECRET` to Render if the project still uses legacy HS256
+tokens. Modern asymmetric projects use the public JWKS path and need no shared
+JWT secret.
 
 ## Quality gates
 

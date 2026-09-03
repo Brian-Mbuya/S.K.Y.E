@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: jarvis
+    runtime: docker
+    plan: free
+    dockerfilePath: ./docker/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_JWT_AUD
+        value: authenticated
+      - key: DATABASE_URL
+        sync: false
+      - key: APP_VERSION
+        value: 0.1.0
