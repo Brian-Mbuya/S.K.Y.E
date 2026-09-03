@@ -1,14 +1,16 @@
-"""The three M2 tools. Deliberately minimal — the registry and policy engine are
-what matter at this milestone, not the tools.
+"""The built-in tools. Kept deliberately small; the registry and policy engine
+are what matter. All writers that store free text also embed it on write.
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import or_, select
 
-from app.models import Note
+from app.memory.embeddings import safe_embed
+from app.models import Memory, Note, Preference, Profile, Task
 from app.permissions.policy import Risk
 from app.tools.registry import ToolContext, jarvis_tool
 
@@ -20,10 +22,15 @@ async def get_current_time() -> dict[str, str]:
     return {"utc": now.isoformat(), "weekday": now.strftime("%A")}
 
 
+# --- notes ---------------------------------------------------------------------
+
+
 @jarvis_tool(risk=Risk.WRITE)
 async def create_note(title: str, body: str, ctx: ToolContext) -> dict[str, str]:
     """Save a note. Use for durable free-text the user wants kept."""
-    note = Note(user_id=ctx.user_id, title=title, body=body)
+    note = Note(
+        user_id=ctx.user_id, title=title, body=body, embedding=await safe_embed(ctx.embedder, body)
+    )
     ctx.session.add(note)
     await ctx.session.flush()
     return {"id": note.id, "title": note.title}
@@ -42,3 +49,102 @@ async def search_notes(query: str, ctx: ToolContext) -> list[dict[str, str]]:
     )
     rows = (await ctx.session.execute(stmt)).scalars().all()
     return [{"id": n.id, "title": n.title, "body": n.body} for n in rows]
+
+
+# --- memory --------------------------------------------------------------------
+
+
+@jarvis_tool(risk=Risk.WRITE)
+async def remember(fact: str, ctx: ToolContext) -> dict[str, str]:
+    """Store a durable fact about the user that should persist across sessions."""
+    memory = Memory(
+        user_id=ctx.user_id,
+        content=fact,
+        importance=6,
+        embedding=await safe_embed(ctx.embedder, fact),
+    )
+    ctx.session.add(memory)
+    await ctx.session.flush()
+    return {"id": memory.id, "remembered": fact}
+
+
+@jarvis_tool(risk=Risk.WRITE)
+async def forget(query: str, ctx: ToolContext) -> dict[str, int]:
+    """Forget stored facts matching a text query. Invalidates, never hard-deletes."""
+    stmt = select(Memory).where(
+        Memory.user_id == ctx.user_id,
+        Memory.valid_to.is_(None),
+        Memory.content.ilike(f"%{query}%"),
+    )
+    rows = (await ctx.session.execute(stmt)).scalars().all()
+    now = datetime.now(UTC)
+    for memory in rows:
+        memory.valid_to = now
+    await ctx.session.flush()
+    return {"forgotten": len(rows)}
+
+
+# --- profile & preferences -----------------------------------------------------
+
+
+@jarvis_tool(risk=Risk.READ)
+async def get_profile(ctx: ToolContext) -> dict[str, str | None]:
+    """Return the user's profile (display name, timezone)."""
+    profile = (
+        await ctx.session.execute(select(Profile).where(Profile.user_id == ctx.user_id))
+    ).scalar_one_or_none()
+    if profile is None:
+        return {"display_name": None, "tz": "UTC"}
+    return {"display_name": profile.display_name, "tz": profile.tz}
+
+
+@jarvis_tool(risk=Risk.WRITE)
+async def set_preference(key: str, value: str, ctx: ToolContext) -> dict[str, str]:
+    """Set a user preference (a key/value setting)."""
+    existing = (
+        await ctx.session.execute(
+            select(Preference).where(Preference.user_id == ctx.user_id, Preference.key == key)
+        )
+    ).scalar_one_or_none()
+    if existing is None:
+        ctx.session.add(Preference(user_id=ctx.user_id, key=key, value=value))
+    else:
+        existing.value = value
+    await ctx.session.flush()
+    return {"key": key, "value": value}
+
+
+# --- tasks ---------------------------------------------------------------------
+
+
+@jarvis_tool(risk=Risk.WRITE)
+async def create_task(title: str, ctx: ToolContext, detail: str = "") -> dict[str, str]:
+    """Create a to-do task."""
+    task = Task(user_id=ctx.user_id, title=title, detail=detail or None)
+    ctx.session.add(task)
+    await ctx.session.flush()
+    return {"id": task.id, "title": task.title}
+
+
+@jarvis_tool(risk=Risk.WRITE)
+async def complete_task(task_id: str, ctx: ToolContext) -> dict[str, Any]:
+    """Mark a task complete by its id."""
+    task = await ctx.session.get(Task, task_id)
+    if task is None or task.user_id != ctx.user_id:
+        return {"error": "Task not found."}
+    task.status = "done"
+    task.completed_at = datetime.now(UTC)
+    await ctx.session.flush()
+    return {"id": task.id, "status": "done"}
+
+
+@jarvis_tool(risk=Risk.READ)
+async def list_tasks(ctx: ToolContext) -> list[dict[str, str]]:
+    """List the user's open (pending) tasks."""
+    stmt = (
+        select(Task)
+        .where(Task.user_id == ctx.user_id, Task.status == "pending")
+        .order_by(Task.created_at)
+    )
+    rows = (await ctx.session.execute(stmt)).scalars().all()
+    return [{"id": t.id, "title": t.title} for t in rows]

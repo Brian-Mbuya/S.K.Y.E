@@ -80,11 +80,19 @@ re-litigate them:
 - **Evals: promptfoo, opt-in.** `server/evals/` + a `workflow_dispatch`-only CI
   job (needs `GEMINI_API_KEY` secret; costs money). Kept off the push gate so CI
   stays green and free.
+- **Embeddings (M3):** pgvector `Vector(768)` on Postgres, JSON variant on
+  SQLite (so tests stay hermetic); `tsv`/HNSW are Postgres-only, in the migration
+  not the ORM (queried in M7). Default embedder is a deterministic hash stub;
+  real Ollama `embeddinggemma` is opt-in (`EMBEDDING_PROVIDER=ollama`). Embedding
+  is best-effort (`safe_embed`) — a failure never loses the row.
+- **Extraction (M3):** runs in a FastAPI `BackgroundTask` after each turn (one
+  extra flash-lite call), gated by `JARVIS_MEMORY_EXTRACTION` (default on). No
+  Celery/queue. Retrieval of memories into chat context is deferred to M7.
 
 ## Milestone status
 - [x] **M0** — skeleton, self-JWT auth, CI. `server/` only.
 - [x] **M1** — brain (LiteLLM) + `POST /chat` + throwaway web client (`GET /chat`).
 - [x] **M2** — tool registry + policy engine + 3 tools + executor + audit + tool loop.
-- [ ] M3 — structured memory + notes/tasks + fact extraction.
+- [x] **M3** — structured memory (pgvector), DB-backed history, fact extraction, 7 tools.
 - [ ] M4 — reminders end to end + Android (the payoff).
 - [ ] M5 university · M6 gym · M7 hybrid retrieval · M8 home agent + local fallback.

@@ -1,9 +1,9 @@
-"""POST /chat — the conversation endpoint, now with tool calling.
+"""POST /chat — conversation endpoint with tool calling and durable history.
 
 The brain proposes tool calls; the executor (not the brain) decides whether each
-one runs, parks it for confirmation, or is denied, and audits every decision.
-Conversation history is still held in process memory (TEMPORARY — moves to
-Postgres in M3).
+runs, parks it for confirmation, or is denied, and audits every decision.
+Conversations and messages are persisted to Postgres, and after each turn a
+background job extracts durable memories (never blocking the reply).
 """
 
 import json
@@ -12,8 +12,9 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.tools.builtin  # noqa: F401  -- registers the built-in tools on import
@@ -21,7 +22,10 @@ from app.auth.jwt import get_current_user_id
 from app.brain.provider import BrainProvider, BrainResponse
 from app.brain.router import RoutingContext, pick_model
 from app.config import Settings, get_settings
-from app.db import get_session
+from app.db import SessionLocal, get_session
+from app.memory.embeddings import get_embedder
+from app.memory.extraction import extract_memories
+from app.models import Conversation, Message
 from app.permissions.policy import TrustContext
 from app.tools.executor import ToolResult, execute_tool
 from app.tools.registry import ToolContext, openai_tool_specs
@@ -32,9 +36,7 @@ router = APIRouter()
 
 _SYSTEM_PROMPT = (Path(__file__).parent / "prompts" / "system.md").read_text(encoding="utf-8")
 _MAX_TOOL_ROUNDS = 3
-
-# TEMPORARY in-process conversation store (M1/M2 only). Cleared on restart.
-_HISTORY: dict[str, list[dict[str, Any]]] = {}
+_HISTORY_LIMIT = 20
 
 
 class ChatRequest(BaseModel):
@@ -80,6 +82,18 @@ def _tool_message(tool_call_id: str, result: ToolResult) -> dict[str, Any]:
     }
 
 
+async def _load_history(session: AsyncSession, conversation_id: str) -> list[dict[str, Any]]:
+    stmt = (
+        select(Message)
+        .where(Message.conversation_id == conversation_id)
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(_HISTORY_LIMIT)
+    )
+    rows = list((await session.execute(stmt)).scalars().all())
+    rows.reverse()
+    return [{"role": m.role, "content": m.content} for m in rows]
+
+
 async def run_conversation(
     messages: list[dict[str, Any]],
     *,
@@ -110,26 +124,56 @@ async def run_conversation(
             )
             messages.append(_tool_message(call.id, outcome))
 
-    # Rounds exhausted: one final pass without tools to force a text answer.
     final = await brain.reason(messages, model_hint=model)
     return final.text or "", (final.model or used_model)
+
+
+async def _run_extraction(user_message: str, reply: str, user_id: str, settings: Settings) -> None:
+    """Background: extract durable memories from the turn. Own session, own errors."""
+    try:
+        brain = BrainProvider(
+            default_model=settings.jarvis_default_model, api_key=settings.gemini_api_key
+        )
+        embedder = get_embedder(settings)
+        async with SessionLocal() as session:
+            await extract_memories(
+                user_message,
+                reply,
+                session=session,
+                user_id=user_id,
+                brain=brain,
+                embedder=embedder,
+            )
+    except Exception as exc:  # a background failure must never surface to the user
+        logger.warning("extraction task failed: %s", exc)
 
 
 @router.post("/chat")
 async def chat(
     request: ChatRequest,
+    background_tasks: BackgroundTasks,
     user_id: str = Depends(get_current_user_id),
     settings: Settings = Depends(get_settings),
     session: AsyncSession = Depends(get_session),
 ) -> ChatResponse:
     conversation_id = request.conversation_id or uuid4().hex
-    history = _HISTORY.setdefault(conversation_id, [])
 
-    messages: list[dict[str, Any]] = [
-        {"role": "system", "content": _SYSTEM_PROMPT},
-        *history,
-        {"role": "user", "content": request.message},
-    ]
+    if await session.get(Conversation, conversation_id) is None:
+        session.add(Conversation(id=conversation_id, user_id=user_id))
+        await session.flush()
+
+    session.add(
+        Message(
+            conversation_id=conversation_id,
+            role="user",
+            content=request.message,
+            trust_context="trusted",
+        )
+    )
+    await session.flush()
+
+    history = await _load_history(session, conversation_id)
+    messages: list[dict[str, Any]] = [{"role": "system", "content": _SYSTEM_PROMPT}, *history]
 
     model = pick_model(
         RoutingContext(needs_escalation=request.think_hard),
@@ -144,7 +188,7 @@ async def chat(
         )
 
     brain = BrainProvider(default_model=model, api_key=settings.gemini_api_key)
-    ctx = ToolContext(session=session, user_id=user_id)
+    ctx = ToolContext(session=session, user_id=user_id, embedder=get_embedder(settings))
     # The user's own message is trusted; untrusted sources arrive in later milestones.
     trust_context = TrustContext(untrusted=False)
     allowlist = frozenset(
@@ -169,9 +213,17 @@ async def chat(
             detail="The language model call failed — check the server logs and GEMINI_API_KEY.",
         ) from exc
 
+    session.add(
+        Message(
+            conversation_id=conversation_id,
+            role="assistant",
+            content=reply,
+            trust_context="trusted",
+        )
+    )
     await session.commit()
 
-    history.append({"role": "user", "content": request.message})
-    history.append({"role": "assistant", "content": reply})
+    if settings.jarvis_memory_extraction and settings.gemini_api_key:
+        background_tasks.add_task(_run_extraction, request.message, reply, user_id, settings)
 
     return ChatResponse(reply=reply, conversation_id=conversation_id, model=used_model)

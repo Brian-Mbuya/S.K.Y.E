@@ -6,12 +6,13 @@ schema — never the risk metadata, because it does not get a vote.
 
 import inspect
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, get_type_hints
 
 from pydantic import BaseModel, create_model
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.memory.embeddings import Embedder, HashEmbedder
 from app.permissions.policy import Risk, ToolPolicy
 
 ToolFunc = Callable[..., Awaitable[Any]]
@@ -23,6 +24,7 @@ class ToolContext:
 
     session: AsyncSession
     user_id: str
+    embedder: Embedder = field(default_factory=HashEmbedder)
 
 
 @dataclass

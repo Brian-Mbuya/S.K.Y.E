@@ -15,6 +15,8 @@ os.environ.setdefault("JARVIS_JWT_SECRET", "test-secret-not-for-production-01234
 os.environ.setdefault("JARVIS_USER_ID", "brian")
 os.environ.setdefault("GEMINI_API_KEY", "test-gemini-key")
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://jarvis:jarvis@localhost:5432/jarvis")
+# Background extraction is exercised directly in tests, not via the endpoint.
+os.environ.setdefault("JARVIS_MEMORY_EXTRACTION", "0")
 
 import pytest
 import pytest_asyncio

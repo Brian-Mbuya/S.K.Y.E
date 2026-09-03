@@ -35,6 +35,14 @@ class Settings(BaseSettings):
     # Comma-separated tool names unlocked from the RESTRICTED tier. Empty = none.
     jarvis_restricted_tools: str = ""
 
+    # Memory / embeddings
+    # After each turn, extract durable facts with one extra flash-lite call.
+    jarvis_memory_extraction: bool = True
+    # "hash" (deterministic stub, no deps) or "ollama" (real embeddinggemma).
+    embedding_provider: str = "hash"
+    ollama_base_url: str = "http://localhost:11434"
+    embedding_model: str = "embeddinggemma"
+
 
 @lru_cache
 def get_settings() -> Settings:
