@@ -4,6 +4,7 @@ Conversation history is held in process memory and is TEMPORARY: it is lost on
 restart and moves to Postgres in M3. No tools and no persistence yet.
 """
 
+import logging
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -15,6 +16,8 @@ from app.auth.jwt import get_current_user_id
 from app.brain.provider import BrainProvider
 from app.brain.router import RoutingContext, pick_model
 from app.config import Settings, get_settings
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -63,7 +66,14 @@ async def chat(
         )
 
     brain = BrainProvider(default_model=model, api_key=settings.gemini_api_key)
-    result = await brain.reason(messages, model_hint=model)
+    try:
+        result = await brain.reason(messages, model_hint=model)
+    except Exception as exc:  # provider/LLM failures shouldn't surface as a raw 500
+        logger.warning("chat: brain call failed: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The language model call failed — check the server logs and GEMINI_API_KEY.",
+        ) from exc
     reply = result.text or ""
 
     history.append({"role": "user", "content": request.message})

@@ -79,3 +79,20 @@ def test_chat_without_gemini_key_returns_503(client: TestClient) -> None:
         assert response.status_code == 503
     finally:
         app.dependency_overrides.pop(get_settings, None)
+
+
+def test_chat_maps_provider_failure_to_502(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def boom(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("provider exploded")
+
+    monkeypatch.setattr("app.brain.provider.litellm.acompletion", boom)
+
+    token = mint_token(get_settings())
+    response = client.post(
+        "/chat",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"message": "hi"},
+    )
+    assert response.status_code == 502
