@@ -30,6 +30,7 @@ services:
       JARVIS_USER_ID: ${JARVIS_USER_ID:-brian}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       JARVIS_LOCAL_FALLBACK: ${JARVIS_LOCAL_FALLBACK:-0}
+      JARVIS_DEFAULT_MODEL: ${JARVIS_DEFAULT_MODEL:-gemini/gemini-3.5-flash-lite}
       APP_VERSION: "0.1.0"
     ports:
       - "8000:8000"

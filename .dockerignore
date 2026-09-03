@@ -1,0 +1,18 @@
+# Build context is the repo root. Keep secrets, envs, caches, and junk out of
+# the image (and out of its layers).
+**/.env
+**/.env.*
+!**/.env.example
+**/.venv/
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+.git/
+.github/
+docker/backups/
+android/
+home-agent/
+docs/
+*.md

@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     # here so it is explicit and injectable in tests.
     gemini_api_key: str | None = None
     jarvis_local_fallback: bool = False
+    # Overridable so a Google model deprecation is a config change, not a redeploy.
+    jarvis_default_model: str = "gemini/gemini-3.5-flash-lite"
 
 
 @lru_cache

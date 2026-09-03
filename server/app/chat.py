@@ -56,6 +56,7 @@ async def chat(
 
     model = pick_model(
         RoutingContext(needs_escalation=request.think_hard),
+        default_model=settings.jarvis_default_model,
         local_fallback_enabled=settings.jarvis_local_fallback,
     )
 
