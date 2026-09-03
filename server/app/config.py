@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # Overridable so a Google model deprecation is a config change, not a redeploy.
     jarvis_default_model: str = "gemini/gemini-3.5-flash-lite"
 
+    # Comma-separated tool names unlocked from the RESTRICTED tier. Empty = none.
+    jarvis_restricted_tools: str = ""
+
 
 @lru_cache
 def get_settings() -> Settings:

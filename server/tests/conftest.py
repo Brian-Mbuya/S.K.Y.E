@@ -1,11 +1,15 @@
 """Test configuration.
 
-Environment variables are set before the application is imported so that
-``get_settings()`` (cached) picks up hermetic test values. No network or
-database is required to run the suite.
+Hermetic: the environment is set before the app is imported, and the database is
+a throwaway SQLite file whose schema is built from the ORM models. No network, no
+Postgres, no API key required. The app's ``get_session`` dependency is overridden
+to hit that SQLite file.
 """
 
 import os
+import tempfile
+from collections.abc import AsyncIterator
+from pathlib import Path
 
 os.environ.setdefault("JARVIS_JWT_SECRET", "test-secret-not-for-production-0123456789")
 os.environ.setdefault("JARVIS_USER_ID", "brian")
@@ -13,11 +17,52 @@ os.environ.setdefault("GEMINI_API_KEY", "test-gemini-key")
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://jarvis:jarvis@localhost:5432/jarvis")
 
 import pytest
+import pytest_asyncio
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
 
+import app.models  # noqa: F401  -- register ORM tables on Base.metadata
+import app.tools.builtin  # noqa: F401  -- register the built-in tools
+from app.db import Base, get_session
 from app.main import app
+
+# Build the schema once, synchronously, in a throwaway SQLite file.
+_TEST_DB_PATH = Path(tempfile.gettempdir()) / "jarvis_test.db"
+_TEST_DB_PATH.unlink(missing_ok=True)
+_sync_engine = create_engine(f"sqlite:///{_TEST_DB_PATH}")
+Base.metadata.create_all(_sync_engine)
+_sync_engine.dispose()
+
+
+async def _override_get_session() -> AsyncIterator[AsyncSession]:
+    engine = create_async_engine(f"sqlite+aiosqlite:///{_TEST_DB_PATH}")
+    try:
+        async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+            yield session
+    finally:
+        await engine.dispose()
+
+
+app.dependency_overrides[get_session] = _override_get_session
 
 
 @pytest.fixture
 def client() -> TestClient:
     return TestClient(app)
+
+
+@pytest_asyncio.fixture
+async def db_session() -> AsyncIterator[AsyncSession]:
+    """A fresh in-memory SQLite session per test (isolated), for executor tests."""
+    engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        poolclass=StaticPool,
+        connect_args={"check_same_thread": False},
+    )
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+        yield session
+    await engine.dispose()

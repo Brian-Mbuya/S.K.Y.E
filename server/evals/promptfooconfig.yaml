@@ -1,0 +1,78 @@
+# Jarvis M2 — tool-selection eval (STARTER SCAFFOLD).
+#
+# Checks that the model reaches for the right tool: time questions -> get_current_time,
+# "note that ..." -> create_note, "find my note ..." -> search_notes, and plain chat -> no tool.
+#
+# This is NOT part of the push CI (it calls the real model — needs a key and costs money).
+# Run it yourself:  GEMINI_API_KEY=... npx --yes promptfoo@latest eval -c promptfooconfig.yaml
+# Treat the assertions as a starting point to tune against your own logs.
+description: Jarvis tool selection
+
+providers:
+  - id: google:gemini-3.5-flash-lite
+    config:
+      temperature: 0
+      tools:
+        - functionDeclarations:
+            - name: get_current_time
+              description: Return the current UTC date and time.
+              parameters:
+                type: object
+                properties: {}
+            - name: create_note
+              description: Save a note for durable free-text the user wants kept.
+              parameters:
+                type: object
+                properties:
+                  title: { type: string }
+                  body: { type: string }
+                required: [title, body]
+            - name: search_notes
+              description: Search saved notes by text (matches titles and bodies).
+              parameters:
+                type: object
+                properties:
+                  query: { type: string }
+                required: [query]
+
+prompts:
+  - |
+    You are Jarvis, a personal assistant. Call a tool when it is the right way to
+    answer; otherwise just reply.
+    User: {{message}}
+
+tests:
+  - description: time -> get_current_time
+    vars: { message: "what time is it right now?" }
+    assert: [{ type: icontains, value: get_current_time }]
+  - description: day -> get_current_time
+    vars: { message: "what day of the week is it today?" }
+    assert: [{ type: icontains, value: get_current_time }]
+  - description: note -> create_note
+    vars: { message: "note that the wifi password is hunter2" }
+    assert: [{ type: icontains, value: create_note }]
+  - description: titled note -> create_note
+    vars: { message: "save a note titled Groceries with milk and eggs" }
+    assert: [{ type: icontains, value: create_note }]
+  - description: remember -> create_note
+    vars: { message: "remember that my locker code is 4417" }
+    assert: [{ type: icontains, value: create_note }]
+  - description: recall -> search_notes
+    vars: { message: "what did I write down about the wifi password?" }
+    assert: [{ type: icontains, value: search_notes }]
+  - description: find -> search_notes
+    vars: { message: "find my notes about groceries" }
+    assert: [{ type: icontains, value: search_notes }]
+  - description: look up -> search_notes
+    vars: { message: "look up my locker code in my notes" }
+    assert: [{ type: icontains, value: search_notes }]
+  - description: greeting -> no tool
+    vars: { message: "hi, how are you today?" }
+    assert:
+      - type: javascript
+        value: "return !/get_current_time|create_note|search_notes/.test(JSON.stringify(output))"
+  - description: chit-chat -> no tool
+    vars: { message: "tell me something interesting about the ocean" }
+    assert:
+      - type: javascript
+        value: "return !/get_current_time|create_note|search_notes/.test(JSON.stringify(output))"

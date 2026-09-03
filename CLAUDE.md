@@ -70,12 +70,21 @@ re-litigate them:
 - **Layout:** server code lives in the `server/app/` package. Brain lives at
   `app/brain/` (not `server/brain/`) so it's mypy-checked; the system prompt is
   at `app/prompts/system.md` so it ships in the Docker image (`shared/` isn't
-  copied into the container).
+  copied into the container). Tools/permissions likewise under `app/tools/`,
+  `app/permissions/`.
+- **Tool registry: thin Pydantic** (not FastMCP). `@jarvis_tool` derives the
+  JSON schema + arg validator from type hints via Pydantic; the executor sits
+  between the LLM and every tool to enforce policy + audit. FastMCP is deferred
+  to M8, where an MCP *server* is the actual deliverable; the decorated
+  functions port there with a thin adapter.
+- **Evals: promptfoo, opt-in.** `server/evals/` + a `workflow_dispatch`-only CI
+  job (needs `GEMINI_API_KEY` secret; costs money). Kept off the push gate so CI
+  stays green and free.
 
 ## Milestone status
 - [x] **M0** — skeleton, self-JWT auth, CI. `server/` only.
 - [x] **M1** — brain (LiteLLM) + `POST /chat` + throwaway web client (`GET /chat`).
-- [ ] M2 — tool registry + policy engine (the architectural core).
+- [x] **M2** — tool registry + policy engine + 3 tools + executor + audit + tool loop.
 - [ ] M3 — structured memory + notes/tasks + fact extraction.
 - [ ] M4 — reminders end to end + Android (the payoff).
 - [ ] M5 university · M6 gym · M7 hybrid retrieval · M8 home agent + local fallback.

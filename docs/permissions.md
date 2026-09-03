@@ -1,6 +1,8 @@
 # Permissions & trust model
 
-> Stub for M0. Fleshed out in M2 (policy engine) and M8 (home agent).
+> Implemented in M2: `app/permissions/policy.py` (the engine),
+> `app/tools/registry.py` (`@jarvis_tool` + tiers), `app/tools/executor.py`
+> (enforcement + audit). Extended for the home agent in M8.
 
 ## Tiers
 

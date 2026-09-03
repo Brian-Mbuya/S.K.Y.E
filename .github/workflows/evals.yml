@@ -1,0 +1,20 @@
+name: evals (opt-in)
+
+# Manual only — this calls the real model (needs a key, costs money). It never
+# runs on push, so the main CI stays green and free. Requires a GEMINI_API_KEY
+# repository secret.
+on:
+  workflow_dispatch:
+
+jobs:
+  promptfoo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Run tool-selection eval
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: npx --yes promptfoo@latest eval -c server/evals/promptfooconfig.yaml
