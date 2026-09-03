@@ -3,7 +3,7 @@ services:
     name: jarvis
     runtime: docker
     plan: free
-    dockerfilePath: ./docker/Dockerfile
+    dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /health
     envVars:
