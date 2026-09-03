@@ -6,11 +6,12 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import or_, select
 
 from app.memory.embeddings import safe_embed
-from app.models import Memory, Note, Preference, Profile, Task
+from app.models import Memory, Note, Preference, Profile, Reminder, Task
 from app.permissions.policy import Risk
 from app.tools.registry import ToolContext, jarvis_tool
 
@@ -148,3 +149,67 @@ async def list_tasks(ctx: ToolContext) -> list[dict[str, str]]:
     )
     rows = (await ctx.session.execute(stmt)).scalars().all()
     return [{"id": t.id, "title": t.title} for t in rows]
+
+
+# --- reminders -----------------------------------------------------------------
+
+
+def _parse_fire_at(fire_at: str, tz_name: str) -> datetime:
+    dt = datetime.fromisoformat(fire_at)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=ZoneInfo(tz_name))
+    return dt.astimezone(UTC)
+
+
+@jarvis_tool(risk=Risk.WRITE)
+async def create_reminder(
+    text: str, fire_at: str, ctx: ToolContext, rrule: str = "", tz: str = "UTC"
+) -> dict[str, str]:
+    """Schedule a reminder. Pass fire_at as an ISO 8601 datetime (the first time
+    it should fire) and, for a repeating reminder, an RFC 5545 rrule string like
+    "FREQ=DAILY". Do the natural-language time parsing yourself — pass a concrete
+    datetime and timezone; the tool does not parse prose."""
+    fire_utc = _parse_fire_at(fire_at, tz)
+    reminder = Reminder(
+        user_id=ctx.user_id,
+        text=text,
+        rrule=rrule or None,
+        tz=tz,
+        dtstart=fire_utc,
+        next_fire_at=fire_utc,
+        active=True,
+    )
+    ctx.session.add(reminder)
+    await ctx.session.flush()
+    return {"id": reminder.id, "text": text, "next_fire_at": fire_utc.isoformat()}
+
+
+@jarvis_tool(risk=Risk.READ)
+async def list_reminders(ctx: ToolContext) -> list[dict[str, str]]:
+    """List the user's active (scheduled) reminders."""
+    stmt = (
+        select(Reminder)
+        .where(Reminder.user_id == ctx.user_id, Reminder.active.is_(True))
+        .order_by(Reminder.next_fire_at)
+    )
+    rows = (await ctx.session.execute(stmt)).scalars().all()
+    return [
+        {
+            "id": r.id,
+            "text": r.text,
+            "next_fire_at": r.next_fire_at.isoformat() if r.next_fire_at else "",
+        }
+        for r in rows
+    ]
+
+
+@jarvis_tool(risk=Risk.WRITE)
+async def cancel_reminder(reminder_id: str, ctx: ToolContext) -> dict[str, Any]:
+    """Cancel a scheduled reminder by its id."""
+    reminder = await ctx.session.get(Reminder, reminder_id)
+    if reminder is None or reminder.user_id != ctx.user_id:
+        return {"error": "Reminder not found."}
+    reminder.active = False
+    reminder.next_fire_at = None
+    await ctx.session.flush()
+    return {"id": reminder.id, "cancelled": True}

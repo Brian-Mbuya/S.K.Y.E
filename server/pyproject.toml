@@ -14,6 +14,10 @@ dependencies = [
     "pyjwt[crypto]>=2.8",
     "litellm>=1.55",
     "pgvector>=0.3",
+    "apscheduler>=3.10,<4",
+    "python-dateutil>=2.9",
+    "google-auth>=2.30",
+    "tzdata>=2024.1",
 ]
 
 # PEP 735 dependency group; `uv sync --dev` installs these.
@@ -54,7 +58,7 @@ plugins = ["pydantic.mypy"]
 
 # These ship no usable type information; treat them as untyped at the seam.
 [[tool.mypy.overrides]]
-module = ["litellm", "litellm.*", "pgvector.*"]
+module = ["litellm", "litellm.*", "pgvector.*", "apscheduler.*", "dateutil.*", "google.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

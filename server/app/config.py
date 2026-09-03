@@ -43,6 +43,15 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     embedding_model: str = "embeddinggemma"
 
+    # Scheduling / notifications (M4a)
+    scheduler_enabled: bool = True
+    scheduler_interval_seconds: int = 30
+    missed_fire_window_minutes: int = 30
+    # FCM service-account credentials: JSON string, or a path to the JSON file.
+    fcm_credentials_json: str | None = None
+    fcm_credentials_file: str | None = None
+    fcm_project_id: str | None = None
+
 
 @lru_cache
 def get_settings() -> Settings:

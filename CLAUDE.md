@@ -88,11 +88,17 @@ re-litigate them:
 - **Extraction (M3):** runs in a FastAPI `BackgroundTask` after each turn (one
   extra flash-lite call), gated by `JARVIS_MEMORY_EXTRACTION` (default on). No
   Celery/queue. Retrieval of memories into chat context is deferred to M7.
+- **Scheduling (M4a):** the `reminders` table is the source of truth; one
+  APScheduler `AsyncIOScheduler` interval job scans due rows (not one persisted
+  job per reminder). Reconcile-on-boot fires recent / skips stale. Idempotency
+  by the `reminder_fires` unique constraint. RRULE math is done in the user's tz
+  (DST-correct). **No LLM in the firing path.** FCM HTTP v1 sender no-ops when
+  unconfigured, so reminders fire without Firebase (just no push).
 
 ## Milestone status
 - [x] **M0** — skeleton, self-JWT auth, CI. `server/` only.
 - [x] **M1** — brain (LiteLLM) + `POST /chat` + throwaway web client (`GET /chat`).
 - [x] **M2** — tool registry + policy engine + 3 tools + executor + audit + tool loop.
 - [x] **M3** — structured memory (pgvector), DB-backed history, fact extraction, 7 tools.
-- [ ] M4 — reminders end to end + Android (the payoff).
+- [~] **M4a** — reminder scheduling (APScheduler + FCM sender + 3 tools + devices). M4b (Android) + M4c (confirmation) pending.
 - [ ] M5 university · M6 gym · M7 hybrid retrieval · M8 home agent + local fallback.

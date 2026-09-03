@@ -17,6 +17,8 @@ os.environ.setdefault("GEMINI_API_KEY", "test-gemini-key")
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://jarvis:jarvis@localhost:5432/jarvis")
 # Background extraction is exercised directly in tests, not via the endpoint.
 os.environ.setdefault("JARVIS_MEMORY_EXTRACTION", "0")
+# The scheduler is exercised directly in tests, not started by the app lifespan.
+os.environ.setdefault("JARVIS_SCHEDULER_ENABLED", "0")
 
 import pytest
 import pytest_asyncio

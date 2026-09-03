@@ -1,9 +1,13 @@
 """Jarvis FastAPI application.
 
-Routes: a public health check, an authenticated identity echo, the M1 chat
-endpoint, a static readiness page, and a throwaway chat page.
+Routes: a public health check, an authenticated identity echo, the chat
+endpoint, device registration, a static readiness page, and a throwaway chat
+page. The reminder scheduler runs in the app lifespan.
 """
 
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI
@@ -13,12 +17,32 @@ from fastapi.staticfiles import StaticFiles
 from app.auth.jwt import get_current_user_id
 from app.chat import router as chat_router
 from app.config import Settings, get_settings
+from app.devices import router as devices_router
+from app.scheduling.scheduler import start_scheduler, stop_scheduler
+
+# Surface app INFO logs (scheduler fires, brain cost/latency, extraction) to stdout.
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+)
 
 _STATIC_DIR = Path(__file__).parent / "static"
 
-app = FastAPI(title="Jarvis", version=get_settings().app_version)
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    if settings.scheduler_enabled:
+        await start_scheduler(settings)
+    try:
+        yield
+    finally:
+        await stop_scheduler()
+
+
+app = FastAPI(title="Jarvis", version=get_settings().app_version, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
 app.include_router(chat_router)
+app.include_router(devices_router)
 
 
 @app.get("/", include_in_schema=False, response_class=FileResponse)
