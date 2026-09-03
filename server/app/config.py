@@ -15,23 +15,15 @@ class Settings(BaseSettings):
     # App
     app_version: str = "0.1.0"
 
-    # Supabase / auth
-    supabase_url: str
-    supabase_jwt_aud: str = "authenticated"
-    # Legacy HS256 shared secret. Leave unset when using asymmetric (JWKS)
-    # verification, which is the default and recommended path.
-    supabase_jwt_secret: str | None = None
+    # Auth — self-issued single-user JWT (HS256 via PyJWT).
+    jarvis_jwt_secret: str
+    jarvis_user_id: str = "brian"
+    jarvis_jwt_issuer: str = "jarvis"
+    jarvis_jwt_audience: str = "jarvis"
+    jarvis_jwt_expiry_days: int = 365
 
     # Database (async driver, e.g. postgresql+asyncpg://...)
     database_url: str
-
-    @property
-    def jwt_issuer(self) -> str:
-        return f"{self.supabase_url.rstrip('/')}/auth/v1"
-
-    @property
-    def jwks_url(self) -> str:
-        return f"{self.supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
 
 
 @lru_cache

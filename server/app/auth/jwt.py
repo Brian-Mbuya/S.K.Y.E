@@ -1,57 +1,49 @@
-"""Supabase JWT verification as a FastAPI dependency.
+"""Self-issued single-user JWT: minting and FastAPI verification dependency.
 
-Default path is asymmetric verification (RS256/ES256) against the project's
-JWKS endpoint: the backend holds only public keys and can never mint tokens.
-A legacy HS256 shared-secret path stays available for projects still on the
-old scheme — selected automatically from the token's ``alg`` header, and only
-usable when ``SUPABASE_JWT_SECRET`` is configured.
+There is exactly one user. Tokens are signed with ``JARVIS_JWT_SECRET`` (HS256,
+via PyJWT) and carry the configured ``JARVIS_USER_ID`` as ``sub``. The dependency
+shape (``get_current_user_id``) is unchanged from the earlier Supabase version,
+so the auth mechanism stays swappable without touching call sites.
 """
 
-from functools import lru_cache
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jwt import PyJWKClient
 from jwt.exceptions import InvalidTokenError
 
 from app.config import Settings, get_settings
 
 _bearer = HTTPBearer(auto_error=False)
 
-_ASYMMETRIC_ALGS = ["RS256", "ES256"]
+# HS256 only: symmetric and self-issued. Hardcoded to remove any algorithm-
+# confusion surface.
+_ALGORITHM = "HS256"
 
 
-@lru_cache
-def _jwk_client(jwks_url: str) -> PyJWKClient:
-    # PyJWKClient caches fetched signing keys internally.
-    return PyJWKClient(jwks_url, cache_keys=True)
+def mint_token(settings: Settings, *, subject: str | None = None) -> str:
+    """Create a signed token for the single user (or an explicit ``subject``)."""
+    now = datetime.now(UTC)
+    payload: dict[str, Any] = {
+        "sub": subject or settings.jarvis_user_id,
+        "iss": settings.jarvis_jwt_issuer,
+        "aud": settings.jarvis_jwt_audience,
+        "iat": now,
+        "nbf": now,
+        "exp": now + timedelta(days=settings.jarvis_jwt_expiry_days),
+    }
+    return jwt.encode(payload, settings.jarvis_jwt_secret, algorithm=_ALGORITHM)
 
 
 def _verify(token: str, settings: Settings) -> dict[str, Any]:
-    # Parsing the header fails fast on malformed tokens, before any network I/O.
-    header = jwt.get_unverified_header(token)
-    alg = header.get("alg", "")
-
-    if alg.startswith("HS"):
-        if not settings.supabase_jwt_secret:
-            raise InvalidTokenError("HS256 token but no SUPABASE_JWT_SECRET configured")
-        return jwt.decode(
-            token,
-            settings.supabase_jwt_secret,
-            algorithms=["HS256"],
-            audience=settings.supabase_jwt_aud,
-            issuer=settings.jwt_issuer,
-        )
-
-    signing_key = _jwk_client(settings.jwks_url).get_signing_key_from_jwt(token)
     return jwt.decode(
         token,
-        signing_key.key,
-        algorithms=_ASYMMETRIC_ALGS,
-        audience=settings.supabase_jwt_aud,
-        issuer=settings.jwt_issuer,
+        settings.jarvis_jwt_secret,
+        algorithms=[_ALGORITHM],
+        audience=settings.jarvis_jwt_audience,
+        issuer=settings.jarvis_jwt_issuer,
     )
 
 

@@ -26,6 +26,9 @@ Thumbs.db
 .idea/
 .vscode/
 
+# Local backups (pg_dump output)
+docker/backups/
+
 # Android (added in M4b)
 android/.gradle/
 android/build/

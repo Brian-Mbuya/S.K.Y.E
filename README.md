@@ -1,91 +1,122 @@
 # Jarvis
 
-A private personal assistant for one user. The LLM reasons; deterministic
-software owns storage, retrieval, scheduling, notifications, and permissions.
-See [`CLAUDE.md`](CLAUDE.md) for the working agreement and
+A private personal assistant for one user, self-hosted. The LLM reasons;
+deterministic software owns storage, retrieval, scheduling, notifications, and
+permissions. See [`CLAUDE.md`](CLAUDE.md) for the working agreement,
+[`docs/architecture.md`](docs/architecture.md) for infrastructure decisions, and
 [`docs/permissions.md`](docs/permissions.md) for the trust model.
 
-**Status: M0** — FastAPI foundation, Supabase JWT verification, database
-migrations, a quiet readiness interface, CI, and Render deployment configuration.
-Only `server/` has real code. `android/`, `home-agent/`, and `shared/` are
-placeholders for later milestones.
+**Status: M0** — FastAPI foundation, self-issued single-user JWT auth, async
+SQLAlchemy + an empty Alembic baseline, a small readiness web page, Docker
+Compose stack, nightly backups, and CI. Only `server/` has real code; `android/`,
+`home-agent/`, and `shared/` are placeholders for later milestones.
 
 ## Monorepo layout
 
 ```text
-server/        FastAPI backend and web interface (Python 3.12, uv)
+server/        FastAPI backend + readiness page (Python 3.12, uv)
 android/       Kotlin + Compose app        (M4b)
 home-agent/    Dell LAN MCP server         (M8)
 shared/        Cross-cutting assets (prompts, schemas)
 docs/          Design + operational docs
-docker/        Local Postgres + server image
+docker/        Compose stack: server + Postgres/pgvector + backups
 .github/       CI (ruff, mypy, pytest)
-render.yaml    Render Blueprint
 ```
+
+## Hosting
+
+The primary host is a **Dell OptiPlex**, not a cloud provider. Everything runs in
+Docker Compose on the Dell; remote access is via **Tailscale** (no public
+ingress — CGNAT is assumed). There is no Render/Supabase involvement.
 
 ## Prerequisites
 
 - [uv](https://docs.astral.sh/uv/)
-- A Supabase project
-- Docker (optional for local Postgres)
+- Docker (Docker Desktop on Windows/macOS, Docker Engine on the Dell)
+- Tailscale (for phone ↔ Dell access; not needed for local dev)
 
-## Local setup
+## Setup
 
 ```bash
 cd server
 uv sync --dev
+cp ../.env.example .env      # then edit server/.env
 ```
 
-Copy the environment template and fill in the server-only values:
+At minimum set **`JARVIS_JWT_SECRET`** (a long random string). Generate one:
 
 ```bash
-cp ../.env.example .env
+python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
-For Supabase, use the shared session pooler on port `5432` and percent-encode
-special characters in the database password. The backend expects the
-`postgresql+asyncpg://` driver prefix shown in `.env.example`.
+## Auth — issuing a device token
+
+Auth is a self-issued HS256 JWT (via PyJWT); there is exactly one user. The
+backend holds the secret and both signs and verifies. A device (your phone, or
+`curl`) holds only the issued **token**, never the secret.
+
+Mint a token (reads `JARVIS_JWT_SECRET` / `JARVIS_USER_ID` from `server/.env`):
+
+```bash
+cd server && uv run python -m scripts.mint_token
+```
+
+Send it as `Authorization: Bearer <token>`.
 
 ## Run
 
+**Full stack (the real deployment):**
+
 ```bash
-cd server
-uv run uvicorn app.main:app --reload
+docker compose --env-file server/.env -f docker/docker-compose.yml up -d --build
 ```
 
-Open `http://127.0.0.1:8000/` for the interface.
+The `server` container applies migrations then serves on `:8000`; `db` is
+Postgres/pgvector; `backup` runs the nightly dump. `--env-file` supplies
+`JARVIS_JWT_SECRET` for the compose substitution.
 
-- `GET /health` is the public readiness check.
-- `GET /me` verifies a Supabase JWT and returns the authenticated user ID.
+**Dev loop (DB in Docker, app via uv for hot reload):**
 
-The recommended Auth path verifies asymmetric Supabase tokens against the
-project's JWKS endpoint. `SUPABASE_JWT_SECRET` is only for legacy HS256 projects.
+```bash
+docker compose -f docker/docker-compose.yml up -d db
+cd server && uv run uvicorn app.main:app --reload
+```
+
+Open `http://127.0.0.1:8000/` for the readiness page.
+
+- `GET /health` → `{"status":"ok","version":...}` (public)
+- `GET /me` → `{"user_id":...}` (requires a valid bearer token)
 
 ## Database migrations
 
 ```bash
 cd server
-uv run alembic upgrade head
+uv run alembic upgrade head          # apply the empty baseline
 uv run alembic revision -m "describe the change"
 ```
 
-## Deploy to Render
+Requires `DATABASE_URL` and `JARVIS_JWT_SECRET` in `server/.env` (the Alembic env
+loads app settings).
 
-The root `render.yaml` defines one Docker web service, binds to Render's runtime
-port, and uses `/health` for deployment health checks. The container applies
-pending migrations before starting the web server, which also works on Render's
-free service plan. Create a Blueprint from the repository, then enter these
-values when Render prompts for variables marked `sync: false`:
+## Backups & restore drill
 
-- `SUPABASE_URL`
-- `DATABASE_URL`
+The `backup` service writes a nightly `pg_dump -Fc` to `docker/backups/`
+(git-ignored), keeping **7 daily + 4 weekly**. To trigger one immediately:
 
-Real values stay in local `server/.env` and Render's environment settings; they
-are never committed to Git.
+```bash
+docker compose -f docker/docker-compose.yml exec backup sh /usr/local/bin/backup.sh
+```
 
-Only add `SUPABASE_JWT_SECRET` to Render if the project still uses legacy HS256
-tokens. Modern asymmetric projects use the public JWKS path and need no shared
-JWT secret.
+**Test a restore** into a throwaway scratch DB (never the live one):
+
+```bash
+docker compose -f docker/docker-compose.yml run --rm \
+  --entrypoint sh backup /usr/local/bin/restore.sh /backups/daily/<file>.dump
+```
+
+Do this at least once so the restore path is proven, not assumed. Copy
+`docker/backups/` off the Dell periodically — a backup that only lives on the
+machine it protects is not a backup.
 
 ## Quality gates
 

@@ -13,12 +13,25 @@ permissions. If a feature can be done without the LLM, it must be.
 4. Secrets come from environment variables. Never hardcode, never commit.
 5. Every tool declares a risk tier. Every dispatch writes an audit row.
 6. Backend writes that originate from the client must be idempotent on event_id.
+7. The Dell is the only host — treat it as unreliable (power/network cuts).
+   Anything time-critical (reminders) must have an on-device fallback; never
+   assume the server is up.
 
 ## Stack
-Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2.0 (async), Alembic, Postgres
-(Supabase) + pgvector, LiteLLM, FastMCP, APScheduler, pytest. Packaging/venv
-via **uv**.
+Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2.0 (async), Alembic, **local
+Postgres + pgvector**, LiteLLM, FastMCP, APScheduler, pytest. Auth: self-issued
+HS256 JWT via **PyJWT** (single user). Packaging/venv via **uv**.
 Android: Kotlin, Jetpack Compose, Room, WorkManager, Retrofit.
+
+## Hosting
+Primary host is a **Dell OptiPlex**, not a cloud provider. Everything runs in
+**Docker Compose** on the Dell (FastAPI, background worker, Postgres/pgvector,
+later Ollama) — `docker-compose.yml` is the real deployment, not just a dev
+convenience. Remote access is **Tailscale** (Dell + phone on one tailnet);
+assume CGNAT, so no port-forwarding, DDNS, or public ingress. In development the
+Android app targets the Dell's LAN IP via a **runtime-configurable** base URL
+(app setting, not a build constant). Render and Supabase are **not used**.
+See `docs/architecture.md`.
 
 ## Permission tiers
 READ (auto) | WRITE (auto + audit) | SENSITIVE (requires confirmation)
@@ -43,14 +56,21 @@ until an eval justifies it. No local LLM until M8.
 Deviations/refinements from JARVIS_PLAN_V2.md, recorded so future sessions don't
 re-litigate them:
 - **Packaging: uv** (not pip/requirements.txt) — lockfile, fast, now standard.
-- **Supabase JWT: asymmetric verification via JWKS** (RS256/ES256), not the
-  legacy HS256 shared secret. Backend holds only public keys and cannot mint
-  tokens. HS256 remains available as a config-driven fallback, auto-selected
-  from the token's `alg` header. See `server/app/auth/jwt.py`.
+- **Auth: self-issued single-user JWT** (HS256 via PyJWT), signed with
+  `JARVIS_JWT_SECRET`, one `JARVIS_USER_ID` from config, long expiry. Supabase
+  Auth is dropped. The FastAPI dependency shape (`get_current_user_id`) stays
+  identical so the mechanism remains swappable; every table keeps `user_id`.
+  (Supersedes the earlier M0 Supabase-JWKS decision — that code is scheduled for
+  rework.) PyJWT is used rather than python-jose, which is effectively
+  unmaintained (last release 2021, algorithm-confusion CVEs) and already a dep.
+- **Hosting: Dell + Docker Compose + Tailscale.** Local Postgres. Render and
+  Supabase dropped. See `docs/architecture.md`.
+- **Backups: nightly `pg_dump -Fc`** to a local dir, 7 daily + 4 weekly retained,
+  one-command restore (tested against a throwaway DB, documented in README).
 - **Layout:** server code lives in the `server/app/` package.
 
 ## Milestone status
-- [x] **M0** — skeleton, auth (JWT), CI. `server/` only.
+- [x] **M0** — skeleton, CI. `server/` only. (Auth being reworked: Supabase → self-JWT.)
 - [ ] M1 — brain via LiteLLM + /chat + throwaway web client.
 - [ ] M2 — tool registry + policy engine (the architectural core).
 - [ ] M3 — structured memory + notes/tasks + fact extraction.

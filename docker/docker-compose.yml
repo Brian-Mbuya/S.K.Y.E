@@ -1,5 +1,7 @@
-# Local Postgres with pgvector, so development does not depend on Supabase.
-# Usage (from repo root):  docker compose -f docker/docker-compose.yml up -d
+# The real Jarvis deployment (Dell host) and local dev stack.
+#   docker compose -f docker/docker-compose.yml up -d --build
+# The `server` service needs JARVIS_JWT_SECRET in the environment or an env file
+# (e.g. --env-file server/.env). `db` alone needs nothing.
 services:
   db:
     image: pgvector/pgvector:pg16
@@ -16,6 +18,39 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    restart: unless-stopped
+
+  server:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    environment:
+      DATABASE_URL: postgresql+asyncpg://jarvis:jarvis@db:5432/jarvis
+      JARVIS_JWT_SECRET: ${JARVIS_JWT_SECRET:?set JARVIS_JWT_SECRET in the environment}
+      JARVIS_USER_ID: ${JARVIS_USER_ID:-brian}
+      APP_VERSION: "0.1.0"
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Nightly pg_dump with retention. Also runs restores on demand (see README).
+  backup:
+    image: postgres:16-alpine
+    environment:
+      PGPASSWORD: jarvis
+    volumes:
+      - ./backups:/backups
+      - ./backup.sh:/usr/local/bin/backup.sh:ro
+      - ./restore.sh:/usr/local/bin/restore.sh:ro
+    entrypoint:
+      ["sh", "-c", "while true; do sh /usr/local/bin/backup.sh || echo 'backup failed'; sleep 86400; done"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   jarvis_pgdata:

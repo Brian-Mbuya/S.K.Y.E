@@ -1,4 +1,4 @@
-# Server image. Build from repo root:
+# Server image. Built by docker/docker-compose.yml (context = repo root).
 #   docker build -f docker/Dockerfile -t jarvis-server .
 FROM python:3.12-slim
 
@@ -6,6 +6,10 @@ FROM python:3.12-slim
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
 WORKDIR /app
+
+# Use the interpreter already in the image; copy (not hardlink) across layers.
+ENV UV_PYTHON_PREFERENCE=only-system \
+    UV_LINK_MODE=copy
 
 # Install dependencies first for better layer caching.
 COPY server/pyproject.toml ./
@@ -15,5 +19,6 @@ RUN uv sync --no-dev
 # Application code.
 COPY server/ ./
 
-EXPOSE 10000
-CMD ["sh", "-c", "uv run alembic upgrade head && uv run uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000}"]
+EXPOSE 8000
+# Apply pending migrations, then serve. PORT is overridable but defaults to 8000.
+CMD ["sh", "-c", "uv run alembic upgrade head && uv run uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
