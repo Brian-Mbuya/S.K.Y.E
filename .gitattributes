@@ -1,0 +1,7 @@
+# Normalize text to LF in the repo; check out native per platform.
+* text=auto
+
+# These run inside Linux containers — CRLF breaks the shebang/parser, so they
+# must stay LF on every platform (including Windows dev checkouts).
+*.sh text eol=lf
+docker/Dockerfile text eol=lf
