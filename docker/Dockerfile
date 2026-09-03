@@ -1,0 +1,19 @@
+# Server image. Build from repo root:
+#   docker build -f docker/Dockerfile -t jarvis-server .
+FROM python:3.12-slim
+
+# uv for fast, reproducible installs.
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+
+WORKDIR /app
+
+# Install dependencies first for better layer caching.
+COPY server/pyproject.toml ./
+COPY server/uv.lock* ./
+RUN uv sync --no-dev
+
+# Application code.
+COPY server/ ./
+
+EXPOSE 8000
+CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
