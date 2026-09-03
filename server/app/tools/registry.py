@@ -13,6 +13,7 @@ from pydantic import BaseModel, create_model
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.memory.embeddings import Embedder, HashEmbedder
+from app.notifications.fcm import FCMSender
 from app.permissions.policy import Risk, ToolPolicy
 
 ToolFunc = Callable[..., Awaitable[Any]]
@@ -25,6 +26,8 @@ class ToolContext:
     session: AsyncSession
     user_id: str
     embedder: Embedder = field(default_factory=HashEmbedder)
+    # Optional: when set, a pending SENSITIVE action pushes a confirmation.
+    fcm: FCMSender | None = None
 
 
 @dataclass

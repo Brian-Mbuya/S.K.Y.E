@@ -26,6 +26,7 @@ from app.db import SessionLocal, get_session
 from app.memory.embeddings import get_embedder
 from app.memory.extraction import extract_memories
 from app.models import Conversation, Message
+from app.notifications.fcm import get_fcm_sender
 from app.permissions.policy import TrustContext
 from app.tools.executor import ToolResult, execute_tool
 from app.tools.registry import ToolContext, openai_tool_specs
@@ -188,7 +189,12 @@ async def chat(
         )
 
     brain = BrainProvider(default_model=model, api_key=settings.gemini_api_key)
-    ctx = ToolContext(session=session, user_id=user_id, embedder=get_embedder(settings))
+    ctx = ToolContext(
+        session=session,
+        user_id=user_id,
+        embedder=get_embedder(settings),
+        fcm=get_fcm_sender(settings),
+    )
     # The user's own message is trusted; untrusted sources arrive in later milestones.
     trust_context = TrustContext(untrusted=False)
     allowlist = frozenset(

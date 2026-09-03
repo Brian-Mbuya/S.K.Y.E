@@ -100,5 +100,5 @@ re-litigate them:
 - [x] **M1** — brain (LiteLLM) + `POST /chat` + throwaway web client (`GET /chat`).
 - [x] **M2** — tool registry + policy engine + 3 tools + executor + audit + tool loop.
 - [x] **M3** — structured memory (pgvector), DB-backed history, fact extraction, 7 tools.
-- [~] **M4a** — reminder scheduling (APScheduler + FCM sender + 3 tools + devices). M4b (Android) + M4c (confirmation) pending.
+- [~] **M4a + M4c** — reminders (APScheduler + FCM) + SENSITIVE confirmation loop (server-side). Only **M4b (Android app)** remains.
 - [ ] M5 university · M6 gym · M7 hybrid retrieval · M8 home agent + local fallback.

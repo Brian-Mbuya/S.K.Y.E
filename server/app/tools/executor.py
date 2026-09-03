@@ -9,13 +9,17 @@ policy engine or any side effect is reached.
 import time
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pydantic import ValidationError
+from sqlalchemy import select
 
-from app.models import PendingAction, ToolExecution
+from app.models import Device, PendingAction, ToolExecution
 from app.permissions.policy import Decision, TrustContext, evaluate
 from app.tools.registry import REGISTRY, ToolContext, ToolSpec
+
+_PENDING_TTL_MINUTES = 15
 
 
 @dataclass
@@ -36,6 +40,51 @@ async def _dispatch(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> A
     if spec.wants_context:
         return await spec.func(**args, ctx=ctx)
     return await spec.func(**args)
+
+
+def _audit_row(
+    ctx: ToolContext,
+    spec: ToolSpec,
+    args: dict[str, Any],
+    *,
+    decision: str,
+    trust_context: TrustContext,
+    status: str,
+    latency_ms: int,
+    correlation_id: str,
+) -> ToolExecution:
+    return ToolExecution(
+        user_id=ctx.user_id,
+        tool=spec.name,
+        args=args,
+        tier=spec.policy.risk.value,
+        decision=decision,
+        trust_context="untrusted" if trust_context.untrusted else "trusted",
+        status=status,
+        latency_ms=latency_ms,
+        correlation_id=correlation_id,
+    )
+
+
+async def _push_pending(ctx: ToolContext, pending: PendingAction) -> None:
+    if ctx.fcm is None:
+        return
+    devices = (
+        (
+            await ctx.session.execute(
+                select(Device).where(Device.user_id == ctx.user_id, Device.active.is_(True))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for device in devices:
+        await ctx.fcm.send(
+            device.fcm_token,
+            title="Approve action?",
+            body=pending.summary,
+            data={"type": "pending_action", "action_id": pending.id},
+        )
 
 
 async def execute_tool(
@@ -71,11 +120,16 @@ async def execute_tool(
         status, content = "denied", "Denied by policy."
     elif decision is Decision.CONFIRM:
         pending = PendingAction(
-            user_id=ctx.user_id, tool=name, args=args, summary=_summarize(spec, args)
+            user_id=ctx.user_id,
+            tool=name,
+            args=args,
+            summary=_summarize(spec, args),
+            expires_at=datetime.now(UTC) + timedelta(minutes=_PENDING_TTL_MINUTES),
         )
         ctx.session.add(pending)
         await ctx.session.flush()
         pending_id = pending.id
+        await _push_pending(ctx, pending)
         status, content = "confirmation_required", "This action needs your confirmation."
     else:  # ALLOW
         try:
@@ -85,21 +139,68 @@ async def execute_tool(
             status, content = "error", f"Tool error: {exc}"
 
     latency_ms = int((time.perf_counter() - start) * 1000)
-
-    # 3. Exactly one audit row per decision.
     ctx.session.add(
-        ToolExecution(
-            user_id=ctx.user_id,
-            tool=name,
-            args=args,
-            tier=spec.policy.risk.value,
+        _audit_row(
+            ctx,
+            spec,
+            args,
             decision=decision.value,
-            trust_context="untrusted" if trust_context.untrusted else "trusted",
+            trust_context=trust_context,
             status=status,
             latency_ms=latency_ms,
             correlation_id=correlation_id,
         )
     )
     await ctx.session.flush()
-
     return ToolResult(status == "ok", status, content, decision.value, pending_id)
+
+
+async def execute_approved(
+    name: str,
+    stored_args: dict[str, Any],
+    *,
+    trust_context: TrustContext,
+    ctx: ToolContext,
+    restricted_allowlist: frozenset[str] = frozenset(),
+) -> ToolResult:
+    """Execute a previously-parked action after the user approves it.
+
+    The policy is re-evaluated (the trust context may have changed since the
+    action was created). If it now says DENY, the action is not run.
+    """
+    correlation_id = uuid.uuid4().hex
+    spec = REGISTRY.get(name)
+    if spec is None:
+        return ToolResult(False, "unknown_tool", f"Unknown tool: {name}", decision=None)
+    try:
+        args = spec.args_model(**stored_args).model_dump()
+    except ValidationError as exc:
+        return ToolResult(False, "rejected", f"Invalid arguments: {exc.errors()}", decision=None)
+
+    decision = evaluate(spec.policy, args, trust_context, restricted_allowlist=restricted_allowlist)
+
+    start = time.perf_counter()
+    if decision is Decision.DENY:
+        status, content = "denied", "Denied by policy at approval time."
+    else:  # the user approved; execute regardless of CONFIRM
+        try:
+            content = await _dispatch(spec, args, ctx)
+            status = "ok"
+        except Exception as exc:
+            status, content = "error", f"Tool error: {exc}"
+
+    latency_ms = int((time.perf_counter() - start) * 1000)
+    ctx.session.add(
+        _audit_row(
+            ctx,
+            spec,
+            args,
+            decision="ALLOW" if status == "ok" else decision.value,
+            trust_context=trust_context,
+            status=status,
+            latency_ms=latency_ms,
+            correlation_id=correlation_id,
+        )
+    )
+    await ctx.session.flush()
+    return ToolResult(status == "ok", status, content, decision.value)

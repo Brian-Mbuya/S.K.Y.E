@@ -1,0 +1,104 @@
+"""The SENSITIVE-action confirmation loop (M4c)."""
+
+from datetime import UTC, datetime, timedelta
+
+from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.actions import approve_pending, reject_pending
+from app.auth.jwt import mint_token
+from app.config import get_settings
+from app.models import Note, PendingAction
+from app.permissions.policy import TrustContext
+from app.tools.executor import execute_approved, execute_tool
+from app.tools.registry import ToolContext
+
+
+async def _make_pending(session: AsyncSession) -> tuple[str, str]:
+    note = Note(user_id="brian", title="Trash", body="delete me", embedding=None)
+    session.add(note)
+    await session.flush()
+    ctx = ToolContext(session=session, user_id="brian")
+    result = await execute_tool(
+        "delete_note", {"note_id": note.id}, trust_context=TrustContext(), ctx=ctx
+    )
+    assert result.pending_action_id is not None
+    return note.id, result.pending_action_id
+
+
+async def test_sensitive_tool_parks_and_does_not_execute(db_session: AsyncSession) -> None:
+    note_id, action_id = await _make_pending(db_session)
+    pending = await db_session.get(PendingAction, action_id)
+    assert pending is not None
+    assert pending.tool == "delete_note"
+    assert pending.status == "pending"
+    assert pending.expires_at is not None  # 15-minute TTL set at creation
+    assert await db_session.get(Note, note_id) is not None  # NOT deleted yet
+
+
+async def test_approve_executes_once(db_session: AsyncSession) -> None:
+    note_id, action_id = await _make_pending(db_session)
+
+    first = await approve_pending(db_session, action_id, user_id="brian", settings=get_settings())
+    assert first.status == "approved"
+    assert await db_session.get(Note, note_id) is None  # deleted
+
+    second = await approve_pending(db_session, action_id, user_id="brian", settings=get_settings())
+    assert second.status == "already_processed"  # idempotent — no second execution
+
+
+async def test_approve_by_a_different_user_is_rejected(db_session: AsyncSession) -> None:
+    note_id, action_id = await _make_pending(db_session)
+    result = await approve_pending(
+        db_session, action_id, user_id="mallory", settings=get_settings()
+    )
+    assert result.status == "not_found"
+    assert await db_session.get(Note, note_id) is not None  # untouched
+
+
+async def test_expired_action_cannot_be_approved(db_session: AsyncSession) -> None:
+    note_id, action_id = await _make_pending(db_session)
+    pending = await db_session.get(PendingAction, action_id)
+    assert pending is not None
+    pending.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+    await db_session.flush()
+
+    result = await approve_pending(db_session, action_id, user_id="brian", settings=get_settings())
+    assert result.status == "expired"
+    assert await db_session.get(Note, note_id) is not None  # not executed
+
+
+async def test_policy_is_re_evaluated_at_approval(db_session: AsyncSession) -> None:
+    # If the trust context is untrusted at approval time, the Rule-of-Two clamp
+    # denies the SENSITIVE action even though it was parked as pending.
+    note = Note(user_id="brian", title="X", body="Y", embedding=None)
+    db_session.add(note)
+    await db_session.flush()
+    ctx = ToolContext(session=db_session, user_id="brian")
+
+    result = await execute_approved(
+        "delete_note",
+        {"note_id": note.id},
+        trust_context=TrustContext(untrusted=True),
+        ctx=ctx,
+    )
+    assert result.status == "denied"
+    assert await db_session.get(Note, note.id) is not None  # not deleted
+
+
+async def test_reject_does_not_execute(db_session: AsyncSession) -> None:
+    note_id, action_id = await _make_pending(db_session)
+    result = await reject_pending(db_session, action_id, user_id="brian")
+    assert result.status == "rejected"
+    assert await db_session.get(Note, note_id) is not None  # untouched
+    pending = await db_session.get(PendingAction, action_id)
+    assert pending is not None and pending.status == "rejected"
+
+
+def test_approve_requires_auth(client: TestClient) -> None:
+    assert client.post("/actions/whatever/approve").status_code == 401
+
+
+def test_approve_unknown_action_is_404(client: TestClient) -> None:
+    headers = {"Authorization": f"Bearer {mint_token(get_settings())}"}
+    assert client.post("/actions/nope/approve", headers=headers).status_code == 404

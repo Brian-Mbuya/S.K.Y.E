@@ -52,6 +52,17 @@ async def search_notes(query: str, ctx: ToolContext) -> list[dict[str, str]]:
     return [{"id": n.id, "title": n.title, "body": n.body} for n in rows]
 
 
+@jarvis_tool(risk=Risk.SENSITIVE)
+async def delete_note(note_id: str, ctx: ToolContext) -> dict[str, Any]:
+    """Permanently delete a note by its id. This is irreversible."""
+    note = await ctx.session.get(Note, note_id)
+    if note is None or note.user_id != ctx.user_id:
+        return {"error": "Note not found."}
+    await ctx.session.delete(note)
+    await ctx.session.flush()
+    return {"deleted": note_id}
+
+
 # --- memory --------------------------------------------------------------------
 
 
