@@ -67,11 +67,14 @@ re-litigate them:
   Supabase dropped. See `docs/architecture.md`.
 - **Backups: nightly `pg_dump -Fc`** to a local dir, 7 daily + 4 weekly retained,
   one-command restore (tested against a throwaway DB, documented in README).
-- **Layout:** server code lives in the `server/app/` package.
+- **Layout:** server code lives in the `server/app/` package. Brain lives at
+  `app/brain/` (not `server/brain/`) so it's mypy-checked; the system prompt is
+  at `app/prompts/system.md` so it ships in the Docker image (`shared/` isn't
+  copied into the container).
 
 ## Milestone status
-- [x] **M0** — skeleton, CI. `server/` only. (Auth being reworked: Supabase → self-JWT.)
-- [ ] M1 — brain via LiteLLM + /chat + throwaway web client.
+- [x] **M0** — skeleton, self-JWT auth, CI. `server/` only.
+- [x] **M1** — brain (LiteLLM) + `POST /chat` + throwaway web client (`GET /chat`).
 - [ ] M2 — tool registry + policy engine (the architectural core).
 - [ ] M3 — structured memory + notes/tasks + fact extraction.
 - [ ] M4 — reminders end to end + Android (the payoff).

@@ -12,6 +12,7 @@ dependencies = [
     "asyncpg>=0.29",
     "alembic>=1.13",
     "pyjwt[crypto]>=2.8",
+    "litellm>=1.55",
 ]
 
 # PEP 735 dependency group; `uv sync --dev` installs these.
@@ -47,6 +48,11 @@ known-first-party = ["app"]
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
+
+# LiteLLM ships no usable type information; treat it as untyped at the seam.
+[[tool.mypy.overrides]]
+module = ["litellm", "litellm.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

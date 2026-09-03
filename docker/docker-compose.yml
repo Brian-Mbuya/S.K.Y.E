@@ -28,6 +28,8 @@ services:
       DATABASE_URL: postgresql+asyncpg://jarvis:jarvis@db:5432/jarvis
       JARVIS_JWT_SECRET: ${JARVIS_JWT_SECRET:?set JARVIS_JWT_SECRET in the environment}
       JARVIS_USER_ID: ${JARVIS_USER_ID:-brian}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      JARVIS_LOCAL_FALLBACK: ${JARVIS_LOCAL_FALLBACK:-0}
       APP_VERSION: "0.1.0"
     ports:
       - "8000:8000"

@@ -9,6 +9,7 @@ import os
 
 os.environ.setdefault("JARVIS_JWT_SECRET", "test-secret-not-for-production-0123456789")
 os.environ.setdefault("JARVIS_USER_ID", "brian")
+os.environ.setdefault("GEMINI_API_KEY", "test-gemini-key")
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://jarvis:jarvis@localhost:5432/jarvis")
 
 import pytest

@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     # Database (async driver, e.g. postgresql+asyncpg://...)
     database_url: str
 
+    # Brain (LLM). LiteLLM also reads GEMINI_API_KEY from the environment; kept
+    # here so it is explicit and injectable in tests.
+    gemini_api_key: str | None = None
+    jarvis_local_fallback: bool = False
+
 
 @lru_cache
 def get_settings() -> Settings:
