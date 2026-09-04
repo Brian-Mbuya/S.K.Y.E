@@ -311,3 +311,53 @@ class Topic(Base):
     )
     name: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Document(Base):
+    """An uploaded source document (past paper, notes, scan) and its OCR status.
+
+    ``sha256`` is unique per user so re-uploading identical bytes is a no-op.
+    ``ocr_engine`` summarises how the pages were read: ``native`` when every
+    page had embedded text, ``gemini`` when every read page was OCR'd, or
+    ``mixed`` when both were used. Per-page detail lives in ``DocumentPage``.
+    """
+
+    __tablename__ = "documents"
+    __table_args__ = (
+        UniqueConstraint("user_id", "sha256", name="uq_documents_user_sha256"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    course_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("courses.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    doc_type: Mapped[str] = mapped_column(String(64), default="other")
+    filename: Mapped[str] = mapped_column(String(500))
+    content_type: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    sha256: Mapped[str] = mapped_column(String(64))
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ocr_status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
+    ocr_engine: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    page_count: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DocumentPage(Base):
+    """One page of a :class:`Document`, with the text read from it and how."""
+
+    __tablename__ = "document_pages"
+    __table_args__ = (
+        UniqueConstraint("document_id", "page_no", name="uq_document_pages_doc_page"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    page_no: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text, default="")
+    ocr_engine: Mapped[str] = mapped_column(String(32))
+    ocr_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

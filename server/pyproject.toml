@@ -19,6 +19,8 @@ dependencies = [
     "python-dateutil>=2.9",
     "google-auth>=2.30",
     "tzdata>=2024.1",
+    "pymupdf>=1.24",
+    "python-multipart>=0.0.9",
 ]
 
 # PEP 735 dependency group; `uv sync --dev` installs these.
@@ -42,7 +44,7 @@ select = ["E", "F", "I", "UP", "B", "ASYNC"]
 [tool.ruff.lint.flake8-bugbear]
 # FastAPI's dependency-injection markers are designed to sit in argument
 # defaults; they are not the mutable-default trap B008 targets.
-extend-immutable-calls = ["fastapi.Depends", "fastapi.Security"]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Security", "fastapi.File", "fastapi.Form"]
 
 [tool.ruff.lint.per-file-ignores]
 # conftest sets environment variables before importing the app, so imports
@@ -60,6 +62,14 @@ plugins = ["pydantic.mypy"]
 # These ship no usable type information; treat them as untyped at the seam.
 [[tool.mypy.overrides]]
 module = ["litellm", "litellm.*", "instructor", "instructor.*", "pgvector.*", "apscheduler.*", "dateutil.*", "google.*"]
+ignore_missing_imports = true
+
+# PyMuPDF ships partial inline types; skip following them so its C-backed calls
+# aren't flagged as untyped. Treated as Any at the ingestion seam.
+[[tool.mypy.overrides]]
+module = ["pymupdf", "pymupdf.*", "fitz", "fitz.*"]
+follow_imports = "skip"
+follow_imports_for_stubs = true
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
