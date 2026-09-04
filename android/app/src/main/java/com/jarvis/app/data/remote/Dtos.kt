@@ -1,6 +1,20 @@
 package com.jarvis.app.data.remote
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
 data class HealthDto(val status: String, val version: String)
+
+@Serializable
+data class ChatRequest(
+    val message: String,
+    @SerialName("conversation_id") val conversationId: String? = null,
+)
+
+@Serializable
+data class ChatResponse(
+    val reply: String,
+    @SerialName("conversation_id") val conversationId: String,
+    val model: String,
+)

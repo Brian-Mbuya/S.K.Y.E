@@ -1,0 +1,73 @@
+package com.jarvis.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.jarvis.app.JarvisApp
+
+@Composable
+fun SettingsScreen() {
+    val app = LocalContext.current.applicationContext as JarvisApp
+    val vm: SettingsViewModel =
+        viewModel(factory = viewModelFactory { initializer { SettingsViewModel(app.container) } })
+    val state by vm.state.collectAsState()
+
+    Column(
+        modifier =
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("Connection", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(
+            value = state.baseUrl,
+            onValueChange = vm::onBaseUrlChange,
+            label = { Text("Base URL") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = state.token,
+            onValueChange = vm::onTokenChange,
+            label = { Text("Access token") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            "Get the token on the server: docker compose exec server " +
+                "uv run python -m scripts.mint_token",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Button(onClick = vm::save, modifier = Modifier.fillMaxWidth()) {
+            Text(if (state.saved) "Saved" else "Save")
+        }
+        OutlinedButton(
+            onClick = vm::checkConnection,
+            enabled = !state.checking,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(if (state.checking) "Checking…" else "Check connection")
+        }
+        if (state.status.isNotEmpty()) {
+            Text(state.status, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
