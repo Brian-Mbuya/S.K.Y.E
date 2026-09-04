@@ -19,9 +19,22 @@ permissions. If a feature can be done without the LLM, it must be.
 
 ## Stack
 Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2.0 (async), Alembic, **local
-Postgres + pgvector**, LiteLLM, FastMCP, APScheduler, pytest. Auth: self-issued
-HS256 JWT via **PyJWT** (single user). Packaging/venv via **uv**.
+PostgreSQL 16 + pgvector**, LiteLLM, **Instructor** (structured output),
+FastMCP, APScheduler, **py-fsrs**, pytest. Auth: self-issued HS256 JWT via
+**PyJWT** (single user). Packaging/venv via **uv**.
 Android: Kotlin, Jetpack Compose, Room, WorkManager, Retrofit.
+
+## Model rules (v3)
+- Model strings live in a **`models` config table**, looked up by **role**
+  (`default` / `cheap` / `extraction` / `multimodal_ocr`). A model-string literal
+  must NEVER appear in Python — a test greps `server/` and fails if one does
+  (outside the seed migration). Current: default=`gemini-3.8-flash`,
+  cheap/extraction=`gemini-3.1-flash-lite`.
+- All LLM calls go through `BrainProvider` → **Instructor** → LiteLLM. Every
+  structured output is a Pydantic model; no ad-hoc JSON parsing.
+- Every embedding row stores `model_version` + the raw source text (re-embed A/B
+  before cutover, never in-place).
+- Before adopting a new model, run the promptfoo golden set.
 
 ## Hosting
 Primary host is a **Dell OptiPlex**, not a cloud provider. Everything runs in
@@ -49,8 +62,18 @@ Rule of Two: if a turn ingested untrusted content, cap that turn at READ.
   milestone.
 
 ## Anti-goals
-No microservices. No Kubernetes. No graph database. No LangChain. No reranker
-until an eval justifies it. No local LLM until M8.
+No microservices. No Kubernetes. No graph database. No LangChain **or LangGraph**.
+No OR-Tools / constraint solvers. No knowledge-tracing ML (BKT/DKT/AKT). No ML
+grade prediction (n=1 → guaranteed overfit; use a deterministic grade
+calculator). No reranker until an eval justifies it. Voice, earbud/wake-word
+triggers, the Windows OS-control agent, and the local offline LLM are all **v4** —
+sequenced after Jarvis is useful with a keyboard.
+
+## Data integrity (academic layer)
+Automated extraction is a *suggestion* until a human verifies it. Analytics and
+study planning run ONLY on rows where `verified_by_user = true` — enforce it in
+the query layer, not by convention. Provenance everywhere: every "this topic is
+worth X% of marks" claim traces back to the specific papers/attempts behind it.
 
 ## Decisions log
 Deviations/refinements from JARVIS_PLAN_V2.md, recorded so future sessions don't
@@ -94,11 +117,31 @@ re-litigate them:
   by the `reminder_fires` unique constraint. RRULE math is done in the user's tz
   (DST-correct). **No LLM in the firing path.** FCM HTTP v1 sender no-ops when
   unconfigured, so reminders fire without Firebase (just no push).
+- **PLAN V3 (2026-09-04):** model strings move to a config table by role +
+  Instructor added to the brain seam; models → `gemini-3.8-flash` /
+  `gemini-3.1-flash-lite`; embedding rows gain `model_version`; the academic
+  module is promoted to the centre (M5–M9, candidate FYP); scope is **text-only**
+  (voice / OS-control / local LLM are v4). V3 names `python-jose` for auth — we
+  **keep PyJWT** (jose is unmaintained with CVEs); flagged, not adopted.
 
-## Milestone status
-- [x] **M0** — skeleton, self-JWT auth, CI. `server/` only.
-- [x] **M1** — brain (LiteLLM) + `POST /chat` + throwaway web client (`GET /chat`).
-- [x] **M2** — tool registry + policy engine + 3 tools + executor + audit + tool loop.
-- [x] **M3** — structured memory (pgvector), DB-backed history, fact extraction, 7 tools.
-- [~] **M4a + M4c** — reminders (APScheduler + FCM) + SENSITIVE confirmation loop (server-side). Only **M4b (Android app)** remains.
-- [ ] M5 university · M6 gym · M7 hybrid retrieval · M8 home agent + local fallback.
+## Milestone status  (roadmap now follows PLAN V3)
+- [x] **M0–M3** — skeleton/auth, brain, tools+policy engine, structured memory. Live-verified.
+- [x] **M4a + M4c** — reminders (APScheduler + FCM) + SENSITIVE confirmation loop (server).
+- [~] **M4b** — Android app, offline-first, **text-only**. Skeleton builds + connects;
+  next: outbox sync (WorkManager + SyncEngine), Chat/Reminders/Pending screens, FCM.
+- [ ] **M5** — academic core A: courses, timetable, assessments, **grade calculator** (deterministic).
+- [ ] **M6** — academic core B (the FYP core): ingestion + **OCR escalation** + question
+  extraction + **correction UI** + F1 eval. (a: ingest, b: extract+verify, c: attempts/analytics.)
+- [ ] **M7** — **FSRS** review queue (py-fsrs, default params) + greedy time-blocker (if-then intentions).
+- [ ] **M8** — hybrid retrieval (RRF) over notes + past papers.
+- [ ] **M9** — topic ratings (Elo/Bayesian) — **gated: only once ≥100 verified attempts exist**.
+- **v4:** voice, earbud triggers, Windows OS agent, local Qwen3, proactivity.
+
+**Fork to decide:** if the academic module is the FYP, run **M5→M6→M7 before finishing M4b**
+(the FYP has a deadline; reminders don't). Else finish M4b first. Don't run both tracks.
+
+**V3 retrofit debt (touches already-built code):** (1) move model strings into a `models`
+config table + grep-guard test; (2) default→`gemini-3.8-flash`, cheap/extraction→
+`gemini-3.1-flash-lite` (our `gemini-3.5-flash-lite` is legacy, shutting down ~2026-10-16);
+(3) add **Instructor** to the brain seam (`reason(response_model=…)`); (4) add a
+`model_version` column to embedding rows.
