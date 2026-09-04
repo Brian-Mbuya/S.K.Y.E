@@ -323,9 +323,7 @@ class Document(Base):
     """
 
     __tablename__ = "documents"
-    __table_args__ = (
-        UniqueConstraint("user_id", "sha256", name="uq_documents_user_sha256"),
-    )
+    __table_args__ = (UniqueConstraint("user_id", "sha256", name="uq_documents_user_sha256"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(String(255), index=True)
