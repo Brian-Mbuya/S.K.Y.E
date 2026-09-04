@@ -25,18 +25,36 @@ import pytest_asyncio
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401  -- register ORM tables on Base.metadata
 import app.tools.builtin  # noqa: F401  -- register the built-in tools
 from app.db import Base, get_session
 from app.main import app
+from app.models import Model
 
-# Build the schema once, synchronously, in a throwaway SQLite file.
+# The models config table seed (lives in tests + the migration, never in app/).
+_MODEL_SEED = [
+    ("default", "gemini/gemini-3.8-flash"),
+    ("cheap", "gemini/gemini-3.1-flash-lite"),
+    ("extraction", "gemini/gemini-3.1-flash-lite"),
+    ("multimodal_ocr", "gemini/gemini-3.8-flash"),
+]
+
+
+def _seed_models(session: Session) -> None:
+    session.add_all([Model(role=r, model_string=m, params={}) for r, m in _MODEL_SEED])
+    session.commit()
+
+
+# Build the schema once, synchronously, in a throwaway SQLite file, and seed it.
 _TEST_DB_PATH = Path(tempfile.gettempdir()) / "jarvis_test.db"
 _TEST_DB_PATH.unlink(missing_ok=True)
 _sync_engine = create_engine(f"sqlite:///{_TEST_DB_PATH}")
 Base.metadata.create_all(_sync_engine)
+with Session(_sync_engine) as _seed_session:
+    _seed_models(_seed_session)
 _sync_engine.dispose()
 
 
@@ -68,5 +86,6 @@ async def db_session() -> AsyncIterator[AsyncSession]:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+        await session.run_sync(_seed_models)
         yield session
     await engine.dispose()

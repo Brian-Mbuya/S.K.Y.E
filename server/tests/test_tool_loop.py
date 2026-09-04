@@ -11,7 +11,7 @@ from app.models import Note, ToolExecution
 from app.permissions.policy import TrustContext
 from app.tools.registry import ToolContext, openai_tool_specs
 
-_MODEL = "gemini/gemini-3.5-flash-lite"
+_MODEL = "gemini/gemini-3.8-flash"
 
 
 class _FakeBrain:
@@ -23,8 +23,10 @@ class _FakeBrain:
     async def reason(
         self,
         messages: list[dict[str, Any]],
+        *,
         tools: list[dict[str, Any]] | None = None,
-        model_hint: str | None = None,
+        response_model: Any = None,
+        role: str = "default",
     ) -> BrainResponse:
         return self._responses.pop(0)
 
@@ -50,7 +52,7 @@ async def _run(brain: _FakeBrain, session: AsyncSession, message: str, **kwargs:
         trust_context=TrustContext(),
         tools=openai_tool_specs(),
         restricted_allowlist=frozenset(),
-        model=_MODEL,
+        role="default",
         **kwargs,
     )
     return reply

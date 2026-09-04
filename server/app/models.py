@@ -35,6 +35,20 @@ def _uuid() -> str:
     return uuid.uuid4().hex
 
 
+class Model(Base):
+    """LLM model config, looked up by role. Model strings live here, never in code."""
+
+    __tablename__ = "models"
+
+    role: Mapped[str] = mapped_column(String(64), primary_key=True)
+    model_string: Mapped[str] = mapped_column(String(255))
+    params: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class Note(Base):
     __tablename__ = "notes"
 
@@ -43,6 +57,7 @@ class Note(Base):
     title: Mapped[str] = mapped_column(String(500))
     body: Mapped[str] = mapped_column(Text)
     embedding: Mapped[list[float] | None] = mapped_column(_EMBEDDING, nullable=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -139,6 +154,7 @@ class Memory(Base):
     kind: Mapped[str] = mapped_column(String(64), default="fact")
     importance: Mapped[int] = mapped_column(SmallInteger, default=5)
     embedding: Mapped[list[float] | None] = mapped_column(_EMBEDDING, nullable=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
     source_message_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     valid_to: Mapped[datetime | None] = mapped_column(

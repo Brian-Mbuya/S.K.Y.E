@@ -28,9 +28,6 @@ class Settings(BaseSettings):
     # Brain (LLM). LiteLLM also reads GEMINI_API_KEY from the environment; kept
     # here so it is explicit and injectable in tests.
     gemini_api_key: str | None = None
-    jarvis_local_fallback: bool = False
-    # Overridable so a Google model deprecation is a config change, not a redeploy.
-    jarvis_default_model: str = "gemini/gemini-3.5-flash-lite"
 
     # Comma-separated tool names unlocked from the RESTRICTED tier. Empty = none.
     jarvis_restricted_tools: str = ""

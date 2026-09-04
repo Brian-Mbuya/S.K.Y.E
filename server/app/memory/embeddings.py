@@ -25,6 +25,7 @@ EMBEDDING_DIM = 768
 
 class Embedder(Protocol):
     dim: int
+    model_version: str
 
     async def embed(self, text: str) -> list[float]: ...
 
@@ -34,6 +35,7 @@ class HashEmbedder:
     not semantically meaningful. Adequate until real retrieval (M7)."""
 
     dim = EMBEDDING_DIM
+    model_version = "hash-v1"
 
     async def embed(self, text: str) -> list[float]:
         out: list[float] = []
@@ -57,6 +59,7 @@ class OllamaEmbedder:
     def __init__(self, base_url: str, model: str) -> None:
         self._url = base_url.rstrip("/")
         self._model = model
+        self.model_version = model
 
     async def embed(self, text: str) -> list[float]:
         async with httpx.AsyncClient(timeout=30.0) as client:

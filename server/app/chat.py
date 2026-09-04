@@ -19,8 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.tools.builtin  # noqa: F401  -- registers the built-in tools on import
 from app.auth.jwt import get_current_user_id
+from app.brain.model_config import build_brain
 from app.brain.provider import BrainProvider, BrainResponse
-from app.brain.router import RoutingContext, pick_model
 from app.config import Settings, get_settings
 from app.db import SessionLocal, get_session
 from app.memory.embeddings import get_embedder
@@ -103,13 +103,13 @@ async def run_conversation(
     trust_context: TrustContext,
     tools: list[dict[str, Any]],
     restricted_allowlist: frozenset[str],
-    model: str,
+    role: str = "default",
     max_rounds: int = _MAX_TOOL_ROUNDS,
 ) -> tuple[str, str]:
     """Drive the brain/tool loop. Returns (reply_text, model_used)."""
-    used_model = model
+    used_model = ""
     for _ in range(max_rounds):
-        result = await brain.reason(messages, tools=tools or None, model_hint=model)
+        result = await brain.reason(messages, tools=tools or None, role=role)
         used_model = result.model or used_model
         if not result.tool_calls:
             return result.text or "", used_model
@@ -125,18 +125,16 @@ async def run_conversation(
             )
             messages.append(_tool_message(call.id, outcome))
 
-    final = await brain.reason(messages, model_hint=model)
+    final = await brain.reason(messages, role=role)
     return final.text or "", (final.model or used_model)
 
 
 async def _run_extraction(user_message: str, reply: str, user_id: str, settings: Settings) -> None:
     """Background: extract durable memories from the turn. Own session, own errors."""
     try:
-        brain = BrainProvider(
-            default_model=settings.jarvis_default_model, api_key=settings.gemini_api_key
-        )
         embedder = get_embedder(settings)
         async with SessionLocal() as session:
+            brain = await build_brain(session, settings)
             await extract_memories(
                 user_message,
                 reply,
@@ -176,19 +174,13 @@ async def chat(
     history = await _load_history(session, conversation_id)
     messages: list[dict[str, Any]] = [{"role": "system", "content": _SYSTEM_PROMPT}, *history]
 
-    model = pick_model(
-        RoutingContext(needs_escalation=request.think_hard),
-        default_model=settings.jarvis_default_model,
-        local_fallback_enabled=settings.jarvis_local_fallback,
-    )
-
-    if model.startswith("gemini/") and not settings.gemini_api_key:
+    if not settings.gemini_api_key:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="No GEMINI_API_KEY configured on the server. Set it in the environment.",
         )
 
-    brain = BrainProvider(default_model=model, api_key=settings.gemini_api_key)
+    brain = await build_brain(session, settings)
     ctx = ToolContext(
         session=session,
         user_id=user_id,
@@ -209,7 +201,7 @@ async def chat(
             trust_context=trust_context,
             tools=openai_tool_specs(),
             restricted_allowlist=allowlist,
-            model=model,
+            role="default",
         )
     except Exception as exc:  # provider/LLM failures shouldn't surface as a raw 500
         logger.warning("chat: conversation failed: %s", exc)

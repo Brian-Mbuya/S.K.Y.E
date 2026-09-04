@@ -19,14 +19,17 @@ class _FakeBrain:
     async def reason(
         self,
         messages: list[dict[str, Any]],
+        *,
         tools: list[dict[str, Any]] | None = None,
-        model_hint: str | None = None,
+        response_model: Any = None,
+        role: str = "default",
     ) -> BrainResponse:
         return BrainResponse(text=self._text, tool_calls=[], model="m")
 
 
 class _BoomEmbedder:
     dim = 768
+    model_version = "boom"
 
     async def embed(self, text: str) -> list[float]:
         raise RuntimeError("embedding backend down")

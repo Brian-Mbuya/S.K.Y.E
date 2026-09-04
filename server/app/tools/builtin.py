@@ -29,8 +29,13 @@ async def get_current_time() -> dict[str, str]:
 @jarvis_tool(risk=Risk.WRITE)
 async def create_note(title: str, body: str, ctx: ToolContext) -> dict[str, str]:
     """Save a note. Use for durable free-text the user wants kept."""
+    embedding = await safe_embed(ctx.embedder, body)
     note = Note(
-        user_id=ctx.user_id, title=title, body=body, embedding=await safe_embed(ctx.embedder, body)
+        user_id=ctx.user_id,
+        title=title,
+        body=body,
+        embedding=embedding,
+        embedding_model=ctx.embedder.model_version if embedding is not None else None,
     )
     ctx.session.add(note)
     await ctx.session.flush()
@@ -69,11 +74,13 @@ async def delete_note(note_id: str, ctx: ToolContext) -> dict[str, Any]:
 @jarvis_tool(risk=Risk.WRITE)
 async def remember(fact: str, ctx: ToolContext) -> dict[str, str]:
     """Store a durable fact about the user that should persist across sessions."""
+    embedding = await safe_embed(ctx.embedder, fact)
     memory = Memory(
         user_id=ctx.user_id,
         content=fact,
         importance=6,
-        embedding=await safe_embed(ctx.embedder, fact),
+        embedding=embedding,
+        embedding_model=ctx.embedder.model_version if embedding is not None else None,
     )
     ctx.session.add(memory)
     await ctx.session.flush()

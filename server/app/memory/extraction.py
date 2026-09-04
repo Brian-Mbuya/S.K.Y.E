@@ -85,6 +85,7 @@ async def _apply(op: MemoryOp, *, session: AsyncSession, user_id: str, embedder:
                 content=op.content,
                 importance=_clamp_importance(op.importance, 5),
                 embedding=await safe_embed(embedder, op.content),
+                embedding_model=embedder.model_version,
             )
         )
         return True
@@ -103,6 +104,7 @@ async def _apply(op: MemoryOp, *, session: AsyncSession, user_id: str, embedder:
                     content=op.content,
                     importance=_clamp_importance(op.importance, old.importance),
                     embedding=await safe_embed(embedder, op.content),
+                    embedding_model=embedder.model_version,
                     source_message_id=old.source_message_id,
                 )
             )
@@ -122,7 +124,7 @@ async def extract_memories(
     """Run one extraction pass and apply the ops. Returns how many were applied."""
     recent = await _recent_memories(session, user_id)
     prompt = _build_prompt(user_message, assistant_reply, recent)
-    response = await brain.reason([{"role": "user", "content": prompt}])
+    response = await brain.reason([{"role": "user", "content": prompt}], role="extraction")
 
     result = parse_extraction(response.text or "")
     if result is None:
