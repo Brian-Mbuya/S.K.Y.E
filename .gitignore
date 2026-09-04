@@ -28,6 +28,7 @@ Thumbs.db
 
 # Local backups (pg_dump output)
 docker/backups/
+docker/updates/
 
 # Android (added in M4b)
 android/.gradle/
@@ -40,3 +41,5 @@ android/.cxx/
 *.iml
 # google-services.json holds Firebase config — keep it out of git
 android/app/google-services.json
+android/release-key.jks
+android/release-key.properties

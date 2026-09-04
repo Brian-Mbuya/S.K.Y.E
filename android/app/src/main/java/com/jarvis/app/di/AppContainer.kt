@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.jarvis.app.data.local.JarvisDatabase
 import com.jarvis.app.data.remote.JarvisApi
 import com.jarvis.app.settings.SettingsStore
+import com.jarvis.app.updates.UpdateManager
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -18,6 +19,7 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 class AppContainer(context: Context) {
 
     val settings = SettingsStore(context.applicationContext)
+    val updates = UpdateManager(context.applicationContext, settings)
 
     val database: JarvisDatabase =
         Room.databaseBuilder(context.applicationContext, JarvisDatabase::class.java, "jarvis.db")

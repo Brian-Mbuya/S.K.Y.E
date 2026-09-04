@@ -26,7 +26,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.brain.provider import BrainProvider
 from app.config import Settings
 from app.ingest.schemas import OcrResult
-from app.models import Document, DocumentPage
+from app.models import Device, Document, DocumentPage
+from app.notifications.fcm import FCMSender, get_fcm_sender
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +106,7 @@ async def process_document(
     *,
     brain: BrainProvider,
     settings: Settings,
+    fcm: FCMSender | None = None,
 ) -> Document:
     """Read every page of ``doc`` into ``DocumentPage`` rows and set its status.
 
@@ -127,6 +129,7 @@ async def process_document(
         doc.ocr_status = "error"
         doc.error = f"could not open document: {exc}"[:2000]
         await session.commit()
+        await _notify_completion(session, doc, fcm=fcm, settings=settings)
         return doc
 
     engines_used: set[str] = set()
@@ -170,4 +173,51 @@ async def process_document(
         pdf.close()
 
     await session.commit()
+    await _notify_completion(session, doc, fcm=fcm, settings=settings)
     return doc
+
+
+async def _notify_completion(
+    session: AsyncSession,
+    doc: Document,
+    *,
+    fcm: FCMSender | None,
+    settings: Settings,
+) -> None:
+    """Push a generic terminal ingest state without sending document metadata."""
+    devices = list(
+        (
+            await session.execute(
+                select(Device).where(Device.user_id == doc.user_id, Device.active.is_(True))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not devices:
+        return
+
+    sender = fcm or get_fcm_sender(settings)
+    succeeded = doc.ocr_status == "done"
+    title = "Upload ready" if succeeded else "Upload needs attention"
+    body = (
+        "Jarvis finished processing your upload."
+        if succeeded
+        else "Jarvis could not finish processing your upload."
+    )
+    changed = False
+    for device in devices:
+        try:
+            result = await sender.send(
+                device.fcm_token,
+                title=title,
+                body=body,
+                data={"type": "document_ingest_complete"},
+            )
+            if result.unregistered:
+                device.active = False
+                changed = True
+        except Exception as exc:
+            logger.warning("document notification failed for %s: %s", doc.id, exc)
+    if changed:
+        await session.commit()
