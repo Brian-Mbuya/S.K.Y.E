@@ -49,6 +49,18 @@ class Settings(BaseSettings):
     fcm_credentials_file: str | None = None
     fcm_project_id: str | None = None
 
+    # Document ingestion / OCR (M6a)
+    # A page with at least this many characters of embedded text is trusted as
+    # a "native" digital page — no OCR call is made for it.
+    ingest_min_native_chars: int = 20
+    # Cost guard: the most pages a single ingest run may escalate to the paid
+    # Gemini multimodal OCR role. Pages past the ceiling are recorded as
+    # "skipped" so the run stays bounded and re-runnable.
+    ingest_gemini_page_ceiling: int = 40
+    # DPI at which text-less pages are rasterised before OCR. Higher = sharper
+    # but larger images; 200 is a good handwriting/scan tradeoff.
+    ingest_ocr_dpi: int = 200
+
 
 @lru_cache
 def get_settings() -> Settings:

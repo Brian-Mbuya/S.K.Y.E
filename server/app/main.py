@@ -20,6 +20,7 @@ from app.auth.jwt import get_current_user_id
 from app.chat import router as chat_router
 from app.config import Settings, get_settings
 from app.devices import router as devices_router
+from app.ingest.api import router as ingest_router
 from app.scheduling.scheduler import start_scheduler, stop_scheduler
 
 # Surface app INFO logs (scheduler fires, brain cost/latency, extraction) to stdout.
@@ -45,6 +46,7 @@ app.include_router(academics_router)
 app.include_router(chat_router)
 app.include_router(devices_router)
 app.include_router(actions_router)
+app.include_router(ingest_router)
 
 
 @app.get("/", include_in_schema=False, response_class=FileResponse)
