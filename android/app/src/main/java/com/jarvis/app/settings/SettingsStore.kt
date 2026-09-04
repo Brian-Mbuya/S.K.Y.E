@@ -14,7 +14,12 @@ class SettingsStore(private val context: Context) {
     private val baseUrlKey = stringPreferencesKey("base_url")
     private val tokenKey = stringPreferencesKey("jwt")
 
-    val baseUrl: Flow<String> = context.dataStore.data.map { it[baseUrlKey] ?: DEFAULT_BASE_URL }
+    val baseUrl: Flow<String> =
+        context.dataStore.data.map { preferences ->
+            preferences[baseUrlKey]
+                ?.takeUnless { it.isBlank() || it == LEGACY_EMULATOR_BASE_URL }
+                ?: DEFAULT_BASE_URL
+        }
     val token: Flow<String> = context.dataStore.data.map { it[tokenKey] ?: "" }
 
     suspend fun setBaseUrl(url: String) {
@@ -26,7 +31,7 @@ class SettingsStore(private val context: Context) {
     }
 
     companion object {
-        // 10.0.2.2 is the Android emulator's alias for the host machine's localhost.
-        const val DEFAULT_BASE_URL = "http://10.0.2.2:8000"
+        const val DEFAULT_BASE_URL = "https://old-server.example.ts.net/"
+        private const val LEGACY_EMULATOR_BASE_URL = "http://10.0.2.2:8000"
     }
 }
