@@ -18,7 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.ingest.pipeline import find_duplicate, process_document, sha256_hex
 from app.ingest.schemas import OcrResult
-from app.models import Document, DocumentPage
+from app.models import Device, Document, DocumentPage
+from app.notifications.fcm import SendResult
 
 
 class _FakeBrain:
@@ -41,6 +42,22 @@ class _FakeBrain:
         assert role == "multimodal_ocr"
         assert response_model is OcrResult
         return OcrResult(text=self.text, confidence=self.confidence)
+
+
+class _FakeFCM:
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str, dict[str, str]]] = []
+
+    async def send(
+        self,
+        token: str,
+        *,
+        title: str,
+        body: str,
+        data: dict[str, str],
+    ) -> SendResult:
+        self.sent.append((token, title, data))
+        return SendResult(ok=True)
 
 
 def _pdf(pages: list[str]) -> bytes:
@@ -70,12 +87,16 @@ async def _new_document(session: AsyncSession, data: bytes) -> Document:
 
 async def _pages(session: AsyncSession, document_id: str) -> list[DocumentPage]:
     rows = (
-        await session.execute(
-            select(DocumentPage)
-            .where(DocumentPage.document_id == document_id)
-            .order_by(DocumentPage.page_no)
+        (
+            await session.execute(
+                select(DocumentPage)
+                .where(DocumentPage.document_id == document_id)
+                .order_by(DocumentPage.page_no)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return list(rows)
 
 
@@ -166,6 +187,28 @@ async def test_find_duplicate_matches_bytes(db_session: AsyncSession) -> None:
     assert hit is not None and hit.id == doc.id
     miss = await find_duplicate(db_session, user_id="brian", sha256="0" * 64)
     assert miss is None
+
+
+@pytest.mark.asyncio
+async def test_completion_notifies_active_device_without_document_metadata(
+    db_session: AsyncSession,
+) -> None:
+    data = _pdf(["A complete native-text exam page with enough content."])
+    doc = await _new_document(db_session, data)
+    db_session.add(Device(user_id="brian", fcm_token="phone-token", active=True))
+    await db_session.flush()
+    fcm = _FakeFCM()
+
+    await process_document(
+        db_session,
+        doc,
+        data,
+        brain=_FakeBrain(),
+        settings=get_settings(),
+        fcm=fcm,
+    )
+
+    assert fcm.sent == [("phone-token", "Upload ready", {"type": "document_ingest_complete"})]
 
 
 def test_ingest_requires_auth(client: Any) -> None:

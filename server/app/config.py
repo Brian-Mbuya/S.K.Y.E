@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     fcm_credentials_file: str | None = None
     fcm_project_id: str | None = None
 
+    # Signed Android releases synchronized onto the Dell host.
+    android_update_dir: str = "/updates"
+
     # Document ingestion / OCR (M6a)
     # A page with at least this many characters of embedded text is trusted as
     # a "native" digital page — no OCR call is made for it.

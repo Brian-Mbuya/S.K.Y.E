@@ -1,0 +1,177 @@
+package com.jarvis.app.updates
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import com.jarvis.app.BuildConfig
+import com.jarvis.app.settings.SettingsStore
+import java.io.File
+import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+@Serializable
+private data class UpdateManifest(
+    val available: Boolean,
+    @SerialName("version_code") val versionCode: Int,
+    @SerialName("version_name") val versionName: String,
+    val sha256: String,
+    @SerialName("size_bytes") val sizeBytes: Long,
+    val notes: String = "",
+    @SerialName("download_url") val downloadUrl: String? = null,
+)
+
+data class AppUpdate(
+    val versionCode: Int,
+    val versionName: String,
+    val sha256: String,
+    val sizeBytes: Long,
+    val notes: String,
+    val downloadUrl: String,
+)
+
+data class UpdateUiState(
+    val checking: Boolean = false,
+    val downloading: Boolean = false,
+    val available: AppUpdate? = null,
+    val message: String = "",
+)
+
+class UpdateManager(
+    private val context: Context,
+    private val settingsStore: SettingsStore,
+) {
+    private val client = OkHttpClient()
+    private val json = Json { ignoreUnknownKeys = true }
+    private val _state = MutableStateFlow(UpdateUiState())
+    val state: StateFlow<UpdateUiState> = _state
+
+    suspend fun check() {
+        if (_state.value.checking || _state.value.downloading) return
+        _state.value = _state.value.copy(checking = true, message = "Checking for updates…")
+        try {
+            val baseUrl = settingsStore.baseUrl.first().trimEnd('/')
+            val request =
+                Request.Builder()
+                    .url("$baseUrl/app/update/check?version_code=${BuildConfig.VERSION_CODE}")
+                    .get()
+                    .build()
+            val manifest =
+                withContext(Dispatchers.IO) {
+                    client.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) {
+                            error("Update service returned ${response.code}")
+                        }
+                        json.decodeFromString<UpdateManifest>(
+                            response.body?.string() ?: error("Empty update response")
+                        )
+                    }
+                }
+            val update =
+                if (manifest.available && manifest.downloadUrl != null) {
+                    AppUpdate(
+                        manifest.versionCode,
+                        manifest.versionName,
+                        manifest.sha256,
+                        manifest.sizeBytes,
+                        manifest.notes,
+                        if (manifest.downloadUrl.startsWith("http")) {
+                            manifest.downloadUrl
+                        } else {
+                            "$baseUrl/${manifest.downloadUrl.trimStart('/')}"
+                        },
+                    )
+                } else {
+                    null
+                }
+            _state.value =
+                UpdateUiState(
+                    available = update,
+                    message =
+                        if (update == null) "Jarvis is up to date." else "Version ${update.versionName} is ready.",
+                )
+        } catch (exc: Exception) {
+            _state.value = UpdateUiState(message = "Could not check for updates: ${exc.message}")
+        }
+    }
+
+    suspend fun downloadAndInstall() {
+        val update = _state.value.available ?: return
+        if (_state.value.downloading) return
+        _state.value = _state.value.copy(downloading = true, message = "Downloading update…")
+        try {
+            val directory = File(context.cacheDir, "updates").apply { mkdirs() }
+            val destination = File(directory, "jarvis-update.apk")
+            val request = Request.Builder().url(update.downloadUrl).get().build()
+            withContext(Dispatchers.IO) {
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) error("Download returned ${response.code}")
+                    response.body?.byteStream()?.use { input ->
+                        destination.outputStream().use { output -> input.copyTo(output) }
+                    } ?: error("Empty APK download")
+                }
+                if (destination.length() != update.sizeBytes) error("Downloaded APK has the wrong size")
+                val digest =
+                    destination.inputStream().use { input ->
+                        val hash = MessageDigest.getInstance("SHA-256")
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            hash.update(buffer, 0, read)
+                        }
+                        hash.digest().joinToString("") { "%02x".format(it) }
+                    }
+                if (!digest.equals(update.sha256, ignoreCase = true)) {
+                    destination.delete()
+                    error("Downloaded APK failed integrity verification")
+                }
+            }
+
+            if (!context.packageManager.canRequestPackageInstalls()) {
+                _state.value =
+                    _state.value.copy(
+                        downloading = false,
+                        message = "Allow Jarvis to install updates, then tap Update again.",
+                    )
+                context.startActivity(
+                    Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:${context.packageName}"),
+                        )
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                return
+            }
+
+            val apkUri =
+                FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.updates",
+                    destination,
+                )
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(apkUri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            _state.value = _state.value.copy(downloading = false, message = "Ready to install.")
+        } catch (exc: Exception) {
+            _state.value =
+                _state.value.copy(
+                    downloading = false,
+                    message = "Update failed: ${exc.message}",
+                )
+        }
+    }
+}

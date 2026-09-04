@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.academics.api import router as academics_router
 from app.actions import router as actions_router
+from app.app_updates import router as app_updates_router
 from app.auth.jwt import get_current_user_id
 from app.chat import router as chat_router
 from app.config import Settings, get_settings
@@ -47,6 +48,7 @@ app.include_router(chat_router)
 app.include_router(devices_router)
 app.include_router(actions_router)
 app.include_router(ingest_router)
+app.include_router(app_updates_router)
 
 
 @app.get("/", include_in_schema=False, response_class=FileResponse)

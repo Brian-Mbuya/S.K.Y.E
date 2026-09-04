@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -22,6 +23,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.JarvisApp
+import com.jarvis.app.BuildConfig
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen() {
@@ -29,6 +32,8 @@ fun SettingsScreen() {
     val vm: SettingsViewModel =
         viewModel(factory = viewModelFactory { initializer { SettingsViewModel(app.container) } })
     val state by vm.state.collectAsState()
+    val updateState by app.container.updates.state.collectAsState()
+    val scope = rememberCoroutineScope()
 
     Column(
         modifier =
@@ -68,6 +73,31 @@ fun SettingsScreen() {
         }
         if (state.status.isNotEmpty()) {
             Text(state.status, style = MaterialTheme.typography.bodyMedium)
+        }
+
+        Text("App updates", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Installed version ${BuildConfig.VERSION_NAME}",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        OutlinedButton(
+            onClick = { scope.launch { app.container.updates.check() } },
+            enabled = !updateState.checking && !updateState.downloading,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(if (updateState.checking) "Checking…" else "Check for updates")
+        }
+        if (updateState.available != null) {
+            Button(
+                onClick = { scope.launch { app.container.updates.downloadAndInstall() } },
+                enabled = !updateState.downloading,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (updateState.downloading) "Downloading…" else "Update Jarvis")
+            }
+        }
+        if (updateState.message.isNotEmpty()) {
+            Text(updateState.message, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

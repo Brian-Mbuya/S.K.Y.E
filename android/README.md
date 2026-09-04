@@ -3,32 +3,38 @@
 The Jarvis Android app — Kotlin + Jetpack Compose, offline-first (Room as the
 source of truth).
 
-## Status: skeleton (M4b, increment 1)
+## Status
 
-A minimal app that should **compile and run**, to prove the toolchain before we
-add features. It has:
+The app is compiler-verified and currently includes:
 
 - Gradle (Kotlin DSL + version catalog), Compose (Material 3), single activity.
 - **Room** (one `outbox_events` entity) — proves the KSP/annotation plumbing.
 - **Retrofit + kotlinx.serialization + OkHttp**, runtime-configurable base URL.
 - **DataStore** settings (base URL + JWT).
-- One screen: enter the backend URL and **Check connection** (hits `/health`).
+- Chat and Settings screens connected to the private Tailscale backend.
+- A signed, self-hosted update checker and installer.
 
-Not here yet (next increments): the outbox sync (WorkManager + `SyncEngine`),
-Chat / Reminders / Pending-Actions screens, and **FCM** (deliberately omitted —
-it needs `google-services.json`, which would fail the build until Firebase is
-set up).
+FCM remains deliberately disabled until the Firebase Android configuration and
+server service-account file exist. The backend ingestion-completion trigger is
+already wired without sending filenames or document identifiers through FCM.
+
+## Wireless updates (no USB debugging)
+
+The first release-signed APK is installed from the Dell over Tailscale. After
+that, the app checks `/app/update/check` at launch and offers **Update Jarvis**
+when a newer signed build is ready.
+
+On Android changes pushed to `main`, GitHub Actions builds an unsigned private
+release. The Dell's scheduled task pulls it outbound, verifies it, signs it with
+the local-only Jarvis key, and places it in `docker/updates/`. GitHub never gets
+the signing key or SSH/Tailscale access to the Dell.
 
 ## Open & run
-
-> Building needs Android Studio + the Android SDK (none of that is on the dev box
-> where this was written, so this code has **not been compiler-checked** — expect
-> to iterate on the first sync).
 
 1. Open **Android Studio** → *Open* → select this `android/` folder.
 2. Let it **Gradle sync**. If prompted, allow it to download Gradle 8.9 and set
    up the wrapper. It will also create `local.properties` (your SDK path).
-3. Start an emulator (Pixel, API 34+) or plug in a phone.
+3. Start an emulator or install the release APK from the private Tailscale URL.
 4. **Run** ▶. The app opens on the connection screen.
 5. Make sure the backend is up (`docker compose … up -d`), then tap
    **Check connection**:

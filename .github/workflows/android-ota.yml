@@ -1,0 +1,64 @@
+name: Android wireless release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - ".github/workflows/android-ota.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-wireless-release
+  cancel-in-progress: true
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Prepare release version
+        run: |
+          echo "VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=0.1.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          echo "PUBLISHED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+
+      - name: Build unsigned APK
+        env:
+          JARVIS_VERSION_CODE: ${{ env.VERSION_CODE }}
+          JARVIS_VERSION_NAME: ${{ env.VERSION_NAME }}
+        run: ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Create verified release manifest
+        run: |
+          cp app/build/outputs/apk/release/app-release-unsigned.apk jarvis-unsigned.apk
+          SHA256=$(sha256sum jarvis-unsigned.apk | cut -d ' ' -f 1)
+          SIZE=$(stat -c %s jarvis-unsigned.apk)
+          printf '{"version_code":%s,"version_name":"%s","sha256":"%s","size_bytes":%s,"notes":"Wireless build from main","published_at":"%s"}\n' \
+            "$VERSION_CODE" "$VERSION_NAME" "$SHA256" "$SIZE" "$PUBLISHED_AT" > version.json
+
+      - name: Publish private latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view android-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create android-latest --repo "$GITHUB_REPOSITORY" --prerelease \
+              --title "Jarvis Android latest" --notes "Private wireless Android release."
+          fi
+          gh release upload android-latest jarvis-unsigned.apk version.json \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit android-latest --repo "$GITHUB_REPOSITORY" --prerelease \
+            --title "Jarvis Android $VERSION_NAME" \
+            --notes "Built from $GITHUB_SHA at $PUBLISHED_AT."
