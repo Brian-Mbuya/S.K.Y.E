@@ -162,6 +162,19 @@ async def list_topics(course_id: str, ctx: ToolContext) -> list[dict[str, str]]:
 
 
 @jarvis_tool(risk=Risk.READ)
+async def list_courses(ctx: ToolContext) -> list[dict[str, str]]:
+    """List the user's courses with their ids, for resolving a code to a course_id."""
+    stmt = (
+        select(Course).where(Course.user_id == ctx.user_id).order_by(Course.code, Course.semester)
+    )
+    courses = (await ctx.session.execute(stmt)).scalars().all()
+    return [
+        {"id": course.id, "code": course.code, "title": course.title, "semester": course.semester}
+        for course in courses
+    ]
+
+
+@jarvis_tool(risk=Risk.READ)
 async def grade_calculator(
     course_id: str,
     ctx: ToolContext,
