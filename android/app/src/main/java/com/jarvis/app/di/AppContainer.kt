@@ -1,0 +1,46 @@
+package com.jarvis.app.di
+
+import android.content.Context
+import androidx.room.Room
+import com.jarvis.app.data.local.JarvisDatabase
+import com.jarvis.app.data.remote.JarvisApi
+import com.jarvis.app.settings.SettingsStore
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
+
+/**
+ * Manual dependency container (no Hilt). Created once in [com.jarvis.app.JarvisApp].
+ */
+class AppContainer(context: Context) {
+
+    val settings = SettingsStore(context.applicationContext)
+
+    val database: JarvisDatabase =
+        Room.databaseBuilder(context.applicationContext, JarvisDatabase::class.java, "jarvis.db")
+            .fallbackToDestructiveMigration()
+            .build()
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private val okHttp =
+        OkHttpClient.Builder()
+            .addInterceptor(
+                HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC }
+            )
+            .build()
+
+    /** Build an API bound to the user-configured base URL (runtime configurable). */
+    fun api(baseUrl: String): JarvisApi {
+        val normalized = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
+        return Retrofit.Builder()
+            .baseUrl(normalized)
+            .client(okHttp)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(JarvisApi::class.java)
+    }
+}

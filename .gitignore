@@ -31,6 +31,12 @@ docker/backups/
 
 # Android (added in M4b)
 android/.gradle/
+android/.kotlin/
 android/build/
 android/**/build/
 android/local.properties
+android/captures/
+android/.cxx/
+*.iml
+# google-services.json holds Firebase config — keep it out of git
+android/app/google-services.json
