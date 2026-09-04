@@ -1,0 +1,205 @@
+"""Authenticated timetable import preview and confirmation endpoints."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import jwt
+from fastapi import APIRouter, Depends, HTTPException, status
+from jwt.exceptions import InvalidTokenError
+from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.academics.schemas import (
+    ExtractedTimetablePayload,
+    TimetableConfirmRequest,
+    TimetableConfirmResponse,
+    TimetablePreview,
+    TimetablePreviewRequest,
+    TimetablePreviewResponse,
+    TimetableRow,
+)
+from app.auth.jwt import get_current_user_id
+from app.brain.model_config import build_brain
+from app.brain.provider import BrainProvider
+from app.config import Settings, get_settings
+from app.db import get_session
+from app.models import Course, TimetableEvent
+
+router = APIRouter(prefix="/academics", tags=["academics"])
+
+_PREVIEW_PURPOSE = "timetable_import"
+_PREVIEW_TTL_MINUTES = 30
+_ALGORITHM = "HS256"
+
+
+async def structure_timetable(text: str, brain: BrainProvider) -> TimetablePreview:
+    """Use exactly one structured-output call; never write during preview."""
+    messages: list[dict[str, Any]] = [
+        {
+            "role": "system",
+            "content": (
+                "Convert the pasted university timetable into rows. Monday is weekday 0 and "
+                "Sunday is 6. Use 24-hour times. Preserve course codes, titles, semester, "
+                "lecturer, venue, and IANA timezone when present; use Africa/Nairobi when the "
+                "timezone is omitted. Return only facts supported by the pasted text. Put a "
+                "JSON array in rows_json. Every object must contain course_code, course_title, "
+                "semester, lecturer, weekday, start_time, end_time, venue, and tz. Use empty "
+                "strings for unknown text fields."
+            ),
+        },
+        {"role": "user", "content": text},
+    ]
+    extracted = await brain.reason(
+        messages,
+        response_model=ExtractedTimetablePayload,
+        role="extraction",
+    )
+    rows = json.loads(extracted.rows_json)
+    return TimetablePreview.model_validate({"rows": rows})
+
+
+def create_preview_token(rows: list[TimetableRow], user_id: str, settings: Settings) -> str:
+    now = datetime.now(UTC)
+    payload = {
+        "sub": user_id,
+        "iss": settings.jarvis_jwt_issuer,
+        "aud": settings.jarvis_jwt_audience,
+        "purpose": _PREVIEW_PURPOSE,
+        "rows": [row.model_dump(mode="json") for row in rows],
+        "iat": now,
+        "exp": now + timedelta(minutes=_PREVIEW_TTL_MINUTES),
+    }
+    return jwt.encode(payload, settings.jarvis_jwt_secret, algorithm=_ALGORITHM)
+
+
+def decode_preview_token(token: str, user_id: str, settings: Settings) -> list[TimetableRow]:
+    try:
+        payload = jwt.decode(
+            token,
+            settings.jarvis_jwt_secret,
+            algorithms=[_ALGORITHM],
+            audience=settings.jarvis_jwt_audience,
+            issuer=settings.jarvis_jwt_issuer,
+        )
+        if payload.get("sub") != user_id or payload.get("purpose") != _PREVIEW_PURPOSE:
+            raise InvalidTokenError("Wrong timetable preview owner or purpose")
+        return TimetablePreview.model_validate({"rows": payload.get("rows")}).rows
+    except (InvalidTokenError, ValidationError) as exc:
+        raise ValueError("Invalid or expired timetable preview") from exc
+
+
+async def confirm_timetable_import(
+    session: AsyncSession,
+    user_id: str,
+    rows: list[TimetableRow],
+    event_id: str,
+) -> TimetableConfirmResponse:
+    client_ids = [f"{event_id}:{index}" for index in range(len(rows))]
+    existing = list(
+        (
+            await session.execute(
+                select(TimetableEvent)
+                .where(
+                    TimetableEvent.user_id == user_id,
+                    TimetableEvent.client_event_id.in_(client_ids),
+                )
+                .order_by(TimetableEvent.client_event_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if existing:
+        if len(existing) != len(rows):
+            raise RuntimeError("Partial timetable import detected; use a new event_id")
+        return TimetableConfirmResponse(
+            imported=0,
+            event_ids=[event.id for event in existing],
+            duplicate=True,
+        )
+
+    courses = list(
+        (await session.execute(select(Course).where(Course.user_id == user_id))).scalars().all()
+    )
+    by_key = {(course.code, course.semester): course for course in courses}
+    for row in rows:
+        key = (row.course_code, row.semester)
+        if key not in by_key:
+            course = Course(
+                user_id=user_id,
+                code=row.course_code,
+                title=row.course_title or row.course_code,
+                semester=row.semester,
+                lecturer=row.lecturer or None,
+            )
+            session.add(course)
+            by_key[key] = course
+    await session.flush()
+
+    events = [
+        TimetableEvent(
+            user_id=user_id,
+            course_id=by_key[(row.course_code, row.semester)].id,
+            weekday=row.weekday,
+            start_time=row.start_time,
+            end_time=row.end_time,
+            venue=row.venue or None,
+            tz=row.tz,
+            client_event_id=client_ids[index],
+        )
+        for index, row in enumerate(rows)
+    ]
+    session.add_all(events)
+    await session.flush()
+    return TimetableConfirmResponse(
+        imported=len(events),
+        event_ids=[event.id for event in events],
+    )
+
+
+@router.post("/timetable/import/preview")
+async def preview_timetable_import(
+    request: TimetablePreviewRequest,
+    user_id: str = Depends(get_current_user_id),
+    settings: Settings = Depends(get_settings),
+    session: AsyncSession = Depends(get_session),
+) -> TimetablePreviewResponse:
+    if not settings.gemini_api_key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Timetable extraction is not configured.",
+        )
+    brain = await build_brain(session, settings)
+    try:
+        preview = await structure_timetable(request.text, brain)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The timetable could not be structured.",
+        ) from exc
+    return TimetablePreviewResponse(
+        rows=preview.rows,
+        preview_token=create_preview_token(preview.rows, user_id, settings),
+    )
+
+
+@router.post("/timetable/import/confirm")
+async def confirm_timetable_preview(
+    request: TimetableConfirmRequest,
+    user_id: str = Depends(get_current_user_id),
+    settings: Settings = Depends(get_settings),
+    session: AsyncSession = Depends(get_session),
+) -> TimetableConfirmResponse:
+    try:
+        rows = decode_preview_token(request.preview_token, user_id, settings)
+        result = await confirm_timetable_import(session, user_id, rows, request.event_id)
+        await session.commit()
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc

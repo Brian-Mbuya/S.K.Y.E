@@ -35,3 +35,7 @@ It checks readiness automatically and offers a retry action only when unavailabl
   details, and test/debug tooling entirely out of the product interface. *Why:*
   those concerns belong to the backend and deployment layer; exposing them adds
   noise and risks leaking sensitive implementation details.
+- **2026-09-04** — Paper ingestion starts with uploaded PDFs and uploaded images;
+  do not add in-app camera capture yet. *Why:* most source papers are already
+  online, and third-party camera views produce worse images than the phone's own
+  AI-enhanced camera app. Let the user capture externally and upload the result.

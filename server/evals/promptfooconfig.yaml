@@ -1,4 +1,4 @@
-# Jarvis M2 — tool-selection eval (STARTER SCAFFOLD).
+# Jarvis tool-selection eval. M5 adds deterministic academic routing cases.
 #
 # Checks that the model reaches for the right tool: time questions -> get_current_time,
 # "note that ..." -> create_note, "find my note ..." -> search_notes, and plain chat -> no tool.
@@ -6,10 +6,10 @@
 # This is NOT part of the push CI (it calls the real model — needs a key and costs money).
 # Run it yourself:  GEMINI_API_KEY=... npx --yes promptfoo@latest eval -c promptfooconfig.yaml
 # Treat the assertions as a starting point to tune against your own logs.
-description: Jarvis tool selection
+description: Jarvis tool selection through academic core A
 
 providers:
-  - id: google:gemini-3.5-flash-lite
+  - id: google:gemini-3.8-flash
     config:
       temperature: 0
       tools:
@@ -34,6 +34,67 @@ providers:
                 properties:
                   query: { type: string }
                 required: [query]
+            - name: get_today_classes
+              description: List today's classes in the user's configured timezone.
+              parameters: { type: object, properties: {} }
+            - name: get_next_class
+              description: Return the next scheduled class.
+              parameters: { type: object, properties: {} }
+            - name: get_upcoming_deadlines
+              description: List assessment deadlines in an inclusive day window.
+              parameters:
+                type: object
+                properties:
+                  days: { type: integer, default: 7 }
+            - name: add_course
+              description: Add a course for a semester.
+              parameters:
+                type: object
+                properties:
+                  code: { type: string }
+                  title: { type: string }
+                  semester: { type: string }
+                required: [code, title, semester]
+            - name: add_timetable_event
+              description: Add a weekly class meeting.
+              parameters:
+                type: object
+                properties:
+                  course_id: { type: string }
+                  weekday: { type: integer }
+                  start_time: { type: string }
+                  end_time: { type: string }
+                  tz: { type: string }
+                required: [course_id, weekday, start_time, end_time, tz]
+            - name: record_assessment_score
+              description: Record an assessment deadline and optional score.
+              parameters:
+                type: object
+                properties:
+                  course_id: { type: string }
+                  kind: { type: string }
+                  weight: { type: number }
+                  assessment_date: { type: string }
+                  earned: { type: number }
+                  max_score: { type: number }
+                required: [course_id, kind, weight, assessment_date]
+            - name: list_topics
+              description: List topics attached to a course.
+              parameters:
+                type: object
+                properties:
+                  course_id: { type: string }
+                required: [course_id]
+            - name: grade_calculator
+              description: Calculate current grade and required remaining scores.
+              parameters:
+                type: object
+                properties:
+                  course_id: { type: string }
+                  target_grades:
+                    type: array
+                    items: { type: number }
+                required: [course_id]
 
 prompts:
   - |
@@ -76,3 +137,48 @@ tests:
     assert:
       - type: javascript
         value: "return !/get_current_time|create_note|search_notes/.test(JSON.stringify(output))"
+  - description: today's timetable -> SQL tool
+    vars: { message: "What classes do I have today?" }
+    assert:
+      - { type: icontains, value: get_today_classes }
+      - type: javascript
+        value: "return !/search_notes/.test(JSON.stringify(output))"
+  - description: next class -> SQL tool
+    vars: { message: "What is my next class?" }
+    assert:
+      - { type: icontains, value: get_next_class }
+      - type: javascript
+        value: "return !/search_notes/.test(JSON.stringify(output))"
+  - description: weekly deadlines -> SQL tool
+    vars: { message: "What coursework is due in the next seven days?" }
+    assert:
+      - { type: icontains, value: get_upcoming_deadlines }
+      - type: javascript
+        value: "return !/search_notes/.test(JSON.stringify(output))"
+  - description: tomorrow deadline -> SQL tool
+    vars: { message: "Do I have an assessment due tomorrow?" }
+    assert:
+      - { type: icontains, value: get_upcoming_deadlines }
+      - type: javascript
+        value: "return !/search_notes/.test(JSON.stringify(output))"
+  - description: current course grade -> calculator
+    vars: { message: "What is my current grade in CSC 401?" }
+    assert:
+      - { type: icontains, value: grade_calculator }
+      - type: javascript
+        value: "return !/search_notes/.test(JSON.stringify(output))"
+  - description: required final score -> calculator
+    vars: { message: "What score do I need on the remaining work to get 70 in CSC 401?" }
+    assert:
+      - { type: icontains, value: grade_calculator }
+      - type: javascript
+        value: "return !/search_notes/.test(JSON.stringify(output))"
+  - description: add a course -> write tool
+    vars: { message: "Add CSC 401 Artificial Intelligence to semester Y4S1." }
+    assert: [{ type: icontains, value: add_course }]
+  - description: course topics -> SQL tool
+    vars: { message: "List the topics in my CSC 401 course." }
+    assert:
+      - { type: icontains, value: list_topics }
+      - type: javascript
+        value: "return !/search_notes/.test(JSON.stringify(output))"

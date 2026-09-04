@@ -30,8 +30,9 @@ Android: Kotlin, Jetpack Compose, Room, WorkManager, Retrofit.
   must NEVER appear in Python — a test greps `server/` and fails if one does
   (outside the seed migration). Current: default=`gemini-3.8-flash`,
   cheap/extraction=`gemini-3.1-flash-lite`.
-- All LLM calls go through `BrainProvider` → **Instructor** → LiteLLM. Every
-  structured output is a Pydantic model; no ad-hoc JSON parsing.
+- All LLM calls go through `BrainProvider` → **Instructor** → LiteLLM. Provider
+  contracts are Pydantic models; any nested JSON payload is immediately checked
+  by the strict domain Pydantic model before Jarvis uses or stores it.
 - Every embedding row stores `model_version` + the raw source text (re-embed A/B
   before cutover, never in-place).
 - Before adopting a new model, run the promptfoo golden set.
@@ -123,15 +124,25 @@ re-litigate them:
   module is promoted to the centre (M5–M9, candidate FYP); scope is **text-only**
   (voice / OS-control / local LLM are v4). V3 names `python-jose` for auth — we
   **keep PyJWT** (jose is unmaintained with CVEs); flagged, not adopted.
+- **Paper ingestion input (M6): uploaded files only.** Accept PDFs and existing
+  images captured by the phone's native/AI camera app. Do not add in-app camera
+  capture yet; most papers are online and third-party camera views are poorer.
+- **Timetable extraction (M5): preview then confirm.** One cheap structured model
+  call produces a flat provider payload; strict Pydantic validation happens in
+  Jarvis. The signed preview is user-bound and expires after 30 minutes. Confirm
+  writes are idempotent by client event ID.
 
 ## Milestone status  (roadmap now follows PLAN V3)
 - [x] **M0–M3** — skeleton/auth, brain, tools+policy engine, structured memory. Live-verified.
 - [x] **M4a + M4c** — reminders (APScheduler + FCM) + SENSITIVE confirmation loop (server).
 - [~] **M4b** — Android app, offline-first, **text-only**. Skeleton builds + connects;
   next: outbox sync (WorkManager + SyncEngine), Chat/Reminders/Pending screens, FCM.
-- [ ] **M5** — academic core A: courses, timetable, assessments, **grade calculator** (deterministic).
+- [x] **M5** — academic core A: courses, timetable, assessments, **grade calculator**
+  (deterministic), plus preview/confirm timetable import. Tests and live Gemini
+  preview verified.
 - [ ] **M6** — academic core B (the FYP core): ingestion + **OCR escalation** + question
-  extraction + **correction UI** + F1 eval. (a: ingest, b: extract+verify, c: attempts/analytics.)
+  extraction + **correction UI** + F1 eval. Uploaded PDFs/images only—no camera.
+  (a: ingest, b: extract+verify, c: attempts/analytics.)
 - [ ] **M7** — **FSRS** review queue (py-fsrs, default params) + greedy time-blocker (if-then intentions).
 - [ ] **M8** — hybrid retrieval (RRF) over notes + past papers.
 - [ ] **M9** — topic ratings (Elo/Bayesian) — **gated: only once ≥100 verified attempts exist**.
@@ -140,8 +151,6 @@ re-litigate them:
 **Fork to decide:** if the academic module is the FYP, run **M5→M6→M7 before finishing M4b**
 (the FYP has a deadline; reminders don't). Else finish M4b first. Don't run both tracks.
 
-**V3 retrofit debt (touches already-built code):** (1) move model strings into a `models`
-config table + grep-guard test; (2) default→`gemini-3.8-flash`, cheap/extraction→
-`gemini-3.1-flash-lite` (our `gemini-3.5-flash-lite` is legacy, shutting down ~2026-10-16);
-(3) add **Instructor** to the brain seam (`reason(response_model=…)`); (4) add a
-`model_version` column to embedding rows.
+**V3 retrofit complete:** model strings are role-based DB config with a grep guard;
+default is `gemini-3.8-flash`, cheap/extraction is `gemini-3.1-flash-lite`;
+Instructor is in the brain seam; embedding rows record their model version.

@@ -6,17 +6,18 @@ permissions. See [`CLAUDE.md`](CLAUDE.md) for the working agreement,
 [`docs/architecture.md`](docs/architecture.md) for infrastructure decisions, and
 [`docs/permissions.md`](docs/permissions.md) for the trust model.
 
-**Status: M0** — FastAPI foundation, self-issued single-user JWT auth, async
-SQLAlchemy + an empty Alembic baseline, a small readiness web page, Docker
-Compose stack, nightly backups, and CI. Only `server/` has real code; `android/`,
-`home-agent/`, and `shared/` are placeholders for later milestones.
+**Status: M5 complete** — the backend now includes JWT auth, the model/tool/policy
+loop, structured memory, reminders, sensitive-action confirmation, courses,
+timetables, assessments, and a deterministic grade calculator. Timetable imports
+use a preview/confirm flow and never write model output before user confirmation.
+The Android M4b skeleton builds and connects; its offline sync/screens/FCM remain.
 
 ## Monorepo layout
 
 ```text
 server/        FastAPI backend + readiness page (Python 3.12, uv)
-android/       Kotlin + Compose app        (M4b)
-home-agent/    Dell LAN MCP server         (M8)
+android/       Kotlin + Compose app        (M4b, in progress)
+home-agent/    Dell LAN MCP server         (v4)
 shared/        Cross-cutting assets (prompts, schemas)
 docs/          Design + operational docs
 docker/        Compose stack: server + Postgres/pgvector + backups
@@ -86,12 +87,14 @@ Open `http://127.0.0.1:8000/` for the readiness page.
 
 - `GET /health` → `{"status":"ok","version":...}` (public)
 - `GET /me` → `{"user_id":...}` (requires a valid bearer token)
+- `POST /academics/timetable/import/preview` → validate an AI-extracted preview
+- `POST /academics/timetable/import/confirm` → idempotently save that preview
 
 ## Database migrations
 
 ```bash
 cd server
-uv run alembic upgrade head          # apply the empty baseline
+uv run alembic upgrade head          # apply all schema migrations
 uv run alembic revision -m "describe the change"
 ```
 

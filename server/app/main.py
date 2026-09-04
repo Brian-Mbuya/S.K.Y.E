@@ -14,6 +14,7 @@ from fastapi import Depends, FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.academics.api import router as academics_router
 from app.actions import router as actions_router
 from app.auth.jwt import get_current_user_id
 from app.chat import router as chat_router
@@ -40,6 +41,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Jarvis", version=get_settings().app_version, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
+app.include_router(academics_router)
 app.include_router(chat_router)
 app.include_router(devices_router)
 app.include_router(actions_router)

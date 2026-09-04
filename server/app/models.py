@@ -7,19 +7,23 @@ migration, not the ORM (they are queried in M7).
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime, time
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
+    Date,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     SmallInteger,
     String,
     Text,
+    Time,
     UniqueConstraint,
     func,
 )
@@ -224,4 +228,86 @@ class Device(Base):
     last_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Course(Base):
+    """A course owned by the single Jarvis user."""
+
+    __tablename__ = "courses"
+    __table_args__ = (
+        UniqueConstraint("user_id", "code", "semester", name="uq_courses_user_code_semester"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    code: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(String(500))
+    semester: Mapped[str] = mapped_column(String(128))
+    credit_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+    lecturer: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TimetableEvent(Base):
+    """A weekly class meeting. Monday is weekday 0; Sunday is 6."""
+
+    __tablename__ = "timetable_events"
+    __table_args__ = (
+        CheckConstraint("weekday >= 0 AND weekday <= 6", name="ck_timetable_weekday"),
+        CheckConstraint("end_time > start_time", name="ck_timetable_time_order"),
+        UniqueConstraint("user_id", "client_event_id", name="uq_timetable_user_client_event"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    course_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("courses.id", ondelete="CASCADE"), index=True
+    )
+    weekday: Mapped[int] = mapped_column(SmallInteger)
+    start_time: Mapped[time] = mapped_column(Time)
+    end_time: Mapped[time] = mapped_column(Time)
+    venue: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    tz: Mapped[str] = mapped_column(String(64), default="Africa/Nairobi")
+    client_event_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Assessment(Base):
+    """A weighted course assessment, scored or still upcoming."""
+
+    __tablename__ = "assessments"
+    __table_args__ = (
+        CheckConstraint("weight > 0 AND weight <= 100", name="ck_assessment_weight"),
+        CheckConstraint("max_score IS NULL OR max_score > 0", name="ck_assessment_max_score"),
+        CheckConstraint("earned IS NULL OR earned >= 0", name="ck_assessment_earned"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    course_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("courses.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(128))
+    weight: Mapped[float] = mapped_column(Float)
+    assessment_date: Mapped[date] = mapped_column(Date, index=True)
+    earned: Mapped[float | None] = mapped_column(Float, nullable=True)
+    max_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Topic(Base):
+    """A course topic; parent_id supports a shallow topic hierarchy."""
+
+    __tablename__ = "topics"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    course_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("courses.id", ondelete="CASCADE"), index=True
+    )
+    parent_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("topics.id", ondelete="CASCADE"), nullable=True
+    )
+    name: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
