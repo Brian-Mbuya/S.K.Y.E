@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -35,25 +34,17 @@ fun HomeScreen() {
             modifier = Modifier.padding(padding).padding(24.dp).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("Backend connection", style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(
-                value = state.baseUrl,
-                onValueChange = vm::onBaseUrlChange,
-                label = { Text("Base URL") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+            Text("Private connection", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Check that your phone can reach your Jarvis workspace.",
+                style = MaterialTheme.typography.bodyMedium,
             )
             Button(onClick = vm::checkConnection, enabled = !state.checking) {
-                Text(if (state.checking) "Checking…" else "Check connection")
+                Text(if (state.checking) "Connecting…" else "Connect to Jarvis")
             }
             if (state.status.isNotEmpty()) {
                 Text(state.status, style = MaterialTheme.typography.bodyMedium)
             }
-            Text(
-                "Emulator → http://10.0.2.2:8000 reaches your PC's localhost. " +
-                    "On a real phone, use the Dell's Tailscale/LAN IP.",
-                style = MaterialTheme.typography.bodySmall,
-            )
         }
     }
 }
