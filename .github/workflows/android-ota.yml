@@ -39,7 +39,9 @@ jobs:
         env:
           JARVIS_VERSION_CODE: ${{ env.VERSION_CODE }}
           JARVIS_VERSION_NAME: ${{ env.VERSION_NAME }}
-        run: ./gradlew --no-daemon :app:assembleRelease
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleRelease
 
       - name: Create verified release manifest
         run: |
