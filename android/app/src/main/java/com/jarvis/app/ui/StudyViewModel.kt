@@ -9,6 +9,7 @@ import com.jarvis.app.data.remote.DueReviewDto
 import com.jarvis.app.data.remote.JarvisApi
 import com.jarvis.app.data.remote.PendingActionDto
 import com.jarvis.app.data.remote.QuestionCorrection
+import com.jarvis.app.data.remote.PracticePaperDto
 import com.jarvis.app.data.remote.QuestionDto
 import com.jarvis.app.data.remote.TopicRatingsDto
 import com.jarvis.app.data.remote.UnitCardDto
@@ -30,6 +31,8 @@ data class StudyUiState(
     val pendingCount: Int = 0,
     val units: List<UnitCardDto> = emptyList(),
     val selectedUnit: UnitCardDto? = null,
+    val generating: Boolean = false,
+    val practicePaper: PracticePaperDto? = null,
     val documents: List<DocumentListItem> = emptyList(),
     val currentDocId: String = "",
     val docTitle: String = "",
@@ -85,7 +88,27 @@ class StudyViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun openUnit(unit: UnitCardDto) {
-        _state.value = _state.value.copy(tab = StudyTab.UNIT, selectedUnit = unit, error = null)
+        _state.value =
+            _state.value.copy(
+                tab = StudyTab.UNIT,
+                selectedUnit = unit,
+                practicePaper = null,
+                error = null,
+            )
+    }
+
+    fun generatePractice(courseId: String) {
+        if (_state.value.generating) return
+        _state.value = _state.value.copy(generating = true, error = null, practicePaper = null)
+        viewModelScope.launch {
+            try {
+                val paper = api().generatePractice(auth(), courseId, 5)
+                _state.value = _state.value.copy(generating = false, practicePaper = paper)
+            } catch (e: Exception) {
+                _state.value =
+                    _state.value.copy(generating = false, error = e.message ?: "Couldn't generate")
+            }
+        }
     }
 
     fun openDocument(doc: DocumentListItem) {
