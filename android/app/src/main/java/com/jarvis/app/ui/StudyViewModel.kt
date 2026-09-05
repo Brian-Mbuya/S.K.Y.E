@@ -14,10 +14,14 @@ import com.jarvis.app.data.remote.QuestionDto
 import com.jarvis.app.data.remote.TopicRatingsDto
 import com.jarvis.app.data.remote.UnitCardDto
 import com.jarvis.app.di.AppContainer
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
 
 enum class StudyTab { HUB, UNIT, QUESTIONS, REVIEW, PENDING }
 
@@ -31,6 +35,8 @@ data class StudyUiState(
     val pendingCount: Int = 0,
     val units: List<UnitCardDto> = emptyList(),
     val selectedUnit: UnitCardDto? = null,
+    val unitDocuments: List<DocumentListItem> = emptyList(),
+    val uploadingMaterial: Boolean = false,
     val generating: Boolean = false,
     val practicePaper: PracticePaperDto? = null,
     val documents: List<DocumentListItem> = emptyList(),
@@ -58,6 +64,10 @@ class StudyViewModel(private val container: AppContainer) : ViewModel() {
 
     fun clearToast() {
         _state.value = _state.value.copy(toast = null)
+    }
+
+    fun reportError(message: String) {
+        _state.value = _state.value.copy(error = message)
     }
 
     fun back() {
@@ -93,8 +103,80 @@ class StudyViewModel(private val container: AppContainer) : ViewModel() {
                 tab = StudyTab.UNIT,
                 selectedUnit = unit,
                 practicePaper = null,
+                unitDocuments = emptyList(),
                 error = null,
             )
+        loadUnitDocuments(unit.id)
+    }
+
+    private fun loadUnitDocuments(courseId: String) {
+        viewModelScope.launch {
+            try {
+                _state.value =
+                    _state.value.copy(unitDocuments = api().listDocuments(auth(), courseId))
+            } catch (e: Exception) {
+                fail(e)
+            }
+        }
+    }
+
+    /**
+     * Upload a file straight into this unit. The unit id is sent as course_id, so
+     * the document is linked to the unit immediately — an explicit link the §8
+     * classifier won't override, while doc_type is still auto-detected. Honest
+     * status per §1: only report "added" once OCR actually reports done.
+     */
+    fun addMaterialToSelectedUnit(bytes: ByteArray, filename: String, mimeType: String?) {
+        val courseId = _state.value.selectedUnit?.id ?: return
+        addMaterial(courseId, bytes, filename, mimeType)
+    }
+
+    fun addMaterial(courseId: String, bytes: ByteArray, filename: String, mimeType: String?) {
+        if (_state.value.uploadingMaterial) return
+        if (bytes.isEmpty() || bytes.size > 40 * 1024 * 1024) {
+            _state.value = _state.value.copy(error = "Choose a non-empty file up to 40 MB.")
+            return
+        }
+        _state.value = _state.value.copy(uploadingMaterial = true, error = null)
+        viewModelScope.launch {
+            try {
+                val a = auth()
+                val api = api()
+                val filePart =
+                    MultipartBody.Part.createFormData(
+                        "file",
+                        filename,
+                        bytes.toRequestBody((mimeType ?: "application/octet-stream").toMediaTypeOrNull()),
+                    )
+                val courseBody = courseId.toRequestBody("text/plain".toMediaTypeOrNull())
+                val ingest = api.ingestDocument(a, filePart, courseBody)
+                var status = ingest.status
+                var attempts = 0
+                while (status != "done" && status != "error" && attempts++ < 40) {
+                    delay(1000)
+                    status = api.documentStatus(a, ingest.documentId).ocrStatus
+                }
+                val toast =
+                    when (status) {
+                        "done" -> "Added $filename to this unit"
+                        "error" -> "Couldn't read $filename — try a clearer PDF or photo"
+                        else -> "$filename is still processing; it'll appear here shortly"
+                    }
+                val units = api.units(a)
+                _state.value =
+                    _state.value.copy(
+                        uploadingMaterial = false,
+                        toast = toast,
+                        unitDocuments = api.listDocuments(a, courseId),
+                        units = units,
+                        selectedUnit = units.firstOrNull { it.id == courseId }
+                            ?: _state.value.selectedUnit,
+                    )
+            } catch (e: Exception) {
+                _state.value =
+                    _state.value.copy(uploadingMaterial = false, error = e.message ?: "Upload failed")
+            }
+        }
     }
 
     fun generatePractice(courseId: String) {

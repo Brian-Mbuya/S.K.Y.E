@@ -8,17 +8,20 @@ caps how many pages may do so.
 
 from __future__ import annotations
 
+from io import BytesIO
 from typing import Any
 
 import pymupdf
 import pytest
+from fastapi import BackgroundTasks, UploadFile
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.ingest.api import ingest_document
 from app.ingest.pipeline import find_duplicate, process_document, sha256_hex
 from app.ingest.schemas import OcrResult
-from app.models import Device, Document, DocumentPage
+from app.models import Course, Device, Document, DocumentPage, Question
 from app.notifications.fcm import SendResult
 
 
@@ -187,6 +190,44 @@ async def test_find_duplicate_matches_bytes(db_session: AsyncSession) -> None:
     assert hit is not None and hit.id == doc.id
     miss = await find_duplicate(db_session, user_id="brian", sha256="0" * 64)
     assert miss is None
+
+
+@pytest.mark.asyncio
+async def test_duplicate_upload_with_course_relinks_document_and_questions(
+    db_session: AsyncSession,
+) -> None:
+    data = _pdf(["Question 1. Define a binary search tree. (10 marks)"])
+    doc = await _new_document(db_session, data)
+    question = Question(
+        user_id="brian",
+        document_id=doc.id,
+        text="Define a binary search tree.",
+        verified_by_user=False,
+    )
+    course = Course(
+        user_id="brian",
+        code="COSC 428",
+        title="Operating Systems",
+        semester="SEM1",
+    )
+    db_session.add_all([question, course])
+    await db_session.commit()
+
+    response = await ingest_document(
+        BackgroundTasks(),
+        UploadFile(file=BytesIO(data), filename="paper.pdf"),
+        doc_type="other",
+        course_id=course.id,
+        year=None,
+        user_id="brian",
+        settings=get_settings(),
+        session=db_session,
+    )
+
+    await db_session.refresh(question)
+    assert response.duplicate is True
+    assert doc.course_id == course.id
+    assert question.course_id == course.id
 
 
 @pytest.mark.asyncio

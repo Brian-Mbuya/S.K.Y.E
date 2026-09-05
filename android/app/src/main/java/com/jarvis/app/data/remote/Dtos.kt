@@ -57,6 +57,7 @@ data class DocumentListItem(
     val id: String,
     val filename: String,
     @SerialName("doc_type") val docType: String,
+    @SerialName("course_id") val courseId: String? = null,
     @SerialName("ocr_status") val ocrStatus: String,
     @SerialName("page_count") val pageCount: Int,
 )

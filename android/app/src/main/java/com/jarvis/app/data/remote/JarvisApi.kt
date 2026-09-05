@@ -1,6 +1,7 @@
 package com.jarvis.app.data.remote
 
 import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
@@ -26,6 +27,7 @@ interface JarvisApi {
     suspend fun ingestDocument(
         @Header("Authorization") authorization: String,
         @Part file: MultipartBody.Part,
+        @Part("course_id") courseId: RequestBody? = null,
     ): IngestResponse
 
     @GET("documents/{id}")
@@ -36,7 +38,10 @@ interface JarvisApi {
 
     // --- study / academic ---
     @GET("documents")
-    suspend fun listDocuments(@Header("Authorization") auth: String): List<DocumentListItem>
+    suspend fun listDocuments(
+        @Header("Authorization") auth: String,
+        @Query("course_id") courseId: String? = null,
+    ): List<DocumentListItem>
 
     @GET("documents/{id}/questions")
     suspend fun listQuestions(

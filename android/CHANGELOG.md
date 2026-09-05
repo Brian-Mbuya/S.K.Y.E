@@ -5,6 +5,10 @@ wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
 ## Latest
+- Add materials right inside a unit: open a unit, tap ＋ Add material, and Jarvis reads the file, sorts it by type, and links it to that unit — no need to go through chat.
+- Each unit now shows its own materials list with clear labels (Past paper, CAT, Lecture notes, Course outline…) instead of a raw dump.
+
+## 0.1.10
 - Create a practice paper: open a unit and Jarvis writes new exam-style questions from your materials (with a difficulty spread), never copying past papers verbatim.
 - Uploaded documents are now sorted by type and linked to the right unit automatically.
 

@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ingest.api import update_document
+from app.ingest.api import list_documents, update_document
 from app.ingest.classify import DocumentClassification, classify_document
 from app.ingest.schemas import DocumentUpdate
 from app.models import Course, Document, DocumentPage, Question
@@ -116,3 +116,20 @@ async def test_update_document_relinks_questions(db_session: AsyncSession) -> No
     assert refreshed_doc.doc_type == "past_paper"
     question = (await db_session.execute(select(Question).where(Question.id == q.id))).scalar_one()
     assert question.course_id == course.id
+
+
+@pytest.mark.asyncio
+async def test_list_documents_filters_by_course(db_session: AsyncSession) -> None:
+    """The in-unit Materials view fetches only that unit's documents."""
+    course = await _course(db_session)
+    other = await _course(db_session, code="COSC 435")
+    mine = await _doc(db_session, "linked to this unit", course_id=course.id)
+    await _doc(db_session, "linked elsewhere", course_id=other.id)
+    await _doc(db_session, "unlinked entirely")
+
+    scoped = await list_documents(course_id=course.id, user_id="brian", session=db_session)
+    assert [d.id for d in scoped] == [mine.id]
+    assert scoped[0].course_id == course.id
+
+    everything = await list_documents(user_id="brian", session=db_session)
+    assert len(everything) == 3

@@ -71,7 +71,7 @@ private val SUGGESTIONS =
         Suggestion("✅", "Add a task", "Add finish the lab report to my to-do list"),
     )
 
-private fun readUri(context: Context, uri: Uri): Triple<ByteArray, String, String?>? {
+internal fun readUri(context: Context, uri: Uri): Triple<ByteArray, String, String?>? {
     val resolver = context.contentResolver
     val mime = resolver.getType(uri)
     var name = "upload"
