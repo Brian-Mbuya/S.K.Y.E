@@ -10,7 +10,11 @@ if ([string]::IsNullOrWhiteSpace($Destination)) {
     $Destination = Join-Path (Split-Path -Parent $PSScriptRoot) "docker\updates"
 }
 if ([string]::IsNullOrWhiteSpace($SigningDirectory)) {
-    $SigningDirectory = Join-Path $env:APPDATA "Jarvis"
+    # Keep signing material beside the repo (gitignored .signing/), resolved from
+    # the script's own location. AppData is unreliable here: tooling that runs in
+    # an MSIX/AppContainer sandbox virtualizes %APPDATA%, so a keystore written
+    # "to AppData" lands in the sandbox and is invisible to this unsandboxed task.
+    $SigningDirectory = Join-Path (Split-Path -Parent $PSScriptRoot) ".signing"
 }
 
 $temporaryDirectory = Join-Path $env:TEMP ("jarvis-android-release-" + [guid]::NewGuid())
@@ -24,7 +28,10 @@ try {
 
     $manifestPath = Join-Path $temporaryDirectory "version.json"
     $unsignedApk = Join-Path $temporaryDirectory "jarvis-unsigned.apk"
-    $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
+    # Read as UTF-8 explicitly — PS 5.1's default is the ANSI codepage, which
+    # mangles non-ASCII release notes (e.g. the "·" separator) into mojibake.
+    $manifest = [System.IO.File]::ReadAllText($manifestPath, [System.Text.Encoding]::UTF8) |
+        ConvertFrom-Json
     $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $unsignedApk).Hash.ToLowerInvariant()
     $size = (Get-Item -LiteralPath $unsignedApk).Length
 
@@ -52,27 +59,58 @@ try {
         Select-Object -First 1
     if ($null -eq $buildTools) { throw "Android SDK Build Tools are not installed." }
 
+    # apksigner needs a JDK. Fall back to the JBR bundled with Android Studio so
+    # the scheduled task works without a machine-wide JAVA_HOME.
+    if ([string]::IsNullOrWhiteSpace($env:JAVA_HOME) -or -not (Test-Path (Join-Path $env:JAVA_HOME "bin\java.exe"))) {
+        $jbrCandidates = @(
+            (Join-Path $env:ProgramFiles "Android\Android Studio\jbr"),
+            (Join-Path ${env:ProgramFiles(x86)} "Android\Android Studio\jbr"),
+            (Join-Path $env:LOCALAPPDATA "Programs\Android Studio\jbr")
+        )
+        foreach ($candidate in $jbrCandidates) {
+            if ($candidate -and (Test-Path (Join-Path $candidate "bin\java.exe"))) {
+                $env:JAVA_HOME = $candidate
+                break
+            }
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($env:JAVA_HOME)) { throw "No JDK found for apksigner (set JAVA_HOME)." }
+
     $alignedApk = Join-Path $temporaryDirectory "jarvis-aligned.apk"
     $signedApk = Join-Path $temporaryDirectory "jarvis-latest.apk"
-    & (Join-Path $buildTools.FullName "zipalign.exe") -f 4 $unsignedApk $alignedApk
-    if ($LASTEXITCODE -ne 0) { throw "APK alignment failed." }
-    $signArguments = @(
-        "sign",
-        "--ks", $keystore,
-        "--ks-key-alias", $credentials.keyAlias,
-        "--ks-pass", "env:JARVIS_STORE_PASS",
-        "--key-pass", "env:JARVIS_KEY_PASS",
-        "--out", $signedApk,
-        $alignedApk
-    )
-    & (Join-Path $buildTools.FullName "apksigner.bat") @signArguments
-    if ($LASTEXITCODE -ne 0) { throw "APK signing failed." }
-    & (Join-Path $buildTools.FullName "apksigner.bat") verify --verbose $signedApk
-    if ($LASTEXITCODE -ne 0) { throw "Signed APK verification failed." }
+    # zipalign/apksigner (a .bat that spawns a newer JDK) print benign JVM
+    # warnings to stderr. Under ErrorActionPreference=Stop in a non-interactive
+    # task, PowerShell promotes that native stderr to a terminating error, so
+    # relax the preference for just this block. Success is still gated on exit
+    # code, and `throw` remains terminating regardless of the preference.
+    $previousEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & (Join-Path $buildTools.FullName "zipalign.exe") -f 4 $unsignedApk $alignedApk 2>$null
+        if ($LASTEXITCODE -ne 0) { throw "APK alignment failed." }
+        $signArguments = @(
+            "sign",
+            "--ks", $keystore,
+            "--ks-key-alias", $credentials.keyAlias,
+            "--ks-pass", "env:JARVIS_STORE_PASS",
+            "--key-pass", "env:JARVIS_KEY_PASS",
+            "--out", $signedApk,
+            $alignedApk
+        )
+        & (Join-Path $buildTools.FullName "apksigner.bat") @signArguments 2>$null
+        if ($LASTEXITCODE -ne 0) { throw "APK signing failed." }
+        & (Join-Path $buildTools.FullName "apksigner.bat") verify $signedApk 2>$null
+        if ($LASTEXITCODE -ne 0) { throw "Signed APK verification failed." }
+    } finally {
+        $ErrorActionPreference = $previousEap
+    }
 
     $manifest.sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $signedApk).Hash.ToLowerInvariant()
     $manifest.size_bytes = (Get-Item -LiteralPath $signedApk).Length
-    $manifest | ConvertTo-Json -Compress | Set-Content -LiteralPath $manifestPath -Encoding utf8NoBOM
+    # UTF-8 without BOM, compatible with Windows PowerShell 5.1 (its Set-Content
+    # has no utf8NoBOM value, and a BOM would break the server's json.loads).
+    $manifestJson = $manifest | ConvertTo-Json -Compress
+    [System.IO.File]::WriteAllText($manifestPath, $manifestJson, (New-Object System.Text.UTF8Encoding($false)))
 
     New-Item -ItemType Directory -Force -Path $Destination | Out-Null
     $stagedApk = Join-Path $Destination "jarvis-latest.apk.new"
