@@ -383,5 +383,54 @@ class Question(Base):
     text: Mapped[str] = mapped_column(Text)
     marks: Mapped[int | None] = mapped_column(Integer, nullable=True)
     page_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    topic_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("topics.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     verified_by_user: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Attempt(Base):
+    """A self-graded attempt at a :class:`Question`. Analytics aggregate only over
+    attempts whose question is ``verified_by_user`` (the V3 data-integrity rule)."""
+
+    __tablename__ = "attempts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    question_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("questions.id", ondelete="CASCADE"), index=True
+    )
+    is_correct: Mapped[bool] = mapped_column(Boolean)
+    confidence: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+
+
+class ReviewState(Base):
+    """FSRS spaced-repetition state for one question (one row per user+question).
+
+    ``card_json`` is the serialised py-fsrs Card (source of truth for scheduling);
+    ``due_at`` / ``stability`` / ``difficulty`` are denormalised for querying.
+    """
+
+    __tablename__ = "review_states"
+    __table_args__ = (
+        UniqueConstraint("user_id", "question_id", name="uq_review_states_user_question"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    question_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("questions.id", ondelete="CASCADE"), index=True
+    )
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    stability: Mapped[float] = mapped_column(Float, default=0.0)
+    difficulty: Mapped[float] = mapped_column(Float, default=0.0)
+    reps: Mapped[int] = mapped_column(Integer, default=0)
+    card_json: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
