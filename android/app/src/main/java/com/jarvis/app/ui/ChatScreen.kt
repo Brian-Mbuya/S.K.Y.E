@@ -254,9 +254,7 @@ private fun EmptyState(onSuggestion: (String) -> Unit, onAttach: () -> Unit) {
         SUGGESTIONS.forEach { suggestion ->
             SuggestionRow(suggestion.icon, suggestion.label) { onSuggestion(suggestion.prompt) }
         }
-        SuggestionRow("", "Upload a past paper or notes", onAttach)
-        SuggestionRow("", "Upload an Oraimo screenshot", onAttach)
-        Text("Oraimo sync is not connected. Upload a screenshot from the app to discuss the data shown.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SuggestionRow("", "Upload a past paper, notes, or a screenshot", onAttach)
     }
 }
 
