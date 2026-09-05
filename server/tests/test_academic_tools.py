@@ -69,22 +69,24 @@ async def test_get_class_schedule_resolves_name_and_filters_day(db_session: Asyn
         "get_class_schedule", {"course": "Cryptography"}, trust_context=TrustContext(), ctx=ctx
     )
     assert by_name.status == "ok"
-    assert len(by_name.content) == 1
-    assert by_name.content[0]["course_code"] == "COSC 464"
-    assert by_name.content[0]["weekday_name"] == "Tuesday"
-    assert by_name.content[0]["start_time"] == "10:00"
+    events = by_name.content["events"]
+    assert len(events) == 1
+    assert events[0]["course_code"] == "COSC 464"
+    assert events[0]["weekday_name"] == "Tuesday"
+    assert events[0]["start_time"] == "10:00"
 
-    # Filter by a day the class isn't on -> authoritative "no record" (empty).
+    # Filter by a day the class isn't on -> authoritative "no record" + a note.
     monday = await execute_tool(
         "get_class_schedule",
         {"course": "Cryptography", "day": "Monday"},
         trust_context=TrustContext(),
         ctx=ctx,
     )
-    assert monday.content == []
+    assert monday.content["events"] == []
+    assert "note" in monday.content
 
     # Matching by weekday name "tuesday" also works.
     by_day = await execute_tool(
         "get_class_schedule", {"day": "tuesday"}, trust_context=TrustContext(), ctx=ctx
     )
-    assert len(by_day.content) == 1
+    assert len(by_day.content["events"]) == 1

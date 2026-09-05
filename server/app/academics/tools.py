@@ -37,15 +37,24 @@ async def get_next_class(ctx: ToolContext) -> dict[str, str | int] | None:
 
 
 @jarvis_tool(risk=Risk.READ)
-async def get_class_schedule(
-    ctx: ToolContext, course: str = "", day: str = ""
-) -> list[dict[str, str | int]]:
+async def get_class_schedule(ctx: ToolContext, course: str = "", day: str = "") -> dict[str, Any]:
     """Look up weekly class times from the timetable. Use this for "when is my X
     lecture" / "what's on Tuesday". Filter by course (code or name, e.g. "COSC 464"
-    or "Cryptography") and/or day (a name like "Tuesday" or 0-6 with Monday=0).
-    Both empty returns the whole weekly timetable. An empty list means no
-    authoritative timetable entry exists for that filter — say so, don't guess."""
-    return await class_schedule(ctx.session, ctx.user_id, course=course, day=day)
+    or "Cryptography") and/or day (a name like "Tuesday" or 0-6 with Monday=0);
+    both empty returns the whole weekly timetable. Call this ONCE; if events is
+    empty there is no authoritative timetable record — tell the user it isn't in
+    their timetable and never invent a time."""
+    events = await class_schedule(ctx.session, ctx.user_id, course=course, day=day)
+    if not events:
+        return {
+            "events": [],
+            "note": (
+                "No matching timetable entry. There is no authoritative record for this "
+                "filter — tell the user this class isn't in their stored timetable and do "
+                "not guess a time. Do not call this tool again for the same question."
+            ),
+        }
+    return {"events": events}
 
 
 @jarvis_tool(risk=Risk.READ)
