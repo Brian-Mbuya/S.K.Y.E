@@ -48,8 +48,20 @@ jobs:
           cp app/build/outputs/apk/release/app-release-unsigned.apk jarvis-unsigned.apk
           SHA256=$(sha256sum jarvis-unsigned.apk | cut -d ' ' -f 1)
           SIZE=$(stat -c %s jarvis-unsigned.apk)
-          printf '{"version_code":%s,"version_name":"%s","sha256":"%s","size_bytes":%s,"notes":"Wireless build from main","published_at":"%s"}\n' \
-            "$VERSION_CODE" "$VERSION_NAME" "$SHA256" "$SIZE" "$PUBLISHED_AT" > version.json
+          # Release notes = the top "## " section of android/CHANGELOG.md,
+          # bullets joined with " · ". jq handles all JSON escaping.
+          NOTES=$(awk 'f && /^## /{exit} /^## /{f=1;next} f && NF{sub(/^[-*][ ]*/,"");printf "%s%s",sep,$0;sep=" · "}' CHANGELOG.md)
+          [ -z "$NOTES" ] && NOTES="Wireless build from main"
+          jq -n \
+            --argjson version_code "$VERSION_CODE" \
+            --arg version_name "$VERSION_NAME" \
+            --arg sha256 "$SHA256" \
+            --argjson size_bytes "$SIZE" \
+            --arg notes "$NOTES" \
+            --arg published_at "$PUBLISHED_AT" \
+            '{version_code:$version_code,version_name:$version_name,sha256:$sha256,size_bytes:$size_bytes,notes:$notes,published_at:$published_at}' \
+            > version.json
+          cat version.json
 
       - name: Publish private latest release
         env:

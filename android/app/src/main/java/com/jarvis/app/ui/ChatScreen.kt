@@ -47,7 +47,11 @@ fun ChatScreen() {
             modifier = Modifier.weight(1f).fillMaxWidth().padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(state.messages) { message -> MessageBubble(message) }
+            if (state.messages.isEmpty()) {
+                item { EmptyState() }
+            } else {
+                items(state.messages) { message -> MessageBubble(message) }
+            }
         }
         state.error?.let { error ->
             Text(
@@ -72,6 +76,26 @@ fun ChatScreen() {
                 Text(if (state.sending) "…" else "Send")
             }
         }
+    }
+}
+
+@Composable
+private fun EmptyState() {
+    Column(
+        Modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Hi, I'm Jarvis 👋", style = MaterialTheme.typography.titleMedium)
+        Text("Ask me to help with any of these:", style = MaterialTheme.typography.bodyMedium)
+        listOf(
+            "📅  Timetable — “what's my next class?”",
+            "⏰  Reminders — “remind me to submit the lab at 5pm”",
+            "🎓  Grades — “what do I need on the final to hit 70 in CS101?”",
+            "📄  Documents — share a past paper or notes and I'll read them",
+            "🗒️  Notes & memory — “remember my admission number is …”",
+            "✅  Tasks — “add finish the lab report to my to-do list”",
+        )
+            .forEach { line -> Text(line, style = MaterialTheme.typography.bodyMedium) }
     }
 }
 
