@@ -11,6 +11,10 @@ class OcrResult(BaseModel):
     """Structured output of a single multimodal OCR call over one page image."""
 
     text: str = Field(description="All text read from the page, in reading order.")
+    visual_description: str = Field(
+        default="",
+        description="Visible objects, charts and spatial relationships; no guesses.",
+    )
     confidence: float = Field(
         ge=0.0, le=1.0, description="0..1 self-estimate of transcription quality."
     )
