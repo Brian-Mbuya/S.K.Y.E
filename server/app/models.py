@@ -107,7 +107,7 @@ class Profile(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    tz: Mapped[str] = mapped_column(String(64), default="UTC")
+    tz: Mapped[str] = mapped_column(String(64), default="Africa/Nairobi")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -193,7 +193,7 @@ class Reminder(Base):
     user_id: Mapped[str] = mapped_column(String(255), index=True)
     text: Mapped[str] = mapped_column(Text)
     rrule: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    tz: Mapped[str] = mapped_column(String(64), default="UTC")
+    tz: Mapped[str] = mapped_column(String(64), default="Africa/Nairobi")
     dtstart: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     next_fire_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, index=True

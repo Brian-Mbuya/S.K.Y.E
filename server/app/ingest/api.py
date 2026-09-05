@@ -63,7 +63,7 @@ async def ingest_document(
     settings: Settings = Depends(get_settings),
     session: AsyncSession = Depends(get_session),
 ) -> IngestResponse:
-    data = await file.read()
+    data = await file.read(_MAX_UPLOAD_BYTES + 1)
     if not data:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Empty upload.")
     if len(data) > _MAX_UPLOAD_BYTES:
@@ -75,6 +75,17 @@ async def ingest_document(
     sha256 = sha256_hex(data)
     existing = await find_duplicate(session, user_id=user_id, sha256=sha256)
     if existing is not None:
+        # A fresh upload explicitly retries failed or unreadable OCR using its bytes.
+        readable = await session.scalar(
+            select(DocumentPage.id)
+            .where(DocumentPage.document_id == existing.id, DocumentPage.text != "")
+            .limit(1)
+        )
+        if existing.ocr_status == "error" or (existing.ocr_status == "done" and readable is None):
+            existing.ocr_status = "pending"
+            existing.error = None
+            await session.commit()
+            background_tasks.add_task(_process_in_background, existing.id, data, settings)
         return IngestResponse(
             document_id=existing.id,
             status=existing.ocr_status,
