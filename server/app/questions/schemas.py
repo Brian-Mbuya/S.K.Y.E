@@ -43,3 +43,21 @@ class QuestionUpdate(BaseModel):
     number: str | None = None
     text: str | None = None
     marks: int | None = None
+
+
+class GeneratedQuestionOut(BaseModel):
+    id: str
+    number: str
+    text: str
+    marks: int | None = None
+    difficulty: str | None = None
+
+
+class PracticePaperResponse(BaseModel):
+    course_id: str
+    grounded: bool
+    generated: int
+    total_marks: int
+    difficulty_distribution: dict[str, int]
+    note: str
+    questions: list[GeneratedQuestionOut]

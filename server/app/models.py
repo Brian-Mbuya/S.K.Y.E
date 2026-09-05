@@ -373,8 +373,9 @@ class Question(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(String(255), index=True)
-    document_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    # Nullable: a generated practice question has no single source document.
+    document_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=True, index=True
     )
     course_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("courses.id", ondelete="SET NULL"), nullable=True, index=True
@@ -386,6 +387,9 @@ class Question(Base):
     topic_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("topics.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    # generated=True for Jarvis-authored practice questions; False for extracted.
+    generated: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    difficulty: Mapped[str | None] = mapped_column(String(16), nullable=True)
     verified_by_user: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

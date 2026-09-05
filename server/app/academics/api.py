@@ -31,6 +31,8 @@ from app.brain.provider import BrainProvider
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.models import Course, TimetableEvent
+from app.questions.generate import generate_practice
+from app.questions.schemas import GeneratedQuestionOut, PracticePaperResponse
 
 router = APIRouter(prefix="/academics", tags=["academics"])
 
@@ -52,6 +54,59 @@ async def get_units(
 ) -> list[UnitCard]:
     """All of the user's units with real material/question/attempt counts."""
     return await unit_cards(session, user_id)
+
+
+@router.post("/units/{course_id}/practice", response_model=PracticePaperResponse)
+async def generate_practice_paper(
+    course_id: str,
+    count: int = 5,
+    user_id: str = Depends(get_current_user_id),
+    settings: Settings = Depends(get_settings),
+    session: AsyncSession = Depends(get_session),
+) -> PracticePaperResponse:
+    """Generate a NEW practice paper for a unit, grounded in its materials."""
+    if not settings.gemini_api_key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No GEMINI_API_KEY configured on the server.",
+        )
+    brain = await build_brain(session, settings)
+    try:
+        created, grounded = await generate_practice(
+            session, user_id, course_id, brain=brain, count=count
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    await session.commit()
+
+    distribution: dict[str, int] = {}
+    for question in created:
+        key = question.difficulty or "medium"
+        distribution[key] = distribution.get(key, 0) + 1
+    note = (
+        "Generated using patterns found in your uploaded past papers and notes."
+        if grounded
+        else "A general practice paper — upload past papers and notes for this unit so I can "
+        "match your exams."
+    )
+    return PracticePaperResponse(
+        course_id=course_id,
+        grounded=grounded,
+        generated=len(created),
+        total_marks=sum(q.marks or 0 for q in created),
+        difficulty_distribution=distribution,
+        note=note,
+        questions=[
+            GeneratedQuestionOut(
+                id=q.id,
+                number=q.number,
+                text=q.text,
+                marks=q.marks,
+                difficulty=q.difficulty,
+            )
+            for q in created
+        ],
+    )
 
 
 _PREVIEW_PURPOSE = "timetable_import"

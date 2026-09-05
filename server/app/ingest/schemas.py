@@ -56,3 +56,11 @@ class DocumentListItem(BaseModel):
     ocr_status: str
     page_count: int
     created_at: datetime
+
+
+class DocumentUpdate(BaseModel):
+    """Manual correction of a document's classification / unit link. An empty
+    string for course_id unlinks it."""
+
+    course_id: str | None = None
+    doc_type: str | None = None
