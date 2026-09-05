@@ -5,6 +5,10 @@ wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
 ## Latest
+- Create a practice paper: open a unit and Jarvis writes new exam-style questions from your materials (with a difficulty spread), never copying past papers verbatim.
+- Uploaded documents are now sorted by type and linked to the right unit automatically.
+
+## 0.1.9
 - New home: a Today dashboard that greets you and shows your next class, deadlines, and a suggestion — before you type anything.
 - New navigation: Today, Study, Jarvis, and Tasks; Settings moved to the top-right gear.
 - Study is now organised by your units, each with materials, questions, and progress.

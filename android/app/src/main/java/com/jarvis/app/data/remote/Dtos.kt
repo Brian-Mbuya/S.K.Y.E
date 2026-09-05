@@ -206,3 +206,23 @@ data class TaskDto(
 
 @Serializable
 data class TaskCreate(val title: String, val detail: String? = null)
+
+@Serializable
+data class GeneratedQuestionDto(
+    val id: String,
+    val number: String = "",
+    val text: String,
+    val marks: Int? = null,
+    val difficulty: String? = null,
+)
+
+@Serializable
+data class PracticePaperDto(
+    @SerialName("course_id") val courseId: String,
+    val grounded: Boolean = false,
+    val generated: Int = 0,
+    @SerialName("total_marks") val totalMarks: Int = 0,
+    @SerialName("difficulty_distribution") val difficultyDistribution: Map<String, Int> = emptyMap(),
+    val note: String = "",
+    val questions: List<GeneratedQuestionDto> = emptyList(),
+)

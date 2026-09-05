@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -392,8 +393,52 @@ private fun UnitView(state: StudyUiState, vm: StudyViewModel) {
                 }
             }
             item {
-                Button(onClick = vm::startReview, modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = { vm.generatePractice(unit.id) },
+                    enabled = !state.generating,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (state.generating) "Generating…" else "Create a practice paper")
+                }
+            }
+            item {
+                OutlinedButton(onClick = vm::startReview, modifier = Modifier.fillMaxWidth()) {
                     Text("Practice due questions")
+                }
+            }
+            state.practicePaper?.let { paper ->
+                item {
+                    Card(
+                        Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        ),
+                    ) {
+                        Column(
+                            Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text("✦ Practice paper (AI generated)", style = MaterialTheme.typography.titleMedium)
+                            Text("${paper.generated} questions · ${paper.totalMarks} marks")
+                            Text(paper.note, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                items(paper.questions) { q ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                (if (q.number.isNotBlank()) "${q.number}. " else "") + q.text,
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Text(
+                                (q.marks?.let { "$it marks" } ?: "") +
+                                    (q.difficulty?.let { " · $it" } ?: ""),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
                 }
             }
         }
