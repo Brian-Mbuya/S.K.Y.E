@@ -26,6 +26,7 @@ from app.questions.api import router as questions_router
 from app.retrieval.api import router as retrieval_router
 from app.scheduling.scheduler import start_scheduler, stop_scheduler
 from app.study.api import router as study_router
+from app.tasks_api import router as tasks_router
 
 # Surface app INFO logs (scheduler fires, brain cost/latency, extraction) to stdout.
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -54,6 +55,7 @@ app.include_router(ingest_router)
 app.include_router(questions_router)
 app.include_router(study_router)
 app.include_router(retrieval_router)
+app.include_router(tasks_router)
 app.include_router(app_updates_router)
 
 
