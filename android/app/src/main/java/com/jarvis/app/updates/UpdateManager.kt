@@ -9,6 +9,7 @@ import com.jarvis.app.BuildConfig
 import com.jarvis.app.settings.SettingsStore
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,7 +52,13 @@ class UpdateManager(
     private val context: Context,
     private val settingsStore: SettingsStore,
 ) {
-    private val client = OkHttpClient()
+    private val client =
+        OkHttpClient.Builder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .callTimeout(300, TimeUnit.SECONDS) // room for the multi-MB APK download
+            .build()
     private val json = Json { ignoreUnknownKeys = true }
     private val _state = MutableStateFlow(UpdateUiState())
     val state: StateFlow<UpdateUiState> = _state

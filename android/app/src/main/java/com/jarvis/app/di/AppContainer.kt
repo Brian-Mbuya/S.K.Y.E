@@ -6,6 +6,7 @@ import com.jarvis.app.data.local.JarvisDatabase
 import com.jarvis.app.data.remote.JarvisApi
 import com.jarvis.app.settings.SettingsStore
 import com.jarvis.app.updates.UpdateManager
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -28,8 +29,16 @@ class AppContainer(context: Context) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    // A chat turn runs the model plus up to three tool rounds server-side, so a
+    // reply can take well over OkHttp's 10s default read timeout — the cause of
+    // slow prompts silently "not going through". Give the socket room to wait.
     private val okHttp =
         OkHttpClient.Builder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .callTimeout(180, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .addInterceptor(
                 HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC }
             )

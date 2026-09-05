@@ -87,7 +87,14 @@ fun SettingsScreen() {
         ) {
             Text(if (updateState.checking) "Checking…" else "Check for updates")
         }
-        if (updateState.available != null) {
+        updateState.available?.let { update ->
+            Text(
+                "What's new in ${update.versionName}",
+                style = MaterialTheme.typography.titleSmall,
+            )
+            if (update.notes.isNotBlank()) {
+                Text(update.notes, style = MaterialTheme.typography.bodySmall)
+            }
             Button(
                 onClick = { scope.launch { app.container.updates.downloadAndInstall() } },
                 enabled = !updateState.downloading,
