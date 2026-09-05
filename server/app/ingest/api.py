@@ -84,19 +84,39 @@ async def ingest_document(
             detail=f"File exceeds the {_MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit.",
         )
 
+    linked_course_id: str | None = None
+    if course_id is not None:
+        course = await session.get(Course, course_id)
+        if course is None or course.user_id != user_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found.")
+        linked_course_id = course.id
+
     sha256 = sha256_hex(data)
     existing = await find_duplicate(session, user_id=user_id, sha256=sha256)
     if existing is not None:
+        relinked = linked_course_id is not None and existing.course_id != linked_course_id
+        if relinked:
+            existing.course_id = linked_course_id
+            await session.execute(
+                update(Question)
+                .where(Question.document_id == existing.id)
+                .values(course_id=linked_course_id)
+            )
         # A fresh upload explicitly retries failed or unreadable OCR using its bytes.
         readable = await session.scalar(
             select(DocumentPage.id)
             .where(DocumentPage.document_id == existing.id, DocumentPage.text != "")
             .limit(1)
         )
-        if existing.ocr_status == "error" or (existing.ocr_status == "done" and readable is None):
+        retry_ocr = existing.ocr_status == "error" or (
+            existing.ocr_status == "done" and readable is None
+        )
+        if retry_ocr:
             existing.ocr_status = "pending"
             existing.error = None
+        if relinked or retry_ocr:
             await session.commit()
+        if retry_ocr:
             background_tasks.add_task(_process_in_background, existing.id, data, settings)
         return IngestResponse(
             document_id=existing.id,
@@ -107,7 +127,7 @@ async def ingest_document(
 
     doc = Document(
         user_id=user_id,
-        course_id=course_id,
+        course_id=linked_course_id,
         doc_type=doc_type,
         filename=file.filename or "upload",
         content_type=file.content_type,
@@ -124,26 +144,22 @@ async def ingest_document(
 
 @router.get("", response_model=list[DocumentListItem])
 async def list_documents(
+    course_id: str | None = None,
     user_id: str = Depends(get_current_user_id),
     session: AsyncSession = Depends(get_session),
 ) -> list[DocumentListItem]:
-    rows = (
-        (
-            await session.execute(
-                select(Document)
-                .where(Document.user_id == user_id)
-                .order_by(Document.created_at.desc())
-                .limit(200)
-            )
-        )
-        .scalars()
-        .all()
-    )
+    stmt = select(Document).where(Document.user_id == user_id)
+    if course_id is not None:
+        # Scope to one unit's materials (the in-unit Study view).
+        stmt = stmt.where(Document.course_id == course_id)
+    stmt = stmt.order_by(Document.created_at.desc()).limit(200)
+    rows = (await session.execute(stmt)).scalars().all()
     return [
         DocumentListItem(
             id=d.id,
             filename=d.filename,
             doc_type=d.doc_type,
+            course_id=d.course_id,
             ocr_status=d.ocr_status,
             page_count=d.page_count,
             created_at=d.created_at,
@@ -220,6 +236,7 @@ async def update_document(
         id=doc.id,
         filename=doc.filename,
         doc_type=doc.doc_type,
+        course_id=doc.course_id,
         ocr_status=doc.ocr_status,
         page_count=doc.page_count,
         created_at=doc.created_at,

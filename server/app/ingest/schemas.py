@@ -53,6 +53,7 @@ class DocumentListItem(BaseModel):
     id: str
     filename: str
     doc_type: str
+    course_id: str | None = None
     ocr_status: str
     page_count: int
     created_at: datetime

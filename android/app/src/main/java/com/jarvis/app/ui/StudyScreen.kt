@@ -1,5 +1,8 @@
 package com.jarvis.app.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,9 +41,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.JarvisApp
+import com.jarvis.app.data.remote.DocumentListItem
 import com.jarvis.app.data.remote.QuestionDto
 import com.jarvis.app.data.remote.UnitCardDto
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun StudyScreen() {
@@ -153,7 +161,8 @@ private fun HubView(state: StudyUiState, vm: StudyViewModel) {
                     Column(Modifier.padding(14.dp)) {
                         Text(doc.filename, style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "${doc.docType} · ${doc.pageCount} pages · ${doc.ocrStatus}",
+                            "${docTypeLabel(doc.docType)} · ${doc.pageCount} pages · " +
+                                ocrStatusLabel(doc.ocrStatus),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -338,9 +347,70 @@ private fun UnitCardRow(unit: UnitCardDto, onClick: () -> Unit) {
     }
 }
 
+private fun docTypeLabel(docType: String): String =
+    when (docType) {
+        "course_outline" -> "Course outline"
+        "lecture_notes" -> "Lecture notes"
+        "past_paper" -> "Past paper"
+        "cat" -> "CAT"
+        "assignment" -> "Assignment"
+        "timetable" -> "Timetable"
+        else -> "Material"
+    }
+
+private fun ocrStatusLabel(status: String): String =
+    when (status) {
+        "done" -> "ready"
+        "pending" -> "processing…"
+        "error" -> "couldn't read"
+        else -> status
+    }
+
+@Composable
+private fun MaterialRow(doc: DocumentListItem, onClick: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth().clickable { onClick() },
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(doc.filename, style = MaterialTheme.typography.bodyLarge, maxLines = 2)
+            Text(
+                "${docTypeLabel(doc.docType)} · ${doc.pageCount} pages · ${ocrStatusLabel(doc.ocrStatus)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 @Composable
 private fun UnitView(state: StudyUiState, vm: StudyViewModel) {
     val unit = state.selectedUnit
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var readingFile by remember { mutableStateOf(false) }
+    val picker =
+        rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+            if (uri != null) {
+                readingFile = true
+                scope.launch {
+                    try {
+                        val file = withContext(Dispatchers.IO) { readUri(context, uri) }
+                        if (file == null) vm.reportError("Could not open this file. Please choose it again.")
+                        else vm.addMaterialToSelectedUnit(file.first, file.second, file.third)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        vm.reportError(e.message ?: "Could not read this file.")
+                    } finally {
+                        readingFile = false
+                    }
+                }
+            }
+        }
+    val uploading = state.uploadingMaterial || readingFile
+
     Column(Modifier.fillMaxSize()) {
         TopBar(unit?.code ?: "Unit", vm::back)
         if (unit == null) {
@@ -382,15 +452,38 @@ private fun UnitView(state: StudyUiState, vm: StudyViewModel) {
                     }
                 }
             }
-            if (unit.materialsCount == 0) {
+            item {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Materials", style = MaterialTheme.typography.titleMedium)
+                    Button(onClick = { picker.launch("*/*") }, enabled = !uploading) {
+                        Text(if (uploading) "Adding…" else "＋ Add material")
+                    }
+                }
+            }
+            if (uploading) {
                 item {
                     Text(
-                        "No materials yet for this unit. Upload a past paper in the Documents list and " +
-                            "it'll show here once linked to ${unit.code}.",
+                        if (readingFile) "Opening file…" else "Uploading and reading…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (state.unitDocuments.isEmpty()) {
+                item {
+                    Text(
+                        "No materials yet. Tap ＋ Add material to bring in this unit's notes, past " +
+                            "papers, CATs, or the course outline — Jarvis reads and sorts them for you.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            } else {
+                items(state.unitDocuments) { doc -> MaterialRow(doc) { vm.openDocument(doc) } }
             }
             item {
                 Button(
