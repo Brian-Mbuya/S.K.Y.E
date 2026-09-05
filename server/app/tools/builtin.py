@@ -17,10 +17,15 @@ from app.tools.registry import ToolContext, jarvis_tool
 
 
 @jarvis_tool(risk=Risk.READ)
-async def get_current_time() -> dict[str, str]:
-    """Return the current UTC date and time. Use for "what time/day is it"."""
-    now = datetime.now(UTC)
-    return {"utc": now.isoformat(), "weekday": now.strftime("%A")}
+async def get_current_time(timezone: str = "Africa/Nairobi") -> dict[str, str]:
+    """Return local date/time. Defaults to East Africa Time; use device timezone if provided."""
+    now = datetime.now(ZoneInfo(timezone))
+    return {
+        "local": now.isoformat(),
+        "timezone": timezone,
+        "utc": now.astimezone(UTC).isoformat(),
+        "weekday": now.strftime("%A"),
+    }
 
 
 # --- notes ---------------------------------------------------------------------
@@ -103,6 +108,19 @@ async def forget(query: str, ctx: ToolContext) -> dict[str, int]:
     return {"forgotten": len(rows)}
 
 
+@jarvis_tool(risk=Risk.READ)
+async def search_memory(ctx: ToolContext, query: str = "") -> list[dict[str, Any]]:
+    """Recall durable facts saved about the user. Pass a query to filter by text, or
+    leave it empty for the most important recent facts. Forgotten facts are never
+    returned. Use this before saying you don't know something about the user."""
+    stmt = select(Memory).where(Memory.user_id == ctx.user_id, Memory.valid_to.is_(None))
+    if query.strip():
+        stmt = stmt.where(Memory.content.ilike(f"%{query.strip()}%"))
+    stmt = stmt.order_by(Memory.importance.desc(), Memory.created_at.desc()).limit(10)
+    rows = (await ctx.session.execute(stmt)).scalars().all()
+    return [{"id": m.id, "fact": m.content, "importance": m.importance} for m in rows]
+
+
 # --- profile & preferences -----------------------------------------------------
 
 
@@ -113,7 +131,7 @@ async def get_profile(ctx: ToolContext) -> dict[str, str | None]:
         await ctx.session.execute(select(Profile).where(Profile.user_id == ctx.user_id))
     ).scalar_one_or_none()
     if profile is None:
-        return {"display_name": None, "tz": "UTC"}
+        return {"display_name": None, "tz": "Africa/Nairobi"}
     return {"display_name": profile.display_name, "tz": profile.tz}
 
 
@@ -131,6 +149,19 @@ async def set_preference(key: str, value: str, ctx: ToolContext) -> dict[str, st
         existing.value = value
     await ctx.session.flush()
     return {"key": key, "value": value}
+
+
+@jarvis_tool(risk=Risk.READ)
+async def get_preferences(ctx: ToolContext, key: str = "") -> dict[str, Any]:
+    """Read the user's saved preferences as key/value pairs. Pass a key to read just
+    that one, or leave it empty to read them all. Use this before asking the user for
+    a setting you may already have."""
+    stmt = select(Preference).where(Preference.user_id == ctx.user_id)
+    if key.strip():
+        stmt = stmt.where(Preference.key == key.strip())
+    stmt = stmt.order_by(Preference.key).limit(100)
+    rows = (await ctx.session.execute(stmt)).scalars().all()
+    return {p.key: p.value for p in rows}
 
 
 # --- tasks ---------------------------------------------------------------------
@@ -181,7 +212,7 @@ def _parse_fire_at(fire_at: str, tz_name: str) -> datetime:
 
 @jarvis_tool(risk=Risk.WRITE)
 async def create_reminder(
-    text: str, fire_at: str, ctx: ToolContext, rrule: str = "", tz: str = "UTC"
+    text: str, fire_at: str, ctx: ToolContext, rrule: str = "", tz: str = "Africa/Nairobi"
 ) -> dict[str, str]:
     """Schedule a reminder. Pass fire_at as an ISO 8601 datetime (the first time
     it should fire) and, for a repeating reminder, an RFC 5545 rrule string like
