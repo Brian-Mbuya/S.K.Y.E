@@ -27,7 +27,7 @@ from app.brain.model_config import build_brain
 from app.config import Settings, get_settings
 from app.db import SessionLocal, get_session
 from app.ingest.pipeline import find_duplicate, process_document, sha256_hex
-from app.ingest.schemas import DocumentStatusResponse, IngestResponse
+from app.ingest.schemas import DocumentListItem, DocumentStatusResponse, IngestResponse
 from app.models import Document, DocumentPage
 
 logger = logging.getLogger(__name__)
@@ -108,6 +108,36 @@ async def ingest_document(
 
     background_tasks.add_task(_process_in_background, doc.id, data, settings)
     return IngestResponse(document_id=doc.id, status=doc.ocr_status, sha256=sha256)
+
+
+@router.get("", response_model=list[DocumentListItem])
+async def list_documents(
+    user_id: str = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_session),
+) -> list[DocumentListItem]:
+    rows = (
+        (
+            await session.execute(
+                select(Document)
+                .where(Document.user_id == user_id)
+                .order_by(Document.created_at.desc())
+                .limit(200)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [
+        DocumentListItem(
+            id=d.id,
+            filename=d.filename,
+            doc_type=d.doc_type,
+            ocr_status=d.ocr_status,
+            page_count=d.page_count,
+            created_at=d.created_at,
+        )
+        for d in rows
+    ]
 
 
 @router.get("/{document_id}", response_model=DocumentStatusResponse)

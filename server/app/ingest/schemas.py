@@ -45,3 +45,14 @@ class DocumentStatusResponse(BaseModel):
     created_at: datetime
     # Count of pages read by each engine: native / gemini / skipped / error.
     engines: dict[str, int] = Field(default_factory=dict)
+
+
+class DocumentListItem(BaseModel):
+    """A row in the user's document list."""
+
+    id: str
+    filename: str
+    doc_type: str
+    ocr_status: str
+    page_count: int
+    created_at: datetime
