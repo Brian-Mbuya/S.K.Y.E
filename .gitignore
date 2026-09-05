@@ -9,6 +9,10 @@ venv/
 .env
 .env.*
 !.env.example
+# Android release signing material — the keystore is the app's identity; never commit it
+.signing/
+*.jks
+*.keystore
 
 # Tooling caches
 .pytest_cache/
