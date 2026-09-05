@@ -5,11 +5,14 @@ wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
 ## Latest
-- Real-time context: your local time and location now stay attached
-  automatically, so Jarvis always knows the time and roughly where you are.
+- Jarvis now explains when it can't do something instead of replying blank.
+- Real-time location stays on automatically in the background; tap "Turn off" any time.
+- Cleaned up the upload prompts (removed the Oraimo placeholder).
+
+## 0.1.5
+- Real-time context: your local time and location stay attached automatically.
 - Attach documents or a screenshot to any message and Jarvis reads them.
-- Replies now render basic formatting (bold, headings, code).
-- Location runs quietly in the background; tap "Turn off" any time.
+- Replies render basic formatting (bold, headings, code).
 
 ## 0.1.4
 - Redesigned chat into an agent screen: tap a suggestion to start.
