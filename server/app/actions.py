@@ -10,6 +10,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import get_current_user_id
@@ -22,6 +24,15 @@ from app.tools.executor import execute_approved
 from app.tools.registry import ToolContext
 
 router = APIRouter()
+
+
+class PendingActionOut(BaseModel):
+    id: str
+    tool: str
+    summary: str
+    status: str
+    created_at: datetime
+    expires_at: datetime | None = None
 
 
 @dataclass
@@ -83,6 +94,36 @@ async def reject_pending(session: AsyncSession, action_id: str, *, user_id: str)
         pending.status = "rejected"
         await session.commit()
     return ApprovalResult("rejected")
+
+
+@router.get("/actions/pending", response_model=list[PendingActionOut])
+async def list_pending(
+    user_id: str = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_session),
+) -> list[PendingActionOut]:
+    rows = (
+        (
+            await session.execute(
+                select(PendingAction)
+                .where(PendingAction.user_id == user_id, PendingAction.status == "pending")
+                .order_by(PendingAction.created_at.desc())
+                .limit(50)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [
+        PendingActionOut(
+            id=p.id,
+            tool=p.tool,
+            summary=p.summary,
+            status=p.status,
+            created_at=p.created_at,
+            expires_at=p.expires_at,
+        )
+        for p in rows
+    ]
 
 
 @router.post("/actions/{action_id}/approve")
