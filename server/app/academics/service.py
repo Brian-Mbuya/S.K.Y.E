@@ -10,13 +10,77 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.academics.schemas import GradeSummary, GradeTarget
 from app.models import Assessment, Course, Profile, TimetableEvent
 
 _DEFAULT_TARGETS = (50.0, 60.0, 70.0, 80.0)
+_WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+_WEEKDAY_LOOKUP = {
+    "monday": 0,
+    "mon": 0,
+    "tuesday": 1,
+    "tue": 1,
+    "tues": 1,
+    "wednesday": 2,
+    "wed": 2,
+    "thursday": 3,
+    "thu": 3,
+    "thur": 3,
+    "thurs": 3,
+    "friday": 4,
+    "fri": 4,
+    "saturday": 5,
+    "sat": 5,
+    "sunday": 6,
+    "sun": 6,
+}
+
+
+def parse_weekday(value: str) -> int | None:
+    """Parse "Tuesday" / "tue" / "1" to a weekday index (Monday=0), or None."""
+    text = value.strip().lower()
+    if not text:
+        return None
+    if text.isdigit():
+        number = int(text)
+        return number if 0 <= number <= 6 else None
+    return _WEEKDAY_LOOKUP.get(text)
+
+
+async def class_schedule(
+    session: AsyncSession,
+    user_id: str,
+    *,
+    course: str = "",
+    day: str = "",
+) -> list[dict[str, str | int]]:
+    """Weekly class times, optionally filtered by course (code or name) and day.
+
+    Empty filters return the whole weekly timetable. Course matches a code or
+    title substring, so "Cryptography" resolves the same event as "COSC 464".
+    """
+    stmt = (
+        select(TimetableEvent, Course)
+        .join(Course, Course.id == TimetableEvent.course_id)
+        .where(TimetableEvent.user_id == user_id)
+    )
+    if course.strip():
+        pattern = f"%{course.strip()}%"
+        stmt = stmt.where(or_(Course.code.ilike(pattern), Course.title.ilike(pattern)))
+    weekday = parse_weekday(day)
+    if weekday is not None:
+        stmt = stmt.where(TimetableEvent.weekday == weekday)
+    stmt = stmt.order_by(TimetableEvent.weekday, TimetableEvent.start_time)
+    rows = (await session.execute(stmt)).all()
+    result: list[dict[str, str | int]] = []
+    for event, matched_course in rows:
+        payload = _event_payload(event, matched_course)
+        payload["weekday_name"] = _WEEKDAY_NAMES[event.weekday]
+        result.append(payload)
+    return result
 
 
 async def _user_timezone(session: AsyncSession, user_id: str) -> ZoneInfo:
