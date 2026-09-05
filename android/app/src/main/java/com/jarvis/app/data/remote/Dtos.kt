@@ -51,3 +51,100 @@ data class DeviceLocation(
     @SerialName("accuracy_m") val accuracyM: Float,
     @SerialName("captured_at") val capturedAt: String,
 )
+
+@Serializable
+data class DocumentListItem(
+    val id: String,
+    val filename: String,
+    @SerialName("doc_type") val docType: String,
+    @SerialName("ocr_status") val ocrStatus: String,
+    @SerialName("page_count") val pageCount: Int,
+)
+
+@Serializable
+data class QuestionDto(
+    val id: String,
+    @SerialName("document_id") val documentId: String,
+    val number: String,
+    val text: String,
+    val marks: Int? = null,
+    @SerialName("verified_by_user") val verifiedByUser: Boolean,
+)
+
+@Serializable
+data class ExtractResponseDto(
+    @SerialName("document_id") val documentId: String,
+    val extracted: Int,
+    val questions: List<QuestionDto> = emptyList(),
+)
+
+@Serializable
+data class AttemptDto(
+    val id: String,
+    @SerialName("question_id") val questionId: String,
+    @SerialName("is_correct") val isCorrect: Boolean,
+)
+
+@Serializable
+data class QuestionCorrection(
+    val number: String? = null,
+    val text: String? = null,
+    val marks: Int? = null,
+)
+
+@Serializable
+data class AttemptRequest(
+    @SerialName("is_correct") val isCorrect: Boolean,
+    val confidence: Int? = null,
+)
+
+@Serializable
+data class AnalyticsSummaryDto(
+    @SerialName("verified_questions") val verifiedQuestions: Int,
+    @SerialName("attempted_questions") val attemptedQuestions: Int,
+    @SerialName("total_attempts") val totalAttempts: Int,
+    val correct: Int,
+    val accuracy: Double,
+)
+
+@Serializable
+data class WeakQuestionDto(
+    @SerialName("question_id") val questionId: String,
+    val text: String,
+    val attempts: Int,
+    val correct: Int,
+    val accuracy: Double,
+)
+
+@Serializable
+data class TopicRatingDto(
+    @SerialName("topic_id") val topicId: String,
+    @SerialName("topic_name") val topicName: String,
+    val rating: Double,
+    val matches: Int,
+)
+
+@Serializable
+data class TopicRatingsDto(
+    val locked: Boolean,
+    @SerialName("verified_attempts") val verifiedAttempts: Int,
+    val needed: Int,
+    val ratings: List<TopicRatingDto> = emptyList(),
+)
+
+@Serializable
+data class DueReviewDto(
+    @SerialName("question_id") val questionId: String,
+    val text: String,
+)
+
+@Serializable
+data class PendingActionDto(
+    val id: String,
+    val tool: String,
+    val summary: String,
+    val status: String,
+)
+
+@Serializable
+data class ActionResultDto(val status: String = "")

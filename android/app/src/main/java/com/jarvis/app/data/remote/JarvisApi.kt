@@ -5,6 +5,7 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.Multipart
+import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Part
 import retrofit2.http.Path
@@ -31,4 +32,58 @@ interface JarvisApi {
         @Header("Authorization") authorization: String,
         @Path("id") id: String,
     ): DocumentStatusResponse
+
+    // --- study / academic ---
+    @GET("documents")
+    suspend fun listDocuments(@Header("Authorization") auth: String): List<DocumentListItem>
+
+    @GET("documents/{id}/questions")
+    suspend fun listQuestions(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+    ): List<QuestionDto>
+
+    @POST("documents/{id}/questions/extract")
+    suspend fun extractQuestions(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+    ): ExtractResponseDto
+
+    @PATCH("questions/{id}")
+    suspend fun correctQuestion(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+        @Body body: QuestionCorrection,
+    ): QuestionDto
+
+    @POST("questions/{id}/attempts")
+    suspend fun recordAttempt(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+        @Body body: AttemptRequest,
+    ): AttemptDto
+
+    @GET("analytics/summary")
+    suspend fun analyticsSummary(@Header("Authorization") auth: String): AnalyticsSummaryDto
+
+    @GET("analytics/topic-ratings")
+    suspend fun topicRatings(@Header("Authorization") auth: String): TopicRatingsDto
+
+    @GET("study/due")
+    suspend fun dueReviews(@Header("Authorization") auth: String): List<DueReviewDto>
+
+    @GET("actions/pending")
+    suspend fun pendingActions(@Header("Authorization") auth: String): List<PendingActionDto>
+
+    @POST("actions/{id}/approve")
+    suspend fun approveAction(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+    ): ActionResultDto
+
+    @POST("actions/{id}/reject")
+    suspend fun rejectAction(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+    ): ActionResultDto
 }

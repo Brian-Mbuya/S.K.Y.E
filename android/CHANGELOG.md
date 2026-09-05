@@ -5,6 +5,12 @@ wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
 ## Latest
+- New Study tab: track your accuracy, review due questions, and manage documents.
+- Extract questions from an uploaded past paper, then correct and verify them.
+- Practice questions (Got it / Missed) — Jarvis schedules spaced-repetition reviews.
+- Approve or reject pending actions right from your phone.
+
+## 0.1.6
 - Jarvis now explains when it can't do something instead of replying blank.
 - Real-time location stays on automatically in the background; tap "Turn off" any time.
 - Cleaned up the upload prompts (removed the Oraimo placeholder).
