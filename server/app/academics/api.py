@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.academics.dashboard import today_overview, unit_cards
 from app.academics.schemas import (
     ExtractedTimetablePayload,
     TimetableConfirmRequest,
@@ -21,6 +22,8 @@ from app.academics.schemas import (
     TimetablePreviewRequest,
     TimetablePreviewResponse,
     TimetableRow,
+    TodayOverview,
+    UnitCard,
 )
 from app.auth.jwt import get_current_user_id
 from app.brain.model_config import build_brain
@@ -30,6 +33,26 @@ from app.db import get_session
 from app.models import Course, TimetableEvent
 
 router = APIRouter(prefix="/academics", tags=["academics"])
+
+
+@router.get("/overview", response_model=TodayOverview)
+async def get_overview(
+    user_id: str = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_session),
+) -> TodayOverview:
+    """Deterministic data for the Today dashboard: next class, today's classes,
+    and upcoming deadlines. Unknown values are null/empty."""
+    return await today_overview(session, user_id)
+
+
+@router.get("/units", response_model=list[UnitCard])
+async def get_units(
+    user_id: str = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_session),
+) -> list[UnitCard]:
+    """All of the user's units with real material/question/attempt counts."""
+    return await unit_cards(session, user_id)
+
 
 _PREVIEW_PURPOSE = "timetable_import"
 _PREVIEW_TTL_MINUTES = 30

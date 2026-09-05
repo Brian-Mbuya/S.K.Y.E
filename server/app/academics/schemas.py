@@ -1,6 +1,7 @@
 """Pydantic contracts for academic calculations and timetable imports."""
 
 from datetime import date, time
+from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -91,3 +92,27 @@ class DeadlineItem(BaseModel):
     kind: str
     weight: float
     assessment_date: date
+
+
+class TodayOverview(BaseModel):
+    """Deterministic data for the Today dashboard. None/empty means unknown —
+    the UI must not invent a value."""
+
+    next_class: dict[str, Any] | None = None
+    today_classes: list[dict[str, Any]] = Field(default_factory=list)
+    deadlines: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class UnitCard(BaseModel):
+    """One unit (course) card for the Study home, with real counts."""
+
+    id: str
+    code: str
+    title: str
+    semester: str
+    next_class: dict[str, Any] | None = None
+    materials_count: int = 0
+    questions_count: int = 0
+    verified_questions: int = 0
+    attempts: int = 0
+    accuracy: float | None = None  # None until there are attempts
