@@ -5,6 +5,13 @@ wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
 ## Latest
+- New home: a Today dashboard that greets you and shows your next class, deadlines, and a suggestion — before you type anything.
+- New navigation: Today, Study, Jarvis, and Tasks; Settings moved to the top-right gear.
+- Study is now organised by your units, each with materials, questions, and progress.
+- A Tasks tab to add and tick off to-dos.
+- Warmer look: a techish-orange accent alongside the blue.
+
+## 0.1.8
 - New Study tab: track your accuracy, review due questions, and manage documents.
 - Extract questions from an uploaded past paper, then correct and verify them.
 - Practice questions (Got it / Missed) — Jarvis schedules spaced-repetition reviews.
