@@ -112,11 +112,13 @@ async def run_conversation(
 ) -> tuple[str, str]:
     """Drive the brain/tool loop. Returns (reply_text, model_used)."""
     used_model = ""
+    denied = False
+    pending = False
     for _ in range(max_rounds):
         result = await brain.reason(messages, tools=tools or None, role=role)
         used_model = result.model or used_model
         if not result.tool_calls:
-            return result.text or "", used_model
+            return _reply_or_fallback(result.text, denied=denied, pending=pending), used_model
 
         messages.append(_assistant_message(result))
         for call in result.tool_calls:
@@ -127,10 +129,35 @@ async def run_conversation(
                 ctx=ctx,
                 restricted_allowlist=restricted_allowlist,
             )
+            if outcome.status == "denied":
+                denied = True
+            elif outcome.status == "confirmation_required":
+                pending = True
             messages.append(_tool_message(call.id, outcome))
 
     final = await brain.reason(messages, role=role)
-    return final.text or "", (final.model or used_model)
+    return _reply_or_fallback(final.text, denied=denied, pending=pending), (
+        final.model or used_model
+    )
+
+
+def _reply_or_fallback(text: str | None, *, denied: bool, pending: bool) -> str:
+    """A turn must never come back blank. If the model returned nothing, explain
+    what actually happened (a blocked action) instead of showing an empty bubble."""
+    if text and text.strip():
+        return text
+    if pending:
+        return (
+            "That needs your confirmation before it runs. Confirming from the app "
+            "isn't wired up yet, so I've held the action for now."
+        )
+    if denied:
+        return (
+            "I can't do that in a chat that has an uploaded file — deletes and "
+            "outbound actions are disabled there for safety. Start a New chat "
+            "(top right) and ask again with the details."
+        )
+    return "I didn't manage a reply that time — please try again."
 
 
 async def _run_extraction(user_message: str, reply: str, user_id: str, settings: Settings) -> None:
