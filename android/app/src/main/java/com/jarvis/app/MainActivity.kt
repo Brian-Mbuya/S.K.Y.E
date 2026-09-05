@@ -27,10 +27,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.jarvis.app.ui.ChatScreen
 import com.jarvis.app.ui.SettingsScreen
+import com.jarvis.app.ui.StudyScreen
 import com.jarvis.app.ui.theme.JarvisTheme
 
 private enum class Tab {
     Chat,
+    Study,
     Settings,
 }
 
@@ -76,7 +78,19 @@ private fun RootScaffold() {
         )
     }
     Scaffold(
-        topBar = { TopAppBar(title = { Text(if (tab == Tab.Chat) "Jarvis" else "Settings") }) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        when (tab) {
+                            Tab.Chat -> "Jarvis"
+                            Tab.Study -> "Study"
+                            Tab.Settings -> "Settings"
+                        }
+                    )
+                }
+            )
+        },
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(
@@ -84,6 +98,12 @@ private fun RootScaffold() {
                     onClick = { tab = Tab.Chat },
                     icon = { Text("💬") },
                     label = { Text("Chat") },
+                )
+                NavigationBarItem(
+                    selected = tab == Tab.Study,
+                    onClick = { tab = Tab.Study },
+                    icon = { Text("🎓") },
+                    label = { Text("Study") },
                 )
                 NavigationBarItem(
                     selected = tab == Tab.Settings,
@@ -97,6 +117,7 @@ private fun RootScaffold() {
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (tab) {
                 Tab.Chat -> ChatScreen()
+                Tab.Study -> StudyScreen()
                 Tab.Settings -> SettingsScreen()
             }
         }

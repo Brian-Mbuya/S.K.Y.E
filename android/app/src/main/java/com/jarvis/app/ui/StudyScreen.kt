@@ -1,0 +1,314 @@
+package com.jarvis.app.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.jarvis.app.JarvisApp
+import com.jarvis.app.data.remote.QuestionDto
+import kotlinx.coroutines.delay
+
+@Composable
+fun StudyScreen() {
+    val app = LocalContext.current.applicationContext as JarvisApp
+    val vm: StudyViewModel =
+        viewModel(factory = viewModelFactory { initializer { StudyViewModel(app.container) } })
+    val state by vm.state.collectAsState()
+
+    LaunchedEffect(Unit) { vm.loadHub() }
+    LaunchedEffect(state.toast) {
+        if (state.toast != null) {
+            delay(2000)
+            vm.clearToast()
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        state.toast?.let { Banner(it) }
+        state.error?.let { Banner("⚠️ $it") }
+        if (state.loading) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            }
+        }
+        when (state.tab) {
+            StudyTab.HUB -> HubView(state, vm)
+            StudyTab.QUESTIONS -> QuestionsView(state, vm)
+            StudyTab.REVIEW -> ReviewView(state, vm)
+            StudyTab.PENDING -> PendingView(state, vm)
+        }
+    }
+}
+
+@Composable
+private fun Banner(text: String) {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Text(text, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun HubView(state: StudyUiState, vm: StudyViewModel) {
+    LazyColumn(
+        Modifier.fillMaxSize().padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Your progress", style = MaterialTheme.typography.titleMedium)
+                    val s = state.summary
+                    if (s == null) {
+                        Text("No attempts yet.", style = MaterialTheme.typography.bodyMedium)
+                    } else {
+                        Text("Accuracy: ${(s.accuracy * 100).toInt()}%  ·  ${s.correct}/${s.totalAttempts} correct")
+                        Text(
+                            "${s.verifiedQuestions} verified questions · ${s.attemptedQuestions} attempted",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    val r = state.ratings
+                    if (r != null) {
+                        if (r.locked) {
+                            Text(
+                                "Topic ratings unlock at ${r.needed} attempts (${r.verifiedAttempts}/${r.needed}).",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        } else {
+                            r.ratings.take(3).forEach {
+                                Text("${it.topicName}: ${it.rating.toInt()}", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = vm::startReview, modifier = Modifier.weight(1f)) {
+                    Text("Review due (${state.dueCount})")
+                }
+                OutlinedButton(onClick = vm::openPending, modifier = Modifier.weight(1f)) {
+                    Text("Approvals (${state.pendingCount})")
+                }
+            }
+        }
+        item { Text("Documents", style = MaterialTheme.typography.titleMedium) }
+        if (state.documents.isEmpty()) {
+            item {
+                Text(
+                    "No documents yet. Upload a past paper from the Chat tab (📎), then open it here.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        } else {
+            items(state.documents) { doc ->
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth().clickable { vm.openDocument(doc) },
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(doc.filename, style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "${doc.docType} · ${doc.pageCount} pages · ${doc.ocrStatus}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuestionsView(state: StudyUiState, vm: StudyViewModel) {
+    var editing by remember { mutableStateOf<QuestionDto?>(null) }
+
+    Column(Modifier.fillMaxSize()) {
+        TopBar(state.docTitle, vm::back)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            Button(onClick = vm::extractQuestions, enabled = !state.extracting) {
+                Text(if (state.extracting) "Extracting…" else "Extract questions")
+            }
+        }
+        if (state.questions.isEmpty() && !state.loading) {
+            Text(
+                "No questions yet — tap Extract questions.",
+                Modifier.padding(16.dp),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        LazyColumn(
+            Modifier.fillMaxSize().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(state.questions) { q ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            (if (q.number.isNotBlank()) "${q.number}. " else "") + q.text,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            (q.marks?.let { "$it marks · " } ?: "") +
+                                if (q.verifiedByUser) "verified" else "unverified",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { editing = q }) { Text("Correct") }
+                            TextButton(onClick = { vm.attempt(q.id, true) }) { Text("Got it") }
+                            TextButton(onClick = { vm.attempt(q.id, false) }) { Text("Missed") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    editing?.let { q ->
+        CorrectionDialog(
+            question = q,
+            onDismiss = { editing = null },
+            onSave = { text, marks ->
+                vm.correctQuestion(q.id, text, marks)
+                editing = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun CorrectionDialog(
+    question: QuestionDto,
+    onDismiss: () -> Unit,
+    onSave: (String, Int?) -> Unit,
+) {
+    var text by remember { mutableStateOf(question.text) }
+    var marks by remember { mutableStateOf(question.marks?.toString() ?: "") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Correct question") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text("Question text") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = marks,
+                    onValueChange = { marks = it.filter(Char::isDigit) },
+                    label = { Text("Marks (optional)") },
+                    singleLine = true,
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onSave(text.trim(), marks.toIntOrNull()) }) { Text("Save & verify") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun ReviewView(state: StudyUiState, vm: StudyViewModel) {
+    Column(Modifier.fillMaxSize()) {
+        TopBar("Review", vm::back)
+        val current = state.reviewQueue.getOrNull(state.reviewIndex)
+        if (current == null) {
+            Text(
+                if (state.reviewQueue.isEmpty()) "Nothing is due right now. 🎉" else "Review complete. 🎉",
+                Modifier.padding(24.dp),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        } else {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(
+                    "Card ${state.reviewIndex + 1} of ${state.reviewQueue.size}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Card(Modifier.fillMaxWidth()) {
+                    Text(current.text, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { vm.answerReview(false) }, modifier = Modifier.weight(1f)) {
+                        Text("Missed")
+                    }
+                    Button(onClick = { vm.answerReview(true) }, modifier = Modifier.weight(1f)) {
+                        Text("Got it")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingView(state: StudyUiState, vm: StudyViewModel) {
+    Column(Modifier.fillMaxSize()) {
+        TopBar("Approvals", vm::back)
+        if (state.pending.isEmpty() && !state.loading) {
+            Text("Nothing awaiting approval.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+        }
+        LazyColumn(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(state.pending) { action ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(action.summary, style = MaterialTheme.typography.bodyLarge)
+                        Text(action.tool, style = MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { vm.approve(action.id) }) { Text("Approve") }
+                            OutlinedButton(onClick = { vm.reject(action.id) }) { Text("Reject") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopBar(title: String, onBack: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextButton(onClick = onBack) { Text("← Back") }
+        Spacer(Modifier.width(8.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium)
+    }
+}
