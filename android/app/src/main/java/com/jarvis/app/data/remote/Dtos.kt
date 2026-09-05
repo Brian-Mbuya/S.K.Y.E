@@ -10,6 +10,8 @@ data class HealthDto(val status: String, val version: String)
 data class ChatRequest(
     val message: String,
     @SerialName("conversation_id") val conversationId: String? = null,
+    @SerialName("attachment_ids") val attachmentIds: List<String>,
+    @SerialName("device_context") val deviceContext: DeviceContext,
 )
 
 @Serializable
@@ -34,4 +36,18 @@ data class DocumentStatusResponse(
     @SerialName("ocr_status") val ocrStatus: String,
     @SerialName("ocr_engine") val ocrEngine: String? = null,
     @SerialName("page_count") val pageCount: Int = 0,
+)
+
+@Serializable
+data class DeviceContext(
+    val timezone: String,
+    val location: DeviceLocation? = null,
+)
+
+@Serializable
+data class DeviceLocation(
+    val latitude: Double,
+    val longitude: Double,
+    @SerialName("accuracy_m") val accuracyM: Float,
+    @SerialName("captured_at") val capturedAt: String,
 )
