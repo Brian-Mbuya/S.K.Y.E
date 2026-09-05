@@ -7,7 +7,13 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import select
 
-from app.academics.service import calculate_grade, next_class, today_classes, upcoming_deadlines
+from app.academics.service import (
+    calculate_grade,
+    class_schedule,
+    next_class,
+    today_classes,
+    upcoming_deadlines,
+)
 from app.models import Assessment, Course, TimetableEvent, Topic
 from app.permissions.policy import Risk
 from app.tools.registry import ToolContext, jarvis_tool
@@ -28,6 +34,18 @@ async def get_today_classes(ctx: ToolContext) -> list[dict[str, str | int]]:
 async def get_next_class(ctx: ToolContext) -> dict[str, str | int] | None:
     """Return the next scheduled class, including its local start time."""
     return await next_class(ctx.session, ctx.user_id)
+
+
+@jarvis_tool(risk=Risk.READ)
+async def get_class_schedule(
+    ctx: ToolContext, course: str = "", day: str = ""
+) -> list[dict[str, str | int]]:
+    """Look up weekly class times from the timetable. Use this for "when is my X
+    lecture" / "what's on Tuesday". Filter by course (code or name, e.g. "COSC 464"
+    or "Cryptography") and/or day (a name like "Tuesday" or 0-6 with Monday=0).
+    Both empty returns the whole weekly timetable. An empty list means no
+    authoritative timetable entry exists for that filter — say so, don't guess."""
+    return await class_schedule(ctx.session, ctx.user_id, course=course, day=day)
 
 
 @jarvis_tool(risk=Risk.READ)

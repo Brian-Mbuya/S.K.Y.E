@@ -130,6 +130,12 @@ async def run_conversation(
                 ctx=ctx,
                 restricted_allowlist=restricted_allowlist,
             )
+            logger.info(
+                "tool routed: name=%s decision=%s status=%s",
+                call.name,
+                outcome.decision,
+                outcome.status,
+            )
             if outcome.status == "denied":
                 denied = True
             elif outcome.status == "confirmation_required":
