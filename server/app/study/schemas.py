@@ -63,3 +63,17 @@ class FreeSlot(BaseModel):
 class StudyPlanRequest(BaseModel):
     free_slots: list[FreeSlot]
     minutes_per_question: int = Field(default=5, ge=1, le=120)
+
+
+class TopicRatingOut(BaseModel):
+    topic_id: str
+    topic_name: str
+    rating: float
+    matches: int
+
+
+class TopicRatingsResponse(BaseModel):
+    locked: bool
+    verified_attempts: int
+    needed: int
+    ratings: list[TopicRatingOut]

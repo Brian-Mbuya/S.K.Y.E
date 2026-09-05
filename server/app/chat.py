@@ -30,6 +30,7 @@ from app.models import Conversation, Message
 from app.notifications.fcm import get_fcm_sender
 from app.permissions.policy import TrustContext
 from app.phone_context import DeviceContext, attachment_context, clock_context
+from app.retrieval.service import recall_context
 from app.tools.executor import ToolResult, execute_tool
 from app.tools.registry import ToolContext, openai_tool_specs
 
@@ -214,11 +215,13 @@ async def chat(
     await session.flush()
 
     history = await _load_history(session, conversation_id)
+    embedder = get_embedder(settings)
+    system_content = _SYSTEM_PROMPT + "\n" + clock_context(request.device_context)
+    recall = await recall_context(session, user_id, request.message, embedder=embedder)
+    if recall:
+        system_content += "\n\n" + recall
     messages: list[dict[str, Any]] = [
-        {
-            "role": "system",
-            "content": _SYSTEM_PROMPT + "\n" + clock_context(request.device_context),
-        },
+        {"role": "system", "content": system_content},
         *history,
     ]
 
@@ -232,7 +235,7 @@ async def chat(
     ctx = ToolContext(
         session=session,
         user_id=user_id,
-        embedder=get_embedder(settings),
+        embedder=embedder,
         fcm=get_fcm_sender(settings),
     )
     # Taint persists across follow-ups, including assistant summaries of attachments.

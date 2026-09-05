@@ -23,6 +23,7 @@ from app.config import Settings, get_settings
 from app.devices import router as devices_router
 from app.ingest.api import router as ingest_router
 from app.questions.api import router as questions_router
+from app.retrieval.api import router as retrieval_router
 from app.scheduling.scheduler import start_scheduler, stop_scheduler
 from app.study.api import router as study_router
 
@@ -52,6 +53,7 @@ app.include_router(actions_router)
 app.include_router(ingest_router)
 app.include_router(questions_router)
 app.include_router(study_router)
+app.include_router(retrieval_router)
 app.include_router(app_updates_router)
 
 
