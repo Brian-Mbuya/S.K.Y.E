@@ -36,7 +36,7 @@ try {
     $installedManifest = Join-Path $Destination "version.json"
     if (Test-Path -LiteralPath $installedManifest) {
         $installed = [System.IO.File]::ReadAllText($installedManifest) | ConvertFrom-Json
-        if ([long]$installed.version_code -ge [long]$manifest.version_code) { return }
+        if ([long]$installed.version_code -gt [long]$manifest.version_code) { return }
     }
     $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $unsignedApk).Hash.ToLowerInvariant()
     $size = (Get-Item -LiteralPath $unsignedApk).Length
