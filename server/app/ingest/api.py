@@ -19,16 +19,22 @@ from fastapi import (
     UploadFile,
     status,
 )
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import get_current_user_id
 from app.brain.model_config import build_brain
 from app.config import Settings, get_settings
 from app.db import SessionLocal, get_session
+from app.ingest.classify import classify_document
 from app.ingest.pipeline import find_duplicate, process_document, sha256_hex
-from app.ingest.schemas import DocumentListItem, DocumentStatusResponse, IngestResponse
-from app.models import Document, DocumentPage
+from app.ingest.schemas import (
+    DocumentListItem,
+    DocumentStatusResponse,
+    DocumentUpdate,
+    IngestResponse,
+)
+from app.models import Course, Document, DocumentPage, Question
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +54,12 @@ async def _process_in_background(doc_id: str, data: bytes, settings: Settings) -
                 return
             brain = await build_brain(session, settings)
             await process_document(session, doc, data, brain=brain, settings=settings)
+            if doc.ocr_status == "done":
+                try:
+                    await classify_document(session, doc, brain=brain)
+                    await session.commit()
+                except Exception as exc:  # classification is best-effort
+                    logger.warning("document classification failed for %s: %s", doc_id, exc)
     except Exception as exc:  # a background failure must never crash the worker
         logger.warning("document ingest task failed for %s: %s", doc_id, exc)
 
@@ -171,4 +183,44 @@ async def get_document_status(
         error=doc.error,
         created_at=doc.created_at,
         engines=engines,
+    )
+
+
+@router.patch("/{document_id}", response_model=DocumentListItem)
+async def update_document(
+    document_id: str,
+    body: DocumentUpdate,
+    user_id: str = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_session),
+) -> DocumentListItem:
+    """Correct a document's unit link and/or type (the manual path for §8 when
+    auto-classification couldn't tell). Questions from this document are re-linked
+    to match, so unit counts stay correct."""
+    doc = await session.get(Document, document_id)
+    if doc is None or doc.user_id != user_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+
+    if body.course_id is not None:
+        if body.course_id.strip() == "":
+            doc.course_id = None
+        else:
+            course = await session.get(Course, body.course_id)
+            if course is None or course.user_id != user_id:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail="Course not found."
+                )
+            doc.course_id = course.id
+        await session.execute(
+            update(Question).where(Question.document_id == doc.id).values(course_id=doc.course_id)
+        )
+    if body.doc_type is not None:
+        doc.doc_type = body.doc_type.strip() or "other"
+    await session.commit()
+    return DocumentListItem(
+        id=doc.id,
+        filename=doc.filename,
+        doc_type=doc.doc_type,
+        ocr_status=doc.ocr_status,
+        page_count=doc.page_count,
+        created_at=doc.created_at,
     )
