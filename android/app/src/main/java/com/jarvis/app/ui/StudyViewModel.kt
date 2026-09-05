@@ -11,13 +11,14 @@ import com.jarvis.app.data.remote.PendingActionDto
 import com.jarvis.app.data.remote.QuestionCorrection
 import com.jarvis.app.data.remote.QuestionDto
 import com.jarvis.app.data.remote.TopicRatingsDto
+import com.jarvis.app.data.remote.UnitCardDto
 import com.jarvis.app.di.AppContainer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-enum class StudyTab { HUB, QUESTIONS, REVIEW, PENDING }
+enum class StudyTab { HUB, UNIT, QUESTIONS, REVIEW, PENDING }
 
 data class StudyUiState(
     val tab: StudyTab = StudyTab.HUB,
@@ -27,6 +28,8 @@ data class StudyUiState(
     val ratings: TopicRatingsDto? = null,
     val dueCount: Int = 0,
     val pendingCount: Int = 0,
+    val units: List<UnitCardDto> = emptyList(),
+    val selectedUnit: UnitCardDto? = null,
     val documents: List<DocumentListItem> = emptyList(),
     val currentDocId: String = "",
     val docTitle: String = "",
@@ -72,12 +75,17 @@ class StudyViewModel(private val container: AppContainer) : ViewModel() {
                         ratings = api.topicRatings(a),
                         dueCount = api.dueReviews(a).size,
                         pendingCount = api.pendingActions(a).size,
+                        units = api.units(a),
                         documents = api.listDocuments(a),
                     )
             } catch (e: Exception) {
                 fail(e)
             }
         }
+    }
+
+    fun openUnit(unit: UnitCardDto) {
+        _state.value = _state.value.copy(tab = StudyTab.UNIT, selectedUnit = unit, error = null)
     }
 
     fun openDocument(doc: DocumentListItem) {

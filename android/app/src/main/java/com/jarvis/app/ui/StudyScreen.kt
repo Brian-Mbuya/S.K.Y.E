@@ -38,6 +38,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.JarvisApp
 import com.jarvis.app.data.remote.QuestionDto
+import com.jarvis.app.data.remote.UnitCardDto
 import kotlinx.coroutines.delay
 
 @Composable
@@ -65,6 +66,7 @@ fun StudyScreen() {
         }
         when (state.tab) {
             StudyTab.HUB -> HubView(state, vm)
+            StudyTab.UNIT -> UnitView(state, vm)
             StudyTab.QUESTIONS -> QuestionsView(state, vm)
             StudyTab.REVIEW -> ReviewView(state, vm)
             StudyTab.PENDING -> PendingView(state, vm)
@@ -118,13 +120,20 @@ private fun HubView(state: StudyUiState, vm: StudyViewModel) {
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = vm::startReview, modifier = Modifier.weight(1f)) {
-                    Text("Review due (${state.dueCount})")
+                    Text("Review (${state.dueCount})")
                 }
                 OutlinedButton(onClick = vm::openPending, modifier = Modifier.weight(1f)) {
-                    Text("Approvals (${state.pendingCount})")
+                    Text("To approve (${state.pendingCount})")
                 }
             }
         }
+        item {
+            Text(
+                "Your units · ${state.units.size} units",
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        items(state.units) { unit -> UnitCardRow(unit) { vm.openUnit(unit) } }
         item { Text("Documents", style = MaterialTheme.typography.titleMedium) }
         if (state.documents.isEmpty()) {
             item {
@@ -295,6 +304,96 @@ private fun PendingView(state: StudyUiState, vm: StudyViewModel) {
                             OutlinedButton(onClick = { vm.reject(action.id) }) { Text("Reject") }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UnitCardRow(unit: UnitCardDto, onClick: () -> Unit) {
+    Card(Modifier.fillMaxWidth().clickable { onClick() }) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                unit.code,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.tertiary,
+            )
+            Text(unit.title, style = MaterialTheme.typography.bodyMedium)
+            if (unit.materialsCount == 0) {
+                Text(
+                    "No materials yet",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Text(
+                    "${unit.materialsCount} materials · ${unit.questionsCount} questions" +
+                        (unit.accuracy?.let { " · ${(it * 100).toInt()}% accuracy" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UnitView(state: StudyUiState, vm: StudyViewModel) {
+    val unit = state.selectedUnit
+    Column(Modifier.fillMaxSize()) {
+        TopBar(unit?.code ?: "Unit", vm::back)
+        if (unit == null) {
+            Text("No unit selected.", Modifier.padding(16.dp))
+            return
+        }
+        LazyColumn(
+            Modifier.fillMaxSize().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item { Text(unit.title, style = MaterialTheme.typography.titleLarge) }
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Overview", style = MaterialTheme.typography.titleMedium)
+                        val nc = unit.nextClass
+                        Text(
+                            if (nc == null) "Next class: not in your timetable"
+                            else "Next class: ${nc.startsAt.take(16).replace('T', ' ')}" +
+                                if (nc.venue.isNotBlank()) " · ${nc.venue}" else "",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            "${unit.materialsCount} materials · ${unit.questionsCount} practice questions",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Performance", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (unit.attempts < 5) "Not enough attempts yet — practice more to see your mastery."
+                            else "Accuracy ${((unit.accuracy ?: 0.0) * 100).toInt()}% over ${unit.attempts} attempts",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+            if (unit.materialsCount == 0) {
+                item {
+                    Text(
+                        "No materials yet for this unit. Upload a past paper in the Documents list and " +
+                            "it'll show here once linked to ${unit.code}.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            item {
+                Button(onClick = vm::startReview, modifier = Modifier.fillMaxWidth()) {
+                    Text("Practice due questions")
                 }
             }
         }

@@ -25,14 +25,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.IconButton
 import com.jarvis.app.ui.ChatScreen
 import com.jarvis.app.ui.SettingsScreen
 import com.jarvis.app.ui.StudyScreen
+import com.jarvis.app.ui.TasksScreen
+import com.jarvis.app.ui.TodayScreen
 import com.jarvis.app.ui.theme.JarvisTheme
 
 private enum class Tab {
-    Chat,
+    Today,
     Study,
+    Jarvis,
+    Tasks,
     Settings,
 }
 
@@ -49,7 +54,7 @@ class MainActivity : ComponentActivity() {
 private fun RootScaffold() {
     val app = LocalContext.current.applicationContext as JarvisApp
     val updateState by app.container.updates.state.collectAsState()
-    var tab by remember { mutableStateOf(Tab.Chat) }
+    var tab by remember { mutableStateOf(Tab.Today) }
     var dismissedVersion by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(Unit) { app.container.updates.check() }
@@ -83,21 +88,26 @@ private fun RootScaffold() {
                 title = {
                     Text(
                         when (tab) {
-                            Tab.Chat -> "Jarvis"
+                            Tab.Today -> "Jarvis"
                             Tab.Study -> "Study"
+                            Tab.Jarvis -> "Jarvis"
+                            Tab.Tasks -> "Tasks"
                             Tab.Settings -> "Settings"
                         }
                     )
-                }
+                },
+                actions = {
+                    IconButton(onClick = { tab = Tab.Settings }) { Text("⚙️") }
+                },
             )
         },
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(
-                    selected = tab == Tab.Chat,
-                    onClick = { tab = Tab.Chat },
-                    icon = { Text("💬") },
-                    label = { Text("Chat") },
+                    selected = tab == Tab.Today,
+                    onClick = { tab = Tab.Today },
+                    icon = { Text("🏠") },
+                    label = { Text("Today") },
                 )
                 NavigationBarItem(
                     selected = tab == Tab.Study,
@@ -106,18 +116,31 @@ private fun RootScaffold() {
                     label = { Text("Study") },
                 )
                 NavigationBarItem(
-                    selected = tab == Tab.Settings,
-                    onClick = { tab = Tab.Settings },
-                    icon = { Text("⚙️") },
-                    label = { Text("Settings") },
+                    selected = tab == Tab.Jarvis,
+                    onClick = { tab = Tab.Jarvis },
+                    icon = { Text("💬") },
+                    label = { Text("Jarvis") },
+                )
+                NavigationBarItem(
+                    selected = tab == Tab.Tasks,
+                    onClick = { tab = Tab.Tasks },
+                    icon = { Text("✅") },
+                    label = { Text("Tasks") },
                 )
             }
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (tab) {
-                Tab.Chat -> ChatScreen()
+                Tab.Today ->
+                    TodayScreen(
+                        onOpenStudy = { tab = Tab.Study },
+                        onOpenJarvis = { tab = Tab.Jarvis },
+                        onOpenTasks = { tab = Tab.Tasks },
+                    )
                 Tab.Study -> StudyScreen()
+                Tab.Jarvis -> ChatScreen()
+                Tab.Tasks -> TasksScreen()
                 Tab.Settings -> SettingsScreen()
             }
         }

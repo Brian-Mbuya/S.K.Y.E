@@ -148,3 +148,61 @@ data class PendingActionDto(
 
 @Serializable
 data class ActionResultDto(val status: String = "")
+
+@Serializable
+data class NextClassDto(
+    @SerialName("course_code") val courseCode: String = "",
+    @SerialName("course_title") val courseTitle: String = "",
+    @SerialName("start_time") val startTime: String = "",
+    @SerialName("end_time") val endTime: String = "",
+    val venue: String = "",
+    @SerialName("starts_at") val startsAt: String = "",
+)
+
+@Serializable
+data class DeadlineDto(
+    @SerialName("course_code") val courseCode: String = "",
+    val kind: String = "",
+    @SerialName("assessment_date") val assessmentDate: String = "",
+)
+
+@Serializable
+data class TodayOverviewDto(
+    @SerialName("next_class") val nextClass: NextClassDto? = null,
+    @SerialName("today_classes") val todayClasses: List<NextClassDto> = emptyList(),
+    val deadlines: List<DeadlineDto> = emptyList(),
+)
+
+@Serializable
+data class UnitNextClass(
+    val weekday: Int = 0,
+    @SerialName("start_time") val startTime: String = "",
+    @SerialName("end_time") val endTime: String = "",
+    val venue: String = "",
+    @SerialName("starts_at") val startsAt: String = "",
+)
+
+@Serializable
+data class UnitCardDto(
+    val id: String,
+    val code: String,
+    val title: String,
+    val semester: String = "",
+    @SerialName("next_class") val nextClass: UnitNextClass? = null,
+    @SerialName("materials_count") val materialsCount: Int = 0,
+    @SerialName("questions_count") val questionsCount: Int = 0,
+    @SerialName("verified_questions") val verifiedQuestions: Int = 0,
+    val attempts: Int = 0,
+    val accuracy: Double? = null,
+)
+
+@Serializable
+data class TaskDto(
+    val id: String,
+    val title: String,
+    val detail: String? = null,
+    val status: String = "pending",
+)
+
+@Serializable
+data class TaskCreate(val title: String, val detail: String? = null)

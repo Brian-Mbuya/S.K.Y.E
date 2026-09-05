@@ -86,4 +86,26 @@ interface JarvisApi {
         @Header("Authorization") auth: String,
         @Path("id") id: String,
     ): ActionResultDto
+
+    // --- dashboard / units / tasks ---
+    @GET("academics/overview")
+    suspend fun overview(@Header("Authorization") auth: String): TodayOverviewDto
+
+    @GET("academics/units")
+    suspend fun units(@Header("Authorization") auth: String): List<UnitCardDto>
+
+    @GET("tasks")
+    suspend fun listTasks(@Header("Authorization") auth: String): List<TaskDto>
+
+    @POST("tasks")
+    suspend fun createTask(
+        @Header("Authorization") auth: String,
+        @Body body: TaskCreate,
+    ): TaskDto
+
+    @POST("tasks/{id}/complete")
+    suspend fun completeTask(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+    ): TaskDto
 }
