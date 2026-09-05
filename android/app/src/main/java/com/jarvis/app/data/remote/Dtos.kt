@@ -18,3 +18,20 @@ data class ChatResponse(
     @SerialName("conversation_id") val conversationId: String,
     val model: String,
 )
+
+@Serializable
+data class IngestResponse(
+    @SerialName("document_id") val documentId: String,
+    val status: String,
+    val sha256: String,
+    val duplicate: Boolean = false,
+)
+
+@Serializable
+data class DocumentStatusResponse(
+    val id: String,
+    val filename: String,
+    @SerialName("ocr_status") val ocrStatus: String,
+    @SerialName("ocr_engine") val ocrEngine: String? = null,
+    @SerialName("page_count") val pageCount: Int = 0,
+)
