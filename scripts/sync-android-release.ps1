@@ -32,6 +32,12 @@ try {
     # mangles non-ASCII release notes (e.g. the "·" separator) into mojibake.
     $manifest = [System.IO.File]::ReadAllText($manifestPath, [System.Text.Encoding]::UTF8) |
         ConvertFrom-Json
+    # Never replace a newer locally published update with an older CI release.
+    $installedManifest = Join-Path $Destination "version.json"
+    if (Test-Path -LiteralPath $installedManifest) {
+        $installed = [System.IO.File]::ReadAllText($installedManifest) | ConvertFrom-Json
+        if ([long]$installed.version_code -ge [long]$manifest.version_code) { return }
+    }
     $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $unsignedApk).Hash.ToLowerInvariant()
     $size = (Get-Item -LiteralPath $unsignedApk).Length
 
