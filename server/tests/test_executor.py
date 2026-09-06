@@ -103,3 +103,17 @@ async def test_unknown_tool_is_reported(db_session: AsyncSession) -> None:
     result = await execute_tool("does_not_exist", {}, trust_context=TrustContext(), ctx=ctx)
     assert result.status == "unknown_tool"
     assert await _count(db_session, ToolExecution) == 0
+
+
+async def test_tool_error_payload_is_not_reported_as_success(db_session: AsyncSession) -> None:
+    ctx = ToolContext(session=db_session, user_id="brian")
+    result = await execute_tool(
+        "complete_task", {"task_id": "missing"}, trust_context=TrustContext(), ctx=ctx
+    )
+
+    assert result.ok is False
+    assert result.status == "error"
+    assert result.content == {"error": "Task not found."}
+    audits = (await db_session.execute(select(ToolExecution))).scalars().all()
+    assert len(audits) == 1
+    assert audits[0].status == "error"

@@ -10,7 +10,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -21,11 +21,20 @@ from app.tools.registry import REGISTRY, ToolContext, ToolSpec
 
 _PENDING_TTL_MINUTES = 15
 
+ToolStatus = Literal[
+    "ok",
+    "error",
+    "denied",
+    "confirmation_required",
+    "rejected",
+    "unknown_tool",
+]
 
-@dataclass
+
+@dataclass(frozen=True)
 class ToolResult:
     ok: bool
-    status: str  # ok | error | denied | confirmation_required | rejected | unknown_tool
+    status: ToolStatus
     content: Any
     decision: str | None
     pending_action_id: str | None = None
@@ -40,6 +49,28 @@ async def _dispatch(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> A
     if spec.wants_context:
         return await spec.func(**args, ctx=ctx)
     return await spec.func(**args)
+
+
+def _tool_reported_error(content: Any) -> bool:
+    """Recognize the error payload convention used by registered tools.
+
+    Tool functions return domain data, while the executor owns the canonical
+    success/failure envelope. This keeps callers from mistaking a handled
+    domain failure such as ``{"error": "Task not found."}`` for success.
+    """
+    return isinstance(content, dict) and bool(content.get("error"))
+
+
+async def _run_tool(
+    spec: ToolSpec, args: dict[str, Any], ctx: ToolContext
+) -> tuple[ToolStatus, Any]:
+    try:
+        content = await _dispatch(spec, args, ctx)
+    except Exception as exc:  # a failing tool is a result, not a crash
+        return "error", f"Tool error: {exc}"
+    if _tool_reported_error(content):
+        return "error", content
+    return "ok", content
 
 
 def _audit_row(
@@ -112,7 +143,7 @@ async def execute_tool(
     decision = evaluate(spec.policy, args, trust_context, restricted_allowlist=restricted_allowlist)
 
     start = time.perf_counter()
-    status: str
+    status: ToolStatus
     content: Any
     pending_id: str | None = None
 
@@ -132,11 +163,7 @@ async def execute_tool(
         await _push_pending(ctx, pending)
         status, content = "confirmation_required", "This action needs your confirmation."
     else:  # ALLOW
-        try:
-            content = await _dispatch(spec, args, ctx)
-            status = "ok"
-        except Exception as exc:  # a failing tool is a result, not a crash
-            status, content = "error", f"Tool error: {exc}"
+        status, content = await _run_tool(spec, args, ctx)
 
     latency_ms = int((time.perf_counter() - start) * 1000)
     ctx.session.add(
@@ -180,14 +207,11 @@ async def execute_approved(
     decision = evaluate(spec.policy, args, trust_context, restricted_allowlist=restricted_allowlist)
 
     start = time.perf_counter()
+    status: ToolStatus
     if decision is Decision.DENY:
         status, content = "denied", "Denied by policy at approval time."
     else:  # the user approved; execute regardless of CONFIRM
-        try:
-            content = await _dispatch(spec, args, ctx)
-            status = "ok"
-        except Exception as exc:
-            status, content = "error", f"Tool error: {exc}"
+        status, content = await _run_tool(spec, args, ctx)
 
     latency_ms = int((time.perf_counter() - start) * 1000)
     ctx.session.add(

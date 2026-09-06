@@ -8,6 +8,7 @@ background job extracts durable memories (never blocking the reply).
 
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -28,11 +29,11 @@ from app.memory.embeddings import get_embedder
 from app.memory.extraction import extract_memories
 from app.models import Conversation, Message
 from app.notifications.fcm import get_fcm_sender
-from app.permissions.policy import TrustContext
+from app.permissions.policy import Risk, TrustContext
 from app.phone_context import DeviceContext, attachment_context, clock_context
 from app.retrieval.service import recall_context
 from app.tools.executor import ToolResult, execute_tool
-from app.tools.registry import ToolContext, openai_tool_specs
+from app.tools.registry import REGISTRY, ToolContext, openai_tool_specs
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,69 @@ router = APIRouter()
 _SYSTEM_PROMPT = (Path(__file__).parent / "prompts" / "system.md").read_text(encoding="utf-8")
 _MAX_TOOL_ROUNDS = 3
 _HISTORY_LIMIT = 20
+
+# A model response is allowed to claim one of these completed actions only when
+# a compatible mutating tool succeeded during the same turn. ``None`` means any
+# successful mutating tool is sufficient (for the deliberately generic "done").
+_ACTION_CLAIM_TOOLS: dict[str, frozenset[str] | None] = {
+    "saved": frozenset(
+        {
+            "create_note",
+            "remember",
+            "set_preference",
+            "create_task",
+            "create_reminder",
+            "add_course",
+            "add_timetable_event",
+            "record_assessment_score",
+        }
+    ),
+    "deleted": frozenset({"delete_note", "forget"}),
+    "scheduled": frozenset({"create_reminder", "add_timetable_event"}),
+    "sent": frozenset(),
+    "updated": frozenset(
+        {
+            "set_preference",
+            "complete_task",
+            "cancel_reminder",
+            "add_timetable_event",
+            "record_assessment_score",
+        }
+    ),
+    "turned off": frozenset({"cancel_reminder"}),
+    "completed": frozenset({"complete_task"}),
+    "done": None,
+}
+_ACTION_TERMS = {
+    "saved": r"saved",
+    "deleted": r"deleted",
+    "scheduled": r"scheduled",
+    "sent": r"sent",
+    "updated": r"updated",
+    "turned off": r"turned(?:\s+(?:it|that|this|the\s+\w+|your\s+\w+))?\s+off",
+    "completed": r"completed",
+    "done": r"done",
+}
+
+
+def _compile_action_claim(term: str) -> re.Pattern[str]:
+    return re.compile(
+        rf"(?ix)(?:"
+        rf"\b(?:i|we)(?:'ve|\s+have)?\s+"
+        rf"(?:(?:successfully|just|already|now)\s+)*{term}\b"
+        rf"|\b(?:your|the|that|this|it)\b.{{0,32}}?"
+        rf"(?:(?:\b(?:is|are|was|were|has\s+been|have\s+been)\s+)|(?:'s\s+))"
+        rf"(?:successfully\s+)?{term}\b"
+        rf"|(?:^|[.!]\s+)(?:all\s+)?{term}\b"
+        rf"(?=\s*(?:it\b|that\b|your\b|the\b|task\b|note\b|reminder\b|action\b|[.!,:—-]|$))"
+        rf")"
+    )
+
+
+_ACTION_CLAIMS = {claim: _compile_action_claim(term) for claim, term in _ACTION_TERMS.items()}
+_NEGATED_CLAIM = re.compile(
+    r"(?i)\b(?:not|never|unable|failed|cannot|nothing)\b|(?:n't|'t|haven't|hasn't|wasn't|isn't)"
+)
 
 
 class ChatRequest(BaseModel):
@@ -80,7 +144,7 @@ def _parse_arguments(raw: str) -> dict[str, Any]:
 
 
 def _tool_message(tool_call_id: str, result: ToolResult) -> dict[str, Any]:
-    payload = {"status": result.status, "content": result.content}
+    payload = {"ok": result.ok, "status": result.status, "content": result.content}
     return {
         "role": "tool",
         "tool_call_id": tool_call_id,
@@ -115,11 +179,22 @@ async def run_conversation(
     used_model = ""
     denied = False
     pending = False
+    successful_actions: set[str] = set()
+    failures: list[Any] = []
     for _ in range(max_rounds):
         result = await brain.reason(messages, tools=tools or None, role=role)
         used_model = result.model or used_model
         if not result.tool_calls:
-            return _reply_or_fallback(result.text, denied=denied, pending=pending), used_model
+            return (
+                _reply_or_fallback(
+                    result.text,
+                    denied=denied,
+                    pending=pending,
+                    successful_actions=successful_actions,
+                    failures=failures,
+                ),
+                used_model,
+            )
 
         messages.append(_assistant_message(result))
         for call in result.tool_calls:
@@ -140,18 +215,64 @@ async def run_conversation(
                 denied = True
             elif outcome.status == "confirmation_required":
                 pending = True
+            elif outcome.ok and REGISTRY[call.name].policy.risk is not Risk.READ:
+                successful_actions.add(call.name)
+            elif not outcome.ok:
+                failures.append(outcome.content)
             messages.append(_tool_message(call.id, outcome))
 
     final = await brain.reason(messages, role=role)
-    return _reply_or_fallback(final.text, denied=denied, pending=pending), (
-        final.model or used_model
-    )
+    return _reply_or_fallback(
+        final.text,
+        denied=denied,
+        pending=pending,
+        successful_actions=successful_actions,
+        failures=failures,
+    ), (final.model or used_model)
 
 
-def _reply_or_fallback(text: str | None, *, denied: bool, pending: bool) -> str:
-    """A turn must never come back blank. If the model returned nothing, explain
-    what actually happened (a blocked action) instead of showing an empty bubble."""
-    if text and text.strip():
+def _unverified_action_claim(text: str, successful_actions: set[str]) -> bool:
+    for claim, pattern in _ACTION_CLAIMS.items():
+        for match in pattern.finditer(text):
+            clause_start = (
+                max(text.rfind(".", 0, match.start()), text.rfind("!", 0, match.start())) + 1
+            )
+            clause_end_candidates = [
+                end
+                for end in (text.find(".", match.end()), text.find("!", match.end()))
+                if end >= 0
+            ]
+            clause_end = min(clause_end_candidates, default=len(text))
+            clause = text[clause_start:clause_end]
+            if "?" in clause or _NEGATED_CLAIM.search(clause):
+                continue
+            compatible_tools = _ACTION_CLAIM_TOOLS[claim]
+            if compatible_tools is None:
+                if not successful_actions:
+                    return True
+            elif not successful_actions.intersection(compatible_tools):
+                return True
+    return False
+
+
+def _failure_detail(content: Any) -> str:
+    if isinstance(content, dict) and content.get("error"):
+        return str(content["error"])
+    return str(content)
+
+
+def _reply_or_fallback(
+    text: str | None,
+    *,
+    denied: bool,
+    pending: bool,
+    successful_actions: set[str] | None = None,
+    failures: list[Any] | None = None,
+) -> str:
+    """Return a truthful, non-blank response backed by this turn's outcomes."""
+    successful_actions = successful_actions or set()
+    failures = failures or []
+    if text and text.strip() and not _unverified_action_claim(text, successful_actions):
         return text
     if pending:
         return (
@@ -164,6 +285,10 @@ def _reply_or_fallback(text: str | None, *, denied: bool, pending: bool) -> str:
             "outbound actions are disabled there for safety. Start a New chat "
             "(top right) and ask again with the details."
         )
+    if failures:
+        return f"I couldn't complete that action: {_failure_detail(failures[-1])}"
+    if text and text.strip():
+        return "I couldn't verify that action, so it has not been marked as done."
     return "I didn't manage a reply that time — please try again."
 
 
