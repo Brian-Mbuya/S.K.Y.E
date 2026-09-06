@@ -37,7 +37,7 @@ class PendingActionOut(BaseModel):
 
 @dataclass
 class ApprovalResult:
-    status: str  # approved | already_processed | not_found | expired | denied | rejected
+    status: str  # approved | failed | already_processed | not_found | expired | denied | rejected
     content: Any = None
 
 
@@ -80,6 +80,10 @@ async def approve_pending(
         pending.status = "denied"
         await session.commit()
         return ApprovalResult("denied")
+    if not result.ok:
+        pending.status = "failed"
+        await session.commit()
+        return ApprovalResult("failed", content=result.content)
 
     pending.status = "approved"
     await session.commit()
@@ -140,6 +144,8 @@ async def approve(
         raise HTTPException(status_code=410, detail="Action expired")
     if result.status == "denied":
         raise HTTPException(status_code=403, detail="Policy denied the action at approval time")
+    if result.status == "failed":
+        raise HTTPException(status_code=502, detail=f"Action failed: {result.content}")
     return {"status": result.status, "result": result.content}
 
 

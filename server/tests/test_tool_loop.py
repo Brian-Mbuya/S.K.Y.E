@@ -82,6 +82,62 @@ async def test_loop_write_tool_persists_a_note(db_session: AsyncSession) -> None
     assert notes[0].title == "Groceries"
 
 
+async def test_loop_blocks_success_claim_when_no_tool_ran(db_session: AsyncSession) -> None:
+    brain = _FakeBrain([_text_turn("I deleted that.")])
+    reply = await _run(brain, db_session, "Delete that note")
+
+    assert reply == "I couldn't verify that action, so it has not been marked as done."
+
+
+async def test_loop_does_not_block_saved_as_a_read_only_adjective(
+    db_session: AsyncSession,
+) -> None:
+    brain = _FakeBrain([_text_turn("Your saved notes are ready to search.")])
+    reply = await _run(brain, db_session, "Can I search my saved notes?")
+
+    assert reply == "Your saved notes are ready to search."
+
+
+async def test_loop_reports_tool_failure_instead_of_claiming_success(
+    db_session: AsyncSession,
+) -> None:
+    brain = _FakeBrain(
+        [
+            _tool_turn("c3", "complete_task", '{"task_id": "missing"}'),
+            _text_turn("Completed."),
+        ]
+    )
+    reply = await _run(brain, db_session, "Complete that task")
+
+    assert reply == "I couldn't complete that action: Task not found."
+
+
+async def test_loop_allows_claim_matching_successful_action(db_session: AsyncSession) -> None:
+    brain = _FakeBrain(
+        [
+            _tool_turn("c4", "create_note", '{"title": "T", "body": "B"}'),
+            _text_turn("Saved."),
+        ]
+    )
+    reply = await _run(brain, db_session, "Save this note")
+
+    assert reply == "Saved."
+
+
+async def test_loop_blocks_claim_for_a_different_successful_action(
+    db_session: AsyncSession,
+) -> None:
+    brain = _FakeBrain(
+        [
+            _tool_turn("c5", "create_note", '{"title": "T", "body": "B"}'),
+            _text_turn("I deleted that."),
+        ]
+    )
+    reply = await _run(brain, db_session, "Save this note")
+
+    assert reply == "I couldn't verify that action, so it has not been marked as done."
+
+
 async def test_loop_caps_at_max_rounds(db_session: AsyncSession) -> None:
     keep_calling = _tool_turn("c", "get_current_time", "{}")
     brain = _FakeBrain([keep_calling, keep_calling, keep_calling, _text_turn("final")])

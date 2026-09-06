@@ -9,9 +9,15 @@ from app.actions import approve_pending, reject_pending
 from app.auth.jwt import mint_token
 from app.config import get_settings
 from app.models import Note, PendingAction
-from app.permissions.policy import TrustContext
+from app.permissions.policy import Risk, TrustContext
 from app.tools.executor import execute_approved, execute_tool
-from app.tools.registry import ToolContext
+from app.tools.registry import ToolContext, jarvis_tool
+
+
+@jarvis_tool(risk=Risk.SENSITIVE)
+async def sensitive_failure(ctx: ToolContext) -> dict[str, str]:
+    """Throwaway failing SENSITIVE tool used by approval tests."""
+    return {"error": "Deliberate failure."}
 
 
 async def _make_pending(session: AsyncSession) -> tuple[str, str]:
@@ -93,6 +99,21 @@ async def test_reject_does_not_execute(db_session: AsyncSession) -> None:
     assert await db_session.get(Note, note_id) is not None  # untouched
     pending = await db_session.get(PendingAction, action_id)
     assert pending is not None and pending.status == "rejected"
+
+
+async def test_failed_approval_is_never_marked_approved(db_session: AsyncSession) -> None:
+    ctx = ToolContext(session=db_session, user_id="brian")
+    parked = await execute_tool("sensitive_failure", {}, trust_context=TrustContext(), ctx=ctx)
+    assert parked.pending_action_id is not None
+
+    result = await approve_pending(
+        db_session, parked.pending_action_id, user_id="brian", settings=get_settings()
+    )
+
+    assert result.status == "failed"
+    assert result.content == {"error": "Deliberate failure."}
+    pending = await db_session.get(PendingAction, parked.pending_action_id)
+    assert pending is not None and pending.status == "failed"
 
 
 def test_approve_requires_auth(client: TestClient) -> None:
