@@ -20,6 +20,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.academics.api import router as academics_router
+from app.academics.setup import router as academics_setup_router
 from app.actions import router as actions_router
 from app.app_updates import router as app_updates_router
 from app.auth.jwt import get_current_user_id
@@ -54,6 +55,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Jarvis", version=get_settings().app_version, lifespan=lifespan)
 app.include_router(academics_router)
+app.include_router(academics_setup_router)
 app.include_router(chat_router)
 app.include_router(devices_router)
 app.include_router(reminders_router)

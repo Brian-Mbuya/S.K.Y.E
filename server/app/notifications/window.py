@@ -192,7 +192,9 @@ def _deadline_body(days_left: int, course: Course, assessment: Assessment) -> tu
         headline = f"{assessment.kind} due tomorrow"
     else:
         headline = f"{assessment.kind} due in {days_left} days"
-    return f"{course.code}: {headline}", f"{course.title} · worth {assessment.weight:g}%"
+    # Weight is optional: say nothing rather than "worth None%".
+    worth = f" · worth {assessment.weight:g}%" if assessment.weight is not None else ""
+    return f"{course.code}: {headline}", f"{course.title}{worth}"
 
 
 async def _deadline_events(
