@@ -459,3 +459,23 @@ than deciding it.
 Blocker carried into Phase 1: docs/JARVIS_SCHOOL_SPEC.md does not exist. The §1
 kickoff contract requires reading it in full.
 ```
+
+```
+### Phase 1 — Foundation (cleanup variant)
+Date: 2026-09-07
+Spec written: docs/JARVIS_SCHOOL_SPEC.md (blocker from Phase 0 cleared)
+ADRs: 0001 ADR practice, 0002 datastore, 0003 embeddings,
+      0004 model-id verification, 0005 exact-alarm policy
+Deleted: root Dockerfile, web chat client, home-agent/, location tracking,
+         usesCleartextTraffic, stray android.6a9ea81f/
+Added: /healthz + /readyz, live model-id verification, Android CI job,
+       compose healthcheck, docs/ATTRIBUTIONS.md
+Verified: 167 tests pass; ruff + mypy clean; assembleDebug succeeds;
+          compose up healthy; /readyz verified 4 model roles against the
+          live provider
+Exit gate: PARTIAL — items 1, 3 (locally), 4 pass. Item 2 (phone hits
+           /healthz over MagicDNS on mobile data) needs the physical device
+           and a rebuilt APK. CI green needs a push.
+Deferred to Phase 4: worker service and object storage in Compose — no
+           worker code and nothing to store yet.
+```
