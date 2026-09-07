@@ -38,19 +38,9 @@ data class DocumentStatusResponse(
     @SerialName("page_count") val pageCount: Int = 0,
 )
 
+/** The device reports only its IANA zone. Location is out of scope — see the spec, §10. */
 @Serializable
-data class DeviceContext(
-    val timezone: String,
-    val location: DeviceLocation? = null,
-)
-
-@Serializable
-data class DeviceLocation(
-    val latitude: Double,
-    val longitude: Double,
-    @SerialName("accuracy_m") val accuracyM: Float,
-    @SerialName("captured_at") val capturedAt: String,
-)
+data class DeviceContext(val timezone: String)
 
 @Serializable
 data class DocumentListItem(

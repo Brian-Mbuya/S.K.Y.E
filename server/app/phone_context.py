@@ -1,4 +1,8 @@
-"""Validated, ephemeral phone context and user-owned attachment retrieval."""
+"""Validated, ephemeral device context and user-owned attachment retrieval.
+
+The device reports only its IANA timezone. Location is deliberately not
+collected — see `docs/JARVIS_SCHOOL_SPEC.md` §10.
+"""
 
 import json
 from datetime import datetime
@@ -6,7 +10,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,23 +19,8 @@ from app.models import Document, DocumentPage
 DEFAULT_TIMEZONE = "Africa/Nairobi"
 
 
-class PhoneLocation(BaseModel):
-    latitude: float = Field(ge=-90, le=90)
-    longitude: float = Field(ge=-180, le=180)
-    accuracy_m: float = Field(ge=0)
-    captured_at: datetime
-
-    @field_validator("captured_at")
-    @classmethod
-    def aware_timestamp(cls, value: datetime) -> datetime:
-        if value.tzinfo is None:
-            raise ValueError("Location timestamp must include a timezone")
-        return value
-
-
 class DeviceContext(BaseModel):
     timezone: str = DEFAULT_TIMEZONE
-    location: PhoneLocation | None = None
 
     @field_validator("timezone")
     @classmethod
@@ -50,13 +39,8 @@ def clock_context(device: DeviceContext | None) -> str:
         "current_time": now.isoformat(),
         "timezone": zone,
         "weekday": now.strftime("%A"),
-        "location": None,
     }
-    if device and device.location:
-        age = (now - device.location.captured_at).total_seconds()
-        if -60 <= age <= 600:
-            context["location"] = device.location.model_dump(mode="json")
-    return "Current device context (location is a user-shared measurement): " + json.dumps(context)
+    return "Current device context: " + json.dumps(context)
 
 
 async def attachment_context(session: AsyncSession, user_id: str, attachment_ids: list[str]) -> str:
