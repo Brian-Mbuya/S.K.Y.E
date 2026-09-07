@@ -509,6 +509,30 @@ Exit gate: BLOCKED on real data. The semester still has to be typed in
 ```
 
 ```
+### Product correction — assistant, not a form
+Date: 2026-09-08
+Problem: a solid backend behind a manual database editor plus a chatbot that
+    replied "go to Setup". The hierarchy was backwards.
+Server: setup_service.py became the single implementation of academic CRUD
+    (Setup endpoints and Jarvis's tools both call it); assistant_tools.py
+    registers 20 typed tools on the existing registry — no second registry, no
+    duplicate CRUD, no SQL in the model's hands.
+Policy: the Rule of Two now escalates untrusted writes to confirmation rather
+    than denying them. An attachment can no longer disable Jarvis; injected
+    text can at most raise a card the user rejects.
+Onboarding: a steer derived from the real rows, appended per turn. No
+    onboarding table — Setup, chat and a future document import all count the
+    same because all three write the same rows.
+Consistency: chat responses carry `changed`, and the app re-syncs the reminder
+    window and cached semester immediately on an academic write.
+Live-verified: "What units am I taking?" answered from the database (8 real
+    units, no invention) and continued onboarding with the next missing step;
+    "Add ... on Monday 8-10 in Lab 4" wrote the slot and reported
+    changed=[add_class]; "Delete TEMPCHECK" previewed "1 timetable slot" and
+    asked before deleting. Fixture removed.
+Tests: 225 pass.
+
+```
 ### Phase 3 — device reminders
 Date: 2026-09-07
 Server: GET /reminders/window (16 tests) — concrete instants, stable ids.
