@@ -5,6 +5,13 @@ wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
 ## Latest
+- Jarvis now sets your semester up with you, one question at a time, saving each answer as you go.
+- Ask Jarvis to change things instead of opening a form: "add my CAT on Friday", "move Monday's Cryptography class to 10", "delete that test unit".
+- Before deleting anything it says what else goes with it and waits for a yes.
+- Attaching a file no longer disables editing; changes just ask for confirmation first.
+- Setup is still there for editing anything by hand.
+
+## 0.1.14
 - New Setup tab: enter your semester once — timezone, units, timetable, deadlines. One save covers every day a class meets.
 - Reminders now fire from your phone: class alerts, deadline countdowns and a daily brief keep working when the desktop is off or you are offline, and survive a reboot.
 - Notification channels let you silence what you do not want.
