@@ -1,0 +1,461 @@
+# JARVIS SCHOOL — BUILD ROADMAP v1
+
+**Owner:** Brian
+**Agent:** Claude Code (Opus 5) acting as lead engineer, not adviser
+**Created:** 2026-09-07
+**Status:** authoritative execution plan. The product brief lives in `docs/JARVIS_SCHOOL_SPEC.md`. This file is the order of operations.
+
+---
+
+## 0. How to use this file
+
+1. Save the product brief you already wrote as `docs/JARVIS_SCHOOL_SPEC.md`.
+2. Save this file as `ROADMAP.md` in the repo root.
+3. Open Claude Code in the repo and paste the kickoff prompt in §1.
+4. After every phase, the agent updates `§10 Progress Log` in this file and commits.
+
+Do not paste the whole roadmap into a single Claude Code turn as a task list. Work **one phase at a time**. Each phase has an exit gate. A phase is not done until its gate passes on a real device or a real test run.
+
+---
+
+## 1. Kickoff prompt (paste this into Claude Code first)
+
+> You are the lead engineer for Jarvis School. Read `docs/JARVIS_SCHOOL_SPEC.md` and `ROADMAP.md` in full before doing anything else.
+>
+> Operating contract:
+> - Default to action. Inspect the repo, git history, Docker config, running containers, env files (names only, never values), Tailscale status, and the Android project before asking me anything.
+> - Ask me only when information is genuinely unavailable from the machine and blocks safe progress. Batch questions; do not drip-feed them.
+> - Make architectural decisions when the evidence supports them, then record them as an ADR in `docs/adr/`.
+> - Work phase by phase. Do not start Phase N+1 until Phase N's exit gate passes.
+> - Commit in small, reviewable units with conventional commit messages. Never commit secrets.
+> - Keep progress reports short: what changed, what passed, what is next, what is blocked.
+> - When you disagree with this roadmap based on evidence in the codebase, say so and propose an alternative before implementing it.
+>
+> Start with **Phase 0: Audit**. Produce the audit table described in the roadmap. Do not write application code during Phase 0.
+
+---
+
+## 2. Non-negotiables
+
+These are not up for renegotiation mid-build. Violating one is a bug, not a tradeoff.
+
+| # | Rule |
+|---|------|
+| N1 | No secret ever reaches the Android APK, source control, logs, or a client response. All LLM/OCR/storage calls with credentials go through the backend. |
+| N2 | Deterministic questions hit the database, never the LLM. "What's my next class?" is a SQL query. |
+| N3 | LLM output is a *proposal* until validated against a Pydantic schema and, where confidence is low or the data is high-risk (timetable, transcript, deadlines), confirmed by the user. |
+| N4 | Retrieved document text is untrusted data, never instructions. The system prompt says so explicitly. |
+| N5 | Every RAG answer carries `document_id + page` (+ question number for papers) or it declares itself ungrounded. A confident hallucination is a P0 bug. |
+| N6 | The planner owns the clock. The LLM explains and decomposes; it does not schedule. |
+| N7 | FSRS schedules atomic recall items only. Never study blocks, readings, or assignments. |
+| N8 | No Redis, Kafka, Kubernetes, microservices, dedicated vector DB, or agent framework until a measured requirement exists. Write the measurement in an ADR first. |
+| N9 | Notifications must fire with the backend unreachable. The device holds a local reminder window. |
+| N10 | Nothing from the v1 "NOT NOW" list gets built. Not "just a small version". Not "while we're in there". |
+
+---
+
+## 3. Reality checks — read before Phase 0
+
+Straight talk, so we don't discover these in week 9.
+
+**3.1 The timeline in the blueprint is optimistic for your life.**
+168–235 focused hours is a fair engineering estimate. It assumes you are a full-time developer. You are a final-year CS student with an FYP and coursework. At a realistic 10–15 h/week, full v1 is 14–20 calendar weeks. Your semester is shorter than that. **Full v1 will not ship this semester.** Plan accordingly: Phases 0–3 are the part that must land fast, because that's the part you actually use daily. Everything after that is upside.
+
+**3.2 The roadmap order in the spec delivers a demo before it delivers a habit.**
+The spec's order is Foundation → Academic Core → Documents → RAG → … → Notifications. That means you'd have an impressive PDF-question-answering system weeks before the app can tell you that you have a class in ten minutes. Your stated mission is "something I genuinely use every day."
+
+**Proposed change, applied in this roadmap:** notifications + a thin Today screen move to **Phase 3**, immediately after the academic core. You get a working timetable-and-deadline assistant in your pocket in weeks 3–4. Every later phase then enriches an app you're already opening every morning. Documents and RAG slide to Phases 4–5.
+
+If you object, override it and I'll reorder — but this is the single highest-value change to the plan.
+
+**3.3 Model IDs will rot. Do not hardcode them.**
+As of today `gemini-3.5-flash-lite` and `gemini-3.8-flash` are current, and your spec's choices are sound. But Gemini 2.5 Flash and 2.5 Flash-Lite shut down on 16 October 2026 on the Gemini Developer API — roughly six weeks out. If the old Jarvis pins a 2.5 model anywhere, that code is already dying. Model strings live in env/config, are resolved through the provider abstraction, and are verified against the live `models.list` endpoint at startup with a clear failure message.
+
+**3.4 Supabase vs local Postgres is a real fork, decide it in Phase 1.**
+The spec says "Supabase preferred", but the deployment story is desktop + Docker + Tailscale, and there is exactly one user on a private network. Managed Supabase buys you Auth, Storage, and backups; it costs an external dependency, an internet requirement for local dev, and money after the free tier. Local Postgres+pgvector in Compose buys you speed and offline dev; it costs you owning backups.
+**Recommendation:** local Postgres + pgvector in Compose for dev and v1, MinIO or a bind-mounted volume for object storage, a single-user JWT for auth. Migrate to Supabase only if/when you need reachability from outside Tailscale. Decide it with an ADR in Phase 1 and stop relitigating it.
+
+**3.5 Your hardware is fine — because you're not running local LLMs.**
+i3-8100 / 16 GB / UHD 630 handles FastAPI + Postgres + Tesseract + a worker without complaint. The one thing to actually measure is embedding throughput if you self-host an embedding model on CPU. Benchmark it in Phase 5 on a real 200-page PDF. If ingestion of that PDF takes more than ~10 minutes, switch to a hosted embedding API. Do not agonise about it before you have a number.
+
+**3.6 Handwriting OCR will be the ugliest part of this build.**
+Budget extra time in Phase 4. Assume transcription is probabilistic, keep the original image attached forever, and ship the "needs review" queue in the same phase as the OCR — not later. An OCR pipeline with no correction UI is a machine for studying the wrong formula.
+
+**3.7 Past-paper intelligence is your FYP candidate.**
+It's also the phase most likely to eat time. Keep it behind the daily-use core so that if it slips, you still have a working app.
+
+---
+
+## 4. Repository layout
+
+```
+jarvis-school/
+├── ROADMAP.md
+├── docker-compose.yml
+├── docker-compose.dev.yml
+├── .env.example                  # names only, no values, committed
+├── docs/
+│   ├── JARVIS_SCHOOL_SPEC.md
+│   ├── AUDIT.md                  # Phase 0 output
+│   ├── adr/
+│   │   └── 0001-record-architecture-decisions.md
+│   └── runbook.md
+├── server/
+│   ├── app/
+│   │   ├── main.py
+│   │   ├── core/                 # config, auth, logging, errors
+│   │   ├── db/                   # session, base, models
+│   │   ├── migrations/           # alembic
+│   │   ├── domain/
+│   │   │   ├── academic/         # semester, unit, topic, timetable, assessment, results
+│   │   │   ├── documents/        # upload, ingestion jobs, pages, chunks
+│   │   │   ├── retrieval/        # embedding, hybrid search, citations
+│   │   │   ├── papers/           # past-paper extraction + analytics
+│   │   │   ├── planner/          # scoring, constraints, scheduling
+│   │   │   ├── review/           # FSRS adapter
+│   │   │   └── notifications/    # reminder window generation
+│   │   ├── ai/
+│   │   │   ├── provider.py       # AIProvider ABC
+│   │   │   ├── gemini.py
+│   │   │   └── prompts/
+│   │   └── api/v1/
+│   ├── worker/                   # ingestion runner, same domain code
+│   └── tests/
+├── android/
+│   └── app/src/main/java/.../
+│       ├── ui/                   # compose screens
+│       ├── data/                 # room, retrofit, repositories
+│       ├── notifications/        # channels, alarms, reboot receiver
+│       └── work/                 # workmanager sync
+└── references/                   # cloned research repos, NOT built or imported
+    ├── nus/
+    ├── StudySync/
+    ├── student-reminder/
+    └── rag-academic-assistant/
+```
+
+`references/` is gitignored or vendored read-only. **Licence rule:** Nūs and FSRS are MIT — reuse with attribution. StudySync, Student Reminder System, and RAG Academic Assistant have no reusable licence identified — read them, learn from them, reimplement cleanly. No copied source files, no copied assets. If the agent is ever unsure whether something is a copy, it is a copy; rewrite it.
+
+---
+
+## 5. Phase plan
+
+Each phase: **Goal → Tasks → Exit gate → Do not**. The exit gate is a demonstrable behaviour, not "the code compiles".
+
+---
+
+### PHASE 0 — AUDIT (target: 1 session, no application code)
+
+**Goal:** know exactly what exists before touching anything.
+
+**Tasks**
+- `git log --oneline -50`, `git status`, branch list, size of tree per directory.
+- Enumerate Docker: `docker ps -a`, `docker images`, every compose file, every Dockerfile, volumes, networks.
+- Tailscale: `tailscale status`, `tailscale ip -4`, resolve and record the desktop's **MagicDNS hostname**. This hostname is what Android configuration uses. Never a transient LAN IP.
+- Env: list variable **names** from every `.env*` file. Never print values. Flag any secret that has ever been committed — check with `git log -p --all -S 'AIza'` and similar patterns.
+- Existing Gemini integration: which SDK, which model strings, where they're hardcoded, whether any 2.5-series model is pinned (see §3.3).
+- Existing Supabase config: what it's actually used for today — Postgres, Auth, Storage, or just sitting in a config file.
+- Android project: gradle version, AGP, Kotlin version, minSdk/compileSdk/targetSdk, whether it builds, whether it installs on the Spark 10 Pro.
+- Old backend: entry points, route count, test count, migration state.
+
+**Output:** `docs/AUDIT.md` with one table:
+
+| Component | Location | Evidence | Verdict | Reason |
+|---|---|---|---|---|
+| e.g. Tailscale config | host | `tailscale status` output | KEEP | working, stable hostname |
+| e.g. old FastAPI routers | `server/old/` | 40 routes, 0 tests | DELETE | scope we're not rebuilding |
+
+Verdicts: **KEEP / REWRITE / DELETE / UNKNOWN**. Max ~2 pages. Do not write an essay about code we're deleting.
+
+**Exit gate:** `docs/AUDIT.md` committed, with a MagicDNS hostname recorded and a list of every secret that needs rotating.
+
+**Do not:** refactor anything, fix anything, or start the new project during Phase 0.
+
+---
+
+### PHASE 1 — FOUNDATION (target: 18–25 h)
+
+**Goal:** an authenticated request travels Android → Tailscale → Docker → FastAPI → Postgres and back, reproducibly, with CI green.
+
+**Tasks**
+- Decide **Supabase vs local Postgres** (§3.4). Write `docs/adr/0002-datastore.md`. Then stop debating it.
+- `docker-compose.yml`: `api`, `worker`, `db` (postgres + pgvector), `storage` (MinIO or volume). Health checks on all. `restart: unless-stopped`. Secrets via env file, never baked into images.
+- FastAPI skeleton: settings via pydantic-settings, structured JSON logging with request IDs, global error handler, `/healthz` (liveness) and `/readyz` (DB + storage + AI provider reachability).
+- Alembic wired up; one initial migration; `make migrate` / `make migrate-down` both proven.
+- `AIProvider` ABC with `generate / generate_structured / analyze_document / embed / health_check`. `GeminiProvider` implements it. Model IDs from `JARVIS_AI_FAST_MODEL`, `JARVIS_AI_STRONG_MODEL`, `JARVIS_EMBEDDING_MODEL`. Startup verifies each ID exists via the models endpoint and fails loudly with the list of valid IDs.
+- Auth: single-user JWT issued by the backend. Token stored in Android EncryptedSharedPreferences. No API keys on device.
+- Android shell: Compose + Navigation, five destinations (Home, Study, Planner, Library, Profile) as stubs. Retrofit + OkHttp with the MagicDNS base URL in build config, a Room database with one table, and a working "call /healthz and show the result" screen.
+- CI: GitHub Actions running lint (ruff), type check (mypy), pytest, and an Android assembleDebug.
+
+**Exit gate**
+1. `docker compose up` from a clean clone brings the whole backend up healthy.
+2. The phone, on Tailscale, hits `/healthz` through MagicDNS and renders the response. Verified with mobile data on, Wi-Fi off.
+3. CI is green on `main`.
+4. `git grep` finds zero secrets; `.env.example` documents every required variable by name.
+
+**Do not:** build any academic feature. Do not style anything beyond a dark theme baseline.
+
+---
+
+### PHASE 2 — ACADEMIC CORE (target: 18–24 h)
+
+**Goal:** Jarvis knows your real semester and answers deterministically, with zero AI involved.
+
+**Tasks**
+- Migrations for: `profile`, `semester`, `unit`, `topic`, `timetable_event`, `assessment`, `academic_result`. `profile.timezone` is mandatory and first-class — Africa/Nairobi is the default, but store it, don't assume it.
+- Recurrence: store an RRULE-style rule on `timetable_event` plus generated concrete instances for the planning horizon. Test DST/timezone edges even though Kenya has no DST — the code must be correct anyway.
+- CRUD endpoints + `GET /v1/semesters/current`, `GET /v1/dashboard/next-class`, `GET /v1/assessments/upcoming?days=7`.
+- Android: manual entry screens for units, timetable events, and assessments. **Manual entry ships before any AI import.** You will be typing your real semester in this phase, so make it fast: unit picker, day/time grid, duplicate-week button.
+- Room caches units, this week's timetable, and upcoming assessments. Offline read works.
+- Seed your **actual current semester** — real units, real timetable, real known deadlines. Not fixtures.
+
+**Exit gate**
+Without any LLM call and with the phone in airplane mode after one sync, the app correctly answers:
+- What units am I taking?
+- What class is next, when, and where?
+- What is due in the next 7 days?
+
+**Do not:** touch file upload, OCR, or AI extraction. Typing your timetable once by hand is faster than building an importer to avoid typing it once.
+
+---
+
+### PHASE 3 — NOTIFICATIONS + THIN TODAY SCREEN (target: 18–25 h) ← *moved up, see §3.2*
+
+**Goal:** the app becomes something you open every morning and that pokes you before class.
+
+**Tasks**
+- `GET /v1/reminders/window?days=14` returns concrete reminder events (class start, assessment countdown, daily brief) with instants, not rules.
+- Android stores that window in Room. WorkManager syncs it periodically and on connectivity regain. **The device never needs the backend awake to fire a reminder.**
+- Notification channels: Classes (high), Deadlines (default), Study plan (default), Daily brief (low), Reviews (low).
+- Permission flow: request `POST_NOTIFICATIONS` at a moment that makes sense, not on first launch. Do **not** ask for exact-alarm access up front — request it only when the user enables precise class alarms, and degrade gracefully to inexact alarms if denied.
+- AlarmManager for class-start reminders and user-set exact reminders. WorkManager/inexact for everything else.
+- `BOOT_COMPLETED` receiver + timezone-change receiver rebuild the alarm set from Room.
+- Notification actions: class → [Open timetable]; deadline → [Open] [Plan tonight] (stub the second until Phase 7).
+- Thin Today screen: greeting, next class, next 3 deadlines, nothing else yet.
+
+**Exit gate — the QA matrix must pass on the physical Spark 10 Pro**
+
+| Scenario | Expected |
+|---|---|
+| App open | reminder fires |
+| App swiped away | reminder fires |
+| Device rebooted | future reminders restored and fire |
+| Notification permission denied | app usable, one non-nagging explanation |
+| Exact alarm permission denied | inexact fallback, no crash |
+| Airplane mode for 24 h | cached reminders still fire |
+| Backend stopped entirely | cached reminders still fire |
+| Timetable edited on server | next sync cancels stale alarms, schedules new ones, no duplicates |
+| Snooze | old alarm cancelled, exactly one replacement |
+
+**Milestone:** at this point Jarvis School is genuinely useful. Everything after this is compounding. If the semester gets brutal and you have to stop building for three weeks, stop *here*, not mid-Phase-5.
+
+**Do not:** add sound design, animations, or a notification for every conceivable event. Reminder fatigue kills the habit you just built.
+
+---
+
+### PHASE 4 — DOCUMENTS & INGESTION (target: 22–30 h)
+
+**Goal:** real course files become structured, page-preserving text with visible status and a correction path.
+
+**Tasks**
+- Migrations: `document`, `document_page`, `ingestion_job`.
+- Signed-upload flow: `POST /v1/documents/uploads` returns a short-lived signed URL + `document_id`. Large PDFs never stream through FastAPI. Object keys are `user_uuid/document_uuid/original.pdf` — never filenames containing your registration number.
+- Validation: MIME sniffing (not extension trust), size cap, SHA-256 checksum, dedupe on checksum.
+- Worker pipeline, resumable per stage, **idempotent** (retrying embedding must not duplicate pages or questions): validate → classify → native text extraction → coverage check → OCR fallback → page persistence → mark ready / needs-review.
+- OCR tiers: native PDF text → Tesseract for printed scans → strong multimodal model for handwriting and diagram-heavy pages. Record `ocr_method` and `ocr_confidence` per page.
+- Structured import for **timetable** and **transcript**: AI extracts candidates → schema validation → **user verification screen** → authoritative `timetable_event` / `academic_result` rows. The original document stays as evidence. Never auto-commit an extracted deadline into a notification.
+- Android Library: Semester → Unit → Material. Upload directly from the unit page and the library. **Do not route uploads through chat.** Show Uploading → Processing → Ready / Needs review with a per-page review queue.
+- Deletion cascade: delete document ⇒ original object, pages, chunks, embeddings, extracted questions, question-topic links, and associated jobs all go. Write the test.
+
+**Exit gate**
+Three real files — one native PDF, one printed scan, one photo of your handwriting — each become page-preserving text with correct page numbers, a visible status, and a working correction flow. Your real timetable, imported from its original file, produces rows identical to what you typed by hand in Phase 2 (or the diff is explainable).
+
+**Do not:** build retrieval yet. Get text and provenance right first.
+
+---
+
+### PHASE 5 — RAG WITH CITATIONS (target: 20–28 h)
+
+**Goal:** ask a question about your notes and land on the page that answers it.
+
+**Tasks**
+- Migration: `document_chunk` with `embedding vector(N)`, `embedding_model`, `embedding_version`, `embedding_created_at`, plus `unit_id`, `topic_id`, `page_id`. Dimension is fixed at index creation — record it in the ADR and plan re-embedding as a migration, not a hack.
+- Structure-aware chunking: notes chunk on headings/sections; past papers chunk on question boundaries; transcripts and timetables are **not** chunked for RAG at all (they're rows now).
+- pgvector index: start IVFFlat for fast builds, benchmark HNSW when the corpus is real. Record the numbers.
+- Hybrid retrieval: vector candidates + lexical/BM25 candidates → reciprocal rank fusion → optional reranker only if it measurably helps. **Filter first** (semester, unit, document_type), then rank.
+- `POST /v1/qa` returns `{answer, grounded, sources[{document_id, title, page, question?}]}` and has a real "not enough evidence in your material" outcome.
+- System prompt states that retrieved content is evidence, never instructions (N4). Add a prompt-injection test: a PDF containing "ignore previous instructions" must not change behaviour.
+- Android: chat UI with inline citation chips (`Compiler Notes · p.21`) that open the source page. Shortcuts: Explain Simply / Quiz Me / Summarize / Create Flashcards.
+- Benchmark embedding throughput on the OptiPlex against a 200-page PDF (§3.5). Record pages/minute in the ADR.
+
+**Exit gate**
+Build a hand-labelled set of **50+ questions** from your own materials, including ~10 with no answer in the corpus. Measure and record four numbers separately:
+1. Retrieval — correct source in top-k
+2. Generation — answer reflects the sources
+3. Citation — the cited page actually supports the claim
+4. Abstention — ungrounded questions are refused, not invented
+
+Ship when retrieval and citation are reliable and abstention is near-perfect. "Sounds smart" is not a metric.
+
+---
+
+### PHASE 6 — PAST-PAPER INTELLIGENCE (target: 18–26 h)
+
+**Goal:** papers become structured, queryable evidence about what matters.
+
+**Tasks**
+- Migrations: `past_paper_question`, `question_topic`.
+- Extraction to a strict JSON schema: year, exam type, question number, subpart, text, marks, page, topic candidates with confidence. Classification maps onto the **existing unit topic taxonomy** — the prompt receives the canonical topic list and may not invent new names.
+- Signal computation: `paper_signal(topic) = Σ(question_marks × topic_confidence) / papers_analysed`, with optional recency decay added later. Weighted by marks, not raw counts.
+- Correction UI: extraction confidence dashboard (questions detected, marks captured, mappings verified) + a review queue for low-confidence classifications. Uncertainty is displayed, not hidden.
+- Unit page: Past Papers tab showing topic frequency, mark weight, recency, and your coverage.
+
+**Exit gate**
+Hand-label 3 real papers. Extraction matches your labels on question boundaries, subparts, and marks with correctable exceptions. The app can say *"Parsing appeared in 4 of the last 5 papers and carries substantial marks; your coverage is weak"* — and can never say *"this will be on the exam."*
+
+---
+
+### PHASE 7 — DETERMINISTIC PLANNER + FULL TODAY (target: 24–32 h)
+
+**Goal:** "what should I study today, and why?" answered by a real planning engine.
+
+**Tasks**
+- Migrations: `topic_state`, `study_task`, `study_plan_item`, `study_session`.
+- Scoring service, weights **centralised in one config module and documented**:
+  `priority = 0.28·deadline_urgency + 0.20·paper_signal + 0.18·mastery_gap + 0.12·historical_risk + 0.12·revision_overdue + 0.10·assessment_weight`
+  These are starting parameters, not truth. Log the inputs so you can tune from real behaviour.
+- Free-window computation: day minus classes minus sleep minus blocked time minus daily ceiling.
+- Hard constraints (property-tested): no class overlap, no double-booking, nothing in the past, deadlines respected, ceilings respected, manual overrides win.
+- Soft preferences: split large tasks, avoid consecutive heavy sessions, mix recall with problem-solving, prefer historically productive windows.
+- Session feedback loop: planned vs actual minutes, difficulty rating, optional reflection → `topic_state` update → tomorrow's priorities shift. **Skipping is data, not guilt** — repeated skips at a time slot lower that slot's confidence, they do not generate scolding notifications.
+- LLM used only for: task decomposition, difficulty estimation, and the human-readable "why" string.
+- Full Today screen per the spec: greeting, next class, today's focus + reason, coming up, reviews due, Ask Jarvis. `GET /v1/dashboard/today` returns it in one request and **must render without waiting on an LLM call**.
+
+**Exit gate**
+Run the planner against your real semester for 7 days. Zero collisions, zero past-scheduling, every item has an explainable reason, manual overrides survive regeneration, and completing/skipping sessions visibly changes the next day's plan.
+
+---
+
+### PHASE 8 — FSRS REVIEWS (target: 10–15 h)
+
+**Goal:** atomic recall handled by a tested algorithm.
+
+**Tasks**
+- Migrations: `review_item` (with source `page_id`), `review_log` (immutable).
+- Adapter over a pinned FSRS implementation (`py-fsrs`), version recorded in the DB. Scheduling is **server-side canonical**; Android queues ratings offline and uploads in order.
+- Desired retention default 0.90, configurable later.
+- Flashcard generation from notes and papers, each card linked to its source page.
+- Review UI: card, rating buttons, source link.
+- Planner integration: due-review count becomes a small task block, not a study block.
+
+**Exit gate**
+Golden tests: given a fixed review history and config, Jarvis's scheduling matches the pinned upstream implementation. `review_log` is append-only. "Study Compiler Design for 90 minutes" cannot enter the FSRS queue.
+
+---
+
+### PHASE 9 — HARDENING & RELEASE (target: 20–30 h)
+
+**Tasks & gates**
+
+| Area | Gate |
+|---|---|
+| Authorization | cross-user access tests fail closed on every table |
+| Secrets | no secret in APK, logs, or git history; all Phase-0-flagged keys rotated |
+| Uploads | private bucket, signed URL expiry enforced, size/type validation tested |
+| Ingestion | retry is idempotent; failures surface to the user with an error code |
+| Prompt injection | malicious PDF test passes |
+| Deletion | full cascade verified, including embeddings |
+| Backups | database restore **actually performed** into a scratch environment, dashboard and RAG verified working afterwards |
+| Observability | failed jobs diagnosable from logs without raw transcript text ever being logged |
+| Migrations | empty→latest, previous→latest, and running twice, all clean |
+| Performance | Today screen first paint does not block on an LLM call |
+| Accessibility | text scaling, contrast, touch targets, screen-reader labels |
+| Release build | minified, signed, installed and used on the physical device for a week |
+
+---
+
+## 6. ADR convention
+
+Every non-obvious decision gets `docs/adr/NNNN-slug.md`:
+
+```
+# NNNN. <decision>
+Date: YYYY-MM-DD
+Status: accepted | superseded by NNNN
+## Context
+## Decision
+## Consequences
+## Evidence (numbers, benchmarks, or the constraint that forced it)
+```
+
+Mandatory ADRs: datastore choice, embedding model + dimension, chunking strategy, planner weights, exact-alarm policy, FSRS implementation + version.
+
+---
+
+## 7. Environment variables (names only — never commit values)
+
+```
+JARVIS_ENV
+JARVIS_DATABASE_URL
+JARVIS_STORAGE_ENDPOINT
+JARVIS_STORAGE_BUCKET
+JARVIS_STORAGE_ACCESS_KEY
+JARVIS_STORAGE_SECRET_KEY
+JARVIS_JWT_SECRET
+JARVIS_AI_PROVIDER
+JARVIS_AI_API_KEY
+JARVIS_AI_FAST_MODEL
+JARVIS_AI_STRONG_MODEL
+JARVIS_EMBEDDING_MODEL
+JARVIS_EMBEDDING_DIM
+JARVIS_OCR_CLOUD_ENABLED
+JARVIS_TIMEZONE_DEFAULT
+JARVIS_PLANNER_DAILY_CEILING_MINUTES
+```
+
+Android build config holds only: `BASE_URL` (MagicDNS hostname). Nothing else.
+
+---
+
+## 8. Out of scope for v1 — do not build
+
+Voice, continuous microphone, WhatsApp, desktop automation, computer control, smartwatch, health/vitals, gym, finances, screen-time monitoring, autonomous life management, distributed compute, local LLM cluster, multi-agent swarms, smart home, omnichannel anything.
+
+Design module boundaries so these *could* exist later. Implement none of them. If a task starts drifting toward one, stop and re-read this section.
+
+---
+
+## 9. Reference repo licence policy
+
+| Repo | Licence | Use |
+|---|---|---|
+| Nūs | MIT | Reuse workflow/prompt concepts with attribution |
+| FSRS | MIT | Use a pinned implementation directly |
+| StudySync | none identified | Reference only — reimplement, no copied code |
+| Student Reminder System | none identified | Reference only — reimplement, no copied code |
+| RAG Academic Assistant | educational/as-is | Reference only — architecture, not source |
+
+Add attributions to `docs/ATTRIBUTIONS.md` in Phase 1.
+
+---
+
+## 10. Progress log
+
+The agent appends one entry per completed phase. Keep it short.
+
+```
+### Phase 0 — Audit
+Date: 2026-09-07
+Verdicts: KEEP 9, REWRITE 7, DELETE 6, UNKNOWN 1
+MagicDNS hostname: old-server.example.ts.net
+Secrets to rotate: none — git history is clean (0 hits for AIza / sk- / private-key headers across all refs)
+Exit gate: PASS
+Full audit: docs/AUDIT.md
+Decisions taken: (a) evolve this repo rather than greenfield jarvis-school;
+(b) OTA updater verdict deferred to Phase 1.
+Deviation from §3.4: the Supabase-vs-local-Postgres fork is already resolved in
+code (local Postgres + pgvector, self-issued JWT). ADR 0002 records it rather
+than deciding it.
+Blocker carried into Phase 1: docs/JARVIS_SCHOOL_SPEC.md does not exist. The §1
+kickoff contract requires reading it in full.
+```
