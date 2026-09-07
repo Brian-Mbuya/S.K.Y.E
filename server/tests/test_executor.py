@@ -50,7 +50,15 @@ async def test_read_tool_allows(db_session: AsyncSession) -> None:
     assert "utc" in result.content
 
 
-async def test_untrusted_context_downgrades_write_to_deny(db_session: AsyncSession) -> None:
+async def test_untrusted_context_escalates_write_to_confirmation(
+    db_session: AsyncSession,
+) -> None:
+    """Untrusted content can raise a confirmation, never a silent write.
+
+    The attacker's best case is a confirmation card the user rejects. The user
+    keeps the ability to edit their own data in a conversation that happens to
+    contain an attachment.
+    """
     ctx = ToolContext(session=db_session, user_id="brian")
     result = await execute_tool(
         "create_note",
@@ -59,12 +67,13 @@ async def test_untrusted_context_downgrades_write_to_deny(db_session: AsyncSessi
         ctx=ctx,
     )
 
-    assert result.decision == "DENY"
-    assert result.status == "denied"
-    assert await _count(db_session, Note) == 0  # nothing written
+    assert result.decision == "CONFIRM"
+    assert result.status == "confirmation_required"
+    assert result.pending_action_id is not None
+    assert await _count(db_session, Note) == 0  # still nothing written
     audits = (await db_session.execute(select(ToolExecution))).scalars().all()
     assert len(audits) == 1
-    assert audits[0].decision == "DENY"
+    assert audits[0].decision == "CONFIRM"
     assert audits[0].trust_context == "untrusted"
 
 
