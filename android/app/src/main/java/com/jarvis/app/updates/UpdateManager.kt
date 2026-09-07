@@ -145,6 +145,25 @@ class UpdateManager(
                 }
             }
 
+            // Android refuses to install over an app signed by a different key
+            // and reports only "package conflicts with an existing package".
+            // Say what is actually wrong instead of handing that to the user.
+            when (val signer = ApkSignerCheck.verify(context, destination.absolutePath)) {
+                is ApkSignerCheck.Result.Mismatch -> {
+                    destination.delete()
+                    _state.value =
+                        _state.value.copy(downloading = false, message = signer.message)
+                    return
+                }
+                is ApkSignerCheck.Result.Unknown -> {
+                    // The check is a courtesy, not a gate. Carry on and let the
+                    // installer decide.
+                    _state.value =
+                        _state.value.copy(message = "Could not verify the signature (${signer.reason}).")
+                }
+                ApkSignerCheck.Result.Match -> Unit
+            }
+
             if (!context.packageManager.canRequestPackageInstalls()) {
                 _state.value =
                     _state.value.copy(

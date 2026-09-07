@@ -40,6 +40,14 @@ android {
     }
 
     buildTypes {
+        debug {
+            // A distinct package so a debug build can never collide with the
+            // release one. They are signed by different keys, so installing one
+            // over the other fails with Android's opaque "package conflicts
+            // with an existing package". Separate ids let both sit on the phone.
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
