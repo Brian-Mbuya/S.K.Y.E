@@ -102,10 +102,9 @@ def test_every_academic_write_tool_signals_a_resync() -> None:
     """A chat command must not update Postgres while Today and the armed
     reminders stay stale. Any tool that can change device-visible state has to
     appear in the set the response reports back."""
+    import app.academics.assistant_tools  # noqa: F401  -- ensure registration
     from app.permissions.policy import Risk
     from app.tools.registry import REGISTRY
-
-    import app.academics.assistant_tools  # noqa: F401  -- ensure registration
 
     academic = {
         name
