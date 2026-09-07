@@ -125,6 +125,9 @@ interface JarvisApi {
     ): PracticePaperDto
 
     // --- Phase 2: manual semester setup ---
+    @GET("academics/onboarding")
+    suspend fun onboarding(@Header("Authorization") auth: String): OnboardingDto
+
     @GET("academics/profile")
     suspend fun profile(@Header("Authorization") auth: String): ProfileDto
 

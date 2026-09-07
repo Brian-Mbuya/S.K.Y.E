@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.IconButton
 import com.jarvis.app.ui.ChatScreen
+import kotlinx.coroutines.flow.first
 import com.jarvis.app.ui.SettingsScreen
 import com.jarvis.app.ui.SetupScreen
 import com.jarvis.app.ui.StudyScreen
@@ -58,8 +59,24 @@ private fun RootScaffold() {
     val updateState by app.container.updates.state.collectAsState()
     var tab by remember { mutableStateOf(Tab.Today) }
     var dismissedVersion by remember { mutableStateOf<Int?>(null) }
+    var routed by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { app.container.updates.check() }
+
+    // A student whose semester is not set up yet lands in the guided
+    // conversation, not on an empty Today or a form. Once setup is complete,
+    // Today is the home screen and Setup becomes the manual editor.
+    LaunchedEffect(Unit) {
+        if (routed) return@LaunchedEffect
+        routed = true
+        runCatching {
+            val token = app.container.settings.token.first()
+            if (token.isNotBlank()) {
+                val api = app.container.api(app.container.settings.baseUrl.first())
+                if (!api.onboarding("Bearer $token").complete) tab = Tab.Jarvis
+            }
+        }
+    }
 
     val available = updateState.available
     if (available != null && dismissedVersion != available.versionCode) {

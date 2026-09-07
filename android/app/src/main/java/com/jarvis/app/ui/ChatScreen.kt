@@ -111,6 +111,9 @@ fun ChatScreen() {
             delay(1000)
         }
     }
+    // A new student should meet Jarvis offering to do the setup, not an empty
+    // chat box. The server decides whether anything is still missing.
+    LaunchedEffect(Unit) { vm.startOnboardingIfNeeded() }
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
             if (uri != null) {
@@ -136,6 +139,18 @@ fun ChatScreen() {
 
     Column(Modifier.fillMaxSize().imePadding()) {
         Text(clockLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        if (state.onboarding) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            ) {
+                Text(
+                    "Setting up your semester. You can also edit anything by hand in Setup.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(10.dp),
+                )
+            }
+        }
         if (state.messages.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = vm::newConversation, enabled = !busy) { Text("＋ New chat") }
