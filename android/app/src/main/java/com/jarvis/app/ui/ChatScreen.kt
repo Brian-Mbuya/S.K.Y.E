@@ -1,6 +1,5 @@
 package com.jarvis.app.ui
 
-import android.Manifest
 import java.time.ZonedDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -105,32 +104,13 @@ fun ChatScreen() {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var readingFile by remember { mutableStateOf(false) }
-    var eatTime by remember { mutableStateOf("") }
+    var clockLabel by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         while (true) {
-            eatTime = ZonedDateTime.now(ZoneId.of("Africa/Nairobi")).format(DateTimeFormatter.ofPattern("EEE, d MMM · HH:mm 'EAT'"))
+            clockLabel = ZonedDateTime.now(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE, d MMM · HH:mm zzz"))
             delay(1000)
         }
     }
-    val locationPermission =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-            vm.setLocationEnabled(true, context.applicationContext)
-        }
-    // Always-on location: request on launch (silent if already granted), then
-    // refresh in the background every two minutes so context stays real-time.
-    LaunchedEffect(Unit) {
-        locationPermission.launch(
-            arrayOf(
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION,
-            )
-        )
-        while (true) {
-            delay(120_000)
-            vm.captureLocation(context.applicationContext)
-        }
-    }
-
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
             if (uri != null) {
@@ -155,33 +135,7 @@ fun ChatScreen() {
     }
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        Text(eatTime, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                state.locationStatus.ifEmpty { "📍 Locating…" },
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(
-                onClick = {
-                    if (state.locationEnabled) {
-                        vm.setLocationEnabled(false, context.applicationContext)
-                    } else {
-                        locationPermission.launch(
-                            arrayOf(
-                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                Manifest.permission.ACCESS_COARSE_LOCATION,
-                            )
-                        )
-                    }
-                }
-            ) {
-                Text(if (state.locationEnabled) "Turn off" else "Turn on")
-            }
-        }
+        Text(clockLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         if (state.messages.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = vm::newConversation, enabled = !busy) { Text("＋ New chat") }

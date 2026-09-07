@@ -273,12 +273,37 @@ class TimetableEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class Semester(Base):
+    """A named academic period. Exactly one is current at a time.
+
+    ``Course.semester`` keeps the label as a string, so this table adds dates
+    and a current-flag without forcing a foreign key onto every course.
+    """
+
+    __tablename__ = "semesters"
+    __table_args__ = (UniqueConstraint("user_id", "label", name="uq_semesters_user_label"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    label: Mapped[str] = mapped_column(String(128))
+    starts_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    ends_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    is_current: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class Assessment(Base):
-    """A weighted course assessment, scored or still upcoming."""
+    """A course assessment, scored or still upcoming.
+
+    ``weight`` is nullable: a deadline is worth recording before anyone knows
+    what percentage it carries.
+    """
 
     __tablename__ = "assessments"
     __table_args__ = (
-        CheckConstraint("weight > 0 AND weight <= 100", name="ck_assessment_weight"),
+        CheckConstraint(
+            "weight IS NULL OR (weight > 0 AND weight <= 100)", name="ck_assessment_weight"
+        ),
         CheckConstraint("max_score IS NULL OR max_score > 0", name="ck_assessment_max_score"),
         CheckConstraint("earned IS NULL OR earned >= 0", name="ck_assessment_earned"),
     )
@@ -289,8 +314,11 @@ class Assessment(Base):
         String(36), ForeignKey("courses.id", ondelete="CASCADE"), index=True
     )
     kind: Mapped[str] = mapped_column(String(128))
-    weight: Mapped[float] = mapped_column(Float)
+    title: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    weight: Mapped[float | None] = mapped_column(Float, nullable=True)
     assessment_date: Mapped[date] = mapped_column(Date, index=True)
+    due_time: Mapped[time | None] = mapped_column(Time, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     earned: Mapped[float | None] = mapped_column(Float, nullable=True)
     max_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

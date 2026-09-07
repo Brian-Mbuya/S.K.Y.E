@@ -19,6 +19,9 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
  */
 class AppContainer(context: Context) {
 
+    /** Application context — safe to hold, needed to enqueue background work. */
+    val appContext: Context = context.applicationContext
+
     val settings = SettingsStore(context.applicationContext)
     val updates = UpdateManager(context.applicationContext, settings)
 

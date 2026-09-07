@@ -203,42 +203,45 @@ def frozen_clock(monkeypatch):
     return datetime(2026, 9, 4, 22, 30, tzinfo=UTC)
 
 
-@pytest.mark.parametrize(
-    "age,visible", [(0, True), (600, True), (601, False), (-60, True), (-61, False)]
-)
-async def test_provider_gets_eat_clock_and_only_fresh_location(harness, frozen_clock, age, visible):
+async def test_device_clock_uses_the_reported_zone(harness, frozen_clock):
     import json
 
+    await harness.send(message="What time is it?", device_context={"timezone": "Africa/Nairobi"})
+    system = harness.calls[0][0]["content"]
+    context = json.loads(system.split("Current device context: ")[1])
+    assert context["timezone"] == "Africa/Nairobi"
+    assert context["current_time"] == "2026-09-05T01:30:00+03:00"
+    assert context["weekday"] == "Saturday"
+
+
+async def test_location_never_reaches_the_model(harness, frozen_clock):
+    """Location is out of scope (spec §10). A client that sends coordinates anyway
+    must not get them forwarded into the prompt."""
     await harness.send(
-        message="Where and when?",
+        message="Where am I?",
         device_context={
+            "timezone": "Africa/Nairobi",
             "location": {
                 "latitude": -1.286389,
                 "longitude": 36.817223,
                 "accuracy_m": 20,
-                "captured_at": (frozen_clock - timedelta(seconds=age)).isoformat(),
-            }
+                "captured_at": frozen_clock.isoformat(),
+            },
         },
     )
+    import json
+
     system = harness.calls[0][0]["content"]
-    context = json.loads(
-        system.split("Current device context (location is a user-shared measurement): ")[1]
-    )
-    assert context["timezone"] == "Africa/Nairobi"
-    assert context["current_time"] == "2026-09-05T01:30:00+03:00"
-    assert context["weekday"] == "Saturday"
-    if visible:
-        assert context["location"]["latitude"] == -1.286389
-        assert context["location"]["accuracy_m"] == 20
-    else:
-        assert context["location"] is None
-        assert "36.817223" not in system
+    assert "36.817223" not in system
+    assert "-1.286389" not in system
+    context = json.loads(system.split("Current device context: ")[1])
+    assert "location" not in context
 
 
-def test_default_clock_is_eat_without_location(frozen_clock):
+def test_default_clock_falls_back_to_the_default_zone(frozen_clock):
     import json
 
     context = json.loads(phone.clock_context(None).split(": ", 1)[1])
     assert context["timezone"] == "Africa/Nairobi"
     assert context["current_time"] == "2026-09-05T01:30:00+03:00"
-    assert context["location"] is None
+    assert "location" not in context

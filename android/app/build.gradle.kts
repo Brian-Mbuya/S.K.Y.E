@@ -85,4 +85,6 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp.logging)
     implementation(libs.kotlinx.coroutines.android)
+    // WorkManager keeps the on-device reminder window fresh (ADR 0005).
+    implementation(libs.androidx.work.runtime)
 }

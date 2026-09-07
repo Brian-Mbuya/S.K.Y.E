@@ -70,14 +70,14 @@ campus access (Tailscale still needs the Dell up *and* online).
 
 Design consequences (see CLAUDE.md non-negotiable #7):
 
-- **Reminders must not depend on the server being up.** The server remains
-  authoritative (APScheduler → FCM), but the **Android exact-alarm secondary
-  path (M4) is now load-bearing, not a nicety** — it is the fallback when the
-  Dell is unreachable. On boot, the server reconciles missed fires within a
-  bounded window.
-- **FCM needs the Dell to have outbound internet** (Dell → Google). Tailscale
-  does not help here; a home-internet outage means no server-side push until it
-  returns — another reason the on-device path matters.
+- **Reminders must not depend on the server being up.** As of ADR 0005 the
+  **device is the mechanism**: the server expands recurrence into concrete
+  reminder instants, the phone stores them in Room, and `AlarmManager` fires
+  them. The server stays authoritative for reminder *content* and reconciles
+  missed fires within a bounded window on boot.
+- **FCM is a supplement, not the path.** It needs the host to have outbound
+  internet (host → Google); Tailscale does not help there, and a home-internet
+  outage would mean no push at all. Nothing may depend on it.
 - **Cheap mitigations:** a small UPS on the Dell + router covers short grid cuts;
   a throwaway always-on VPS as an FCM relay is a later option if outages prove
   painful (the original V2 plan paired "move to the Dell" with "a cheap VPS" for

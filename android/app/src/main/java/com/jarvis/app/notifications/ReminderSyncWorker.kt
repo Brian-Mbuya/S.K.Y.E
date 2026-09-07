@@ -1,0 +1,138 @@
+package com.jarvis.app.notifications
+
+import android.content.Context
+import android.util.Log
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.jarvis.app.JarvisApp
+import com.jarvis.app.data.local.CachedAssessment
+import com.jarvis.app.data.local.CachedCourse
+import com.jarvis.app.data.local.CachedSlot
+import com.jarvis.app.data.local.ReminderEventEntity
+import java.time.Instant
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.first
+
+/**
+ * Pulls the reminder window and re-arms the alarms.
+ *
+ * Runs periodically and whenever connectivity returns. The window is 14 days,
+ * so a phone that goes a week without reaching the server still has alarms for
+ * every class in that week — which is the point.
+ */
+class ReminderSyncWorker(context: Context, params: WorkerParameters) :
+    CoroutineWorker(context, params) {
+
+    override suspend fun doWork(): Result {
+        val app = applicationContext as JarvisApp
+        val container = app.container
+        return try {
+            val token = container.settings.token.first()
+            if (token.isBlank()) {
+                Log.i(ReminderScheduler.TAG, "no token yet; skipping reminder sync")
+                return Result.success()
+            }
+            val api = container.api(container.settings.baseUrl.first())
+            val window = api.reminderWindow("Bearer $token", HORIZON_DAYS)
+
+            val rows =
+                window.events.map { event ->
+                    ReminderEventEntity(
+                        id = event.id,
+                        alarmId = event.alarmId,
+                        kind = event.kind,
+                        channel = event.channel,
+                        fireAt = Instant.parse(event.fireAt).toEpochMilli(),
+                        title = event.title,
+                        body = event.body,
+                        exact = event.exact,
+                        deepLink = event.deepLink,
+                    )
+                }
+
+            // Cache the semester too, so Today answers offline.
+            container.database
+                .academicDao()
+                .replaceAll(
+                    courses =
+                        api.courses("Bearer $token").map {
+                            CachedCourse(it.id, it.code, it.title, it.semester, it.lecturer)
+                        },
+                    slots =
+                        api.timetable("Bearer $token").map {
+                            CachedSlot(
+                                id = it.id,
+                                courseId = it.courseId,
+                                courseCode = it.courseCode,
+                                courseTitle = it.courseTitle,
+                                weekday = it.weekday,
+                                startTime = it.startTime.take(5),
+                                endTime = it.endTime.take(5),
+                                venue = it.venue,
+                                tz = it.tz,
+                            )
+                        },
+                    assessments =
+                        api.assessments("Bearer $token").map {
+                            CachedAssessment(
+                                id = it.id,
+                                courseCode = it.courseCode,
+                                kind = it.kind,
+                                title = it.title,
+                                assessmentDate = it.assessmentDate,
+                                dueTime = it.dueTime,
+                                weight = it.weight,
+                            )
+                        },
+                )
+
+            val dao = container.database.reminderDao()
+            val removed = dao.replaceWindow(rows)
+            NotificationChannels.ensure(applicationContext)
+            val armed = ReminderScheduler(applicationContext).rebuild(dao, cancelled = removed)
+            Log.i(ReminderScheduler.TAG, "sync: ${rows.size} cached, $armed armed")
+            Result.success()
+        } catch (e: Exception) {
+            // The cache and its alarms are untouched on failure — an unreachable
+            // server must never cost the user reminders they already have.
+            Log.w(ReminderScheduler.TAG, "reminder sync failed; keeping cached window", e)
+            Result.retry()
+        }
+    }
+
+    companion object {
+        const val HORIZON_DAYS = 14
+        private const val PERIODIC = "jarvis-reminder-sync"
+        private const val ONE_SHOT = "jarvis-reminder-sync-now"
+
+        private val constraints =
+            Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+
+        /** Periodic refresh; also re-runs when connectivity returns. */
+        fun schedulePeriodic(context: Context) {
+            val request =
+                PeriodicWorkRequestBuilder<ReminderSyncWorker>(6, TimeUnit.HOURS)
+                    .setConstraints(constraints)
+                    .build()
+            WorkManager.getInstance(context)
+                .enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, request)
+        }
+
+        /** Sync now — on app open, after editing the timetable, and after boot. */
+        fun enqueue(context: Context) {
+            val request =
+                OneTimeWorkRequestBuilder<ReminderSyncWorker>()
+                    .setConstraints(constraints)
+                    .build()
+            WorkManager.getInstance(context)
+                .enqueueUniqueWork(ONE_SHOT, ExistingWorkPolicy.REPLACE, request)
+        }
+    }
+}
