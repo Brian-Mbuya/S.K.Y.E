@@ -479,3 +479,44 @@ Exit gate: PARTIAL — items 1, 3 (locally), 4 pass. Item 2 (phone hits
 Deferred to Phase 4: worker service and object storage in Compose — no
            worker code and nothing to store yet.
 ```
+
+```
+### Phase 1 — gates closed
+Date: 2026-09-07
+CI: green on phase-0-audit (run #43, 594ba7e) — server + the new Android
+    assembleDebug job both pass.
+Tailscale: `tailscale serve` proxies https://desktop-qprbui9.tail126952.ts.net
+    → 127.0.0.1:8000; GET /healthz returns 200 over the tailnet.
+Outstanding: the phone-side check (Wi-Fi off, mobile data on) needs the
+    physical device on the tailnet — it has been offline throughout.
+```
+
+```
+### Phase 2 — manual semester entry
+Date: 2026-09-07
+Migration 0013: semesters table; assessments gain title/due_time/notes and
+    weight becomes nullable.
+Server: profile, semester, unit, timetable and assessment CRUD (24 tests).
+Android: Setup tab — timezone confirmation, semester, units, timetable
+    (multi-weekday in one save, copy-slot, edit/delete), deadlines.
+Live check: a temporary fixture proved the whole chain — one POST created
+    Mon/Wed/Fri slots, and /reminders/window produced class reminders at
+    07:50 EAT and a 3/1/0-day deadline countdown. Fixture deleted; the
+    cascade left no residue.
+Exit gate: BLOCKED on real data. The semester still has to be typed in
+    through the Setup UI — 9 courses exist but only 1 timetable event, and
+    `profiles` is still empty, so the window falls back to UTC.
+```
+
+```
+### Phase 3 — device reminders
+Date: 2026-09-07
+Server: GET /reminders/window (16 tests) — concrete instants, stable ids.
+Android: Room cache (reminder window + semester), AlarmManager scheduling
+    with inexact fallback, BOOT_COMPLETED / MY_PACKAGE_REPLACED /
+    TIMEZONE_CHANGED / TIME_SET rebuild, WorkManager sync (6-hourly plus
+    on connectivity), five notification channels, in-context permission
+    request, notification actions, and a thin cache-backed Today.
+Exit gate: the §5 QA matrix needs the physical Spark 10 Pro and a real
+    timetable. Not yet run.
+```
