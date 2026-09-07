@@ -217,3 +217,135 @@ data class PracticePaperDto(
     val note: String = "",
     val questions: List<GeneratedQuestionDto> = emptyList(),
 )
+
+// --- Phase 2: manual semester setup ---------------------------------------
+
+@Serializable
+data class ProfileDto(
+    val exists: Boolean,
+    @SerialName("user_id") val userId: String,
+    val tz: String? = null,
+    @SerialName("display_name") val displayName: String? = null,
+)
+
+@Serializable
+data class ProfileUpdate(val tz: String, @SerialName("display_name") val displayName: String? = null)
+
+@Serializable
+data class SemesterDto(
+    val id: String,
+    val label: String,
+    @SerialName("starts_on") val startsOn: String? = null,
+    @SerialName("ends_on") val endsOn: String? = null,
+    @SerialName("is_current") val isCurrent: Boolean = false,
+)
+
+@Serializable
+data class SemesterCreate(
+    val label: String,
+    @SerialName("starts_on") val startsOn: String? = null,
+    @SerialName("ends_on") val endsOn: String? = null,
+    @SerialName("is_current") val isCurrent: Boolean = true,
+)
+
+@Serializable
+data class CourseDto(
+    val id: String,
+    val code: String,
+    val title: String,
+    val semester: String,
+    @SerialName("credit_hours") val creditHours: Double? = null,
+    val lecturer: String? = null,
+)
+
+@Serializable
+data class CourseCreate(
+    val code: String,
+    val title: String = "",
+    val lecturer: String? = null,
+    @SerialName("credit_hours") val creditHours: Double? = null,
+)
+
+@Serializable
+data class CoursePatch(
+    val code: String? = null,
+    val title: String? = null,
+    val lecturer: String? = null,
+)
+
+@Serializable
+data class TimetableSlotDto(
+    val id: String,
+    @SerialName("course_id") val courseId: String,
+    @SerialName("course_code") val courseCode: String,
+    @SerialName("course_title") val courseTitle: String,
+    val weekday: Int,
+    @SerialName("start_time") val startTime: String,
+    @SerialName("end_time") val endTime: String,
+    val venue: String? = null,
+    val tz: String,
+)
+
+@Serializable
+data class TimetableCreate(
+    @SerialName("course_id") val courseId: String,
+    val weekdays: List<Int>,
+    @SerialName("start_time") val startTime: String,
+    @SerialName("end_time") val endTime: String,
+    val venue: String? = null,
+)
+
+@Serializable
+data class TimetablePatch(
+    val weekday: Int? = null,
+    @SerialName("start_time") val startTime: String? = null,
+    @SerialName("end_time") val endTime: String? = null,
+    val venue: String? = null,
+)
+
+@Serializable
+data class AssessmentDto(
+    val id: String,
+    @SerialName("course_id") val courseId: String,
+    @SerialName("course_code") val courseCode: String,
+    val kind: String,
+    val title: String? = null,
+    @SerialName("assessment_date") val assessmentDate: String,
+    @SerialName("due_time") val dueTime: String? = null,
+    val weight: Double? = null,
+    val notes: String? = null,
+)
+
+@Serializable
+data class AssessmentCreate(
+    @SerialName("course_id") val courseId: String,
+    val kind: String,
+    val title: String? = null,
+    @SerialName("assessment_date") val assessmentDate: String,
+    @SerialName("due_time") val dueTime: String? = null,
+    val weight: Double? = null,
+    val notes: String? = null,
+)
+
+// --- Phase 3: reminder window ---------------------------------------------
+
+@Serializable
+data class ReminderWindowDto(
+    @SerialName("generated_at") val generatedAt: String,
+    @SerialName("horizon_days") val horizonDays: Int,
+    val timezone: String,
+    val events: List<ReminderEventDto>,
+)
+
+@Serializable
+data class ReminderEventDto(
+    val id: String,
+    @SerialName("alarm_id") val alarmId: Int,
+    val kind: String,
+    val channel: String,
+    @SerialName("fire_at") val fireAt: String,
+    val title: String,
+    val body: String,
+    val exact: Boolean,
+    @SerialName("deep_link") val deepLink: String,
+)

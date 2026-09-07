@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.IconButton
 import com.jarvis.app.ui.ChatScreen
 import com.jarvis.app.ui.SettingsScreen
+import com.jarvis.app.ui.SetupScreen
 import com.jarvis.app.ui.StudyScreen
 import com.jarvis.app.ui.TasksScreen
 import com.jarvis.app.ui.TodayScreen
@@ -38,6 +39,7 @@ private enum class Tab {
     Study,
     Jarvis,
     Tasks,
+    Setup,
     Settings,
 }
 
@@ -92,6 +94,7 @@ private fun RootScaffold() {
                             Tab.Study -> "Study"
                             Tab.Jarvis -> "Jarvis"
                             Tab.Tasks -> "Tasks"
+                            Tab.Setup -> "Setup"
                             Tab.Settings -> "Settings"
                         }
                     )
@@ -127,6 +130,12 @@ private fun RootScaffold() {
                     icon = { Text("✅") },
                     label = { Text("Tasks") },
                 )
+                NavigationBarItem(
+                    selected = tab == Tab.Setup,
+                    onClick = { tab = Tab.Setup },
+                    icon = { Text("🗓️") },
+                    label = { Text("Setup") },
+                )
             }
         },
     ) { padding ->
@@ -141,6 +150,7 @@ private fun RootScaffold() {
                 Tab.Study -> StudyScreen()
                 Tab.Jarvis -> ChatScreen()
                 Tab.Tasks -> TasksScreen()
+                Tab.Setup -> SetupScreen()
                 Tab.Settings -> SettingsScreen()
             }
         }
