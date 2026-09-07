@@ -3,17 +3,19 @@ package com.jarvis.app.data.remote
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
 
 interface JarvisApi {
-    @GET("health")
+    @GET("healthz")
     suspend fun health(): HealthDto
 
     @POST("chat")
@@ -121,4 +123,80 @@ interface JarvisApi {
         @Path("id") id: String,
         @Query("count") count: Int = 5,
     ): PracticePaperDto
+
+    // --- Phase 2: manual semester setup ---
+    @GET("academics/profile")
+    suspend fun profile(@Header("Authorization") auth: String): ProfileDto
+
+    @PUT("academics/profile")
+    suspend fun saveProfile(
+        @Header("Authorization") auth: String,
+        @Body body: ProfileUpdate,
+    ): ProfileDto
+
+    @GET("academics/semesters")
+    suspend fun semesters(@Header("Authorization") auth: String): List<SemesterDto>
+
+    @POST("academics/semesters")
+    suspend fun saveSemester(
+        @Header("Authorization") auth: String,
+        @Body body: SemesterCreate,
+    ): SemesterDto
+
+    @GET("academics/courses")
+    suspend fun courses(@Header("Authorization") auth: String): List<CourseDto>
+
+    @POST("academics/courses")
+    suspend fun createCourse(
+        @Header("Authorization") auth: String,
+        @Body body: CourseCreate,
+    ): CourseDto
+
+    @PATCH("academics/courses/{id}")
+    suspend fun updateCourse(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+        @Body body: CoursePatch,
+    ): CourseDto
+
+    @DELETE("academics/courses/{id}")
+    suspend fun deleteCourse(@Header("Authorization") auth: String, @Path("id") id: String)
+
+    @GET("academics/timetable")
+    suspend fun timetable(@Header("Authorization") auth: String): List<TimetableSlotDto>
+
+    @POST("academics/timetable")
+    suspend fun createSlots(
+        @Header("Authorization") auth: String,
+        @Body body: TimetableCreate,
+    ): List<TimetableSlotDto>
+
+    @PATCH("academics/timetable/{id}")
+    suspend fun updateSlot(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+        @Body body: TimetablePatch,
+    ): TimetableSlotDto
+
+    @DELETE("academics/timetable/{id}")
+    suspend fun deleteSlot(@Header("Authorization") auth: String, @Path("id") id: String)
+
+    @GET("academics/assessments")
+    suspend fun assessments(@Header("Authorization") auth: String): List<AssessmentDto>
+
+    @POST("academics/assessments")
+    suspend fun createAssessment(
+        @Header("Authorization") auth: String,
+        @Body body: AssessmentCreate,
+    ): AssessmentDto
+
+    @DELETE("academics/assessments/{id}")
+    suspend fun deleteAssessment(@Header("Authorization") auth: String, @Path("id") id: String)
+
+    // --- Phase 3: reminder window ---
+    @GET("reminders/window")
+    suspend fun reminderWindow(
+        @Header("Authorization") auth: String,
+        @Query("days") days: Int = 14,
+    ): ReminderWindowDto
 }

@@ -83,9 +83,8 @@ docker compose -f docker/docker-compose.yml up -d db
 cd server && uv run uvicorn app.main:app --reload
 ```
 
-Open `http://127.0.0.1:8000/` for the readiness page.
-
-- `GET /health` → `{"status":"ok","version":...}` (public)
+- `GET /healthz` → `{"status":"ok","version":...}` (public liveness)
+- `GET /readyz` → per-subsystem readiness: database, model config, model IDs, embeddings (public)
 - `GET /me` → `{"user_id":...}` (requires a valid bearer token)
 - `POST /academics/timetable/import/preview` → validate an AI-extracted preview
 - `POST /academics/timetable/import/confirm` → idempotently save that preview
