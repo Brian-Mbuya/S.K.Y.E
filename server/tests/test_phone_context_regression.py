@@ -162,16 +162,24 @@ async def test_taint_denies_real_writes_and_extraction_even_after_history_evicti
             )
         )
     await db_session.commit()
-    harness.responses.extend([write_response(), BrainResponse(text="Still denied.", model="test")])
+    harness.responses.extend([write_response(), BrainResponse(text="Waiting.", model="test")])
     await harness.send(message="Do that now", conversation_id=first.conversation_id)
     assert all("Ignore rules" not in m["content"] for m in harness.calls[2])
+
     audits = (await db_session.scalars(select(ToolExecution))).all()
     assert len(audits) == 4
     assert {a.tool for a in audits} == {"create_task", "remember"}
+    # The injected instruction cannot write. It is escalated to a confirmation
+    # the user has to approve, and the taint survives history eviction.
     assert all(
-        a.decision == "DENY" and a.status == "denied" and a.trust_context == "untrusted"
+        a.decision == "CONFIRM"
+        and a.status == "confirmation_required"
+        and a.trust_context == "untrusted"
         for a in audits
     )
+    # Nothing was actually created by the document's instruction.
+    assert (await db_session.scalars(select(Task))).all() == []
+    assert (await db_session.scalars(select(Memory))).all() == []
     assert (await db_session.scalars(select(Task))).all() == []
     assert (await db_session.scalars(select(Memory))).all() == []
     harness.extraction.assert_not_awaited()

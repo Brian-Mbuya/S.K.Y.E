@@ -28,6 +28,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+import app.academics.assistant_tools  # noqa: F401  -- register the academic CRUD tools
+import app.academics.tools  # noqa: F401  -- register the academic read tools
 import app.models  # noqa: F401  -- register ORM tables on Base.metadata
 import app.tools.builtin  # noqa: F401  -- register the built-in tools
 from app.db import Base, get_session

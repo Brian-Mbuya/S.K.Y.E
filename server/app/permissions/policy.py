@@ -47,16 +47,27 @@ def evaluate(
 ) -> Decision:
     """Return ALLOW / CONFIRM / DENY. ``args`` is reserved for future
     argument-sensitive rules; today the decision ignores it."""
-    # Rule of Two: if the turn is tainted by untrusted content, nothing above
-    # READ may run this turn — regardless of tier or confirm flags.
-    if trust_context.untrusted and tool.risk is not Risk.READ:
-        return Decision.DENY
+    # RESTRICTED is off unless explicitly unlocked, out-of-band, in config —
+    # and untrusted content can never reach it.
+    if tool.risk is Risk.RESTRICTED:
+        if trust_context.untrusted:
+            return Decision.DENY
+        return Decision.ALLOW if tool.name in restricted_allowlist else Decision.DENY
 
     if tool.risk is Risk.READ:
         return Decision.ALLOW
+
+    # Rule of Two, revised. A turn tainted by untrusted content cannot cause an
+    # *autonomous* write: every mutation is escalated to an explicit user
+    # confirmation. Injected text in a PDF can therefore at most raise a
+    # confirmation card the user will reject — it can never silently change
+    # data. What it must not do is disable Jarvis: denying every write meant a
+    # user who attached a file could no longer ask Jarvis to fix their
+    # timetable, which punished the user for the attacker's behaviour.
+    if trust_context.untrusted:
+        return Decision.CONFIRM
+
     if tool.risk is Risk.WRITE:
         return Decision.CONFIRM if tool.confirm_required else Decision.ALLOW
-    if tool.risk is Risk.SENSITIVE:
-        return Decision.CONFIRM
-    # RESTRICTED: denied unless explicitly unlocked, out-of-band, in config.
-    return Decision.ALLOW if tool.name in restricted_allowlist else Decision.DENY
+    # SENSITIVE: irreversible or destructive, always confirmed.
+    return Decision.CONFIRM

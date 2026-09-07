@@ -37,12 +37,33 @@ def test_restricted_allowed_when_unlocked() -> None:
 # --- Rule of Two ---------------------------------------------------------------
 
 
-def test_untrusted_denies_write() -> None:
-    assert evaluate(_pol(Risk.WRITE), {}, TrustContext(untrusted=True)) is Decision.DENY
+def test_untrusted_escalates_write_to_confirmation() -> None:
+    """A tainted turn may not write autonomously, but must stay usable.
+
+    Denying outright meant attaching a PDF disabled Jarvis's ability to edit
+    anything — punishing the user for the attacker's behaviour. Escalating to
+    confirmation keeps the security property (no silent injected write) without
+    the collateral damage.
+    """
+    assert evaluate(_pol(Risk.WRITE), {}, TrustContext(untrusted=True)) is Decision.CONFIRM
 
 
-def test_untrusted_denies_sensitive() -> None:
-    assert evaluate(_pol(Risk.SENSITIVE), {}, TrustContext(untrusted=True)) is Decision.DENY
+def test_untrusted_confirms_sensitive() -> None:
+    assert evaluate(_pol(Risk.SENSITIVE), {}, TrustContext(untrusted=True)) is Decision.CONFIRM
+
+
+def test_untrusted_still_denies_restricted() -> None:
+    """RESTRICTED is the one tier untrusted content can never reach, allowlisted
+    or not — it is the tier reserved for things with no safe failure mode."""
+    assert (
+        evaluate(
+            _pol(Risk.RESTRICTED, name="x"),
+            {},
+            TrustContext(untrusted=True),
+            restricted_allowlist=frozenset({"x"}),
+        )
+        is Decision.DENY
+    )
 
 
 def test_untrusted_still_allows_read() -> None:

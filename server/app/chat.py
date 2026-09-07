@@ -18,7 +18,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-import app.academics.tools  # noqa: F401  -- registers academic tools on import
+import app.academics.assistant_tools  # noqa: F401  -- registers the academic CRUD tools
+import app.academics.tools  # noqa: F401  -- registers the academic read/grade tools
 import app.tools.builtin  # noqa: F401  -- registers the built-in tools on import
 from app.auth.jwt import get_current_user_id
 from app.brain.model_config import build_brain

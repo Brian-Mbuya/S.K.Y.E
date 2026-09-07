@@ -74,9 +74,13 @@ async def test_expired_action_cannot_be_approved(db_session: AsyncSession) -> No
     assert await db_session.get(Note, note_id) is not None  # not executed
 
 
-async def test_policy_is_re_evaluated_at_approval(db_session: AsyncSession) -> None:
-    # If the trust context is untrusted at approval time, the Rule-of-Two clamp
-    # denies the SENSITIVE action even though it was parked as pending.
+async def test_approval_carries_through_an_untrusted_turn(db_session: AsyncSession) -> None:
+    """Approving a parked action executes it, even in a tainted conversation.
+
+    The user was shown this exact action and said yes; that explicit approval
+    is the mitigation for injection, so refusing afterwards would only mean the
+    user could never act in a conversation containing an attachment.
+    """
     note = Note(user_id="brian", title="X", body="Y", embedding=None)
     db_session.add(note)
     await db_session.flush()
@@ -88,8 +92,34 @@ async def test_policy_is_re_evaluated_at_approval(db_session: AsyncSession) -> N
         trust_context=TrustContext(untrusted=True),
         ctx=ctx,
     )
-    assert result.status == "denied"
-    assert await db_session.get(Note, note.id) is not None  # not deleted
+    assert result.status == "ok"
+    assert await db_session.get(Note, note.id) is None
+
+
+async def test_restricted_is_still_denied_at_approval(db_session: AsyncSession) -> None:
+    """RESTRICTED is re-checked at approval and stays denied under taint —
+    it is the tier with no safe failure mode."""
+    from app.permissions.policy import Risk
+    from app.tools.registry import REGISTRY
+
+    spec = REGISTRY["delete_note"]
+    original = spec.policy
+    object.__setattr__(spec, "policy", type(original)(name=original.name, risk=Risk.RESTRICTED))
+    note = Note(user_id="brian", title="X", body="Y", embedding=None)
+    db_session.add(note)
+    await db_session.flush()
+    try:
+        result = await execute_approved(
+            "delete_note",
+            {"note_id": note.id},
+            trust_context=TrustContext(untrusted=True),
+            ctx=ToolContext(session=db_session, user_id="brian"),
+            restricted_allowlist=frozenset({"delete_note"}),
+        )
+        assert result.status == "denied"
+        assert await db_session.get(Note, note.id) is not None
+    finally:
+        object.__setattr__(spec, "policy", original)
 
 
 async def test_reject_does_not_execute(db_session: AsyncSession) -> None:
