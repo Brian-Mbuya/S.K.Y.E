@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.jarvis.app.data.remote.ChatRequest
 import com.jarvis.app.data.remote.DeviceContext
 import com.jarvis.app.di.AppContainer
+import com.jarvis.app.notifications.ReminderSyncWorker
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -25,6 +26,9 @@ data class ChatUiState(
     val uploading: Boolean = false,
     val error: String? = null,
     val attachments: List<PendingAttachment> = emptyList(),
+    /** True until the semester is set up; drives the guided first run. */
+    val onboarding: Boolean = false,
+    val onboardingChecked: Boolean = false,
 )
 
 class ChatViewModel(private val container: AppContainer) : ViewModel() {
@@ -32,6 +36,36 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     val state: StateFlow<ChatUiState> = _state
     private var conversationId: String? = null
     private val busy get() = state.value.sending || state.value.uploading
+    private var greeted = false
+
+    /**
+     * Open the conversation for a student who has not set up their semester.
+     *
+     * The first thing a new user should meet is Jarvis offering to do the
+     * setup with them, not an empty chat box or a form. The server decides
+     * what is still missing, so this is a single opening line either way.
+     */
+    fun startOnboardingIfNeeded() {
+        if (greeted || busy) return
+        greeted = true
+        viewModelScope.launch {
+            try {
+                val token = container.settings.token.first()
+                if (token.isBlank()) return@launch
+                val api = container.api(container.settings.baseUrl.first())
+                val state = api.onboarding("Bearer $token")
+                _state.value =
+                    _state.value.copy(onboarding = !state.complete, onboardingChecked = true)
+                if (!state.complete && _state.value.messages.isEmpty()) {
+                    send("Help me set up my semester.")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(onboardingChecked = true)
+            }
+        }
+    }
 
     fun onInputChange(value: String) { _state.value = state.value.copy(input = value) }
     fun reportError(value: String) { _state.value = state.value.copy(error = value) }
@@ -44,7 +78,10 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     fun removeAttachment(id: String) {
         if (!busy) _state.value = state.value.copy(attachments = state.value.attachments.filterNot { it.id == id })
     }
-    fun send() {
+    fun send(prompt: String = "") {
+        if (prompt.isNotBlank()) {
+            _state.value = state.value.copy(input = prompt)
+        }
         val draft = state.value
         if (busy || (draft.input.isBlank() && draft.attachments.isEmpty())) return
         val message = draft.input.trim().ifEmpty { "Please describe the attached document or image." }
@@ -60,6 +97,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 ))
                 conversationId = response.conversationId
                 _state.value = state.value.copy(sending = false, attachments = emptyList(), messages = state.value.messages + ChatMessage("assistant", response.reply))
+                if (response.changed.isNotEmpty()) {
+                    // The turn changed the semester, so the cached window and
+                    // Today are now stale. Re-sync through the existing worker
+                    // rather than waiting for the next periodic run.
+                    ReminderSyncWorker.enqueue(container.appContext)
+                    refreshOnboarding()
+                }
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) {
                 val error = when ((e as? retrofit2.HttpException)?.code()) {
@@ -100,6 +144,23 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) { reportError("Upload or processing check failed. Any uploaded attachment reference is retained.")
             } finally { _state.value = state.value.copy(uploading = false) }
+        }
+    }
+
+    /** Setup may have just been completed by the conversation itself. */
+    private fun refreshOnboarding() {
+        viewModelScope.launch {
+            try {
+                val token = container.settings.token.first()
+                if (token.isBlank()) return@launch
+                val api = container.api(container.settings.baseUrl.first())
+                val state = api.onboarding("Bearer $token")
+                _state.value = _state.value.copy(onboarding = !state.complete)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Non-fatal: the banner is a hint, not a gate.
+            }
         }
     }
 }

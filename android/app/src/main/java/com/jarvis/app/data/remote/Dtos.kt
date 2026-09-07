@@ -19,6 +19,8 @@ data class ChatResponse(
     val reply: String,
     @SerialName("conversation_id") val conversationId: String,
     val model: String,
+    /** Academic writes this turn made. Non-empty means the cache is stale. */
+    val changed: List<String> = emptyList(),
 )
 
 @Serializable
@@ -348,4 +350,16 @@ data class ReminderEventDto(
     val body: String,
     val exact: Boolean,
     @SerialName("deep_link") val deepLink: String,
+)
+
+@Serializable
+data class OnboardingDto(
+    val complete: Boolean,
+    @SerialName("next_step") val nextStep: String? = null,
+    @SerialName("has_profile") val hasProfile: Boolean = false,
+    @SerialName("has_timezone") val hasTimezone: Boolean = false,
+    @SerialName("has_semester") val hasSemester: Boolean = false,
+    @SerialName("unit_count") val unitCount: Int = 0,
+    @SerialName("slot_count") val slotCount: Int = 0,
+    @SerialName("assessment_count") val assessmentCount: Int = 0,
 )
