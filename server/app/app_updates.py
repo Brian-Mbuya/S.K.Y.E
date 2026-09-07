@@ -14,11 +14,14 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app.config import Settings, get_settings
 
 router = APIRouter(prefix="/app/update", tags=["app-update"])
+
+
+NOTES_LIMIT = 500
 
 
 class ReleaseManifest(BaseModel):
@@ -26,8 +29,23 @@ class ReleaseManifest(BaseModel):
     version_name: str = Field(min_length=1, max_length=64)
     sha256: str = Field(pattern=r"^[a-fA-F0-9]{64}$")
     size_bytes: int = Field(gt=0)
-    notes: str = Field(default="", max_length=500)
+    notes: str = ""
     published_at: str = ""
+
+    @field_validator("notes")
+    @classmethod
+    def bound_notes(cls, value: str) -> str:
+        """Truncate long release notes; never reject the release over them.
+
+        These notes are generated from a changelog, so their length is not
+        controlled here. A hard limit turned a perfectly good signed APK into
+        a 503 that read "No Android release is available yet" — the update was
+        invisible because its description was wordy. Cosmetic data must not be
+        able to hide a release.
+        """
+        if len(value) <= NOTES_LIMIT:
+            return value
+        return value[: NOTES_LIMIT - 1].rstrip() + "…"
 
 
 class UpdateCheck(BaseModel):
