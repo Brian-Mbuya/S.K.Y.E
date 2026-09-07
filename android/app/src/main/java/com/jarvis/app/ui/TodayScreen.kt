@@ -1,6 +1,8 @@
 package com.jarvis.app.ui
 
-import androidx.compose.foundation.clickable
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,13 +10,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -22,188 +24,213 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.JarvisApp
-import com.jarvis.app.data.remote.NextClassDto
-import java.time.ZoneId
+import com.jarvis.app.notifications.ReminderPermissions
+import java.time.Duration
+import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 
-private val NAIROBI = ZoneId.of("Africa/Nairobi")
-
+/**
+ * Today — thin, and deliberately so.
+ *
+ * Greeting, next class, what is due, and whether reminders are actually armed.
+ * Everything comes from Room, so it renders in airplane mode and never waits on
+ * the network, let alone a model call.
+ */
 @Composable
 fun TodayScreen(onOpenStudy: () -> Unit, onOpenJarvis: () -> Unit, onOpenTasks: () -> Unit) {
-    val app = LocalContext.current.applicationContext as JarvisApp
+    val context = LocalContext.current
+    val app = context.applicationContext as JarvisApp
     val vm: TodayViewModel =
         viewModel(factory = viewModelFactory { initializer { TodayViewModel(app.container) } })
     val state by vm.state.collectAsState()
 
-    var now by remember { mutableStateOf(ZonedDateTime.now(NAIROBI)) }
+    var now by remember { mutableStateOf(ZonedDateTime.now()) }
+    val notificationPermission =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            vm.setNotificationsBlocked(!granted)
+        }
+
     LaunchedEffect(Unit) {
         vm.load()
         while (true) {
-            now = ZonedDateTime.now(NAIROBI)
             delay(30_000)
+            now = ZonedDateTime.now()
+            // A background sync may have landed since the last tick.
+            vm.reread(now)
         }
     }
 
-    val hour = now.hour
-    val part = if (hour < 12) "morning" else if (hour < 17) "afternoon" else "evening"
+    val part = when {
+        now.hour < 12 -> "morning"
+        now.hour < 17 -> "afternoon"
+        else -> "evening"
+    }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("Good $part, Brian.", style = MaterialTheme.typography.headlineSmall)
+            Text("Good $part.", style = MaterialTheme.typography.headlineSmall)
             Text(
-                now.format(DateTimeFormatter.ofPattern("EEE, d MMM · HH:mm 'EAT'")),
+                now.format(DateTimeFormatter.ofPattern("EEE, d MMM · HH:mm")),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
-        item {
-            val nextClass = state.overview?.nextClass
-            InfoCard("Next class") {
-                if (nextClass == null) {
-                    Text("No upcoming class in your timetable.")
-                } else {
-                    NextClassRow(nextClass)
-                }
-            }
-        }
-
-        item {
-            val deadline = state.overview?.deadlines?.firstOrNull()
-            InfoCard("Next deadline") {
-                if (deadline == null) {
-                    Text("No stored deadlines.")
-                } else {
-                    Text("${deadline.courseCode} · ${deadline.kind}")
-                    Text(deadline.assessmentDate, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
-
-        item {
-            // Orange accent for the proactive suggestion.
-            Card(
-                Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                ),
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("✦ Jarvis suggests", style = MaterialTheme.typography.titleMedium)
-                    Text(vm.suggestion())
-                    OutlinedButton(onClick = onOpenStudy) { Text("Open Study") }
-                }
-            }
-        }
-
-        item { Text("Quick actions", style = MaterialTheme.typography.titleMedium) }
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QuickAction("📄 Documents", Modifier.weight(1f), onOpenStudy)
-                QuickAction("📅 Timetable", Modifier.weight(1f), onOpenStudy)
-            }
-        }
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QuickAction("✅ New task", Modifier.weight(1f), onOpenTasks)
-                QuickAction("✦ Study plan", Modifier.weight(1f), onOpenJarvis)
-            }
-        }
-
-        item { Text("Continue", style = MaterialTheme.typography.titleMedium) }
-        val active = state.units.filter { it.questionsCount > 0 }
-        if (active.isEmpty()) {
+        // Asked for here, not at launch: there is now something to be notified
+        // about, which is the only moment the request makes sense.
+        if (
+            state.nextClass != null &&
+                ReminderPermissions.needsRuntimeRequest() &&
+                !ReminderPermissions.canNotify(context)
+        ) {
             item {
-                Text(
-                    "Nothing in progress yet. Upload a past paper and create practice questions to get going.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        } else {
-            items(active) { unit ->
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text("${unit.code} · ${unit.title}", style = MaterialTheme.typography.bodyLarge)
+                Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            "${unit.questionsCount} questions ready",
+                            if (state.notificationsBlocked)
+                                "Reminders are off. Jarvis still works — turn notifications on in " +
+                                    "system settings whenever you want them."
+                            else "Let Jarvis remind you ten minutes before each class?",
                             style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (!state.notificationsBlocked) {
+                            Button(
+                                onClick = {
+                                    notificationPermission.launch(
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    )
+                                }
+                            ) {
+                                Text("Turn on reminders")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Next class", style = MaterialTheme.typography.labelMedium)
+                    val next = state.nextClass
+                    if (next == null) {
+                        Text(
+                            if (state.courses.isEmpty())
+                                "No units yet — add your semester in Setup."
+                            else "No timetable yet — add your classes in Setup.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    } else {
+                        Text(
+                            "${next.courseCode} · ${next.courseTitle}",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            buildString {
+                                append(
+                                    next.startsAt.format(
+                                        DateTimeFormatter.ofPattern("EEE HH:mm")
+                                    )
+                                )
+                                append("–${next.endTime}")
+                                next.venue?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            relativeTo(next.startsAt, now),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
             }
         }
 
-        state.error?.let {
-            item {
-                Text(
-                    "⚠️ $it",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                )
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Due in 7 days", style = MaterialTheme.typography.labelMedium)
+                    if (state.upcoming.isEmpty()) {
+                        Text("Nothing due.", style = MaterialTheme.typography.bodyMedium)
+                    } else {
+                        state.upcoming.take(3).forEach { item ->
+                            val days = daysUntil(item.assessmentDate, LocalDate.now(now.zone))
+                            Text(
+                                "${item.courseCode} · ${item.kind}" +
+                                    (item.title?.let { " · $it" } ?: "") +
+                                    " — " +
+                                    when (days) {
+                                        0L -> "today"
+                                        1L -> "tomorrow"
+                                        else -> "in $days days"
+                                    },
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        if (state.upcoming.size > 3) {
+                            Text(
+                                "+${state.upcoming.size - 3} more",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
         }
 
         item {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = MaterialTheme.shapes.large,
-                modifier = Modifier.fillMaxWidth().clickable { onOpenJarvis() },
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    "Ask Jarvis anything…",
-                    Modifier.fillMaxWidth().padding(16.dp),
+                    "${state.courses.size} units · ${state.armedReminders} reminders armed" +
+                        if (state.offline) " · offline" else "",
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Start,
                 )
+                TextButton(onClick = { vm.load(now) }) { Text("Sync") }
+            }
+        }
+
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onOpenStudy) { Text("Study") }
+                OutlinedButton(onClick = onOpenJarvis) { Text("Ask Jarvis") }
+                OutlinedButton(onClick = onOpenTasks) { Text("Tasks") }
             }
         }
     }
 }
 
-@Composable
-private fun InfoCard(title: String, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            content()
-        }
+private fun relativeTo(start: ZonedDateTime, now: ZonedDateTime): String {
+    val minutes = Duration.between(now, start).toMinutes()
+    return when {
+        minutes < 0 -> "in progress"
+        minutes < 60 -> "in $minutes min"
+        minutes < 60 * 24 -> "in ${minutes / 60} h ${minutes % 60} min"
+        else -> "in ${minutes / (60 * 24)} days"
     }
 }
 
-@Composable
-private fun NextClassRow(nextClass: NextClassDto) {
-    val time =
-        runCatching {
-            ZonedDateTime.parse(nextClass.startsAt)
-                .withZoneSameInstant(NAIROBI)
-                .format(DateTimeFormatter.ofPattern("EEE, d MMM · HH:mm"))
-        }.getOrDefault(nextClass.startTime)
-    Text("${nextClass.courseCode} ${nextClass.courseTitle}".trim(), style = MaterialTheme.typography.bodyLarge)
-    Text(
-        time + if (nextClass.venue.isNotBlank()) " · ${nextClass.venue}" else "",
-        style = MaterialTheme.typography.bodySmall,
-    )
-}
-
-@Composable
-private fun QuickAction(label: String, modifier: Modifier, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = modifier) { Text(label) }
-}
+private fun daysUntil(isoDate: String, today: LocalDate): Long =
+    runCatching { java.time.temporal.ChronoUnit.DAYS.between(today, LocalDate.parse(isoDate)) }
+        .getOrDefault(0L)
