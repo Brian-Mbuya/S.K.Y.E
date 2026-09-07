@@ -218,10 +218,15 @@ def calculate_grade_from_rows(
     *,
     target_grades: tuple[float, ...] = _DEFAULT_TARGETS,
 ) -> GradeSummary:
+    # A weight of None means "not known yet". Such an assessment is recorded
+    # and reminded about, but it cannot contribute to a weighted average.
     scored = [
         item
         for item in assessments
-        if item.earned is not None and item.max_score is not None and item.max_score > 0
+        if item.earned is not None
+        and item.max_score is not None
+        and item.max_score > 0
+        and item.weight is not None
     ]
     weight_assessed = sum(
         (Decimal(str(item.weight)) for item in scored),
