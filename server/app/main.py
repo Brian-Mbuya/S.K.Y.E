@@ -30,6 +30,7 @@ from app.config import Settings, get_settings
 from app.db import get_session
 from app.devices import router as devices_router
 from app.ingest.api import router as ingest_router
+from app.notifications.api import router as reminders_router
 from app.questions.api import router as questions_router
 from app.retrieval.api import router as retrieval_router
 from app.scheduling.scheduler import start_scheduler, stop_scheduler
@@ -55,6 +56,7 @@ app = FastAPI(title="Jarvis", version=get_settings().app_version, lifespan=lifes
 app.include_router(academics_router)
 app.include_router(chat_router)
 app.include_router(devices_router)
+app.include_router(reminders_router)
 app.include_router(actions_router)
 app.include_router(ingest_router)
 app.include_router(questions_router)
