@@ -216,7 +216,7 @@ async def test_device_clock_uses_the_reported_zone(harness, frozen_clock):
 
     await harness.send(message="What time is it?", device_context={"timezone": "Africa/Nairobi"})
     system = harness.calls[0][0]["content"]
-    context = json.loads(system.split("Current device context: ")[1])
+    context = json.loads(system.split("Current device context: ")[1].splitlines()[0])
     assert context["timezone"] == "Africa/Nairobi"
     assert context["current_time"] == "2026-09-05T01:30:00+03:00"
     assert context["weekday"] == "Saturday"
@@ -242,7 +242,7 @@ async def test_location_never_reaches_the_model(harness, frozen_clock):
     system = harness.calls[0][0]["content"]
     assert "36.817223" not in system
     assert "-1.286389" not in system
-    context = json.loads(system.split("Current device context: ")[1])
+    context = json.loads(system.split("Current device context: ")[1].splitlines()[0])
     assert "location" not in context
 
 

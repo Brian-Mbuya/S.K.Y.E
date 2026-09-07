@@ -45,7 +45,7 @@ def _text_turn(text: str) -> BrainResponse:
 
 async def _run(brain: _FakeBrain, session: AsyncSession, message: str, **kwargs: Any) -> str:
     ctx = ToolContext(session=session, user_id="brian")
-    reply, _ = await run_conversation(
+    reply, _, _changed = await run_conversation(
         [{"role": "user", "content": message}],
         brain=brain,  # type: ignore[arg-type]
         ctx=ctx,

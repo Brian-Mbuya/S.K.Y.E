@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import app.academics.assistant_tools  # noqa: F401  -- registers the academic CRUD tools
 import app.academics.tools  # noqa: F401  -- registers the academic read/grade tools
 import app.tools.builtin  # noqa: F401  -- registers the built-in tools on import
+from app.academics.setup_service import OnboardingState, onboarding_state
 from app.auth.jwt import get_current_user_id
 from app.brain.model_config import build_brain
 from app.brain.provider import BrainProvider, BrainResponse
@@ -116,10 +117,36 @@ class ChatRequest(BaseModel):
     device_context: DeviceContext | None = None
 
 
+# Tools whose success makes the phone's cached copy of the semester wrong.
+# A chat command that changes any of these must be followed by a device sync,
+# or Today and the armed reminders silently disagree with the database.
+_ACADEMIC_WRITE_TOOLS = frozenset(
+    {
+        "set_academic_profile",
+        "set_current_semester",
+        "create_unit",
+        "update_unit",
+        "delete_unit",
+        "add_class",
+        "move_class",
+        "delete_class",
+        "add_deadline",
+        "update_deadline",
+        "delete_deadline",
+        "record_assessment_score",
+        "create_reminder",
+        "cancel_reminder",
+    }
+)
+
+
 class ChatResponse(BaseModel):
     reply: str
     conversation_id: str
     model: str
+    # Non-empty when this turn changed academic data. The client re-syncs its
+    # reminder window and cached semester rather than polling on a timer.
+    changed: list[str] = []
 
 
 def _assistant_message(result: BrainResponse) -> dict[str, Any]:
@@ -165,6 +192,60 @@ async def _load_history(session: AsyncSession, conversation_id: str) -> list[dic
     return [{"role": m.role, "content": m.content} for m in rows]
 
 
+_ONBOARDING_STEPS = {
+    "timezone": "their timezone (confirm the one their phone reports; never assume)",
+    "semester": "which semester they are starting, and its dates if they know them",
+    "units": "the units they are taking this semester",
+    "timetable": "when and where each unit meets",
+}
+
+
+def _onboarding_steer(state: OnboardingState) -> str:
+    """Tell the model what setup still needs, from the real rows.
+
+    Onboarding is a conversation, not a form, so the steer says what is missing
+    and lets Jarvis ask for it naturally. Because it is derived from the
+    database, anything already entered in Setup is never asked for twice.
+    """
+    if state.complete:
+        return ""
+
+    have: list[str] = []
+    if state.has_timezone:
+        have.append("timezone")
+    if state.has_semester:
+        have.append("current semester")
+    if state.unit_count:
+        have.append(f"{state.unit_count} unit(s)")
+    if state.slot_count:
+        have.append(f"{state.slot_count} timetable slot(s)")
+    if state.assessment_count:
+        have.append(f"{state.assessment_count} deadline(s)")
+
+    missing = {
+        "timezone": not state.has_timezone,
+        "semester": not state.has_semester,
+        "units": state.unit_count == 0,
+        "timetable": state.slot_count == 0,
+    }
+    remaining = [text for key, text in _ONBOARDING_STEPS.items() if missing[key]]
+
+    recorded = ", ".join(have) if have else "nothing yet"
+    steps = "; ".join(remaining)
+    return (
+        "\n\nSETUP IS INCOMPLETE. You are setting this student's semester up with "
+        "them, one short question at a time, not by sending them to a form.\n"
+        f"Already recorded: {recorded}.\n"
+        f"Still needed, in order: {steps}.\n"
+        "Ask for one thing at a time in plain language, and save each answer with "
+        "the matching tool as soon as you have it. Accept several units or several "
+        "class times in one message. Once the timetable exists, ask whether they "
+        "already know any CATs, assignments or exams and record those too. Never "
+        "ask for something already recorded, and never invent a value the student "
+        "did not give you."
+    )
+
+
 async def run_conversation(
     messages: list[dict[str, Any]],
     *,
@@ -175,8 +256,13 @@ async def run_conversation(
     restricted_allowlist: frozenset[str],
     role: str = "default",
     max_rounds: int = _MAX_TOOL_ROUNDS,
-) -> tuple[str, str]:
-    """Drive the brain/tool loop. Returns (reply_text, model_used)."""
+) -> tuple[str, str, set[str]]:
+    """Drive the brain/tool loop.
+
+    Returns (reply_text, model_used, tools_that_changed_data). The third
+    element is what lets the caller keep the phone's cached state honest:
+    a chat command must not update Postgres and leave Today stale.
+    """
     used_model = ""
     denied = False
     pending = False
@@ -195,6 +281,7 @@ async def run_conversation(
                     failures=failures,
                 ),
                 used_model,
+                successful_actions,
             )
 
         messages.append(_assistant_message(result))
@@ -223,13 +310,17 @@ async def run_conversation(
             messages.append(_tool_message(call.id, outcome))
 
     final = await brain.reason(messages, role=role)
-    return _reply_or_fallback(
-        final.text,
-        denied=denied,
-        pending=pending,
-        successful_actions=successful_actions,
-        failures=failures,
-    ), (final.model or used_model)
+    return (
+        _reply_or_fallback(
+            final.text,
+            denied=denied,
+            pending=pending,
+            successful_actions=successful_actions,
+            failures=failures,
+        ),
+        (final.model or used_model),
+        successful_actions,
+    )
 
 
 def _unverified_action_claim(text: str, successful_actions: set[str]) -> bool:
@@ -349,6 +440,9 @@ async def chat(
     history = await _load_history(session, conversation_id)
     embedder = get_embedder(settings)
     system_content = _SYSTEM_PROMPT + "\n" + clock_context(request.device_context)
+    # Onboarding is a steer, not a separate mode: the model is told what the
+    # semester still needs so it can ask, rather than sending the user to a form.
+    system_content += _onboarding_steer(await onboarding_state(session, user_id))
     recall = await recall_context(session, user_id, request.message, embedder=embedder)
     if recall:
         system_content += "\n\n" + recall
@@ -382,7 +476,7 @@ async def chat(
     )
 
     try:
-        reply, used_model = await run_conversation(
+        reply, used_model, changed_tools = await run_conversation(
             messages,
             brain=brain,
             ctx=ctx,
@@ -416,4 +510,9 @@ async def chat(
     ):
         background_tasks.add_task(_run_extraction, request.message, reply, user_id, settings)
 
-    return ChatResponse(reply=reply, conversation_id=conversation_id, model=used_model)
+    return ChatResponse(
+        reply=reply,
+        conversation_id=conversation_id,
+        model=used_model,
+        changed=sorted(changed_tools & _ACADEMIC_WRITE_TOOLS),
+    )
