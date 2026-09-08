@@ -669,3 +669,112 @@ class DocumentChunk(Base):
         DateTime(timezone=True), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TopicTaxonomy(Base):
+    """A versioned list of the topics a unit actually covers.
+
+    Versioned rather than edited in place because everything downstream — which
+    topics carry marks, what to revise, how weak your coverage is — is only
+    meaningful relative to the taxonomy it was computed against. Renaming a
+    topic under a stored signal would silently rewrite history.
+
+    A taxonomy is `draft` until a human approves it. Extraction may only map
+    questions onto an `approved` one: a model that can invent a topic mid-run
+    produces analytics nobody can check.
+    """
+
+    __tablename__ = "topic_taxonomies"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    # A plain reference, not a foreign key. Courses here are soft-deleted, so a
+    # database-level CASCADE would only ever fire on a hard delete that must not
+    # happen — while making the ORM treat every course deletion as a dependency
+    # graph to resolve. The rest of the academic layer references courses the
+    # same way.
+    course_id: Mapped[str] = mapped_column(String(36), index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
+    # Where the topics came from, so a past-paper-derived list is never mistaken
+    # for a syllabus. See docs/adr/0007.
+    derived_from: Mapped[str] = mapped_column(String(64), default="unknown")
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class UnitTopic(Base):
+    """One topic within a taxonomy version."""
+
+    __tablename__ = "unit_topics"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    taxonomy_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("topic_taxonomies.id", ondelete="CASCADE"), index=True
+    )
+    course_id: Mapped[str] = mapped_column(String(36), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Which documents suggested this topic, so a claim about it can be traced.
+    provenance: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    ordinal: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PastPaperQuestion(Base):
+    """One question, or one subpart of one, lifted from a past paper.
+
+    `verified_by_user` is the gate the whole academic layer turns on: extraction
+    is a suggestion until a human confirms it, and analytics read only confirmed
+    rows. Enforced in the query layer, not by convention.
+    """
+
+    __tablename__ = "past_paper_questions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    course_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    exam_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # "One", "Three" — as printed, not normalised, so it can be found on the page.
+    question_number: Mapped[str] = mapped_column(String(32))
+    subpart: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    text: Mapped[str] = mapped_column(Text)
+    marks: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    page_no: Mapped[int] = mapped_column(Integer, default=1)
+    verified_by_user: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    needs_review: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class QuestionTopic(Base):
+    """A question mapped onto a canonical topic, with how sure we are.
+
+    Confidence is stored rather than thresholded away, because the correction
+    queue is built from it: an uncertain mapping should be shown as uncertain,
+    not quietly dropped or quietly trusted.
+    """
+
+    __tablename__ = "question_topics"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    question_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("past_paper_questions.id", ondelete="CASCADE"), index=True
+    )
+    topic_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("unit_topics.id", ondelete="CASCADE"), index=True
+    )
+    confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    source: Mapped[str] = mapped_column(String(16), default="model")
+    verified_by_user: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
