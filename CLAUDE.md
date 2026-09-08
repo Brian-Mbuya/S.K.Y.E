@@ -182,8 +182,9 @@ re-litigate them:
   83.7%, which found two real bugs: a retracted claim was reachable as history, and an
   interval already over when reported stayed current. Both fixed; retraction ≠ retirement,
   and two equal accounts of a fixed fact stay conflicted rather than resolving by recency.
-  Suite is saturated again — a strong regression gate, still too weak to discriminate
-  architectures, so **Graphiti stays benched until harder cases land**.
+  **7C CLOSED.** Native temporal memory passes the frozen suite; further benchmark
+  expansion is deferred until production exposes a new failure class, and Graphiti is
+  benchmarked only if memory starts failing in real use.
 - [ ] **M7** — **FSRS** review queue (py-fsrs, default params) + greedy time-blocker (if-then intentions).
 - [ ] **M8** — hybrid retrieval (RRF) over notes + past papers.
 - [ ] **M9** — topic ratings (Elo/Bayesian) — **gated: only once ≥100 verified attempts exist**.

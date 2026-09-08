@@ -960,7 +960,18 @@ fact now stay **conflicted** rather than resolving to whichever arrived last —
 "newer wins" is right for a changing state and wrong for a fixed one, and the
 difference is whether the claim has a moment at which it became true.
 
-**Open before 7C.4:** the suite is saturated *again*. It is a strong regression
+### 7C — CLOSED
+
+Native temporal memory passes the frozen regression suite (43 cases, 20
+categories, 100%) with `false_memory_rate` and `current_state_contamination` at
+0%. **Further benchmark expansion is deferred until production exposes a new
+failure class**, and Graphiti is benchmarked only if memory starts failing in
+real use. There is no memory problem severe enough to justify another
+architecture detour, and the standing risk is the opposite one: polishing
+foundations instead of giving Jarvis presence, learning and autonomy.
+
+*(Retained for the record — the open item at the moment 7C closed:)*
+**the suite is saturated *again*.** It is a strong regression
 gate — it caught two bugs inspection did not — and a weak discriminator, which
 is what the Graphiti comparison needs. Run today it would report a tie and prove
 nothing. The next cases must embarrass **both** architectures on first contact:
