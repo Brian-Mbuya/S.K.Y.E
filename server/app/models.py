@@ -133,6 +133,8 @@ class Conversation(Base):
     user_id: Mapped[str] = mapped_column(String(255), index=True)
     title: Mapped[str | None] = mapped_column(String(500), nullable=True)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Message(Base):
@@ -145,7 +147,58 @@ class Message(Base):
     role: Mapped[str] = mapped_column(String(32))
     content: Mapped[str] = mapped_column(Text)
     trust_context: Mapped[str] = mapped_column(String(32), default="trusted")
+    # A user turn is persisted before the model runs, so a provider failure
+    # never loses what was typed. "pending" until the assistant reply lands.
+    status: Mapped[str] = mapped_column(String(16), default="complete")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    request_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ConversationWorkingMemory(Base):
+    """What this conversation is currently doing, stored structurally.
+
+    Deliberately not an LLM summary. "next: a166-a168" is state, and state that
+    matters must survive a restart verbatim rather than being paraphrased by a
+    model that might drop it.
+    """
+
+    __tablename__ = "conversation_working_memory"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    conversation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("conversations.id", ondelete="CASCADE"), unique=True
+    )
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    current_objective: Mapped[str | None] = mapped_column(Text, nullable=True)
+    active_workflow: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    current_step: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    last_completed_step: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    next_expected_step: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    entities: Mapped[Any] = mapped_column(JSON, default=dict)
+    constraints: Mapped[Any] = mapped_column(JSON, default=list)
+    referenced_documents: Mapped[Any] = mapped_column(JSON, default=list)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class ConversationSummary(Base):
+    """A compact account of everything older than the raw message window."""
+
+    __tablename__ = "conversation_summary"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    conversation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("conversations.id", ondelete="CASCADE"), unique=True
+    )
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    covered_through_message_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    message_count: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
 
 
 class Memory(Base):

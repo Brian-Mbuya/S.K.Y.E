@@ -9,6 +9,7 @@ background job extracts durable memories (never blocking the reply).
 import json
 import logging
 import re
+import time
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -31,10 +32,17 @@ from app.brain.model_config import build_brain
 from app.brain.provider import BrainProvider, BrainResponse
 from app.config import Settings, get_settings
 from app.db import SessionLocal, get_session
+from app.memory.conversation import (
+    build_context,
+    maybe_summarise,
+    touch_conversation,
+    update_working_state,
+)
 from app.memory.embeddings import get_embedder
 from app.memory.extraction import extract_memories
 from app.models import Conversation, Message
 from app.notifications.fcm import get_fcm_sender
+from app.observability import TurnTrace, new_request_id, request_id, user_ref
 from app.permissions.policy import Risk, TrustContext
 from app.phone_context import DeviceContext, attachment_context, clock_context
 from app.retrieval.service import recall_context
@@ -120,6 +128,9 @@ _NEGATED_CLAIM = re.compile(
 class ChatRequest(BaseModel):
     message: str
     conversation_id: str | None = None
+    # Id of a failed user message to re-send. Reuses that row rather than
+    # inserting a second copy of what the user typed.
+    retry_of: str | None = None
     think_hard: bool = False
     attachment_ids: list[str] = Field(default_factory=list, max_length=5)
     device_context: DeviceContext | None = None
@@ -263,6 +274,11 @@ def _onboarding_steer(state: OnboardingState) -> str:
     )
 
 
+def _call_signature(name: str, args: dict[str, Any]) -> str:
+    """Identity of a tool call, for spotting the model repeating itself."""
+    return name + "|" + json.dumps(args, sort_keys=True, default=str)[:400]
+
+
 async def run_conversation(
     messages: list[dict[str, Any]],
     *,
@@ -273,22 +289,43 @@ async def run_conversation(
     restricted_allowlist: frozenset[str],
     role: str = "default",
     max_rounds: int = _MAX_TOOL_ROUNDS,
+    trace: TurnTrace | None = None,
 ) -> tuple[str, str, set[str]]:
     """Drive the brain/tool loop.
 
     Returns (reply_text, model_used, tools_that_changed_data). The third
     element is what lets the caller keep the phone's cached state honest:
     a chat command must not update Postgres and leave Today stale.
+
+    Two rules keep a turn from eating itself, both learned from a real failure
+    where the model spent every round re-running the same search, grew the
+    context from 8k to 30k tokens, took 60 seconds on one call and then
+    returned nothing at all:
+
+    * A repeated tool call is answered from the previous result instead of
+      being run again. Re-running it cannot produce new information, and the
+      duplicate output is what inflates the context.
+    * Round exhaustion is not a dead end. The model is asked once more with
+      tools removed, so it has to answer from what it already has.
     """
+    trace = trace or TurnTrace(request_id=request_id())
     used_model = ""
     denied = False
     pending = False
     successful_actions: set[str] = set()
     failures: list[Any] = []
-    for _ in range(max_rounds):
+    seen_calls: dict[str, str] = {}
+
+    for round_number in range(max_rounds):
+        trace.rounds = round_number + 1
+        trace.enter(f"model_round_{round_number + 1}")
+        started = time.perf_counter()
         result = await brain.reason(messages, tools=tools or None, role=role)
+        trace.record_model(int((time.perf_counter() - started) * 1000), result.model or "")
         used_model = result.model or used_model
+
         if not result.tool_calls:
+            trace.enter("reply")
             return (
                 _reply_or_fallback(
                     result.text,
@@ -302,19 +339,52 @@ async def run_conversation(
             )
 
         messages.append(_assistant_message(result))
+        trace.enter(f"tools_round_{round_number + 1}")
         for call in result.tool_calls:
+            args = _parse_arguments(call.arguments)
+            signature = _call_signature(call.name, args)
+            if signature in seen_calls:
+                # Answer from the earlier result rather than paying for it
+                # again. This is what stops the search-loop.
+                logger.info(
+                    "tool repeat suppressed: name=%s request_id=%s", call.name, trace.request_id
+                )
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call.id,
+                        "content": json.dumps(
+                            {
+                                "ok": True,
+                                "status": "already_called",
+                                "content": (
+                                    "You already called this with these arguments in this turn. "
+                                    "Use the earlier result and answer now."
+                                ),
+                            }
+                        ),
+                    }
+                )
+                continue
+
+            tool_started = time.perf_counter()
             outcome = await execute_tool(
                 call.name,
-                _parse_arguments(call.arguments),
+                args,
                 trust_context=trust_context,
                 ctx=ctx,
                 restricted_allowlist=restricted_allowlist,
             )
+            trace.record_tool(
+                int((time.perf_counter() - tool_started) * 1000), ok=outcome.status == "ok"
+            )
+            seen_calls[signature] = outcome.status
             logger.info(
-                "tool routed: name=%s decision=%s status=%s",
+                "tool routed: name=%s decision=%s status=%s request_id=%s",
                 call.name,
                 outcome.decision,
                 outcome.status,
+                trace.request_id,
             )
             if outcome.status == "denied":
                 denied = True
@@ -326,7 +396,22 @@ async def run_conversation(
                 failures.append(outcome.content)
             messages.append(_tool_message(call.id, outcome))
 
+    # Rounds exhausted. Ask once more with no tools, so the model has to answer
+    # from what it gathered instead of reaching for another search.
+    trace.enter("final_answer")
+    messages.append(
+        {
+            "role": "user",
+            "content": (
+                "You have gathered enough. Answer now in plain language using only what "
+                "you already have. Do not call any more tools. If you still cannot "
+                "answer, say exactly what is missing."
+            ),
+        }
+    )
+    started = time.perf_counter()
     final = await brain.reason(messages, role=role)
+    trace.record_model(int((time.perf_counter() - started) * 1000), final.model or "")
     return (
         _reply_or_fallback(
             final.text,
@@ -334,6 +419,7 @@ async def run_conversation(
             pending=pending,
             successful_actions=successful_actions,
             failures=failures,
+            exhausted=True,
         ),
         (final.model or used_model),
         successful_actions,
@@ -377,6 +463,7 @@ def _reply_or_fallback(
     pending: bool,
     successful_actions: set[str] | None = None,
     failures: list[Any] | None = None,
+    exhausted: bool = False,
 ) -> str:
     """Return a truthful, non-blank response backed by this turn's outcomes."""
     successful_actions = successful_actions or set()
@@ -398,7 +485,19 @@ def _reply_or_fallback(
         return f"I couldn't complete that action: {_failure_detail(failures[-1])}"
     if text and text.strip():
         return "I couldn't verify that action, so it has not been marked as done."
-    return "I didn't manage a reply that time — please try again."
+    # An empty reply is a real failure, not a shrug. Say which kind it was so
+    # the next message is a useful one rather than a blind retry.
+    if exhausted:
+        logger.warning("empty reply after exhausting tool rounds: request_id=%s", request_id())
+        return (
+            "I looked through your material but couldn't pull that together into an "
+            "answer. Try narrowing it — name the unit or the document you mean."
+        )
+    logger.warning("empty model reply: request_id=%s", request_id())
+    return (
+        "I didn't get a reply from the model that time. Your message is saved — "
+        "tap Retry to send it again."
+    )
 
 
 async def _run_extraction(user_message: str, reply: str, user_id: str, settings: Settings) -> None:
@@ -427,8 +526,11 @@ async def chat(
     settings: Settings = Depends(get_settings),
     session: AsyncSession = Depends(get_session),
 ) -> ChatResponse:
+    trace = TurnTrace(request_id=new_request_id(), user_ref=user_ref(user_id))
     conversation_id = request.conversation_id or uuid4().hex
+    trace.conversation_id = conversation_id
 
+    trace.enter("load_conversation")
     conversation = await session.get(Conversation, conversation_id)
     if conversation is not None and conversation.user_id != user_id:
         raise HTTPException(404, "Conversation not found.")
@@ -441,25 +543,55 @@ async def chat(
         )
 
     if conversation is None:
-        session.add(Conversation(id=conversation_id, user_id=user_id))
+        conversation = Conversation(id=conversation_id, user_id=user_id)
+        session.add(conversation)
         await session.flush()
 
-    session.add(
-        Message(
+    # The user's message is persisted and committed BEFORE the model runs. A
+    # provider failure used to roll the whole transaction back, which threw
+    # away what they typed — so the retry had nothing to retry.
+    trace.enter("persist_user_turn")
+    user_message: Message | None = None
+    if request.retry_of:
+        user_message = await session.get(Message, request.retry_of)
+        if user_message is None or user_message.conversation_id != conversation_id:
+            raise HTTPException(404, "Nothing to retry.")
+        user_message.status = "pending"
+        user_message.error = None
+        user_message.request_id = trace.request_id
+    if user_message is None:
+        user_message = Message(
             conversation_id=conversation_id,
             role="user",
             content=content,
             trust_context="untrusted" if attachments else "trusted",
+            status="pending",
+            request_id=trace.request_id,
         )
-    )
-    await session.flush()
+        session.add(user_message)
+    await touch_conversation(session, conversation, first_message=request.message)
+    await session.commit()
+    # Held as a plain value: after a rollback the ORM object is expired, and
+    # reading an attribute off it would itself raise inside the error handler.
+    user_message_id = user_message.id
 
-    history = await _load_history(session, conversation_id)
+    if not settings.gemini_api_key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No GEMINI_API_KEY configured on the server. Set it in the environment.",
+        )
+
+    # Context is rebuilt from storage, not carried in memory: summary + working
+    # state + a bounded tail of raw messages. This is what makes "continue"
+    # work after a restart.
+    trace.enter("build_context")
+    memory_block, history = await build_context(session, conversation_id)
+
     embedder = get_embedder(settings)
     system_content = _SYSTEM_PROMPT + "\n" + clock_context(request.device_context)
-    # Onboarding is a steer, not a separate mode: the model is told what the
-    # semester still needs so it can ask, rather than sending the user to a form.
     system_content += _onboarding_steer(await onboarding_state(session, user_id))
+    if memory_block:
+        system_content += "\n\n" + memory_block
     recall = await recall_context(session, user_id, request.message, embedder=embedder)
     if recall:
         system_content += "\n\n" + recall
@@ -468,12 +600,6 @@ async def chat(
         *history,
     ]
 
-    if not settings.gemini_api_key:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="No GEMINI_API_KEY configured on the server. Set it in the environment.",
-        )
-
     brain = await build_brain(session, settings)
     ctx = ToolContext(
         session=session,
@@ -481,7 +607,6 @@ async def chat(
         embedder=embedder,
         fcm=get_fcm_sender(settings),
     )
-    # Taint persists across follow-ups, including assistant summaries of attachments.
     tainted = await session.scalar(
         select(Message.id)
         .where(Message.conversation_id == conversation_id, Message.trust_context == "untrusted")
@@ -501,23 +626,41 @@ async def chat(
             tools=openai_tool_specs(),
             restricted_allowlist=allowlist,
             role="default",
+            trace=trace,
         )
-    except Exception as exc:  # provider/LLM failures shouldn't surface as a raw 500
-        logger.warning("chat: conversation failed: %s", exc)
+    except Exception as exc:
+        # Record what actually broke, keep the user's turn, and let them retry
+        # into the same conversation.
         await session.rollback()
+        failed = await session.get(Message, user_message_id)
+        if failed is not None:
+            failed.status = "failed"
+            failed.error = f"{type(exc).__name__}: {exc}"[:2000]
+            await session.commit()
+        trace.finish("error", error=exc)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="The language model call failed — check the server logs and GEMINI_API_KEY.",
+            detail=(
+                "The model call failed. Your message is saved — tap Retry to send it "
+                f"again. (ref {trace.request_id})"
+            ),
         ) from exc
 
+    trace.enter("persist_reply")
+    stored = await session.get(Message, user_message_id)
+    if stored is not None:
+        stored.status = "complete"
     session.add(
         Message(
             conversation_id=conversation_id,
             role="assistant",
             content=reply,
             trust_context="trusted",
+            status="complete",
+            request_id=trace.request_id,
         )
     )
+    await touch_conversation(session, conversation)
     await session.commit()
 
     if (
@@ -526,7 +669,12 @@ async def chat(
         and not trust_context.untrusted
     ):
         background_tasks.add_task(_run_extraction, request.message, reply, user_id, settings)
+    # Working memory is updated out of band: it must never delay or fail a reply.
+    background_tasks.add_task(
+        _update_memory, conversation_id, user_id, request.message, reply, settings
+    )
 
+    trace.finish("ok")
     changed = sorted(changed_tools & _ACADEMIC_WRITE_TOOLS)
     offer: UndoOffer | None = None
     if changed:
@@ -541,3 +689,30 @@ async def chat(
         changed=changed,
         undo=offer,
     )
+
+
+async def _update_memory(
+    conversation_id: str, user_id: str, user_message: str, reply: str, settings: Settings
+) -> None:
+    """Background: refresh working memory and the rolling summary.
+
+    Deliberately out of band. Working memory is what makes "continue" work, but
+    a slow or failing update must never delay or break the reply the user is
+    waiting for — so it runs after the response has gone out, in its own
+    session, swallowing its own errors.
+    """
+    try:
+        async with SessionLocal() as session:
+            brain = await build_brain(session, settings)
+            await update_working_state(
+                session,
+                conversation_id,
+                user_id,
+                user_message=user_message,
+                assistant_reply=reply,
+                brain=brain,
+            )
+            await maybe_summarise(session, conversation_id, user_id, brain=brain)
+            await session.commit()
+    except Exception as exc:
+        logger.warning("memory update failed for %s: %s", conversation_id, exc)
