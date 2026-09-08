@@ -31,7 +31,7 @@
     },
     {
       "id": "a001",
-      "question": "What are the instructions for answering questions and the point value for Question 1?",
+      "question": "According to COSC 434 (1).pdf, what are the instructions for answering questions and the point value for Question 1?",
       "answerable": true,
       "expected_key_points": [
         "Students must answer Question 1.",
@@ -47,10 +47,6 @@
       "accepted_sources": [
         {
           "document": "COSC 434 (1).pdf",
-          "page": 1
-        },
-        {
-          "document": "COSC 434 Exam Draft.pdf",
           "page": 1
         }
       ],
@@ -83,7 +79,7 @@
     },
     {
       "id": "a011",
-      "question": "What broad computer science topics are covered in the questions on page 2 of this exam paper?",
+      "question": "According to COSC 434 (1).pdf, what broad computer science topics are covered by the questions on page 2?",
       "answerable": true,
       "expected_key_points": [
         "The exam page covers topics including component-based software systems, EJB and Javabeans, CORBA, CCM, and OSGi."
@@ -94,7 +90,12 @@
       "expected_pages": [
         2
       ],
-      "accepted_sources": [],
+      "accepted_sources": [
+        {
+          "document": "COSC 434 (1).pdf",
+          "page": 2
+        }
+      ],
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434 (1).pdf p.2 (exam paper: asks about the paper)",
@@ -103,7 +104,7 @@
     },
     {
       "id": "a020",
-      "question": "What is the total mark allocation for Question Five, and how is it distributed across its subsections?",
+      "question": "According to COSC 434 (1).pdf, what is the total mark allocation for Question Five, and how is it distributed across its subsections?",
       "answerable": true,
       "expected_key_points": [
         "Question five carries a total of 20 marks.",
@@ -119,10 +120,6 @@
         {
           "document": "COSC 434 (1).pdf",
           "page": 3
-        },
-        {
-          "document": "COSC 434 Exam Draft.pdf",
-          "page": 2
         }
       ],
       "unit": null,
@@ -133,7 +130,7 @@
     },
     {
       "id": "a021",
-      "question": "Which exam paper is this page from and what is the final question presented?",
+      "question": "According to COSC 434 (1).pdf, which page of the paper is Question Five on, and is it the final question?",
       "answerable": true,
       "expected_key_points": [
         "The page is page 3 of 3 for the COSC 434 exam paper.",
@@ -145,7 +142,12 @@
       "expected_pages": [
         3
       ],
-      "accepted_sources": [],
+      "accepted_sources": [
+        {
+          "document": "COSC 434 (1).pdf",
+          "page": 3
+        }
+      ],
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434 (1).pdf p.3 (exam paper: asks about the paper)",
@@ -253,7 +255,7 @@
     },
     {
       "id": "a041",
-      "question": "What are some of the technical topics covered in the questions on this page?",
+      "question": "According to COSC 434 (2).pdf, what technical topics are covered by the questions on page 2?",
       "answerable": true,
       "expected_key_points": [
         "The document covers topics including EJB containers, CCM CORBA components, BOA vs POA, CLR vs JVM, MSIL vs Java bytecode, OSGi components, and Web service protocols."
@@ -282,7 +284,7 @@
     },
     {
       "id": "a070",
-      "question": "What are the instructions and time duration for the COSC 434 exam?",
+      "question": "According to COSC 434 Exam Draft.pdf, what are the instructions and time duration for the exam?",
       "answerable": true,
       "expected_key_points": [
         "The exam duration is 2 hours.",
@@ -298,10 +300,6 @@
         {
           "document": "COSC 434 Exam Draft.pdf",
           "page": 1
-        },
-        {
-          "document": "COSC 434 (1).pdf",
-          "page": 1
         }
       ],
       "unit": null,
@@ -312,7 +310,7 @@
     },
     {
       "id": "a071",
-      "question": "How are the marks distributed across the sections of this exam paper?",
+      "question": "According to COSC 434 Exam Draft.pdf, how are the marks distributed across the sections?",
       "answerable": true,
       "expected_key_points": [
         "Question 1 is worth 30 marks.",
@@ -324,7 +322,16 @@
       "expected_pages": [
         1
       ],
-      "accepted_sources": [],
+      "accepted_sources": [
+        {
+          "document": "COSC 434 Exam Draft.pdf",
+          "page": 1
+        },
+        {
+          "document": "COSC 434 Exam Draft.pdf",
+          "page": 2
+        }
+      ],
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434 Exam Draft.pdf p.1 (exam paper: asks about the paper)",
@@ -372,7 +379,7 @@
     },
     {
       "id": "a081",
-      "question": "What are the primary topics covered across questions three, four, and five of the exam?",
+      "question": "According to COSC 434 Exam Draft.pdf, what are the primary topics covered across questions three, four and five?",
       "answerable": true,
       "expected_key_points": [
         "Question Three covers Java Web components, CORBA, and CCM.",
@@ -385,7 +392,12 @@
       "expected_pages": [
         2
       ],
-      "accepted_sources": [],
+      "accepted_sources": [
+        {
+          "document": "COSC 434 Exam Draft.pdf",
+          "page": 2
+        }
+      ],
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434 Exam Draft.pdf p.2 (exam paper: asks about the paper)",
