@@ -2,6 +2,8 @@ package com.jarvis.app.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.jarvis.app.data.remote.ChatFailureDto
+import com.jarvis.app.data.remote.ChatFailureEnvelope
 import com.jarvis.app.data.remote.ChatRequest
 import com.jarvis.app.data.remote.DeviceContext
 import com.jarvis.app.data.remote.UndoRequest
@@ -14,11 +16,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 
 data class ChatMessage(val role: String, val text: String)
+data class ConversationEntry(
+    val id: String,
+    val title: String,
+    val messageCount: Int,
+    val hasActiveTask: Boolean,
+)
 data class PendingAttachment(val id: String, val filename: String)
 data class ChatUiState(
     val messages: List<ChatMessage> = emptyList(),
@@ -34,6 +43,18 @@ data class ChatUiState(
     val undoChangeId: String? = null,
     val undoSummary: String? = null,
     val undoing: Boolean = false,
+    /**
+     * Set when a turn failed. The message stays on screen and this is what
+     * Retry re-sends, so the server reuses that row instead of storing a
+     * second copy of what the user typed.
+     */
+    val retryOf: String? = null,
+    val retryText: String? = null,
+    /** Past conversations, for the history sheet. */
+    val history: List<ConversationEntry> = emptyList(),
+    val loadingHistory: Boolean = false,
+    /** True while a saved conversation is being reopened. */
+    val restoring: Boolean = false,
 )
 
 class ChatViewModel(private val container: AppContainer) : ViewModel() {
@@ -42,6 +63,96 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     private var conversationId: String? = null
     private val busy get() = state.value.sending || state.value.uploading
     private var greeted = false
+    private var restored = false
+
+    /**
+     * Reopen the conversation the user was last in.
+     *
+     * The transcript lives on the server, so a killed process, a reinstall or a
+     * backend restart all come back to the same thread rather than a blank
+     * screen. Called before onboarding, which must not greet someone who is
+     * midway through something.
+     */
+    fun restoreLastConversation(onDone: () -> Unit = {}) {
+        if (restored) { onDone(); return }
+        restored = true
+        viewModelScope.launch {
+            val saved = container.settings.conversationId.first()
+            if (saved.isBlank()) { onDone(); return@launch }
+            _state.value = state.value.copy(restoring = true)
+            try {
+                openConversation(saved)
+            } finally {
+                _state.value = state.value.copy(restoring = false)
+                onDone()
+            }
+        }
+    }
+
+    /** Load a stored conversation into the screen. */
+    private suspend fun openConversation(id: String) {
+        val token = container.settings.token.first()
+        if (token.isBlank()) return
+        try {
+            val api = container.api(container.settings.baseUrl.first())
+            val detail = api.conversation("Bearer $token", id)
+            conversationId = detail.id
+            container.settings.setConversationId(detail.id)
+            greeted = true // there is already a conversation; do not greet over it
+            _state.value =
+                ChatUiState(
+                    messages =
+                        detail.messages
+                            .filter { it.status != "failed" && it.role != "system" }
+                            .map { ChatMessage(it.role, it.content) },
+                    onboardingChecked = state.value.onboardingChecked,
+                    onboarding = state.value.onboarding,
+                )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A conversation that cannot be loaded must not wipe the pointer to
+            // it: the network comes back, the thread should still be there.
+            _state.value = state.value.copy(error = "Could not load that chat. Pull to try again.")
+        }
+    }
+
+    fun reopen(id: String) {
+        if (busy) return
+        viewModelScope.launch { openConversation(id) }
+    }
+
+    /** Past chats, newest first. */
+    fun loadHistory() {
+        if (state.value.loadingHistory) return
+        _state.value = state.value.copy(loadingHistory = true)
+        viewModelScope.launch {
+            try {
+                val token = container.settings.token.first()
+                if (token.isBlank()) return@launch
+                val api = container.api(container.settings.baseUrl.first())
+                val rows = api.listConversations("Bearer $token")
+                _state.value =
+                    state.value.copy(
+                        history =
+                            rows.map {
+                                ConversationEntry(
+                                    id = it.id,
+                                    title = it.title?.takeIf { t -> t.isNotBlank() } ?: "Untitled chat",
+                                    messageCount = it.messageCount,
+                                    hasActiveTask = it.hasActiveTask,
+                                )
+                            },
+                    )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.value = state.value.copy(error = "Could not load your chat history.")
+            } finally {
+                _state.value = state.value.copy(loadingHistory = false)
+            }
+        }
+    }
 
     /**
      * Open the conversation for a student who has not set up their semester.
@@ -75,32 +186,56 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     fun onInputChange(value: String) { _state.value = state.value.copy(input = value) }
     fun reportError(value: String) { _state.value = state.value.copy(error = value) }
     fun sendPrompt(text: String) { if (!busy) onInputChange(text) }
+    /**
+     * Start fresh. The only normal way to lose context — a failure never does
+     * it silently, because that is how a half-finished job disappears.
+     */
     fun newConversation() {
         if (busy) return
         conversationId = null
-        _state.value = ChatUiState()
+        greeted = false
+        viewModelScope.launch { container.settings.setConversationId("") }
+        _state.value = ChatUiState(onboardingChecked = state.value.onboardingChecked)
     }
     fun removeAttachment(id: String) {
         if (!busy) _state.value = state.value.copy(attachments = state.value.attachments.filterNot { it.id == id })
     }
-    fun send(prompt: String = "") {
+    /**
+     * Send the failed turn again.
+     *
+     * The same conversation and the same stored message: a retry continues the
+     * thread rather than starting a new one, and the server reuses the row so
+     * the transcript does not end up holding the question twice.
+     */
+    fun retry() {
+        val text = state.value.retryText ?: return
+        if (busy) return
+        send(text, retryOf = state.value.retryOf)
+    }
+
+    fun send(prompt: String = "", retryOf: String? = null) {
         if (prompt.isNotBlank()) {
             _state.value = state.value.copy(input = prompt)
         }
         val draft = state.value
         if (busy || (draft.input.isBlank() && draft.attachments.isEmpty())) return
         val message = draft.input.trim().ifEmpty { "Please describe the attached document or image." }
-        _state.value = draft.copy(sending = true, error = null, input = "", messages = draft.messages + ChatMessage("user", message + draft.attachments.joinToString("") { "\nAttached: ${it.filename}" }))
+        // A retry re-sends something already on screen; don't echo it twice.
+        val shown =
+            if (retryOf != null) draft.messages
+            else draft.messages + ChatMessage("user", message + draft.attachments.joinToString("") { "\nAttached: ${it.filename}" })
+        _state.value = draft.copy(sending = true, error = null, input = "", messages = shown, retryOf = null, retryText = null)
         viewModelScope.launch {
             try {
                 val token = container.settings.token.first()
                 check(token.isNotBlank()) { "Set your token in Settings first." }
                 val response = container.api(container.settings.baseUrl.first()).chat("Bearer $token", ChatRequest(
-                    message = message, conversationId = conversationId,
+                    message = message, conversationId = conversationId, retryOf = retryOf,
                     // The device reports its own zone; the server never assumes one.
                     attachmentIds = draft.attachments.map { it.id }, deviceContext = DeviceContext(ZoneId.systemDefault().id),
                 ))
                 conversationId = response.conversationId
+                container.settings.setConversationId(response.conversationId)
                 _state.value = state.value.copy(sending = false, attachments = emptyList(), messages = state.value.messages + ChatMessage("assistant", response.reply))
                 _state.value =
                     state.value.copy(
@@ -116,12 +251,34 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 }
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) {
-                val error = when ((e as? retrofit2.HttpException)?.code()) {
+                val http = e as? retrofit2.HttpException
+                // A 502 means the server kept the message. Leave it on screen
+                // and offer Retry rather than making them type it again. The
+                // reference goes to the server log; the exception never reaches
+                // the screen.
+                val failure = if (http?.code() == 502) readFailure(http) else null
+                failure?.conversationId?.let {
+                    conversationId = it
+                    container.settings.setConversationId(it)
+                }
+                val error = when (http?.code()) {
                     409 -> "Attachment still processing. Wait a moment, then send again."
                     422 -> "An attachment could not be read. Remove it and upload a clearer image or PDF."
+                    502 -> failure?.message?.takeIf { it.isNotBlank() }
+                        ?: "I couldn't reach the model for that one. Your message is saved."
                     else -> "Message could not be sent. Your draft and attachments are ready to retry."
                 }
-                _state.value = state.value.copy(sending = false, input = draft.input, messages = draft.messages, error = error)
+                _state.value =
+                    state.value.copy(
+                        sending = false,
+                        // A retryable failure keeps the message on screen;
+                        // anything else puts the draft back in the box.
+                        input = if (failure != null) "" else draft.input,
+                        messages = if (failure != null) state.value.messages else draft.messages,
+                        error = error,
+                        retryOf = failure?.retryOf ?: retryOf,
+                        retryText = if (failure != null || retryOf != null) message else null,
+                    )
             }
         }
     }
@@ -156,6 +313,24 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             } finally { _state.value = state.value.copy(uploading = false) }
         }
     }
+
+    /**
+     * Read the ids out of a 502 body.
+     *
+     * Best effort by design: if the body is not what we expect, the user still
+     * gets a plain sentence and the turn is simply not retryable in place. A
+     * parse problem here must never become an error report of its own.
+     */
+    private fun readFailure(error: retrofit2.HttpException): ChatFailureDto? =
+        try {
+            val body = error.response()?.errorBody()?.string().orEmpty()
+            if (body.isBlank()) null
+            else Json { ignoreUnknownKeys = true }
+                .decodeFromString<ChatFailureEnvelope>(body)
+                .detail
+        } catch (e: Exception) {
+            null
+        }
 
     /** Setup may have just been completed by the conversation itself. */
     private fun refreshOnboarding() {

@@ -13,6 +13,7 @@ private val Context.dataStore by preferencesDataStore(name = "settings")
 class SettingsStore(private val context: Context) {
     private val baseUrlKey = stringPreferencesKey("base_url")
     private val tokenKey = stringPreferencesKey("jwt")
+    private val conversationKey = stringPreferencesKey("conversation_id")
 
     val baseUrl: Flow<String> =
         context.dataStore.data.map { preferences ->
@@ -22,12 +23,25 @@ class SettingsStore(private val context: Context) {
         }
     val token: Flow<String> = context.dataStore.data.map { it[tokenKey] ?: "" }
 
+    /**
+     * The chat the user was last in.
+     *
+     * Held here rather than in the view model because the point is to survive
+     * the process being killed: coming back to a half-finished conversation is
+     * the whole reason the server persists one.
+     */
+    val conversationId: Flow<String> = context.dataStore.data.map { it[conversationKey] ?: "" }
+
     suspend fun setBaseUrl(url: String) {
         context.dataStore.edit { it[baseUrlKey] = url }
     }
 
     suspend fun setToken(value: String) {
         context.dataStore.edit { it[tokenKey] = value }
+    }
+
+    suspend fun setConversationId(value: String) {
+        context.dataStore.edit { it[conversationKey] = value }
     }
 
     companion object {
