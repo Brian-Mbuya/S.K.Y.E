@@ -137,8 +137,7 @@ NAMED: dict[str, tuple[str, list[tuple[str, int]]]] = {
     # Three to Five carry theirs on page 2. Citing page 2 for "each Section B
     # question is worth 20" is correct, not padding.
     "a071": (
-        "According to COSC 434 Exam Draft.pdf, how are the marks distributed "
-        "across the sections?",
+        "According to COSC 434 Exam Draft.pdf, how are the marks distributed across the sections?",
         [("COSC 434 Exam Draft.pdf", 1), ("COSC 434 Exam Draft.pdf", 2)],
     ),
     "a081": (
