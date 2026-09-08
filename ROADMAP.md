@@ -762,3 +762,104 @@ where they belong.
 resolve it — its eleven topics are this repository's own past-paper-derived
 draft, elaborated, so treating it as an independent source would be circular.
 Pending a genuine syllabus, outline or lecturer material.
+
+---
+
+## Phase 7A–7F — Adaptive Jarvis (continuity → context → learning → self-development)
+
+Recorded after the memory-first research paper and ADR 0007. This sits **beside**
+Phase 7's deterministic planner, not instead of it: the planner stays the boss
+(N6), and every layer here is an addition around a deterministic core.
+
+The order is the point. Each stage exists to make the next one measurable.
+
+### 7A — Autobiography  ✅ *shipped*
+
+Jarvis can read his own conversation log. `recall_conversations` (today /
+yesterday / this_week / last_week / last_7_days / this_month / last_month / all,
+or an explicit `YYYY-MM-DD[..YYYY-MM-DD]`) and `list_conversation_days`, both
+READ tier, both resolving the range deterministically in the user's timezone —
+no LLM does date arithmetic.
+
+The failure that prompted this is now a test, not an anecdote: asked about
+yesterday, Jarvis returns exactly that local day's messages with their ids, and
+nothing from the days either side. A 23:30 local message belongs to that day; a
+01:00 local message does not belong to the day before. An empty window reports
+`message_count: 0` so "we didn't talk then" is something he states rather than
+infers. `tests/test_recall.py`.
+
+**Gate:** closed. 14 tests; suite green at 387.
+
+### 7B — Self-knowledge
+
+`system_changes` and `self_state` tables, populated from git, Alembic, CI results
+and deploy metadata — not from a model's recollection of its own source.
+
+Tools: `get_self_state`, `search_system_changes(query, from, to)`,
+`get_capability(name)`, `get_known_limitations()`.
+
+**Gate:** "what changed in you last week?" answers from rows, citing commit SHAs,
+and "why does Today show room numbers?" traces to the change that added it.
+
+### 7C — Entities and validity intervals
+
+The migration the ROADMAP already specified under *Future — memory*: `entity` and
+`relation` tables with `valid_from` / `valid_to`, plus `commitments` as a typed
+record (subject, policy, reason, status, trigger contexts, source message ids).
+
+A commitment that stops applying has its interval closed. It is never deleted —
+"what did I believe in March, and what changed?" is a query, not a guess.
+
+**Gate:** the memory benchmark from real conversations — cross-session recall,
+temporal supersession, entity resolution — under the same `approved` gate as the
+RAG suite. That benchmark is also what settles the Graphiti question (ADR 0007);
+without it, "X is better" is unfalsifiable.
+
+### 7D — Context event bus (Android)
+
+One vocabulary, one writer. Collectors emit `ContextEvent`s — app foreground,
+screen state, notification metadata, place transition (geofence categories:
+HOME / CAMPUS / LIBRARY / HOSTEL / …, never raw coordinates through the reasoning
+path), activity transition, charging, network, calendar approach, planner state.
+Nothing calls the model directly; a state reducer maintains a `ContextSnapshot`.
+
+Rejected here permanently, per ADR 0007: accessibility-service screen scraping,
+and READ_SMS as an M-Pesa architecture. Financial context is a confidence-ranked
+estimate with an `as_of`, never a stated balance.
+
+**Gate:** a day of real events reconstructs the day's context correctly, with
+Jarvis silent throughout.
+
+### 7E — Prediction, then intervention
+
+Log training examples from day one; keep recommendations deterministic while the
+history builds. Then River for `P(next_action | context)`, evaluated offline
+before it is allowed online.
+
+Then Vowpal Wabbit as the intervention policy over a small action set in which
+**`DO_NOTHING` is a first-class action** — and, before the bandit ever scores,
+deterministic gates: confidence floor, similarity cooldown, dismissed-topic
+cooldown, driving, DND/sleep, raised threshold for anything touching money or
+relationships.
+
+Exploration starts near zero. Jarvis is not running experiments on Brian.
+
+**Gate:** every recommendation carries a user-visible "why" listing its actual
+inputs, and acceptance rate is tracked against a silent baseline.
+
+### 7F — Controlled self-development
+
+Last, because 7A–7E are what make "did that change improve me?" answerable.
+
+Change request → risk classification → git worktree → bounded cheap worker →
+gate (ruff + mypy + tests + benchmarks) → policy gate against the ADR 0007
+autonomy table → merge → deploy → health check → `system_changes` row → rollback
+SHA retained. Escalate to a stronger model on repeated failure, and to Brian on
+anything the table reserves.
+
+The worker is model-agnostic. ECC contributes workflow discipline, not the
+envelope; the envelope is CI, and it already exists.
+
+**Gate:** a bounded change lands end-to-end with before/after benchmark numbers
+recorded, and a deliberately broken change is caught and rolled back
+automatically without Brian intervening.

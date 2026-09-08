@@ -131,6 +131,16 @@ re-litigate them:
 - **Paper ingestion input (M6): uploaded files only.** Accept PDFs and existing
   images captured by the phone's native/AI camera app. Do not add in-app camera
   capture yet; most papers are online and third-party camera views are poorer.
+- **Autonomy stack (ADR 0007).** Adopt: local Postgres as the ledger, the
+  existing FTS+pgvector+RRF retrieval, deterministic temporal recall over
+  `messages`, and later River (prediction) + Vowpal Wabbit (intervention policy,
+  with `DO_NOTHING` first-class). Reject: Graphiti (needs a graph DB — anti-goal
+  and N8; the gap is an entity/relation migration, benchmark first), Letta and
+  Mem0 (second runtime / redundant), Home Assistant and ActivityWatch (blueprint
+  only, no laptop in scope), accessibility-service screen scraping and READ_SMS
+  (rejected permanently). ECC contributes workflow discipline; the safety
+  envelope is CI, which we already own. Self-development ships last and never
+  self-approves changes to the autonomy table, the gates, or its own scope.
 - **Timetable extraction (M5): preview then confirm.** One cheap structured model
   call produces a flat provider payload; strict Pydantic validation happens in
   Jarvis. The signed preview is user-bound and expires after 30 minutes. Confirm
