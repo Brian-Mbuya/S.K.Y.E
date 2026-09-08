@@ -533,6 +533,36 @@ Live-verified: "What units am I taking?" answered from the database (8 real
 Tests: 225 pass.
 
 ```
+### Reversibility replaces confirmation
+Date: 2026-09-08
+Problem: confirmation-gating every write made routine edits feel dangerous and
+    trained the user to approve without reading, while doing nothing about the
+    mistakes people actually make.
+Migration 0014: deleted_at on courses/timetable_events/assessments/semesters,
+    plus a change_log table holding a plain-language summary and the inverse of
+    each change. The unit-code unique constraint became a partial index so a
+    deleted unit stops holding its code.
+Behaviour: single-record creates, updates and deletes apply immediately and
+    return an Undo. Confirmation is raised per call (NeedsConfirmation), not
+    per tool, and only for cascading deletes, bulk changes and ambiguity.
+Trust: an attachment no longer escalates the user's own edits. Untrusted
+    content is still data, never instructions, and durable memory writes
+    (remember/forget/set_preference) remain trusted-only, because a poisoned
+    memory steers every later conversation and is not visible in a change list.
+Backups: found three of seven nightly dumps were 0 bytes — pg_dump failures
+    left empty files that retention treated as backups. Dumps are now written
+    to a temp file, size-checked, verified with pg_restore --list, and only
+    then moved into place; a failed run retries in 1h. Restore drill performed
+    into a scratch database and verified (7 units, 1 slot, 6 documents), then
+    the scratch copy dropped. Documented in docs/runbook.md.
+Live-verified: routine delete applied immediately with an Undo offer; undo
+    restored the unit and the history shows it as undone; a cascading delete
+    asked, naming "2 timetable slots", and changed nothing.
+Also: raised the tool-round budget from 3 to 6 — with ~30 tools a turn that
+    resolves, previews, then acts was being cut off mid-thought.
+Tests: 242 pass.
+
+```
 ### Phase 3 — device reminders
 Date: 2026-09-07
 Server: GET /reminders/window (16 tests) — concrete instants, stable ids.

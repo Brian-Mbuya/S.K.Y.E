@@ -21,6 +21,26 @@ data class ChatResponse(
     val model: String,
     /** Academic writes this turn made. Non-empty means the cache is stale. */
     val changed: List<String> = emptyList(),
+    /** Present when the turn made a reversible change worth offering to undo. */
+    val undo: UndoOfferDto? = null,
+)
+
+@Serializable
+data class UndoOfferDto(
+    @SerialName("change_id") val changeId: String,
+    val summary: String,
+)
+
+@Serializable
+data class UndoRequest(@SerialName("change_id") val changeId: String? = null)
+
+@Serializable
+data class ChangeDto(
+    @SerialName("change_id") val changeId: String,
+    val summary: String,
+    val action: String,
+    @SerialName("entity_type") val entityType: String,
+    val undone: Boolean = false,
 )
 
 @Serializable

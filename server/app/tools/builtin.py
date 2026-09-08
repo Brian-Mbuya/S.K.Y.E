@@ -76,7 +76,7 @@ async def delete_note(note_id: str, ctx: ToolContext) -> dict[str, Any]:
 # --- memory --------------------------------------------------------------------
 
 
-@jarvis_tool(risk=Risk.WRITE)
+@jarvis_tool(risk=Risk.WRITE, trusted_only=True)
 async def remember(fact: str, ctx: ToolContext) -> dict[str, str]:
     """Store a durable fact about the user that should persist across sessions."""
     embedding = await safe_embed(ctx.embedder, fact)
@@ -92,7 +92,7 @@ async def remember(fact: str, ctx: ToolContext) -> dict[str, str]:
     return {"id": memory.id, "remembered": fact}
 
 
-@jarvis_tool(risk=Risk.WRITE)
+@jarvis_tool(risk=Risk.WRITE, trusted_only=True)
 async def forget(query: str, ctx: ToolContext) -> dict[str, int]:
     """Forget stored facts matching a text query. Invalidates, never hard-deletes."""
     stmt = select(Memory).where(
@@ -135,7 +135,7 @@ async def get_profile(ctx: ToolContext) -> dict[str, str | None]:
     return {"display_name": profile.display_name, "tz": profile.tz}
 
 
-@jarvis_tool(risk=Risk.WRITE)
+@jarvis_tool(risk=Risk.WRITE, trusted_only=True)
 async def set_preference(key: str, value: str, ctx: ToolContext) -> dict[str, str]:
     """Set a user preference (a key/value setting)."""
     existing = (

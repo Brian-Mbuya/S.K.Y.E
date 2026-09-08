@@ -21,7 +21,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import app.academics.assistant_tools  # noqa: F401  -- registers the academic CRUD tools
 import app.academics.tools  # noqa: F401  -- registers the academic read/grade tools
 import app.tools.builtin  # noqa: F401  -- registers the built-in tools on import
-from app.academics.setup_service import OnboardingState, onboarding_state
+from app.academics.setup_service import (
+    OnboardingState,
+    last_undoable_change,
+    onboarding_state,
+)
 from app.auth.jwt import get_current_user_id
 from app.brain.model_config import build_brain
 from app.brain.provider import BrainProvider, BrainResponse
@@ -42,7 +46,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _SYSTEM_PROMPT = (Path(__file__).parent / "prompts" / "system.md").read_text(encoding="utf-8")
-_MAX_TOOL_ROUNDS = 3
+# The tool surface grew from a handful to ~30, and a turn like "delete this
+# unit" legitimately spends rounds looking before it acts: resolve the name,
+# preview the consequences, then ask or do it. Three rounds cut that off
+# mid-thought and produced the no-reply fallback.
+_MAX_TOOL_ROUNDS = 6
 _HISTORY_LIMIT = 20
 
 # A model response is allowed to claim one of these completed actions only when
@@ -136,8 +144,14 @@ _ACADEMIC_WRITE_TOOLS = frozenset(
         "record_assessment_score",
         "create_reminder",
         "cancel_reminder",
+        "undo_last_change",
     }
 )
+
+
+class UndoOffer(BaseModel):
+    change_id: str
+    summary: str
 
 
 class ChatResponse(BaseModel):
@@ -147,6 +161,9 @@ class ChatResponse(BaseModel):
     # Non-empty when this turn changed academic data. The client re-syncs its
     # reminder window and cached semester rather than polling on a timer.
     changed: list[str] = []
+    # Set when the turn made a reversible change, so the client can offer
+    # "Done — COSC 473 removed. [Undo]" instead of having asked first.
+    undo: UndoOffer | None = None
 
 
 def _assistant_message(result: BrainResponse) -> dict[str, Any]:
@@ -510,9 +527,17 @@ async def chat(
     ):
         background_tasks.add_task(_run_extraction, request.message, reply, user_id, settings)
 
+    changed = sorted(changed_tools & _ACADEMIC_WRITE_TOOLS)
+    offer: UndoOffer | None = None
+    if changed:
+        # Offer to reverse what this turn did, rather than having asked first.
+        latest = await last_undoable_change(session, user_id)
+        if latest is not None:
+            offer = UndoOffer(change_id=latest.id, summary=latest.summary)
     return ChatResponse(
         reply=reply,
         conversation_id=conversation_id,
         model=used_model,
-        changed=sorted(changed_tools & _ACADEMIC_WRITE_TOOLS),
+        changed=changed,
+        undo=offer,
     )

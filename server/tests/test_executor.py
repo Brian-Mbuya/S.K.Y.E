@@ -50,14 +50,13 @@ async def test_read_tool_allows(db_session: AsyncSession) -> None:
     assert "utc" in result.content
 
 
-async def test_untrusted_context_escalates_write_to_confirmation(
+async def test_a_write_in_a_tainted_turn_runs_and_is_audited_as_such(
     db_session: AsyncSession,
 ) -> None:
-    """Untrusted content can raise a confirmation, never a silent write.
+    """An attachment no longer blocks the user's own edit.
 
-    The attacker's best case is a confirmation card the user rejects. The user
-    keeps the ability to edit their own data in a conversation that happens to
-    contain an attachment.
+    What remains is the audit trail: the row records that this turn had
+    untrusted content in it, so an unexpected change can be traced.
     """
     ctx = ToolContext(session=db_session, user_id="brian")
     result = await execute_tool(
@@ -67,13 +66,12 @@ async def test_untrusted_context_escalates_write_to_confirmation(
         ctx=ctx,
     )
 
-    assert result.decision == "CONFIRM"
-    assert result.status == "confirmation_required"
-    assert result.pending_action_id is not None
-    assert await _count(db_session, Note) == 0  # still nothing written
+    assert result.decision == "ALLOW"
+    assert result.status == "ok"
+    assert await _count(db_session, Note) == 1
     audits = (await db_session.execute(select(ToolExecution))).scalars().all()
     assert len(audits) == 1
-    assert audits[0].decision == "CONFIRM"
+    assert audits[0].decision == "ALLOW"
     assert audits[0].trust_context == "untrusted"
 
 

@@ -36,6 +36,11 @@ class ToolPolicy:
     name: str
     risk: Risk
     confirm_required: bool = False
+    # Some writes must not be driven by a turn that ingested untrusted content,
+    # even though ordinary edits may be. Durable memory is the clearest case:
+    # a poisoned memory silently steers every later conversation, and unlike an
+    # academic row it is not something the user sees or can undo from a list.
+    trusted_only: bool = False
 
 
 def evaluate(
@@ -45,10 +50,21 @@ def evaluate(
     *,
     restricted_allowlist: frozenset[str] = frozenset(),
 ) -> Decision:
-    """Return ALLOW / CONFIRM / DENY. ``args`` is reserved for future
-    argument-sensitive rules; today the decision ignores it."""
-    # RESTRICTED is off unless explicitly unlocked, out-of-band, in config —
-    # and untrusted content can never reach it.
+    """Return ALLOW / CONFIRM / DENY.
+
+    Confirmation is no longer how routine safety is achieved. Ordinary edits —
+    including single-record deletes — are reversible: the row is hidden, the
+    change is logged, and the user has Undo. Prompting for each one taught the
+    user to approve without reading, which made the genuinely dangerous prompt
+    less effective, not more.
+
+    So the tiers are now about *capability*, and a tool raises
+    ``NeedsConfirmation`` when its particular arguments are high-impact —
+    cascading deletes, bulk changes, replacing authoritative data.
+    """
+    # RESTRICTED is off unless explicitly unlocked, out-of-band, in config.
+    # Untrusted content can never reach it: it is the tier reserved for actions
+    # with no safe failure mode, where reversibility is not available.
     if tool.risk is Risk.RESTRICTED:
         if trust_context.untrusted:
             return Decision.DENY
@@ -57,17 +73,17 @@ def evaluate(
     if tool.risk is Risk.READ:
         return Decision.ALLOW
 
-    # Rule of Two, revised. A turn tainted by untrusted content cannot cause an
-    # *autonomous* write: every mutation is escalated to an explicit user
-    # confirmation. Injected text in a PDF can therefore at most raise a
-    # confirmation card the user will reject — it can never silently change
-    # data. What it must not do is disable Jarvis: denying every write meant a
-    # user who attached a file could no longer ask Jarvis to fix their
-    # timetable, which punished the user for the attacker's behaviour.
-    if trust_context.untrusted:
+    # A file in the conversation does not make the user's own instruction
+    # suspect. Untrusted *content* is marked as data in the prompt and must
+    # never be followed as instructions, but the person typing is still the
+    # authority, and blanket-escalating their edits punished them for having
+    # attached a document. Reversibility, not friction, is what protects the
+    # data here.
+    if trust_context.untrusted and tool.trusted_only:
         return Decision.CONFIRM
 
     if tool.risk is Risk.WRITE:
         return Decision.CONFIRM if tool.confirm_required else Decision.ALLOW
-    # SENSITIVE: irreversible or destructive, always confirmed.
+
+    # SENSITIVE: irreversible or outward-facing, so it always asks.
     return Decision.CONFIRM

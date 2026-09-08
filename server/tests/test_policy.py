@@ -37,18 +37,20 @@ def test_restricted_allowed_when_unlocked() -> None:
 # --- Rule of Two ---------------------------------------------------------------
 
 
-def test_untrusted_escalates_write_to_confirmation() -> None:
-    """A tainted turn may not write autonomously, but must stay usable.
+def test_an_attachment_does_not_change_what_a_write_is_allowed_to_do() -> None:
+    """Untrusted *content* is data; the user's own instruction is authoritative.
 
-    Denying outright meant attaching a PDF disabled Jarvis's ability to edit
-    anything — punishing the user for the attacker's behaviour. Escalating to
-    confirmation keeps the security property (no silent injected write) without
-    the collateral damage.
+    Escalating every edit because a file was attached punished the user for
+    having a document open. Ordinary writes are reversible and audited, which
+    is the protection that actually holds.
     """
-    assert evaluate(_pol(Risk.WRITE), {}, TrustContext(untrusted=True)) is Decision.CONFIRM
+    assert evaluate(_pol(Risk.WRITE), {}, TrustContext(untrusted=True)) is Decision.ALLOW
+    assert evaluate(_pol(Risk.WRITE), {}, TrustContext()) is Decision.ALLOW
 
 
-def test_untrusted_confirms_sensitive() -> None:
+def test_sensitive_always_confirms() -> None:
+    """SENSITIVE is now reserved for the irreversible and outward-facing."""
+    assert evaluate(_pol(Risk.SENSITIVE), {}, TrustContext()) is Decision.CONFIRM
     assert evaluate(_pol(Risk.SENSITIVE), {}, TrustContext(untrusted=True)) is Decision.CONFIRM
 
 

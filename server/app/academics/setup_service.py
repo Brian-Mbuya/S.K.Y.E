@@ -13,14 +13,15 @@ and act on.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, time
+from datetime import UTC, date, datetime, time
+from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Assessment, Course, Profile, Semester, TimetableEvent
+from app.models import Assessment, ChangeLog, Course, Profile, Semester, TimetableEvent
 
 ASSESSMENT_KINDS = ("cat", "assignment", "exam", "project")
 WEEKDAY_NAMES = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -116,9 +117,157 @@ async def _owned[Row: (Assessment, Course, Semester, TimetableEvent)](
 ) -> Row:
     """Another user's row is "not found", never a 403 — a 403 confirms it exists."""
     row: Row | None = await session.get(model, row_id)
-    if row is None or row.user_id != user_id:
+    if row is None or row.user_id != user_id or row.deleted_at is not None:
         raise NotFound(f"{model.__name__} not found.")
     return row
+
+
+# --- change log -------------------------------------------------------------
+
+
+async def record_change(
+    session: AsyncSession,
+    user_id: str,
+    *,
+    summary: str,
+    action: str,
+    entity_type: str,
+    entity_id: str | None,
+    inverse: dict[str, Any],
+    source: str = "chat",
+) -> ChangeLog:
+    """Record how to reverse a change, in the user's language.
+
+    This is what lets a delete apply immediately: the row is hidden, not
+    destroyed, and this says how to bring it back.
+    """
+    entry = ChangeLog(
+        # Set here, not by the database: server_default=now() is the
+        # transaction timestamp, so every change in one turn would share it and
+        # "the last change" would be decided by a random uuid tie-break.
+        created_at=datetime.now(UTC),
+        user_id=user_id,
+        summary=summary,
+        action=action,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        inverse=inverse,
+        source=source,
+    )
+    session.add(entry)
+    await session.flush()
+    return entry
+
+
+async def recent_changes(
+    session: AsyncSession, user_id: str, *, limit: int = 10
+) -> list[ChangeLog]:
+    return list(
+        (
+            await session.scalars(
+                select(ChangeLog)
+                .where(ChangeLog.user_id == user_id)
+                .order_by(ChangeLog.created_at.desc(), ChangeLog.id.desc())
+                .limit(limit)
+            )
+        ).all()
+    )
+
+
+async def last_undoable_change(session: AsyncSession, user_id: str) -> ChangeLog | None:
+    return (
+        await session.scalars(
+            select(ChangeLog)
+            .where(ChangeLog.user_id == user_id, ChangeLog.undone_at.is_(None))
+            .order_by(ChangeLog.created_at.desc(), ChangeLog.id.desc())
+            .limit(1)
+        )
+    ).first()
+
+
+_UNDO_MODELS: dict[str, Any] = {
+    "unit": Course,
+    "class": TimetableEvent,
+    "deadline": Assessment,
+    "semester": Semester,
+}
+
+
+async def undo_change(
+    session: AsyncSession, user_id: str, change_id: str | None = None
+) -> ChangeLog:
+    """Reverse a recorded change.
+
+    A delete un-hides the rows it hid (including anything it cascaded to). An
+    update restores the previous field values. A create hides what it made.
+    """
+    if change_id:
+        entry = await session.get(ChangeLog, change_id)
+        if entry is None or entry.user_id != user_id:
+            raise NotFound("That change was not found.")
+    else:
+        entry = await last_undoable_change(session, user_id)
+        if entry is None:
+            raise NotFound("There is nothing to undo.")
+    if entry.undone_at is not None:
+        raise Conflict("That change has already been undone.")
+
+    inverse = dict(entry.inverse or {})
+    restore: dict[str, list[str]] = inverse.get("restore", {})
+    hide: dict[str, list[str]] = inverse.get("hide", {})
+    fields: dict[str, Any] = inverse.get("fields", {})
+
+    for kind, ids in restore.items():
+        model = _UNDO_MODELS[kind]
+        for row_id in ids:
+            row = await session.get(model, row_id)
+            if row is not None and row.user_id == user_id:
+                row.deleted_at = None
+
+    for kind, ids in hide.items():
+        model = _UNDO_MODELS[kind]
+        for row_id in ids:
+            row = await session.get(model, row_id)
+            if row is not None and row.user_id == user_id:
+                row.deleted_at = datetime.now(UTC)
+
+    if fields and entry.entity_id:
+        model = _UNDO_MODELS[entry.entity_type]
+        row = await session.get(model, entry.entity_id)
+        if row is None or row.user_id != user_id:
+            raise NotFound("The record this change touched no longer exists.")
+        for name, value in fields.items():
+            setattr(row, name, _decode_field(model, name, value))
+
+    entry.undone_at = datetime.now(UTC)
+    await session.flush()
+    return entry
+
+
+def _decode_field(model: Any, name: str, value: Any) -> Any:
+    """JSON round-trips dates and times as strings; put the types back."""
+    if value is None:
+        return None
+    column = getattr(model, name).property.columns[0].type
+    kind = column.__class__.__name__
+    if kind == "Date":
+        return date.fromisoformat(value)
+    if kind == "Time":
+        return time.fromisoformat(value)
+    if kind == "DateTime":
+        return datetime.fromisoformat(value)
+    return value
+
+
+def _encode_field(value: Any) -> Any:
+    if isinstance(value, (date, time, datetime)):
+        return value.isoformat()
+    return value
+
+
+def snapshot(row: Any, fields: tuple[str, ...]) -> dict[str, Any]:
+    """The previous values of the fields an update is about to change."""
+    return {name: _encode_field(getattr(row, name)) for name in fields}
 
 
 # --- profile ---------------------------------------------------------------
@@ -155,7 +304,7 @@ async def list_semesters(session: AsyncSession, user_id: str) -> list[Semester]:
         (
             await session.scalars(
                 select(Semester)
-                .where(Semester.user_id == user_id)
+                .where(Semester.user_id == user_id, Semester.deleted_at.is_(None))
                 .order_by(Semester.is_current.desc(), Semester.label)
             )
         ).all()
@@ -165,7 +314,11 @@ async def list_semesters(session: AsyncSession, user_id: str) -> list[Semester]:
 async def current_semester(session: AsyncSession, user_id: str) -> Semester | None:
     return (
         await session.scalars(
-            select(Semester).where(Semester.user_id == user_id, Semester.is_current.is_(True))
+            select(Semester).where(
+                Semester.user_id == user_id,
+                Semester.is_current.is_(True),
+                Semester.deleted_at.is_(None),
+            )
         )
     ).one_or_none()
 
@@ -186,6 +339,7 @@ async def upsert_semester(
     starts_on: date | None = None,
     ends_on: date | None = None,
     is_current: bool = True,
+    source: str = "chat",
 ) -> Semester:
     """Create, or update the semester with this label.
 
@@ -200,19 +354,35 @@ async def upsert_semester(
 
     row = (
         await session.scalars(
-            select(Semester).where(Semester.user_id == user_id, Semester.label == tidy)
+            select(Semester).where(
+                Semester.user_id == user_id,
+                Semester.label == tidy,
+                Semester.deleted_at.is_(None),
+            )
         )
     ).one_or_none()
     if row is None:
         row = Semester(user_id=user_id, label=tidy)
         session.add(row)
         await session.flush()
+    created = row.created_at is None
+    before = None if created else snapshot(row, ("starts_on", "ends_on", "is_current"))
     row.starts_on = starts_on
     row.ends_on = ends_on
     row.is_current = is_current
     if is_current:
         await _clear_other_current(session, user_id, row.id)
     await session.flush()
+    await record_change(
+        session,
+        user_id,
+        summary=("Added semester " if created else "Updated semester ") + row.label,
+        action="create" if created else "update",
+        entity_type="semester",
+        entity_id=row.id,
+        inverse={"hide": {"semester": [row.id]}} if created else {"fields": before or {}},
+        source=source,
+    )
     return row
 
 
@@ -224,10 +394,22 @@ async def set_current_semester(session: AsyncSession, user_id: str, semester_id:
     return row
 
 
-async def delete_semester(session: AsyncSession, user_id: str, semester_id: str) -> None:
+async def delete_semester(
+    session: AsyncSession, user_id: str, semester_id: str, *, source: str = "chat"
+) -> ChangeLog:
     row = await _owned(session, Semester, semester_id, user_id)
-    await session.delete(row)
+    row.deleted_at = datetime.now(UTC)
     await session.flush()
+    return await record_change(
+        session,
+        user_id,
+        summary=f"Deleted semester {row.label}",
+        action="delete",
+        entity_type="semester",
+        entity_id=row.id,
+        inverse={"restore": {"semester": [row.id]}},
+        source=source,
+    )
 
 
 # --- units -----------------------------------------------------------------
@@ -236,7 +418,7 @@ async def delete_semester(session: AsyncSession, user_id: str, semester_id: str)
 async def list_courses(
     session: AsyncSession, user_id: str, *, semester: str | None = None
 ) -> list[Course]:
-    stmt = select(Course).where(Course.user_id == user_id)
+    stmt = select(Course).where(Course.user_id == user_id, Course.deleted_at.is_(None))
     if semester:
         stmt = stmt.where(Course.semester == semester)
     return list((await session.scalars(stmt.order_by(Course.code))).all())
@@ -288,6 +470,7 @@ async def create_course(
     semester: str | None = None,
     lecturer: str | None = None,
     credit_hours: float | None = None,
+    source: str = "chat",
 ) -> Course:
     tidy_code = normalize_code(code)
     if not tidy_code:
@@ -316,6 +499,16 @@ async def create_course(
     except IntegrityError as exc:
         await session.rollback()
         raise Conflict(f"{tidy_code} already exists in {label}.") from exc
+    await record_change(
+        session,
+        user_id,
+        summary=f"Added {row.code}" + (f" ({row.title})" if row.title != row.code else ""),
+        action="create",
+        entity_type="unit",
+        entity_id=row.id,
+        inverse={"hide": {"unit": [row.id]}},
+        source=source,
+    )
     return row
 
 
@@ -329,8 +522,10 @@ async def update_course(
     lecturer: str | None = None,
     credit_hours: float | None = None,
     semester: str | None = None,
+    source: str = "chat",
 ) -> Course:
     row = await _owned(session, Course, course_id, user_id)
+    before = snapshot(row, ("code", "title", "lecturer", "credit_hours", "semester"))
     if code is not None:
         row.code = normalize_code(code)
     if title is not None:
@@ -342,6 +537,16 @@ async def update_course(
     if semester is not None:
         row.semester = semester
     await session.flush()
+    await record_change(
+        session,
+        user_id,
+        summary=f"Updated {row.code}",
+        action="update",
+        entity_type="unit",
+        entity_id=row.id,
+        inverse={"fields": before},
+        source=source,
+    )
     return row
 
 
@@ -363,25 +568,86 @@ async def course_dependents(
     slots = await session.scalar(
         select(func.count())
         .select_from(TimetableEvent)
-        .where(TimetableEvent.user_id == user_id, TimetableEvent.course_id == course_id)
+        .where(
+            TimetableEvent.user_id == user_id,
+            TimetableEvent.course_id == course_id,
+            TimetableEvent.deleted_at.is_(None),
+        )
     )
     assessments = await session.scalar(
         select(func.count())
         .select_from(Assessment)
-        .where(Assessment.user_id == user_id, Assessment.course_id == course_id)
+        .where(
+            Assessment.user_id == user_id,
+            Assessment.course_id == course_id,
+            Assessment.deleted_at.is_(None),
+        )
     )
     return CourseDependents(slots=int(slots or 0), assessments=int(assessments or 0))
 
 
-async def delete_course(session: AsyncSession, user_id: str, course_id: str) -> CourseDependents:
-    """Delete a unit and everything hanging off it. Returns what went with it."""
+async def delete_course(
+    session: AsyncSession, user_id: str, course_id: str, *, source: str = "chat"
+) -> tuple[CourseDependents, ChangeLog]:
+    """Hide a unit and everything hanging off it, reversibly.
+
+    The rows are not destroyed: the change log records exactly which slots and
+    deadlines went with the unit, so one Undo brings all of them back together.
+    """
     row = await _owned(session, Course, course_id, user_id)
     dependents = await course_dependents(session, user_id, course_id)
-    await session.execute(delete(TimetableEvent).where(TimetableEvent.course_id == row.id))
-    await session.execute(delete(Assessment).where(Assessment.course_id == row.id))
-    await session.delete(row)
+    now = datetime.now(UTC)
+
+    slot_ids = list(
+        (
+            await session.scalars(
+                select(TimetableEvent.id).where(
+                    TimetableEvent.course_id == row.id,
+                    TimetableEvent.user_id == user_id,
+                    TimetableEvent.deleted_at.is_(None),
+                )
+            )
+        ).all()
+    )
+    assessment_ids = list(
+        (
+            await session.scalars(
+                select(Assessment.id).where(
+                    Assessment.course_id == row.id,
+                    Assessment.user_id == user_id,
+                    Assessment.deleted_at.is_(None),
+                )
+            )
+        ).all()
+    )
+    if slot_ids:
+        await session.execute(
+            update(TimetableEvent)
+            .where(TimetableEvent.id.in_(slot_ids))
+            .values(deleted_at=now)
+            .execution_options(synchronize_session=False)
+        )
+    if assessment_ids:
+        await session.execute(
+            update(Assessment)
+            .where(Assessment.id.in_(assessment_ids))
+            .values(deleted_at=now)
+            .execution_options(synchronize_session=False)
+        )
+    row.deleted_at = now
     await session.flush()
-    return dependents
+
+    entry = await record_change(
+        session,
+        user_id,
+        summary=f"Deleted {row.code}" + (f" ({row.title})" if row.title != row.code else ""),
+        action="delete",
+        entity_type="unit",
+        entity_id=row.id,
+        inverse={"restore": {"unit": [row.id], "class": slot_ids, "deadline": assessment_ids}},
+        source=source,
+    )
+    return dependents, entry
 
 
 # --- timetable -------------------------------------------------------------
@@ -393,7 +659,7 @@ async def list_slots(
     stmt = (
         select(TimetableEvent, Course)
         .join(Course, Course.id == TimetableEvent.course_id)
-        .where(TimetableEvent.user_id == user_id)
+        .where(TimetableEvent.user_id == user_id, TimetableEvent.deleted_at.is_(None))
         .order_by(TimetableEvent.weekday, TimetableEvent.start_time)
     )
     if course_id:
@@ -411,6 +677,7 @@ async def create_slots(
     end_time: time,
     venue: str | None = None,
     tz: str | None = None,
+    source: str = "chat",
 ) -> list[TimetableEvent]:
     """One slot per weekday. Re-submitting an identical slot is a no-op.
 
@@ -437,6 +704,7 @@ async def create_slots(
                     TimetableEvent.course_id == course.id,
                     TimetableEvent.weekday == weekday,
                     TimetableEvent.start_time == start_time,
+                    TimetableEvent.deleted_at.is_(None),
                 )
             )
         ).one_or_none()
@@ -455,6 +723,19 @@ async def create_slots(
         session.add(row)
         created.append(row)
     await session.flush()
+
+    fresh = [row for row in created if row.deleted_at is None]
+    days = ", ".join(WEEKDAY_NAMES[row.weekday].capitalize() for row in created)
+    await record_change(
+        session,
+        user_id,
+        summary=(f"Added {course.code} on {days} at {start_time.isoformat(timespec='minutes')}"),
+        action="create",
+        entity_type="class",
+        entity_id=fresh[0].id if fresh else None,
+        inverse={"hide": {"class": [row.id for row in fresh]}},
+        source=source,
+    )
     return created
 
 
@@ -509,8 +790,10 @@ async def update_slot(
     end_time: time | None = None,
     venue: str | None = None,
     tz: str | None = None,
+    source: str = "chat",
 ) -> TimetableEvent:
     row = await _owned(session, TimetableEvent, slot_id, user_id)
+    before = snapshot(row, ("weekday", "start_time", "end_time", "venue", "tz"))
 
     # Validate the *prospective* values before touching the row. Mutating first
     # and raising afterwards leaves the ORM object dirty, and the invalid value
@@ -533,13 +816,45 @@ async def update_slot(
     if venue is not None:
         row.venue = venue.strip() or None
     await session.flush()
+    course = await session.get(Course, row.course_id)
+    await record_change(
+        session,
+        user_id,
+        summary=(
+            f"Moved {course.code if course else 'class'} to "
+            f"{WEEKDAY_NAMES[row.weekday].capitalize()} "
+            f"{row.start_time.isoformat(timespec='minutes')}"
+        ),
+        action="update",
+        entity_type="class",
+        entity_id=row.id,
+        inverse={"fields": before},
+        source=source,
+    )
     return row
 
 
-async def delete_slot(session: AsyncSession, user_id: str, slot_id: str) -> None:
+async def delete_slot(
+    session: AsyncSession, user_id: str, slot_id: str, *, source: str = "chat"
+) -> ChangeLog:
     row = await _owned(session, TimetableEvent, slot_id, user_id)
-    await session.delete(row)
+    course = await session.get(Course, row.course_id)
+    row.deleted_at = datetime.now(UTC)
     await session.flush()
+    label = course.code if course else "class"
+    return await record_change(
+        session,
+        user_id,
+        summary=(
+            f"Removed {label} on {WEEKDAY_NAMES[row.weekday].capitalize()} "
+            f"at {row.start_time.isoformat(timespec='minutes')}"
+        ),
+        action="delete",
+        entity_type="class",
+        entity_id=row.id,
+        inverse={"restore": {"class": [row.id]}},
+        source=source,
+    )
 
 
 # --- assessments -----------------------------------------------------------
@@ -551,7 +866,7 @@ async def list_assessments(
     stmt = (
         select(Assessment, Course)
         .join(Course, Course.id == Assessment.course_id)
-        .where(Assessment.user_id == user_id)
+        .where(Assessment.user_id == user_id, Assessment.deleted_at.is_(None))
         .order_by(Assessment.assessment_date)
     )
     if course_id:
@@ -570,6 +885,7 @@ async def create_assessment(
     due_time: time | None = None,
     weight: float | None = None,
     notes: str | None = None,
+    source: str = "chat",
 ) -> Assessment:
     course = await _owned(session, Course, course_id, user_id)
     if weight is not None and not 0 < weight <= 100:
@@ -586,6 +902,16 @@ async def create_assessment(
     )
     session.add(row)
     await session.flush()
+    await record_change(
+        session,
+        user_id,
+        summary=(f"Added {course.code} {row.kind} on {row.assessment_date.isoformat()}"),
+        action="create",
+        entity_type="deadline",
+        entity_id=row.id,
+        inverse={"hide": {"deadline": [row.id]}},
+        source=source,
+    )
     return row
 
 
@@ -641,8 +967,10 @@ async def update_assessment(
     due_time: time | None = None,
     weight: float | None = None,
     notes: str | None = None,
+    source: str = "chat",
 ) -> Assessment:
     row = await _owned(session, Assessment, assessment_id, user_id)
+    before = snapshot(row, ("kind", "title", "assessment_date", "due_time", "weight", "notes"))
     if kind is not None:
         row.kind = validate_kind(kind)
     if title is not None:
@@ -658,13 +986,38 @@ async def update_assessment(
     if notes is not None:
         row.notes = notes.strip() or None
     await session.flush()
+    course = await session.get(Course, row.course_id)
+    await record_change(
+        session,
+        user_id,
+        summary=f"Updated {course.code if course else 'deadline'} {row.kind}",
+        action="update",
+        entity_type="deadline",
+        entity_id=row.id,
+        inverse={"fields": before},
+        source=source,
+    )
     return row
 
 
-async def delete_assessment(session: AsyncSession, user_id: str, assessment_id: str) -> None:
+async def delete_assessment(
+    session: AsyncSession, user_id: str, assessment_id: str, *, source: str = "chat"
+) -> ChangeLog:
     row = await _owned(session, Assessment, assessment_id, user_id)
-    await session.delete(row)
+    course = await session.get(Course, row.course_id)
+    row.deleted_at = datetime.now(UTC)
     await session.flush()
+    label = course.code if course else "deadline"
+    return await record_change(
+        session,
+        user_id,
+        summary=f"Removed {label} {row.kind} on {row.assessment_date.isoformat()}",
+        action="delete",
+        entity_type="deadline",
+        entity_id=row.id,
+        inverse={"restore": {"deadline": [row.id]}},
+        source=source,
+    )
 
 
 # --- onboarding state ------------------------------------------------------
@@ -707,13 +1060,19 @@ async def onboarding_state(session: AsyncSession, user_id: str) -> OnboardingSta
     profile = await get_profile(session, user_id)
     active = await current_semester(session, user_id)
     units = await session.scalar(
-        select(func.count()).select_from(Course).where(Course.user_id == user_id)
+        select(func.count())
+        .select_from(Course)
+        .where(Course.user_id == user_id, Course.deleted_at.is_(None))
     )
     slots = await session.scalar(
-        select(func.count()).select_from(TimetableEvent).where(TimetableEvent.user_id == user_id)
+        select(func.count())
+        .select_from(TimetableEvent)
+        .where(TimetableEvent.user_id == user_id, TimetableEvent.deleted_at.is_(None))
     )
     assessments = await session.scalar(
-        select(func.count()).select_from(Assessment).where(Assessment.user_id == user_id)
+        select(func.count())
+        .select_from(Assessment)
+        .where(Assessment.user_id == user_id, Assessment.deleted_at.is_(None))
     )
     return OnboardingState(
         has_profile=profile is not None,

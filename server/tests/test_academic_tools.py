@@ -29,7 +29,7 @@ async def _unit(ctx: ToolContext, code: str, title: str = ""):
 
 
 def test_academic_tools_are_registered_with_expected_risks() -> None:
-    """Tiers follow consequence. Every delete is SENSITIVE, so it needs a yes."""
+    """Tiers describe capability. Impact is judged per call, not per tool."""
     expected = {
         # reads
         "get_today_classes": Risk.READ,
@@ -56,10 +56,14 @@ def test_academic_tools_are_registered_with_expected_risks() -> None:
         "add_deadline": Risk.WRITE,
         "update_deadline": Risk.WRITE,
         "record_assessment_score": Risk.WRITE,
-        # destructive
-        "delete_unit": Risk.SENSITIVE,
-        "delete_class": Risk.SENSITIVE,
-        "delete_deadline": Risk.SENSITIVE,
+        # Deletes are soft and logged, so they are reversible writes. A
+        # cascading one still asks, but that decision belongs to the call, not
+        # the tier.
+        "delete_unit": Risk.WRITE,
+        "delete_class": Risk.WRITE,
+        "delete_deadline": Risk.WRITE,
+        "undo_last_change": Risk.WRITE,
+        "list_recent_changes": Risk.READ,
     }
 
     assert {name: REGISTRY[name].policy.risk for name in expected} == expected

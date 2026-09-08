@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jarvis.app.data.remote.ChatRequest
 import com.jarvis.app.data.remote.DeviceContext
+import com.jarvis.app.data.remote.UndoRequest
 import com.jarvis.app.di.AppContainer
 import com.jarvis.app.notifications.ReminderSyncWorker
 import java.time.ZoneId
@@ -29,6 +30,10 @@ data class ChatUiState(
     /** True until the semester is set up; drives the guided first run. */
     val onboarding: Boolean = false,
     val onboardingChecked: Boolean = false,
+    /** The last reversible change, offered as "Done — X. [Undo]". */
+    val undoChangeId: String? = null,
+    val undoSummary: String? = null,
+    val undoing: Boolean = false,
 )
 
 class ChatViewModel(private val container: AppContainer) : ViewModel() {
@@ -97,6 +102,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 ))
                 conversationId = response.conversationId
                 _state.value = state.value.copy(sending = false, attachments = emptyList(), messages = state.value.messages + ChatMessage("assistant", response.reply))
+                _state.value =
+                    state.value.copy(
+                        undoChangeId = response.undo?.changeId,
+                        undoSummary = response.undo?.summary,
+                    )
                 if (response.changed.isNotEmpty()) {
                     // The turn changed the semester, so the cached window and
                     // Today are now stale. Re-sync through the existing worker
@@ -160,6 +170,44 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 // Non-fatal: the banner is a hint, not a gate.
+            }
+        }
+    }
+
+    /**
+     * Reverse the change Jarvis just made.
+     *
+     * The point of offering this is that the change already happened: routine
+     * edits apply immediately and are undone if wrong, rather than every one of
+     * them asking permission first.
+     */
+    fun undoLastChange() {
+        val changeId = state.value.undoChangeId ?: return
+        if (state.value.undoing) return
+        _state.value = state.value.copy(undoing = true)
+        viewModelScope.launch {
+            try {
+                val token = container.settings.token.first()
+                check(token.isNotBlank()) { "Set your token in Settings first." }
+                val api = container.api(container.settings.baseUrl.first())
+                val change = api.undo("Bearer $token", UndoRequest(changeId))
+                _state.value =
+                    state.value.copy(
+                        undoing = false,
+                        undoChangeId = null,
+                        undoSummary = null,
+                        messages =
+                            state.value.messages +
+                                ChatMessage("assistant", "Undone — ${change.summary}."),
+                    )
+                // The database moved, so the cached window and Today must too.
+                ReminderSyncWorker.enqueue(container.appContext)
+                refreshOnboarding()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.value =
+                    state.value.copy(undoing = false, error = "Could not undo that change.")
             }
         }
     }

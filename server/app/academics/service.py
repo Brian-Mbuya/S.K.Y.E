@@ -130,7 +130,12 @@ async def today_classes(
     stmt = (
         select(TimetableEvent, Course)
         .join(Course, Course.id == TimetableEvent.course_id)
-        .where(TimetableEvent.user_id == user_id, TimetableEvent.weekday == local_date.weekday())
+        .where(
+            TimetableEvent.user_id == user_id,
+            TimetableEvent.weekday == local_date.weekday(),
+            TimetableEvent.deleted_at.is_(None),
+            Course.deleted_at.is_(None),
+        )
         .order_by(TimetableEvent.start_time)
     )
     rows = (await session.execute(stmt)).all()
@@ -160,7 +165,11 @@ async def next_class(
     stmt = (
         select(TimetableEvent, Course)
         .join(Course, Course.id == TimetableEvent.course_id)
-        .where(TimetableEvent.user_id == user_id)
+        .where(
+            TimetableEvent.user_id == user_id,
+            TimetableEvent.deleted_at.is_(None),
+            Course.deleted_at.is_(None),
+        )
     )
     rows = (await session.execute(stmt)).all()
     if not rows:
@@ -194,6 +203,8 @@ async def upcoming_deadlines(
             Assessment.user_id == user_id,
             Assessment.assessment_date >= start_date,
             Assessment.assessment_date <= end_date,
+            Assessment.deleted_at.is_(None),
+            Course.deleted_at.is_(None),
         )
         .order_by(Assessment.assessment_date, Assessment.kind)
     )

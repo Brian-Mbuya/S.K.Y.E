@@ -17,6 +17,7 @@ from sqlalchemy import select
 
 from app.models import Device, PendingAction, ToolExecution
 from app.permissions.policy import Decision, TrustContext, evaluate
+from app.tools.errors import NeedsConfirmation
 from app.tools.registry import REGISTRY, ToolContext, ToolSpec
 
 _PENDING_TTL_MINUTES = 15
@@ -66,11 +67,30 @@ async def _run_tool(
 ) -> tuple[ToolStatus, Any]:
     try:
         content = await _dispatch(spec, args, ctx)
+    except NeedsConfirmation:
+        raise  # the caller parks this as a pending action
     except Exception as exc:  # a failing tool is a result, not a crash
         return "error", f"Tool error: {exc}"
     if _tool_reported_error(content):
         return "error", content
     return "ok", content
+
+
+async def _park(
+    ctx: ToolContext, name: str, args: dict[str, Any], summary: str
+) -> tuple[ToolStatus, Any, str]:
+    """Hold an action until the user approves it."""
+    pending = PendingAction(
+        user_id=ctx.user_id,
+        tool=name,
+        args=args,
+        summary=summary,
+        expires_at=datetime.now(UTC) + timedelta(minutes=_PENDING_TTL_MINUTES),
+    )
+    ctx.session.add(pending)
+    await ctx.session.flush()
+    await _push_pending(ctx, pending)
+    return "confirmation_required", summary, pending.id
 
 
 def _audit_row(
@@ -150,20 +170,13 @@ async def execute_tool(
     if decision is Decision.DENY:
         status, content = "denied", "Denied by policy."
     elif decision is Decision.CONFIRM:
-        pending = PendingAction(
-            user_id=ctx.user_id,
-            tool=name,
-            args=args,
-            summary=_summarize(spec, args),
-            expires_at=datetime.now(UTC) + timedelta(minutes=_PENDING_TTL_MINUTES),
-        )
-        ctx.session.add(pending)
-        await ctx.session.flush()
-        pending_id = pending.id
-        await _push_pending(ctx, pending)
-        status, content = "confirmation_required", "This action needs your confirmation."
-    else:  # ALLOW
-        status, content = await _run_tool(spec, args, ctx)
+        status, content, pending_id = await _park(ctx, name, args, _summarize(spec, args))
+    else:  # ALLOW — the tool may still judge these arguments high-impact.
+        try:
+            status, content = await _run_tool(spec, args, ctx)
+        except NeedsConfirmation as ask:
+            summary = ask.summary if not ask.detail else f"{ask.summary} {ask.detail}"
+            status, content, pending_id = await _park(ctx, name, args, summary)
 
     latency_ms = int((time.perf_counter() - start) * 1000)
     ctx.session.add(
@@ -211,7 +224,11 @@ async def execute_approved(
     if decision is Decision.DENY:
         status, content = "denied", "Denied by policy at approval time."
     else:  # the user approved; execute regardless of CONFIRM
-        status, content = await _run_tool(spec, args, ctx)
+        try:
+            status, content = await _run_tool(spec, args, ctx)
+        except NeedsConfirmation:
+            # This *is* the confirmation. Asking again would be a loop.
+            status, content = await _force_run(spec, args, ctx)
 
     latency_ms = int((time.perf_counter() - start) * 1000)
     ctx.session.add(
@@ -228,3 +245,25 @@ async def execute_approved(
     )
     await ctx.session.flush()
     return ToolResult(status == "ok", status, content, decision.value)
+
+
+async def _force_run(
+    spec: ToolSpec, args: dict[str, Any], ctx: ToolContext
+) -> tuple[ToolStatus, Any]:
+    """Run a tool that has already been confirmed by the user.
+
+    ``confirmed=True`` tells the tool the question has been asked and answered,
+    so it performs the high-impact action instead of requesting confirmation
+    again.
+    """
+    if "confirmed" in spec.args_model.model_fields:
+        args = {**args, "confirmed": True}
+    try:
+        content = await _dispatch(spec, args, ctx)
+    except NeedsConfirmation as exc:
+        return "error", f"Tool error: {exc}"
+    except Exception as exc:
+        return "error", f"Tool error: {exc}"
+    if _tool_reported_error(content):
+        return "error", content
+    return "ok", content

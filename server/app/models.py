@@ -19,6 +19,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     SmallInteger,
     String,
@@ -26,6 +27,7 @@ from sqlalchemy import (
     Time,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -235,8 +237,19 @@ class Course(Base):
     """A course owned by the single Jarvis user."""
 
     __tablename__ = "courses"
+    # Partial unique index, not a plain constraint: a soft-deleted unit must not
+    # keep holding its code hostage. Deleting COSC 473 and adding it back is an
+    # ordinary thing to do, and it has to work.
     __table_args__ = (
-        UniqueConstraint("user_id", "code", "semester", name="uq_courses_user_code_semester"),
+        Index(
+            "uq_courses_user_code_semester",
+            "user_id",
+            "code",
+            "semester",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+            sqlite_where=text("deleted_at IS NULL"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
@@ -247,6 +260,9 @@ class Course(Base):
     credit_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
     lecturer: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
 
 
 class TimetableEvent(Base):
@@ -271,6 +287,9 @@ class TimetableEvent(Base):
     tz: Mapped[str] = mapped_column(String(64), default="Africa/Nairobi")
     client_event_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
 
 
 class Semester(Base):
@@ -290,6 +309,9 @@ class Semester(Base):
     ends_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     is_current: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
 
 
 class Assessment(Base):
@@ -322,6 +344,9 @@ class Assessment(Base):
     earned: Mapped[float | None] = mapped_column(Float, nullable=True)
     max_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
 
 
 class Topic(Base):
@@ -485,3 +510,26 @@ class TopicRating(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class ChangeLog(Base):
+    """One reversible change, in the user's language.
+
+    This is what makes Undo possible and what makes a delete safe enough to
+    apply immediately: ``inverse`` holds everything needed to put things back.
+    """
+
+    __tablename__ = "change_log"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    summary: Mapped[str] = mapped_column(String(500))
+    action: Mapped[str] = mapped_column(String(32))
+    entity_type: Mapped[str] = mapped_column(String(64))
+    entity_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    inverse: Mapped[Any] = mapped_column(JSON, default=dict)
+    source: Mapped[str] = mapped_column(String(32), default="chat")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    undone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

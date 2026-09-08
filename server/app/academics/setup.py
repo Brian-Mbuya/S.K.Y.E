@@ -8,7 +8,7 @@ identical code with identical rules.
 
 from __future__ import annotations
 
-from datetime import date, time
+from datetime import date, datetime, time
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -261,7 +261,7 @@ async def update_course(
 async def delete_course(course_id: str, user_id: UserId, session: Db) -> None:
     """Deleting a unit takes its timetable slots and assessments with it."""
     try:
-        await svc.delete_course(session, user_id, course_id)
+        await svc.delete_course(session, user_id, course_id, source="setup")
     except svc.AcademicError as exc:
         raise _http(exc) from exc
     await session.commit()
@@ -471,3 +471,54 @@ async def delete_assessment(assessment_id: str, user_id: UserId, session: Db) ->
     except svc.AcademicError as exc:
         raise _http(exc) from exc
     await session.commit()
+
+
+# --- change history and undo ------------------------------------------------
+
+
+class ChangeOut(BaseModel):
+    change_id: str
+    summary: str
+    action: str
+    entity_type: str
+    created_at: datetime | None
+    undone: bool
+
+
+class UndoIn(BaseModel):
+    change_id: str | None = None
+
+
+@router.get("/changes", response_model=list[ChangeOut])
+async def list_changes(user_id: UserId, session: Db, limit: int = 20) -> list[ChangeOut]:
+    """Recent changes, newest first. The user-facing audit trail."""
+    rows = await svc.recent_changes(session, user_id, limit=max(1, min(limit, 100)))
+    return [
+        ChangeOut(
+            change_id=row.id,
+            summary=row.summary,
+            action=row.action,
+            entity_type=row.entity_type,
+            created_at=row.created_at,
+            undone=row.undone_at is not None,
+        )
+        for row in rows
+    ]
+
+
+@router.post("/undo", response_model=ChangeOut)
+async def undo(body: UndoIn, user_id: UserId, session: Db) -> ChangeOut:
+    """Reverse a change — the most recent one unless a change_id is given."""
+    try:
+        entry = await svc.undo_change(session, user_id, body.change_id)
+    except svc.AcademicError as exc:
+        raise _http(exc) from exc
+    await session.commit()
+    return ChangeOut(
+        change_id=entry.id,
+        summary=entry.summary,
+        action=entry.action,
+        entity_type=entry.entity_type,
+        created_at=entry.created_at,
+        undone=True,
+    )
