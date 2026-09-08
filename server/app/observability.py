@@ -98,7 +98,11 @@ class TurnTrace:
             # The message, not the payload: enough to identify the fault
             # without putting a document or a token in the log.
             self.error_detail = str(error)[:300]
-        line = " ".join(f"{key}={value}" for key, value in self.fields().items() if value != "")
+        line = " ".join(
+            f"{key}={value}"
+            for key, value in self.fields().items()
+            if value != "" and value is not None
+        )
         if outcome == "ok":
             logger.info("turn %s", line)
         else:
