@@ -34,6 +34,7 @@ from app.devices import router as devices_router
 from app.ingest.api import router as ingest_router
 from app.ingest.review import router as document_review_router
 from app.notifications.api import router as reminders_router
+from app.planner.api import router as planner_router
 from app.questions.api import router as questions_router
 from app.retrieval.api import router as retrieval_router
 from app.retrieval.qa import router as qa_router
@@ -67,6 +68,7 @@ app.include_router(actions_router)
 app.include_router(ingest_router)
 app.include_router(document_review_router)
 app.include_router(questions_router)
+app.include_router(planner_router)
 app.include_router(study_router)
 app.include_router(retrieval_router)
 app.include_router(qa_router)

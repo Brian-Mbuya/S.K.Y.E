@@ -101,6 +101,12 @@ class TodayOverview(BaseModel):
     next_class: dict[str, Any] | None = None
     today_classes: list[dict[str, Any]] = Field(default_factory=list)
     deadlines: list[dict[str, Any]] = Field(default_factory=list)
+    # Today's focus, from the deterministic planner. Empty when no plan has been
+    # built — which the UI must show as "no plan yet", never as "nothing to do".
+    focus: list[dict[str, Any]] = Field(default_factory=list)
+    reviews_due: int = 0
+    free_minutes: int = 0
+    scheduled_minutes: int = 0
 
 
 class UnitCard(BaseModel):

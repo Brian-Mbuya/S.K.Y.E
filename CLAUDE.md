@@ -157,6 +157,12 @@ re-litigate them:
 - [ ] **M6** — academic core B (the FYP core): ingestion + **OCR escalation** + question
   extraction + **correction UI** + F1 eval. Uploaded PDFs/images only—no camera.
   (a: ingest, b: extract+verify, c: attempts/analytics.)
+- [x] **Phase 7 core** — deterministic planner + Full Today. Six-component priority with
+  weights in one module, free-window computation, hard constraints asserted over the
+  finished plan, session feedback (skips raise priority, never scold), and `planner_runs`
+  logging every candidate's component scores from day one. No LLM in the path.
+- [x] **Phase 7A** — conversation recall (ADR 0007). `recall_conversations` /
+  `list_conversation_days`, deterministic ranges in the user's timezone.
 - [ ] **M7** — **FSRS** review queue (py-fsrs, default params) + greedy time-blocker (if-then intentions).
 - [ ] **M8** — hybrid retrieval (RRF) over notes + past papers.
 - [ ] **M9** — topic ratings (Elo/Bayesian) — **gated: only once ≥100 verified attempts exist**.
