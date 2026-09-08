@@ -137,6 +137,40 @@ interface JarvisApi {
         @Query("limit") limit: Int = 20,
     ): List<ChangeDto>
 
+    // --- documents: review queue and grounded answers ---
+    @GET("documents/{id}/pages")
+    suspend fun documentPages(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+        @Query("review_only") reviewOnly: Boolean = false,
+    ): List<PageDto>
+
+    @PATCH("documents/{id}/pages/{page}")
+    suspend fun correctPage(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+        @Path("page") page: Int,
+        @Body body: PageCorrection,
+    ): PageDto
+
+    @GET("documents/{id}/job")
+    suspend fun ingestJob(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+    ): IngestJobDto
+
+    @DELETE("documents/{id}")
+    suspend fun deleteDocument(@Header("Authorization") auth: String, @Path("id") id: String)
+
+    @POST("qa")
+    suspend fun ask(
+        @Header("Authorization") auth: String,
+        @Body body: QaRequest,
+    ): QaResponse
+
+    @POST("documents/reindex")
+    suspend fun reindex(@Header("Authorization") auth: String): ReindexResult
+
     @GET("academics/onboarding")
     suspend fun onboarding(@Header("Authorization") auth: String): OnboardingDto
 
