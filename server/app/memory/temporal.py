@@ -24,7 +24,7 @@ to answer "when it was true".
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 from sqlalchemy import ColumnElement, Select, and_, or_, select
@@ -42,11 +42,21 @@ PRECISIONS = ("exact", "day", "month", "year", "unknown")
 ACTIVE = "active"
 RETIRED = "retired"
 DISPUTED = "disputed"
+# Never true at all. A retroactive correction — "I was wrong, it was always
+# Monday" — does not end an interval, it deletes one. Keeping the mistake as
+# history would turn an error into something Jarvis could later recount.
+RETRACTED = "retracted"
 
 SUPERSEDES = "supersedes"
 CONTRADICTS = "contradicts"
 CLARIFIES = "clarifies"
 CONFIRMS = "confirms"
+RETRACTS = "retracts"
+
+# What can honestly be said about a moment.
+DEFINITE = "definite"
+UNCERTAIN = "uncertain"
+NO_EVIDENCE = "no_evidence"
 
 
 class TemporalMode(StrEnum):
@@ -101,21 +111,28 @@ def temporal_filter(query: MemoryQuery, *, now: datetime | None = None) -> Colum
         # Belt and braces: open interval AND active status. A row can only reach
         # a current answer if both say so.
         return and_(Claim.valid_to.is_(None), Claim.status == ACTIVE)
+    # A retracted claim was never true at any moment, so no historical mode may
+    # reach it. Retirement and retraction differ exactly here: a retired fact is
+    # history, a retracted one is a mistake, and letting a mistake be recounted
+    # as "what was true then" is the subtler half of the false-memory problem.
+    not_retracted = Claim.status != RETRACTED
     if query.mode is TemporalMode.AS_OF:
         at = _as_utc(query.as_of or moment)
         return and_(
+            not_retracted,
             or_(Claim.valid_from.is_(None), Claim.valid_from <= at),
             or_(Claim.valid_to.is_(None), Claim.valid_to > at),
         )
     if query.mode is TemporalMode.BETWEEN:
         start, end = _as_utc(query.start or moment), _as_utc(query.end or moment)
         return and_(
+            not_retracted,
             or_(Claim.valid_from.is_(None), Claim.valid_from <= end),
             or_(Claim.valid_to.is_(None), Claim.valid_to > start),
         )
-    # HISTORY: every version, including retired ones. Only reachable by asking
-    # for it by name.
-    return Claim.id.is_not(None)
+    # HISTORY: every version that was ever true, including retired ones. Still
+    # not the retracted ones — they never were.
+    return not_retracted
 
 
 def _base(user_id: str) -> Select[tuple[Claim, Memory]]:
@@ -207,6 +224,12 @@ def classify_relation(existing: Claim, incoming: Claim) -> str | None:
     ):
         return None
 
+    # A claim that arrives already closed is a historical insertion — "I lived
+    # in Nairobi from May to July", said in September. It describes a finished
+    # span and has no business retiring whatever is true now.
+    if incoming.valid_to is not None and existing.valid_to is None:
+        return None
+
     same_value = (existing.object_entity_id or existing.object_text) == (
         incoming.object_entity_id or incoming.object_text
     )
@@ -220,4 +243,93 @@ def classify_relation(existing: Claim, incoming: Claim) -> str | None:
         return SUPERSEDES
     if incoming.strength < existing.strength:
         return CONTRADICTS
+
+    # Equal strength. Whether "newer wins" is right depends on what kind of fact
+    # this is, and that is the distinction a timeless claim carries.
+    #
+    # A *state* has a moment at which it changed: "I live in Embu" then "I live
+    # in Nairobi" is one life with two chapters, and the later claim supersedes.
+    #
+    # A *fixed fact* has no such moment. "The exam is in LT3" then "the exam is
+    # in LT7" are two accounts of one unchanging thing, and one of them is
+    # simply wrong. Picking the later one is not a resolution, it is a guess
+    # dressed as an answer — so the record stays conflicted until better
+    # evidence arrives.
+    if existing.valid_from is None and incoming.valid_from is None:
+        return CONTRADICTS
+    if incoming.valid_from is not None and existing.valid_from is not None:
+        # Normalised: SQLite hands these back naive, Postgres aware, and a
+        # comparison that raises here would abort a write path.
+        if _as_utc(incoming.valid_from) <= _as_utc(existing.valid_from):
+            # A competing account of the same or an earlier period, not a change.
+            return CONTRADICTS
     return SUPERSEDES
+
+
+def fuzzy_window(instant: datetime, precision: str) -> tuple[datetime, datetime]:
+    """The span a bound could actually fall in, given how well it is known.
+
+    "Sometime in August" is a point somewhere in August, not the 1st. Any
+    question about a moment inside that span cannot be answered from this bound
+    — and answering anyway is inventing the precision that was never there.
+    """
+    at = _as_utc(instant)
+    if precision in ("exact", "day"):
+        start = at.replace(hour=0, minute=0, second=0, microsecond=0)
+        return start, start + timedelta(days=1)
+    if precision == "month":
+        start = at.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        end = (
+            start.replace(year=start.year + 1, month=1)
+            if start.month == 12
+            else start.replace(month=start.month + 1)
+        )
+        return start, end
+    if precision == "year":
+        start = at.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
+        return start, start.replace(year=start.year + 1)
+    # "unknown": the bound gives no usable information about any moment.
+    return datetime.min.replace(tzinfo=UTC), datetime.max.replace(tzinfo=UTC)
+
+
+def verdict_for(claim: Claim, at: datetime) -> str:
+    """Whether this claim definitely covers ``at``, definitely does not, or cannot say."""
+    moment = _as_utc(at)
+    if claim.status == RETRACTED:
+        return NO_EVIDENCE
+
+    if claim.valid_from is not None:
+        lo, hi = fuzzy_window(claim.valid_from, claim.valid_from_precision)
+        if lo <= moment < hi:
+            return UNCERTAIN
+        if moment < lo:
+            return NO_EVIDENCE
+    if claim.valid_to is not None:
+        lo, hi = fuzzy_window(claim.valid_to, claim.valid_to_precision)
+        if lo <= moment < hi:
+            return UNCERTAIN
+        if moment >= hi:
+            return NO_EVIDENCE
+    return DEFINITE
+
+
+async def answer_as_of(session: AsyncSession, user_id: str, *, at: datetime, text: str = "") -> str:
+    """What can honestly be said about ``at``, across everything on record.
+
+    ``UNCERTAIN`` wins over ``DEFINITE``: if any claim's bounds are too coarse to
+    place this moment, the record does not support a confident yes or no, and
+    saying so is the correct answer rather than a failure to produce one.
+    """
+    stmt = _base(user_id)
+    if text.strip():
+        stmt = stmt.where(Memory.content.ilike(f"%{text.strip()}%"))
+    rows = (await session.execute(stmt)).all()
+
+    seen_definite = False
+    for claim, _memory in rows:
+        verdict = verdict_for(claim, at)
+        if verdict == UNCERTAIN:
+            return UNCERTAIN
+        if verdict == DEFINITE:
+            seen_definite = True
+    return DEFINITE if seen_definite else NO_EVIDENCE

@@ -24,11 +24,17 @@ from app.memory.claims import add_alias, ensure_entity, record_claim, retire_cla
 from app.memory.temporal import (
     ACTIVE,
     CONTRADICTS,
+    DEFINITE,
     DISPUTED,
+    NO_EVIDENCE,
     RETIRED,
+    RETRACTED,
     SUPERSEDES,
+    UNCERTAIN,
     MemoryQuery,
     TemporalMode,
+    answer_as_of,
+    fuzzy_window,
     query_claims,
     resolve_entity,
 )
@@ -61,6 +67,7 @@ async def _claim(
     day: int,
     valid_from: datetime | None = None,
     precision: str = "exact",
+    timeless: bool = False,
 ) -> Claim:
     memory = await _fact(session, text)
     claim, _ = await record_claim(
@@ -74,6 +81,7 @@ async def _claim(
         asserted_at=_day(day),
         valid_from=valid_from,
         valid_from_precision=precision,
+        timeless=timeless,
         now=_day(day),
     )
     return claim
@@ -448,3 +456,215 @@ async def test_the_historical_tool_is_read_tier() -> None:
     from app.tools.registry import REGISTRY
 
     assert REGISTRY["what_was_true"].policy.risk == "READ"
+
+
+# --- 7C.3: what the hardened benchmark found ------------------------------------
+
+
+async def test_a_retroactive_correction_deletes_the_interval_rather_than_ending_it(
+    db_session: AsyncSession,
+) -> None:
+    """ "I was wrong, it was always Monday" is not a change of state.
+
+    Found by the hardened suite: a retracted claim was still reachable through
+    AS_OF, so a mistake survived as history and Jarvis could later recount
+    Friday as something that had been the case.
+    """
+    wrong = await _claim(
+        db_session, "The CAT is on Friday", predicate="cat_date", obj="Friday", day=3
+    )
+    memory = await _fact(db_session, "The CAT is on Monday")
+    right, relations = await record_claim(
+        db_session,
+        "brian",
+        memory=memory,
+        predicate="cat_date",
+        subject_text="the CAT",
+        object_text="Monday",
+        relation="stated",
+        asserted_at=_day(9),
+        corrects_memory_id=wrong.memory_id,
+        now=_day(9),
+    )
+    await db_session.commit()
+
+    assert wrong.status == RETRACTED
+    assert [r.relation for r in relations] == ["retracts"]
+    assert right.status == ACTIVE
+
+    # Not true now, and not true then either — because it never was.
+    assert await query_claims(
+        db_session, "brian", MemoryQuery(mode=TemporalMode.AS_OF, as_of=_day(5))
+    ) == [] or all(
+        c.id != wrong.id
+        for c, _ in await query_claims(
+            db_session, "brian", MemoryQuery(mode=TemporalMode.AS_OF, as_of=_day(5))
+        )
+    )
+    everything = await query_claims(db_session, "brian", MemoryQuery(mode=TemporalMode.HISTORY))
+    assert wrong.id not in {c.id for c, _ in everything}
+
+
+async def test_a_retirement_stays_history_even_though_a_retraction_does_not(
+    db_session: AsyncSession,
+) -> None:
+    """The distinction, side by side. Embu was true; Friday never was."""
+    embu = await _claim(db_session, "Brian lives in Embu", obj="Embu", day=1)
+    await _claim(db_session, "Brian lives in Nairobi", obj="Nairobi", day=20)
+    await db_session.commit()
+
+    assert embu.status == RETIRED
+    then = await query_claims(
+        db_session, "brian", MemoryQuery(mode=TemporalMode.AS_OF, as_of=_day(10))
+    )
+    assert embu.id in {c.id for c, _ in then}
+
+
+async def test_an_interval_that_was_already_over_when_reported_is_not_current(
+    db_session: AsyncSession,
+) -> None:
+    """ "I lived in Nairobi from May to July", said in September.
+
+    Found by the hardened suite: the claim carried the right dates but the
+    memory behind it stayed open, so ordinary recall offered a finished chapter
+    of the user's life as though it were today.
+    """
+    memory = await _fact(db_session, "Brian lived in Nairobi from May to July")
+    claim, _ = await record_claim(
+        db_session,
+        "brian",
+        memory=memory,
+        predicate="lives_in",
+        subject_text="brian",
+        object_text="Nairobi",
+        relation="stated",
+        asserted_at=_day(92),
+        valid_from=_day(40),
+        valid_to=_day(70),
+        now=_day(92),
+    )
+    await db_session.commit()
+
+    assert claim.status == RETIRED
+    assert memory.valid_to is not None, "a closed interval is not a current fact"
+    assert await query_claims(db_session, "brian", MemoryQuery(mode=TemporalMode.CURRENT)) == []
+
+    at_the_time = await query_claims(
+        db_session, "brian", MemoryQuery(mode=TemporalMode.AS_OF, as_of=_day(55))
+    )
+    assert [m.content for _, m in at_the_time] == ["Brian lived in Nairobi from May to July"]
+
+
+async def test_a_late_historical_fact_does_not_displace_the_current_state(
+    db_session: AsyncSession,
+) -> None:
+    chuka = await _claim(db_session, "Brian lives in Chuka", obj="Chuka", day=85)
+    memory = await _fact(db_session, "Brian lived in Nairobi from May to July")
+    await record_claim(
+        db_session,
+        "brian",
+        memory=memory,
+        predicate="lives_in",
+        subject_text="brian",
+        object_text="Nairobi",
+        relation="stated",
+        asserted_at=_day(92),
+        valid_from=_day(40),
+        valid_to=_day(70),
+        now=_day(92),
+    )
+    await db_session.commit()
+
+    # Filling in the past says nothing about the present.
+    assert chuka.status == ACTIVE
+    assert chuka.valid_to is None
+
+
+async def test_two_equally_good_accounts_of_one_fixed_fact_stay_conflicted(
+    db_session: AsyncSession,
+) -> None:
+    """Picking the later one is a guess dressed as an answer."""
+    lt3 = await _claim(
+        db_session, "The exam is in LT3", predicate="exam_venue", obj="LT3", day=4, timeless=True
+    )
+    lt7 = await _claim(
+        db_session, "The exam is in LT7", predicate="exam_venue", obj="LT7", day=11, timeless=True
+    )
+    await db_session.commit()
+
+    assert lt3.status == DISPUTED
+    assert lt7.status == DISPUTED
+    relation = (await db_session.execute(select(ClaimRelation))).scalars().one()
+    assert relation.relation == CONTRADICTS
+    # Neither is offered as settled.
+    assert await query_claims(db_session, "brian", MemoryQuery(mode=TemporalMode.CURRENT)) == []
+
+
+async def test_a_changing_state_still_supersedes_rather_than_conflicting(
+    db_session: AsyncSession,
+) -> None:
+    """The other half of the rule: not every second statement is a disagreement."""
+    embu = await _claim(db_session, "Brian lives in Embu", obj="Embu", day=1)
+    nairobi = await _claim(db_session, "Brian lives in Nairobi", obj="Nairobi", day=20)
+    await db_session.commit()
+
+    assert embu.status == RETIRED
+    assert nairobi.status == ACTIVE
+
+
+# --- precision-aware verdicts ----------------------------------------------------
+
+
+def test_a_coarse_bound_spans_the_whole_unit_it_is_known_to() -> None:
+    lo, hi = fuzzy_window(datetime(2026, 8, 14, 12, tzinfo=UTC), "month")
+    assert lo == datetime(2026, 8, 1, tzinfo=UTC)
+    assert hi == datetime(2026, 9, 1, tzinfo=UTC)
+
+    lo, hi = fuzzy_window(datetime(2026, 12, 14, tzinfo=UTC), "month")
+    assert hi == datetime(2027, 1, 1, tzinfo=UTC), "December must roll the year"
+
+    lo, hi = fuzzy_window(datetime(2026, 8, 14, tzinfo=UTC), "year")
+    assert (lo, hi) == (datetime(2026, 1, 1, tzinfo=UTC), datetime(2027, 1, 1, tzinfo=UTC))
+
+
+async def test_inside_an_imprecise_bound_the_honest_answer_is_that_it_cannot_be_told(
+    db_session: AsyncSession,
+) -> None:
+    """ "I stopped the gym sometime in August."
+
+    Well before August: definitely yes. Inside August: the record does not
+    support a yes or a no, and saying so beats inventing the precision.
+    """
+    memory = await _fact(db_session, "Brian went to the gym")
+    await record_claim(
+        db_session,
+        "brian",
+        memory=memory,
+        predicate="gym",
+        subject_text="brian",
+        object_text="yes",
+        relation="stated",
+        asserted_at=datetime(2026, 9, 1, tzinfo=UTC),
+        valid_from=datetime(2026, 1, 5, tzinfo=UTC),
+        valid_to=datetime(2026, 8, 14, tzinfo=UTC),
+        valid_to_precision="month",
+        now=datetime(2026, 9, 1, tzinfo=UTC),
+    )
+    await db_session.commit()
+
+    assert await answer_as_of(db_session, "brian", at=datetime(2026, 5, 1, tzinfo=UTC)) == DEFINITE
+    assert (
+        await answer_as_of(db_session, "brian", at=datetime(2026, 8, 20, tzinfo=UTC)) == UNCERTAIN
+    )
+    assert (
+        await answer_as_of(db_session, "brian", at=datetime(2026, 11, 1, tzinfo=UTC)) == NO_EVIDENCE
+    )
+
+
+async def test_abstaining_from_everything_is_not_a_way_to_pass(
+    db_session: AsyncSession,
+) -> None:
+    """A sharp record must produce a definite answer, or the metric is gameable."""
+    await _claim(db_session, "Brian lives in Nairobi", obj="Nairobi", day=1)
+    await db_session.commit()
+    assert await answer_as_of(db_session, "brian", at=_day(10)) == DEFINITE

@@ -178,6 +178,12 @@ re-litigate them:
   evidence strength rather than recency (supersedes / contradicts / clarifies /
   confirms). Same frozen questions: historical_reach 0%→100%, supersession
   33.3%→100%, false_memory_rate and current_state_contamination held at 0%.
+- [x] **Phase 7C.3** — JarvisMemEval hardened to 43 cases / 20 categories. First run
+  83.7%, which found two real bugs: a retracted claim was reachable as history, and an
+  interval already over when reported stayed current. Both fixed; retraction ≠ retirement,
+  and two equal accounts of a fixed fact stay conflicted rather than resolving by recency.
+  Suite is saturated again — a strong regression gate, still too weak to discriminate
+  architectures, so **Graphiti stays benched until harder cases land**.
 - [ ] **M7** — **FSRS** review queue (py-fsrs, default params) + greedy time-blocker (if-then intentions).
 - [ ] **M8** — hybrid retrieval (RRF) over notes + past papers.
 - [ ] **M9** — topic ratings (Elo/Bayesian) — **gated: only once ≥100 verified attempts exist**.

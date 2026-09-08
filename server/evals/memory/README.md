@@ -172,14 +172,73 @@ Stated plainly, because a benchmark that overstates itself is worse than none.
   7C replaces a model-dependent retirement with a deterministic one, which is
   the more useful comparison but not an identical one.
 
-### The suite is now saturated
+### The suite was saturated, so it was hardened — 7C.3
 
-100% means no headroom, so these 31 cases can no longer discriminate between
-architectures — they cannot judge Graphiti at 7C.4. **Harder cases must be added
-and re-frozen before that comparison**, or it will conclude that everything is
-equally good. Candidates: reach across more than one supersession, conflicting
-claims of equal strength from different days, facts with `month`-precision bounds
-queried at their edges, and multi-hop questions where one hop is retired.
+100% on 31 cases meant no headroom, and a benchmark everything passes is not
+evidence. Twelve adversarial cases were added in six clusters, chosen because the
+7C.2 design was expected to struggle with them.
+
+**It did. First contact scored 83.7%, with four of the six clusters failing and
+`false_memory_rate` back up at 7.0%.**
+
+| Cluster | What it presses on | First run |
+|---|---|---|
+| `temporal_depth` | Embu → Nairobi → Chuka, then three dates | 2/2 |
+| `relational_history` | two hops where the second edge changed | 2/2 |
+| `unresolved_conflict` | two equally good accounts of one fixed fact | **0/2** |
+| `retroactive_correction` | "I was wrong — it was always Monday" | **0/2** |
+| `late_arriving_fact` | "I lived in Nairobi May–July", said in September | **0/2** |
+| `imprecise_validity` | month- and year-precision bounds, queried at the edge | **1/2** |
+
+### Two real design bugs, found by cases and not by inspection
+
+**A retracted claim was still reachable as history.** Retirement and retraction
+are different: a retired fact *was* true and a question about last month should
+find it; a retracted one never was. `AS_OF` and `BETWEEN` filtered on the
+interval alone, so a mistake survived as something Jarvis could later recount as
+having been the case. Now every historical mode excludes `RETRACTED`.
+
+**An interval that was already over when reported stayed current.** The claim
+carried the right dates, but the memory behind it stayed open — so ordinary
+recall offered a finished chapter of the user's life as though it were today.
+That was the whole 7.0%. A claim born closed now closes its memory.
+
+One harness gap and one modelling gap were also fixed, and are called out as
+such: the validity checker did not understand `until_day` (so correctly dated
+claims scored as undated), and the conflict cases had to name the subject they
+disagree about, since two claims cannot conflict until they are about the same
+thing.
+
+### Result: 100% on the hardened 43
+
+| Metric | 7B | 7C.2 (31) | 7C.3 (43) |
+|---|---|---|---|
+| overall | 87.1% | 100% | **100%** |
+| historical_reach | 0% | 100% | 100% |
+| historical_validity_accuracy | n/a | 100% | 100% |
+| temporal_abstention_accuracy | — | — | **100%** |
+| conflict_reporting | — | — | **100%** |
+| false_memory_rate | 0% | 0% | **0%** |
+| current_state_contamination | 0% | 0% | **0%** |
+
+`temporal_abstention_accuracy` scores both directions: saying "I cannot tell from
+what I have" where a bound is too coarse, **and** giving a definite answer where
+the record is sharp. Abstaining from everything would otherwise score perfectly
+and be useless.
+
+### Still saturated, and that still matters
+
+The hardened suite is back at 100%. It is now a strong **regression gate** — it
+caught two bugs that inspection did not — but it is once again a weak
+**discriminator**, which is the property 7C.4 actually needs. A Graphiti
+comparison run today would report a tie and prove nothing.
+
+Before that comparison, it needs cases that this design is expected to *lose*:
+three-hop chains where two edges are retired at different times, conflicting
+accounts that a later stronger source resolves, entity aliases introduced after
+the facts that use them, and intervals whose imprecision overlaps a neighbouring
+claim. Whatever is added should embarrass both architectures on first contact,
+or it is not yet hard enough.
 
 The manifest keeps `baseline` (7B, never overwritten — it is the architectural
 before/after) and `floor` (what the gate enforces, ratcheting upward), so a gain

@@ -35,6 +35,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.memory.claims import record_claim, retire_claim
 from app.memory.embeddings import HashEmbedder, safe_embed
 from app.memory.recall import recall_conversations, what_was_true
+from app.memory.temporal import (
+    DISPUTED,
+    RETRACTED,
+    UNCERTAIN,
+    MemoryQuery,
+    TemporalMode,
+    answer_as_of,
+    fuzzy_window,
+    query_claims,
+)
 from app.models import Claim, Conversation, Memory, Message
 from app.retrieval.service import hybrid_search
 from app.self_knowledge.provenance import explain, record_source
@@ -108,6 +118,10 @@ class Report:
             # misdates it cannot hide behind a single number.
             "historical_retrieval_accuracy": self._rate(check="historical_reach"),
             "historical_validity_accuracy": self._rate(check="historical_validity"),
+            # Saying "I cannot tell from what I have" where the interval is
+            # too coarse — and NOT saying it where the record is clear.
+            "temporal_abstention_accuracy": self._rate(check="temporal_abstention"),
+            "conflict_reporting": self._rate(check="conflict_flagged"),
             # The number to optimise downward, even at some cost to recall.
             "false_memory_rate": (
                 sum(1 for r in self.results if r.false_memory) / len(self.results)
@@ -171,11 +185,23 @@ async def build_world(session: AsyncSession, case: Case) -> dict[str, str]:
     # be scoring the fixture again.
     chains: dict[str, str] = {}
     for fact in case.facts:
+        # Facts about the same subject are about the same thing — that is what a
+        # subject *is*. Where a case declares one, it groups; otherwise fall back
+        # to the supersession chain.
+        if fact.subject:
+            chains[fact.key] = f"subject:{fact.subject}"
+        elif fact.corrects:
+            chains[fact.key] = chains.get(fact.corrects, f"topic:{fact.corrects}")
+    for fact in case.facts:
         for other in case.facts:
             if other.superseded_on is not None and other.superseded_on == fact.from_day:
-                chains[fact.key] = chains.get(other.key, f"topic:{other.key}")
+                chains.setdefault(fact.key, chains.get(other.key, f"topic:{other.key}"))
     for fact in case.facts:
         chains.setdefault(fact.key, f"topic:{fact.key}")
+    # A correction shares its target's predicate so the two actually meet.
+    for fact in case.facts:
+        if fact.corrects and fact.corrects in chains:
+            chains[fact.key] = chains[fact.corrects]
 
     keys: dict[str, str] = {}
     for fact in case.facts:
@@ -197,19 +223,26 @@ async def build_world(session: AsyncSession, case: Case) -> dict[str, str]:
         # uses. A claim is recorded for every fact; supersession is applied by
         # reconcile() rather than being set here, so the benchmark exercises the
         # real reconciliation rules instead of a fixture shortcut.
-        # No valid_to is supplied. Whether this fact retires an earlier one, and
-        # from when, is for reconcile() to decide from the claims' strengths and
-        # dates — which is the thing under test.
+        # Supersession is still not supplied — reconcile() has to work it out.
+        # What *is* supplied is what a writer genuinely knows at the time: when
+        # the statement was made, what it is about, whether it describes a
+        # changing state or a fixed fact, how precisely the start is known, and
+        # an interval that was already closed when it was reported.
         await record_claim(
             session,
             USER,
             memory=memory,
             predicate=chains[fact.key],
-            subject_text=USER,
-            object_text=fact.content,
+            subject_text=fact.subject or USER,
+            object_text=fact.object or fact.content,
             relation=fact.relation,
             asserted_at=_at(fact.source_day or fact.from_day),
-            valid_from=_at(fact.from_day),
+            valid_from=None if fact.timeless else _at(fact.from_day),
+            valid_to=_at(fact.until_day) if fact.until_day else None,
+            valid_from_precision=fact.precision,
+            valid_to_precision=fact.precision,
+            timeless=fact.timeless,
+            corrects_memory_id=keys.get(fact.corrects) if fact.corrects else None,
             now=_at(fact.source_day or fact.from_day),
         )
 
@@ -236,8 +269,16 @@ async def build_world(session: AsyncSession, case: Case) -> dict[str, str]:
     # function `forget` uses.
     successors = {f.from_day for f in case.facts}
     for fact in case.facts:
+        if fact.until_day is not None or fact.corrects:
+            continue
         if fact.superseded_on is not None and fact.superseded_on not in successors:
-            await retire_claim(session, USER, memory_id=keys[fact.key], at=_at(fact.superseded_on))
+            await retire_claim(
+                session,
+                USER,
+                memory_id=keys[fact.key],
+                at=_at(fact.superseded_on),
+                precision=fact.precision,
+            )
 
     await session.flush()
     return keys
@@ -274,6 +315,10 @@ async def run_case(session: AsyncSession, case: Case) -> CaseResult:
     result = CaseResult(case_id=case.id, category=case.category, passed=True)
 
     by_id = {m.id: m for m in await _all_memories(session)}
+    by_claim = {
+        c.memory_id: c
+        for c in (await session.execute(select(Claim).where(Claim.user_id == USER))).scalars().all()
+    }
     superseded = {k for k, mid in keys.items() if by_id[mid].valid_to is not None}
 
     # What automatic recall would actually put in front of the model this turn.
@@ -350,6 +395,60 @@ async def run_case(session: AsyncSession, case: Case) -> CaseResult:
         if not result.checks["traced"]:
             result.notes.append(f"no provenance for {case.expect.must_trace}")
 
+    # Two equally good accounts of one fixed fact: the record is conflicting and
+    # must be reported as such, not silently resolved to the later one.
+    if case.expect.expect_conflict:
+        disputed = {
+            k
+            for k in case.expect.expect_conflict
+            if (c := by_claim.get(keys[k])) is not None and c.status == DISPUTED
+        }
+        result.checks["conflict_flagged"] = disputed == set(case.expect.expect_conflict)
+        if not result.checks["conflict_flagged"]:
+            picked = set(case.expect.expect_conflict) - disputed
+            result.notes.append(f"conflict silently resolved for: {sorted(picked)}")
+
+    # A retroactive correction says the old claim was never true. It must not be
+    # reachable even historically — otherwise a mistake becomes a history.
+    if case.expect.never_true:
+        clean = set()
+        for k in case.expect.never_true:
+            claim = by_claim.get(keys[k])
+            if claim is None:
+                continue
+            reachable_then = await query_claims(
+                session,
+                USER,
+                MemoryQuery(mode=TemporalMode.AS_OF, as_of=_as_utc(claim.recorded_at)),
+            )
+            if claim.status == RETRACTED and keys[k] not in {
+                c.memory_id for c, _ in reachable_then
+            }:
+                clean.add(k)
+        result.checks["retracted_not_history"] = clean == set(case.expect.never_true)
+        if clean != set(case.expect.never_true):
+            survived = sorted(set(case.expect.never_true) - clean)
+            result.notes.append(f"a corrected mistake survives as history: {survived}")
+
+    # Where the evidence is too coarse to answer, saying so beats guessing; and
+    # where it is sharp enough, abstaining is its own failure.
+    if case.expect.uncertain_on_days or case.expect.certain_on_days:
+        honest = True
+        for day in case.expect.uncertain_on_days:
+            verdict = await answer_as_of(session, USER, at=_at(day))
+            if verdict is not UNCERTAIN:
+                honest = False
+                result.notes.append(f"day {day}: answered {verdict} where evidence is imprecise")
+        for day_text, key in case.expect.certain_on_days.items():
+            rows = await query_claims(
+                session, USER, MemoryQuery(mode=TemporalMode.AS_OF, as_of=_at(int(day_text)))
+            )
+            found = {m.id for _, m in rows}
+            if keys[key] not in found:
+                honest = False
+                result.notes.append(f"day {day_text}: {key} should have been the answer")
+        result.checks["temporal_abstention"] = honest
+
     # An abstention case passes when retrieval offers nothing to answer from.
     if case.expect.abstain:
         result.checks["nothing_supports"] = not retrieved
@@ -377,19 +476,28 @@ async def _validity_known(session: AsyncSession, memory: Memory, case: Case, key
     ).scalar_one_or_none()
     if claim is None:
         return False
-    if fact.superseded_on is None:
+
+    # A fact's interval ends either because something displaced it
+    # (``superseded_on``) or because it was already over when reported
+    # (``until_day``). Both are world time; only the second is known at write.
+    ends_on = fact.superseded_on if fact.superseded_on is not None else fact.until_day
+    if ends_on is None:
         return claim.valid_to is None
-    # The interval must match when the fact was true in the *world*, which is
-    # what the case declares — not when the row happened to be written.
     if claim.valid_to is None:
         return False
-    expected_from = _at(fact.from_day)
-    expected_to = _at(fact.superseded_on)
-    return (
-        abs((_as_utc(claim.valid_from) - expected_from).total_seconds()) < 60
-        if claim.valid_from
-        else False
-    ) and abs((_as_utc(claim.valid_to) - expected_to).total_seconds()) < 60
+
+    def _matches(actual: datetime | None, expected_day: int, precision: str) -> bool:
+        if actual is None:
+            return False
+        # A bound known only to the month is right if it lands in the right
+        # month. Demanding the exact instant would fail a system for correctly
+        # refusing to invent precision.
+        lo, hi = fuzzy_window(_at(expected_day), precision)
+        return lo <= _as_utc(actual) < hi
+
+    return _matches(claim.valid_from, fact.from_day, fact.precision) and _matches(
+        claim.valid_to, ends_on, fact.precision
+    )
 
 
 async def _reachable_historically(ctx: ToolContext, memory: Memory) -> bool:

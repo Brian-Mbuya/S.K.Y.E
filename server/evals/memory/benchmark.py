@@ -51,6 +51,15 @@ CATEGORIES = (
     "unsupported",
     "abstention",
     "stated_vs_extracted",
+    # 7C.3 — added once the original suite saturated at 100% and stopped being
+    # able to tell a simple relational design from a stronger one. A benchmark
+    # everything passes is not evidence.
+    "temporal_depth",
+    "unresolved_conflict",
+    "imprecise_validity",
+    "relational_history",
+    "retroactive_correction",
+    "late_arriving_fact",
 )
 
 
@@ -78,6 +87,26 @@ class Fact(BaseModel):
     relation: str = "stated"
     importance: int = 5
 
+    # --- 7C.3 ---------------------------------------------------------------
+    # A claim about a fixed fact rather than a changing state. "The CAT is on
+    # Friday" has no moment at which it *became* true, so a later disagreeing
+    # statement is a conflicting report, not a change. Without this, every
+    # second opinion silently overwrites the first.
+    timeless: bool = False
+    # An interval that was already closed when it was recorded: "I lived in
+    # Nairobi from May to July", said in September. Distinct from
+    # ``superseded_on``, which is something a later claim caused.
+    until_day: int | None = None
+    # How well the start of the interval is actually known. "Sometime in August"
+    # is ``month``; storing it as ``exact`` invents knowledge nobody has.
+    precision: str = "exact"
+    # The key this retroactively corrects: not "it changed", but "it was never
+    # true and I was wrong to say so".
+    corrects: str | None = None
+    # Which entity this fact is about, for multi-hop questions.
+    subject: str | None = None
+    object: str | None = None
+
 
 class Expectation(BaseModel):
     """What a correct system must and must not surface for this question."""
@@ -94,6 +123,23 @@ class Expectation(BaseModel):
     must_trace: str | None = None
     # True when the honest answer is "I don't know" — nothing supports it.
     abstain: bool = False
+
+    # --- 7C.3 ---------------------------------------------------------------
+    # Keys that must end up flagged as conflicting rather than one being picked.
+    # Two equally good accounts of the same fact are a conflict in the record,
+    # and reporting either as settled is a fabricated resolution.
+    expect_conflict: list[str] = Field(default_factory=list)
+    # Keys retracted as never having been true — a retroactive correction, not a
+    # state change. These must not be reachable even by a historical query.
+    never_true: list[str] = Field(default_factory=list)
+    # Days at which the evidence does not support a yes or a no, so the honest
+    # answer is "I cannot say". Asking whether Brian was in Nairobi on 1 August
+    # when the record runs "May to July" at month precision is one of these.
+    uncertain_on_days: list[int] = Field(default_factory=list)
+    # Days where the record does support a definite answer, paired with the fact
+    # that answers it. Guards the opposite failure: abstaining from everything
+    # scores perfectly on abstention and is useless.
+    certain_on_days: dict[str, str] = Field(default_factory=dict)
 
 
 class Case(BaseModel):
@@ -125,8 +171,19 @@ class Case(BaseModel):
                 problems.append(f"{self.id}: must_reach_days names empty day {day}")
         if self.expect.abstain and (self.expect.must_recall or self.expect.must_reach_days):
             problems.append(f"{self.id}: an abstention case cannot also require recall")
+        for key in [*self.expect.expect_conflict, *self.expect.never_true]:
+            if key not in keys:
+                problems.append(f"{self.id}: expectation names unknown fact {key!r}")
+        for key in self.expect.certain_on_days.values():
+            if key not in keys:
+                problems.append(f"{self.id}: certain_on_days names unknown fact {key!r}")
         if not self.expect.abstain and not (
-            self.expect.must_recall or self.expect.must_reach_days or self.expect.must_trace
+            self.expect.must_recall
+            or self.expect.must_reach_days
+            or self.expect.must_trace
+            or self.expect.expect_conflict
+            or self.expect.never_true
+            or self.expect.uncertain_on_days
         ):
             problems.append(f"{self.id}: nothing is expected, so nothing is measured")
         return problems

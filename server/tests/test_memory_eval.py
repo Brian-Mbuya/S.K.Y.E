@@ -75,6 +75,49 @@ def test_the_suite_was_frozen_before_the_architecture_it_judges() -> None:
     assert manifest["baseline"]["overall"] is not None
 
 
+def test_the_hardened_clusters_are_all_present_and_approved() -> None:
+    """7C.3. The original 31 saturated and stopped discriminating.
+
+    A benchmark everything passes is not evidence, so these six shapes were
+    added specifically because the 7C.2 design was expected to struggle with
+    them — and it did, failing four of the six on first contact.
+    """
+    covered = {c.category for c in load().approved}
+    for cluster in (
+        "temporal_depth",
+        "unresolved_conflict",
+        "imprecise_validity",
+        "relational_history",
+        "retroactive_correction",
+        "late_arriving_fact",
+    ):
+        assert cluster in covered, cluster
+
+
+def test_the_nastiest_cases_say_what_they_are_testing() -> None:
+    by_id = {c.id: c for c in load().cases}
+
+    # Three states deep: each date resolves to what was true THEN.
+    depth = by_id["depth-residence-three"]
+    assert len(depth.facts) == 3
+    assert depth.expect.certain_on_days == {"10": "embu", "30": "nairobi", "50": "chuka"}
+
+    # A correction, not a change: Friday was never the date.
+    retro = by_id["retro-cat-date"]
+    assert retro.expect.never_true == ["friday"]
+    assert next(f for f in retro.facts if f.key == "monday").corrects == "friday"
+
+    # Recorded on day 92, true days 40-70.
+    late = by_id["late-nairobi-stint"]
+    nairobi = next(f for f in late.facts if f.key == "nairobi")
+    assert (nairobi.from_day, nairobi.until_day, nairobi.source_day) == (40, 70, 92)
+
+    # Two equally good accounts of one fixed thing.
+    conflict = by_id["conflict-venue-equal"]
+    assert all(f.timeless for f in conflict.facts)
+    assert set(conflict.expect.expect_conflict) == {"lt3", "lt7"}
+
+
 def test_every_category_has_an_approved_case() -> None:
     """Dropping a category would quietly narrow the benchmark."""
     suite = load()
@@ -227,6 +270,11 @@ async def test_7c_bought_historical_reach_without_paying_in_false_memories(facto
     assert metrics["supersession_accuracy"] > baseline["supersession_accuracy"]
     assert metrics["false_memory_rate"] == 0.0
     assert metrics["current_state_contamination"] == 0.0
+    # 7C.3 additions: the record is reported as conflicting rather than resolved
+    # to whichever account arrived last, and coarse bounds produce "I cannot
+    # tell" instead of invented precision.
+    assert metrics["conflict_reporting"] == 1.0
+    assert metrics["temporal_abstention_accuracy"] == 1.0
 
     # The case the review specified, and the one that failed at 7B: asked on day
     # 20 about day 6, the retired gym fact is now reachable — and still not
