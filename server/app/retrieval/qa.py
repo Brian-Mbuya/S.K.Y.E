@@ -27,6 +27,7 @@ from app.config import Settings, get_settings
 from app.db import get_session
 from app.memory.embeddings import get_embedder
 from app.retrieval.corpus import Passage, RetrievalUnavailable, search
+from app.retrieval.scope import CorpusScope
 
 logger = logging.getLogger(__name__)
 
@@ -160,6 +161,7 @@ async def answer_question(
     unit: str | None = None,
     doc_type: str | None = None,
     limit: int = 6,
+    scope: CorpusScope = CorpusScope.PRODUCTION,
 ) -> QaResponse:
     course_id = None
     if unit:
@@ -180,6 +182,7 @@ async def answer_question(
         course_id=course_id,
         doc_type=doc_type,
         limit=limit,
+        scope=scope,
     )
     if not passages:
         return QaResponse(

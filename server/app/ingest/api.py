@@ -37,6 +37,7 @@ from app.ingest.schemas import (
 from app.memory.embeddings import get_embedder
 from app.models import Course, Document, DocumentPage, IngestionJob, Question
 from app.retrieval.corpus import index_document
+from app.retrieval.scope import CorpusScope, document_filter
 from app.storage import StorageError, get_store, object_key
 
 logger = logging.getLogger(__name__)
@@ -202,10 +203,14 @@ async def ingest_document(
 @router.get("", response_model=list[DocumentListItem])
 async def list_documents(
     course_id: str | None = None,
+    scope: CorpusScope = CorpusScope.PRODUCTION,
     user_id: str = Depends(get_current_user_id),
     session: AsyncSession = Depends(get_session),
 ) -> list[DocumentListItem]:
-    stmt = select(Document).where(Document.user_id == user_id)
+    # Synthetic fixtures are absent from the library unless asked for by name:
+    # they look exactly like real papers on a list, which is how someone ends
+    # up revising from one.
+    stmt = select(Document).where(Document.user_id == user_id, document_filter(scope))
     if course_id is not None:
         # Scope to one unit's materials (the in-unit Study view).
         stmt = stmt.where(Document.course_id == course_id)
