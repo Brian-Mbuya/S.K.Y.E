@@ -1,19 +1,5 @@
 package com.jarvis.app.ui
 
-import java.time.ZonedDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.text.selection.SelectionContainer
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -26,16 +12,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -44,6 +37,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -54,6 +51,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.JarvisApp
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class Suggestion(val icon: String, val label: String, val prompt: String)
 
@@ -111,9 +115,11 @@ fun ChatScreen() {
             delay(1000)
         }
     }
-    // A new student should meet Jarvis offering to do the setup, not an empty
-    // chat box. The server decides whether anything is still missing.
-    LaunchedEffect(Unit) { vm.startOnboardingIfNeeded() }
+    var showHistory by remember { mutableStateOf(false) }
+    // Reopen whatever they were last in, then — only if that left the screen
+    // empty — greet them. Somebody halfway through setting up their semester
+    // should not be greeted as though they had just arrived.
+    LaunchedEffect(Unit) { vm.restoreLastConversation { vm.startOnboardingIfNeeded() } }
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
             if (uri != null) {
@@ -168,8 +174,15 @@ fun ChatScreen() {
                 }
             }
         }
-        if (state.messages.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            TextButton(
+                onClick = { showHistory = true; vm.loadHistory() },
+                enabled = !busy,
+            ) { Text("Chats") }
+            if (state.messages.isNotEmpty()) {
                 TextButton(onClick = vm::newConversation, enabled = !busy) { Text("＋ New chat") }
             }
         }
@@ -195,12 +208,22 @@ fun ChatScreen() {
             }
         }
         state.error?.let { error ->
-            Text(
-                error,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 12.dp),
-            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    error,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                // Only offered when the server actually kept the message, so
+                // Retry means "send that one again", not "type it again".
+                if (state.retryText != null) {
+                    TextButton(onClick = vm::retry, enabled = !busy) { Text("Retry") }
+                }
+            }
         }
         Row(
             modifier = Modifier.fillMaxWidth().padding(8.dp),
@@ -219,9 +242,71 @@ fun ChatScreen() {
                 maxLines = 5,
             )
             Spacer(Modifier.width(8.dp))
-            Button(onClick = vm::send, enabled = !busy && (state.input.isNotBlank() || state.attachments.isNotEmpty())) {
+            Button(onClick = { vm.send() }, enabled = !busy && (state.input.isNotBlank() || state.attachments.isNotEmpty())) {
                 Text(if (state.sending) "…" else "Send")
             }
+        }
+    }
+
+    if (showHistory) {
+        ConversationHistorySheet(
+            entries = state.history,
+            loading = state.loadingHistory,
+            onOpen = { id -> showHistory = false; vm.reopen(id) },
+            onDismiss = { showHistory = false },
+        )
+    }
+}
+
+/**
+ * Past conversations.
+ *
+ * A chat with unfinished work is marked, because the reason to come back to one
+ * is usually that it was left in the middle of something.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ConversationHistorySheet(
+    entries: List<ConversationEntry>,
+    loading: Boolean,
+    onOpen: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text("Your chats", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            when {
+                loading && entries.isEmpty() -> Text("Loading…", style = MaterialTheme.typography.bodySmall)
+                entries.isEmpty() -> Text(
+                    "No earlier chats yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                else -> LazyColumn(
+                    Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(entries) { entry ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.fillMaxWidth().clickable { onOpen(entry.id) },
+                        ) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(entry.title, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    buildString {
+                                        append("${entry.messageCount} messages")
+                                        if (entry.hasActiveTask) append(" · unfinished")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
         }
     }
 }

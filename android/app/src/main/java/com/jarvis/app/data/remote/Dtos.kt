@@ -10,9 +10,50 @@ data class HealthDto(val status: String, val version: String)
 data class ChatRequest(
     val message: String,
     @SerialName("conversation_id") val conversationId: String? = null,
+    /** Id of a failed message being re-sent, so the server reuses that row. */
+    @SerialName("retry_of") val retryOf: String? = null,
     @SerialName("attachment_ids") val attachmentIds: List<String>,
     @SerialName("device_context") val deviceContext: DeviceContext,
 )
+
+@Serializable
+data class ConversationSummaryDto(
+    val id: String,
+    val title: String? = null,
+    @SerialName("message_count") val messageCount: Int = 0,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    /** This chat has an unfinished job, so reopening it resumes something. */
+    @SerialName("has_active_task") val hasActiveTask: Boolean = false,
+)
+
+@Serializable
+data class ConversationDetailDto(
+    val id: String,
+    val title: String? = null,
+    val messages: List<StoredMessageDto> = emptyList(),
+    val objective: String? = null,
+    @SerialName("next_step") val nextStep: String? = null,
+)
+
+@Serializable
+data class StoredMessageDto(
+    val id: String,
+    val role: String,
+    val content: String,
+    val status: String = "complete",
+)
+
+/** The body of a 502 from /chat: enough to retry without duplicating. */
+@Serializable
+data class ChatFailureDto(
+    val message: String = "",
+    val ref: String = "",
+    @SerialName("conversation_id") val conversationId: String? = null,
+    @SerialName("retry_of") val retryOf: String? = null,
+)
+
+@Serializable
+data class ChatFailureEnvelope(val detail: ChatFailureDto)
 
 @Serializable
 data class ChatResponse(

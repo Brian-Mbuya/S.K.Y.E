@@ -24,6 +24,23 @@ interface JarvisApi {
         @Body body: ChatRequest,
     ): ChatResponse
 
+    @GET("conversations")
+    suspend fun listConversations(
+        @Header("Authorization") authorization: String,
+    ): List<ConversationSummaryDto>
+
+    @GET("conversations/{id}")
+    suspend fun conversation(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: String,
+    ): ConversationDetailDto
+
+    @DELETE("conversations/{id}")
+    suspend fun archiveConversation(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: String,
+    )
+
     @Multipart
     @POST("documents/ingest")
     suspend fun ingestDocument(

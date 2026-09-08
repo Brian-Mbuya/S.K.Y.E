@@ -169,11 +169,19 @@ async def test_a_provider_failure_keeps_the_user_message(db_session, harness) ->
     assert "RuntimeError" in (saved[0].error or "")
 
 
-async def test_a_502_carries_a_reference_the_logs_can_be_searched_by(db_session, harness) -> None:
+async def test_a_502_carries_what_a_retry_needs(db_session, harness) -> None:
+    """A reference the log can be searched by, and the ids that let the phone
+    resend this message rather than a second copy of it."""
     harness.responses.append(RuntimeError("upstream 500"))
     with pytest.raises(HTTPException) as exc:
         await harness.send(message="hi", attachment_ids=[])
-    assert "ref " in exc.value.detail
+
+    detail = exc.value.detail
+    assert detail["ref"]
+    assert detail["conversation_id"]
+    assert detail["retry_of"]
+    # What the user reads must not carry the exception.
+    assert "RuntimeError" not in detail["message"]
 
 
 async def test_retry_reuses_the_message_instead_of_duplicating_it(db_session, harness) -> None:

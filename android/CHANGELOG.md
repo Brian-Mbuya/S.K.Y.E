@@ -5,6 +5,11 @@ wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
 ## Latest
+- Your chats are kept. Close the app, restart your phone, or leave it a week — reopening picks up where you left off.
+- New "Chats" button lists your past conversations; ones with unfinished work are marked.
+- If Jarvis is midway through a job with you, "continue" still works tomorrow. It remembers the task, not just the words.
+- When a reply fails, your message stays on screen with a Retry button instead of vanishing.
+- "+ New chat" is now the only thing that starts fresh; a failed message never quietly loses the thread.
 - Ask Jarvis about your own notes and past papers: it answers from what you uploaded and names the document and page, or tells you the material does not cover it.
 - New Library tab: see what Jarvis read from each upload, and correct any page it was unsure about.
 - Uploads now keep the original file, so a transcription can always be checked against the page it came from.

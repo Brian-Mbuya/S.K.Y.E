@@ -638,12 +638,18 @@ async def chat(
             failed.error = f"{type(exc).__name__}: {exc}"[:2000]
             await session.commit()
         trace.finish("error", error=exc)
+        # Structured so the phone can retry *this* message into *this*
+        # conversation. Without the ids it would have to send a fresh copy,
+        # which is how a failed turn ends up stored twice. The text is what the
+        # user sees; the exception itself stays in the log.
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=(
-                "The model call failed. Your message is saved — tap Retry to send it "
-                f"again. (ref {trace.request_id})"
-            ),
+            detail={
+                "message": "I couldn't reach the model for that one. Your message is saved.",
+                "ref": trace.request_id,
+                "conversation_id": conversation_id,
+                "retry_of": user_message_id,
+            },
         ) from exc
 
     trace.enter("persist_reply")
