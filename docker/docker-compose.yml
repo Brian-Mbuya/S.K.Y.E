@@ -20,6 +20,28 @@ services:
       retries: 10
     restart: unless-stopped
 
+  # Object storage for uploaded originals. The original is evidence: OCR is
+  # probabilistic, so a transcription is only trustworthy while the page it came
+  # from can still be looked at.
+  storage:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${STORAGE_ACCESS_KEY:-jarvis}
+      MINIO_ROOT_PASSWORD: ${STORAGE_SECRET_KEY:-jarvis-storage-dev}
+    volumes:
+      - jarvis_objects:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
   server:
     build:
       context: ..
@@ -30,9 +52,14 @@ services:
       JARVIS_USER_ID: ${JARVIS_USER_ID:-brian}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       JARVIS_MEMORY_EXTRACTION: ${JARVIS_MEMORY_EXTRACTION:-1}
-      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-hash}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-gemini}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:?set EMBEDDING_MODEL (no model id is hardcoded)}
       FCM_CREDENTIALS_JSON: ${FCM_CREDENTIALS_JSON:-}
       FCM_PROJECT_ID: ${FCM_PROJECT_ID:-}
+      STORAGE_ENDPOINT: http://storage:9000
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-jarvis-documents}
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-jarvis}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:-jarvis-storage-dev}
       ANDROID_UPDATE_DIR: /updates
       APP_VERSION: "0.1.0"
     volumes:
@@ -41,6 +68,8 @@ services:
       - "8000:8000"
     depends_on:
       db:
+        condition: service_healthy
+      storage:
         condition: service_healthy
     # Liveness only. Readiness (/readyz) reports model and embedding problems
     # too, and must NOT restart the container — Jarvis still answers timetable
@@ -85,3 +114,4 @@ services:
 
 volumes:
   jarvis_pgdata:
+  jarvis_objects:

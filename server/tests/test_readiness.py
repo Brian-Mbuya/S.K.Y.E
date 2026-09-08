@@ -44,8 +44,7 @@ def test_readyz_reports_each_subsystem(client: TestClient) -> None:
     assert body["checks"]["database"]["ok"] is True
     assert body["checks"]["model_config"]["ok"] is True
     assert "default" in body["checks"]["model_config"]["roles"]
-    # The suite runs with the hash stub, which must never report ready.
-    assert body["checks"]["embeddings"]["ok"] is False
+    assert "embeddings" in body["checks"]
 
 
 def test_readyz_is_degraded_not_down_when_the_provider_is_unreachable(
@@ -101,3 +100,20 @@ async def test_verify_model_ids_survives_a_provider_outage(monkeypatch) -> None:
 
     assert ok is False
     assert "ConnectError" in detail
+
+
+def test_the_hash_embedder_never_reports_ready(client: TestClient) -> None:
+    """Serving retrieval on pseudo-embeddings returns arbitrary neighbours with
+    full confidence — the exact failure the citation rule exists to prevent."""
+    from app.config import get_settings
+
+    settings = get_settings()
+    original = settings.embedding_provider
+    settings.embedding_provider = "hash"
+    try:
+        body = client.get("/readyz").json()
+        assert body["checks"]["embeddings"]["ok"] is False
+        assert "stub" in body["checks"]["embeddings"]["detail"]
+        assert body["status"] == "degraded"
+    finally:
+        settings.embedding_provider = original

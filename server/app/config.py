@@ -35,10 +35,14 @@ class Settings(BaseSettings):
     # Memory / embeddings
     # After each turn, extract durable facts with one extra flash-lite call.
     jarvis_memory_extraction: bool = True
-    # "hash" (deterministic stub, no deps) or "ollama" (real embeddinggemma).
-    embedding_provider: str = "hash"
+    # "gemini" (hosted, the default now that retrieval is real), "ollama"
+    # (self-hosted embeddinggemma), or "hash" (a development stub that must
+    # never serve retrieval — /readyz reports it as not ready).
+    embedding_provider: str = "gemini"
     ollama_base_url: str = "http://localhost:11434"
-    embedding_model: str = "embeddinggemma"
+    # No default: a model string in code is exactly what the models table and
+    # the literal guard exist to prevent. Set EMBEDDING_MODEL in the environment.
+    embedding_model: str = ""
 
     # Scheduling / notifications (M4a)
     scheduler_enabled: bool = True
@@ -52,6 +56,15 @@ class Settings(BaseSettings):
     # Signed Android releases synchronized onto the Dell host.
     android_update_dir: str = "/updates"
 
+    # Object storage for uploaded originals (S3-compatible; MinIO in Compose).
+    storage_endpoint: str = "http://storage:9000"
+    storage_bucket: str = "jarvis-documents"
+    storage_access_key: str = "jarvis"
+    storage_secret_key: str = "jarvis-storage-dev"
+    storage_region: str = "us-east-1"
+    # Cap on a single upload. Generous for a scanned past paper.
+    storage_max_upload_bytes: int = 40 * 1024 * 1024
+
     # Document ingestion / OCR (M6a)
     # A page with at least this many characters of embedded text is trusted as
     # a "native" digital page — no OCR call is made for it.
@@ -63,6 +76,14 @@ class Settings(BaseSettings):
     # DPI at which text-less pages are rasterised before OCR. Higher = sharper
     # but larger images; 200 is a good handwriting/scan tradeoff.
     ingest_ocr_dpi: int = 200
+    # Tesseract handles printed scans for free; the paid multimodal role is
+    # reserved for what it cannot read (handwriting, diagrams).
+    ingest_tesseract_enabled: bool = True
+    # Below this many characters, Tesseract's attempt is treated as a failure
+    # and the page escalates to the multimodal role.
+    ingest_tesseract_min_chars: int = 40
+    # A page read with less confidence than this is flagged for human review.
+    ingest_review_confidence: float = 0.75
 
 
 @lru_cache

@@ -5,6 +5,12 @@ FROM python:3.12-slim
 # uv for fast, reproducible installs.
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
+# Tesseract is the free OCR tier for printed scans, so the paid multimodal
+# role is only spent on what it cannot read.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 # Use the interpreter already in the image; copy (not hardlink) across layers.

@@ -12,12 +12,19 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.jarvis.app.MainActivity
 import com.jarvis.app.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /** Posts the notification when an alarm fires. Reads nothing from the network. */
 class ReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != ReminderScheduler.ACTION_FIRE) return
+        when (intent.action) {
+            ReminderScheduler.ACTION_SNOOZE -> return snooze(context, intent)
+            ReminderScheduler.ACTION_FIRE -> Unit
+            else -> return
+        }
 
         val id = intent.getStringExtra(ReminderScheduler.EXTRA_ID) ?: return
         val title = intent.getStringExtra(ReminderScheduler.EXTRA_TITLE).orEmpty()
@@ -58,16 +65,67 @@ class ReminderReceiver : BroadcastReceiver() {
                 .setAutoCancel(true)
                 .setContentIntent(open)
 
-        // One action per notification, and only where it means something.
+        // Actions only where they mean something.
         when (kind) {
-            "class_start" -> builder.addAction(0, "Open timetable", open)
+            "class_start" -> {
+                builder.addAction(0, "Open timetable", open)
+                builder.addAction(0, "Snooze ${ReminderScheduler.SNOOZE_MINUTES} min",
+                    snoozeIntent(context, intent, id))
+            }
             "deadline" -> builder.addAction(0, "Open", open)
+            "reminder" ->
+                builder.addAction(0, "Snooze ${ReminderScheduler.SNOOZE_MINUTES} min",
+                    snoozeIntent(context, intent, id))
         }
 
         try {
             NotificationManagerCompat.from(context).notify(id.hashCode(), builder.build())
         } catch (e: SecurityException) {
             Log.w(ReminderScheduler.TAG, "notify refused for $id", e)
+        }
+    }
+
+    private fun snoozeIntent(context: Context, source: Intent, id: String): PendingIntent {
+        val intent =
+            Intent(source).apply {
+                action = ReminderScheduler.ACTION_SNOOZE
+                setClass(context, ReminderReceiver::class.java)
+                data = android.net.Uri.parse("jarvis://snooze/$id")
+            }
+        return PendingIntent.getBroadcast(
+            context,
+            ("snooze:$id").hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    /**
+     * Push one reminder back, from the notification itself.
+     *
+     * Read from Room rather than trusting the intent: the reminder may have
+     * been changed or removed since the alarm was set, and a snooze must not
+     * resurrect something that no longer exists.
+     */
+    private fun snooze(context: Context, intent: Intent) {
+        val id = intent.getStringExtra(ReminderScheduler.EXTRA_ID) ?: return
+        NotificationManagerCompat.from(context).cancel(id.hashCode())
+
+        val pending = goAsync()
+        val app = context.applicationContext as com.jarvis.app.JarvisApp
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val event = app.container.database.reminderDao().byId(id)
+                if (event == null) {
+                    Log.i(ReminderScheduler.TAG, "snooze ignored; $id is gone")
+                } else {
+                    ReminderScheduler(context).snooze(event)
+                }
+            } catch (e: Exception) {
+                Log.w(ReminderScheduler.TAG, "snooze failed for $id", e)
+            } finally {
+                pending.finish()
+            }
         }
     }
 
