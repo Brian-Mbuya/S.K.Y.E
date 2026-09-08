@@ -660,3 +660,46 @@ evidentially supported.
 
 **This suite is now the technical RAG regression benchmark.** `a160`–`a171`
 were never provided and were not invented; the suite stands at 40 cases.
+
+### Future — memory: benchmark before adopting
+
+Recorded, not scheduled. Sequenced **after** Phase 6.
+
+The current memory layer separates conversation / working / durable state,
+stores workflow structurally rather than as prose, survives restarts, versions
+facts by supersession, and keeps task state out of durable recall. What it does
+not have is **entities and time**: no entity matching, no validity intervals
+("true between March and June"), no graph relations for multi-hop questions.
+
+Mem0 and Graphiti both address that, and Graphiti's temporal knowledge graph —
+`Brian --taking--> COSC 434 --has_assessment--> CAT --due--> date`, with facts
+carrying validity periods — is closer to what "what did I believe last month,
+what changed, and why" actually needs.
+
+**Do not adopt either without measuring.** Their published numbers come from
+LoCoMo and LongMemEval, which test conversational recall over synthetic
+multi-session dialogue. Jarvis's hardest memory questions are
+academic-structural and live in Postgres tables, so those scores do not
+transfer. The order is:
+
+1. Build a memory benchmark from real conversations — cross-session recall,
+   temporal supersession, entity resolution, workflow continuity — with the
+   same `approved` gate as the RAG suite. Without it, "Mem0 is better" is
+   unfalsifiable.
+2. Add `entity` and `relation` tables with `valid_from` / `valid_to` to the
+   existing schema. Most of the content already exists as academic rows; what
+   is missing is the edge representation and the query path. A migration, not a
+   platform.
+3. Benchmark ours against Mem0 and Graphiti on that suite, and let the numbers
+   decide. Keep ours if it wins; take the architecture if Mem0 wins; integrate
+   only the temporal part if that is what Graphiti wins on.
+
+### Phase 7 addendum — log from day one
+
+The planner ships with fixed weights, but it must **log its inputs, the
+decision, and the outcome from the first day it runs**: the free windows it
+saw, each candidate's component scores, what it scheduled, and what actually
+happened (planned vs actual minutes, difficulty, skips).
+
+Learned per-user weights need history, and history cannot be backfilled. This
+costs one table now and is impossible to recover later.
