@@ -840,3 +840,173 @@ class PaperSection(Base):
         if self.questions_offered <= 0:
             return 1.0
         return min(1.0, self.questions_required / self.questions_offered)
+
+
+# --- Phase 7: the deterministic planner ----------------------------------------
+
+
+class StudyTask(Base):
+    """A unit of study work the planner can place in a free window.
+
+    Distinct from ``tasks`` (a generic todo the user ticks off) and from
+    ``review_states`` (atomic recall, owned by FSRS). A study task is the thing
+    that takes an hour: revise a topic, draft an assignment, work through a past
+    paper section.
+
+    ``remaining_minutes`` is what the planner schedules against, so a task
+    half-done yesterday asks for half as much today without losing its estimate.
+    """
+
+    __tablename__ = "study_tasks"
+    __table_args__ = (
+        CheckConstraint("estimated_minutes > 0", name="ck_study_task_estimate"),
+        CheckConstraint("remaining_minutes >= 0", name="ck_study_task_remaining"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    # Plain references: courses and topics are soft-deleted, so a database
+    # CASCADE would only fire on a hard delete that must not happen. Same
+    # convention as the rest of the academic layer.
+    course_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    topic_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    assessment_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    title: Mapped[str] = mapped_column(String(500))
+    kind: Mapped[str] = mapped_column(String(32), default="revision")
+    estimated_minutes: Mapped[int] = mapped_column(Integer, default=60)
+    remaining_minutes: Mapped[int] = mapped_column(Integer, default=60)
+    # A task can carry its own deadline, or inherit the assessment's.
+    due_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+
+
+class TopicState(Base):
+    """What the planner believes about one topic, updated only by evidence.
+
+    ``mastery`` moves on verified attempts and on session feedback; it is never
+    set by a model's opinion. ``historical_risk`` records how often work on this
+    topic was planned and then not done — which is data about the plan, not a
+    judgement about the user.
+    """
+
+    __tablename__ = "topic_state"
+    __table_args__ = (UniqueConstraint("user_id", "topic_id", name="uq_topic_state_user_topic"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    topic_id: Mapped[str] = mapped_column(String(36), index=True)
+    course_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    mastery: Mapped[float] = mapped_column(Float, default=0.0)
+    # How much evidence sits behind ``mastery``. A mastery of 0.9 from two
+    # attempts is not the same claim as 0.9 from forty, and the scorer damps
+    # the thin one rather than trusting it.
+    samples: Mapped[int] = mapped_column(Integer, default=0)
+    historical_risk: Mapped[float] = mapped_column(Float, default=0.0)
+    planned_count: Mapped[int] = mapped_column(Integer, default=0)
+    skipped_count: Mapped[int] = mapped_column(Integer, default=0)
+    minutes_studied: Mapped[int] = mapped_column(Integer, default=0)
+    last_studied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class PlannerRun(Base):
+    """One planning pass: what it saw, what it decided, and under which weights.
+
+    Written on the first day the planner runs and never backfilled — learned
+    per-user weights need history, and history that was not recorded at the time
+    cannot be reconstructed afterwards. ``decisions`` holds every candidate's
+    component scores, including the ones that were not scheduled, because
+    "why didn't you pick that?" is the more interesting question.
+    """
+
+    __tablename__ = "planner_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    plan_date: Mapped[date] = mapped_column(Date, index=True)
+    tz: Mapped[str] = mapped_column(String(64), default="Africa/Nairobi")
+    weights_version: Mapped[str] = mapped_column(String(32))
+    generated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    free_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    scheduled_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    candidate_count: Mapped[int] = mapped_column(Integer, default=0)
+    scheduled_count: Mapped[int] = mapped_column(Integer, default=0)
+    # The free windows the planner saw, and the ceilings it was working under.
+    inputs: Mapped[Any] = mapped_column(JSON, default=dict)
+    # Per-candidate component breakdown, scheduled or not.
+    decisions: Mapped[Any] = mapped_column(JSON, default=list)
+
+
+class StudyPlanItem(Base):
+    """One placed block of study time.
+
+    ``locked`` marks a block the user moved or pinned by hand. Regeneration
+    plans around locked blocks rather than over them — a manual override that a
+    nightly re-plan quietly discards is worse than no planner at all.
+    """
+
+    __tablename__ = "study_plan_items"
+    __table_args__ = (CheckConstraint("end_at > start_at", name="ck_plan_item_time_order"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    planner_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    plan_date: Mapped[date] = mapped_column(Date, index=True)
+    task_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    topic_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    course_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    kind: Mapped[str] = mapped_column(String(32), default="revision")
+    title: Mapped[str] = mapped_column(String(500))
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    minutes: Mapped[int] = mapped_column(Integer, default=0)
+    priority_score: Mapped[float] = mapped_column(Float, default=0.0)
+    # Deterministic reason codes, resolved to prose without an LLM.
+    reasons: Mapped[Any] = mapped_column(JSON, default=list)
+    components: Mapped[Any] = mapped_column(JSON, default=dict)
+    locked: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(16), default="planned", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+
+
+class StudySession(Base):
+    """What actually happened in a block — including that it did not happen.
+
+    A skip is recorded as a session with zero minutes and outcome ``skipped``.
+    Skipping is data: repeated skips at a time of day lower that slot's
+    confidence so tomorrow's plan stops putting work there. They do not
+    generate a reprimand, and nothing here is scored against the user.
+    """
+
+    __tablename__ = "study_sessions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    plan_item_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    task_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    topic_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    planned_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    actual_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    # 1 (easy) to 5 (brutal). Optional: an unrated session is still evidence.
+    difficulty: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    reflection: Mapped[str | None] = mapped_column(Text, nullable=True)
+    outcome: Mapped[str] = mapped_column(String(16), default="completed", index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )

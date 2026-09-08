@@ -863,3 +863,70 @@ envelope; the envelope is CI, and it already exists.
 **Gate:** a bounded change lands end-to-end with before/after benchmark numbers
 recorded, and a deliberately broken change is caught and rolled back
 automatically without Brian intervening.
+
+---
+
+### Phase 7 — deterministic planner + Full Today: SHIPPED
+
+The planner Phase 7A–7F assumed already existed. It did not: `study/blocker.py`
+filled slots with FSRS reviews, and there was no prioritisation, no free-window
+computation, no session feedback and no decision log. Built now, because every
+later stage sits on it — the intervention policy in 7E needs candidate actions
+to choose between, and they come from here.
+
+**Tables** (migration `0021_planner`): `study_tasks`, `topic_state`,
+`planner_runs`, `study_plan_items`, `study_sessions`.
+
+**Layout.** `windows`, `scoring` and `assign` are pure — no database, no clock of
+their own — so a plan is a function of its inputs and a logged decision can be
+replayed exactly. `service.py` is the only module that touches rows.
+
+**Weights live in one module.** `planner/weights.py` holds every number, stamped
+with `WEIGHTS_VERSION` on each run. A weight at its call site is a weight nobody
+can tune and a change nobody can attribute.
+
+**Every run is logged from day one.** `planner_runs` records the free windows it
+saw, the ceiling it worked under, the skipped-slot counts, and every candidate's
+six component scores — including the candidates it did **not** schedule, because
+"why didn't you pick that?" is the more interesting question. This is the table
+that would have been impossible to backfill.
+
+**Hard constraints are asserted over the finished plan**, not trusted from the
+algorithm: nothing in the past, nothing colliding with a class (padded by the
+walk to the lecture hall), no double-booking, ceiling respected, locked blocks
+untouched. `check_hard_constraints` raises rather than returning a bad plan, and
+a randomised suite runs 60 generated days through it.
+
+**No LLM anywhere in this path.** The "why" on each block is the arithmetic that
+produced it, resolved deterministically, so Full Today renders with the model
+unreachable. The system prompt now forbids Jarvis reordering the plan or
+substituting a more persuasive rationale for the planner's own.
+
+**Skipping is data.** A skip records a session with zero minutes, raises the
+topic's historical risk — which *raises* tomorrow's priority for that work, since
+repeatedly unfinished work is the work most worth scheduling — and discounts that
+hour of the day. It produces no notification and no reprimand.
+
+**Three bugs the tests caught**, each of which would have been silent in
+production for a while:
+
+- SQLite's `DATETIME` drops a timezone offset rather than converting it, so a
+  block built as 07:00+03:00 read back as 07:00Z — inside the 10:00 lecture.
+  Everything is normalised to UTC before storage now, which is correct on both
+  backends. Round-trip regression test added.
+- The past-time guard was only applied when planning *today*, so planning any
+  other day could place blocks that had already gone. `now` is now always passed;
+  a past day returns an empty plan instead of raising.
+- A task with no deadline, no topic and no analysed papers scored zero and had
+  **no reason at all**, failing the "every item is explainable" gate. It now says
+  what is missing rather than manufacturing a justification.
+
+**Exit gate:** 7 days planned against a seeded semester with zero collisions,
+zero past-scheduling, a reason on every item, manual overrides surviving
+regeneration, and completing/skipping visibly changing the next day. Suite green
+at 424.
+
+**Deliberately not built:** LLM task decomposition and difficulty estimation.
+They are the one part of Phase 7 the ROADMAP assigns to the model, and they are
+additive — the planner works without them, and adding them must not put a model
+call on the Today path.
