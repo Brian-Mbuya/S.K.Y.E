@@ -5,6 +5,13 @@ wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
 ## Latest
+- Ask Jarvis about your own notes and past papers: it answers from what you uploaded and names the document and page, or tells you the material does not cover it.
+- New Library tab: see what Jarvis read from each upload, and correct any page it was unsure about.
+- Uploads now keep the original file, so a transcription can always be checked against the page it came from.
+- Printed scans are read for free before anything is sent to the AI reader.
+- Snooze a class reminder from the notification.
+
+## 0.1.16
 - Jarvis just does it now: adding, editing and removing a single unit, class or deadline happens straight away, with an Undo instead of a confirmation prompt.
 - Undo brings back everything a delete removed, including the classes and deadlines attached to a unit.
 - It still asks first for the things worth asking about: deleting a unit that takes other records with it, and anything ambiguous.

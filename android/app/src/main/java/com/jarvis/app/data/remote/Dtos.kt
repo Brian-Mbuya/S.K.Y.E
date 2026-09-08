@@ -383,3 +383,58 @@ data class OnboardingDto(
     @SerialName("slot_count") val slotCount: Int = 0,
     @SerialName("assessment_count") val assessmentCount: Int = 0,
 )
+
+// --- Phase 4/5: documents, review queue, grounded answers ------------------
+
+@Serializable
+data class PageDto(
+    val id: String,
+    @SerialName("page_no") val pageNo: Int,
+    val text: String,
+    @SerialName("ocr_engine") val ocrEngine: String,
+    @SerialName("ocr_confidence") val ocrConfidence: Double? = null,
+    @SerialName("needs_review") val needsReview: Boolean = false,
+    val corrected: Boolean = false,
+)
+
+@Serializable
+data class PageCorrection(val text: String)
+
+@Serializable
+data class IngestJobDto(
+    val id: String,
+    @SerialName("document_id") val documentId: String,
+    val stage: String,
+    val status: String,
+    val attempts: Int = 0,
+    @SerialName("pages_done") val pagesDone: Int = 0,
+    @SerialName("pages_total") val pagesTotal: Int = 0,
+    val error: String? = null,
+)
+
+@Serializable
+data class QaRequest(
+    val question: String,
+    val unit: String? = null,
+    @SerialName("doc_type") val docType: String? = null,
+    val limit: Int = 6,
+)
+
+@Serializable
+data class QaSourceDto(
+    @SerialName("document_id") val documentId: String,
+    val title: String,
+    val page: Int,
+    val heading: String? = null,
+)
+
+@Serializable
+data class QaResponse(
+    val answer: String,
+    val grounded: Boolean,
+    val sources: List<QaSourceDto> = emptyList(),
+    val note: String? = null,
+)
+
+@Serializable
+data class ReindexResult(val documents: Int, val chunks: Int, val skipped: Int)

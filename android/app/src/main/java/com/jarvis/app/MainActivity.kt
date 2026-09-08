@@ -29,6 +29,7 @@ import androidx.compose.material3.IconButton
 import com.jarvis.app.ui.ChatScreen
 import kotlinx.coroutines.flow.first
 import com.jarvis.app.ui.SettingsScreen
+import com.jarvis.app.ui.LibraryScreen
 import com.jarvis.app.ui.SetupScreen
 import com.jarvis.app.ui.StudyScreen
 import com.jarvis.app.ui.TasksScreen
@@ -39,6 +40,7 @@ private enum class Tab {
     Today,
     Study,
     Jarvis,
+    Library,
     Tasks,
     Setup,
     Settings,
@@ -110,6 +112,7 @@ private fun RootScaffold() {
                             Tab.Today -> "Jarvis"
                             Tab.Study -> "Study"
                             Tab.Jarvis -> "Jarvis"
+                            Tab.Library -> "Library"
                             Tab.Tasks -> "Tasks"
                             Tab.Setup -> "Setup"
                             Tab.Settings -> "Settings"
@@ -142,6 +145,12 @@ private fun RootScaffold() {
                     label = { Text("Jarvis") },
                 )
                 NavigationBarItem(
+                    selected = tab == Tab.Library,
+                    onClick = { tab = Tab.Library },
+                    icon = { Text("📚") },
+                    label = { Text("Library") },
+                )
+                NavigationBarItem(
                     selected = tab == Tab.Tasks,
                     onClick = { tab = Tab.Tasks },
                     icon = { Text("✅") },
@@ -166,6 +175,7 @@ private fun RootScaffold() {
                     )
                 Tab.Study -> StudyScreen()
                 Tab.Jarvis -> ChatScreen()
+                Tab.Library -> LibraryScreen()
                 Tab.Tasks -> TasksScreen()
                 Tab.Setup -> SetupScreen()
                 Tab.Settings -> SettingsScreen()
