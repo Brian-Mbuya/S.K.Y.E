@@ -1169,3 +1169,138 @@ class CapabilityState(Base):
         DateTime(timezone=True), server_default=func.now(), index=True
     )
     deployment_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+
+
+# --- Phase 7C: temporal claims -------------------------------------------------
+
+
+class Entity(Base):
+    """A person, place, course or thing facts can be about.
+
+    Deliberately thin. This is not an ontology and nothing is required to have
+    one: a claim without a subject entity is still a claim. Entities exist so
+    that two statements about the same thing under two names can be joined, and
+    for nothing else yet.
+    """
+
+    __tablename__ = "entities"
+    __table_args__ = (
+        UniqueConstraint("user_id", "kind", "canonical_name", name="uq_entity_user_kind_name"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    kind: Mapped[str] = mapped_column(String(32), default="thing", index=True)
+    canonical_name: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class EntityAlias(Base):
+    """Another name for an entity. "DS" and "COSC 434" are one course."""
+
+    __tablename__ = "entity_aliases"
+    __table_args__ = (UniqueConstraint("user_id", "alias", name="uq_entity_alias_user_alias"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    entity_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("entities.id", ondelete="CASCADE"), index=True
+    )
+    alias: Mapped[str] = mapped_column(String(255))
+    # "stated" when the user said the names are the same; "inferred" otherwise.
+    origin: Mapped[str] = mapped_column(String(16), default="stated")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Claim(Base):
+    """A fact with a validity interval in *world* time, and a strength.
+
+    Four different times, and conflating any two of them produces a confident
+    wrong answer:
+
+    - ``recorded_at`` — when Jarvis wrote the row down.
+    - ``asserted_at`` — when the user said it.
+    - ``valid_from`` / ``valid_to`` — when the fact was true **in the world**.
+
+    "I stopped going to the gym in August", said on 1 September, is recorded and
+    asserted in September and valid from August. Without the distinction, every
+    historical query silently answers "when Jarvis heard about it" instead of
+    "when it was true", which is a different question with a different answer.
+
+    The text and the provenance are not duplicated here: ``memory_id`` points at
+    the row that already holds both, so a claim is the *temporal and relational*
+    layer over an existing memory rather than a second copy of it.
+    """
+
+    __tablename__ = "claims"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    memory_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("memories.id", ondelete="CASCADE"), index=True
+    )
+
+    # Optional structure. A claim is useful without it; filling it in is what
+    # makes multi-hop questions answerable.
+    subject_entity_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    subject_text: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    predicate: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    object_entity_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    object_text: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+    confidence: Mapped[float] = mapped_column(Float, default=1.0)
+    # 3 stated / 2 extracted / 1 derived. What lets a lecturer's confirmation
+    # outrank an earlier hedge on grounds other than being newer.
+    strength: Mapped[int] = mapped_column(SmallInteger, default=2, index=True)
+
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    asserted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    valid_from: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    valid_to: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    # exact | day | month | year | unknown. A fact whose start is "sometime in
+    # August" must not be stored as though it were midnight on the 1st: invented
+    # precision is indistinguishable from knowledge at query time.
+    valid_from_precision: Mapped[str] = mapped_column(String(16), default="exact")
+    valid_to_precision: Mapped[str] = mapped_column(String(16), default="exact")
+
+    # active | retired | disputed. Retired means something stronger replaced it.
+    # Disputed means something conflicts and nothing yet outranks it — an
+    # honest third state, rather than pretending the newest claim won.
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ClaimRelation(Base):
+    """How one claim stands to another.
+
+    Supersession is not the only thing that happens between two statements, and
+    treating it as if it were makes every later utterance authoritative. A
+    hedge followed by a firmer statement is ``supersedes``; two hedges that
+    disagree are ``contradicts`` and neither retires the other.
+    """
+
+    __tablename__ = "claim_relations"
+    __table_args__ = (
+        UniqueConstraint("claim_id", "related_claim_id", "relation", name="uq_claim_relation"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    claim_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("claims.id", ondelete="CASCADE"), index=True
+    )
+    related_claim_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("claims.id", ondelete="CASCADE"), index=True
+    )
+    # supersedes | contradicts | clarifies | confirms
+    relation: Mapped[str] = mapped_column(String(16), index=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

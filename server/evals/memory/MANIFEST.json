@@ -18,5 +18,21 @@
     "false_memory_rate": 0.0,
     "current_state_contamination": 0.0
   },
+  "floor": {
+    "overall": 1.0,
+    "fact_recall": 1.0,
+    "temporal_recall": 1.0,
+    "historical_reach": 1.0,
+    "supersession_accuracy": 1.0,
+    "contradiction_resolution": 1.0,
+    "source_accuracy": 1.0,
+    "multi_hop_accuracy": 1.0,
+    "abstention": 1.0,
+    "historical_retrieval_accuracy": 1.0,
+    "historical_validity_accuracy": 1.0,
+    "false_memory_rate": 0.0,
+    "current_state_contamination": 0.0
+  },
+  "floor_updated": "2026-09-08",
   "note": "Frozen before the 7C entity/relation schema existed. A suite written alongside an implementation measures how well that implementation does what its author was already thinking about. Re-freezing requires a reviewed diff."
 }

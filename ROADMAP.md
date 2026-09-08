@@ -890,6 +890,58 @@ asymmetry — every other metric may only rise, `false_memory_rate` may only fal
    justify another moving part on a 16 GB i3. 92% vs 90% is not enough; 97% vs
    81% on temporal recall is.
 
+### 7C.2 — Temporal claims  ✅ *shipped*
+
+The problem statement the benchmark produced, which is much cleaner than "we
+need a knowledge graph": *memory could represent supersession, but production
+retrieval could not reconstruct prior truth*. So the job was **gain historical
+reach without introducing temporal confusion**, and the schema follows from it.
+
+**Retrieval intent is explicit** (`app/memory/temporal.py`). `CURRENT` / `AS_OF`
+/ `BETWEEN` / `HISTORY`, and the mode is the shape of the call rather than a
+parameter with a permissive default: `CURRENT` *rejects* time bounds instead of
+ignoring them, and the historical modes require the span they are about. The
+historical reader is a separately named tool (`what_was_true`), so "what is my
+gym routine?" cannot reach "I used to train Monday mornings" by accident.
+
+**Four times, not two.** `recorded_at` (Jarvis wrote it down), `asserted_at` (the
+user said it), `valid_from` / `valid_to` (**true in the world**). "I stopped
+going to the gym in August", said on 1 September, is recorded in September and
+valid from August; a system storing only record time answers "when Jarvis heard
+about it" while appearing to answer "when it was true". Precision is stored
+beside each bound, so "sometime in August" is never sharpened into midnight on
+the 1st.
+
+**Supersession is not the only relation.** A claim carries a strength from 7B's
+provenance — stated (3) > extracted (2) > derived (1) — and
+`supersedes` / `contradicts` / `clarifies` / `confirms` are decided by evidence,
+not arrival order. The lecturer's confirmation retires the earlier hedge because
+it is better evidence; the *reverse* order leaves the confirmation standing and
+marks the hedge `disputed`, an honest third state rather than pretending the
+newest claim won.
+
+**Minimal structure.** `entities` + `entity_aliases` are thin and optional — a
+claim without a subject entity is still a claim. Episodic memory stays in
+`messages`, semantic facts stay in `memories`, and `claims.memory_id` points at
+the row that already holds the text and its provenance, so a claim is the
+temporal layer over a memory rather than a second copy. No `claim_sources`
+table: provenance already hangs off the memory, and a second independent source
+becomes a `confirms` relation. A table with no writer is worse than no table.
+
+**Result on the identical frozen questions:** historical_reach 0% → 100%,
+supersession 33.3% → 100%, with `false_memory_rate` and
+`current_state_contamination` both held at 0%.
+
+**The benchmark earned its keep on the way.** The first run scored 93.5% with
+false memory at **6.5%** — `reconcile` only fires when a competing claim arrives,
+and "semester's over" produces no competing claim, so expired facts stayed live.
+Supersession is detectable and expiry is not; they needed separate doors.
+
+**Open before 7C.4:** the suite is saturated at 100% and can no longer
+discriminate between architectures. Harder cases must be added and re-frozen
+before Graphiti is benchmarked, or the comparison will conclude everything is
+equally good.
+
 ### 7C — Entities and validity intervals
 
 The migration the ROADMAP already specified under *Future — memory*: `entity` and

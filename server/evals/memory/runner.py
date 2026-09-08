@@ -32,9 +32,10 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.memory.claims import record_claim, retire_claim
 from app.memory.embeddings import HashEmbedder, safe_embed
-from app.memory.recall import recall_conversations
-from app.models import Conversation, Memory, Message
+from app.memory.recall import recall_conversations, what_was_true
+from app.models import Claim, Conversation, Memory, Message
 from app.retrieval.service import hybrid_search
 from app.self_knowledge.provenance import explain, record_source
 from app.tools.builtin import search_memory
@@ -45,6 +46,10 @@ USER = "brian"
 # Day 1 of every scenario. Fixed so a run is reproducible rather than drifting
 # with the calendar.
 EPOCH = datetime(2026, 1, 5, 9, 0, tzinfo=UTC)  # a Monday
+
+
+def _as_utc(dt: datetime) -> datetime:
+    return dt.astimezone(UTC) if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
 def _at(day: int, *, hour: int = 9, minute: int = 0) -> datetime:
@@ -159,6 +164,19 @@ async def build_world(session: AsyncSession, case: Case) -> dict[str, str]:
             by_day.setdefault(turn.day, message.id)
     await session.flush()
 
+    # Facts that replace one another share a predicate, so reconcile() can see
+    # them as competing claims. Derived from the frozen case rather than
+    # declared in it: a fact superseded on day D and a fact starting on day D
+    # are about the same thing. Handing the system a ready-made grouping would
+    # be scoring the fixture again.
+    chains: dict[str, str] = {}
+    for fact in case.facts:
+        for other in case.facts:
+            if other.superseded_on is not None and other.superseded_on == fact.from_day:
+                chains[fact.key] = chains.get(other.key, f"topic:{other.key}")
+    for fact in case.facts:
+        chains.setdefault(fact.key, f"topic:{fact.key}")
+
     keys: dict[str, str] = {}
     for fact in case.facts:
         embedding = await safe_embed(HashEmbedder(), fact.content)
@@ -170,11 +188,30 @@ async def build_world(session: AsyncSession, case: Case) -> dict[str, str]:
             embedding=embedding,
             embedding_model=HashEmbedder().model_version,
             valid_from=_at(fact.from_day),
-            valid_to=_at(fact.superseded_on) if fact.superseded_on else None,
         )
         session.add(memory)
         await session.flush()
         keys[fact.key] = memory.id
+
+        # The temporal layer, written through the same function production
+        # uses. A claim is recorded for every fact; supersession is applied by
+        # reconcile() rather than being set here, so the benchmark exercises the
+        # real reconciliation rules instead of a fixture shortcut.
+        # No valid_to is supplied. Whether this fact retires an earlier one, and
+        # from when, is for reconcile() to decide from the claims' strengths and
+        # dates — which is the thing under test.
+        await record_claim(
+            session,
+            USER,
+            memory=memory,
+            predicate=chains[fact.key],
+            subject_text=USER,
+            object_text=fact.content,
+            relation=fact.relation,
+            asserted_at=_at(fact.source_day or fact.from_day),
+            valid_from=_at(fact.from_day),
+            now=_at(fact.source_day or fact.from_day),
+        )
 
         source_day = fact.source_day or fact.from_day
         source_id = by_day.get(source_day)
@@ -190,6 +227,18 @@ async def build_world(session: AsyncSession, case: Case) -> dict[str, str]:
                 source_time=_at(source_day),
                 excerpt=fact.content,
             )
+    # A fact that expires with *no* successor cannot be detected by
+    # reconciliation — nothing arrives to conflict with it. In production that
+    # event comes from outside (the user saying it ended, `forget`, extraction
+    # emitting a DELETE), so the harness supplies the event and nothing else:
+    # placing the interval, closing the memory and keeping it out of
+    # current-state answers is still the system's job, through the same
+    # function `forget` uses.
+    successors = {f.from_day for f in case.facts}
+    for fact in case.facts:
+        if fact.superseded_on is not None and fact.superseded_on not in successors:
+            await retire_claim(session, USER, memory_id=keys[fact.key], at=_at(fact.superseded_on))
+
     await session.flush()
     return keys
 
@@ -323,23 +372,45 @@ async def _validity_known(session: AsyncSession, memory: Memory, case: Case, key
     whose world-time is not the same as its record-time.
     """
     fact = next(f for f in case.facts if f.key == key)
+    claim = (
+        await session.execute(select(Claim).where(Claim.memory_id == memory.id))
+    ).scalar_one_or_none()
+    if claim is None:
+        return False
     if fact.superseded_on is None:
-        return memory.valid_to is None
-    # Record-time is all there is right now, so "known" would be a claim the
-    # schema cannot back. 7C is what makes this answerable.
-    return False
+        return claim.valid_to is None
+    # The interval must match when the fact was true in the *world*, which is
+    # what the case declares — not when the row happened to be written.
+    if claim.valid_to is None:
+        return False
+    expected_from = _at(fact.from_day)
+    expected_to = _at(fact.superseded_on)
+    return (
+        abs((_as_utc(claim.valid_from) - expected_from).total_seconds()) < 60
+        if claim.valid_from
+        else False
+    ) and abs((_as_utc(claim.valid_to) - expected_to).total_seconds()) < 60
 
 
 async def _reachable_historically(ctx: ToolContext, memory: Memory) -> bool:
-    """Whether any production tool can surface a superseded fact.
+    """Whether a production reader can surface a fact that is no longer true.
 
-    ``search_memory`` and ``hybrid_search`` both filter ``valid_to IS NULL`` —
-    correctly, since a retired fact must never be recalled as current. The
-    consequence is that as of 7B there is **no** path to "what was true then",
-    which is precisely the gap 7C exists to close. Measured rather than assumed.
+    ``search_memory`` and ``hybrid_search`` both filter ``valid_to IS NULL``,
+    correctly — a retired fact must never be recalled as current. Historical
+    reach therefore has to come from a reader that asks for the past *by name*,
+    which is what ``what_was_true`` is. If that ever stops being a separate
+    call, this check stops meaning anything.
     """
-    surfaced = await search_memory(ctx, query=memory.content[:40])
-    return any(row.get("id") == memory.id for row in surfaced)
+    if any(
+        row.get("id") == memory.id for row in await search_memory(ctx, query=memory.content[:40])
+    ):
+        return True
+    window = await what_was_true(
+        ctx,
+        topic=memory.content[:40],
+        on_date=_as_utc(memory.valid_from).date().isoformat() if memory.valid_from else "",
+    )
+    return any(f["memory_id"] == memory.id for f in window.get("facts", []))
 
 
 async def run(session_factory: Any, suite: Suite) -> Report:

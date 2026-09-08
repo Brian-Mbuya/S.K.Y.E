@@ -78,14 +78,22 @@ async def main() -> int:
         print(f"  {category:22} {bucket['passed']}/{bucket['total']}{flag}")
 
     if args.freeze:
+        previous = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
         MANIFEST_PATH.write_text(
             json.dumps(
                 {
-                    "frozen_at": datetime.now(UTC).date().isoformat(),
+                    "frozen_at": previous.get("frozen_at") or datetime.now(UTC).date().isoformat(),
                     "cases_sha256": current_fingerprint(),
                     "case_count": len(load().approved),
                     "built_against": load().built_against,
-                    "baseline": {k: v for k, v in metrics.items()},
+                    # The original 7B numbers, kept as the architectural
+                    # before/after marker. Never overwritten: losing them would
+                    # make "did the new design help?" unanswerable.
+                    "baseline": previous.get("baseline") or dict(metrics),
+                    # What the gate enforces. Ratchets with each improvement, so
+                    # a gain cannot quietly decay back to the baseline.
+                    "floor": dict(metrics),
+                    "floor_updated": datetime.now(UTC).date().isoformat(),
                     "note": (
                         "Frozen before the 7C entity/relation schema existed. A suite "
                         "written alongside an implementation measures how well that "
