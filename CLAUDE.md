@@ -168,6 +168,10 @@ re-litigate them:
   table, `deployments` with a rollback target, `memory_sources` recording *why* a fact
   is believed (stated / extracted / derived), carried forward through supersession.
   All tools READ. Deploy step: `scripts/ingest_system_changes.py`.
+- [x] **Phase 7C.0** — JarvisMemEval frozen (31 cases, 14 categories) *before* the
+  entity/relation schema, with the 7B baseline recorded: 87.1% overall,
+  `historical_reach` 0%, `false_memory_rate` 0%. Tier 1 is hermetic and gates every
+  push; every metric may only rise and `false_memory_rate` may only fall.
 - [ ] **M7** — **FSRS** review queue (py-fsrs, default params) + greedy time-blocker (if-then intentions).
 - [ ] **M8** — hybrid retrieval (RRF) over notes + past papers.
 - [ ] **M9** — topic ratings (Elo/Bayesian) — **gated: only once ≥100 verified attempts exist**.

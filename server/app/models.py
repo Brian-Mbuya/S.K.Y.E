@@ -1136,3 +1136,36 @@ class Deployment(Base):
     promoted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
     )
+
+
+class CapabilityState(Base):
+    """Whether a capability is usable *right now*, as distinct from whether it exists.
+
+    ``capabilities`` is structural: the tool is wired up. That is not the same
+    claim as being able to act. A notification tool can be registered while the
+    Android listener permission is revoked, the phone is offline, or the Dell is
+    unreachable — and "I have notification capability" would then be true and
+    thoroughly misleading.
+
+    Append-only. The latest observation for a capability is its current state,
+    and the ones before it are why: "why didn't you remind me on Tuesday?" is a
+    question about history, so the history has to survive.
+    """
+
+    __tablename__ = "capability_states"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    capability_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("capabilities.id", ondelete="CASCADE"), index=True
+    )
+    # available | degraded | unavailable | unknown. "unknown" is the honest
+    # default for anything never probed, and must not be reported as working.
+    status: Mapped[str] = mapped_column(String(16), default="unknown", index=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # "server" when a probe on the Dell observed it, "device" when the phone
+    # reported it. A revoked Android permission is only visible from the phone.
+    observed_by: Mapped[str] = mapped_column(String(16), default="server")
+    observed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    deployment_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)

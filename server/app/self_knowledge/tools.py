@@ -19,6 +19,7 @@ from app.config import get_settings
 from app.memory.recall import PERIODS, resolve_range, user_timezone
 from app.models import Capability, Memory, SystemChange
 from app.permissions.policy import Risk
+from app.self_knowledge.availability import UNKNOWN, current
 from app.self_knowledge.provenance import explain
 from app.self_knowledge.service import self_state
 from app.tools.registry import ToolContext, jarvis_tool
@@ -40,12 +41,21 @@ async def get_self_state(ctx: ToolContext) -> dict[str, Any]:
 
 @jarvis_tool(risk=Risk.READ)
 async def get_capability(ctx: ToolContext, name: str = "") -> dict[str, Any]:
-    """Whether you can actually do something, and at what permission tier.
+    """Whether a capability is registered, and whether it works right now.
 
     Use this before claiming or denying an ability — "can you read my
-    notifications", "can you send email". Pass a name or a fragment of one; omit
-    it to list everything. A capability that is absent means you cannot do it:
-    say so plainly rather than guessing that you might.
+    notifications", "can you remind me". Pass a name or a fragment of one; omit
+    it to list everything.
+
+    Two separate facts come back and must not be merged. `available` says the
+    tool is wired up. `status` says whether it would work if you tried it now:
+    available / degraded / unavailable / unknown. A registered tool with status
+    unavailable means "I have this and it is not working" — say that, and say
+    why, rather than promising the action.
+
+    Finding nothing means you have no registered capability for it. That is not
+    the same as "this is impossible": say you have no way to do it, not that it
+    cannot be done.
     """
     stmt = select(Capability)
     query = name.strip()
@@ -61,11 +71,17 @@ async def get_capability(ctx: ToolContext, name: str = "") -> dict[str, Any]:
             "query": query or None,
             "found": 0,
             "capabilities": [],
+            # Deliberately not "you cannot do this". No registered capability is
+            # a fact about Jarvis; impossibility is a claim about the world, and
+            # they are not the same statement.
             "note": (
-                "No capability matches. If nothing at all is listed, capabilities "
-                "have not been synced yet; otherwise you genuinely cannot do this."
+                "No registered capability matches. Report that you have no way to do "
+                "this — a fact about you, not a claim about the world. If nothing at "
+                "all is listed, capabilities have not been synced yet."
             ),
         }
+
+    states = await current(ctx.session)
     return {
         "query": query or None,
         "found": len(rows),
@@ -75,8 +91,18 @@ async def get_capability(ctx: ToolContext, name: str = "") -> dict[str, Any]:
                 "does": row.description,
                 "permission": row.risk,
                 "needs_confirmation": row.confirm_required,
-                "available": row.removed_at is None,
+                # Structural: the tool is wired up.
+                "registered": row.removed_at is None,
                 "removed_at": row.removed_at.isoformat() if row.removed_at else None,
+                # Runtime: whether it would work if used now. Never observed
+                # stays "unknown" — absence of evidence is not availability.
+                "status": (states[row.name].status if row.name in states else UNKNOWN),
+                "status_reason": (
+                    states[row.name].reason if row.name in states else "never observed"
+                ),
+                "status_observed_at": (
+                    states[row.name].observed_at.isoformat() if row.name in states else None
+                ),
             }
             for row in rows
         ],

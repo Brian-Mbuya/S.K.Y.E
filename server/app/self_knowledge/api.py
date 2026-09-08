@@ -18,6 +18,7 @@ from app.auth.jwt import get_current_user_id
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.models import Deployment
+from app.self_knowledge.availability import Observation, current, probe, record
 from app.self_knowledge.service import self_state, sync_capabilities
 
 router = APIRouter(prefix="/self", tags=["self"])
@@ -64,3 +65,57 @@ async def record_deployment(payload: DeploymentIn, user_id: UserId, session: Db)
     session.add(row)
     await session.commit()
     return {"id": row.id, "git_sha": row.git_sha}
+
+
+class StateReport(BaseModel):
+    """A capability state observed by the phone.
+
+    The device is the only thing that can see a revoked Android permission, so
+    it reports; the server records. A report for a capability that does not
+    exist is ignored rather than creating one by the back door.
+    """
+
+    name: str
+    status: str
+    reason: str = ""
+
+
+@router.post("/capabilities/probe")
+async def probe_capabilities(user_id: UserId, session: Db, settings: Config) -> dict[str, Any]:
+    """Observe what the server can see about its own capabilities, and record it."""
+    observations = await probe(session, settings)
+    written = await record(session, observations, observed_by="server")
+    await session.commit()
+    return {
+        "observed": written,
+        "states": [{"name": o.name, "status": o.status, "reason": o.reason} for o in observations],
+    }
+
+
+@router.post("/capabilities/state")
+async def report_state(payload: list[StateReport], user_id: UserId, session: Db) -> dict[str, int]:
+    """Record capability states observed on the device (permissions, connectivity)."""
+    written = await record(
+        session,
+        [Observation(name=r.name, status=r.status, reason=r.reason) for r in payload],
+        observed_by="device",
+    )
+    await session.commit()
+    return {"recorded": written}
+
+
+@router.get("/capabilities")
+async def capabilities(user_id: UserId, session: Db) -> dict[str, Any]:
+    """Registered capabilities and their last observed runtime state."""
+    states = await current(session)
+    return {
+        "states": {
+            name: {
+                "status": state.status,
+                "reason": state.reason,
+                "observed_by": state.observed_by,
+                "observed_at": state.observed_at.isoformat(),
+            }
+            for name, state in states.items()
+        }
+    }
