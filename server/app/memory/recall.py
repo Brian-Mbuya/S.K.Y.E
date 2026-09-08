@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.memory.temporal import MemoryQuery, TemporalMode, query_claims
 from app.models import Conversation, Message, Profile
 from app.permissions.policy import Risk
 from app.tools.registry import ToolContext, jarvis_tool
@@ -298,4 +299,88 @@ async def list_conversation_days(ctx: ToolContext, days: int = 14) -> dict[str, 
         "window_days": span,
         "days_with_activity": len(ordered),
         "days": ordered,
+    }
+
+
+@jarvis_tool(risk=Risk.READ)
+async def what_was_true(
+    ctx: ToolContext,
+    topic: str = "",
+    on_date: str = "",
+    between: str = "",
+    history: bool = False,
+) -> dict[str, Any]:
+    """What was true at a past moment — NOT what is true now.
+
+    Use this only for questions explicitly about the past: "what was my routine
+    two weeks ago", "where was I living last year", "when did that change".
+    For anything about the present, use search_memory instead — this tool
+    returns facts that have since stopped being true, and presenting one of them
+    as current is the worst mistake you can make with memory.
+
+    on_date is YYYY-MM-DD (what was true that day). between is
+    YYYY-MM-DD..YYYY-MM-DD. history=true returns every version of a fact in
+    order, for "how did this change over time".
+
+    Every result says `still_true`. When that is false, say so explicitly and
+    give the dates — "you did X until August" — never "you do X".
+    """
+    tz = await user_timezone(ctx.session, ctx.user_id)
+    zone = ZoneInfo(tz)
+
+    if history:
+        query = MemoryQuery(text=topic, mode=TemporalMode.HISTORY, limit=20)
+    elif between.strip():
+        try:
+            window = resolve_range("today", tz=tz, date=between)
+        except ValueError as exc:
+            return {"error": str(exc)}
+        query = MemoryQuery(
+            text=topic, mode=TemporalMode.BETWEEN, start=window.start_utc, end=window.end_utc
+        )
+    elif on_date.strip():
+        try:
+            window = resolve_range("today", tz=tz, date=on_date)
+        except ValueError as exc:
+            return {"error": str(exc)}
+        # Midday of the requested day: an instant inside it, so a fact that
+        # started or ended that day is not decided by a midnight edge case.
+        query = MemoryQuery(
+            text=topic,
+            mode=TemporalMode.AS_OF,
+            as_of=window.start_utc + timedelta(hours=12),
+        )
+    else:
+        return {
+            "error": (
+                "say when: on_date=YYYY-MM-DD, between=YYYY-MM-DD..YYYY-MM-DD, or history=true"
+            ),
+            "note": "For what is true now, use search_memory instead.",
+        }
+
+    rows = await query_claims(ctx.session, ctx.user_id, query)
+    return {
+        "mode": str(query.mode),
+        "topic": topic.strip() or None,
+        "count": len(rows),
+        "facts": [
+            {
+                "fact": memory.content,
+                "still_true": claim.valid_to is None and claim.status == "active",
+                "true_from": claim.valid_from.astimezone(zone).isoformat()
+                if claim.valid_from
+                else None,
+                "true_until": claim.valid_to.astimezone(zone).isoformat()
+                if claim.valid_to
+                else None,
+                # So an imprecise date is never reported as an exact one.
+                "from_precision": claim.valid_from_precision,
+                "status": claim.status,
+                "evidence": {3: "you said so", 2: "inferred from something you said", 1: "derived"}[
+                    claim.strength
+                ],
+                "memory_id": memory.id,
+            }
+            for claim, memory in rows
+        ],
     }

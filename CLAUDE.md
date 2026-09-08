@@ -172,6 +172,12 @@ re-litigate them:
   entity/relation schema, with the 7B baseline recorded: 87.1% overall,
   `historical_reach` 0%, `false_memory_rate` 0%. Tier 1 is hermetic and gates every
   push; every metric may only rise and `false_memory_rate` may only fall.
+- [x] **Phase 7C.2** — temporal claims. Explicit retrieval modes (CURRENT / AS_OF /
+  BETWEEN / HISTORY, where CURRENT *rejects* time bounds), four distinct times
+  (recorded / asserted / valid_from / valid_to) with precision, and reconciliation by
+  evidence strength rather than recency (supersedes / contradicts / clarifies /
+  confirms). Same frozen questions: historical_reach 0%→100%, supersession
+  33.3%→100%, false_memory_rate and current_state_contamination held at 0%.
 - [ ] **M7** — **FSRS** review queue (py-fsrs, default params) + greedy time-blocker (if-then intentions).
 - [ ] **M8** — hybrid retrieval (RRF) over notes + past papers.
 - [ ] **M9** — topic ratings (Elo/Bayesian) — **gated: only once ≥100 verified attempts exist**.

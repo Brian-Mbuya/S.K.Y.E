@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import or_, select
 
+from app.memory.claims import retire_claim
 from app.memory.embeddings import safe_embed
 from app.models import Memory, Note, Preference, Profile, Reminder, Task
 from app.permissions.policy import Risk
@@ -118,7 +119,9 @@ async def forget(query: str, ctx: ToolContext) -> dict[str, int]:
     rows = (await ctx.session.execute(stmt)).scalars().all()
     now = datetime.now(UTC)
     for memory in rows:
-        memory.valid_to = now
+        # Through retire_claim, so the temporal layer closes with the memory.
+        # Two places deciding what is still true is two places to disagree.
+        await retire_claim(ctx.session, ctx.user_id, memory_id=memory.id, at=now)
     await ctx.session.flush()
     return {"forgotten": len(rows)}
 

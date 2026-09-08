@@ -182,10 +182,13 @@ async def test_the_suite_scores_at_or_above_the_frozen_baseline(factory) -> None
     Improvement is welcome and does not fail; regression does. When 7C lands,
     this is the test that says whether the new architecture actually helped.
     """
-    baseline = load_manifest()["baseline"]
+    manifest = load_manifest()
+    # The floor ratchets upward with each improvement; the baseline stays put as
+    # the record of what the architecture scored before it changed.
+    floors = manifest.get("floor") or manifest["baseline"]
     metrics = (await run(factory, load())).metrics()
 
-    for name, floor in baseline.items():
+    for name, floor in floors.items():
         scored = metrics[name]
         if floor is None or scored is None:
             continue
@@ -195,30 +198,44 @@ async def test_the_suite_scores_at_or_above_the_frozen_baseline(factory) -> None
             assert scored >= floor - 1e-9, f"{name} fell to {scored:.3f} (baseline {floor:.3f})"
 
 
-async def test_the_baseline_records_what_7b_genuinely_cannot_do(factory) -> None:
-    """The finding this benchmark exists to make explicit.
+def test_the_recorded_baseline_still_says_what_7b_could_not_do() -> None:
+    """The architectural before, kept so the after means something.
 
-    Every reader filters ``valid_to IS NULL`` — correctly, since a retired fact
-    must never be recalled as current. The consequence is that as of 7B there is
-    no path to "what was true then" at all. So the system is safe and forgetful:
-    it will never lie about the past because it cannot discuss the past. That is
-    the headroom 7C has to close, and it is 0%, not a rounding error.
+    Every 7B reader filtered ``valid_to IS NULL`` — correctly, since a retired
+    fact must never be recalled as current. The consequence was that there was
+    no path to "what was true then" at all: the system was safe by being
+    forgetful. Those two zeroes were the same fact from both sides.
     """
+    baseline = load_manifest()["baseline"]
+    assert baseline["historical_reach"] == 0.0
+    assert baseline["false_memory_rate"] == 0.0
+    assert baseline["current_state_contamination"] == 0.0
+    assert baseline["historical_validity_accuracy"] is None
+
+
+async def test_7c_bought_historical_reach_without_paying_in_false_memories(factory) -> None:
+    """The trade the review named, measured on the same frozen questions.
+
+    Reach is worth having only if prior truth stays out of "what is true now",
+    so the two harm counters have to hold at zero while reach rises.
+    """
+    baseline = load_manifest()["baseline"]
     report = await run(factory, load())
     metrics = report.metrics()
 
-    assert metrics["historical_reach"] == 0.0
+    assert metrics["historical_reach"] > baseline["historical_reach"]
+    assert metrics["supersession_accuracy"] > baseline["supersession_accuracy"]
     assert metrics["false_memory_rate"] == 0.0
-    # The safety wall works: no current-state query leaks a retired fact.
     assert metrics["current_state_contamination"] == 0.0
-    # And nothing is retrieved historically, so there is nothing to have dated.
-    assert metrics["historical_validity_accuracy"] is None
 
-    failed = {r.case_id for r in report.results if not r.passed}
-    assert "supersession-gym" in failed
+    # The case the review specified, and the one that failed at 7B: asked on day
+    # 20 about day 6, the retired gym fact is now reachable — and still not
+    # offered as current.
     gym = next(r for r in report.results if r.case_id == "supersession-gym")
-    assert gym.checks["no_false_current"] is True, "it must not invent, only forget"
-    assert gym.checks["historical_reach"] is False
+    assert gym.passed
+    assert gym.checks["historical_reach"] is True
+    assert gym.checks["no_false_current"] is True
+    assert gym.contaminated is False
 
 
 async def test_a_case_world_is_built_the_way_the_system_stores_things(factory) -> None:
