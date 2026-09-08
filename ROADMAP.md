@@ -609,3 +609,54 @@ Android: Room cache (reminder window + semester), AlarmManager scheduling
 Exit gate: the §5 QA matrix needs the physical Spark 10 Pro and a real
     timetable. Not yet run.
 ```
+
+### Phase 5 — RAG with citations: CLOSED
+
+Final gate, 40 approved cases (28 grounded, 12 unanswerable), run against the
+live corpus through the production retrieval → generation → citation path:
+
+| Metric | Score | |
+|---|---|---|
+| Retrieval hit@k (k=6) | **100%** | 28/28 |
+| Key-point coverage | **98%** | 58/59 |
+| Citation correctness | **89%** | 25/28 |
+| Abstention | **100%** | 12/12 |
+
+Started at 82 / 95 / 39 / 100. The journey is the useful part:
+
+- **Paired citation ground truth.** `expected_documents` × `expected_pages` as
+  independent lists accepts combinations nobody verified — the right paper at
+  the wrong page. `accepted_sources` holds `{document, page}` pairs.
+- **Claim-level citation.** Generation returns claims each bound to the
+  passages carrying that statement, and the bibliography is derived from those
+  bindings. A passage no claim points at cannot become a source, so
+  over-citation is structurally impossible rather than discouraged. This was
+  the single biggest move: 54% → 64% → 89%.
+- **Near-duplicate grouping.** Content shingling at ingestion; both originals
+  kept and citable. Threshold 0.85, set from a real gap in the corpus (0.91 =
+  one paper scanned twice; 0.72–0.79 = sittings sharing a question bank while
+  disagreeing about dates and marks).
+- **Named documents win.** "According to COSC 434 (2).pdf" lifts that document
+  above its duplicate sibling and past the per-source cap. Distinctiveness is
+  measured *within* the group — against the whole library both scans look named
+  by any question mentioning COSC 434.
+- **Thirteen questions now name their sitting**, because "when is the COSC 434
+  exam" has five different answers in this corpus and none of them is wrong.
+
+Remaining failures, individually:
+
+- `a010` — the last question that does not name its paper. Answered from the
+  right page and added a contrastive citation. Not rewritten: it was not in the
+  approved batch.
+- `a011` — names its paper, answers correctly, then volunteers a comparison
+  with another sitting and cites it. The extra citation genuinely supports the
+  comparison; it is simply not in `accepted_sources`.
+- `a131` — asks where the roadmap file should be saved. The roadmap does not
+  say. The system correctly declines, and the case's second key point is
+  unanswerable.
+
+No case cites a wrong primary source. Every citation in every case is
+evidentially supported.
+
+**This suite is now the technical RAG regression benchmark.** `a160`–`a171`
+were never provided and were not invented; the suite stands at 40 cases.

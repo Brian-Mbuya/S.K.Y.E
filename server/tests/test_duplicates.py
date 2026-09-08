@@ -207,3 +207,122 @@ async def test_a_reused_question_bank_stays_separately_searchable(db_session) ->
 
     assert await assign_duplicate_group(db_session, later, user_id=USER) is None
     assert later.duplicate_group_id is None
+
+
+# --- naming one scan of a grouped pair --------------------------------------
+
+
+async def test_naming_a_grouped_scan_wins_the_slot_from_its_sibling(db_session) -> None:
+    """The a031 defect. Grouping stops two scans taking two slots for one
+    sentence, but it must not hide the exact document the question named
+    behind whichever sibling happened to rank first."""
+    from app.retrieval.corpus import index_document, search
+    from tests.test_rag import FakeEmbedder
+
+    body = "Section A is compulsory and carries thirty marks in total. " * 4
+    second = await _document(db_session, "COSC 434 (2).pdf", body)
+    third = await _document(db_session, "COSC 434 (3).pdf", body)
+    await assign_duplicate_group(db_session, third, user_id=USER)
+    assert third.duplicate_group_id is not None, "the pair must actually be grouped"
+    for doc in (second, third):
+        await index_document(db_session, doc, embedder=FakeEmbedder())
+    await db_session.commit()
+
+    hits = await search(
+        db_session,
+        USER,
+        "According to COSC 434 (2).pdf, how is Section A marked?",
+        embedder=FakeEmbedder(),
+    )
+    titles = [h.document_title for h in hits]
+    assert "COSC 434 (2).pdf" in titles, "the named scan must be reachable"
+    # Still one slot for the pair, not two copies of the same sentence.
+    assert titles.count("COSC 434 (3).pdf") == 0
+
+
+async def test_an_unnamed_query_still_collapses_the_pair(db_session) -> None:
+    from app.retrieval.corpus import index_document, search
+    from tests.test_rag import FakeEmbedder
+
+    body = "Section A is compulsory and carries thirty marks in total. " * 4
+    second = await _document(db_session, "COSC 434 (2).pdf", body)
+    third = await _document(db_session, "COSC 434 (3).pdf", body)
+    await assign_duplicate_group(db_session, third, user_id=USER)
+    for doc in (second, third):
+        await index_document(db_session, doc, embedder=FakeEmbedder())
+    await db_session.commit()
+
+    hits = await search(db_session, USER, "how is Section A marked?", embedder=FakeEmbedder())
+    titles = [h.document_title for h in hits]
+    assert len(titles) == len(set(titles)), "one sentence, one slot"
+
+
+async def test_naming_a_document_lifts_the_per_source_cap(db_session) -> None:
+    """A question about one paper should reach that paper's third page. The
+    generic cap exists to stop a source crowding out others; when the question
+    names the source, there are no others being asked for."""
+    from app.retrieval.corpus import index_document, search
+    from tests.test_rag import FakeEmbedder
+
+    pages = [
+        "Question One concerns component deployment models and binary form. " * 4,
+        "Question Three concerns CORBA component communications and BOA. " * 4,
+        "Question Five concerns DCOM and web service components entirely. " * 4,
+    ]
+    doc = Document(user_id=USER, filename="COSC 434 (1).pdf", sha256="s1", doc_type="past_paper")
+    db_session.add(doc)
+    await db_session.flush()
+    for page_no, text in enumerate(pages, start=1):
+        db_session.add(
+            DocumentPage(document_id=doc.id, page_no=page_no, text=text, ocr_engine="none")
+        )
+    # A second paper, so "named" has something to be distinctive against.
+    await _document(db_session, "COSC 434 Exam Draft.pdf", OTHER_PAPER)
+    await db_session.flush()
+    for row in (doc,):
+        await index_document(db_session, row, embedder=FakeEmbedder())
+    await db_session.commit()
+
+    hits = await search(
+        db_session,
+        USER,
+        "According to COSC 434 (1).pdf, which page is Question Five on?",
+        embedder=FakeEmbedder(),
+    )
+    pages_found = {h.page_no for h in hits if h.document_title == "COSC 434 (1).pdf"}
+    assert 3 in pages_found, "the named paper's third page must be reachable"
+
+
+async def test_an_unnamed_query_does_not_let_one_source_crowd_out_another(db_session) -> None:
+    """The cap is a preference, not a hard limit — with nothing else relevant
+    it still pads rather than returning three passages. What it must guarantee
+    is that a competing document is not buried by a longer one."""
+    from app.retrieval.corpus import index_document, search
+    from tests.test_rag import FakeEmbedder
+
+    long_doc = Document(user_id=USER, filename="roadmap.md", sha256="s2", doc_type="notes")
+    db_session.add(long_doc)
+    await db_session.flush()
+    for page_no in range(1, 6):
+        db_session.add(
+            DocumentPage(
+                document_id=long_doc.id,
+                page_no=page_no,
+                text=f"Page {page_no} discusses component deployment models at length. " * 4,
+                ocr_engine="none",
+            )
+        )
+    rival = await _document(
+        db_session,
+        "lecture.pdf",
+        "The component deployment model is described in this lecture handout. " * 4,
+    )
+    await db_session.flush()
+    for doc in (long_doc, rival):
+        await index_document(db_session, doc, embedder=FakeEmbedder())
+    await db_session.commit()
+
+    hits = await search(db_session, USER, "component deployment models", embedder=FakeEmbedder())
+    titles = [h.document_title for h in hits]
+    assert "lecture.pdf" in titles, "the shorter competing document must survive"
+    assert titles.index("lecture.pdf") <= 2, "and must not be pushed to the tail"

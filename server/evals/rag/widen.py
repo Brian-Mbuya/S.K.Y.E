@@ -97,6 +97,55 @@ NAMED: dict[str, tuple[str, list[tuple[str, int]]]] = {
         "According to COSC 434.pdf, what is the structure and marking scheme of the exam?",
         [("COSC 434.pdf", 1), ("COSC 434.pdf", 2)],
     ),
+    # The second batch. Same rule, and note what it does to the sources: once a
+    # question names one sitting, the sibling papers stop being acceptable
+    # citations for it even where they say something similar. Only (2) and (3)
+    # stay paired, because those two are one document scanned twice rather than
+    # two papers that resemble each other.
+    "a001": (
+        "According to COSC 434 (1).pdf, what are the instructions for answering "
+        "questions and the point value for Question 1?",
+        [("COSC 434 (1).pdf", 1)],
+    ),
+    "a011": (
+        "According to COSC 434 (1).pdf, what broad computer science topics are "
+        "covered by the questions on page 2?",
+        [("COSC 434 (1).pdf", 2)],
+    ),
+    "a020": (
+        "According to COSC 434 (1).pdf, what is the total mark allocation for "
+        "Question Five, and how is it distributed across its subsections?",
+        [("COSC 434 (1).pdf", 3)],
+    ),
+    "a021": (
+        "According to COSC 434 (1).pdf, which page of the paper is Question Five "
+        "on, and is it the final question?",
+        [("COSC 434 (1).pdf", 3)],
+    ),
+    "a041": (
+        "According to COSC 434 (2).pdf, what technical topics are covered by the "
+        "questions on page 2?",
+        [("COSC 434 (2).pdf", 2), ("COSC 434 (3).pdf", 2)],
+    ),
+    "a070": (
+        "According to COSC 434 Exam Draft.pdf, what are the instructions and time "
+        "duration for the exam?",
+        [("COSC 434 Exam Draft.pdf", 1)],
+    ),
+    # Multi-page for the same reason as a031 and a091: "SECTION B: ATTEMPT ANY
+    # TWO QUESTIONS (40 MARKS)" and Question Two's 20 are on page 1, Questions
+    # Three to Five carry theirs on page 2. Citing page 2 for "each Section B
+    # question is worth 20" is correct, not padding.
+    "a071": (
+        "According to COSC 434 Exam Draft.pdf, how are the marks distributed "
+        "across the sections?",
+        [("COSC 434 Exam Draft.pdf", 1), ("COSC 434 Exam Draft.pdf", 2)],
+    ),
+    "a081": (
+        "According to COSC 434 Exam Draft.pdf, what are the primary topics covered "
+        "across questions three, four and five?",
+        [("COSC 434 Exam Draft.pdf", 2)],
+    ),
 }
 
 # Left deliberately pinned to one paper, with the reason.
