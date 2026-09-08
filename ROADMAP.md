@@ -703,3 +703,62 @@ happened (planned vs actual minutes, difficulty, skips).
 
 Learned per-user weights need history, and history cannot be backfilled. This
 costs one table now and is impossible to recover later.
+
+### Phase 6 — machinery validated against a synthetic fixture gate
+
+Not the exit gate. Phase 6 closes when extraction is checked against three
+**real** hand-labelled papers, and the real COSC 434 taxonomy is still
+unapproved. What this validates is that the machinery works, using material
+that ships with an answer key.
+
+**Fixture isolation.** Documents carry `source_kind`, `synthetic`, `authority`
+and `collection_id`, and `app/retrieval/scope.py` gates every reader — Study and
+chat retrieval, grounded QA, the document library, past-paper analytics, topic
+signals, review queue, confidence dashboard, and anything the planner later
+consumes. PRODUCTION is the default; fixtures are opt-in by name; an
+unrecognised scope fails closed.
+
+The contamination was already real: the five fixture PDFs had been uploaded
+through the app as ordinary documents, one of them typed `course_outline`.
+Anything content-identical to a known fixture is adopted into the fixture
+namespace, which is a statement about text rather than a guess from filename.
+
+**Printed versus attemptable marks.** Section B offers five twenty-mark
+questions and requires three, so the paper prints 140 and a candidate attempts
+100. `paper_sections` records each section's offered/required rule; signals
+rank by attemptable weight, and an optional topic is discounted by its
+section's ratio rather than counting for its printed value.
+
+**Gate result — 10/10, three consecutive runs**
+
+| | |
+|---|---|
+| eleven canonical ids, fixture course only | pass |
+| 7 questions, 28 subparts | pass |
+| every question totals 20 | pass |
+| Q4 subparts 4/6/6/4 | pass |
+| 140 printed vs 100 attemptable | pass |
+| no mapping outside T01–T11 | pass |
+| Q2(c) multi-label T09 + T10 | pass |
+| optional topics discounted | pass |
+| dashboard and review queue scoped | pass |
+| nothing reaches production | pass |
+
+**Three defects the repetition found**, which a single run would have hidden:
+
+- Classification returned only the deployment half of Q2(c). The prompt never
+  asked for the *primary* topic plus the secondaries a candidate needs to earn
+  the marks; it does now.
+- A pass could emit a garbled row with the subpart folded into the section
+  field, and once produced it survived every later run.
+- Re-extraction never retired rows the new pass did not produce, so counts and
+  mark totals drifted upward on each run — 28 questions and 140 marks became
+  31 and 154. Rows are now superseded by soft delete.
+
+The first was a prompt gap; the last two are deterministic guards, which is
+where they belong.
+
+**Still open:** the real COSC 434 taxonomy. The synthetic syllabus does not
+resolve it — its eleven topics are this repository's own past-paper-derived
+draft, elaborated, so treating it as an independent source would be circular.
+Pending a genuine syllabus, outline or lecturer material.
