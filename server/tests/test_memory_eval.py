@@ -29,6 +29,12 @@ from evals.memory.benchmark import (
 )
 from evals.memory.runner import CaseResult, Report, run
 
+# The two metrics measured in the wrong direction: they are counts of harm, and
+# harm may only go down. Everything else may only go up. That asymmetry is the
+# whole safety argument for 7C — historical reach is worth having only if prior
+# truth stays out of "what is true now".
+_MUST_NOT_RISE = frozenset({"false_memory_rate", "current_state_contamination"})
+
 
 def _case(**kwargs) -> Case:
     base = dict(
@@ -183,7 +189,7 @@ async def test_the_suite_scores_at_or_above_the_frozen_baseline(factory) -> None
         scored = metrics[name]
         if floor is None or scored is None:
             continue
-        if name == "false_memory_rate":
+        if name in _MUST_NOT_RISE:
             assert scored <= floor + 1e-9, f"{name} rose to {scored:.3f} (baseline {floor:.3f})"
         else:
             assert scored >= floor - 1e-9, f"{name} fell to {scored:.3f} (baseline {floor:.3f})"
@@ -203,6 +209,10 @@ async def test_the_baseline_records_what_7b_genuinely_cannot_do(factory) -> None
 
     assert metrics["historical_reach"] == 0.0
     assert metrics["false_memory_rate"] == 0.0
+    # The safety wall works: no current-state query leaks a retired fact.
+    assert metrics["current_state_contamination"] == 0.0
+    # And nothing is retrieved historically, so there is nothing to have dated.
+    assert metrics["historical_validity_accuracy"] is None
 
     failed = {r.case_id for r in report.results if not r.passed}
     assert "supersession-gym" in failed
