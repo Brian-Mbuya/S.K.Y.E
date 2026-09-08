@@ -1,0 +1,806 @@
+{
+  "name": "jarvis-school-rag",
+  "description": "",
+  "created_at": "2026-09-08T11:09:36.922653+00:00",
+  "cases": [
+    {
+      "id": "a000",
+      "question": "What are the scheduling details and duration for the COSC 434 exam?",
+      "answerable": true,
+      "expected_key_points": [
+        "The exam duration is 2 hours.",
+        "The exam must be completed between 2:30 P.M. and 4:30 P.M. on Wednesday 24/03/2021."
+      ],
+      "expected_documents": [
+        "COSC 434 (1).pdf"
+      ],
+      "expected_pages": [
+        1
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434 (1).pdf p.1 (exam paper: asks about the paper)",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a001",
+      "question": "What are the instructions for answering questions and the point value for Question 1?",
+      "answerable": true,
+      "expected_key_points": [
+        "Students must answer Question 1.",
+        "Students must answer any other two questions in addition to Question 1.",
+        "Question 1 is worth 30 marks."
+      ],
+      "expected_documents": [
+        "COSC 434 (1).pdf"
+      ],
+      "expected_pages": [
+        1
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434 (1).pdf p.1 (exam paper: asks about the paper)",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a010",
+      "question": "What are the requirements and total marks available for Section B of the exam?",
+      "answerable": true,
+      "expected_key_points": [
+        "Section B requires students to attempt any two questions.",
+        "Each question in Section B is worth 20 marks."
+      ],
+      "expected_documents": [
+        "COSC 434 (1).pdf"
+      ],
+      "expected_pages": [
+        2
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434 (1).pdf p.2 (exam paper: asks about the paper)",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a011",
+      "question": "What broad computer science topics are covered in the questions on page 2 of this exam paper?",
+      "answerable": true,
+      "expected_key_points": [
+        "The exam page covers topics including component-based software systems, EJB and Javabeans, CORBA, CCM, and OSGi."
+      ],
+      "expected_documents": [
+        "COSC 434 (1).pdf"
+      ],
+      "expected_pages": [
+        2
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434 (1).pdf p.2 (exam paper: asks about the paper)",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a020",
+      "question": "What is the total mark allocation for Question Five, and how is it distributed across its subsections?",
+      "answerable": true,
+      "expected_key_points": [
+        "Question five carries a total of 20 marks.",
+        "The question is divided into four parts (a, b, c, d) with mark allocations of 6, 4, 6, and 4 respectively."
+      ],
+      "expected_documents": [
+        "COSC 434 (1).pdf"
+      ],
+      "expected_pages": [
+        3
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434 (1).pdf p.3 (exam paper: asks about the paper)",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a021",
+      "question": "Which exam paper is this page from and what is the final question presented?",
+      "answerable": true,
+      "expected_key_points": [
+        "The page is page 3 of 3 for the COSC 434 exam paper.",
+        "Question Five is the final question presented on this page."
+      ],
+      "expected_documents": [
+        "COSC 434 (1).pdf"
+      ],
+      "expected_pages": [
+        3
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434 (1).pdf p.3 (exam paper: asks about the paper)",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a030",
+      "question": "What are the scheduled date and time duration for the COSC 434 exam?",
+      "answerable": true,
+      "expected_key_points": [
+        "The duration of the exam is 2 hours.",
+        "The exam took place on Tuesday, 21/09/2021."
+      ],
+      "expected_documents": [
+        "COSC 434 (2).pdf"
+      ],
+      "expected_pages": [
+        1
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434 (2).pdf p.1 (exam paper: asks about the paper)",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a031",
+      "question": "How is the mark distribution structured for the exam sections in this paper?",
+      "answerable": true,
+      "expected_key_points": [
+        "Section A consists of a single question worth 30 marks.",
+        "Section B requires students to answer any two questions, each worth 20 marks."
+      ],
+      "expected_documents": [
+        "COSC 434 (2).pdf"
+      ],
+      "expected_pages": [
+        1
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434 (2).pdf p.1 (exam paper: asks about the paper)",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a040",
+      "question": "How many marks are assigned to Questions Three, Four, and Five in this exam paper?",
+      "answerable": true,
+      "expected_key_points": [
+        "Question Three carries 20 marks total.",
+        "Question Four carries 20 marks total.",
+        "Question Five carries 20 marks total."
+      ],
+      "expected_documents": [
+        "COSC 434 (2).pdf"
+      ],
+      "expected_pages": [
+        2
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434 (2).pdf p.2 (exam paper: asks about the paper)",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a041",
+      "question": "What are some of the technical topics covered in the questions on this page?",
+      "answerable": true,
+      "expected_key_points": [
+        "The document covers topics including EJB containers, CCM CORBA components, BOA vs POA, CLR vs JVM, MSIL vs Java bytecode, OSGi components, and Web service protocols."
+      ],
+      "expected_documents": [
+        "COSC 434 (2).pdf"
+      ],
+      "expected_pages": [
+        2
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434 (2).pdf p.2 (exam paper: asks about the paper)",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a050",
+      "question": "What is the difference between SOAP and WSDL in the context of web services?",
+      "answerable": true,
+      "expected_key_points": [
+        "SOAP is a protocol for exchanging structured information in web services.",
+        "WSDL is an XML-based language used to describe the functionality of web services."
+      ],
+      "expected_documents": [
+        "COSC 434 (3).pdf"
+      ],
+      "expected_pages": [
+        1
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434 (3).pdf p.1",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a051",
+      "question": "How long is the examination for Component Based Architectures, and how many marks is Section A worth?",
+      "answerable": true,
+      "expected_key_points": [
+        "It is the duration of the examination.",
+        "It is the total marks allocated to Section A."
+      ],
+      "expected_documents": [
+        "COSC 434 (3).pdf"
+      ],
+      "expected_pages": [
+        1
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434 (3).pdf p.1",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a060",
+      "question": "What is the difference between BOA and POA?",
+      "answerable": true,
+      "expected_key_points": [
+        "BOA stands for Basic Object Adapter.",
+        "POA stands for Portable Object Adapter."
+      ],
+      "expected_documents": [
+        "COSC 434 (3).pdf"
+      ],
+      "expected_pages": [
+        2
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434 (3).pdf p.2",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a061",
+      "question": "What is the difference between the CLR and the JVM?",
+      "answerable": true,
+      "expected_key_points": [
+        "CLR is for Microsoft .NET applications.",
+        "JVM is for Java applications."
+      ],
+      "expected_documents": [
+        "COSC 434 (3).pdf"
+      ],
+      "expected_pages": [
+        2
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434 (3).pdf p.2",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a070",
+      "question": "What are the instructions and time duration for the COSC 434 exam?",
+      "answerable": true,
+      "expected_key_points": [
+        "The exam duration is 2 hours.",
+        "Students must answer Question 1 and any other two questions."
+      ],
+      "expected_documents": [
+        "COSC 434 Exam Draft.pdf"
+      ],
+      "expected_pages": [
+        1
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434 Exam Draft.pdf p.1 (exam paper: asks about the paper)",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a071",
+      "question": "How are the marks distributed across the sections of this exam paper?",
+      "answerable": true,
+      "expected_key_points": [
+        "Question 1 is worth 30 marks.",
+        "Questions 2 and beyond are part of Section B, which is worth 40 marks."
+      ],
+      "expected_documents": [
+        "COSC 434 Exam Draft.pdf"
+      ],
+      "expected_pages": [
+        1
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434 Exam Draft.pdf p.1 (exam paper: asks about the paper)",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a080",
+      "question": "How many marks are assigned to each of the questions numbered three, four, and five on this exam paper?",
+      "answerable": true,
+      "expected_key_points": [
+        "Question Three is worth 20 marks total.",
+        "Question Four is worth 20 marks total.",
+        "Question Five is worth 20 marks total."
+      ],
+      "expected_documents": [
+        "COSC 434 Exam Draft.pdf"
+      ],
+      "expected_pages": [
+        2
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434 Exam Draft.pdf p.2 (exam paper: asks about the paper)",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a081",
+      "question": "What are the primary topics covered across questions three, four, and five of the exam?",
+      "answerable": true,
+      "expected_key_points": [
+        "Question Three covers Java Web components, CORBA, and CCM.",
+        "Question Four covers asynchronous delegates, OSGi component infrastructure, and software component characteristics.",
+        "Question Five covers MS DCOM, Web services, and component-oriented programming."
+      ],
+      "expected_documents": [
+        "COSC 434 Exam Draft.pdf"
+      ],
+      "expected_pages": [
+        2
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434 Exam Draft.pdf p.2 (exam paper: asks about the paper)",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a090",
+      "question": "What are the logistics and course details for the provided examination paper?",
+      "answerable": true,
+      "expected_key_points": [
+        "The exam is for the course COSC 434: Component Based Architectures.",
+        "The exam duration is 2 hours.",
+        "The exam date is Monday, 11/12/2023."
+      ],
+      "expected_documents": [
+        "COSC 434.pdf"
+      ],
+      "expected_pages": [
+        1
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434.pdf p.1 (exam paper: asks about the paper)",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a091",
+      "question": "What is the structure and marking scheme of the COSC 434 examination paper?",
+      "answerable": true,
+      "expected_key_points": [
+        "The exam consists of two sections: Section A and Section B.",
+        "Section A is compulsory and carries 30 marks.",
+        "Section B requires students to answer two questions out of the available options and carries 20 marks per question."
+      ],
+      "expected_documents": [
+        "COSC 434.pdf"
+      ],
+      "expected_pages": [
+        1
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434.pdf p.1 (exam paper: asks about the paper)",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a100",
+      "question": "What is the point distribution for the final three questions on the exam paper?",
+      "answerable": true,
+      "expected_key_points": [
+        "Question Three carries 20 marks total.",
+        "Question Four carries 20 marks total.",
+        "Question Five carries 20 marks total."
+      ],
+      "expected_documents": [
+        "COSC 434.pdf"
+      ],
+      "expected_pages": [
+        2
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434.pdf p.2 (exam paper: asks about the paper)",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a101",
+      "question": "Which strategies must be explained in part (c) of Question Four?",
+      "answerable": true,
+      "expected_key_points": [
+        "Question 4c asks the student to explain four different strategies in component-oriented programming.",
+        "The strategies are distributed processing, artificial intelligence, parallel processing, and divide and conquer."
+      ],
+      "expected_documents": [
+        "COSC 434.pdf"
+      ],
+      "expected_pages": [
+        2
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from COSC 434.pdf p.2 (exam paper: asks about the paper)",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a110",
+      "question": "Which units are listed for the EB1A programme in SEM1-26/27?",
+      "answerable": true,
+      "expected_key_points": [
+        "COSC 428, COSC 434, COSC 435, COSC 451, COSC 464, COSC 472, and COSC 482."
+      ],
+      "expected_documents": [
+        "IMG-20260831-WA0009.jpg"
+      ],
+      "expected_pages": [
+        1
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from IMG-20260831-WA0009.jpg p.1",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a111",
+      "question": "What is the requested action for the units listed in the Y4S1 semester?",
+      "answerable": true,
+      "expected_key_points": [
+        "Drop"
+      ],
+      "expected_documents": [
+        "IMG-20260831-WA0009.jpg"
+      ],
+      "expected_pages": [
+        1
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from IMG-20260831-WA0009.jpg p.1",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a120",
+      "question": "How many lecture, tutorial, and practical hours are required for the User Interface Design course?",
+      "answerable": true,
+      "expected_key_points": [
+        "30 lecture hours",
+        "0 tutorial hours",
+        "30 practical hours"
+      ],
+      "expected_documents": [
+        "IMG-20260901-WA0073.jpg"
+      ],
+      "expected_pages": [
+        1
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from IMG-20260901-WA0073.jpg p.1",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a121",
+      "question": "What is the requirement for selecting units under the 'OPTIONS' section of the Year Four Semester One curriculum?",
+      "answerable": true,
+      "expected_key_points": [
+        "Students must select one unit from either the software or hardware specialization areas."
+      ],
+      "expected_documents": [
+        "IMG-20260901-WA0073.jpg"
+      ],
+      "expected_pages": [
+        1
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from IMG-20260901-WA0073.jpg p.1",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a130",
+      "question": "What must the agent do after completing each phase of the project?",
+      "answerable": true,
+      "expected_key_points": [
+        "Update the \"Progress Log\" in the ROADMAP.md file.",
+        "Commit the changes."
+      ],
+      "expected_documents": [
+        "JARVIS_SCHOOL_ROADMAP.md"
+      ],
+      "expected_pages": [
+        1
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from JARVIS_SCHOOL_ROADMAP.md p.1",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a131",
+      "question": "Where should the product brief and the roadmap file be saved?",
+      "answerable": true,
+      "expected_key_points": [
+        "The product brief is located in docs/JARVIS_SCHOOL_SPEC.md.",
+        "The roadmap file is located in the repository root as ROADMAP.md."
+      ],
+      "expected_documents": [
+        "JARVIS_SCHOOL_ROADMAP.md"
+      ],
+      "expected_pages": [
+        1
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from JARVIS_SCHOOL_ROADMAP.md p.1",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a140",
+      "question": "What should be checked before asking questions about the project?",
+      "answerable": true,
+      "expected_key_points": [
+        "Inspect repository, git history, Docker config, running containers, env files, Tailscale status, and Android project first.",
+        "Only ask when information is unavailable and blocks progress."
+      ],
+      "expected_documents": [
+        "JARVIS_SCHOOL_ROADMAP.md"
+      ],
+      "expected_pages": [
+        2
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from JARVIS_SCHOOL_ROADMAP.md p.2",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a141",
+      "question": "What is the non-negotiable rule regarding the handling of secrets?",
+      "answerable": true,
+      "expected_key_points": [
+        "Secrets must never reach the Android APK, source control, logs, or client responses.",
+        "Calls requiring credentials must be routed through the backend."
+      ],
+      "expected_documents": [
+        "JARVIS_SCHOOL_ROADMAP.md"
+      ],
+      "expected_pages": [
+        2
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from JARVIS_SCHOOL_ROADMAP.md p.2",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a150",
+      "question": "How are deterministic questions handled by the system?",
+      "answerable": true,
+      "expected_key_points": [
+        "They query the database directly.",
+        "They do not go through the LLM."
+      ],
+      "expected_documents": [
+        "JARVIS_SCHOOL_ROADMAP.md"
+      ],
+      "expected_pages": [
+        3
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from JARVIS_SCHOOL_ROADMAP.md p.3",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "a151",
+      "question": "What is the realistic timeframe for completing the full v1 version of this project?",
+      "answerable": true,
+      "expected_key_points": [
+        "14–20 calendar weeks.",
+        "Based on a commitment of 10–15 focused hours per week."
+      ],
+      "expected_documents": [
+        "JARVIS_SCHOOL_ROADMAP.md"
+      ],
+      "expected_pages": [
+        3
+      ],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested from JARVIS_SCHOOL_ROADMAP.md p.3",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "u00",
+      "question": "What is the recommended textbook for COSC 428 Operating Systems Design?",
+      "answerable": false,
+      "expected_key_points": [],
+      "expected_documents": [],
+      "expected_pages": [],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested as unanswerable — check it really is absent from your material",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "u01",
+      "question": "Which faculty member is teaching COSC 451 Advanced Database Systems during the 2026/2027 semester?",
+      "answerable": false,
+      "expected_key_points": [],
+      "expected_documents": [],
+      "expected_pages": [],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested as unanswerable — check it really is absent from your material",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "u02",
+      "question": "What are the specific laboratory safety protocols for the COSC 482 Computer System Project I practical sessions?",
+      "answerable": false,
+      "expected_key_points": [],
+      "expected_documents": [],
+      "expected_pages": [],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested as unanswerable — check it really is absent from your material",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "u03",
+      "question": "Are there any specific hardware requirements for students enrolled in COSC 435 User Interface Design?",
+      "answerable": false,
+      "expected_key_points": [],
+      "expected_documents": [],
+      "expected_pages": [],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested as unanswerable — check it really is absent from your material",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "u04",
+      "question": "Which university building hosts the lectures for the COSC 472 Strategic Information Systems course?",
+      "answerable": false,
+      "expected_key_points": [],
+      "expected_documents": [],
+      "expected_pages": [],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested as unanswerable — check it really is absent from your material",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "u05",
+      "question": "What are the prerequisites for the elective courses offered under the Software Engineering (SOF) specialization?",
+      "answerable": false,
+      "expected_key_points": [],
+      "expected_documents": [],
+      "expected_pages": [],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested as unanswerable — check it really is absent from your material",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "u06",
+      "question": "How many credits are required to complete the B.Sc. in Computer Science program at Chuka University?",
+      "answerable": false,
+      "expected_key_points": [],
+      "expected_documents": [],
+      "expected_pages": [],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested as unanswerable — check it really is absent from your material",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "u07",
+      "question": "What is the grading policy or percentage breakdown for the practical components of COSC 435?",
+      "answerable": false,
+      "expected_key_points": [],
+      "expected_documents": [],
+      "expected_pages": [],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested as unanswerable — check it really is absent from your material",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "u08",
+      "question": "Can you provide the reading list for the COSC 464 Cryptography and Computer Security unit?",
+      "answerable": false,
+      "expected_key_points": [],
+      "expected_documents": [],
+      "expected_pages": [],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested as unanswerable — check it really is absent from your material",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "u09",
+      "question": "What is the official deadline for the mid-semester continuous assessment test for COSC 451?",
+      "answerable": false,
+      "expected_key_points": [],
+      "expected_documents": [],
+      "expected_pages": [],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested as unanswerable — check it really is absent from your material",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "u10",
+      "question": "Which software platforms or IDEs are mandatory for the implementation of the Java CORBA components in the curriculum?",
+      "answerable": false,
+      "expected_key_points": [],
+      "expected_documents": [],
+      "expected_pages": [],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested as unanswerable — check it really is absent from your material",
+      "approved": false,
+      "source": "suggested"
+    },
+    {
+      "id": "u11",
+      "question": "Are there any internships or industrial attachment opportunities listed for students in their fourth year of the Computer Science program?",
+      "answerable": false,
+      "expected_key_points": [],
+      "expected_documents": [],
+      "expected_pages": [],
+      "unit": null,
+      "doc_type": null,
+      "notes": "suggested as unanswerable — check it really is absent from your material",
+      "approved": false,
+      "source": "suggested"
+    }
+  ]
+}

@@ -20,12 +20,19 @@ from app.models import Course, Document, DocumentPage
 logger = logging.getLogger(__name__)
 
 DocType = Literal[
-    "course_outline", "lecture_notes", "past_paper", "cat", "assignment", "timetable", "other"
+    "course_outline",
+    "lecture_notes",
+    "past_paper",
+    "cat",
+    "assignment",
+    "timetable",
+    "transcript",
+    "other",
 ]
 
 _PROMPT = (
     "Classify this university document. Choose exactly one doc_type from: "
-    "course_outline, lecture_notes, past_paper, cat, assignment, timetable, other. "
+    "course_outline, lecture_notes, past_paper, cat, assignment, timetable, transcript, other. "
     "Then, from the list of the student's courses, identify which course this document "
     "belongs to and return its exact code in course_code (empty string if you can't tell). "
     "Set course_confidence 0..1. Judge only from the text; do not invent a course."
@@ -36,6 +43,26 @@ class DocumentClassification(BaseModel):
     doc_type: DocType = "other"
     course_code: str = ""
     course_confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+
+
+# A filename is weak evidence in general, but for these two types it is
+# strong: nobody names a file "scheduled_timetable_report" by accident. It also
+# matters more than usual, because these types are excluded from RAG chunking —
+# misclassifying a timetable as "other" put it in the retrieval corpus, where a
+# fuzzy match can beat the SQL that actually knows the answer.
+_FILENAME_HINTS: tuple[tuple[tuple[str, ...], DocType], ...] = (
+    (("timetable", "time_table", "time table", "schedule", "scheduled"), "timetable"),
+    (("transcript", "results slip", "academic record"), "transcript"),
+)
+
+
+def doc_type_from_filename(filename: str) -> DocType | None:
+    """A confident type from the filename alone, or None."""
+    lowered = filename.lower()
+    for needles, doc_type in _FILENAME_HINTS:
+        if any(needle in lowered for needle in needles):
+            return doc_type
+    return None
 
 
 def _normalize_code(code: str) -> str:
@@ -79,6 +106,17 @@ async def classify_document(
         .all()
     )
     text = "\n".join(p.text for p in pages).strip()[:3000]
+
+    # The filename settles timetables and transcripts before spending a model
+    # call, and overrides the model when it disagrees. These two types decide
+    # whether a document enters the retrieval corpus at all, so getting them
+    # wrong puts a timetable where a fuzzy match can beat the SQL that actually
+    # knows the answer.
+    from_name = doc_type_from_filename(document.filename)
+    if from_name is not None:
+        document.doc_type = from_name
+        await session.flush()
+
     if not text:
         return
 
@@ -96,7 +134,8 @@ async def classify_document(
     ]
     result = await brain.reason(messages, response_model=DocumentClassification, role="extraction")
 
-    document.doc_type = result.doc_type
+    if from_name is None:
+        document.doc_type = result.doc_type
     if document.course_id is None and result.course_confidence >= 0.5:
         match = await _match_course(session, document.user_id, result.course_code)
         if match is not None:
