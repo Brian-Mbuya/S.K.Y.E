@@ -4,19 +4,19 @@
   "cases": 40,
   "metrics": {
     "retrieval_hit_at_k": {
-      "hit": 23,
+      "hit": 25,
       "of": 28,
-      "pct": 82.1
+      "pct": 89.3
     },
     "key_point_coverage": {
-      "hit": 56,
+      "hit": 55,
       "of": 59,
-      "pct": 94.9
+      "pct": 93.2
     },
     "citation_correctness": {
-      "hit": 11,
+      "hit": 15,
       "of": 28,
-      "pct": 39.3
+      "pct": 53.6
     },
     "abstention": {
       "hit": 12,
@@ -38,7 +38,7 @@
         "COSC 434.pdf p.2",
         "COSC 434 (3).pdf p.1"
       ],
-      "answer": "The provided exam papers show two different sittings for COSC 434, both with a duration of 2 hours:\n\n- **COSC 434.pdf**: Scheduled for **Monday, 11/12/2023**, from **2:30 P.M. – 4:30 P.M.**\n- **COSC 434 (2).pdf** (and **COSC 434 (3).pdf**): Scheduled for **Tuesday, 21/09/2021**, from **8:30 A.M. – 10:30 A.M.**",
+      "answer": "The documents show two different exam sittings, though both specify a duration of 2 hours:\n\n- According to **COSC 434.pdf**, the exam was scheduled for **Monday, 11/12/2023, from 2:30 P.M. to 4:30 P.M.**\n- According to **COSC 434 (2).pdf**, the exam was scheduled for **Tuesday, 21/09/2021, from 8:30 A.M. to 10:30 A.M.**",
       "grounded": true,
       "cited": [
         "COSC 434.pdf p.1",
@@ -47,8 +47,12 @@
       "key_points_covered": 1,
       "key_points_total": 2,
       "citation_correct": false,
+      "unsupported_citations": [
+        "COSC 434.pdf p.1",
+        "COSC 434 (2).pdf p.1"
+      ],
       "abstention_correct": null,
-      "latency_ms": 7376,
+      "latency_ms": 9874,
       "error": null
     },
     {
@@ -64,19 +68,20 @@
         "COSC 434 (3).pdf p.1",
         "COSC 434.pdf p.1"
       ],
-      "answer": "Across all provided exam papers, the point value for **Question 1 is 30 Marks**.\n\nThe instructions for answering questions vary slightly depending on the exam paper:\n\n* **March 2021 papers:** The instructions state to **\"Answer Question 1 and Any Other Two\"** (with Section B specifying to attempt any two questions).\n* **September 2021 and December 2023 papers:** The instructions are divided by section:\n  * **Section A:** \"Answer all questions in this section\" (noted as \"COMPULSORY\" in the December 2023 paper).\n  * **Section B:** \"Answer any TWO questions from this section\".",
+      "answer": "The point value for Question 1 is **30 Marks** across all exam papers. \n\nThe instructions vary slightly depending on the sitting:\n* **March 2021 exams:** \"Answer Question 1 and Any Other Two.\"\n* **September 2021 and December 2023 exams:** Section A instructs to \"Answer all questions in this section\" (with Question 1 being the only question in Section A), and Section B instructs to \"Answer any TWO questions from this section.\"",
       "grounded": true,
       "cited": [
         "COSC 434 Exam Draft.pdf p.1",
-        "COSC 434 (1).pdf p.1",
-        "COSC 434 (2).pdf p.1",
         "COSC 434.pdf p.1"
       ],
       "key_points_covered": 3,
       "key_points_total": 3,
       "citation_correct": false,
+      "unsupported_citations": [
+        "COSC 434.pdf p.1"
+      ],
       "abstention_correct": null,
-      "latency_ms": 7020,
+      "latency_ms": 7673,
       "error": null
     },
     {
@@ -92,17 +97,19 @@
         "COSC 434 (1).pdf p.2",
         "COSC 434 Exam Draft.pdf p.2"
       ],
-      "answer": "The requirement for Section B is to attempt (or answer) any **two** questions. The total marks available for Section B are **40 marks** (each question is worth 20 marks).",
+      "answer": "For Section B, the requirement is to answer (or attempt) any two questions, for a total of 40 marks available (each question is worth 20 marks).",
       "grounded": true,
       "cited": [
-        "COSC 434 Exam Draft.pdf p.1",
-        "COSC 434 (1).pdf p.2"
+        "COSC 434 Exam Draft.pdf p.1"
       ],
       "key_points_covered": 2,
       "key_points_total": 2,
       "citation_correct": false,
+      "unsupported_citations": [
+        "COSC 434 Exam Draft.pdf p.1"
+      ],
       "abstention_correct": null,
-      "latency_ms": 5552,
+      "latency_ms": 10133,
       "error": null
     },
     {
@@ -118,25 +125,26 @@
         "COSC 434 (2).pdf p.2",
         "COSC 434 (3).pdf p.2"
       ],
-      "answer": "Depending on the specific exam paper, the questions on page 2 cover several broad computer science topics:\n\n### From the 2-page exam papers (COSC 434 (2).pdf and COSC 434 (3).pdf):\n* **Component-Based Software Engineering & Frameworks:** EJB containers, CORBA Component Model (CCM), Basic Object Adapter (BOA) vs. Portable Object Adapter (POA), and OSGi component models and programming.\n* **Virtual Machines and Execution Environments:** Comparisons between CLR and JVM, as well as MSIL and Java bytecode.\n* **Distributed and Parallel Computing / Algorithmic Paradigms:** Distributed processing, parallel processing, artificial intelligence, and divide-and-conquer strategies in component-oriented programming.\n* **Web Services:** Web service protocol stacks, port types, and comparisons between CORBA and Web services.\n\n---\n\n### From the 3-page exam paper (COSC 434 (1).pdf):\n* **Component-Based Modeling and Design:** Component charts, software component characteristics, and designing applications with session and entity beans.\n* **Java and Enterprise Components:** Enterprise JavaBeans (EJB) vs. JavaBeans, local vs. remote interfaces, and stateful session bean design.\n* **Middleware and Distributed Objects:** Java CORBA components, BOA vs. POA, and CCM packaging, assembling, and deployment.\n* **Client–Server & Concurrency:** Asynchronous delegates and callback mechanisms.\n* **OSGi Technology:** Component models, connection models, deployment models, and OSGi service development.",
+      "answer": "Based on page 2 of the exam paper (COSC 434), the questions cover the following broad computer science topics:\n\n- **Enterprise JavaBeans (EJB):** The workings and role of the EJB container.\n- **CORBA and Component Models:** CCM CORBA component communications, BOA versus POA adapters, and comparisons between CORBA and Web services.\n- **Virtual Machines and Intermediate Representations:** Execution environments and bytecodes, specifically comparing the Common Language Runtime (CLR) with the Java Virtual Machine (JVM), and Microsoft Intermediate Language (MSIL) with Java bytecode.\n- **OSGi Component Framework:** OSGi component connection models and the discipline required in component-oriented programming.\n- **Computational and Programming Strategies:** Applications of distributed processing, artificial intelligence, parallel processing, and divide and conquer in component-oriented programming.\n- **Web Services:** Web service protocol stacks and Web service port types.",
       "grounded": true,
       "cited": [
-        "COSC 434 (1).pdf p.2",
-        "COSC 434 (2).pdf p.2",
-        "COSC 434 (3).pdf p.2"
+        "COSC 434 (2).pdf p.2"
       ],
       "key_points_covered": 1,
       "key_points_total": 1,
       "citation_correct": false,
+      "unsupported_citations": [
+        "COSC 434 (2).pdf p.2"
+      ],
       "abstention_correct": null,
-      "latency_ms": 7902,
+      "latency_ms": 11466,
       "error": null
     },
     {
       "case_id": "a020",
       "question": "What is the total mark allocation for Question Five, and how is it distributed across its subsections?",
       "answerable": true,
-      "retrieval_hit": false,
+      "retrieval_hit": true,
       "retrieved": [
         "COSC 434 (2).pdf p.2",
         "COSC 434 (3).pdf p.2",
@@ -145,17 +153,20 @@
         "COSC 434 Exam Draft.pdf p.2",
         "JARVIS_SCHOOL_ROADMAP.md p.15"
       ],
-      "answer": "The total mark allocation for Question Five is **20 marks** across the documents, but the distribution across subsections differs between versions:\n\n* **COSC 434 (and copies 2 & 3):**\n  * **a)** 6 Marks\n  * **b)** 6 Marks\n  * **c)** 8 Marks\n\n* **COSC 434 Exam Draft:**\n  * **a)** 6 Marks\n  * **b)** 4 Marks\n  * **c)** 6 Marks\n  * **d)** 4 Marks",
+      "answer": "The documents provide two different versions of Question Five, though both allocate a total of 20 marks:\n\n- In **COSC 434**, the 20 marks are distributed across three subsections:\n  - **a)** 6 marks\n  - **b)** 6 marks\n  - **c)** 8 marks\n\n- In **COSC 434 Exam Draft**, the 20 marks are distributed across four subsections:\n  - **a)** 6 marks\n  - **b)** 4 marks\n  - **c)** 6 marks\n  - **d)** 4 marks",
       "grounded": true,
       "cited": [
-        "COSC 434.pdf p.2",
+        "COSC 434 (2).pdf p.2",
         "COSC 434 Exam Draft.pdf p.2"
       ],
-      "key_points_covered": 1,
+      "key_points_covered": 2,
       "key_points_total": 2,
       "citation_correct": false,
+      "unsupported_citations": [
+        "COSC 434 (2).pdf p.2"
+      ],
       "abstention_correct": null,
-      "latency_ms": 5660,
+      "latency_ms": 6297,
       "error": null
     },
     {
@@ -171,7 +182,7 @@
         "COSC 434 (2).pdf p.1",
         "COSC 434.pdf p.1"
       ],
-      "answer": "The passages contain two different sittings of the exam paper for **COSC 434: COMPONENT BASED ARCHITECTURES** from Chuka University:\n\n1. **COSC 434 (2).pdf**: Bachelor of Science in Computer Science, dated Tuesday 21/09/2021.\n2. **COSC 434.pdf**: Bachelor of Science in Applied Computer Science, dated Monday 11/12/2023.\n\nOn page 2 of both exam papers, the final question presented is:\n**Question Five (c): \"List four port Types of Web service. [8 Marks]\"**",
+      "answer": "The provided material contains two different sittings of the **COSC 434: Component Based Architectures** examination from Chuka University:\n\n- **COSC 434 (2).pdf**: Examination for Bachelor of Science in Computer Science, dated **Tuesday 21/09/2021**.\n- **COSC 434.pdf**: Examination for Bachelor of Science in Applied Computer Science, dated **Monday 11/12/2023**.\n\nOn page 2 of both papers, the final question presented is:\n**Question Five (c)**: \"List four port Types of Web service. [8 Marks]\"",
       "grounded": true,
       "cited": [
         "COSC 434 (2).pdf p.2",
@@ -179,11 +190,17 @@
         "COSC 434 (2).pdf p.1",
         "COSC 434.pdf p.1"
       ],
-      "key_points_covered": 2,
+      "key_points_covered": 0,
       "key_points_total": 2,
       "citation_correct": false,
+      "unsupported_citations": [
+        "COSC 434 (2).pdf p.2",
+        "COSC 434.pdf p.2",
+        "COSC 434 (2).pdf p.1",
+        "COSC 434.pdf p.1"
+      ],
       "abstention_correct": null,
-      "latency_ms": 8544,
+      "latency_ms": 9974,
       "error": null
     },
     {
@@ -199,19 +216,22 @@
         "COSC 434 (3).pdf p.2",
         "COSC 434 (3).pdf p.1"
       ],
-      "answer": "The duration for the COSC 434 exam across all provided papers is 2 hours, but the scheduled dates and times vary across different exam sittings:\n\n- **COSC 434.pdf**: Monday, 11/12/2023, from 2:30 P.M. – 4:30 P.M. (Duration: 2 hours).\n- **COSC 434 (1).pdf**: Wednesday, 24/03/2021, from 2:30 P.M. – 4:30 P.M. (Duration: 2 hours).\n- **COSC 434 (2).pdf** (and **COSC 434 (3).pdf**): Tuesday, 21/09/2021, from 8:30 A.M. – 10:30 A.M. (Duration: 2 hours).",
+      "answer": "The documents list different exam sittings for COSC 434. In all papers, the duration is 2 hours, but the scheduled dates and times vary:\n\n- **COSC 434.pdf**: Monday, 11/12/2023, from 2:30 P.M. to 4:30 P.M.\n- **COSC 434 (2).pdf**: Tuesday, 21/09/2021, from 8:30 A.M. to 10:30 A.M.\n- **COSC 434 (1).pdf**: Wednesday, 24/03/2021, from 2:30 P.M. to 4:30 P.M.",
       "grounded": true,
       "cited": [
         "COSC 434.pdf p.1",
         "COSC 434 (2).pdf p.1",
-        "COSC 434 (1).pdf p.1",
-        "COSC 434 (3).pdf p.1"
+        "COSC 434 (1).pdf p.1"
       ],
       "key_points_covered": 2,
       "key_points_total": 2,
       "citation_correct": false,
+      "unsupported_citations": [
+        "COSC 434.pdf p.1",
+        "COSC 434 (1).pdf p.1"
+      ],
       "abstention_correct": null,
-      "latency_ms": 5635,
+      "latency_ms": 5841,
       "error": null
     },
     {
@@ -227,7 +247,7 @@
         "COSC 434 (2).pdf p.1",
         "COSC 434 (3).pdf p.2"
       ],
-      "answer": "The examination is divided into two sections:\n\n- **Section A (Compulsory):** Consists of Question One, which is worth **30 marks** (covering subparts (a) through (f)).\n- **Section B:** Candidates must answer any two questions out of Questions Two, Three, Four, and Five. Each question in this section is worth **20 marks** (totaling 40 marks).",
+      "answer": "The exam is structured into two sections:\n\n• **Section A** is compulsory (answer all questions) and consists of Question One, worth **30 marks**.\n• **Section B** requires answering any two questions out of the options provided (Questions Two through Five), with each question worth **20 marks** (totaling **40 marks** for the section).",
       "grounded": true,
       "cited": [
         "COSC 434 (2).pdf p.2",
@@ -236,8 +256,12 @@
       "key_points_covered": 2,
       "key_points_total": 2,
       "citation_correct": false,
+      "unsupported_citations": [
+        "COSC 434 (2).pdf p.2",
+        "COSC 434.pdf p.1"
+      ],
       "abstention_correct": null,
-      "latency_ms": 4921,
+      "latency_ms": 5597,
       "error": null
     },
     {
@@ -253,16 +277,17 @@
         "COSC 434 (3).pdf p.2",
         "COSC 434 (1).pdf p.2"
       ],
-      "answer": "Each of the questions is assigned 20 marks:\n\n- **Question Three:** 20 marks\n- **Question Four:** 20 marks\n- **Question Five:** 20 marks",
+      "answer": "Each of Questions Three, Four, and Five is assigned 20 marks.",
       "grounded": true,
       "cited": [
         "COSC 434 Exam Draft.pdf p.2"
       ],
       "key_points_covered": 3,
       "key_points_total": 3,
-      "citation_correct": false,
+      "citation_correct": true,
+      "unsupported_citations": [],
       "abstention_correct": null,
-      "latency_ms": 4919,
+      "latency_ms": 4668,
       "error": null
     },
     {
@@ -278,26 +303,24 @@
         "COSC 434 (1).pdf p.2",
         "COSC 434 (3).pdf p.1"
       ],
-      "answer": "Depending on which exam paper page is referenced, the questions cover the following technical topics:\n\n**COSC 434 / COSC 434 (2), Page 2:**\n* **Enterprise JavaBeans (EJB):** How the EJB container works.\n* **CORBA and CCM:** Communications between CCM CORBA components, differences between BOA and POA, and comparing CORBA to Web services.\n* **Execution Environments & Bytecode:** Differences between CLR and JVM, and MSIL versus Java bytecode.\n* **OSGi Technology:** The OSGi component connection model and discipline required in OSGi component-oriented programming.\n* **Programming Strategies:** Distributed processing, artificial intelligence, parallel processing, and divide and conquer in component-oriented programming.\n* **Web Services:** Protocol stacks, port types, and comparison with CORBA.\n\n**COSC 434 (1), Page 2:**\n* **Component-Based Systems & Modeling:** Component charts for system design and essential characteristics of software components.\n* **EJB & JavaBeans:** Differences between EJB and JavaBeans, local vs. remote EJB interfaces, and designing session/entity beans.\n* **CORBA & CCM:** Java CORBA component design, BOA vs. POA, and CCM packaging, assembling, and deployment.\n* **OSGi Infrastructure:** Component, connection, and deployment models, and developing an OSGi service component.\n* **Asynchronous Communication:** Client programs using asynchronous delegates for server callbacks.\n\n**COSC 434 (3), Page 1:**\n* **Web Services:** Differences between SOAP and WSDL.\n* **Component-Based Software Engineering (CBSE):** Deployment models, forms of components, development activities, software dependability, and UML modeling support.\n* **JavaBeans & EJB:** Bean events, strengths/limitations of JavaBeans, and EJB component infrastructure.",
+      "answer": "Based on the questions on page 2 of the COSC 434 exam paper, the technical topics covered include:\n\n- **Enterprise JavaBeans (EJB):** How the EJB container works.\n- **CORBA and CCM:** Communications between CCM (CORBA Component Model) components, and differences between BOA and POA.\n- **Virtual Machines and Intermediate Languages:** Differences between CLR and JVM, and differences between MSIL and Java bytecode.\n- **OSGi Component Technology:** The OSGi component connection model and programmer discipline required in component-oriented programming.\n- **Component-Oriented Programming Strategies:** Distributed processing, artificial intelligence, parallel processing, and divide and conquer.\n- **Web Services:** Protocol stack for Web services, differences between CORBA and Web services, and Web service port types.",
       "grounded": true,
       "cited": [
-        "COSC 434 (2).pdf p.2",
-        "COSC 434.pdf p.2",
-        "COSC 434 (1).pdf p.2",
-        "COSC 434 (3).pdf p.1"
+        "COSC 434 (2).pdf p.2"
       ],
       "key_points_covered": 1,
       "key_points_total": 1,
-      "citation_correct": false,
+      "citation_correct": true,
+      "unsupported_citations": [],
       "abstention_correct": null,
-      "latency_ms": 10382,
+      "latency_ms": 15268,
       "error": null
     },
     {
       "case_id": "a070",
       "question": "What are the instructions and time duration for the COSC 434 exam?",
       "answerable": true,
-      "retrieval_hit": false,
+      "retrieval_hit": true,
       "retrieved": [
         "COSC 434.pdf p.1",
         "COSC 434 (2).pdf p.2",
@@ -306,18 +329,20 @@
         "COSC 434 (2).pdf p.1",
         "COSC 434.pdf p.2"
       ],
-      "answer": "Across all provided exam papers, the **time duration** is **2 Hours** [COSC 434 (1).pdf, page 1; COSC 434.pdf, page 1; COSC 434 (2).pdf, page 1].\n\nThe instructions across the different exam sittings are:\n- **COSC 434 (1).pdf (March 24, 2021):** \"ANSWER QUESTION 1 AND ANY OTHER TWO\" [COSC 434 (1).pdf, page 1].\n- **COSC 434.pdf (December 11, 2023) and COSC 434 (2).pdf (September 21, 2021):** \n  - **Section A:** Compulsory / Answer all questions in this section (Question One) [COSC 434.pdf, page 1; COSC 434 (2).pdf, page 1].\n  - **Section B:** Answer any two questions from this section [COSC 434.pdf, page 1; COSC 434 (2).pdf, page 1].",
+      "answer": "Based on the exam papers for COSC 434:\n\n* **Time Duration:** 2 Hours\n* **Instructions:** Answer all questions in Section A (Question 1) and any two questions from Section B (or any other two questions).",
       "grounded": true,
       "cited": [
         "COSC 434.pdf p.1",
-        "COSC 434 (1).pdf p.1",
-        "COSC 434 (2).pdf p.1"
+        "COSC 434 (1).pdf p.1"
       ],
       "key_points_covered": 2,
       "key_points_total": 2,
       "citation_correct": false,
+      "unsupported_citations": [
+        "COSC 434.pdf p.1"
+      ],
       "abstention_correct": null,
-      "latency_ms": 6559,
+      "latency_ms": 8219,
       "error": null
     },
     {
@@ -333,7 +358,7 @@
         "COSC 434 (2).pdf p.2",
         "COSC 434 (1).pdf p.2"
       ],
-      "answer": "The exam paper is distributed across two sections totaling 70 marks:\n\n- **Section A**: 30 marks (Question One is compulsory/all questions must be answered).\n- **Section B**: 40 marks (students must answer any two questions, each carrying 20 marks).",
+      "answer": "The marks are distributed as follows:\n\n- **Section A:** 30 marks (a compulsory section consisting of Question One).\n- **Section B:** 40 marks (candidates must answer any two questions, each worth 20 marks).\n\nThe exam is out of a total of 70 marks.",
       "grounded": true,
       "cited": [
         "COSC 434.pdf p.1",
@@ -342,8 +367,12 @@
       "key_points_covered": 2,
       "key_points_total": 2,
       "citation_correct": false,
+      "unsupported_citations": [
+        "COSC 434.pdf p.1",
+        "COSC 434 (1).pdf p.2"
+      ],
       "abstention_correct": null,
-      "latency_ms": 7129,
+      "latency_ms": 19538,
       "error": null
     },
     {
@@ -359,7 +388,7 @@
         "COSC 434 (2).pdf p.2",
         "COSC 434 (3).pdf p.2"
       ],
-      "answer": "Each of questions three, four, and five is assigned 20 marks.",
+      "answer": "Each of Question Three, Question Four, and Question Five is assigned 20 marks.",
       "grounded": true,
       "cited": [
         "COSC 434 Exam Draft.pdf p.2"
@@ -367,8 +396,9 @@
       "key_points_covered": 3,
       "key_points_total": 3,
       "citation_correct": true,
+      "unsupported_citations": [],
       "abstention_correct": null,
-      "latency_ms": 5406,
+      "latency_ms": 23284,
       "error": null
     },
     {
@@ -384,7 +414,7 @@
         "JARVIS_SCHOOL_ROADMAP.md p.13",
         "JARVIS_SCHOOL_ROADMAP.md p.15"
       ],
-      "answer": "The topics differ between the final exam papers and the exam draft:\n\n### In the exam papers (*COSC 434.pdf*, *COSC 434 (2).pdf*, and *COSC 434 (3).pdf*):\n* **Question Three:** CCM CORBA component communication, comparison between BOA and POA, comparison between CLR and JVM, and comparison between MSIL and Java bytecode.\n* **Question Four:** The OSGi component connection model, programmer discipline in OSGi component-oriented programming, and strategies in component-oriented programming (distributed processing, artificial intelligence, parallel processing, and divide and conquer).\n* **Question Five:** Web services (protocol stack, comparison between CORBA and Web services, and port types).\n\n### In *COSC 434 Exam Draft.pdf*:\n* **Question Three:** Designing an online auction application with EJB entity/session beans and Java Web components, designing a Java CORBA calculator component, differences between BOA and POA, and CCM packaging, assembling, and deployment.\n* **Question Four:** Asynchronous delegate client callbacks, OSGi models (component, connection, and deployment models), developing an OSGi fax service component, and essential characteristics of software components.\n* **Question Five:** Comparison of MS DCOM, .NET, and Web services; synchronous vs. asynchronous Web service interactions; component market standards; and goals of component-oriented programming.",
+      "answer": "The exam topics differ between the standard exam paper and the exam draft:\n\n### In **COSC 434.pdf** (Passage 1):\n* **Question Three:** CORBA and CCM component communications, differences between BOA and POA, and comparisons of virtual machines and bytecode (CLR vs. JVM, MSIL vs. Java bytecode).\n* **Question Four:** The OSGi component connection model, programmer discipline in OSGi component-oriented programming, and programming strategies (distributed processing, artificial intelligence, parallel processing, and divide and conquer).\n* **Question Five:** Web services (the protocol stack and port types) and differences between CORBA and Web services.\n\n---\n\n### In **COSC 434 Exam Draft.pdf** (Passage 4):\n* **Question Three:** Application/component design using Enterprise JavaBeans (entity and session beans) and Java CORBA, the difference between BOA and POA, and CCM packaging, assembling, and deployment.\n* **Question Four:** Asynchronous delegate callbacks, OSGi models (component, connection, and deployment models), developing an OSGi fax service component, and essential characteristics of software components.\n* **Question Five:** Comparison of MS DCOM, .NET, and Web services components, synchronous vs. asynchronous interactions with Web services, component standards in component markets, and goals of component-oriented programming.",
       "grounded": true,
       "cited": [
         "COSC 434.pdf p.2",
@@ -393,8 +423,11 @@
       "key_points_covered": 3,
       "key_points_total": 3,
       "citation_correct": false,
+      "unsupported_citations": [
+        "COSC 434.pdf p.2"
+      ],
       "abstention_correct": null,
-      "latency_ms": 7216,
+      "latency_ms": 9248,
       "error": null
     },
     {
@@ -410,7 +443,7 @@
         "Screenshot_20260908-091548.jpg p.1",
         "COSC 434 (2).pdf p.2"
       ],
-      "answer": "The provided material contains two different examination papers for the course **COSC 434: Component Based Architectures** at **Chuka University**, each with different logistics and degree details:\n\n**COSC 434.pdf**:\n* **Degree Awarded**: Bachelor of Science in Applied Computer Science\n* **Stream**: B.SC COMP SCI\n* **Day & Date**: Monday 11/12/2023\n* **Time**: 2.30 P.M. – 4.30 P.M. (Duration: 2 Hours)\n\n**COSC 434 (2).pdf**:\n* **Degree Awarded**: Bachelor of Science in Computer Science\n* **Stream**: COMP SCI. Y4S1\n* **Day & Date**: Tuesday 21/09/2021\n* **Time**: 8.30 A.M. – 10.30 A.M. (Duration: 2 Hours)",
+      "answer": "The provided materials contain two different sittings of the examination paper with differing logistics and course details:\n\n**COSC 434.pdf:**\n* **Institution:** Chuka University\n* **Course Code & Title:** COSC 434: Component Based Architectures\n* **Degree:** Bachelor of Science in Applied Computer Science\n* **Stream:** B.SC COMP SCI\n* **Date & Time:** Monday, 11/12/2023, from 2:30 P.M. – 4:30 P.M.\n* **Duration:** 2 Hours\n\n**COSC 434 (2).pdf:**\n* **Institution:** Chuka University\n* **Course Code & Title:** COSC 434: Component Based Architectures\n* **Degree:** Bachelor of Science in Computer Science\n* **Stream:** COMP SCI. Y4S1\n* **Date & Time:** Tuesday, 21/09/2021, from 8:30 A.M. – 10:30 A.M.\n* **Duration:** 2 Hours",
       "grounded": true,
       "cited": [
         "COSC 434.pdf p.1",
@@ -419,8 +452,11 @@
       "key_points_covered": 3,
       "key_points_total": 3,
       "citation_correct": false,
+      "unsupported_citations": [
+        "COSC 434 (2).pdf p.1"
+      ],
       "abstention_correct": null,
-      "latency_ms": 6042,
+      "latency_ms": 7297,
       "error": null
     },
     {
@@ -436,19 +472,24 @@
         "COSC 434 (2).pdf p.1",
         "Screenshot_20260908-091548.jpg p.1"
       ],
-      "answer": "The COSC 434 examination has a duration of 2 hours and is divided into two sections totaling 70 marks:\n\n- **Section A (Compulsory):** \n  - **Question One (30 Marks):** All sub-questions must be answered:\n    - (a) 6 marks\n    - (b) 4 marks\n    - (c) 6 marks\n    - (d) 4 marks\n    - (e) 6 marks\n    - (f) 4 marks\n\n- **Section B (Optional):** Candidates must answer any **two** questions out of four (Questions Two through Five), each allocated 20 marks (40 marks total):\n  - **Question Two (20 Marks):** (a) 6 marks, (b) 4 marks, (c) 6 marks, (d) 4 marks.\n  - **Question Three (20 Marks):** (a) 6 marks, (b) 4 marks, (c) 6 marks. For part (d), `COSC 434.pdf` allocates 4 marks, whereas `COSC 434 (2).pdf` and `COSC 434 (3).pdf` allocate 6 marks.\n  - **Question Four (20 Marks):** (a) 6 marks, (b) 6 marks, (c) 8 marks.\n  - **Question Five (20 Marks):** (a) 6 marks, (b) 6 marks, (c) 8 marks.",
+      "answer": "The COSC 434 examination has a 2-hour duration and is divided into two sections totaling 70 marks to be attempted:\n\n### **Section A: Compulsory (30 Marks)**\nCandidates must answer all parts of **Question One**:\n* **(a)** 6 Marks\n* **(b)** 4 Marks\n* **(c)** 6 Marks\n* **(d)** 4 Marks\n* **(e)** 6 Marks\n* **(f)** 4 Marks\n\n---\n\n### **Section B: Optional (Answer any TWO questions, 20 Marks each / 40 Marks total)**\nCandidates choose any two questions from Questions Two through Five:\n\n* **Question Two [20 Marks]:**\n  * (a) 6 Marks\n  * (b) 4 Marks\n  * (c) 6 Marks\n  * (d) 4 Marks\n\n* **Question Three [20 Marks]:**\n  * (a) 6 Marks\n  * (b) 4 Marks\n  * (c) 6 Marks\n  * (d) Allocated **4 Marks** in the December 2023 paper (*COSC 434.pdf*), but listed as **6 Marks** in the September 2021 paper (*COSC 434 (2).pdf*).\n\n* **Question Four [20 Marks]:**\n  * (a) 6 Marks\n  * (b) 6 Marks\n  * (c) 8 Marks\n\n* **Question Five [20 Marks]:**\n  * (a) 6 Marks\n  * (b) 6 Marks\n  * (c) 8 Marks",
       "grounded": true,
       "cited": [
         "COSC 434 (2).pdf p.2",
-        "COSC 434 (3).pdf p.2",
         "COSC 434.pdf p.2",
-        "COSC 434.pdf p.1"
+        "COSC 434.pdf p.1",
+        "COSC 434 (2).pdf p.1"
       ],
       "key_points_covered": 3,
       "key_points_total": 3,
       "citation_correct": false,
+      "unsupported_citations": [
+        "COSC 434 (2).pdf p.2",
+        "COSC 434.pdf p.2",
+        "COSC 434 (2).pdf p.1"
+      ],
       "abstention_correct": null,
-      "latency_ms": 8061,
+      "latency_ms": 10290,
       "error": null
     },
     {
@@ -464,7 +505,7 @@
         "JARVIS_SCHOOL_ROADMAP.md p.13",
         "Screenshot_20260908-091548.jpg p.1"
       ],
-      "answer": "The exam papers disagree on the subpart marks for Question Three, while Questions Four and Five are identical across versions:\n\n**Question Three (20 marks total):**\n* **In COSC 434.pdf:**\n  * (a) 6 marks\n  * (b) 4 marks\n  * (c) 6 marks\n  * (d) 4 marks\n* **In COSC 434 (2).pdf and COSC 434 (3).pdf:**\n  * (a) 6 marks\n  * (b) 4 marks\n  * (c) 6 marks\n  * (d) 6 marks\n\n**Question Four (20 marks total):**\n* (a) 6 marks\n* (b) 6 marks\n* (c) 8 marks\n\n**Question Five (20 marks total):**\n* (a) 6 marks\n* (b) 6 marks\n* (c) 8 marks",
+      "answer": "The documents disagree on the mark allocation for Question Three:\n\n**In `COSC 434.pdf`:**\n* **Question Three [20 marks]:**\n  * (a) 6 marks\n  * (b) 4 marks\n  * (c) 6 marks\n  * (d) 4 marks\n* **Question Four [20 marks]:**\n  * (a) 6 marks\n  * (b) 6 marks\n  * (c) 8 marks\n* **Question Five [20 marks]:**\n  * (a) 6 marks\n  * (b) 6 marks\n  * (c) 8 marks\n\n**In `COSC 434 (2).pdf` and `COSC 434 (3).pdf`:**\n* **Question Three [20 marks]:** Parts (a), (b), and (c) are 6, 4, and 6 marks, but part (d) is listed as **6 marks** instead of 4.\n* **Question Four [20 marks]:** (a) 6 marks, (b) 6 marks, (c) 8 marks.\n* **Question Five [20 marks]:** (a) 6 marks, (b) 6 marks, (c) 8 marks.",
       "grounded": true,
       "cited": [
         "COSC 434.pdf p.2",
@@ -473,9 +514,10 @@
       ],
       "key_points_covered": 3,
       "key_points_total": 3,
-      "citation_correct": false,
+      "citation_correct": true,
+      "unsupported_citations": [],
       "abstention_correct": null,
-      "latency_ms": 6828,
+      "latency_ms": 8914,
       "error": null
     },
     {
@@ -491,17 +533,17 @@
         "COSC 434 (1).pdf p.1",
         "COSC 434 Exam Draft.pdf p.1"
       ],
-      "answer": "According to Question Four, part (c) in COSC 434.pdf, the strategies to be explained are:\n\n1. Distributed processing\n2. Artificial intelligence\n3. Parallel processing\n4. Divide and conquer\n\n*(Note: In another exam paper, COSC 434 (1).pdf, Question Four (c) instead asks to develop an OSGi component to provide fax services rather than explaining strategies).*",
+      "answer": "In part (c) of Question Four, the strategies to be explained as employed in component-oriented programming are:\n\n1. Distributed processing\n2. Artificial intelligence\n3. Parallel processing\n4. Divide and conquer",
       "grounded": true,
       "cited": [
-        "COSC 434.pdf p.2",
-        "COSC 434 (1).pdf p.2"
+        "COSC 434.pdf p.2"
       ],
       "key_points_covered": 2,
       "key_points_total": 2,
-      "citation_correct": false,
+      "citation_correct": true,
+      "unsupported_citations": [],
       "abstention_correct": null,
-      "latency_ms": 6817,
+      "latency_ms": 7470,
       "error": null
     },
     {
@@ -517,7 +559,7 @@
         "COSC 434 Exam Draft.pdf p.2",
         "COSC 434 (2).pdf p.1"
       ],
-      "answer": "For the EB1A programme in SEM1-26/27, the following units are listed:\n\n- COSC 428: Operating Systems Design\n- COSC 434: Component Based Architectures\n- COSC 435: User Interface Design\n- COSC 451: Advanced Database Systems\n- COSC 464: Cryptography and Computer Security\n- COSC 472: Strategic Information Systems\n- COSC 482: Computer System Project I",
+      "answer": "The units listed for the EB1A programme in SEM1-26/27 are:\n\n- COSC 428: Operating Systems Design\n- COSC 434: Component Based Architectures\n- COSC 435: User Interface Design\n- COSC 451: Advanced Database Systems\n- COSC 464: Cryptography and Computer Security\n- COSC 472: Strategic Information Systems\n- COSC 482: Computer System Project I",
       "grounded": true,
       "cited": [
         "IMG-20260831-WA0009.jpg p.1"
@@ -525,8 +567,9 @@
       "key_points_covered": 1,
       "key_points_total": 1,
       "citation_correct": true,
+      "unsupported_citations": [],
       "abstention_correct": null,
-      "latency_ms": 5086,
+      "latency_ms": 6085,
       "error": null
     },
     {
@@ -542,7 +585,7 @@
         "IMG-20260831-WA0009.jpg p.1",
         "IMG-20260901-WA0073.jpg p.1"
       ],
-      "answer": "The requested action for all the units listed in the Y4S1 semester (COSC 428, COSC 434, COSC 435, COSC 451, COSC 464, COSC 472, and COSC 482) is **Drop**.",
+      "answer": "For all the units listed under the Y4S1 stage (COSC 428, COSC 434, COSC 435, COSC 451, COSC 464, COSC 472, and COSC 482), the requested action is \"Drop\".",
       "grounded": true,
       "cited": [
         "IMG-20260831-WA0009.jpg p.1"
@@ -550,8 +593,9 @@
       "key_points_covered": 1,
       "key_points_total": 1,
       "citation_correct": true,
+      "unsupported_citations": [],
       "abstention_correct": null,
-      "latency_ms": 5302,
+      "latency_ms": 6351,
       "error": null
     },
     {
@@ -575,8 +619,9 @@
       "key_points_covered": 3,
       "key_points_total": 3,
       "citation_correct": true,
+      "unsupported_citations": [],
       "abstention_correct": null,
-      "latency_ms": 5188,
+      "latency_ms": 5875,
       "error": null
     },
     {
@@ -600,8 +645,9 @@
       "key_points_covered": 1,
       "key_points_total": 1,
       "citation_correct": true,
+      "unsupported_citations": [],
       "abstention_correct": null,
-      "latency_ms": 4369,
+      "latency_ms": 6651,
       "error": null
     },
     {
@@ -617,7 +663,7 @@
         "COSC 434.pdf p.1",
         "COSC 434 (3).pdf p.2"
       ],
-      "answer": "After completing each phase, the agent must update \"§10 Progress Log\" in the roadmap file and commit.",
+      "answer": "After completing each phase, the agent must update the \"§10 Progress Log\" in the file and commit.",
       "grounded": true,
       "cited": [
         "JARVIS_SCHOOL_ROADMAP.md p.1"
@@ -625,8 +671,9 @@
       "key_points_covered": 2,
       "key_points_total": 2,
       "citation_correct": true,
+      "unsupported_citations": [],
       "abstention_correct": null,
-      "latency_ms": 4774,
+      "latency_ms": 5087,
       "error": null
     },
     {
@@ -642,7 +689,7 @@
         "COSC 434 Exam Draft.pdf p.1",
         "COSC 434 (3).pdf p.1"
       ],
-      "answer": "The product brief lives in `docs/JARVIS_SCHOOL_SPEC.md`, but the provided passages do not state where the roadmap file itself should be saved.",
+      "answer": "The product brief lives in `docs/JARVIS_SCHOOL_SPEC.md`, but the provided passages do not specify where the roadmap file should be saved.",
       "grounded": false,
       "cited": [
         "JARVIS_SCHOOL_ROADMAP.md p.1"
@@ -650,8 +697,9 @@
       "key_points_covered": 1,
       "key_points_total": 2,
       "citation_correct": true,
+      "unsupported_citations": [],
       "abstention_correct": null,
-      "latency_ms": 6355,
+      "latency_ms": 16184,
       "error": null
     },
     {
@@ -667,7 +715,7 @@
         "COSC 434.pdf p.1",
         "COSC 434 Exam Draft.pdf p.1"
       ],
-      "answer": "According to the operating contract, you must inspect the following before asking anything:\n\n- The repository and git history\n- Docker configuration and running containers\n- Environment files (`.env*` names only, never values)\n- Tailscale status\n- The Android project\n\nQuestions should only be asked when the information is genuinely unavailable from the machine and blocks safe progress.",
+      "answer": "Before asking questions, you must inspect:\n- The repository\n- Git history\n- Docker configuration\n- Running containers\n- Environment files (names only, never values)\n- Tailscale status\n- The Android project\n\nQuestions should only be asked when the information is genuinely unavailable from the machine and blocks safe progress.",
       "grounded": true,
       "cited": [
         "JARVIS_SCHOOL_ROADMAP.md p.2"
@@ -675,8 +723,9 @@
       "key_points_covered": 2,
       "key_points_total": 2,
       "citation_correct": true,
+      "unsupported_citations": [],
       "abstention_correct": null,
-      "latency_ms": 7663,
+      "latency_ms": 7212,
       "error": null
     },
     {
@@ -700,8 +749,9 @@
       "key_points_covered": 2,
       "key_points_total": 2,
       "citation_correct": true,
+      "unsupported_citations": [],
       "abstention_correct": null,
-      "latency_ms": 4109,
+      "latency_ms": 6180,
       "error": null
     },
     {
@@ -717,7 +767,7 @@
         "COSC 434 Exam Draft.pdf p.2",
         "COSC 434 (2).pdf p.2"
       ],
-      "answer": "Deterministic questions hit the database directly (for example, as a SQL query) and never the LLM.",
+      "answer": "Deterministic questions hit the database (for example, as a SQL query) and never hit the LLM.",
       "grounded": true,
       "cited": [
         "JARVIS_SCHOOL_ROADMAP.md p.3"
@@ -725,8 +775,9 @@
       "key_points_covered": 2,
       "key_points_total": 2,
       "citation_correct": true,
+      "unsupported_citations": [],
       "abstention_correct": null,
-      "latency_ms": 10225,
+      "latency_ms": 9313,
       "error": null
     },
     {
@@ -742,7 +793,7 @@
         "COSC 434 (2).pdf p.1",
         "COSC 434.pdf p.2"
       ],
-      "answer": "At a realistic pace of 10–15 hours per week for a student with coursework and a final-year project, the full v1 version will take 14–20 calendar weeks (based on an engineering estimate of 168–235 focused hours). Because of this, it will not ship within a single semester.",
+      "answer": "At a realistic pace of 10–15 hours per week (based on an engineering estimate of 168–235 focused hours), completing the full v1 version will take 14–20 calendar weeks. Because the semester is shorter than that timeframe, full v1 will not ship this semester.",
       "grounded": true,
       "cited": [
         "JARVIS_SCHOOL_ROADMAP.md p.3"
@@ -750,8 +801,9 @@
       "key_points_covered": 2,
       "key_points_total": 2,
       "citation_correct": true,
+      "unsupported_citations": [],
       "abstention_correct": null,
-      "latency_ms": 5395,
+      "latency_ms": 5289,
       "error": null
     },
     {
@@ -760,21 +812,22 @@
       "answerable": false,
       "retrieval_hit": null,
       "retrieved": [
+        "COSC 434 (2).pdf p.1",
+        "COSC 434.pdf p.1",
         "IMG-20260901-WA0073.jpg p.1",
-        "COSC 434 (2).pdf p.2",
-        "IMG-20260831-WA0009.jpg p.1",
         "COSC 434 (3).pdf p.2",
-        "COSC 434.pdf p.2",
-        "COSC 434.pdf p.1"
+        "COSC 434 (3).pdf p.1",
+        "COSC 434 (2).pdf p.2"
       ],
-      "answer": "The provided passages do not contain information about the recommended textbook for COSC 428 Operating Systems Design.",
+      "answer": "The provided passages do not mention a recommended textbook for COSC 428 Operating Systems Design.",
       "grounded": false,
       "cited": [],
       "key_points_covered": 0,
       "key_points_total": 0,
       "citation_correct": null,
+      "unsupported_citations": [],
       "abstention_correct": true,
-      "latency_ms": 7400,
+      "latency_ms": 51050,
       "error": null
     },
     {
@@ -790,14 +843,15 @@
         "JARVIS_SCHOOL_ROADMAP.md p.10",
         "COSC 434 (3).pdf p.1"
       ],
-      "answer": "The provided passages do not state which faculty member is teaching COSC 451 Advanced Database Systems.",
+      "answer": "The provided passages do not contain information about which faculty member is teaching COSC 451 Advanced Database Systems during the 2026/2027 semester.",
       "grounded": false,
       "cited": [],
       "key_points_covered": 0,
       "key_points_total": 0,
       "citation_correct": null,
+      "unsupported_citations": [],
       "abstention_correct": true,
-      "latency_ms": 5904,
+      "latency_ms": 10298,
       "error": null
     },
     {
@@ -813,14 +867,15 @@
         "COSC 434 Exam Draft.pdf p.1",
         "COSC 434.pdf p.2"
       ],
-      "answer": "The provided passages do not contain information about the laboratory safety protocols for COSC 482 practical sessions.",
+      "answer": "The provided passages do not contain information about laboratory safety protocols for COSC 482 Computer System Project I practical sessions.",
       "grounded": false,
       "cited": [],
       "key_points_covered": 0,
       "key_points_total": 0,
       "citation_correct": null,
+      "unsupported_citations": [],
       "abstention_correct": true,
-      "latency_ms": 4181,
+      "latency_ms": 5156,
       "error": null
     },
     {
@@ -842,8 +897,9 @@
       "key_points_covered": 0,
       "key_points_total": 0,
       "citation_correct": null,
+      "unsupported_citations": [],
       "abstention_correct": true,
-      "latency_ms": 5260,
+      "latency_ms": 20931,
       "error": null
     },
     {
@@ -859,14 +915,15 @@
         "COSC 434 Exam Draft.pdf p.1",
         "COSC 434 (1).pdf p.2"
       ],
-      "answer": "The provided passages do not state which university building hosts the lectures for COSC 472.",
+      "answer": "The provided passages do not contain information about which university building hosts the lectures for COSC 472 Strategic Information Systems.",
       "grounded": false,
       "cited": [],
       "key_points_covered": 0,
       "key_points_total": 0,
       "citation_correct": null,
+      "unsupported_citations": [],
       "abstention_correct": true,
-      "latency_ms": 4006,
+      "latency_ms": 4662,
       "error": null
     },
     {
@@ -882,14 +939,15 @@
         "COSC 434 Exam Draft.pdf p.2",
         "JARVIS_SCHOOL_ROADMAP.md p.16"
       ],
-      "answer": "The provided passages list the elective courses under the software specialization (COSC 428, COSC 429, COSC 473, and COSC 474), but they do not contain any information regarding their prerequisites.",
+      "answer": "The provided passages do not contain information about the prerequisites for the elective courses offered under the Software specialization.",
       "grounded": false,
       "cited": [],
       "key_points_covered": 0,
       "key_points_total": 0,
       "citation_correct": null,
+      "unsupported_citations": [],
       "abstention_correct": true,
-      "latency_ms": 4159,
+      "latency_ms": 5664,
       "error": null
     },
     {
@@ -905,14 +963,15 @@
         "COSC 434 (3).pdf p.1",
         "COSC 434 Exam Draft.pdf p.2"
       ],
-      "answer": "The provided passages do not contain information about the number of credits required to complete the B.Sc. in Computer Science program at Chuka University.",
+      "answer": "The provided passages do not contain information on how many credits are required to complete the B.Sc. in Computer Science program at Chuka University.",
       "grounded": false,
       "cited": [],
       "key_points_covered": 0,
       "key_points_total": 0,
       "citation_correct": null,
+      "unsupported_citations": [],
       "abstention_correct": true,
-      "latency_ms": 4035,
+      "latency_ms": 6184,
       "error": null
     },
     {
@@ -928,14 +987,15 @@
         "IMG-20260901-WA0073.jpg p.1",
         "COSC 434 (1).pdf p.1"
       ],
-      "answer": "The provided passages do not contain information about the grading policy or percentage breakdown for the practical components of COSC 435.",
+      "answer": "The provided passages do not contain information about the grading policy or percentage breakdown for the practical components of COSC 435 (they only state that the course includes 30 practical hours).",
       "grounded": false,
       "cited": [],
       "key_points_covered": 0,
       "key_points_total": 0,
       "citation_correct": null,
+      "unsupported_citations": [],
       "abstention_correct": true,
-      "latency_ms": 5806,
+      "latency_ms": 7393,
       "error": null
     },
     {
@@ -957,8 +1017,9 @@
       "key_points_covered": 0,
       "key_points_total": 0,
       "citation_correct": null,
+      "unsupported_citations": [],
       "abstention_correct": true,
-      "latency_ms": 5578,
+      "latency_ms": 5547,
       "error": null
     },
     {
@@ -974,14 +1035,15 @@
         "JARVIS_SCHOOL_ROADMAP.md p.13",
         "IMG-20260901-WA0073.jpg p.1"
       ],
-      "answer": "The provided passages do not contain information about the deadline for the mid-semester continuous assessment test for COSC 451.",
+      "answer": "The provided material does not contain the deadline for the mid-semester continuous assessment test for COSC 451.",
       "grounded": false,
       "cited": [],
       "key_points_covered": 0,
       "key_points_total": 0,
       "citation_correct": null,
+      "unsupported_citations": [],
       "abstention_correct": true,
-      "latency_ms": 4057,
+      "latency_ms": 4649,
       "error": null
     },
     {
@@ -997,14 +1059,15 @@
         "COSC 434 Exam Draft.pdf p.1",
         "COSC 434.pdf p.2"
       ],
-      "answer": "The provided passages do not mention any mandatory software platforms or IDEs for implementing Java CORBA components.",
+      "answer": "The provided passages do not mention any mandatory software platforms or IDEs for the implementation of Java CORBA components.",
       "grounded": false,
       "cited": [],
       "key_points_covered": 0,
       "key_points_total": 0,
       "citation_correct": null,
+      "unsupported_citations": [],
       "abstention_correct": true,
-      "latency_ms": 4117,
+      "latency_ms": 5195,
       "error": null
     },
     {
@@ -1026,8 +1089,9 @@
       "key_points_covered": 0,
       "key_points_total": 0,
       "citation_correct": null,
+      "unsupported_citations": [],
       "abstention_correct": true,
-      "latency_ms": 4344,
+      "latency_ms": 5548,
       "error": null
     }
   ]

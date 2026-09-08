@@ -19,6 +19,13 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 
+class AcceptedSource(BaseModel):
+    """One place the answer genuinely is: a document *and* the page in it."""
+
+    document: str
+    page: int
+
+
 class Case(BaseModel):
     """One question and what a correct response to it looks like."""
 
@@ -38,6 +45,21 @@ class Case(BaseModel):
     expected_documents: list[str] = Field(default_factory=list)
     expected_pages: list[int] = Field(default_factory=list)
 
+    # Where the answer actually is, as (document, page) pairs.
+    #
+    # Some facts are genuinely in several places: five sittings of the same
+    # COSC 434 paper ask the same question, and citing any of them is correct.
+    # Scoring those against a single expected document marked right answers
+    # wrong. But documents × pages as independent lists is worse than useless
+    # — it accepts combinations nobody verified, like the right paper at the
+    # wrong page. So the pairing is explicit, and each pair is one place a
+    # human confirmed the answer to be.
+    #
+    # Set this and it is authoritative. Left empty, the older
+    # expected_documents/expected_pages fields still apply, so cases written
+    # before this existed keep working.
+    accepted_sources: list[AcceptedSource] = Field(default_factory=list)
+
     # Scope hints passed to retrieval, mirroring what a user would narrow by.
     unit: str | None = None
     doc_type: str | None = None
@@ -55,16 +77,44 @@ class Case(BaseModel):
         if not self.question.strip():
             problems.append("empty question")
         if self.answerable:
-            if not self.expected_documents:
+            if not self.expected_documents and not self.accepted_sources:
                 problems.append("answerable case with no expected document")
             if not self.expected_key_points:
                 problems.append("answerable case with no expected key points")
         else:
-            if self.expected_documents or self.expected_pages:
+            if self.expected_documents or self.expected_pages or self.accepted_sources:
                 problems.append("unanswerable case should not expect a source")
             if self.expected_key_points:
                 problems.append("unanswerable case should not expect key points")
         return problems
+
+    def sources(self) -> list[AcceptedSource]:
+        """Every (document, page) this case accepts.
+
+        Falls back to the cross-product of the older two fields, which is
+        exactly why the paired form exists: the cross-product is only correct
+        when there is one page, and silently wrong otherwise.
+        """
+        if self.accepted_sources:
+            return list(self.accepted_sources)
+        if not self.expected_pages:
+            return [AcceptedSource(document=d, page=0) for d in self.expected_documents]
+        return [
+            AcceptedSource(document=document, page=page)
+            for document in self.expected_documents
+            for page in self.expected_pages
+        ]
+
+    def accepts(self, title: str, page: int | None) -> bool:
+        """Whether citing this document and page is evidentially supported."""
+        lowered = title.lower()
+        for source in self.sources():
+            if source.document.strip().lower() not in lowered:
+                continue
+            # page 0 means the case never pinned a page down.
+            if source.page == 0 or page is None or page == source.page:
+                return True
+        return False
 
 
 class Benchmark(BaseModel):
