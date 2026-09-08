@@ -1,22 +1,31 @@
 """The OCR escalation ladder.
 
-For each page: if it carries enough embedded text, trust it as ``native`` and
-make no model call. Otherwise rasterise the page and read it with the paid
-``multimodal_ocr`` role — but only up to a per-run ceiling, after which further
-text-less pages are recorded as ``skipped`` so a single upload can never run up
-an unbounded bill. A per-page OCR failure is isolated (``error``) and never
-aborts the whole run.
+Three tiers, cheapest first:
 
-The Dell host's CPU is too weak to run a useful local vision model, so there is
-deliberately no on-device OCR tier between native and Gemini (a flagged
-deviation from a generic three-tier ladder).
+1. **native** — the page already carries embedded text. No model call, free.
+2. **tesseract** — a printed scan. CPU-only and free; good enough for clean
+   typeset pages, which is most past papers.
+3. **multimodal** — handwriting, photographs and diagram-heavy pages, which
+   Tesseract reads as noise. Paid, and capped per run so one upload can never
+   run up an unbounded bill.
+
+A local *vision model* remains out of the question on this host's CPU, but
+Tesseract is not one — it is cheap enough to run on every scanned page, and it
+keeps the paid tier for what actually needs it.
+
+A per-page failure is isolated (``error``) and never aborts the run. Pages read
+below the confidence threshold are flagged for human review rather than
+silently trusted: an OCR pipeline with no correction path is a machine for
+studying the wrong formula.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import logging
+from datetime import UTC, datetime
 from typing import Any
 
 import pymupdf
@@ -26,7 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.brain.provider import BrainProvider
 from app.config import Settings
 from app.ingest.schemas import OcrResult
-from app.models import Device, Document, DocumentPage
+from app.models import Device, Document, DocumentPage, IngestionJob
 from app.notifications.fcm import FCMSender, get_fcm_sender
 
 logger = logging.getLogger(__name__)
@@ -76,15 +85,38 @@ def _filetype_for(content_type: str | None, filename: str) -> str:
 
 def _summarise_engines(engines: set[str]) -> str:
     read = engines - {"skipped", "error"}
-    if read == {"native"}:
-        return "native"
-    if read == {"gemini"}:
-        return "gemini"
-    if {"native", "gemini"} <= read:
+    if len(read) == 1:
+        return next(iter(read))
+    if len(read) > 1:
         return "mixed"
     if "error" in engines:
         return "error"
     return "skipped"
+
+
+def _tesseract_page(image_png: bytes) -> tuple[str, float]:
+    """Read a rasterised page with Tesseract. Returns (text, confidence).
+
+    Confidence is Tesseract's own mean word confidence, rescaled to 0-1, so a
+    page it read badly is flagged for review rather than trusted.
+    """
+    import io as _io
+
+    import pytesseract
+    from PIL import Image
+
+    image = Image.open(_io.BytesIO(image_png))
+    data = pytesseract.image_to_data(image, output_type=pytesseract.Output.DICT)
+    words = [
+        (word, int(conf))
+        for word, conf in zip(data["text"], data["conf"], strict=False)
+        if word.strip() and str(conf).lstrip("-").isdigit() and int(conf) >= 0
+    ]
+    if not words:
+        return "", 0.0
+    text = pytesseract.image_to_string(image).strip()
+    confidence = sum(conf for _, conf in words) / (len(words) * 100)
+    return text, round(confidence, 3)
 
 
 async def _ocr_page(brain: BrainProvider, image_png: bytes) -> OcrResult:
@@ -110,14 +142,22 @@ async def process_document(
     brain: BrainProvider,
     settings: Settings,
     fcm: FCMSender | None = None,
+    job: IngestionJob | None = None,
 ) -> Document:
     """Read every page of ``doc`` into ``DocumentPage`` rows and set its status.
 
     Idempotent per page: existing pages for this document are cleared first, so a
-    re-run (e.g. after fixing a transient OCR failure) rebuilds cleanly.
+    re-run (e.g. after fixing a transient OCR failure) rebuilds cleanly and
+    cannot leave two rows for the same page.
     """
     doc.ocr_status = "processing"
     doc.error = None
+    if job is not None:
+        job.status = "running"
+        job.stage = "validate"
+        job.attempts += 1
+        job.started_at = job.started_at or datetime.now(UTC)
+        job.error = None
     await session.flush()
 
     # Clear any pages from a previous run before rebuilding. Executed (and
@@ -131,6 +171,10 @@ async def process_document(
     except Exception as exc:
         doc.ocr_status = "error"
         doc.error = f"could not open document: {exc}"[:2000]
+        if job is not None:
+            job.status = "error"
+            job.error = doc.error
+            job.finished_at = datetime.now(UTC)
         await session.commit()
         await _notify_completion(session, doc, fcm=fcm, settings=settings)
         return doc
@@ -142,21 +186,42 @@ async def process_document(
             native = (page.get_text() or "").strip()
             if len(native) >= settings.ingest_min_native_chars:
                 text, engine, confidence = native, "native", 1.0
-            elif gemini_attempts < settings.ingest_gemini_page_ceiling:
-                gemini_attempts += 1
-                try:
-                    pixmap = page.get_pixmap(dpi=settings.ingest_ocr_dpi)
-                    result = await _ocr_page(brain, pixmap.tobytes("png"))
-                    text, engine, confidence = result.text.strip(), "gemini", result.confidence
-                    if result.visual_description.strip():
-                        text += "\n[Visual description]\n" + result.visual_description.strip()
-                except Exception as exc:  # isolate a bad page; keep going
-                    logger.warning("ocr failed for %s page %d: %s", doc.id, page_no, exc)
-                    text, engine, confidence = "", "error", None
             else:
+                # Rasterise once and reuse for whichever OCR tier runs.
+                image_png = page.get_pixmap(dpi=settings.ingest_ocr_dpi).tobytes("png")
                 text, engine, confidence = "", "skipped", None
 
+                if settings.ingest_tesseract_enabled:
+                    try:
+                        candidate, score = await asyncio.to_thread(_tesseract_page, image_png)
+                        if len(candidate) >= settings.ingest_tesseract_min_chars:
+                            text, engine, confidence = candidate, "tesseract", score
+                    except Exception as exc:
+                        # Tesseract missing or unhappy is not fatal: fall through
+                        # to the paid tier rather than losing the page.
+                        logger.info("tesseract unavailable for %s p%d: %s", doc.id, page_no, exc)
+
+                needs_paid = engine != "tesseract" or (
+                    confidence is not None and confidence < settings.ingest_review_confidence
+                )
+                if needs_paid and gemini_attempts < settings.ingest_gemini_page_ceiling:
+                    gemini_attempts += 1
+                    try:
+                        result = await _ocr_page(brain, image_png)
+                        text, engine, confidence = result.text.strip(), "gemini", result.confidence
+                        if result.visual_description.strip():
+                            text += "\n[Visual description]\n" + result.visual_description.strip()
+                    except Exception as exc:  # isolate a bad page; keep going
+                        logger.warning("ocr failed for %s page %d: %s", doc.id, page_no, exc)
+                        if engine != "tesseract":
+                            text, engine, confidence = "", "error", None
+
             engines_used.add(engine)
+            # Anything the machine was unsure about is queued for a human rather
+            # than quietly trusted.
+            review = engine in {"error", "skipped"} or (
+                confidence is not None and confidence < settings.ingest_review_confidence
+            )
             session.add(
                 DocumentPage(
                     document_id=doc.id,
@@ -164,18 +229,42 @@ async def process_document(
                     text=text,
                     ocr_engine=engine,
                     ocr_confidence=confidence,
+                    needs_review=review,
                 )
             )
+            if job is not None:
+                job.pages_done = page_no
+                job.stage = "pages"
 
         doc.page_count = pdf.page_count
         doc.ocr_engine = _summarise_engines(engines_used)
         doc.ocr_status = "done"
+        if job is not None:
+            job.status = "done"
+            job.stage = "complete"
+            job.pages_total = pdf.page_count
+            job.finished_at = datetime.now(UTC)
     except Exception as exc:  # anything unexpected — record it, don't crash the worker
         logger.warning("ingest failed for %s: %s", doc.id, exc)
         doc.ocr_status = "error"
         doc.error = str(exc)[:2000]
+        if job is not None:
+            job.status = "error"
+            job.error = doc.error
+            job.finished_at = datetime.now(UTC)
     finally:
         pdf.close()
+
+    # A document with any unreadable or low-confidence page goes to the review
+    # queue rather than being presented as finished.
+    unreviewed = (
+        await session.execute(
+            select(DocumentPage.id).where(
+                DocumentPage.document_id == doc.id, DocumentPage.needs_review.is_(True)
+            )
+        )
+    ).first()
+    doc.needs_review = unreviewed is not None
 
     await session.commit()
     await _notify_completion(session, doc, fcm=fcm, settings=settings)

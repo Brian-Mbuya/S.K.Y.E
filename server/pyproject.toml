@@ -22,6 +22,11 @@ dependencies = [
     "pymupdf>=1.24",
     "python-multipart>=0.0.9",
     "fsrs>=4",
+    # S3-compatible object storage (MinIO): keeps uploaded originals.
+    "boto3>=1.34",
+    # Free CPU OCR tier for printed scans, before the paid multimodal one.
+    "pytesseract>=0.3.10",
+    "pillow>=10.3",
 ]
 
 # PEP 735 dependency group; `uv sync --dev` installs these.
@@ -62,7 +67,20 @@ plugins = ["pydantic.mypy"]
 
 # These ship no usable type information; treat them as untyped at the seam.
 [[tool.mypy.overrides]]
-module = ["litellm", "litellm.*", "instructor", "instructor.*", "pgvector.*", "apscheduler.*", "dateutil.*", "google.*"]
+module = [
+    "litellm",
+    "litellm.*",
+    "instructor",
+    "instructor.*",
+    "pgvector.*",
+    "apscheduler.*",
+    "dateutil.*",
+    "google.*",
+    "boto3",
+    "boto3.*",
+    "botocore.*",
+    "pytesseract",
+]
 ignore_missing_imports = true
 
 # PyMuPDF ships partial inline types; skip following them so its C-backed calls

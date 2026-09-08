@@ -38,6 +38,7 @@ class ReminderScheduler(private val context: Context) {
                 putExtra(EXTRA_CHANNEL, event.channel)
                 putExtra(EXTRA_KIND, event.kind)
                 putExtra(EXTRA_DEEP_LINK, event.deepLink)
+                putExtra(EXTRA_FIRE_AT, event.fireAt)
             }
         return PendingIntent.getBroadcast(
             context,
@@ -101,9 +102,37 @@ class ReminderScheduler(private val context: Context) {
         return upcoming.size
     }
 
+    /**
+     * Re-arm one reminder a few minutes later.
+     *
+     * The alarm id is derived from the event id, so the replacement claims the
+     * same slot as the original: snoozing can only ever leave exactly one
+     * pending alarm, never a duplicate.
+     */
+    fun snooze(event: ReminderEventEntity, now: Long = System.currentTimeMillis()) {
+        val manager = alarms ?: return
+        val pending = intentFor(event) ?: return
+        manager.cancel(pending)
+        val fireAt = now + SNOOZE_MINUTES * 60_000
+        try {
+            if (canScheduleExact()) {
+                manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, pending)
+            } else {
+                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, pending)
+            }
+        } catch (e: SecurityException) {
+            Log.w(TAG, "exact snooze refused; using inexact", e)
+            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, pending)
+        }
+        Log.i(TAG, "snoozed ${event.id} for $SNOOZE_MINUTES min")
+    }
+
     companion object {
         const val TAG = "JarvisReminders"
         const val ACTION_FIRE = "com.jarvis.app.FIRE_REMINDER"
+        const val ACTION_SNOOZE = "com.jarvis.app.SNOOZE_REMINDER"
+        const val EXTRA_FIRE_AT = "fire_at"
+        const val SNOOZE_MINUTES = 10L
         const val EXTRA_ID = "id"
         const val EXTRA_TITLE = "title"
         const val EXTRA_BODY = "body"

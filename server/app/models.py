@@ -392,6 +392,14 @@ class Document(Base):
     ocr_engine: Mapped[str | None] = mapped_column(String(32), nullable=True)
     page_count: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Object-storage key for the original bytes. The original is evidence: a
+    # transcription can always be checked against what was actually on the page.
+    storage_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    needs_review: Mapped[bool] = mapped_column(Boolean, default=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -411,6 +419,10 @@ class DocumentPage(Base):
     text: Mapped[str] = mapped_column(Text, default="")
     ocr_engine: Mapped[str] = mapped_column(String(32))
     ocr_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # The machine's attempt, kept when a human corrects the page.
+    original_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    needs_review: Mapped[bool] = mapped_column(Boolean, default=False)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -533,3 +545,63 @@ class ChangeLog(Base):
         DateTime(timezone=True), server_default=func.now(), index=True
     )
     undone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class IngestionJob(Base):
+    """One ingestion run, resumable.
+
+    ``stage`` records the last stage that completed, so a retry picks up where
+    it stopped rather than paying for every page's OCR again.
+    """
+
+    __tablename__ = "ingestion_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    stage: Mapped[str] = mapped_column(String(32), default="queued")
+    status: Mapped[str] = mapped_column(String(32), default="queued")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    pages_done: Mapped[int] = mapped_column(Integer, default=0)
+    pages_total: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DocumentChunk(Base):
+    """A retrievable span of a document, anchored to the page it came from.
+
+    ``page_no`` is denormalised alongside ``page_id`` because it is what a
+    citation shows the user, and a citation must survive even if the page row
+    is later rebuilt by a re-run.
+    """
+
+    __tablename__ = "document_chunks"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    page_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("document_pages.id", ondelete="CASCADE"), nullable=True
+    )
+    page_no: Mapped[int] = mapped_column(Integer, default=1)
+    course_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("courses.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    doc_type: Mapped[str] = mapped_column(String(64), default="other")
+    ordinal: Mapped[int] = mapped_column(Integer, default=0)
+    heading: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    text: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[Any | None] = mapped_column(_EMBEDDING, nullable=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    embedding_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    embedding_created_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

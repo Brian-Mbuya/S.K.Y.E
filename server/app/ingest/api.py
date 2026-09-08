@@ -34,7 +34,10 @@ from app.ingest.schemas import (
     DocumentUpdate,
     IngestResponse,
 )
-from app.models import Course, Document, DocumentPage, Question
+from app.memory.embeddings import get_embedder
+from app.models import Course, Document, DocumentPage, IngestionJob, Question
+from app.retrieval.corpus import index_document
+from app.storage import StorageError, get_store, object_key
 
 logger = logging.getLogger(__name__)
 
@@ -45,21 +48,48 @@ router = APIRouter(prefix="/documents", tags=["documents"])
 _MAX_UPLOAD_BYTES = 40 * 1024 * 1024
 
 
-async def _process_in_background(doc_id: str, data: bytes, settings: Settings) -> None:
-    """Own session, own brain, own errors — never surfaces to the request."""
+async def _process_in_background(
+    doc_id: str, data: bytes | None, settings: Settings, job_id: str | None = None
+) -> None:
+    """Own session, own brain, own errors — never surfaces to the request.
+
+    ``data`` may be None on a retry: the original is in object storage, so a
+    re-run does not depend on the caller still holding the bytes.
+    """
     try:
         async with SessionLocal() as session:
             doc = await session.get(Document, doc_id)
             if doc is None:
                 return
+            job = await session.get(IngestionJob, job_id) if job_id else None
+            if data is None:
+                if not doc.storage_key:
+                    logger.warning("cannot reprocess %s: no stored original", doc_id)
+                    return
+                data = await get_store(settings).get(doc.storage_key)
             brain = await build_brain(session, settings)
-            await process_document(session, doc, data, brain=brain, settings=settings)
+            await process_document(session, doc, data, brain=brain, settings=settings, job=job)
             if doc.ocr_status == "done":
                 try:
                     await classify_document(session, doc, brain=brain)
                     await session.commit()
                 except Exception as exc:  # classification is best-effort
                     logger.warning("document classification failed for %s: %s", doc_id, exc)
+                try:
+                    # Last stage: make the document answerable. Failing here
+                    # leaves readable pages behind, so it is recorded and
+                    # retried rather than losing the whole ingest.
+                    count = await index_document(session, doc, embedder=get_embedder(settings))
+                    if job is not None:
+                        job.stage = "indexed"
+                    await session.commit()
+                    logger.info("indexed %d chunk(s) for %s", count, doc_id)
+                except Exception as exc:
+                    logger.warning("chunk indexing failed for %s: %s", doc_id, exc)
+                    if job is not None:
+                        job.stage = "pages"
+                        job.error = f"indexing failed: {exc}"[:2000]
+                        await session.commit()
     except Exception as exc:  # a background failure must never crash the worker
         logger.warning("document ingest task failed for %s: %s", doc_id, exc)
 
@@ -117,7 +147,12 @@ async def ingest_document(
         if relinked or retry_ocr:
             await session.commit()
         if retry_ocr:
-            background_tasks.add_task(_process_in_background, existing.id, data, settings)
+            retry = IngestionJob(
+                user_id=user_id, document_id=existing.id, stage="queued", status="queued"
+            )
+            session.add(retry)
+            await session.commit()
+            background_tasks.add_task(_process_in_background, existing.id, data, settings, retry.id)
         return IngestResponse(
             document_id=existing.id,
             status=existing.ocr_status,
@@ -132,13 +167,35 @@ async def ingest_document(
         filename=file.filename or "upload",
         content_type=file.content_type,
         sha256=sha256,
+        size_bytes=len(data),
         year=year,
         ocr_status="pending",
     )
     session.add(doc)
+    await session.flush()
+
+    # Keep the original before any text is extracted from it. If storage is
+    # down, refuse the upload rather than accepting a document whose source is
+    # already lost — a transcription with no page behind it cannot be checked.
+    store = get_store(settings)
+    key = object_key(user_id, doc.id, content_type=file.content_type, filename=doc.filename)
+    try:
+        await store.ensure_bucket()
+        await store.put(key, data, content_type=file.content_type)
+    except StorageError as exc:
+        await session.rollback()
+        logger.warning("upload rejected, storage unavailable: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Storage is unavailable, so the upload was not accepted. Try again shortly.",
+        ) from exc
+    doc.storage_key = key
+
+    job = IngestionJob(user_id=user_id, document_id=doc.id, stage="queued", status="queued")
+    session.add(job)
     await session.commit()
 
-    background_tasks.add_task(_process_in_background, doc.id, data, settings)
+    background_tasks.add_task(_process_in_background, doc.id, data, settings, job.id)
     return IngestResponse(document_id=doc.id, status=doc.ocr_status, sha256=sha256)
 
 

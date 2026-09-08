@@ -28,7 +28,8 @@
             </intent-filter>
         </activity>
 
-        <!-- Fires a cached reminder. No network on this path. -->
+        <!-- Fires a cached reminder, and handles Snooze from the notification.
+             No network on either path. -->
         <receiver
             android:name=".notifications.ReminderReceiver"
             android:exported="false" />
