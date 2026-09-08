@@ -37,6 +37,7 @@ from app.config import Settings
 from app.ingest.schemas import OcrResult
 from app.models import Device, Document, DocumentPage, IngestionJob
 from app.notifications.fcm import FCMSender, get_fcm_sender
+from app.retrieval.duplicates import assign_duplicate_group
 
 logger = logging.getLogger(__name__)
 
@@ -265,6 +266,14 @@ async def process_document(
         )
     ).first()
     doc.needs_review = unreviewed is not None
+
+    # Group it with anything that says the same thing. Best-effort: a document
+    # that fails to be compared is simply ungrouped, which costs a result slot
+    # and never a page of someone's notes.
+    try:
+        await assign_duplicate_group(session, doc, user_id=doc.user_id)
+    except Exception as exc:
+        logger.warning("duplicate detection failed for %s: %s", doc.id, exc)
 
     await session.commit()
     await _notify_completion(session, doc, fcm=fcm, settings=settings)

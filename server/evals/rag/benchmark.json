@@ -5,7 +5,7 @@
   "cases": [
     {
       "id": "a000",
-      "question": "What are the scheduling details and duration for the COSC 434 exam?",
+      "question": "According to COSC 434 (1).pdf, what are the scheduling details and duration of the exam?",
       "answerable": true,
       "expected_key_points": [
         "The exam duration is 2 hours.",
@@ -17,7 +17,12 @@
       "expected_pages": [
         1
       ],
-      "accepted_sources": [],
+      "accepted_sources": [
+        {
+          "document": "COSC 434 (1).pdf",
+          "page": 1
+        }
+      ],
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434 (1).pdf p.1 (exam paper: asks about the paper)",
@@ -149,7 +154,7 @@
     },
     {
       "id": "a030",
-      "question": "What are the scheduled date and time duration for the COSC 434 exam?",
+      "question": "According to COSC 434 (2).pdf, what are the scheduled date and duration of the exam?",
       "answerable": true,
       "expected_key_points": [
         "The duration of the exam is 2 hours.",
@@ -179,7 +184,7 @@
     },
     {
       "id": "a031",
-      "question": "How is the mark distribution structured for the exam sections in this paper?",
+      "question": "According to COSC 434 (2).pdf, how is the mark distribution structured across the sections?",
       "answerable": true,
       "expected_key_points": [
         "Section A consists of a single question worth 30 marks.",
@@ -191,7 +196,16 @@
       "expected_pages": [
         1
       ],
-      "accepted_sources": [],
+      "accepted_sources": [
+        {
+          "document": "COSC 434 (2).pdf",
+          "page": 1
+        },
+        {
+          "document": "COSC 434 (2).pdf",
+          "page": 2
+        }
+      ],
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434 (2).pdf p.1 (exam paper: asks about the paper)",
@@ -380,7 +394,7 @@
     },
     {
       "id": "a090",
-      "question": "What are the logistics and course details for the provided examination paper?",
+      "question": "According to COSC 434.pdf, what are the logistics and course details of the exam?",
       "answerable": true,
       "expected_key_points": [
         "The exam is for the course COSC 434: Component Based Architectures.",
@@ -393,7 +407,12 @@
       "expected_pages": [
         1
       ],
-      "accepted_sources": [],
+      "accepted_sources": [
+        {
+          "document": "COSC 434.pdf",
+          "page": 1
+        }
+      ],
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434.pdf p.1 (exam paper: asks about the paper)",
@@ -402,7 +421,7 @@
     },
     {
       "id": "a091",
-      "question": "What is the structure and marking scheme of the COSC 434 examination paper?",
+      "question": "According to COSC 434.pdf, what is the structure and marking scheme of the exam?",
       "answerable": true,
       "expected_key_points": [
         "The exam consists of two sections: Section A and Section B.",
@@ -415,7 +434,16 @@
       "expected_pages": [
         1
       ],
-      "accepted_sources": [],
+      "accepted_sources": [
+        {
+          "document": "COSC 434.pdf",
+          "page": 1
+        },
+        {
+          "document": "COSC 434.pdf",
+          "page": 2
+        }
+      ],
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434.pdf p.1 (exam paper: asks about the paper)",

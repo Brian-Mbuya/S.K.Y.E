@@ -4,150 +4,109 @@
 
 | Metric | Score | | What a miss means |
 |---|---|---|---|
-| Retrieval hit@k | 89% | 25/28 | the right page was never fetched — chunking or embeddings |
-| Key-point coverage | 93% | 55/59 | the page was fetched but the answer did not say it — prompting |
-| Citation correctness | 54% | 15/28 | answer cited a page that is not the source — the worst failure |
+| Retrieval hit@k | 93% | 26/28 | the right page was never fetched — chunking or embeddings |
+| Key-point coverage | 92% | 54/59 | the page was fetched but the answer did not say it — prompting |
+| Citation correctness | 64% | 18/28 | answer cited a page that is not the source — the worst failure |
 | Abstention | 100% | 12/12 | answered a question the material cannot support |
 
 Key-point coverage is judged by a model, not by string matching, so it is an estimate. The other three are mechanical.
 
-## Cases needing attention (14)
-
-### a000 — retrieval, citation, coverage
-*What are the scheduling details and duration for the COSC 434 exam?*
-
-- expected source(s): COSC 434 (1).pdf p.1
-- retrieved: COSC 434.pdf p.1, COSC 434 (3).pdf p.2, COSC 434 (2).pdf p.2, COSC 434 (2).pdf p.1, COSC 434.pdf p.2, COSC 434 (3).pdf p.1
-- cited: COSC 434.pdf p.1, COSC 434 (2).pdf p.1
-- **unsupported citation(s):** COSC 434.pdf p.1, COSC 434 (2).pdf p.1
-- key points: 1/2
-- answer: The documents show two different exam sittings, though both specify a duration of 2 hours: - According to **COSC 434.pdf**, the exam was scheduled for **Monday, 11/12/2023, from 2:30 P.M. to 4:30 P.M.** - According to **COSC 434 (2).pdf**, the exam was scheduled for **Tuesday, 21/09/2021, from 8:30 A.M. to 10:30 A.M.**
+## Cases needing attention (10)
 
 ### a001 — citation
 *What are the instructions for answering questions and the point value for Question 1?*
 
 - expected source(s): COSC 434 (1).pdf p.1, COSC 434 Exam Draft.pdf p.1
-- retrieved: COSC 434 Exam Draft.pdf p.1, COSC 434 (1).pdf p.1, COSC 434 (2).pdf p.1, JARVIS_SCHOOL_ROADMAP.md p.1, COSC 434 (3).pdf p.1, COSC 434.pdf p.1
-- cited: COSC 434 Exam Draft.pdf p.1, COSC 434.pdf p.1
-- **unsupported citation(s):** COSC 434.pdf p.1
+- retrieved: COSC 434 Exam Draft.pdf p.1, COSC 434 (1).pdf p.1, COSC 434 (2).pdf p.1, JARVIS_SCHOOL_ROADMAP.md p.1, COSC 434.pdf p.1, JARVIS_SCHOOL_ROADMAP.md p.2
+- cited: COSC 434 Exam Draft.pdf p.1, COSC 434 (2).pdf p.1
+- **unsupported citation(s):** COSC 434 (2).pdf p.1
 - key points: 3/3
-- answer: The point value for Question 1 is **30 Marks** across all exam papers. The instructions vary slightly depending on the sitting: * **March 2021 exams:** "Answer Question 1 and Any Other Two." * **September 2021 and December 2023 exams:** Section A instructs to "Answer all questions in this section" (with Question 1 being the only question in Section A), and Section B instructs to "Answer any TWO qu
-
-### a010 — citation
-*What are the requirements and total marks available for Section B of the exam?*
-
-- expected source(s): COSC 434 (1).pdf p.2
-- retrieved: COSC 434.pdf p.1, COSC 434 (2).pdf p.1, COSC 434 (3).pdf p.1, COSC 434 Exam Draft.pdf p.1, COSC 434 (1).pdf p.2, COSC 434 Exam Draft.pdf p.2
-- cited: COSC 434 Exam Draft.pdf p.1
-- **unsupported citation(s):** COSC 434 Exam Draft.pdf p.1
-- key points: 2/2
-- answer: For Section B, the requirement is to answer (or attempt) any two questions, for a total of 40 marks available (each question is worth 20 marks).
+- answer: For the March 2021 exam papers, the general instructions state to answer Question 1 and any other two questions. For the September 2021 and December 2023 exam papers, the instructions specify to answer all questions in Section A and to answer any two questions from Section B. Question 1 is worth a total of 30 marks.
 
 ### a011 — citation
 *What broad computer science topics are covered in the questions on page 2 of this exam paper?*
 
 - expected source(s): COSC 434 (1).pdf p.2
-- retrieved: COSC 434 (3).pdf p.1, COSC 434 (2).pdf p.1, COSC 434.pdf p.1, COSC 434 (1).pdf p.2, COSC 434 (2).pdf p.2, COSC 434 (3).pdf p.2
-- cited: COSC 434 (2).pdf p.2
-- **unsupported citation(s):** COSC 434 (2).pdf p.2
+- retrieved: COSC 434 (3).pdf p.1, COSC 434.pdf p.1, COSC 434 (1).pdf p.2, COSC 434 (2).pdf p.2, COSC 434 Exam Draft.pdf p.2, COSC 434.pdf p.2
+- cited: COSC 434.pdf p.2, COSC 434 (1).pdf p.2, COSC 434 Exam Draft.pdf p.2
+- **unsupported citation(s):** COSC 434.pdf p.2, COSC 434 Exam Draft.pdf p.2
 - key points: 1/1
-- answer: Based on page 2 of the exam paper (COSC 434), the questions cover the following broad computer science topics: - **Enterprise JavaBeans (EJB):** The workings and role of the EJB container. - **CORBA and Component Models:** CCM CORBA component communications, BOA versus POA adapters, and comparisons between CORBA and Web services. - **Virtual Machines and Intermediate Representations:** Execution e
+- answer: In COSC 434.pdf, page 2 covers CORBA and the CORBA Component Model (CCM), including communications between CCM components and the difference between Basic Object Adapter (BOA) and Portable Object Adapter (POA). It addresses virtual execution environments and intermediate representations, specifically comparing the Common Language Runtime (CLR) with the Java Virtual Machine (JVM), as well as Micros
 
-### a020 — citation
+### a020 — citation, coverage
 *What is the total mark allocation for Question Five, and how is it distributed across its subsections?*
 
 - expected source(s): COSC 434 (1).pdf p.3, COSC 434 Exam Draft.pdf p.2
-- retrieved: COSC 434 (2).pdf p.2, COSC 434 (3).pdf p.2, COSC 434.pdf p.2, JARVIS_SCHOOL_ROADMAP.md p.13, COSC 434 Exam Draft.pdf p.2, JARVIS_SCHOOL_ROADMAP.md p.15
-- cited: COSC 434 (2).pdf p.2, COSC 434 Exam Draft.pdf p.2
-- **unsupported citation(s):** COSC 434 (2).pdf p.2
-- key points: 2/2
-- answer: The documents provide two different versions of Question Five, though both allocate a total of 20 marks: - In **COSC 434**, the 20 marks are distributed across three subsections: - **a)** 6 marks - **b)** 6 marks - **c)** 8 marks - In **COSC 434 Exam Draft**, the 20 marks are distributed across four subsections: - **a)** 6 marks - **b)** 4 marks - **c)** 6 marks - **d)** 4 marks
+- retrieved: COSC 434 (2).pdf p.2, COSC 434.pdf p.2, JARVIS_SCHOOL_ROADMAP.md p.13, COSC 434 Exam Draft.pdf p.2, JARVIS_SCHOOL_ROADMAP.md p.15, COSC 434.pdf p.1
+- cited: COSC 434.pdf p.2, COSC 434 Exam Draft.pdf p.2
+- **unsupported citation(s):** COSC 434.pdf p.2
+- key points: 1/2
+- answer: In COSC 434.pdf, Question Five has a total mark allocation of 20 marks. The marks in COSC 434.pdf are distributed as 6 marks for part (a), 6 marks for part (b), and 8 marks for part (c). In COSC 434 Exam Draft.pdf, Question Five also has a total allocation of 20 marks, but the distribution across subsections differs. In COSC 434 Exam Draft.pdf, the marks are divided into four subsections: 6 marks 
 
 ### a021 — retrieval, citation, coverage
 *Which exam paper is this page from and what is the final question presented?*
 
 - expected source(s): COSC 434 (1).pdf p.3
 - retrieved: JARVIS_SCHOOL_ROADMAP.md p.15, COSC 434 (2).pdf p.2, JARVIS_SCHOOL_ROADMAP.md p.13, COSC 434.pdf p.2, COSC 434 (2).pdf p.1, COSC 434.pdf p.1
-- cited: COSC 434 (2).pdf p.2, COSC 434.pdf p.2, COSC 434 (2).pdf p.1, COSC 434.pdf p.1
-- **unsupported citation(s):** COSC 434 (2).pdf p.2, COSC 434.pdf p.2, COSC 434 (2).pdf p.1, COSC 434.pdf p.1
+- cited: COSC 434 (2).pdf p.1, COSC 434.pdf p.1, COSC 434 (2).pdf p.2
+- **unsupported citation(s):** COSC 434 (2).pdf p.1, COSC 434.pdf p.1, COSC 434 (2).pdf p.2
+- key points: 1/2
+- answer: The examination paper COSC 434 (2).pdf is for "COSC 434: Component Based Architectures" for the Bachelor of Science in Computer Science, dated Tuesday, September 21, 2021. The examination paper COSC 434.pdf is for "COSC 434: Component Based Architectures" for the Bachelor of Science in Applied Computer Science, dated Monday, December 11, 2023. On page 2 of the paper, the final question presented i
+
+### a031 — citation, coverage
+*According to COSC 434 (2).pdf, how is the mark distribution structured across the sections?*
+
+- expected source(s): COSC 434 (2).pdf p.1, COSC 434 (2).pdf p.2
+- retrieved: COSC 434 (2).pdf p.2, Screenshot_20260908-091548.jpg p.1, COSC 434 (3).pdf p.1, COSC 434.pdf p.2, COSC 434 (1).pdf p.2, COSC 434.pdf p.1
+- cited: nothing
 - key points: 0/2
-- answer: The provided material contains two different sittings of the **COSC 434: Component Based Architectures** examination from Chuka University: - **COSC 434 (2).pdf**: Examination for Bachelor of Science in Computer Science, dated **Tuesday 21/09/2021**. - **COSC 434.pdf**: Examination for Bachelor of Science in Applied Computer Science, dated **Monday 11/12/2023**. On page 2 of both papers, the final
+- answer: The provided passages only include page 2 of COSC 434 (2).pdf, which does not contain the section breakdown or overall mark distribution across sections.
 
-### a030 — citation
-*What are the scheduled date and time duration for the COSC 434 exam?*
+### a041 — citation
+*What are some of the technical topics covered in the questions on this page?*
 
-- expected source(s): COSC 434 (2).pdf p.1, COSC 434 (3).pdf p.1
-- retrieved: COSC 434.pdf p.1, COSC 434 (2).pdf p.1, COSC 434 (1).pdf p.1, COSC 434 (2).pdf p.2, COSC 434 (3).pdf p.2, COSC 434 (3).pdf p.1
-- cited: COSC 434.pdf p.1, COSC 434 (2).pdf p.1, COSC 434 (1).pdf p.1
-- **unsupported citation(s):** COSC 434.pdf p.1, COSC 434 (1).pdf p.1
-- key points: 2/2
-- answer: The documents list different exam sittings for COSC 434. In all papers, the duration is 2 hours, but the scheduled dates and times vary: - **COSC 434.pdf**: Monday, 11/12/2023, from 2:30 P.M. to 4:30 P.M. - **COSC 434 (2).pdf**: Tuesday, 21/09/2021, from 8:30 A.M. to 10:30 A.M. - **COSC 434 (1).pdf**: Wednesday, 24/03/2021, from 2:30 P.M. to 4:30 P.M.
-
-### a031 — citation
-*How is the mark distribution structured for the exam sections in this paper?*
-
-- expected source(s): COSC 434 (2).pdf p.1
-- retrieved: JARVIS_SCHOOL_ROADMAP.md p.15, COSC 434 (2).pdf p.2, COSC 434.pdf p.1, JARVIS_SCHOOL_ROADMAP.md p.13, COSC 434 (2).pdf p.1, COSC 434 (3).pdf p.2
-- cited: COSC 434 (2).pdf p.2, COSC 434.pdf p.1
-- **unsupported citation(s):** COSC 434 (2).pdf p.2, COSC 434.pdf p.1
-- key points: 2/2
-- answer: The exam is structured into two sections: • **Section A** is compulsory (answer all questions) and consists of Question One, worth **30 marks**. • **Section B** requires answering any two questions out of the options provided (Questions Two through Five), with each question worth **20 marks** (totaling **40 marks** for the section).
+- expected source(s): COSC 434 (2).pdf p.2, COSC 434 (3).pdf p.2
+- retrieved: JARVIS_SCHOOL_ROADMAP.md p.15, JARVIS_SCHOOL_ROADMAP.md p.14, COSC 434 (2).pdf p.2, COSC 434.pdf p.2, COSC 434 (1).pdf p.2, COSC 434 (3).pdf p.1
+- cited: COSC 434 (2).pdf p.2, COSC 434 (1).pdf p.2, COSC 434 (3).pdf p.1
+- **unsupported citation(s):** COSC 434 (1).pdf p.2, COSC 434 (3).pdf p.1
+- key points: 1/1
+- answer: The questions cover Enterprise JavaBeans (EJB), including how an EJB container operates. They address CORBA and CORBA Component Model (CCM) communication, as well as the differences between Basic Object Adapter (BOA) and Portable Object Adapter (POA). Runtime environments and intermediate code are tested through comparisons between the Common Language Runtime (CLR) and Java Virtual Machine (JVM), 
 
 ### a070 — citation
 *What are the instructions and time duration for the COSC 434 exam?*
 
 - expected source(s): COSC 434 Exam Draft.pdf p.1, COSC 434 (1).pdf p.1
-- retrieved: COSC 434.pdf p.1, COSC 434 (2).pdf p.2, COSC 434 (3).pdf p.2, COSC 434 (1).pdf p.1, COSC 434 (2).pdf p.1, COSC 434.pdf p.2
+- retrieved: COSC 434.pdf p.1, COSC 434 (2).pdf p.2, COSC 434 (1).pdf p.1, COSC 434 (2).pdf p.1, COSC 434 Exam Draft.pdf p.1, COSC 434.pdf p.2
 - cited: COSC 434.pdf p.1, COSC 434 (1).pdf p.1
 - **unsupported citation(s):** COSC 434.pdf p.1
 - key points: 2/2
-- answer: Based on the exam papers for COSC 434: * **Time Duration:** 2 Hours * **Instructions:** Answer all questions in Section A (Question 1) and any two questions from Section B (or any other two questions).
+- answer: The time duration for the COSC 434 examination is 2 hours. The general instructions require students to answer Question 1 and any other two questions. Alternatively, the paper is structured into Section A, where all questions are compulsory, and Section B, where candidates must answer any two questions.
 
 ### a071 — retrieval, citation
 *How are the marks distributed across the sections of this exam paper?*
 
 - expected source(s): COSC 434 Exam Draft.pdf p.1
-- retrieved: JARVIS_SCHOOL_ROADMAP.md p.15, COSC 434 (3).pdf p.1, COSC 434.pdf p.1, COSC 434 (2).pdf p.1, COSC 434 (2).pdf p.2, COSC 434 (1).pdf p.2
+- retrieved: JARVIS_SCHOOL_ROADMAP.md p.15, COSC 434 (3).pdf p.1, COSC 434.pdf p.1, COSC 434 Exam Draft.pdf p.2, COSC 434 (2).pdf p.2, COSC 434 (1).pdf p.2
 - cited: COSC 434.pdf p.1, COSC 434 (1).pdf p.2
 - **unsupported citation(s):** COSC 434.pdf p.1, COSC 434 (1).pdf p.2
 - key points: 2/2
-- answer: The marks are distributed as follows: - **Section A:** 30 marks (a compulsory section consisting of Question One). - **Section B:** 40 marks (candidates must answer any two questions, each worth 20 marks). The exam is out of a total of 70 marks.
+- answer: Section A is compulsory and consists of Question One, which carries 30 marks. Section B carries 40 marks in total, requiring candidates to answer any two questions worth 20 marks each.
 
 ### a081 — citation
 *What are the primary topics covered across questions three, four, and five of the exam?*
 
 - expected source(s): COSC 434 Exam Draft.pdf p.2
-- retrieved: COSC 434.pdf p.2, COSC 434 (2).pdf p.2, COSC 434 (3).pdf p.2, COSC 434 Exam Draft.pdf p.2, JARVIS_SCHOOL_ROADMAP.md p.13, JARVIS_SCHOOL_ROADMAP.md p.15
-- cited: COSC 434.pdf p.2, COSC 434 Exam Draft.pdf p.2
+- retrieved: COSC 434 Exam Draft.pdf p.2, COSC 434.pdf p.2, COSC 434 (2).pdf p.2, JARVIS_SCHOOL_ROADMAP.md p.13, COSC 434 Exam Draft.pdf p.1, JARVIS_SCHOOL_ROADMAP.md p.15
+- cited: COSC 434 Exam Draft.pdf p.2, COSC 434.pdf p.2
 - **unsupported citation(s):** COSC 434.pdf p.2
 - key points: 3/3
-- answer: The exam topics differ between the standard exam paper and the exam draft: ### In **COSC 434.pdf** (Passage 1): * **Question Three:** CORBA and CCM component communications, differences between BOA and POA, and comparisons of virtual machines and bytecode (CLR vs. JVM, MSIL vs. Java bytecode). * **Question Four:** The OSGi component connection model, programmer discipline in OSGi component-oriente
+- answer: In the exam draft (COSC 434 Exam Draft.pdf), Question Three focuses on designing an on-line auction application using entity and session beans, designing a Java CORBA calculator component, contrasting BOA and POA, and explaining CCM packaging, assembling, and deployment. Question Four in the exam draft covers client design using asynchronous delegates, OSGi component infrastructure models (compone
 
-### a090 — citation
-*What are the logistics and course details for the provided examination paper?*
-
-- expected source(s): COSC 434.pdf p.1
-- retrieved: COSC 434.pdf p.1, JARVIS_SCHOOL_ROADMAP.md p.15, COSC 434 (2).pdf p.1, JARVIS_SCHOOL_ROADMAP.md p.13, Screenshot_20260908-091548.jpg p.1, COSC 434 (2).pdf p.2
-- cited: COSC 434.pdf p.1, COSC 434 (2).pdf p.1
-- **unsupported citation(s):** COSC 434 (2).pdf p.1
-- key points: 3/3
-- answer: The provided materials contain two different sittings of the examination paper with differing logistics and course details: **COSC 434.pdf:** * **Institution:** Chuka University * **Course Code & Title:** COSC 434: Component Based Architectures * **Degree:** Bachelor of Science in Applied Computer Science * **Stream:** B.SC COMP SCI * **Date & Time:** Monday, 11/12/2023, from 2:30 P.M. – 4:30 P.M.
-
-### a091 — citation
-*What is the structure and marking scheme of the COSC 434 examination paper?*
-
-- expected source(s): COSC 434.pdf p.1
-- retrieved: COSC 434 (2).pdf p.2, COSC 434 (3).pdf p.2, COSC 434.pdf p.2, COSC 434.pdf p.1, COSC 434 (2).pdf p.1, Screenshot_20260908-091548.jpg p.1
-- cited: COSC 434 (2).pdf p.2, COSC 434.pdf p.2, COSC 434.pdf p.1, COSC 434 (2).pdf p.1
-- **unsupported citation(s):** COSC 434 (2).pdf p.2, COSC 434.pdf p.2, COSC 434 (2).pdf p.1
-- key points: 3/3
-- answer: The COSC 434 examination has a 2-hour duration and is divided into two sections totaling 70 marks to be attempted: ### **Section A: Compulsory (30 Marks)** Candidates must answer all parts of **Question One**: * **(a)** 6 Marks * **(b)** 4 Marks * **(c)** 6 Marks * **(d)** 4 Marks * **(e)** 6 Marks * **(f)** 4 Marks --- ### **Section B: Optional (Answer any TWO questions, 20 Marks each / 40 Marks 
-
-### a131 — coverage
+### a131 — citation, coverage
 *Where should the product brief and the roadmap file be saved?*
 
 - expected source(s): JARVIS_SCHOOL_ROADMAP.md p.1
-- retrieved: JARVIS_SCHOOL_ROADMAP.md p.1, JARVIS_SCHOOL_ROADMAP.md p.1, Screenshot_20260908-091548.jpg p.1, COSC 434 (1).pdf p.1, COSC 434 Exam Draft.pdf p.1, COSC 434 (3).pdf p.1
-- cited: JARVIS_SCHOOL_ROADMAP.md p.1
+- retrieved: JARVIS_SCHOOL_ROADMAP.md p.1, JARVIS_SCHOOL_ROADMAP.md p.10, Screenshot_20260908-091548.jpg p.1, COSC 434 (1).pdf p.1, COSC 434 Exam Draft.pdf p.1, COSC 434 (3).pdf p.1
+- cited: nothing
 - key points: 1/2
-- answer: The product brief lives in `docs/JARVIS_SCHOOL_SPEC.md`, but the provided passages do not specify where the roadmap file should be saved.
+- answer: The passages state that the product brief lives in docs/JARVIS_SCHOOL_SPEC.md, but they do not mention where the roadmap file should be saved.

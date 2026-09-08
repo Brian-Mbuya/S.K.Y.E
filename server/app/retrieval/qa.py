@@ -36,20 +36,26 @@ UserId = Annotated[str, Depends(get_current_user_id)]
 Db = Annotated[AsyncSession, Depends(get_session)]
 Config = Annotated[Settings, Depends(get_settings)]
 
+_NOTHING_FOUND = "I could not find anything in your material that answers that."
+
 _SYSTEM = """You answer strictly from the passages provided, which come from the
 student's own course material.
 
+Answer as a list of claims. Each claim is one statement, written as a normal
+sentence, together with the passages that contain *that* statement. Read in
+order the claims should form a natural answer — write them as you would write
+prose, just one statement at a time.
+
 Rules, in order of importance:
-1. If the passages do not contain enough to answer, say so plainly and set
-   grounded to false. Never fill a gap from general knowledge — a confident
-   wrong answer about their own notes is worse than no answer.
-2. Cite only the passages that actually carry your answer — usually one or
-   two. Do not cite a passage merely because you read it. Over-citing looks
-   thorough and is the opposite: it makes it impossible for the reader to
-   check which source a claim came from.
-   Before citing a passage, check that the specific thing you said is written
-   in *that* passage. A passage that covers the same subject, or supports only
-   part of what you said, is not a citation for the rest of it.
+1. If the passages do not contain enough to answer, return no claims, set
+   grounded to false, and say in `shortfall` what is missing. Never fill a gap
+   from general knowledge — a confident wrong answer about their own notes is
+   worse than no answer.
+2. A claim's passages are the ones where that exact statement is written —
+   usually one. Before attaching a passage, check the specific thing the claim
+   says is in it. A passage on the same subject, or one supporting a different
+   claim you also made, does not belong to this one. If you cannot find the
+   statement in any passage, do not make the claim.
 3. The material may contain several near-identical documents — different
    sittings of the same exam paper, for instance. If they agree, cite ONE:
    whichever you took the answer from. Citing four copies of the same sentence
@@ -80,22 +86,57 @@ class QaRequest(BaseModel):
     limit: int = Field(default=6, ge=1, le=12)
 
 
+class AnswerClaim(BaseModel):
+    """One statement, and the passages that carry it."""
+
+    text: str
+    sources: list[AnswerSource] = []
+
+
 class QaResponse(BaseModel):
     answer: str
     grounded: bool
     sources: list[AnswerSource] = []
+    # The answer broken into the statements it makes, each with its own
+    # evidence. ``sources`` above is the union of these, kept for callers that
+    # only want the bibliography.
+    claims: list[AnswerClaim] = []
     # Present when nothing usable was retrieved, so the client can say why.
     note: str | None = None
 
 
-class _Grounded(BaseModel):
-    """The model's contract. ``used_passages`` is what makes citations honest —
-    the sources returned are the ones it says it used, not everything we sent."""
+class _Claim(BaseModel):
+    """One statement the answer makes, bound to the passages that carry it."""
 
-    answer: str = Field(description="The answer, or a plain statement that the material lacks it.")
+    text: str = Field(description="One statement, in your own words. A full sentence.")
+    passages: list[int] = Field(
+        default_factory=list,
+        description=(
+            "1-based passage numbers containing THIS statement. Only passages where "
+            "this specific statement is written. Empty if none contain it."
+        ),
+    )
+
+
+class _Grounded(BaseModel):
+    """The model's contract.
+
+    Claims are bound to their evidence individually rather than the answer
+    arriving with one undifferentiated pile of sources at the end. That
+    difference is the whole point: when a citation has to be attached to the
+    sentence it supports, there is nowhere to put a source that supports
+    nothing, so over-citation stops being possible rather than merely
+    discouraged.
+    """
+
+    claims: list[_Claim] = Field(
+        default_factory=list,
+        description="The answer, one statement at a time, each with its own evidence.",
+    )
     grounded: bool = Field(description="False when the passages do not support an answer.")
-    used_passages: list[int] = Field(
-        default_factory=list, description="1-based numbers of the passages actually used."
+    shortfall: str = Field(
+        default="",
+        description="When not grounded, what the material is missing. One sentence.",
     )
 
 
@@ -159,32 +200,53 @@ async def answer_question(
     ]
     result = await brain.reason(messages, response_model=_Grounded, role="default")
 
-    # Only passages the model says it used become citations, and only if the
-    # numbers are real. An invented citation is worse than none.
-    used = [passages[n - 1] for n in result.used_passages if 1 <= n <= len(passages)]
-    if result.grounded and not used:
-        # It claims grounding but points at nothing. Treat that as ungrounded
-        # rather than shipping an answer with no source.
-        logger.info("qa: grounded claim with no usable citation; downgrading")
-        return QaResponse(
-            answer=result.answer,
-            grounded=False,
-            note="no_citation",
+    def as_source(passage: Passage) -> AnswerSource:
+        return AnswerSource(
+            document_id=passage.document_id,
+            title=passage.document_title,
+            page=passage.page_no,
+            heading=passage.heading,
         )
 
-    return QaResponse(
-        answer=result.answer,
-        grounded=result.grounded,
-        sources=[
-            AnswerSource(
-                document_id=p.document_id,
-                title=p.document_title,
-                page=p.page_no,
-                heading=p.heading,
-            )
-            for p in used
-        ],
-    )
+    # Each claim keeps only the passages that are real and that it actually
+    # named. A source reaches the bibliography by being attached to a
+    # statement, never by being in the neighbourhood of one.
+    claims: list[AnswerClaim] = []
+    for stated in result.claims:
+        text = stated.text.strip()
+        if not text:
+            continue
+        cited = [passages[n - 1] for n in dict.fromkeys(stated.passages) if 1 <= n <= len(passages)]
+        claims.append(AnswerClaim(text=text, sources=[as_source(p) for p in cited]))
+
+    answer = " ".join(claim.text for claim in claims).strip()
+
+    # The union, in the order the claims introduced them — the bibliography for
+    # callers that want one, derived rather than declared.
+    seen: set[tuple[str, int]] = set()
+    sources: list[AnswerSource] = []
+    for claim in claims:
+        for source in claim.sources:
+            key = (source.document_id, source.page)
+            if key not in seen:
+                seen.add(key)
+                sources.append(source)
+
+    if not result.grounded or not answer:
+        return QaResponse(
+            answer=answer or result.shortfall or _NOTHING_FOUND,
+            grounded=False,
+            claims=claims,
+            note=None if answer else "no_answer",
+        )
+
+    if not sources:
+        # It claims grounding but no statement points at anything. Treat that
+        # as ungrounded rather than shipping an answer with no source.
+        logger.info("qa: grounded claim with no usable citation; downgrading")
+        return QaResponse(answer=answer, grounded=False, claims=claims, note="no_citation")
+
+    return QaResponse(answer=answer, grounded=True, sources=sources, claims=claims)
 
 
 @router.post("", response_model=QaResponse)

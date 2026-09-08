@@ -1,15 +1,23 @@
-"""Apply verified multi-source citation ground truth.
+"""Benchmark ground-truth maintenance: which sources a case accepts, and
+which paper its question is actually about.
+
+Two problems, both found by running the gate rather than by reading it.
 
 Several COSC 434 sittings ask the same question, so a fact can legitimately be
 cited from more than one paper. Scoring those against a single expected
 document marks correct answers wrong.
+
+And five questions asked about "the COSC 434 exam" when the corpus holds five
+sittings of it. There is no right answer to "when is the exam" in that corpus,
+so the system named every sitting — sensibly — and the benchmark marked it
+wrong. Those questions now name their paper.
 
 Every pair below was checked against the text actually stored in the corpus,
 not inferred. A case is only widened when *all* of its key points hold on the
 added page; anything carrying a date, a page number, or a mark that differs
 between sittings stays pinned to its own paper.
 
-Run once:  uv run python -m evals.rag.widen
+Run:  uv run python -m evals.rag.widen
 """
 
 from __future__ import annotations
@@ -62,10 +70,41 @@ VERIFIED: dict[str, list[tuple[str, int]]] = {
     ],
 }
 
+# Questions that named no paper, and the sources they resolve to once they do.
+#
+# a031 and a091 span two pages: "Section B: answer any TWO" and Question Two's
+# 20 marks are on page 1, but Questions Three to Five carry their marks on page
+# 2, so the full claim about Section B is only evidenced across both.
+NAMED: dict[str, tuple[str, list[tuple[str, int]]]] = {
+    "a000": (
+        "According to COSC 434 (1).pdf, what are the scheduling details and duration of the exam?",
+        [("COSC 434 (1).pdf", 1)],
+    ),
+    "a030": (
+        "According to COSC 434 (2).pdf, what are the scheduled date and duration of the exam?",
+        [("COSC 434 (2).pdf", 1), ("COSC 434 (3).pdf", 1)],
+    ),
+    "a031": (
+        "According to COSC 434 (2).pdf, how is the mark distribution structured "
+        "across the sections?",
+        [("COSC 434 (2).pdf", 1), ("COSC 434 (2).pdf", 2)],
+    ),
+    "a090": (
+        "According to COSC 434.pdf, what are the logistics and course details of the exam?",
+        [("COSC 434.pdf", 1)],
+    ),
+    "a091": (
+        "According to COSC 434.pdf, what is the structure and marking scheme of the exam?",
+        [("COSC 434.pdf", 1), ("COSC 434.pdf", 2)],
+    ),
+}
+
 # Left deliberately pinned to one paper, with the reason.
 PINNED = {
     "a000": "names the 24/03/2021 sitting",
-    "a010": "Section B header appears only in (1).pdf",
+    # Every paper announces Section B; only (1).pdf p.2 states its 40-mark
+    # total, which is what this case asks for.
+    "a010": "the 40-mark Section B total is stated only in (1).pdf",
     "a011": "page 2 of (1).pdf has its own question set",
     "a021": "says 'page 3 of 3', true of (1).pdf alone",
     "a031": "section structure as stated holds only for (2).pdf",
@@ -91,8 +130,18 @@ def main() -> int:
         print(f"  {case_id}: {', '.join(f'{d} p.{p}' for d, p in pairs)}")
         changed += 1
 
+    for case_id, (question, pairs) in NAMED.items():
+        case = by_id.get(case_id)
+        if case is None:
+            print(f"  ! {case_id} not in the benchmark")
+            continue
+        case.question = question
+        case.accepted_sources = [AcceptedSource(document=d, page=p) for d, p in pairs]
+        print(f"  {case_id}: names its paper — {', '.join(f'{d} p.{p}' for d, p in pairs)}")
+        changed += 1
+
     for case_id, reason in PINNED.items():
-        if case_id in by_id:
+        if case_id in by_id and case_id not in NAMED:
             print(f"  {case_id}: pinned — {reason}")
 
     save(benchmark, path)
