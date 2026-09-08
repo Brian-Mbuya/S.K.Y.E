@@ -114,6 +114,29 @@ Only for disaster recovery, and it loses everything since the dump.
 
 ---
 
+## Uploaded originals
+
+Originals live in the `jarvis_objects` Docker volume, served by the `storage`
+(MinIO) service. **They are not in the nightly `pg_dump`** — that covers the
+database only, so a restore brings back the rows describing a document while
+its original file stays wherever the volume is.
+
+Back the volume up alongside the database:
+
+```bash
+docker run --rm -v docker_jarvis_objects:/data -v "$PWD/docker/backups:/backup" alpine tar czf /backup/objects-$(date +%Y%m%d).tar.gz -C /data .
+```
+
+Restoring it:
+
+```bash
+docker run --rm -v docker_jarvis_objects:/data -v "$PWD/docker/backups:/backup" alpine sh -c "rm -rf /data/* && tar xzf /backup/objects-<date>.tar.gz -C /data"
+```
+
+If an original is lost but its rows survive, the text is still there and still
+answers questions — only the ability to check a transcription against the page
+is gone. `/documents/{id}/source` reports that honestly rather than pretending.
+
 ## Off-host copies
 
 `docker/backups/` is gitignored and lives on the same disk as the database, so
