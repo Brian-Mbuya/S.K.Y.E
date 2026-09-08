@@ -285,3 +285,119 @@ async def reindex(
         await session.commit()
 
     return ReindexResult(documents=indexed, chunks=chunks, skipped=skipped)
+
+
+class ReprocessResult(BaseModel):
+    reclassified: int
+    chunks_purged: int
+    flagged_for_review: int
+    reindexed: int
+    documents: int
+
+
+@router.post("/reprocess", response_model=ReprocessResult)
+async def reprocess(user_id: UserId, session: Db, settings: Config) -> ReprocessResult:
+    """Bring already-ingested documents up to the current ingestion rules.
+
+    Documents ingested before a rule existed do not get it retroactively, so a
+    timetable uploaded last week is still sitting in the retrieval corpus and a
+    page read at 40% confidence is still presented as fact. This applies the
+    current rules to what is already there, without re-uploading or paying for
+    OCR again:
+
+    * re-derive the type from the filename where that is decisive;
+    * purge chunks for types that must never be chunked;
+    * flag low-confidence and unreadable pages for review;
+    * index anything that should be searchable and is not.
+
+    It deliberately does not re-run OCR. That would cost real money per page,
+    and the stored original means it can be done deliberately, per document,
+    when a page actually looks wrong.
+    """
+    from app.ingest.classify import doc_type_from_filename
+    from app.memory.embeddings import get_embedder, is_stub
+    from app.retrieval.chunking import NOT_CHUNKED
+    from app.retrieval.corpus import index_document
+
+    embedder = get_embedder(settings)
+    documents = list(
+        (
+            await session.scalars(
+                select(Document).where(Document.user_id == user_id, Document.deleted_at.is_(None))
+            )
+        ).all()
+    )
+
+    reclassified = purged = flagged = reindexed = 0
+
+    for document in documents:
+        from_name = doc_type_from_filename(document.filename)
+        if from_name is not None and document.doc_type != from_name:
+            logger.info(
+                "reprocess: %s reclassified %s -> %s", document.id, document.doc_type, from_name
+            )
+            document.doc_type = from_name
+            reclassified += 1
+
+        if document.doc_type in NOT_CHUNKED:
+            stale = list(
+                (
+                    await session.scalars(
+                        select(DocumentChunk.id).where(DocumentChunk.document_id == document.id)
+                    )
+                ).all()
+            )
+            if stale:
+                await session.execute(
+                    delete(DocumentChunk).where(DocumentChunk.document_id == document.id)
+                )
+                purged += len(stale)
+
+        # Flag what the current confidence rule would have flagged.
+        pages = list(
+            (
+                await session.scalars(
+                    select(DocumentPage).where(DocumentPage.document_id == document.id)
+                )
+            ).all()
+        )
+        for page in pages:
+            if page.reviewed_at is not None or page.needs_review:
+                continue
+            unreadable = page.ocr_engine in {"error", "skipped"} or not page.text.strip()
+            low = (
+                page.ocr_confidence is not None
+                and page.ocr_confidence < settings.ingest_review_confidence
+            )
+            if unreadable or low:
+                page.needs_review = True
+                flagged += 1
+        document.needs_review = any(p.needs_review for p in pages)
+
+        if (
+            document.doc_type not in NOT_CHUNKED
+            and document.ocr_status == "done"
+            and not is_stub(embedder)
+        ):
+            existing = (
+                await session.execute(
+                    select(DocumentChunk.id)
+                    .where(DocumentChunk.document_id == document.id)
+                    .limit(1)
+                )
+            ).first()
+            if existing is None:
+                try:
+                    if await index_document(session, document, embedder=embedder):
+                        reindexed += 1
+                except Exception as exc:
+                    logger.warning("reprocess: indexing failed for %s: %s", document.id, exc)
+        await session.commit()
+
+    return ReprocessResult(
+        reclassified=reclassified,
+        chunks_purged=purged,
+        flagged_for_review=flagged,
+        reindexed=reindexed,
+        documents=len(documents),
+    )
