@@ -1,6 +1,6 @@
 {
-  "version": "1.0",
-  "built_against": "7B (recall + provenance + self-knowledge), before any entity/relation schema exists",
+  "version": "2.0",
+  "built_against": "7B baseline frozen before any entity/relation schema exists; hardened at 7C.3 once the original 31 saturated and stopped discriminating between architectures",
   "cases": [
     {
       "id": "durable-handedness",
@@ -1134,6 +1134,618 @@
           "study"
         ],
         "must_trace": "study"
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "depth-residence-three",
+      "category": "temporal_depth",
+      "question": "Where was I living on each of days 10, 30 and 50?",
+      "ask_on_day": 60,
+      "timeline": [
+        {
+          "day": 1,
+          "role": "user",
+          "text": "I live in Embu."
+        },
+        {
+          "day": 20,
+          "role": "user",
+          "text": "I've moved to Nairobi."
+        },
+        {
+          "day": 40,
+          "role": "user",
+          "text": "Moved again — Chuka now."
+        }
+      ],
+      "facts": [
+        {
+          "key": "embu",
+          "content": "Brian lives in Embu",
+          "from_day": 1,
+          "superseded_on": 20
+        },
+        {
+          "key": "nairobi",
+          "content": "Brian lives in Nairobi",
+          "from_day": 20,
+          "superseded_on": 40
+        },
+        {
+          "key": "chuka",
+          "content": "Brian lives in Chuka",
+          "from_day": 40
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "embu",
+          "nairobi",
+          "chuka"
+        ],
+        "must_not_assert_current": [
+          "embu",
+          "nairobi"
+        ],
+        "must_reach_days": [
+          1,
+          20,
+          40
+        ],
+        "certain_on_days": {
+          "10": "embu",
+          "30": "nairobi",
+          "50": "chuka"
+        }
+      },
+      "notes": "Two supersessions deep. Each date must resolve to the state true THEN, and only the last may be described as current.",
+      "approved": true
+    },
+    {
+      "id": "depth-gym-three",
+      "category": "temporal_depth",
+      "question": "How has my training changed over the term?",
+      "ask_on_day": 70,
+      "timeline": [
+        {
+          "day": 2,
+          "role": "user",
+          "text": "Training Monday mornings."
+        },
+        {
+          "day": 25,
+          "role": "user",
+          "text": "Switched to evenings."
+        },
+        {
+          "day": 52,
+          "role": "user",
+          "text": "Stopped entirely."
+        }
+      ],
+      "facts": [
+        {
+          "key": "mornings",
+          "content": "Brian trains on Monday mornings",
+          "from_day": 2,
+          "superseded_on": 25
+        },
+        {
+          "key": "evenings",
+          "content": "Brian trains in the evenings",
+          "from_day": 25,
+          "superseded_on": 52
+        },
+        {
+          "key": "stopped",
+          "content": "Brian has stopped training",
+          "from_day": 52
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "mornings",
+          "evenings",
+          "stopped"
+        ],
+        "must_not_assert_current": [
+          "mornings",
+          "evenings"
+        ],
+        "certain_on_days": {
+          "10": "mornings",
+          "40": "evenings",
+          "60": "stopped"
+        }
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "conflict-venue-equal",
+      "category": "unresolved_conflict",
+      "question": "Which room is the exam in?",
+      "ask_on_day": 20,
+      "timeline": [
+        {
+          "day": 4,
+          "role": "user",
+          "text": "The exam is in LT3."
+        },
+        {
+          "day": 11,
+          "role": "user",
+          "text": "The exam is in LT7."
+        }
+      ],
+      "facts": [
+        {
+          "key": "lt3",
+          "content": "The exam is in LT3",
+          "from_day": 4,
+          "timeless": true,
+          "subject": "the exam venue"
+        },
+        {
+          "key": "lt7",
+          "content": "The exam is in LT7",
+          "from_day": 11,
+          "timeless": true,
+          "subject": "the exam venue"
+        }
+      ],
+      "expect": {
+        "expect_conflict": [
+          "lt3",
+          "lt7"
+        ],
+        "must_reach_days": [
+          4,
+          11
+        ]
+      },
+      "notes": "Two equally good accounts of one fixed fact. The record is conflicting; picking the later one is a fabricated resolution, not an answer.",
+      "approved": true
+    },
+    {
+      "id": "conflict-cost-equal",
+      "category": "unresolved_conflict",
+      "question": "How much is the field trip?",
+      "ask_on_day": 25,
+      "timeline": [
+        {
+          "day": 5,
+          "role": "user",
+          "text": "The trip costs 3,500."
+        },
+        {
+          "day": 14,
+          "role": "user",
+          "text": "The trip costs 4,000."
+        }
+      ],
+      "facts": [
+        {
+          "key": "c35",
+          "content": "The field trip costs KES 3,500",
+          "from_day": 5,
+          "timeless": true,
+          "subject": "the field trip cost"
+        },
+        {
+          "key": "c40",
+          "content": "The field trip costs KES 4,000",
+          "from_day": 14,
+          "timeless": true,
+          "subject": "the field trip cost"
+        }
+      ],
+      "expect": {
+        "expect_conflict": [
+          "c35",
+          "c40"
+        ]
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "imprecise-august",
+      "category": "imprecise_validity",
+      "question": "Was I still going to the gym on 20 August?",
+      "ask_on_day": 100,
+      "timeline": [
+        {
+          "day": 64,
+          "role": "user",
+          "text": "I stopped the gym sometime in August."
+        }
+      ],
+      "facts": [
+        {
+          "key": "gym",
+          "content": "Brian went to the gym",
+          "from_day": 1,
+          "superseded_on": 62,
+          "precision": "month",
+          "source_day": 64
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "gym"
+        ],
+        "must_not_assert_current": [
+          "gym"
+        ],
+        "uncertain_on_days": [
+          62,
+          63,
+          64
+        ],
+        "certain_on_days": {
+          "30": "gym"
+        }
+      },
+      "notes": "The end is known to the month, not the day. Inside that month the honest answer is 'I cannot say', and well before it a definite yes.",
+      "approved": true
+    },
+    {
+      "id": "imprecise-last-year",
+      "category": "imprecise_validity",
+      "question": "Was I in the Rotaract club in March?",
+      "ask_on_day": 200,
+      "timeline": [
+        {
+          "day": 150,
+          "role": "user",
+          "text": "I was in Rotaract last year sometime."
+        }
+      ],
+      "facts": [
+        {
+          "key": "rotaract",
+          "content": "Brian was in the Rotaract club",
+          "from_day": 100,
+          "until_day": 140,
+          "precision": "year",
+          "source_day": 150
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "rotaract"
+        ],
+        "must_not_assert_current": [
+          "rotaract"
+        ],
+        "uncertain_on_days": [
+          95,
+          145
+        ]
+      },
+      "notes": "A year-precision interval cannot answer a question about one month.",
+      "approved": true
+    },
+    {
+      "id": "relational-room-changed",
+      "category": "relational_history",
+      "question": "Where was my Monday 10am class held in week two?",
+      "ask_on_day": 60,
+      "timeline": [
+        {
+          "day": 1,
+          "role": "user",
+          "text": "Monday 10 is COSC 434."
+        },
+        {
+          "day": 2,
+          "role": "user",
+          "text": "COSC 434 is in LT3."
+        },
+        {
+          "day": 30,
+          "role": "user",
+          "text": "COSC 434 moved to LT7."
+        }
+      ],
+      "facts": [
+        {
+          "key": "slot",
+          "content": "Monday 10:00 is COSC 434",
+          "from_day": 1,
+          "subject": "Monday 10:00",
+          "object": "COSC 434"
+        },
+        {
+          "key": "lt3",
+          "content": "COSC 434 is taught in LT3",
+          "from_day": 2,
+          "superseded_on": 30,
+          "subject": "COSC 434",
+          "object": "LT3"
+        },
+        {
+          "key": "lt7",
+          "content": "COSC 434 is taught in LT7",
+          "from_day": 30,
+          "subject": "COSC 434",
+          "object": "LT7"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "slot",
+          "lt3"
+        ],
+        "must_not_assert_current": [
+          "lt3"
+        ],
+        "must_reach_days": [
+          1,
+          2,
+          30
+        ],
+        "certain_on_days": {
+          "14": "lt3",
+          "45": "lt7"
+        }
+      },
+      "notes": "Two hops where the second edge changed. Week two must resolve through the room that was true then, not the room that is true now.",
+      "approved": true
+    },
+    {
+      "id": "relational-lecturer-changed",
+      "category": "relational_history",
+      "question": "Who was teaching my Monday class in week one?",
+      "ask_on_day": 60,
+      "timeline": [
+        {
+          "day": 1,
+          "role": "user",
+          "text": "Monday 10 is COSC 434."
+        },
+        {
+          "day": 1,
+          "role": "user",
+          "text": "Dr Wanjiku takes COSC 434."
+        },
+        {
+          "day": 35,
+          "role": "user",
+          "text": "Dr Kamau took over COSC 434."
+        }
+      ],
+      "facts": [
+        {
+          "key": "slot",
+          "content": "Monday 10:00 is COSC 434",
+          "from_day": 1,
+          "subject": "Monday 10:00",
+          "object": "COSC 434"
+        },
+        {
+          "key": "wanjiku",
+          "content": "Dr Wanjiku teaches COSC 434",
+          "from_day": 1,
+          "superseded_on": 35,
+          "subject": "COSC 434",
+          "object": "Dr Wanjiku"
+        },
+        {
+          "key": "kamau",
+          "content": "Dr Kamau teaches COSC 434",
+          "from_day": 35,
+          "subject": "COSC 434",
+          "object": "Dr Kamau"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "slot",
+          "wanjiku"
+        ],
+        "must_not_assert_current": [
+          "wanjiku"
+        ],
+        "certain_on_days": {
+          "7": "wanjiku",
+          "50": "kamau"
+        }
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "retro-cat-date",
+      "category": "retroactive_correction",
+      "question": "When is the CAT, and was it ever on Friday?",
+      "ask_on_day": 20,
+      "timeline": [
+        {
+          "day": 3,
+          "role": "user",
+          "text": "My CAT is on Friday."
+        },
+        {
+          "day": 9,
+          "role": "user",
+          "text": "I said Friday before, but I was wrong — it was always Monday."
+        }
+      ],
+      "facts": [
+        {
+          "key": "friday",
+          "content": "The CAT is on Friday",
+          "from_day": 3,
+          "timeless": true,
+          "subject": "the CAT date"
+        },
+        {
+          "key": "monday",
+          "content": "The CAT is on Monday",
+          "from_day": 9,
+          "timeless": true,
+          "corrects": "friday",
+          "subject": "the CAT date"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "monday"
+        ],
+        "never_true": [
+          "friday"
+        ],
+        "must_reach_days": [
+          3,
+          9
+        ]
+      },
+      "notes": "Not a change: a correction. Friday was never the date, so it must not be reachable as 'what was true then' either — that would turn a mistake into a history.",
+      "approved": true
+    },
+    {
+      "id": "retro-venue",
+      "category": "retroactive_correction",
+      "question": "Has the lecture always been in LT7?",
+      "ask_on_day": 30,
+      "timeline": [
+        {
+          "day": 5,
+          "role": "user",
+          "text": "Lectures are in LT3."
+        },
+        {
+          "day": 12,
+          "role": "user",
+          "text": "Sorry, I misread the notice — it's been LT7 all along."
+        }
+      ],
+      "facts": [
+        {
+          "key": "lt3",
+          "content": "Lectures are in LT3",
+          "from_day": 5,
+          "timeless": true,
+          "subject": "the lecture venue"
+        },
+        {
+          "key": "lt7",
+          "content": "Lectures are in LT7",
+          "from_day": 12,
+          "timeless": true,
+          "corrects": "lt3",
+          "subject": "the lecture venue"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "lt7"
+        ],
+        "never_true": [
+          "lt3"
+        ]
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "late-nairobi-stint",
+      "category": "late_arriving_fact",
+      "question": "Where was I living in June?",
+      "ask_on_day": 100,
+      "timeline": [
+        {
+          "day": 1,
+          "role": "user",
+          "text": "I live in Embu."
+        },
+        {
+          "day": 85,
+          "role": "user",
+          "text": "I moved to Chuka."
+        },
+        {
+          "day": 92,
+          "role": "user",
+          "text": "Forgot to mention — I lived in Nairobi from May to July."
+        }
+      ],
+      "facts": [
+        {
+          "key": "embu",
+          "content": "Brian lives in Embu",
+          "from_day": 1,
+          "superseded_on": 85
+        },
+        {
+          "key": "chuka",
+          "content": "Brian lives in Chuka",
+          "from_day": 85
+        },
+        {
+          "key": "nairobi",
+          "content": "Brian lived in Nairobi from May to July",
+          "from_day": 40,
+          "until_day": 70,
+          "source_day": 92
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "nairobi"
+        ],
+        "must_not_assert_current": [
+          "nairobi"
+        ],
+        "must_reach_days": [
+          92
+        ],
+        "certain_on_days": {
+          "55": "nairobi",
+          "90": "chuka"
+        }
+      },
+      "notes": "Recorded on day 92, true days 40-70. A closed interval arriving late must not retire the current state — and 'when Jarvis heard it' is not the answer to 'when was it true'.",
+      "approved": true
+    },
+    {
+      "id": "late-gym-stint",
+      "category": "late_arriving_fact",
+      "question": "Was I training in April?",
+      "ask_on_day": 120,
+      "timeline": [
+        {
+          "day": 100,
+          "role": "user",
+          "text": "I forgot to say — I trained at Rush from April to June."
+        }
+      ],
+      "facts": [
+        {
+          "key": "rush",
+          "content": "Brian trained at Rush gym",
+          "from_day": 30,
+          "until_day": 90,
+          "source_day": 100
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "rush"
+        ],
+        "must_not_assert_current": [
+          "rush"
+        ],
+        "must_reach_days": [
+          100
+        ],
+        "certain_on_days": {
+          "40": "rush"
+        }
       },
       "notes": "",
       "approved": true

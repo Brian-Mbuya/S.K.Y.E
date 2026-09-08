@@ -29,6 +29,8 @@ from app.memory.temporal import (
     DISPUTED,
     PRECISIONS,
     RETIRED,
+    RETRACTED,
+    RETRACTS,
     STRENGTH,
     SUPERSEDES,
     classify_relation,
@@ -92,6 +94,8 @@ async def record_claim(
     valid_from_precision: str = "exact",
     valid_to_precision: str = "exact",
     confidence: float = 1.0,
+    timeless: bool = False,
+    corrects_memory_id: str | None = None,
     now: datetime | None = None,
 ) -> tuple[Claim, list[ClaimRelation]]:
     """Write a claim and reconcile it against the ones already held.
@@ -119,7 +123,10 @@ async def record_claim(
         strength=STRENGTH.get(relation, 2),
         recorded_at=moment,
         asserted_at=asserted,
-        valid_from=_as_utc(valid_from) if valid_from else asserted,
+        # A timeless claim has no moment at which it became true. Defaulting it
+        # to the assertion time would make every second opinion look like a
+        # change of state, and quietly overwrite the first account.
+        valid_from=None if timeless else (_as_utc(valid_from) if valid_from else asserted),
         valid_to=_as_utc(valid_to) if valid_to else None,
         valid_from_precision=valid_from_precision,
         valid_to_precision=valid_to_precision,
@@ -128,7 +135,26 @@ async def record_claim(
     session.add(claim)
     await session.flush()
 
-    relations = await reconcile(session, user_id, claim, now=moment)
+    # An interval that was already over when it was reported — "I lived in
+    # Nairobi from May to July", said in September — is not a current fact. If
+    # the memory behind it stays open, ordinary recall offers a finished chapter
+    # of the user's life as though it were today.
+    if claim.valid_to is not None and memory.valid_to is None:
+        memory.valid_to = claim.valid_to
+        claim.status = RETIRED
+        await session.flush()
+
+    relations: list[ClaimRelation] = []
+    if corrects_memory_id:
+        retracted = await retract_claim(session, user_id, memory_id=corrects_memory_id, by=claim)
+        if retracted is not None:
+            relations.append(retracted)
+        # A correction settles the matter; there is nothing left to reconcile
+        # against, and running reconciliation would resurrect the mistake as a
+        # competing claim.
+        return claim, relations
+
+    relations.extend(await reconcile(session, user_id, claim, now=moment))
     return claim, relations
 
 
@@ -184,9 +210,12 @@ async def reconcile(
             if retired_memory is not None and retired_memory.valid_to is None:
                 retired_memory.valid_to = existing.valid_to
         elif relation == CONTRADICTS:
-            # Weaker evidence arriving later does not overturn anything. The
-            # newcomer is the one held in doubt.
             incoming.status = DISPUTED
+            if incoming.strength == existing.strength:
+                # Two equally good accounts of one fixed fact. Neither is
+                # evidence against the other, so neither may be reported as
+                # settled — the honest state of the record is "these disagree".
+                existing.status = DISPUTED
         elif relation == CONFIRMS:
             existing.confidence = min(1.0, existing.confidence + 0.1)
             # Corroboration is not a second copy of the fact.
@@ -269,3 +298,50 @@ async def retire_claim(
     claim.status = RETIRED
     await session.flush()
     return claim
+
+
+async def retract_claim(
+    session: AsyncSession,
+    user_id: str,
+    *,
+    memory_id: str,
+    by: Claim,
+) -> ClaimRelation | None:
+    """Mark a claim as never having been true.
+
+    Distinct from retirement, and the distinction matters. "I moved to Nairobi"
+    ends the Embu interval — Embu *was* true, and a question about last month
+    should still find it. "I was wrong, it was always Monday" does not end the
+    Friday interval; there never was one. Retiring it instead would leave the
+    mistake reachable as history, and Jarvis would one day recount it as
+    something that had been the case.
+    """
+    target = (
+        await session.execute(
+            select(Claim).where(
+                Claim.user_id == user_id,
+                Claim.memory_id == memory_id,
+                Claim.deleted_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if target is None:
+        return None
+
+    target.status = RETRACTED
+    # Zero-length: true at no moment. Not "true until now".
+    target.valid_to = target.valid_from
+    memory = await session.get(Memory, memory_id)
+    if memory is not None and memory.user_id == user_id and memory.valid_to is None:
+        memory.valid_to = _as_utc(by.recorded_at)
+
+    row = ClaimRelation(
+        user_id=user_id,
+        claim_id=by.id,
+        related_claim_id=target.id,
+        relation=RETRACTS,
+        reason="retroactive correction: the earlier claim was never true",
+    )
+    session.add(row)
+    await session.flush()
+    return row

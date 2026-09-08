@@ -937,10 +937,36 @@ false memory at **6.5%** — `reconcile` only fires when a competing claim arriv
 and "semester's over" produces no competing claim, so expired facts stayed live.
 Supersession is detectable and expiry is not; they needed separate doors.
 
-**Open before 7C.4:** the suite is saturated at 100% and can no longer
-discriminate between architectures. Harder cases must be added and re-frozen
-before Graphiti is benchmarked, or the comparison will conclude everything is
-equally good.
+### 7C.3 — harden the benchmark  ✅ *shipped*
+
+12 adversarial cases in six clusters (43 total), added because the 31 had
+saturated and a benchmark everything passes is not evidence. **First contact
+scored 83.7%**, four of the six clusters failing, `false_memory_rate` back at
+7.0% — and it found two real design bugs:
+
+- **A retracted claim was reachable as history.** Retirement and retraction
+  differ: Embu *was* true and a question about last month should find it;
+  Friday never was. Historical modes filtered on the interval alone, so a
+  mistake survived as something Jarvis could recount as having been the case.
+- **An interval already over when reported stayed current.** "I lived in Nairobi
+  from May to July", said in September, carried the right dates while its memory
+  stayed open — ordinary recall offered a finished chapter of the user's life as
+  though it were today. That was the whole 7.0%.
+
+Both fixed; the hardened suite now scores 100% with `false_memory_rate` and
+`current_state_contamination` at 0%, `conflict_reporting` and
+`temporal_abstention_accuracy` at 100%. Two equally good accounts of one fixed
+fact now stay **conflicted** rather than resolving to whichever arrived last —
+"newer wins" is right for a changing state and wrong for a fixed one, and the
+difference is whether the claim has a moment at which it became true.
+
+**Open before 7C.4:** the suite is saturated *again*. It is a strong regression
+gate — it caught two bugs inspection did not — and a weak discriminator, which
+is what the Graphiti comparison needs. Run today it would report a tie and prove
+nothing. The next cases must embarrass **both** architectures on first contact:
+three-hop chains with two edges retired at different times, conflicts a later
+stronger source resolves, aliases introduced after the facts that use them, and
+imprecise intervals that overlap a neighbouring claim.
 
 ### 7C — Entities and validity intervals
 
