@@ -365,3 +365,92 @@ async def test_qa_can_be_scoped_to_one_unit(db_session: AsyncSession, monkeypatc
     )
     assert result.grounded is False
     assert result.note == "unknown_unit"
+
+
+# --- citation ground truth: pairs, not a cross-product ---------------------
+
+
+def test_accepted_sources_pair_a_document_with_its_page() -> None:
+    """The fact is on page 2 of three sittings. Citing any of them is right;
+    citing page 1 of one of them is not."""
+    from evals.rag.benchmark import AcceptedSource, Case
+
+    case = Case(
+        id="x",
+        question="Which strategies must be explained in Question 4(c)?",
+        expected_key_points=["four strategies"],
+        accepted_sources=[
+            AcceptedSource(document="COSC 434.pdf", page=2),
+            AcceptedSource(document="COSC 434 (2).pdf", page=2),
+            AcceptedSource(document="COSC 434 (3).pdf", page=2),
+        ],
+    )
+    assert case.accepts("COSC 434 (2).pdf", 2)
+    assert case.accepts("COSC 434 (3).pdf", 2)
+    assert not case.accepts("COSC 434 (2).pdf", 1), "right paper, wrong page"
+    assert not case.accepts("COSC 434 Exam Draft.pdf", 2), "paper that lacks the fact"
+
+
+def test_pairs_do_not_accept_unverified_combinations() -> None:
+    """Documents and pages as independent lists would accept (A,2) and (B,1) —
+    combinations nobody checked. Pairs do not."""
+    from evals.rag.benchmark import AcceptedSource, Case
+
+    case = Case(
+        id="x",
+        question="q",
+        expected_key_points=["p"],
+        accepted_sources=[
+            AcceptedSource(document="Paper A.pdf", page=1),
+            AcceptedSource(document="Paper B.pdf", page=2),
+        ],
+    )
+    assert case.accepts("Paper A.pdf", 1)
+    assert case.accepts("Paper B.pdf", 2)
+    assert not case.accepts("Paper A.pdf", 2)
+    assert not case.accepts("Paper B.pdf", 1)
+
+
+def test_a_case_without_pairs_still_works() -> None:
+    """Cases written before accepted_sources existed keep their meaning."""
+    from evals.rag.benchmark import Case
+
+    case = Case(
+        id="x",
+        question="q",
+        expected_key_points=["p"],
+        expected_documents=["COSC 434 (1).pdf"],
+        expected_pages=[3],
+    )
+    assert case.accepts("COSC 434 (1).pdf", 3)
+    assert not case.accepts("COSC 434 (1).pdf", 1)
+    assert not case.accepts("COSC 434.pdf", 3)
+
+
+def test_an_unanswerable_case_may_not_name_a_source() -> None:
+    from evals.rag.benchmark import AcceptedSource, Case
+
+    case = Case(
+        id="u",
+        question="q",
+        answerable=False,
+        accepted_sources=[AcceptedSource(document="A.pdf", page=1)],
+    )
+    assert "unanswerable case should not expect a source" in case.check()
+
+
+def test_the_shipped_benchmark_is_scoreable() -> None:
+    """The regression suite itself must stay valid — a malformed case would
+    silently stop being scored."""
+    from pathlib import Path
+
+    from evals.rag.benchmark import load
+
+    benchmark = load(Path(__file__).parent.parent / "evals" / "rag" / "benchmark.json")
+    approved = benchmark.approved
+    assert len(approved) == 40
+    assert sum(1 for c in approved if c.answerable) == 28
+    assert sum(1 for c in approved if not c.answerable) == 12
+    for case in approved:
+        assert not case.check(), f"{case.id}: {case.check()}"
+    assert {c.id for c in approved}.isdisjoint({"a050", "a051", "a060", "a061"})

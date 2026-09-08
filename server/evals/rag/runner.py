@@ -72,6 +72,9 @@ class CaseResult:
     key_points_covered: int = 0
 
     citation_correct: bool | None = None
+    # The citations that were not evidentially supported, so a failure report
+    # names the offending source instead of just saying "wrong".
+    uncited_sources: list[str] = field(default_factory=list)
     abstention_correct: bool | None = None
 
     error: str | None = None
@@ -93,6 +96,7 @@ class CaseResult:
             "key_points_covered": self.key_points_covered,
             "key_points_total": self.key_points_total,
             "citation_correct": self.citation_correct,
+            "unsupported_citations": self.uncited_sources,
             "abstention_correct": self.abstention_correct,
             "latency_ms": self.latency_ms,
             "error": self.error,
@@ -158,7 +162,9 @@ class Report:
             "results": [result.as_dict() for result in self.results],
         }
 
-    def markdown(self) -> str:
+    def markdown(self, cases: list[Case] | None = None) -> str:
+        """``cases`` lets a failure name what it should have cited."""
+
         def line(label: str, pair: tuple[int, int], note: str) -> str:
             hit, total = pair
             if not total:
@@ -213,30 +219,53 @@ class Report:
         ]
 
         if failures:
+            by_case = {case.id: case for case in cases or []}
             parts += [f"## Cases needing attention ({len(failures)})", ""]
             for r in failures:
-                bits = []
+                categories = []
                 if r.error:
-                    bits.append(f"error: {r.error}")
+                    categories.append("error")
                 if r.retrieval_hit is False:
-                    bits.append("retrieval missed")
+                    categories.append("retrieval")
                 if r.citation_correct is False:
-                    bits.append(f"cited {r.cited or 'nothing'}")
+                    categories.append("citation")
                 if r.abstention_correct is False:
-                    bits.append(
-                        "should have abstained" if not r.answerable else "abstained wrongly"
-                    )
+                    categories.append("abstention")
                 if r.key_points_total and r.key_points_covered < r.key_points_total:
-                    bits.append(f"{r.key_points_covered}/{r.key_points_total} points")
-                parts.append(f"- **{r.case_id}** — {r.question}")
-                parts.append(f"  - {'; '.join(bits)}")
+                    categories.append("coverage")
+
+                parts.append(f"### {r.case_id} — {', '.join(categories)}")
+                parts.append(f"*{r.question}*")
+                parts.append("")
+                case = by_case.get(r.case_id)
+                if case is not None and case.answerable:
+                    expected = ", ".join(
+                        f"{s.document} p.{s.page}" if s.page else s.document for s in case.sources()
+                    )
+                    parts.append(f"- expected source(s): {expected}")
                 if r.retrieved_documents:
                     got = ", ".join(
                         f"{d} p.{p}"
                         for d, p in zip(r.retrieved_documents, r.retrieved_pages, strict=False)
                     )
-                    parts.append(f"  - retrieved: {got}")
-            parts.append("")
+                    parts.append(f"- retrieved: {got}")
+                if r.answerable:
+                    parts.append(f"- cited: {', '.join(r.cited) if r.cited else 'nothing'}")
+                if r.uncited_sources:
+                    parts.append(f"- **unsupported citation(s):** {', '.join(r.uncited_sources)}")
+                if r.key_points_total:
+                    parts.append(f"- key points: {r.key_points_covered}/{r.key_points_total}")
+                if r.abstention_correct is False:
+                    parts.append(
+                        "- **answered a question the material cannot support**"
+                        if not r.answerable
+                        else "- abstained on an answerable question"
+                    )
+                if r.error:
+                    parts.append(f"- error: {r.error}")
+                answer = " ".join(r.answer.split())
+                parts.append(f"- answer: {answer[:400] or '(none)'}")
+                parts.append("")
         else:
             parts += ["Every case passed.", ""]
 
@@ -293,15 +322,9 @@ async def run_case(
         result.retrieved_pages = [p.page_no for p in passages]
 
         if case.answerable:
-            hit = False
-            for passage in passages:
-                if not _matches(case.expected_documents, passage.document_title):
-                    continue
-                if case.expected_pages and passage.page_no not in case.expected_pages:
-                    continue
-                hit = True
-                break
-            result.retrieval_hit = hit
+            result.retrieval_hit = any(
+                case.accepts(passage.document_title, passage.page_no) for passage in passages
+            )
 
         # 2. The answer itself, through the same path the app uses.
         answer = await answer_question(
@@ -323,14 +346,19 @@ async def run_case(
             result.key_points_covered = await _judge_coverage(
                 brain, case.question, answer.answer, case.expected_key_points
             )
-            # 3. Every citation must be a page the benchmark accepts, and there
-            #    has to be at least one.
+            # 3. Every citation must be a (document, page) the case accepts,
+            #    and there has to be at least one. "All", not "any": a citation
+            #    to something that does not carry the answer is still wrong,
+            #    even alongside a correct one. Padding the list is not free.
             if answer.sources:
                 result.citation_correct = all(
-                    _matches(case.expected_documents, source.title)
-                    and (not case.expected_pages or source.page in case.expected_pages)
-                    for source in answer.sources
+                    case.accepts(source.title, source.page) for source in answer.sources
                 )
+                result.uncited_sources = [
+                    f"{s.title} p.{s.page}"
+                    for s in answer.sources
+                    if not case.accepts(s.title, s.page)
+                ]
             else:
                 result.citation_correct = False
         else:

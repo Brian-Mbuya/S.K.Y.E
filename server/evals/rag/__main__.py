@@ -109,10 +109,10 @@ def _run(path: Path, k: int, out_json: Path, out_md: Path) -> int:
     out_json.write_text(
         json.dumps(report.as_dict(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
-    out_md.write_text(report.markdown(), encoding="utf-8")
+    out_md.write_text(report.markdown(benchmark.approved), encoding="utf-8")
 
     print()
-    print(report.markdown())
+    print(report.markdown(benchmark.approved))
     print(f"JSON: {out_json}")
     print(f"Report: {out_md}")
     return 0
