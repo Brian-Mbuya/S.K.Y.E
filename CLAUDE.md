@@ -163,6 +163,11 @@ re-litigate them:
   logging every candidate's component scores from day one. No LLM in the path.
 - [x] **Phase 7A** — conversation recall (ADR 0007). `recall_conversations` /
   `list_conversation_days`, deterministic ranges in the user's timezone.
+- [x] **Phase 7B** — self-knowledge + provenance (ADR 0008). `capabilities` synced from
+  the tool registry, `system_changes` parsed from git and classified onto the autonomy
+  table, `deployments` with a rollback target, `memory_sources` recording *why* a fact
+  is believed (stated / extracted / derived), carried forward through supersession.
+  All tools READ. Deploy step: `scripts/ingest_system_changes.py`.
 - [ ] **M7** — **FSRS** review queue (py-fsrs, default params) + greedy time-blocker (if-then intentions).
 - [ ] **M8** — hybrid retrieval (RRF) over notes + past papers.
 - [ ] **M9** — topic ratings (Elo/Bayesian) — **gated: only once ≥100 verified attempts exist**.
