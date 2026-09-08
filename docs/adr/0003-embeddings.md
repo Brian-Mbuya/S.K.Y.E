@@ -1,7 +1,7 @@
 # 0003. Embedding dimension 768, and the hash stub is never production
 
 Date: 2026-09-07
-Status: accepted
+Status: accepted (updated 2026-09-08 with the Phase 5 decision)
 
 ## Context
 
@@ -43,3 +43,31 @@ with full confidence, which is the exact failure mode the spec forbids (N5).
 from `hashlib.sha256` — stable per input, semantically meaningless.
 `server/app/models.py`: `_EMBEDDING = Vector(768).with_variant(JSON(), "sqlite")`.
 Phase 5 benchmark numbers will be appended here when they exist.
+
+---
+
+## Update, 2026-09-08 — the model is chosen
+
+Point 4 above said to choose from a measurement rather than in advance. The
+measurement that decided it was not throughput on a 200-page PDF but the
+absence of a GPU: this host is an i3-8100 with integrated graphics, so a
+self-hosted embedding model runs on CPU, and embedding a real past paper that
+way is slower than the round trip to a hosted model — while also competing for
+the same cores as OCR rasterisation during ingestion.
+
+**Decision: hosted embeddings via the existing provider**, set by
+`EMBEDDING_MODEL` with **no default in code** (the model-literal guard rejected
+the default, correctly — a model id in application code is exactly what the
+role-based config exists to prevent).
+
+- Output dimensionality is requested explicitly so it matches the fixed
+  `vector(768)` columns. A silent dimension change would corrupt the index.
+- Every chunk records the model and version, so switching models is a batch
+  re-embed with an A/B, never an in-place rewrite mixing two vector spaces.
+  `POST /documents/reindex?force=true` is that batch job.
+- The hash stub is now actively refused by retrieval rather than merely
+  reported: `search()` raises, and `/readyz` still shows it as not ready.
+
+The 200-page benchmark remains worth running if ingestion ever feels slow; it
+is no longer the thing blocking a decision. Observed on the real corpus:
+11 documents, 53 chunks, indexed in a single request without timing out.
