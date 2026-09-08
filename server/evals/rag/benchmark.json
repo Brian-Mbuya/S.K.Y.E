@@ -1,6 +1,6 @@
 {
-  "name": "jarvis-school-rag",
-  "description": "",
+  "name": "jarvis-school-rag-papers",
+  "description": "Technical RAG benchmark over exam papers, programme documents and the roadmap. Measures retrieval and citation over document metadata and structure. It does NOT measure subject teaching from lecture notes — that needs a second benchmark once notes are in the corpus.",
   "created_at": "2026-09-08T11:09:36.922653+00:00",
   "cases": [
     {
@@ -20,7 +20,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434 (1).pdf p.1 (exam paper: asks about the paper)",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -41,7 +41,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434 (1).pdf p.1 (exam paper: asks about the paper)",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -61,7 +61,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434 (1).pdf p.2 (exam paper: asks about the paper)",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -80,7 +80,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434 (1).pdf p.2 (exam paper: asks about the paper)",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -100,7 +100,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434 (1).pdf p.3 (exam paper: asks about the paper)",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -120,7 +120,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434 (1).pdf p.3 (exam paper: asks about the paper)",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -140,7 +140,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434 (2).pdf p.1 (exam paper: asks about the paper)",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -160,7 +160,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434 (2).pdf p.1 (exam paper: asks about the paper)",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -181,7 +181,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434 (2).pdf p.2 (exam paper: asks about the paper)",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -200,87 +200,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434 (2).pdf p.2 (exam paper: asks about the paper)",
-      "approved": false,
-      "source": "suggested"
-    },
-    {
-      "id": "a050",
-      "question": "What is the difference between SOAP and WSDL in the context of web services?",
-      "answerable": true,
-      "expected_key_points": [
-        "SOAP is a protocol for exchanging structured information in web services.",
-        "WSDL is an XML-based language used to describe the functionality of web services."
-      ],
-      "expected_documents": [
-        "COSC 434 (3).pdf"
-      ],
-      "expected_pages": [
-        1
-      ],
-      "unit": null,
-      "doc_type": null,
-      "notes": "suggested from COSC 434 (3).pdf p.1",
-      "approved": false,
-      "source": "suggested"
-    },
-    {
-      "id": "a051",
-      "question": "How long is the examination for Component Based Architectures, and how many marks is Section A worth?",
-      "answerable": true,
-      "expected_key_points": [
-        "It is the duration of the examination.",
-        "It is the total marks allocated to Section A."
-      ],
-      "expected_documents": [
-        "COSC 434 (3).pdf"
-      ],
-      "expected_pages": [
-        1
-      ],
-      "unit": null,
-      "doc_type": null,
-      "notes": "suggested from COSC 434 (3).pdf p.1",
-      "approved": false,
-      "source": "suggested"
-    },
-    {
-      "id": "a060",
-      "question": "What is the difference between BOA and POA?",
-      "answerable": true,
-      "expected_key_points": [
-        "BOA stands for Basic Object Adapter.",
-        "POA stands for Portable Object Adapter."
-      ],
-      "expected_documents": [
-        "COSC 434 (3).pdf"
-      ],
-      "expected_pages": [
-        2
-      ],
-      "unit": null,
-      "doc_type": null,
-      "notes": "suggested from COSC 434 (3).pdf p.2",
-      "approved": false,
-      "source": "suggested"
-    },
-    {
-      "id": "a061",
-      "question": "What is the difference between the CLR and the JVM?",
-      "answerable": true,
-      "expected_key_points": [
-        "CLR is for Microsoft .NET applications.",
-        "JVM is for Java applications."
-      ],
-      "expected_documents": [
-        "COSC 434 (3).pdf"
-      ],
-      "expected_pages": [
-        2
-      ],
-      "unit": null,
-      "doc_type": null,
-      "notes": "suggested from COSC 434 (3).pdf p.2",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -300,7 +220,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434 Exam Draft.pdf p.1 (exam paper: asks about the paper)",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -320,7 +240,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434 Exam Draft.pdf p.1 (exam paper: asks about the paper)",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -341,7 +261,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434 Exam Draft.pdf p.2 (exam paper: asks about the paper)",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -362,7 +282,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434 Exam Draft.pdf p.2 (exam paper: asks about the paper)",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -383,7 +303,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434.pdf p.1 (exam paper: asks about the paper)",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -404,7 +324,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434.pdf p.1 (exam paper: asks about the paper)",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -425,7 +345,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434.pdf p.2 (exam paper: asks about the paper)",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -445,7 +365,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from COSC 434.pdf p.2 (exam paper: asks about the paper)",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -464,7 +384,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from IMG-20260831-WA0009.jpg p.1",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -483,7 +403,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from IMG-20260831-WA0009.jpg p.1",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -504,7 +424,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from IMG-20260901-WA0073.jpg p.1",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -523,7 +443,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from IMG-20260901-WA0073.jpg p.1",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -543,7 +463,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from JARVIS_SCHOOL_ROADMAP.md p.1",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -563,7 +483,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from JARVIS_SCHOOL_ROADMAP.md p.1",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -583,7 +503,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from JARVIS_SCHOOL_ROADMAP.md p.2",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -603,7 +523,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from JARVIS_SCHOOL_ROADMAP.md p.2",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -623,7 +543,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from JARVIS_SCHOOL_ROADMAP.md p.3",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -643,7 +563,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested from JARVIS_SCHOOL_ROADMAP.md p.3",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -656,7 +576,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested as unanswerable — check it really is absent from your material",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -669,7 +589,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested as unanswerable — check it really is absent from your material",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -682,7 +602,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested as unanswerable — check it really is absent from your material",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -695,7 +615,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested as unanswerable — check it really is absent from your material",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -708,7 +628,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested as unanswerable — check it really is absent from your material",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -721,7 +641,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested as unanswerable — check it really is absent from your material",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -734,7 +654,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested as unanswerable — check it really is absent from your material",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -747,7 +667,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested as unanswerable — check it really is absent from your material",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -760,7 +680,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested as unanswerable — check it really is absent from your material",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -773,7 +693,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested as unanswerable — check it really is absent from your material",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -786,7 +706,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested as unanswerable — check it really is absent from your material",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     },
     {
@@ -799,7 +719,7 @@
       "unit": null,
       "doc_type": null,
       "notes": "suggested as unanswerable — check it really is absent from your material",
-      "approved": false,
+      "approved": true,
       "source": "suggested"
     }
   ]

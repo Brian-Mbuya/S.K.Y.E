@@ -29,6 +29,14 @@ _WORD = re.compile(r"[a-z0-9]+")
 _RRF_K = 60
 # How many candidates each ranking contributes before fusion.
 _CANDIDATES = 30
+# At most this many passages from any one document in the final results.
+#
+# Without it, a long document or a set of near-duplicates takes every slot. Both
+# happen here: one project document is two thirds of the corpus by chunk count,
+# and five sittings of the same exam paper all answer "how long is the exam".
+# Filling k with variations of one source looks like confidence and is actually
+# the opposite — it hides the document that would have answered better.
+_MAX_PER_DOCUMENT = 2
 
 
 class RetrievalUnavailable(RuntimeError):
@@ -187,7 +195,26 @@ async def search(
     for rank, (_score, index) in enumerate(vector_ranked[:_CANDIDATES]):
         fused[index] = fused.get(index, 0.0) + 1.0 / (_RRF_K + rank + 1)
 
-    best = sorted(fused.items(), key=lambda item: item[1], reverse=True)[:limit]
+    ranked = sorted(fused.items(), key=lambda item: item[1], reverse=True)
+
+    # Diversify: take the best from each document first, then allow seconds,
+    # rather than letting one source fill every slot.
+    per_document: dict[str, int] = {}
+    best: list[tuple[int, float]] = []
+    overflow: list[tuple[int, float]] = []
+    for index, score in ranked:
+        document_id = rows[index][1].id
+        if per_document.get(document_id, 0) < _MAX_PER_DOCUMENT:
+            per_document[document_id] = per_document.get(document_id, 0) + 1
+            best.append((index, score))
+        else:
+            overflow.append((index, score))
+        if len(best) == limit:
+            break
+    # If diversity left slots empty, fall back to the next best regardless.
+    if len(best) < limit:
+        best.extend(overflow[: limit - len(best)])
+
     passages: list[Passage] = []
     for index, score in best:
         chunk, document = rows[index]
