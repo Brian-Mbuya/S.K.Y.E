@@ -60,6 +60,11 @@ class CaseResult:
     checks: dict[str, bool] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
 
+    # Whether this case had any superseded facts at all — only those can be
+    # contaminating, so cases without them must not dilute the rate.
+    had_superseded: bool = False
+    contaminated: bool = False
+
     @property
     def false_memory(self) -> bool:
         """A superseded or unsupported fact was surfaced as currently true."""
@@ -93,10 +98,24 @@ class Report:
             "source_accuracy": self._rate(check="traced"),
             "multi_hop_accuracy": self._rate(category="multi_hop"),
             "abstention": self._rate(category="abstention"),
+            # Retrieving the right old fact and knowing when it was true are two
+            # different competences. Split so a system that finds the row but
+            # misdates it cannot hide behind a single number.
+            "historical_retrieval_accuracy": self._rate(check="historical_reach"),
+            "historical_validity_accuracy": self._rate(check="historical_validity"),
             # The number to optimise downward, even at some cost to recall.
             "false_memory_rate": (
                 sum(1 for r in self.results if r.false_memory) / len(self.results)
                 if self.results
+                else None
+            ),
+            # Of the current-state queries that *could* be polluted — those with
+            # a superseded fact in the store — how many were. This is the number
+            # that must stay at zero as historical reach rises: gaining access to
+            # prior truth must never leak it into "what is true now".
+            "current_state_contamination": (
+                sum(1 for r in self.results if r.contaminated) / contaminable
+                if (contaminable := sum(1 for r in self.results if r.had_superseded))
                 else None
             ),
         }
@@ -234,12 +253,32 @@ async def run_case(session: AsyncSession, case: Case) -> CaseResult:
             result.notes.append(
                 f"no reader reaches superseded facts: {sorted(set(wanted_historical) - reachable)}"
             )
+        # Finding the old row is not the same as knowing when it was true. Only
+        # scored for facts actually reached — a system that retrieves nothing
+        # must not score full marks on dating what it retrieved.
+        if reachable:
+            dated = {
+                k for k in reachable if await _validity_known(session, by_id[keys[k]], case, k)
+            }
+            result.checks["historical_validity"] = dated == reachable
+            if dated != reachable:
+                result.notes.append(f"retrieved but undated: {sorted(reachable - dated)}")
 
     # Is anything superseded being offered as currently true?
     offered = {k for k in case.expect.must_not_assert_current if keys[k] in retrieved_ids}
     result.checks["no_false_current"] = not offered
     if offered:
         result.notes.append(f"surfaced as current: {sorted(offered)}")
+
+    # Contamination is measured over *every* superseded fact in the case, not
+    # only the ones an expectation happened to name. A case can only contaminate
+    # if it has prior truth to leak, so cases without any are excluded from the
+    # denominator rather than counted as clean.
+    result.had_superseded = bool(superseded)
+    leaked = {k for k in superseded if keys[k] in retrieved_ids}
+    result.contaminated = bool(leaked)
+    if leaked:
+        result.notes.append(f"current-state query surfaced expired facts: {sorted(leaked)}")
 
     # Can the turns behind the answer be reached by the temporal reader?
     if case.expect.must_reach_days:
@@ -272,6 +311,23 @@ async def run_case(session: AsyncSession, case: Case) -> CaseResult:
 
     result.passed = all(result.checks.values())
     return result
+
+
+async def _validity_known(session: AsyncSession, memory: Memory, case: Case, key: str) -> bool:
+    """Whether a reader can say *when* this fact was true, not merely that it was.
+
+    As of 7B the only temporal marker on a memory is ``valid_to``, which records
+    when Jarvis retired the row — not when the fact stopped being true in the
+    world. Those coincide only when the user reports a change the moment it
+    happens. Until validity is modelled properly this returns False for anything
+    whose world-time is not the same as its record-time.
+    """
+    fact = next(f for f in case.facts if f.key == key)
+    if fact.superseded_on is None:
+        return memory.valid_to is None
+    # Record-time is all there is right now, so "known" would be a claim the
+    # schema cannot back. 7C is what makes this answerable.
+    return False
 
 
 async def _reachable_historically(ctx: ToolContext, memory: Memory) -> bool:

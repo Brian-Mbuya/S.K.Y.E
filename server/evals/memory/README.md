@@ -95,3 +95,34 @@ One that says "you told me this last month" when you did not is poison.
 
 The baseline test enforces that asymmetry directly: every other metric may only
 rise, and `false_memory_rate` may only fall.
+
+## The three numbers 7C is judged on
+
+Historical reach is only worth having if prior truth stays out of "what is true
+now". So the suite tracks the trade explicitly:
+
+```
+historical_reach              ↑   (0% at 7B — the gap)
+current_state_contamination   = 0 (0% at 7B — must not move)
+false_memory_rate             = 0 (0% at 7B — must not move)
+```
+
+`current_state_contamination` is the share of *contaminable* cases — those with a
+superseded fact in the store — where a current-state query surfaced one. Cases
+with nothing expired to leak are excluded from the denominator rather than
+counted as clean, so the rate cannot be diluted by adding easy cases.
+
+The baseline test enforces the asymmetry directly: `false_memory_rate` and
+`current_state_contamination` may only fall; every other metric may only rise.
+
+Retrieval and dating are also scored apart:
+
+| | 7B | Means |
+|---|---|---|
+| `historical_retrieval_accuracy` | 0% | did the right old fact come back |
+| `historical_validity_accuracy` | n/a | was it correctly dated to when it was true |
+
+`n/a` because nothing is retrieved to date. As of 7B the only temporal marker on
+a memory is `valid_to`, which records **when Jarvis retired the row**, not when
+the fact stopped being true in the world. Those coincide only when the user
+reports a change the instant it happens.

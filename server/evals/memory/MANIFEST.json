@@ -13,7 +13,10 @@
     "source_accuracy": 1.0,
     "multi_hop_accuracy": 1.0,
     "abstention": 1.0,
-    "false_memory_rate": 0.0
+    "historical_retrieval_accuracy": 0.0,
+    "historical_validity_accuracy": null,
+    "false_memory_rate": 0.0,
+    "current_state_contamination": 0.0
   },
   "note": "Frozen before the 7C entity/relation schema existed. A suite written alongside an implementation measures how well that implementation does what its author was already thinking about. Re-freezing requires a reviewed diff."
 }
