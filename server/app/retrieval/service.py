@@ -61,10 +61,17 @@ def _rrf(rankings: list[list[str]], *, k: int = _RRF_K) -> dict[str, float]:
 
 async def _candidates(session: AsyncSession, user_id: str) -> list[_Item]:
     notes = (await session.execute(select(Note).where(Note.user_id == user_id))).scalars().all()
+    # Only durable facts are recalled. A memory marked "task" describes what one
+    # conversation was doing; surfacing it in a later one is how a finished job
+    # follows the user around forever.
     memories = (
         (
             await session.execute(
-                select(Memory).where(Memory.user_id == user_id, Memory.valid_to.is_(None))
+                select(Memory).where(
+                    Memory.user_id == user_id,
+                    Memory.valid_to.is_(None),
+                    Memory.kind == "fact",
+                )
             )
         )
         .scalars()
