@@ -455,6 +455,25 @@ class Document(Base):
     # The first document admitted to the group: the one to prefer when a single
     # representative is needed.
     canonical_document_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+    # --- provenance ---------------------------------------------------------
+    #
+    # Where this document came from and how far it can be trusted. Polished
+    # formatting, a real course code and examination-like language are not
+    # evidence of authority, so authority is recorded at ingestion rather than
+    # inferred later.
+    #
+    # `synthetic` is the one the query layer enforces on. Test material that
+    # reads exactly like a real paper is worse than useless in production: it
+    # answers confidently, cites correctly, and is fiction.
+    source_kind: Mapped[str] = mapped_column(String(32), default="user_upload", index=True)
+    synthetic: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    # "authoritative" (issued by the university), "user" (Brian's own upload of
+    # unknown provenance), "non_authoritative" (generated or unverified).
+    authority: Mapped[str] = mapped_column(String(32), default="user")
+    # Groups a document with the pack it arrived in, so a whole collection can
+    # be scoped, re-ingested or retired as one thing.
+    collection_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Object-storage key for the original bytes. The original is evidence: a
     # transcription can always be checked against what was actually on the page.
@@ -749,6 +768,11 @@ class PastPaperQuestion(Base):
     text: Mapped[str] = mapped_column(Text)
     marks: Mapped[int | None] = mapped_column(Integer, nullable=True)
     page_no: Mapped[int] = mapped_column(Integer, default=1)
+    # Which section of the paper this belongs to, and whether answering it was
+    # the candidate's choice. A topic that only ever appears in optional
+    # questions is weaker evidence than one nobody could avoid.
+    section: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    optional: Mapped[bool] = mapped_column(Boolean, default=False)
     verified_by_user: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     needs_review: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -778,3 +802,41 @@ class QuestionTopic(Base):
     verified_by_user: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PaperSection(Base):
+    """A section of a paper, and how much of it a candidate actually has to do.
+
+    Exists because those are different numbers. A paper can print 140 marks
+    while requiring 100: five optional questions worth 20 each, of which three
+    are attempted. Reporting the printed total as "what the exam is worth"
+    overstates every optional topic by the ratio of offered to required.
+    """
+
+    __tablename__ = "paper_sections"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(32))
+    questions_offered: Mapped[int] = mapped_column(Integer, default=0)
+    # Equal to questions_offered for a compulsory section.
+    questions_required: Mapped[int] = mapped_column(Integer, default=0)
+    marks_per_question: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    verified_by_user: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    @property
+    def attempt_weight(self) -> float:
+        """How likely any one question here is to be answered.
+
+        1.0 when the section is compulsory. Three of five offered gives 0.6,
+        so an optional topic contributes six tenths of its printed marks to the
+        attemptable total rather than all of them.
+        """
+        if self.questions_offered <= 0:
+            return 1.0
+        return min(1.0, self.questions_required / self.questions_offered)

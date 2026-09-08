@@ -24,6 +24,7 @@ from app.memory.embeddings import Embedder, embed_batch, is_stub, safe_embed
 from app.models import Document, DocumentChunk, DocumentPage
 from app.retrieval.chunking import NOT_CHUNKED, chunk_pages
 from app.retrieval.duplicates import pages_differ_materially
+from app.retrieval.scope import CorpusScope, document_filter
 
 logger = logging.getLogger(__name__)
 
@@ -203,6 +204,7 @@ async def search(
     course_id: str | None = None,
     doc_type: str | None = None,
     limit: int = 6,
+    scope: CorpusScope = CorpusScope.PRODUCTION,
 ) -> list[Passage]:
     """Hybrid search over the user's course material.
 
@@ -225,6 +227,9 @@ async def search(
         .where(
             DocumentChunk.user_id == user_id,
             Document.deleted_at.is_(None),
+            # Synthetic fixtures are invisible unless a caller asks for them by
+            # name. They read exactly like real papers, which is the point.
+            document_filter(scope),
         )
     )
     if course_id:

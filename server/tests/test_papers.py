@@ -27,6 +27,7 @@ from app.models import (
     Course,
     Document,
     DocumentPage,
+    PaperSection,
     PastPaperQuestion,
     QuestionTopic,
     TopicTaxonomy,
@@ -421,3 +422,135 @@ async def test_the_review_queue_shows_the_least_certain_first(db_session) -> Non
 
     queue = await review_queue(db_session, USER, course.id)
     assert [round(m.confidence, 1) for m, _q, _t in queue] == [0.2, 0.9]
+
+
+# --- guarding against malformed extraction ----------------------------------
+
+
+def test_a_garbled_section_label_is_discarded() -> None:
+    """One live run produced "B,subpart: d". A malformed label breaks the
+    attempt-weight lookup silently, which is worse than having none."""
+    from app.academics.papers import clean_section
+
+    assert clean_section("A") == "A"
+    assert clean_section("Section B") == "Section B"
+    assert clean_section(" B ") == "B"
+    assert clean_section("B,subpart: d") is None
+    assert clean_section("") is None
+    assert clean_section(None) is None
+
+
+async def test_the_same_question_extracted_twice_is_stored_once(db_session) -> None:
+    """The marking guide repeats every question. Counting the repeat would
+    double that question's marks in every signal derived from it."""
+    course = await _course(db_session)
+    document = await _paper(db_session, course, pages=("Question Seven ...",))
+
+    rows = await extract_questions(
+        db_session,
+        USER,
+        document,
+        brain=_brain(
+            {
+                "questions": [
+                    {
+                        "question_number": "Seven",
+                        "subpart": "d",
+                        "text": "State four bundle lifecycle states.",
+                        "marks": 4,
+                    },
+                    {
+                        "question_number": "Seven",
+                        "subpart": None,
+                        "text": "State  four   bundle lifecycle states.",
+                        "marks": 4,
+                    },
+                ]
+            }
+        ),
+    )
+    assert len(rows) == 1
+    assert rows[0].subpart == "d"
+    assert sum(r.marks or 0 for r in rows) == 4
+
+
+async def test_section_rules_are_stored_and_bounded(db_session) -> None:
+    course = await _course(db_session)
+    document = await _paper(db_session, course, pages=("Section A ...",))
+
+    await extract_questions(
+        db_session,
+        USER,
+        document,
+        brain=_brain(
+            {
+                "sections": [
+                    {
+                        "name": "B",
+                        "questions_offered": 5,
+                        # A model claiming more required than offered would push
+                        # attemptable marks above printed, which is nonsense.
+                        "questions_required": 9,
+                        "marks_per_question": 20,
+                    }
+                ],
+                "questions": [
+                    {
+                        "question_number": "Three",
+                        "subpart": "a",
+                        "text": "q",
+                        "marks": 6,
+                        "section": "B",
+                    }
+                ],
+            }
+        ),
+    )
+    section = (await db_session.scalars(select(PaperSection))).one()
+    assert section.questions_required == 5
+    assert section.attempt_weight == 1.0
+
+
+async def test_re_extraction_retires_rows_the_new_pass_did_not_produce(db_session) -> None:
+    """Extraction is not deterministic. Without this, a re-run's leftovers
+    accumulate and inflate every count and mark total from the paper."""
+    course = await _course(db_session)
+    document = await _paper(db_session, course, pages=("Question One ...",))
+
+    await extract_questions(
+        db_session,
+        USER,
+        document,
+        brain=_brain(
+            {
+                "questions": [
+                    {"question_number": "One", "subpart": "a", "text": "First.", "marks": 6},
+                    {"question_number": "One", "subpart": "b", "text": "Second.", "marks": 4},
+                ]
+            }
+        ),
+    )
+    # A second pass that misses (b) and invents a garbled row instead.
+    await extract_questions(
+        db_session,
+        USER,
+        document,
+        brain=_brain(
+            {
+                "questions": [
+                    {"question_number": "One", "subpart": "a", "text": "First.", "marks": 6},
+                ]
+            }
+        ),
+    )
+
+    live = list(
+        (
+            await db_session.scalars(
+                select(PastPaperQuestion).where(PastPaperQuestion.deleted_at.is_(None))
+            )
+        ).all()
+    )
+    assert [(q.subpart, q.marks) for q in live] == [("a", 6)]
+    # Retired, not destroyed: a mistaken re-extraction stays recoverable.
+    assert len(list((await db_session.scalars(select(PastPaperQuestion))).all())) == 2
