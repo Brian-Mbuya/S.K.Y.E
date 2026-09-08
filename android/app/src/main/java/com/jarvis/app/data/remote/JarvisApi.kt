@@ -125,6 +125,18 @@ interface JarvisApi {
     ): PracticePaperDto
 
     // --- Phase 2: manual semester setup ---
+    @POST("academics/undo")
+    suspend fun undo(
+        @Header("Authorization") auth: String,
+        @Body body: UndoRequest,
+    ): ChangeDto
+
+    @GET("academics/changes")
+    suspend fun changes(
+        @Header("Authorization") auth: String,
+        @Query("limit") limit: Int = 20,
+    ): List<ChangeDto>
+
     @GET("academics/onboarding")
     suspend fun onboarding(@Header("Authorization") auth: String): OnboardingDto
 

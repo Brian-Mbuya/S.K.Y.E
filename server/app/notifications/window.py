@@ -152,7 +152,14 @@ async def _class_events(
         await session.execute(
             select(TimetableEvent, Course)
             .join(Course, Course.id == TimetableEvent.course_id)
-            .where(TimetableEvent.user_id == user_id)
+            .where(
+                TimetableEvent.user_id == user_id,
+                # A removed class must stop reminding. Soft-deleted rows are
+                # still in the table, so every read that feeds the device has
+                # to exclude them.
+                TimetableEvent.deleted_at.is_(None),
+                Course.deleted_at.is_(None),
+            )
         )
     ).all()
 
@@ -211,6 +218,8 @@ async def _deadline_events(
                 Assessment.user_id == user_id,
                 Assessment.assessment_date >= start.astimezone(tz).date(),
                 Assessment.assessment_date <= horizon,
+                Assessment.deleted_at.is_(None),
+                Course.deleted_at.is_(None),
             )
             .order_by(Assessment.assessment_date)
         )

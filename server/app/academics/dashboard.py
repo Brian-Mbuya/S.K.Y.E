@@ -32,7 +32,9 @@ async def _course_next_class(
         (
             await session.execute(
                 select(TimetableEvent).where(
-                    TimetableEvent.user_id == user_id, TimetableEvent.course_id == course_id
+                    TimetableEvent.user_id == user_id,
+                    TimetableEvent.deleted_at.is_(None),
+                    TimetableEvent.course_id == course_id,
                 )
             )
         )
@@ -56,7 +58,9 @@ async def unit_cards(session: AsyncSession, user_id: str) -> list[UnitCard]:
     courses = (
         (
             await session.execute(
-                select(Course).where(Course.user_id == user_id).order_by(Course.code)
+                select(Course)
+                .where(Course.user_id == user_id, Course.deleted_at.is_(None))
+                .order_by(Course.code)
             )
         )
         .scalars()

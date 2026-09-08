@@ -151,6 +151,23 @@ fun ChatScreen() {
                 )
             }
         }
+        // "Done — COSC 473 removed. [Undo]" rather than having asked first.
+        state.undoSummary?.let { summary ->
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                Row(
+                    Modifier.padding(start = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(summary, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = vm::undoLastChange, enabled = !state.undoing) {
+                        Text(if (state.undoing) "Undoing…" else "Undo")
+                    }
+                }
+            }
+        }
         if (state.messages.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = vm::newConversation, enabled = !busy) { Text("＋ New chat") }

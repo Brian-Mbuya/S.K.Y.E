@@ -183,6 +183,7 @@ async def confirm_timetable_import(
                 select(TimetableEvent)
                 .where(
                     TimetableEvent.user_id == user_id,
+                    TimetableEvent.deleted_at.is_(None),
                     TimetableEvent.client_event_id.in_(client_ids),
                 )
                 .order_by(TimetableEvent.client_event_id)
@@ -201,7 +202,13 @@ async def confirm_timetable_import(
         )
 
     courses = list(
-        (await session.execute(select(Course).where(Course.user_id == user_id))).scalars().all()
+        (
+            await session.execute(
+                select(Course).where(Course.user_id == user_id, Course.deleted_at.is_(None))
+            )
+        )
+        .scalars()
+        .all()
     )
     by_key = {(course.code, course.semester): course for course in courses}
     for row in rows:

@@ -63,8 +63,21 @@ services:
       - ./backups:/backups
       - ./backup.sh:/usr/local/bin/backup.sh:ro
       - ./restore.sh:/usr/local/bin/restore.sh:ro
+    # A failed run is retried in an hour rather than waiting a full day, so a
+    # database that happened to be restarting at backup time does not cost a
+    # day's backup.
     entrypoint:
-      ["sh", "-c", "while true; do sh /usr/local/bin/backup.sh || echo 'backup failed'; sleep 86400; done"]
+      - sh
+      - -c
+      - |
+        while true; do
+          if sh /usr/local/bin/backup.sh; then
+            sleep 86400
+          else
+            echo "backup failed; retrying in 1h" >&2
+            sleep 3600
+          fi
+        done
     depends_on:
       db:
         condition: service_healthy

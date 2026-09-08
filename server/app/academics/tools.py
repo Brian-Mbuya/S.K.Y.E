@@ -19,7 +19,9 @@ from app.tools.registry import ToolContext, jarvis_tool
 
 async def _owned_course(course_id: str, ctx: ToolContext) -> Course | None:
     course = await ctx.session.get(Course, course_id)
-    return course if course is not None and course.user_id == ctx.user_id else None
+    if course is None or course.user_id != ctx.user_id or course.deleted_at is not None:
+        return None
+    return course
 
 
 @jarvis_tool(risk=Risk.READ)

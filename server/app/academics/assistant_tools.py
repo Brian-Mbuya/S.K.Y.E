@@ -8,11 +8,18 @@ reports the candidates, or says there is none.
 
 Risk tiers follow consequence, not convenience:
 
-* READ  — queries. Always allowed, even in an untrusted conversation.
-* WRITE — reversible mutations (create a unit, move a class, add a deadline).
-* SENSITIVE — deletes, which take dependent rows with them and need a yes.
+* READ  — queries.
+* WRITE — everything reversible, which is now every ordinary edit including a
+  single-record delete: the row is hidden, the change is logged, and the user
+  gets an Undo. These apply immediately.
 
-The executor enforces those tiers; nothing here decides its own permissions.
+Confirmation is not a tier here. A tool raises :class:`NeedsConfirmation` when
+*these particular arguments* make the operation high-impact — a cascading
+delete, a bulk change, a replacement of authoritative data. Asking about
+everything else trained the user to tap "yes" without reading, which is worse
+than not asking.
+
+The executor enforces all of this; nothing here decides its own permissions.
 """
 
 from __future__ import annotations
@@ -22,7 +29,20 @@ from typing import Any
 
 from app.academics import setup_service as svc
 from app.permissions.policy import Risk
+from app.tools.errors import NeedsConfirmation
 from app.tools.registry import ToolContext, jarvis_tool
+
+# A delete that also removes this many other records stops being routine.
+CASCADE_CONFIRM_THRESHOLD = 1
+
+
+def _undo(change: Any) -> dict[str, Any]:
+    """Attach the Undo affordance to a result.
+
+    "Done — COSC 473 removed. [Undo]" is the shape we want, so every mutating
+    result carries what the client needs to offer it.
+    """
+    return {"undo": {"change_id": change.id, "summary": change.summary}}
 
 
 def _error(exc: svc.AcademicError) -> dict[str, Any]:
@@ -240,18 +260,34 @@ async def preview_delete_unit(ctx: ToolContext, unit: str) -> dict[str, Any]:
     }
 
 
-@jarvis_tool(risk=Risk.SENSITIVE)
-async def delete_unit(ctx: ToolContext, unit: str) -> dict[str, Any]:
-    """Delete a unit and every timetable slot and deadline attached to it."""
+@jarvis_tool(risk=Risk.WRITE)
+async def delete_unit(ctx: ToolContext, unit: str, confirmed: bool = False) -> dict[str, Any]:
+    """Remove a unit. Reversible with undo.
+
+    A unit with no classes or deadlines is removed straight away. One that
+    would take other records with it is a cascading delete, so it asks first.
+    Leave ``confirmed`` alone — the approval flow sets it.
+    """
     try:
         found = await svc.resolve_course(ctx.session, ctx.user_id, unit)
-        removed = await svc.delete_course(ctx.session, ctx.user_id, found.id)
+        dependents = await svc.course_dependents(ctx.session, ctx.user_id, found.id)
+        if not confirmed and dependents.total >= CASCADE_CONFIRM_THRESHOLD:
+            raise NeedsConfirmation(
+                f"Delete {found.code} and everything attached to it?",
+                detail=(
+                    f"{found.code} ({found.title}) also has "
+                    f"{dependents.slots} timetable slot(s) and "
+                    f"{dependents.assessments} deadline(s)."
+                ),
+            )
+        removed, change = await svc.delete_course(ctx.session, ctx.user_id, found.id)
     except svc.AcademicError as exc:
         return _error(exc)
     return {
         "deleted": found.code,
         "timetable_slots_removed": removed.slots,
         "assessments_removed": removed.assessments,
+        **_undo(change),
     }
 
 
@@ -299,7 +335,12 @@ async def add_class(
         )
     except svc.AcademicError as exc:
         return _error(exc)
-    return {"unit": course.code, "slots": [_slot_row(slot, course) for slot in created]}
+    change = await svc.last_undoable_change(ctx.session, ctx.user_id)
+    return {
+        "unit": course.code,
+        "slots": [_slot_row(slot, course) for slot in created],
+        **(_undo(change) if change else {}),
+    }
 
 
 @jarvis_tool(risk=Risk.WRITE)
@@ -354,10 +395,15 @@ async def move_class(
         course = await svc.resolve_course(ctx.session, ctx.user_id, updated.course_id)
     except svc.AcademicError as exc:
         return _error(exc)
-    return {"before": original, "after": _slot_row(updated, course)}
+    change = await svc.last_undoable_change(ctx.session, ctx.user_id)
+    return {
+        "before": original,
+        "after": _slot_row(updated, course),
+        **(_undo(change) if change else {}),
+    }
 
 
-@jarvis_tool(risk=Risk.SENSITIVE)
+@jarvis_tool(risk=Risk.WRITE)
 async def delete_class(
     ctx: ToolContext, unit: str = "", day: str = "", at: str = ""
 ) -> dict[str, Any]:
@@ -372,10 +418,10 @@ async def delete_class(
         )
         course = await svc.resolve_course(ctx.session, ctx.user_id, slot.course_id)
         removed = _slot_row(slot, course)
-        await svc.delete_slot(ctx.session, ctx.user_id, slot.id)
+        change = await svc.delete_slot(ctx.session, ctx.user_id, slot.id)
     except svc.AcademicError as exc:
         return _error(exc)
-    return {"deleted": removed}
+    return {"deleted": removed, **_undo(change)}
 
 
 # --- assessments -----------------------------------------------------------
@@ -470,7 +516,7 @@ async def update_deadline(
     return _assessment_row(updated, course)
 
 
-@jarvis_tool(risk=Risk.SENSITIVE)
+@jarvis_tool(risk=Risk.WRITE)
 async def delete_deadline(
     ctx: ToolContext, unit: str = "", title: str = "", on_date: str = "", kind: str = ""
 ) -> dict[str, Any]:
@@ -486,10 +532,10 @@ async def delete_deadline(
         )
         course = await svc.resolve_course(ctx.session, ctx.user_id, item.course_id)
         removed = _assessment_row(item, course)
-        await svc.delete_assessment(ctx.session, ctx.user_id, item.id)
+        change = await svc.delete_assessment(ctx.session, ctx.user_id, item.id)
     except svc.AcademicError as exc:
         return _error(exc)
-    return {"deleted": removed}
+    return {"deleted": removed, **_undo(change)}
 
 
 # --- deterministic reads ---------------------------------------------------
@@ -513,3 +559,37 @@ async def get_setup_state(ctx: ToolContext) -> dict[str, Any]:
         "timetable_slot_count": state.slot_count,
         "deadline_count": state.assessment_count,
     }
+
+
+# --- undo ------------------------------------------------------------------
+
+
+@jarvis_tool(risk=Risk.READ)
+async def list_recent_changes(ctx: ToolContext, limit: int = 5) -> list[dict[str, Any]]:
+    """The last few changes made, newest first, and whether each was undone."""
+    rows = await svc.recent_changes(ctx.session, ctx.user_id, limit=max(1, min(limit, 20)))
+    return [
+        {
+            "change_id": row.id,
+            "summary": row.summary,
+            "action": row.action,
+            "entity_type": row.entity_type,
+            "at": row.created_at.isoformat() if row.created_at else None,
+            "undone": row.undone_at is not None,
+        }
+        for row in rows
+    ]
+
+
+@jarvis_tool(risk=Risk.WRITE)
+async def undo_last_change(ctx: ToolContext, change_id: str = "") -> dict[str, Any]:
+    """Reverse a change. Defaults to the most recent one.
+
+    Restores whatever a delete hid — including everything it cascaded to — or
+    puts back the previous values of an edit.
+    """
+    try:
+        entry = await svc.undo_change(ctx.session, ctx.user_id, change_id or None)
+    except svc.AcademicError as exc:
+        return _error(exc)
+    return {"undone": entry.summary, "change_id": entry.id}

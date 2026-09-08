@@ -5,6 +5,12 @@ wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
 ## Latest
+- Jarvis just does it now: adding, editing and removing a single unit, class or deadline happens straight away, with an Undo instead of a confirmation prompt.
+- Undo brings back everything a delete removed, including the classes and deadlines attached to a unit.
+- It still asks first for the things worth asking about: deleting a unit that takes other records with it, and anything ambiguous.
+- Having a file open no longer changes what you are allowed to change.
+
+## 0.1.15
 - Jarvis now sets your semester up with you, one question at a time, saving each answer as you go.
 - Ask Jarvis to change things instead of opening a form: "add my CAT on Friday", "move Monday's Cryptography class to 10", "delete that test unit".
 - Before deleting anything it says what else goes with it and waits for a yes.

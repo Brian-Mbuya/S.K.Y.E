@@ -164,7 +164,7 @@ async def test_deleting_a_unit_removes_its_reminders(db_session: AsyncSession) -
     ]
 
     course = (await svc.list_courses(db_session, "brian"))[0]
-    await svc.delete_course(db_session, "brian", course.id)
+    _dependents, _change = await svc.delete_course(db_session, "brian", course.id)
     await db_session.commit()
 
     after = await build_window(db_session, "brian", days=7, now=monday)
@@ -174,14 +174,14 @@ async def test_deleting_a_unit_removes_its_reminders(db_session: AsyncSession) -
 # --- untrusted documents ---------------------------------------------------
 
 
-async def test_a_document_cannot_write_but_the_user_can_still_ask(
+async def test_an_attachment_does_not_escalate_the_users_own_edits(
     db_session: AsyncSession,
 ) -> None:
-    """The product rule that mattered: an attachment must not disable Jarvis.
+    """Having a file open must not change what the user is allowed to do.
 
-    Reads stay available and writes become confirmable — what an attachment
-    must never do is silently change data or make the user's own request
-    impossible.
+    Only *content* from that file is untrusted. The person typing is still the
+    authority, so their edits apply as normal — and stay reversible and
+    audited, which is what actually protects the data.
     """
     from app.permissions.policy import TrustContext
     from app.tools.executor import execute_tool
@@ -192,17 +192,38 @@ async def test_a_document_cannot_write_but_the_user_can_still_ask(
     tainted = TrustContext(untrusted=True)
 
     listed = await execute_tool("list_units", {}, trust_context=tainted, ctx=ctx)
-    assert listed.status == "ok", "reads must keep working with a file attached"
+    assert listed.status == "ok"
 
-    write = await execute_tool("create_unit", {"code": "INJECTED"}, trust_context=tainted, ctx=ctx)
-    assert write.status == "confirmation_required"
-    assert write.pending_action_id is not None
-    assert [c.code for c in await svc.list_courses(db_session, "brian")] == ["COSC 464"]
+    write = await execute_tool("create_unit", {"code": "COSC 999"}, trust_context=tainted, ctx=ctx)
+    assert write.status == "ok", "a file in the chat must not block the user's own edit"
 
-    destructive = await execute_tool(
-        "delete_unit", {"unit": "COSC 464"}, trust_context=tainted, ctx=ctx
+    # Every such change is recorded and reversible, which is the safety net.
+    change = await svc.last_undoable_change(db_session, "brian")
+    assert change is not None
+    assert "COSC 999" in change.summary
+
+    await svc.undo_change(db_session, "brian")
+    assert "COSC 999" not in [c.code for c in await svc.list_courses(db_session, "brian")]
+
+
+async def test_a_cascading_delete_still_asks_even_when_the_user_typed_it(
+    db_session: AsyncSession,
+) -> None:
+    """Reversibility covers mistakes; confirmation covers the ones that would
+    be tedious to reverse and easy to regret."""
+    from app.permissions.policy import TrustContext
+    from app.tools.executor import execute_tool
+    from app.tools.registry import ToolContext
+
+    await _seed(db_session)  # COSC 464 with one timetable slot
+    ctx = ToolContext(session=db_session, user_id="brian")
+
+    result = await execute_tool(
+        "delete_unit", {"unit": "COSC 464"}, trust_context=TrustContext(), ctx=ctx
     )
-    assert destructive.status == "confirmation_required"
+    assert result.status == "confirmation_required"
+    # The question names the real consequence rather than being generic.
+    assert "timetable slot" in result.content
     assert len(await svc.list_courses(db_session, "brian")) == 1
 
 

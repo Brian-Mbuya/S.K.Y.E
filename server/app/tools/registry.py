@@ -74,12 +74,19 @@ def _build_args_model(func: ToolFunc) -> tuple[type[BaseModel], bool]:
     return model, wants_context
 
 
-def jarvis_tool(*, risk: Risk, confirm: bool = False) -> Callable[[ToolFunc], ToolFunc]:
+def jarvis_tool(
+    *, risk: Risk, confirm: bool = False, trusted_only: bool = False
+) -> Callable[[ToolFunc], ToolFunc]:
     def decorator(func: ToolFunc) -> ToolFunc:
         name = func.__name__
         args_model, wants_context = _build_args_model(func)
         REGISTRY[name] = ToolSpec(
-            policy=ToolPolicy(name=name, risk=risk, confirm_required=confirm),
+            policy=ToolPolicy(
+                name=name,
+                risk=risk,
+                confirm_required=confirm,
+                trusted_only=trusted_only,
+            ),
             description=(inspect.getdoc(func) or "").strip(),
             func=func,
             args_model=args_model,
