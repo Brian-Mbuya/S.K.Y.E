@@ -77,3 +77,32 @@ for `past_paper`, `cat` and `exam` documents.
 A benchmark over lecture notes measures something different and more useful —
 whether Jarvis can answer a subject question from your own material. That needs
 notes in the corpus.
+
+## Two benchmarks, measuring different things
+
+**`benchmark.json` — the technical RAG benchmark.** Exam papers, programme
+documents, the roadmap. It measures whether retrieval finds the right page and
+whether citations point at it. It does **not** measure whether Jarvis can teach:
+a past paper contains questions, so the best it can test is metadata and
+structure.
+
+**A subject-learning benchmark — not built yet.** Once lecture notes are in the
+corpus, a second set should ask what the material *teaches*: explain a concept,
+compare two ideas, work through a definition. That measures something the first
+one cannot, and a good score on one says nothing about the other. Keep them
+separate rather than merging them into an average.
+
+## Near-duplicate documents break citation scoring
+
+Five sittings of the same exam paper all say "TIME: 2 HOURS" and "answer
+Question One and any two others". A question about that is genuinely answered by
+all five, so which one an answer cites is arbitrary — but a case drafted from
+one page names only that page.
+
+When that happens, the fix is in the benchmark, not the system: list every
+document that genuinely carries the fact in `expected_documents`. Reserve
+single-document expectations for facts that really are specific to one paper,
+like its date — and word those questions so they identify which paper.
+
+Tuning the retriever against a case like this optimises for an arbitrary choice
+and teaches you nothing.
