@@ -444,6 +444,17 @@ class Document(Base):
     ocr_status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
     ocr_engine: Mapped[str | None] = mapped_column(String(32), nullable=True)
     page_count: Mapped[int] = mapped_column(Integer, default=0)
+    # Documents that say substantially the same thing share a group. Two scans
+    # of one exam paper are not the same file — different bytes, different
+    # hash — but answering "which paper says this" from either is equally
+    # correct, and filling a result page with both tells the reader nothing.
+    #
+    # Both originals are kept, separately inspectable, with their own
+    # provenance. The group only changes how they are ranked and counted.
+    duplicate_group_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    # The first document admitted to the group: the one to prefer when a single
+    # representative is needed.
+    canonical_document_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Object-storage key for the original bytes. The original is evidence: a
     # transcription can always be checked against what was actually on the page.

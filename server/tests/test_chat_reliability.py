@@ -207,7 +207,9 @@ async def test_retry_reuses_the_message_instead_of_duplicating_it(db_session, ha
     assert users[0].status == "complete"
 
 
-async def test_a_cancelled_client_does_not_corrupt_the_conversation(db_session, harness) -> None:
+async def test_a_cancelled_client_does_not_corrupt_the_conversation(
+    db_session, harness, monkeypatch
+) -> None:
     """The phone giving up mid-turn must leave the user message recoverable
     rather than half-written."""
 
@@ -215,11 +217,11 @@ async def test_a_cancelled_client_does_not_corrupt_the_conversation(db_session, 
         await asyncio.sleep(30)
         return BrainResponse(text="too late", model="test")
 
-    from unittest.mock import AsyncMock as _AsyncMock
-
-    import app.chat as module
-
-    module.build_brain = _AsyncMock(return_value=SimpleNamespace(reason=never_finishes))
+    # Through monkeypatch so it is undone: assigning the module attribute
+    # directly leaks a hanging brain into whatever test runs next.
+    monkeypatch.setattr(
+        chat_module, "build_brain", AsyncMock(return_value=SimpleNamespace(reason=never_finishes))
+    )
     task = asyncio.create_task(harness.send(message="slow one", attachment_ids=[]))
     await asyncio.sleep(0.05)
     task.cancel()

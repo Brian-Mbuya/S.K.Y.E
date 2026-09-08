@@ -8,12 +8,14 @@ deleting a document takes everything derived from it.
 from __future__ import annotations
 
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.memory.embeddings import HashEmbedder
 from app.models import Document, DocumentChunk, DocumentPage
 from app.retrieval.chunking import chunk_page, chunk_pages
@@ -207,10 +209,16 @@ async def test_a_deleted_document_stops_answering(db_session: AsyncSession) -> N
 
 
 def _brain(answer: str, grounded: bool, used: list[int]):
+    """A model that makes one claim, backed by ``used``."""
+
     class FakeBrain:
         async def reason(self, messages, **kwargs):
             self.messages = messages
-            return SimpleNamespace(answer=answer, grounded=grounded, used_passages=used)
+            return SimpleNamespace(
+                claims=[SimpleNamespace(text=answer, passages=used)],
+                grounded=grounded,
+                shortfall=answer if not grounded else "",
+            )
 
     return FakeBrain()
 
@@ -454,3 +462,172 @@ def test_the_shipped_benchmark_is_scoreable() -> None:
     for case in approved:
         assert not case.check(), f"{case.id}: {case.check()}"
     assert {c.id for c in approved}.isdisjoint({"a050", "a051", "a060", "a061"})
+
+
+# --- claim-level citation ---------------------------------------------------
+
+
+def _passages(n: int = 3):
+    from app.retrieval.corpus import Passage
+
+    return [
+        Passage(
+            chunk_id=f"c{i}",
+            document_id=f"d{i}",
+            document_title=f"Paper {i}.pdf",
+            page_no=i,
+            heading=None,
+            text=f"text {i}",
+            course_code=None,
+            score=1.0,
+        )
+        for i in range(1, n + 1)
+    ]
+
+
+def _qa_brain(payload: dict):
+    from types import SimpleNamespace
+
+    async def reason(messages, **kwargs):
+        model = kwargs["response_model"]
+        return model.model_validate(payload)
+
+    return SimpleNamespace(reason=reason)
+
+
+async def _ask(monkeypatch, db_session, payload: dict, passages=None):
+    import app.retrieval.qa as qa
+
+    monkeypatch.setattr(qa, "search", AsyncMock(return_value=passages or _passages()))
+    monkeypatch.setattr(qa, "get_embedder", lambda _s: object())
+    return await qa.answer_question(
+        db_session,
+        "brian",
+        question="q?",
+        brain=_qa_brain(payload),
+        settings=get_settings(),
+    )
+
+
+async def test_a_source_reaches_the_answer_only_through_a_claim(monkeypatch, db_session) -> None:
+    """The structural fix: there is nowhere to put a source that supports
+    nothing, because every source hangs off the sentence it backs."""
+    result = await _ask(
+        monkeypatch,
+        db_session,
+        {
+            "grounded": True,
+            "claims": [
+                {"text": "The exam lasts two hours.", "passages": [1]},
+                {"text": "Question One is worth 30 marks.", "passages": [2]},
+            ],
+        },
+    )
+    assert result.grounded
+    assert [s.title for s in result.sources] == ["Paper 1.pdf", "Paper 2.pdf"]
+    # Passage 3 was retrieved and never claimed, so it is not a source.
+    assert "Paper 3.pdf" not in [s.title for s in result.sources]
+    assert result.claims[0].sources[0].title == "Paper 1.pdf"
+    assert result.claims[1].sources[0].title == "Paper 2.pdf"
+
+
+async def test_the_rendered_answer_still_reads_as_prose(monkeypatch, db_session) -> None:
+    result = await _ask(
+        monkeypatch,
+        db_session,
+        {
+            "grounded": True,
+            "claims": [
+                {"text": "The exam lasts two hours.", "passages": [1]},
+                {"text": "It runs from 2:30 to 4:30 p.m.", "passages": [1]},
+            ],
+        },
+    )
+    assert result.answer == "The exam lasts two hours. It runs from 2:30 to 4:30 p.m."
+    assert len(result.sources) == 1, "one passage backing two claims is one source"
+
+
+async def test_an_invented_passage_number_is_dropped(monkeypatch, db_session) -> None:
+    result = await _ask(
+        monkeypatch,
+        db_session,
+        {"grounded": True, "claims": [{"text": "A claim.", "passages": [1, 99, 0, -3]}]},
+    )
+    assert [s.title for s in result.sources] == ["Paper 1.pdf"]
+
+
+async def test_a_claim_citing_nothing_contributes_no_source(monkeypatch, db_session) -> None:
+    result = await _ask(
+        monkeypatch,
+        db_session,
+        {
+            "grounded": True,
+            "claims": [
+                {"text": "Supported.", "passages": [2]},
+                {"text": "Unsupported aside.", "passages": []},
+            ],
+        },
+    )
+    assert [s.title for s in result.sources] == ["Paper 2.pdf"]
+    assert result.claims[1].sources == []
+
+
+async def test_grounded_with_no_citation_at_all_is_downgraded(monkeypatch, db_session) -> None:
+    """An answer with no source behind it is the P0 this module exists to stop."""
+    result = await _ask(
+        monkeypatch,
+        db_session,
+        {"grounded": True, "claims": [{"text": "Confident and unsourced.", "passages": []}]},
+    )
+    assert not result.grounded
+    assert result.note == "no_citation"
+
+
+async def test_a_shortfall_is_reported_when_the_material_lacks_it(monkeypatch, db_session) -> None:
+    result = await _ask(
+        monkeypatch,
+        db_session,
+        {"grounded": False, "claims": [], "shortfall": "Your material does not cover OSGi."},
+    )
+    assert not result.grounded
+    assert "OSGi" in result.answer
+    assert result.sources == []
+
+
+async def test_duplicate_sources_across_claims_appear_once(monkeypatch, db_session) -> None:
+    result = await _ask(
+        monkeypatch,
+        db_session,
+        {
+            "grounded": True,
+            "claims": [
+                {"text": "One.", "passages": [1, 1]},
+                {"text": "Two.", "passages": [1]},
+            ],
+        },
+    )
+    assert len(result.sources) == 1
+
+
+async def test_naming_a_document_in_the_question_finds_that_document(
+    db_session: AsyncSession, monkeypatch
+) -> None:
+    """Where two documents are otherwise interchangeable, naming one is the
+    only signal that separates them — so the title has to count as content."""
+    from app.retrieval.corpus import search
+
+    body = "The deployment model describes how a component is installed. " * 4
+    wanted = await _document(db_session, filename="COSC 434 (2).pdf", pages=[(1, body)])
+    other = await _document(db_session, filename="COSC 434 (3).pdf", pages=[(1, body)])
+    for doc in (wanted, other):
+        await index_document(db_session, doc, embedder=FakeEmbedder())
+    await db_session.commit()
+
+    hits = await search(
+        db_session,
+        USER,
+        "According to COSC 434 (2).pdf, what is the deployment model?",
+        embedder=FakeEmbedder(),
+    )
+    assert hits, "the named document should be retrievable"
+    assert hits[0].document_title == "COSC 434 (2).pdf"

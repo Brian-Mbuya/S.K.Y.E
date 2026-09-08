@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.memory.embeddings import Embedder, embed_batch, is_stub, safe_embed
 from app.models import Document, DocumentChunk, DocumentPage
 from app.retrieval.chunking import NOT_CHUNKED, chunk_pages
+from app.retrieval.duplicates import pages_differ_materially
 
 logger = logging.getLogger(__name__)
 
@@ -177,8 +178,12 @@ async def search(
 
     lexical: list[tuple[float, int]] = []
     vector_ranked: list[tuple[float, int]] = []
-    for index, (chunk, _doc) in enumerate(rows):
-        overlap = len(query_tokens & _tokens(chunk.text))
+    for index, (chunk, document) in enumerate(rows):
+        # The title counts as content. People say "according to lecture-5.pdf"
+        # or "in my compilers notes", and where two documents are otherwise
+        # interchangeable — two scans of one paper — naming one is the only
+        # signal that distinguishes them.
+        overlap = len(query_tokens & (_tokens(chunk.text) | _tokens(document.filename)))
         if overlap:
             lexical.append((overlap / max(len(query_tokens), 1), index))
         if query_vector is not None and chunk.embedding is not None:
@@ -199,13 +204,29 @@ async def search(
 
     # Diversify: take the best from each document first, then allow seconds,
     # rather than letting one source fill every slot.
+    #
+    # Documents grouped as near-duplicates are counted as one source here, so
+    # two scans of the same paper cannot take two slots for the same sentence.
+    # They can still both appear where their pages genuinely diverge — the
+    # papers may be identical for four pages and differ on the fifth, and that
+    # fifth page is exactly what someone is asking about.
     per_document: dict[str, int] = {}
+    group_texts: dict[str, list[str]] = {}
     best: list[tuple[int, float]] = []
     overflow: list[tuple[int, float]] = []
     for index, score in ranked:
-        document_id = rows[index][1].id
-        if per_document.get(document_id, 0) < _MAX_PER_DOCUMENT:
-            per_document[document_id] = per_document.get(document_id, 0) + 1
+        chunk, document = rows[index]
+        key = document.duplicate_group_id or document.id
+
+        if document.duplicate_group_id is not None:
+            seen_here = group_texts.setdefault(key, [])
+            if any(not pages_differ_materially(chunk.text, other) for other in seen_here):
+                overflow.append((index, score))
+                continue
+            seen_here.append(chunk.text)
+
+        if per_document.get(key, 0) < _MAX_PER_DOCUMENT:
+            per_document[key] = per_document.get(key, 0) + 1
             best.append((index, score))
         else:
             overflow.append((index, score))
