@@ -790,16 +790,50 @@ infers. `tests/test_recall.py`.
 
 **Gate:** closed. 14 tests; suite green at 387.
 
-### 7B — Self-knowledge
+### 7B — Self-knowledge and provenance  ✅ *shipped*
 
-`system_changes` and `self_state` tables, populated from git, Alembic, CI results
-and deploy metadata — not from a model's recollection of its own source.
+Four tables (`0022_self`), and a rule about who writes them: `capabilities` is
+synced from the live tool registry, `system_changes` is parsed from git,
+`deployments` is written by whatever deployed, `memory_sources` is written by the
+memory write paths at write time. **None of them by the model.** Every tool here
+is READ — an assistant that could edit its own capability list could tell you it
+can do things it cannot. ADR 0008.
 
-Tools: `get_self_state`, `search_system_changes(query, from, to)`,
-`get_capability(name)`, `get_known_limitations()`.
+**Capabilities are derived, never authored.** One row per registered tool,
+carrying the tool's real risk tier from its policy, so the list cannot claim a
+tool is safer than the executor treats it. A tool that disappears is retired
+(`removed_at`), not deleted: "could you do that in March?" keeps an answer.
 
-**Gate:** "what changed in you last week?" answers from rows, citing commit SHAs,
-and "why does Today show room numbers?" traces to the change that added it.
+**Commits are classified onto ADR 0007's autonomy table** — `docs`/`tests` are
+`auto`, `security`/`ci`/`migration` are `human`, and anything touching the
+machinery that changes Jarvis is `never`. A commit takes the class of the
+riskiest thing it touches. Nothing is granted by this; recording it now means the
+policy **accumulates a history to be judged against before it is ever enforced**.
+
+**Provenance carries a relation**: `stated` (the user said it), `extracted` (a
+model inferred it), `derived`. That distinction is the point — a fact inferred
+from a conversation must not later be defended as a direct quote, and the prompt
+now says so. Supersession carries evidence forward: "I live in Embu" → "I've
+moved to Nairobi" leaves the current belief supported by *both* turns, with the
+superseded row keeping its own. Without that, every restatement quietly launders
+a sourced claim into an unsourced one.
+
+`search_system_changes` shares `resolve_range` with `recall_conversations`, so
+"what changed yesterday" and "what did we talk about yesterday" resolve the same
+window by the same code.
+
+**Not built, deliberately:** a `known_limitations` table. One nobody populates is
+worse than none, because its emptiness reads as "no limitations". The absence of
+a capability *is* the limitation, and `get_capability` says so.
+
+**Gate:** closed. "What changed in you last week?" answers from rows with short
+SHAs; "where did you get that?" resolves to the turn, or reports
+`traceable: false` rather than inventing one. 35 tests; suite green at 449.
+
+**New deploy step:** run `scripts/ingest_system_changes.py` after deploying.
+Skipping it is visible rather than silent — `get_self_state` reports
+`history_ingested: false` and the prompt requires Jarvis to say so instead of
+claiming nothing changed.
 
 ### 7C — Entities and validity intervals
 
@@ -810,10 +844,21 @@ record (subject, policy, reason, status, trigger contexts, source message ids).
 A commitment that stops applying has its interval closed. It is never deleted —
 "what did I believe in March, and what changed?" is a query, not a guess.
 
-**Gate:** the memory benchmark from real conversations — cross-session recall,
-temporal supersession, entity resolution — under the same `approved` gate as the
-RAG suite. That benchmark is also what settles the Graphiti question (ADR 0007);
-without it, "X is better" is unfalsifiable.
+`memory_sources` (7B) is the provenance half of this and already exists; what
+7C adds is entities, relations and the query path over them.
+
+**Gate:** **JarvisMemEval** — a memory benchmark built from real conversations,
+under the same `approved` gate as the RAG suite, with LongMemEval's failure
+categories as the template: exact recall, temporal recall, multi-session
+aggregation, changed fact, contradictory fact, preference, commitment,
+self-knowledge, and **abstention when no evidence exists**. Track false-memory
+rate alongside recall — a confident answer with no source is the failure that
+matters. Exact temporal recall targets 100%: a vector miss on "what did we
+discuss yesterday" is not an acceptable probabilistic outcome when the
+timestamped rows exist.
+
+That benchmark is also what settles the Graphiti question (ADR 0007); without
+it, "X is better" is unfalsifiable.
 
 ### 7D — Context event bus (Android)
 
@@ -827,8 +872,21 @@ Rejected here permanently, per ADR 0007: accessibility-service screen scraping,
 and READ_SMS as an M-Pesa architecture. Financial context is a confidence-ranked
 estimate with an `as_of`, never a stated balance.
 
-**Gate:** a day of real events reconstructs the day's context correctly, with
-Jarvis silent throughout.
+**The phone is the privacy boundary**, not the server. Raw location, raw
+notification text and raw app events are interpreted **on device**; the backend
+receives small normalised features — `place=campus`, `social_screen_minutes_30m=22`,
+`activity=walking` — and never coordinates or message bodies. Consent is itself
+data (`sensor_consent`: source, purpose, upload mode, on-device TTL, server
+retention, policy version), and revocation must do three things: stop collection,
+cancel queued uploads, and purge derived server data. "Permission off" while
+Jarvis quietly keeps six months of derived context is fake consent.
+
+Sync is an append-only Room outbox drained by WorkManager, each event carrying
+`event_id` and `schema_version`, upserted idempotently server-side (N6).
+
+**Gate:** a day of real events reconstructs the day's context correctly with
+Jarvis silent throughout; plus a revocation test, an offline/retry test, a
+battery-delta test, and **raw-sensitive-data reaching the server = 0**.
 
 ### 7E — Prediction, then intervention
 
@@ -859,6 +917,19 @@ anything the table reserves.
 
 The worker is model-agnostic. ECC contributes workflow discipline, not the
 envelope; the envelope is CI, and it already exists.
+
+A change proposal is a typed contract, not a prompt: `allowed_paths`,
+`forbidden_paths` (`.github/**`, `server/app/auth/**`, `**/.env*`, the autonomy
+table itself), `change_class`, `max_changed_lines`, `required_evals`, and a model
+budget. The gate runs ruff + mypy + pytest + JarvisMemEval + the planner
+regression suite, and adds **Gitleaks, Semgrep and Trivy** to what CI already
+does; Promptfoo (already in the repo, `workflow_dispatch`-only) covers prompt and
+RAG regression. OpenTelemetry spans the whole path. Langfuse and OPA are deferred
+until raw OTel and a typed Python ruleset are demonstrably not enough.
+
+The classified history from 7B is the prerequisite: before any of this is
+switched on, answer *from rows* how many real commits the autonomy table would
+have let through.
 
 **Gate:** a bounded change lands end-to-end with before/after benchmark numbers
 recorded, and a deliberately broken change is caught and rolled back

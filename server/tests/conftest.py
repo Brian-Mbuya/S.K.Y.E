@@ -33,6 +33,7 @@ import app.academics.tools  # noqa: F401  -- register the academic read tools
 import app.memory.recall  # noqa: F401  -- register the conversation-history tools
 import app.models  # noqa: F401  -- register ORM tables on Base.metadata
 import app.planner.tools  # noqa: F401  -- register the planner tools
+import app.self_knowledge.tools  # noqa: F401  -- registers the self-knowledge tools
 import app.tools.builtin  # noqa: F401  -- register the built-in tools
 from app.db import Base, get_session
 from app.main import app

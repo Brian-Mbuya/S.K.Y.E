@@ -1010,3 +1010,129 @@ class StudySession(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
     )
+
+
+# --- Phase 7B: self-knowledge and provenance -----------------------------------
+
+
+class MemorySource(Base):
+    """Why Jarvis believes a memory.
+
+    The important column in the memory schema is not ``embedding`` — it is this
+    table. An embedding decides what gets *retrieved*; provenance decides
+    whether a claim can be *defended*. "Where did you get that?" has to resolve
+    to a row somebody wrote, not to a model's recollection of having been told.
+
+    ``Memory.source_message_id`` remains for the single originating turn. This
+    generalises it: a fact can be supported by several turns, a document page,
+    or an earlier memory it was derived from, and each link keeps its own time.
+    """
+
+    __tablename__ = "memory_sources"
+    __table_args__ = (
+        UniqueConstraint("memory_id", "source_type", "source_id", name="uq_memory_source_triple"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    memory_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("memories.id", ondelete="CASCADE"), index=True
+    )
+    # message | document_page | memory | tool_result | user_statement
+    source_type: Mapped[str] = mapped_column(String(32), index=True)
+    source_id: Mapped[str] = mapped_column(String(64))
+    # When the *source* happened, which is not when the link was written: a fact
+    # extracted today from a conversation last month is evidence from last month.
+    source_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # "stated" (the user said it), "extracted" (a model inferred it from the
+    # source), "derived" (computed from other memories). A claim's strength
+    # depends on which of those it is.
+    relation: Mapped[str] = mapped_column(String(32), default="stated")
+    excerpt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Capability(Base):
+    """One thing Jarvis can do, derived from the tool registry — never written by hand.
+
+    A hand-maintained capability list is a list of things that were true once.
+    These rows are synced from ``REGISTRY``, so "can you read my conversation
+    history?" is answered by what is actually wired up. A tool that disappears
+    gets ``removed_at`` rather than being deleted, so the question "could you do
+    that in March?" still has an answer.
+    """
+
+    __tablename__ = "capabilities"
+    __table_args__ = (UniqueConstraint("name", name="uq_capability_name"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(128), index=True)
+    kind: Mapped[str] = mapped_column(String(32), default="tool")
+    description: Mapped[str] = mapped_column(Text, default="")
+    risk: Mapped[str] = mapped_column(String(16), default="READ")
+    confirm_required: Mapped[bool] = mapped_column(Boolean, default=False)
+    trusted_only: Mapped[bool] = mapped_column(Boolean, default=False)
+    first_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    last_verified_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    removed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+
+
+class SystemChange(Base):
+    """One commit to Jarvis, classified and kept.
+
+    Populated from git rather than from a model's memory of what it wrote. This
+    is what turns "why does Today show room numbers?" from a plausible story
+    into a citation: the commit, its date, the files, and the autonomy class the
+    change would have fallen under.
+    """
+
+    __tablename__ = "system_changes"
+    __table_args__ = (UniqueConstraint("git_sha", name="uq_system_change_sha"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    git_sha: Mapped[str] = mapped_column(String(40), index=True)
+    subject: Mapped[str] = mapped_column(String(500))
+    body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    author: Mapped[str] = mapped_column(String(255), default="")
+    # Derived from the paths touched, deterministically. See self_knowledge.changes.
+    change_class: Mapped[str] = mapped_column(String(32), default="app", index=True)
+    # What ADR 0007's autonomy table would allow for this class: auto / review /
+    # human. Recorded per change so the policy can be audited against history
+    # before anything is ever allowed to merge itself.
+    autonomy: Mapped[str] = mapped_column(String(16), default="review")
+    files_changed: Mapped[Any] = mapped_column(JSON, default=list)
+    insertions: Mapped[int] = mapped_column(Integer, default=0)
+    deletions: Mapped[int] = mapped_column(Integer, default=0)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    ingested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    deployment_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+
+
+class Deployment(Base):
+    """One release of Jarvis onto the Dell, with the SHA to go back to.
+
+    ``rollback_target`` is the point of the row. The Dell is the only host and
+    it is unreliable (N7); a deploy with no recorded way back is a deploy that
+    can end the assistant.
+    """
+
+    __tablename__ = "deployments"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    git_sha: Mapped[str] = mapped_column(String(40), index=True)
+    app_version: Mapped[str] = mapped_column(String(32), default="")
+    artifact_digest: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    health: Mapped[str] = mapped_column(String(16), default="unknown", index=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    rollback_target: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    promoted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
