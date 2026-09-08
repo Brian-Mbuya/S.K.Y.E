@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.academics.assistant_tools  # noqa: F401  -- registers the academic CRUD tools
 import app.academics.tools  # noqa: F401  -- registers the academic read/grade tools
+import app.memory.recall  # noqa: F401  -- registers the conversation-history tools
 import app.tools.builtin  # noqa: F401  -- registers the built-in tools on import
 from app.academics.setup_service import (
     OnboardingState,
