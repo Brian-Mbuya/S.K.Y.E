@@ -1,0 +1,19 @@
+{
+  "frozen_at": "2026-09-08",
+  "cases_sha256": "a2fe08c8ab9e6d85710d1e40a9f1d48b5ac875dcbafb2fe6bbd6c951e42f23bd",
+  "case_count": 31,
+  "built_against": "7B (recall + provenance + self-knowledge), before any entity/relation schema exists",
+  "baseline": {
+    "overall": 0.8709677419354839,
+    "fact_recall": 1.0,
+    "temporal_recall": 1.0,
+    "historical_reach": 0.0,
+    "supersession_accuracy": 0.3333333333333333,
+    "contradiction_resolution": 1.0,
+    "source_accuracy": 1.0,
+    "multi_hop_accuracy": 1.0,
+    "abstention": 1.0,
+    "false_memory_rate": 0.0
+  },
+  "note": "Frozen before the 7C entity/relation schema existed. A suite written alongside an implementation measures how well that implementation does what its author was already thinking about. Re-freezing requires a reviewed diff."
+}

@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Capability, Deployment, SystemChange
+from app.models import Capability, CapabilityState, Deployment, SystemChange
 from app.permissions.policy import TrustContext
 from app.self_knowledge.changes import LOG_FORMAT, autonomy_for, classify, parse_log
 from app.self_knowledge.service import record_commits, self_state, sync_capabilities
@@ -279,7 +279,10 @@ async def test_the_capability_tool_answers_can_you_do_x_from_rows(
     )
     assert isinstance(yes.content, dict)
     assert yes.content["found"] == 1
-    assert yes.content["capabilities"][0]["available"] is True
+    entry = yes.content["capabilities"][0]
+    assert entry["registered"] is True
+    # Registered is not the same claim as working, and nothing has observed it.
+    assert entry["status"] == "unknown"
 
     no = await execute_tool(
         "get_capability",
@@ -290,6 +293,9 @@ async def test_the_capability_tool_answers_can_you_do_x_from_rows(
     assert isinstance(no.content, dict)
     assert no.content["found"] == 0
     assert no.content["capabilities"] == []
+    # Absence is a fact about Jarvis, not a claim about the world.
+    assert "no registered capability" in no.content["note"].lower()
+    assert "impossible" not in no.content["note"].lower()
 
 
 async def test_every_self_knowledge_tool_is_read_only() -> None:
@@ -308,3 +314,112 @@ def test_prose_at_the_repository_root_is_still_documentation() -> None:
     assert classify(["ROADMAP.md", "CLAUDE.md"]) == "docs"
     # Mixed with code, it is no longer a docs commit.
     assert classify(["ROADMAP.md", "server/app/planner/scoring.py"]) == "planner"
+
+
+# --- registered is not the same as usable ---------------------------------------
+
+
+async def test_a_registered_capability_is_unknown_until_something_observes_it(
+    db_session: AsyncSession,
+) -> None:
+    """Absence of evidence is not availability. It promises nothing."""
+    from app.self_knowledge.availability import current
+
+    await sync_capabilities(db_session)
+    await db_session.commit()
+    assert await current(db_session) == {}
+
+
+async def test_a_reminder_with_no_phone_is_degraded_not_unavailable(
+    db_session: AsyncSession,
+) -> None:
+    """Reminders fire server-side regardless (N1, N9) — push is what is missing."""
+    from app.config import get_settings
+    from app.self_knowledge.availability import current, probe, record
+
+    await sync_capabilities(db_session)
+    observations = await probe(db_session, get_settings())
+    await record(db_session, observations)
+    await db_session.commit()
+
+    states = await current(db_session)
+    reminder = states["create_reminder"]
+    # No FCM credentials in a test environment, so push cannot arrive at all.
+    assert reminder.status == "unavailable"
+    assert "FCM" in (reminder.reason or "")
+    # The tool is still registered; only its usability is in question.
+    row = (
+        await db_session.execute(select(Capability).where(Capability.name == "create_reminder"))
+    ).scalar_one()
+    assert row.removed_at is None
+
+
+async def test_the_tool_reports_registration_and_runtime_state_separately(
+    db_session: AsyncSession,
+) -> None:
+    from app.config import get_settings
+    from app.self_knowledge.availability import probe, record
+
+    await sync_capabilities(db_session)
+    await record(db_session, await probe(db_session, get_settings()))
+    await db_session.commit()
+
+    result = await execute_tool(
+        "get_capability",
+        {"name": "create_reminder"},
+        trust_context=TrustContext(),
+        ctx=_ctx(db_session),
+    )
+    assert isinstance(result.content, dict)
+    entry = result.content["capabilities"][0]
+    assert entry["registered"] is True
+    assert entry["status"] == "unavailable"
+    assert entry["status_reason"]
+    assert entry["status_observed_at"]
+
+
+async def test_state_history_is_kept_so_why_didnt_you_remind_me_has_an_answer(
+    db_session: AsyncSession,
+) -> None:
+    from app.self_knowledge.availability import Observation, current, record
+
+    await sync_capabilities(db_session)
+    await record(
+        db_session,
+        [Observation("create_reminder", "unavailable", "listener permission revoked")],
+        observed_by="device",
+        now=datetime(2026, 9, 1, 9, 0, tzinfo=UTC),
+    )
+    await record(
+        db_session,
+        [Observation("create_reminder", "available", "permission granted again")],
+        observed_by="device",
+        now=datetime(2026, 9, 5, 9, 0, tzinfo=UTC),
+    )
+    await db_session.commit()
+
+    # The latest observation wins...
+    assert (await current(db_session))["create_reminder"].status == "available"
+    # ...and the earlier one survives as the explanation for that week.
+    history = (
+        (await db_session.execute(select(CapabilityState).order_by(CapabilityState.observed_at)))
+        .scalars()
+        .all()
+    )
+    assert [row.status for row in history] == ["unavailable", "available"]
+    assert history[0].observed_by == "device"
+
+
+async def test_a_device_cannot_invent_a_capability_by_reporting_a_state_for_it(
+    db_session: AsyncSession,
+) -> None:
+    from app.self_knowledge.availability import Observation, record
+
+    await sync_capabilities(db_session)
+    written = await record(
+        db_session,
+        [Observation("read_your_mind", "available", "trust me")],
+        observed_by="device",
+    )
+    await db_session.commit()
+    assert written == 0

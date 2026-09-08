@@ -835,6 +835,61 @@ Skipping it is visible rather than silent — `get_self_state` reports
 `history_ingested: false` and the prompt requires Jarvis to say so instead of
 claiming nothing changed.
 
+### 7C.0 — Freeze JarvisMemEval  ✅ *shipped, before any schema*
+
+**Built and frozen before the entity/relation work begins**, because a suite
+written alongside an implementation measures how well that implementation does
+what its author was already thinking about. It congratulates the design.
+
+31 approved cases in `server/evals/memory/`, covering all 14 categories, with
+`MANIFEST.json` recording a SHA-256 over the case file plus the 7B scores. A test
+compares the hash on every run: editing a case is allowed, doing it quietly is
+not. Tier 1 is hermetic and free, so it guards every push; tier 2 (answer-level
+abstention quality) needs a real model call and stays opt-in.
+
+Cases ask the **question a user would ask** and score what the *production*
+readers surface — `hybrid_search`, `recall_conversations`, `search_memory`,
+`explain`. An earlier draft checked whether the seeded rows existed and scored
+100%, which measured the fixture builder rather than the system.
+
+**7B baseline:**
+
+| | | | |
+|---|---|---|---|
+| overall | 87.1% | multi_hop_accuracy | 100% |
+| fact_recall | 100% | source_accuracy | 100% |
+| temporal_recall | 100% | contradiction_resolution | 100% |
+| **historical_reach** | **0%** | abstention | 100% |
+| supersession_accuracy | 33.3% | **false_memory_rate** | **0%** |
+
+**What that says.** Every reader filters `valid_to IS NULL` — correctly, since a
+retired fact must never be recalled as current. So as of 7B there is *no path to
+"what was true then" at all*: the system is **safe and forgetful**. It cannot lie
+about the past because it cannot discuss the past, and those two zeroes are the
+same fact from both sides.
+
+Closing that gap is dangerous in the obvious way: the moment superseded facts
+become reachable, `false_memory_rate` can rise. The baseline test enforces the
+asymmetry — every other metric may only rise, `false_memory_rate` may only fall.
+
+### 7C.1–7C.4 — then, and only then, the schema
+
+1. **Baseline recorded** (above). Done.
+2. **Build relational memory.** `entity` / `entity_alias` / `relation` with
+   `valid_from` / `valid_to`, `confidence`, `supersedes_id`, hanging off the
+   `memory_sources` provenance that already exists. Keep three levels distinct —
+   **episodic** (what happened), **semantic** (durable facts and preferences),
+   **relational** (structure where structure earns its place). "I hated leg day
+   because my back was sore" must not explode into eleven entities and seventeen
+   edges.
+3. **Re-run the identical benchmark.** No new questions, no re-freeze. That is
+   what makes "did this improve Jarvis?" answerable instead of "does this look
+   clever?".
+4. **Only then benchmark Graphiti** — same input memories, same cases, same
+   retrieval budget, same model where one is needed. It must win by enough to
+   justify another moving part on a 16 GB i3. 92% vs 90% is not enough; 97% vs
+   81% on temporal recall is.
+
 ### 7C — Entities and validity intervals
 
 The migration the ROADMAP already specified under *Future — memory*: `entity` and

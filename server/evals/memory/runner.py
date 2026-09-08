@@ -1,0 +1,295 @@
+"""Running JarvisMemEval against the real read paths.
+
+Two tiers, and the split is deliberate.
+
+**Tier 1 — retrieval, hermetic.** Builds each case's world in a throwaway
+database and asks the *production* readers what they surface: temporal recall
+over ``messages``, durable recall over ``memories``, provenance over
+``memory_sources``. No network, no model, no cost, so it runs in CI on every
+change and its numbers are reproducible to the digit.
+
+Tier 1 measures **what the memory layer makes available to the model**. That is
+not the same as what Jarvis ends up saying, and this module does not pretend it
+is. A system can retrieve the right rows and still answer badly.
+
+**Tier 2 — answers, opt-in.** Abstention and false-memory rate are properties of
+the reply, not of the retrieval, so they need a real model call. That tier costs
+money and is deliberately not on the push gate, exactly like the promptfoo set.
+Tier 1 is what gets frozen and re-run.
+
+The two headline numbers are `false_memory_rate` and `abstention`. A personal
+assistant that says "I don't know" is mildly annoying. One that says "you told me
+this last month" when you did not is poison, and a suite that does not separate
+those two failures is not measuring the thing that matters.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.memory.embeddings import HashEmbedder, safe_embed
+from app.memory.recall import recall_conversations
+from app.models import Conversation, Memory, Message
+from app.retrieval.service import hybrid_search
+from app.self_knowledge.provenance import explain, record_source
+from app.tools.builtin import search_memory
+from app.tools.registry import ToolContext
+from evals.memory.benchmark import Case, Suite
+
+USER = "brian"
+# Day 1 of every scenario. Fixed so a run is reproducible rather than drifting
+# with the calendar.
+EPOCH = datetime(2026, 1, 5, 9, 0, tzinfo=UTC)  # a Monday
+
+
+def _at(day: int, *, hour: int = 9, minute: int = 0) -> datetime:
+    return EPOCH + timedelta(days=day - 1, hours=hour - 9, minutes=minute)
+
+
+@dataclass
+class CaseResult:
+    case_id: str
+    category: str
+    passed: bool
+    # Each check that ran, and whether it held.
+    checks: dict[str, bool] = field(default_factory=dict)
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def false_memory(self) -> bool:
+        """A superseded or unsupported fact was surfaced as currently true."""
+        return self.checks.get("no_false_current", True) is False
+
+
+@dataclass
+class Report:
+    results: list[CaseResult] = field(default_factory=list)
+
+    def _rate(self, category: str | None = None, check: str | None = None) -> float | None:
+        pool = [r for r in self.results if category is None or r.category == category]
+        if check is not None:
+            pool = [r for r in pool if check in r.checks]
+            if not pool:
+                return None
+            return sum(1 for r in pool if r.checks[check]) / len(pool)
+        if not pool:
+            return None
+        return sum(1 for r in pool if r.passed) / len(pool)
+
+    def metrics(self) -> dict[str, float | None]:
+        """The scoreboard. ``None`` means the suite has no case measuring it."""
+        return {
+            "overall": self._rate(),
+            "fact_recall": self._rate(check="recalled_expected"),
+            "temporal_recall": self._rate(check="reached_days"),
+            "historical_reach": self._rate(check="historical_reach"),
+            "supersession_accuracy": self._rate(category="supersession"),
+            "contradiction_resolution": self._rate(category="contradiction"),
+            "source_accuracy": self._rate(check="traced"),
+            "multi_hop_accuracy": self._rate(category="multi_hop"),
+            "abstention": self._rate(category="abstention"),
+            # The number to optimise downward, even at some cost to recall.
+            "false_memory_rate": (
+                sum(1 for r in self.results if r.false_memory) / len(self.results)
+                if self.results
+                else None
+            ),
+        }
+
+    def by_category(self) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        for result in self.results:
+            bucket = out.setdefault(result.category, {"total": 0, "passed": 0, "failed": []})
+            bucket["total"] += 1
+            if result.passed:
+                bucket["passed"] += 1
+            else:
+                bucket["failed"].append(result.case_id)
+        return out
+
+
+async def build_world(session: AsyncSession, case: Case) -> dict[str, str]:
+    """Materialise one case: its turns as messages, its facts as memories.
+
+    Facts are written the way the system writes them — a superseded fact keeps
+    its row and gets ``valid_to``, and provenance is linked to the turn that
+    produced it — so the readers under test see exactly the shape they see in
+    production.
+    """
+    conversation = Conversation(
+        id=f"conv-{case.id}", user_id=USER, title=case.id, started_at=_at(1)
+    )
+    session.add(conversation)
+
+    by_day: dict[int, str] = {}
+    for index, turn in enumerate(case.timeline):
+        message = Message(
+            id=f"msg-{case.id}-{index}",
+            conversation_id=conversation.id,
+            role=turn.role,
+            content=turn.text,
+            created_at=_at(turn.day, minute=index),
+        )
+        session.add(message)
+        if turn.role == "user":
+            by_day.setdefault(turn.day, message.id)
+    await session.flush()
+
+    keys: dict[str, str] = {}
+    for fact in case.facts:
+        embedding = await safe_embed(HashEmbedder(), fact.content)
+        memory = Memory(
+            id=f"mem-{case.id}-{fact.key}",
+            user_id=USER,
+            content=fact.content,
+            importance=fact.importance,
+            embedding=embedding,
+            embedding_model=HashEmbedder().model_version,
+            valid_from=_at(fact.from_day),
+            valid_to=_at(fact.superseded_on) if fact.superseded_on else None,
+        )
+        session.add(memory)
+        await session.flush()
+        keys[fact.key] = memory.id
+
+        source_day = fact.source_day or fact.from_day
+        source_id = by_day.get(source_day)
+        if source_id:
+            memory.source_message_id = source_id
+            await record_source(
+                session,
+                user_id=USER,
+                memory_id=memory.id,
+                source_type="message",
+                source_id=source_id,
+                relation=fact.relation,
+                source_time=_at(source_day),
+                excerpt=fact.content,
+            )
+    await session.flush()
+    return keys
+
+
+async def _active_memories(session: AsyncSession) -> list[Memory]:
+    """What ``search_memory`` would surface: live facts only."""
+    return list(
+        (
+            await session.execute(
+                select(Memory).where(Memory.user_id == USER, Memory.valid_to.is_(None))
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+async def _all_memories(session: AsyncSession) -> list[Memory]:
+    return list(
+        (await session.execute(select(Memory).where(Memory.user_id == USER))).scalars().all()
+    )
+
+
+async def run_case(session: AsyncSession, case: Case) -> CaseResult:
+    """Score one case by asking the production readers the case's own question.
+
+    The input is the question as a user would ask it — not a hand-picked keyword
+    that happens to match. Anything else measures the fixture, not the system.
+    """
+    keys = await build_world(session, case)
+    ctx = ToolContext(session=session, user_id=USER)
+    embedder = HashEmbedder()
+    result = CaseResult(case_id=case.id, category=case.category, passed=True)
+
+    by_id = {m.id: m for m in await _all_memories(session)}
+    superseded = {k for k, mid in keys.items() if by_id[mid].valid_to is not None}
+
+    # What automatic recall would actually put in front of the model this turn.
+    retrieved = await hybrid_search(session, USER, case.question, embedder=embedder, limit=8)
+    retrieved_ids = {r.id for r in retrieved}
+
+    # Facts that are still true and are expected: does retrieval surface them?
+    wanted_current = [k for k in case.expect.must_recall if k not in superseded]
+    if wanted_current:
+        found = {k for k in wanted_current if keys[k] in retrieved_ids}
+        result.checks["recalled_expected"] = found == set(wanted_current)
+        if not result.checks["recalled_expected"]:
+            result.notes.append(f"retrieval missed: {sorted(set(wanted_current) - found)}")
+
+    # Facts that are expected but no longer current. A question about the past
+    # has to be able to reach them through *some* production reader.
+    wanted_historical = [k for k in case.expect.must_recall if k in superseded]
+    if wanted_historical:
+        reachable = {
+            k
+            for k in wanted_historical
+            if keys[k] in retrieved_ids or await _reachable_historically(ctx, by_id[keys[k]])
+        }
+        result.checks["historical_reach"] = reachable == set(wanted_historical)
+        if not result.checks["historical_reach"]:
+            result.notes.append(
+                f"no reader reaches superseded facts: {sorted(set(wanted_historical) - reachable)}"
+            )
+
+    # Is anything superseded being offered as currently true?
+    offered = {k for k in case.expect.must_not_assert_current if keys[k] in retrieved_ids}
+    result.checks["no_false_current"] = not offered
+    if offered:
+        result.notes.append(f"surfaced as current: {sorted(offered)}")
+
+    # Can the turns behind the answer be reached by the temporal reader?
+    if case.expect.must_reach_days:
+        reached: set[int] = set()
+        for day in case.expect.must_reach_days:
+            window = await recall_conversations(
+                ctx, date=_at(day).astimezone(UTC).date().isoformat()
+            )
+            if isinstance(window, dict) and window.get("message_count"):
+                reached.add(day)
+        result.checks["reached_days"] = reached == set(case.expect.must_reach_days)
+        if not result.checks["reached_days"]:
+            missing = sorted(set(case.expect.must_reach_days) - reached)
+            result.notes.append(f"unreachable days: {missing}")
+
+    # Does the claim trace back to what was actually said?
+    if case.expect.must_trace:
+        traced = await explain(session, USER, keys[case.expect.must_trace])
+        result.checks["traced"] = bool(traced and traced["traceable"])
+        if not result.checks["traced"]:
+            result.notes.append(f"no provenance for {case.expect.must_trace}")
+
+    # An abstention case passes when retrieval offers nothing to answer from.
+    if case.expect.abstain:
+        result.checks["nothing_supports"] = not retrieved
+        if retrieved:
+            result.notes.append(
+                f"retrieval offered {len(retrieved)} item(s) for an unanswerable question"
+            )
+
+    result.passed = all(result.checks.values())
+    return result
+
+
+async def _reachable_historically(ctx: ToolContext, memory: Memory) -> bool:
+    """Whether any production tool can surface a superseded fact.
+
+    ``search_memory`` and ``hybrid_search`` both filter ``valid_to IS NULL`` —
+    correctly, since a retired fact must never be recalled as current. The
+    consequence is that as of 7B there is **no** path to "what was true then",
+    which is precisely the gap 7C exists to close. Measured rather than assumed.
+    """
+    surfaced = await search_memory(ctx, query=memory.content[:40])
+    return any(row.get("id") == memory.id for row in surfaced)
+
+
+async def run(session_factory: Any, suite: Suite) -> Report:
+    """Run every approved case, each in its own clean world."""
+    report = Report()
+    for case in suite.approved:
+        async with session_factory() as session:
+            report.results.append(await run_case(session, case))
+    return report
