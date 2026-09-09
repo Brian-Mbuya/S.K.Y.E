@@ -142,8 +142,32 @@ that is a database lookup. *Targets: cached local < 500 ms, single tool call
 < 2 s, simple model answer < 3–5 s.* Profile first — publish where the 20 s
 actually goes before optimising a guess.
 
-**P0.1b — Adaptive execution lanes.** *(the other half of the latency work —
-P0.1 is not finished without it)*
+**P0.1b — Adaptive execution lanes.** ✅ *(shipped — ADR 0009)*
+
+Built as described below, with one change worth naming: **the lane is chosen
+from evidence, never predicted.** Only the fast lane is decided up front, by the
+existing conservative router. Everything else *starts* interactive and escalates
+when something measurable says it must — the tool the model actually selected
+declares it cannot finish in the remaining budget, or the budget ran out. A
+classifier guessing "this looks like a long one" would have been a second, worse
+model deciding without evidence.
+
+`command_jobs` + `job_side_effects` (migration 0027), `app/execution/`
+{lanes, jobs, runner, api}, a third scheduler job draining the table, and 30
+tests — one per acceptance property, plus an end-to-end run that escalates,
+crashes mid-job, is reclaimed by lease expiry, replays the write it had already
+done rather than repeating it, and delivers into the original conversation.
+
+*Known limit, stated rather than hidden:* nothing the model can call today is
+minutes-long, so in production the lane fires on budget exhaustion (multi-round
+turns), which is the measured failure. The genuinely long work — ingestion, OCR,
+practice-paper generation — reaches Jarvis through HTTP endpoints rather than
+tools. When one of those becomes a tool it declares `expected_seconds` and routes
+to the durable lane on its first call.
+
+---
+
+*Original specification, kept for the record:*
 
 The danger in P0.1 is that "make it fast" quietly becomes "make it shallow":
 lower reasoning everywhere, shorten every timeout, force everything through the
@@ -254,6 +278,12 @@ Settings under "Semester".
 questions answer in seconds, no synthetic rows in real lists — **and** a
 deliberately long task becomes a durable job instead of a timeout. The latency
 work is not done until both ends are covered.
+
+**Status: both ends are covered.** ✅ Fast path (P0.1) and durable execution
+(P0.1b) have both shipped and are tested; P0.1c makes the wait legible. What
+remains unverified is the *device* half — the phone has not run against a Dell
+carrying this code, because deployment is a Dell-side step (`scripts/deploy-dell.sh`)
+and cannot be done from a build container.
 
 ---
 

@@ -33,11 +33,14 @@ class Lane(StrEnum):
     APPROVAL = "approval"
 
 
-# How long an interactive turn may take before the client gives up. Chosen
-# below the Android client's read timeout so escalation happens *before* the
-# phone stops listening — an escalation the user never sees is the timeout it
-# was meant to replace.
-DEFAULT_BUDGET_SECONDS = 55.0
+# How long an interactive turn may take before the client gives up.
+#
+# Set against the phone's real patience, not a round number: OkHttp is
+# configured with a 120s read timeout and a 180s call timeout
+# (`AppContainer.kt`), so 100s uses almost all of it and still escalates with
+# time to spare. Escalating earlier would be worse, not safer — it would turn
+# answers the user would happily have waited for into acknowledgements.
+DEFAULT_BUDGET_SECONDS = 100.0
 
 # Time kept back for finishing: the last model call, persisting the reply, and
 # the response itself. Without it a turn escalates at the exact moment it can no
