@@ -31,6 +31,13 @@ interface JarvisApi {
         @Path("id") turnId: String,
     ): TurnProgressDto
 
+    /** A durable job's state and its persisted progress. */
+    @GET("jobs/{id}")
+    suspend fun job(
+        @Header("Authorization") authorization: String,
+        @Path("id") jobId: String,
+    ): JobDto
+
     @GET("conversations")
     suspend fun listConversations(
         @Header("Authorization") authorization: String,

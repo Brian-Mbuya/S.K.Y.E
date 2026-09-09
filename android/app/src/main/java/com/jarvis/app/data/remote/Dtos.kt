@@ -93,7 +93,52 @@ data class ChatResponse(
     val changed: List<String> = emptyList(),
     /** Present when the turn made a reversible change worth offering to undo. */
     val undo: UndoOfferDto? = null,
+    /**
+     * Present when the work outgrew the request and became a durable job.
+     *
+     * The reply is then an acknowledgement, not an answer: the answer arrives
+     * in this conversation when the job finishes. Null on an older server,
+     * which simply behaves as it always did.
+     */
+    val job: JobRefDto? = null,
 )
+
+/** A durable job to follow. `state` distinguishes queued from already running. */
+@Serializable
+data class JobRefDto(
+    val id: String,
+    val state: String,
+    val lane: String,
+    val reason: String = "",
+)
+
+/** One persisted progress line from a durable job. */
+@Serializable data class JobProgressDto(val label: String, val at: String? = null)
+
+/**
+ * A durable job as the server sees it right now.
+ *
+ * `delivered` matters: work can finish and still not have reached the
+ * conversation, and those are different problems with different fixes.
+ */
+@Serializable
+data class JobDto(
+    val id: String,
+    val state: String,
+    val lane: String,
+    @SerialName("lane_reason") val laneReason: String = "",
+    val request: String = "",
+    @SerialName("conversation_id") val conversationId: String = "",
+    val progress: List<JobProgressDto> = emptyList(),
+    val result: String? = null,
+    val delivered: Boolean = false,
+    @SerialName("failure_step") val failureStep: String? = null,
+    @SerialName("failure_reason") val failureReason: String? = null,
+) {
+    /** Nothing will move this on its own any more. */
+    val settled: Boolean
+        get() = state == "COMPLETED" || state == "FAILED" || state == "CANCELLED"
+}
 
 @Serializable
 data class UndoOfferDto(

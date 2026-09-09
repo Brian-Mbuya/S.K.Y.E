@@ -32,6 +32,7 @@ from app.context.api import router as context_router
 from app.conversations import router as conversations_router
 from app.db import get_session
 from app.devices import router as devices_router
+from app.execution.api import router as jobs_router
 from app.ingest.api import router as ingest_router
 from app.ingest.review import router as document_review_router
 from app.learning.api import router as learning_router
@@ -79,6 +80,7 @@ app.include_router(study_router)
 app.include_router(retrieval_router)
 app.include_router(qa_router)
 app.include_router(tasks_router)
+app.include_router(jobs_router)
 app.include_router(app_updates_router)
 
 

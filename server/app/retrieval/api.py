@@ -32,7 +32,9 @@ async def search(
     )
 
 
-@jarvis_tool(risk=Risk.READ)
+# Embeds the query over the network, then runs a hybrid search. The slowest
+# READ tool there is, and the number the orchestrator budgets against.
+@jarvis_tool(risk=Risk.READ, expected_seconds=4.0)
 async def search_my_material(
     ctx: ToolContext, query: str, unit: str = "", doc_type: str = ""
 ) -> dict[str, Any]:

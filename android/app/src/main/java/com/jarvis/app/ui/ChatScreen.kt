@@ -198,6 +198,19 @@ fun ChatScreen() {
             }
             if (state.sending) {
                 item { ThinkingBubble(state.progress) }
+            } else if (state.watchingJob != null) {
+                // The turn is over; the work is not. The acknowledgement is
+                // already above this, so what is owed here is the wait.
+                item {
+                    ThinkingBubble(
+                        state.progress.ifEmpty {
+                            listOf(
+                                if (state.jobState == "QUEUED") "Queued — waiting for a worker"
+                                else "Working on it in the background"
+                            )
+                        }
+                    )
+                }
             }
         }
         if (state.uploading || readingFile) Text(if (readingFile) "Opening file…" else "Uploading and reading attachment…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
