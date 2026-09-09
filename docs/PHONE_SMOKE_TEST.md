@@ -116,3 +116,33 @@ by `server/tests/test_execution_lanes.py` — they restart the persistence path
 for real (fresh session, fresh worker call) rather than simulating it. Do not
 power-cycle the host to test this by hand; the automated evidence is stronger
 and does not risk the database.
+
+---
+
+## Added in 0.1.24 — check these too
+
+**11. Today builds its own plan.** Open Today on a day you have not planned.
+A plan should already be there; you should never see "Build today's plan". If
+the day genuinely has nothing to schedule, the button reads "Rebuild today's
+plan" and is quiet, not loud. Open Today again — the plan must not change under
+you, and a block you pinned must still be pinned.
+
+**12. Jarvis knows what he is.** Ask, in chat:
+
+- *"What version are you running?"* — must quote a build id like
+  `android-latest-111-gf7247a9`, not "0.1.0" and not a paraphrase.
+- *"Are you healthy?"* — must name `ready` or `degraded`, and if degraded, say
+  which check failed rather than reassuring you.
+- *"Has anything gone wrong recently?"* — must distinguish "nothing recorded"
+  from "nothing failed".
+- *"What did you change recently?"* — must cite short SHAs and dates.
+- *"Can you reopen a task?"* — must answer from `get_capability`, not memory.
+  This is the one that was broken: the capability table was empty, so Jarvis
+  could not confirm a single ability.
+
+**13. What comes up most.** In a unit with verified past papers, ask *"what
+comes up most in this unit?"*. It must rank by marks and say how many papers
+the claim rests on. With no verified papers it must say there is no evidence
+yet — **not** that the topics are unimportant, and never dressed up as "what
+you are weak on", which is a different question about you rather than about
+the papers.
