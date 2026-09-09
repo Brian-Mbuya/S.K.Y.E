@@ -1046,3 +1046,68 @@ class _CrashAfterTools:
         if self.calls > 1:
             raise RuntimeError("worker died mid-job")
         return await self.inner.reason(messages, **kwargs)
+
+
+async def test_the_worker_tick_claims_reclaims_and_commits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`run_once` is what actually runs in production, so it is tested directly.
+
+    Everything else here exercises the pieces; this exercises the entry point the
+    scheduler calls, including the session handling it owns.
+    """
+    from app.execution import runner
+
+    engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        poolclass=StaticPool,
+        connect_args={"check_same_thread": False},
+    )
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr(runner, "SessionLocal", maker)
+
+    settings = get_settings()
+
+    # Nothing queued: the tick is a no-op and says so.
+    idle = await runner.run_once(settings)
+    assert idle == {"reclaimed": 0, "ran": None}
+
+    async with maker() as setup:
+        setup.add(Conversation(id="conv-tick", user_id="brian"))
+        await setup.flush()
+        job = await job_service.create_job(
+            setup,
+            user_id="brian",
+            conversation_id="conv-tick",
+            request="do the thing",
+            lane=Lane.DURABLE.value,
+            lane_reason="budget",
+            checkpoint={"messages": [{"role": "user", "content": "do the thing"}]},
+        )
+        await setup.commit()
+        job_id = job.id
+
+    monkeypatch.setattr(
+        runner, "build_brain", lambda *a, **k: _async(FakeBrain(["The finished answer."]))
+    )
+    outcome = await runner.run_once(settings)
+    assert outcome["ran"] == job_id
+    assert outcome["state"] == JobState.COMPLETED.value
+
+    # Committed, not just held in the worker's session — and delivered.
+    async with maker() as check:
+        finished = await check.get(CommandJob, job_id)
+        assert finished is not None
+        assert finished.state == JobState.COMPLETED.value
+        assert finished.result == "The finished answer."
+        assert finished.delivered is True
+        rows = (
+            await check.execute(
+                Message.__table__.select().where(Message.conversation_id == "conv-tick")
+            )
+        ).all()
+        assert len(rows) == 1
+
+    await engine.dispose()

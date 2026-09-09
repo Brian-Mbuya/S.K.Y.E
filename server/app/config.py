@@ -61,10 +61,11 @@ class Settings(BaseSettings):
 
     # Execution lanes (ADR 0009). `interactive_budget_seconds` is the request
     # orchestrator's deadline — how long an HTTP turn may take before the client
-    # gives up — and is deliberately set below the Android read timeout so work
-    # escalates to a durable job *before* the phone stops listening. It has
-    # nothing to do with the academic planner's clock (N6).
-    interactive_budget_seconds: float = 55.0
+    # gives up. Set below the phone's 120s read timeout so work escalates to a
+    # durable job *before* the phone stops listening, but close enough to it
+    # that answers the user would have waited for are not turned into
+    # acknowledgements. Nothing to do with the academic planner's clock (N6).
+    interactive_budget_seconds: float = 100.0
     # The worker that drains `command_jobs`. A separate scheduler job from the
     # reminder tick for the same reason the proactive tick is: a stuck job must
     # never be able to stop a reminder firing (N9).
