@@ -1,3 +1,6 @@
+> **This file is history.** What was built, why, and what each phase's bugs
+> taught. The forward plan is [`ROADMAP_V4.md`](ROADMAP_V4.md).
+
 # JARVIS SCHOOL — BUILD ROADMAP v1
 
 **Owner:** Brian
