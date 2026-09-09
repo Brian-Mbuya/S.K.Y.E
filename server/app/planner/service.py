@@ -526,6 +526,36 @@ async def get_plan(
     )
 
 
+async def ensure_plan(
+    session: AsyncSession,
+    user_id: str,
+    *,
+    day: date_cls | None = None,
+    config: PlannerConfig = DEFAULT,
+) -> tuple[PlanOut, bool]:
+    """The day's plan, built once if it has never been built.
+
+    An assistant that waits to be told to plan is doing the user's job
+    backwards: "Build today's plan" is a button whose only possible answer is
+    yes. So the first view of a day builds it.
+
+    ``get_plan`` stays pure — reading must not write — and this is the explicit
+    seam where a write is intended, so the one place it happens is greppable.
+
+    The test for "never built" is ``generated_at``, not whether there are items.
+    A day can legitimately plan to nothing — no open tasks, or the day is
+    nearly over — and an empty-items test would rebuild that day on every
+    single view, which is both wasteful and how a locked block gets quietly
+    reconsidered all evening.
+
+    Returns the plan and whether this call is what built it.
+    """
+    existing = await get_plan(session, user_id, day=day, config=config)
+    if existing.generated_at is not None:
+        return existing, False
+    return await generate_plan(session, user_id, day=day, config=config), True
+
+
 async def reviews_due(session: AsyncSession, user_id: str, *, now: datetime | None = None) -> int:
     moment = _as_utc(now or _now())
     return int(

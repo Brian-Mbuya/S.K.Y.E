@@ -5,6 +5,7 @@ from typing import Any
 
 from sqlalchemy import select
 
+from app.academics.papers import papers_analysed, topic_signals
 from app.academics.service import (
     calculate_grade,
     class_schedule,
@@ -14,6 +15,7 @@ from app.academics.service import (
 )
 from app.models import Assessment, Course, Topic
 from app.permissions.policy import Risk
+from app.retrieval.scope import CorpusScope
 from app.tools.registry import ToolContext, jarvis_tool
 
 
@@ -134,3 +136,73 @@ async def grade_calculator(
     except (LookupError, ValueError) as exc:
         return {"error": str(exc)}
     return summary.model_dump()
+
+
+@jarvis_tool(risk=Risk.READ)
+async def get_topic_weighting(course_id: str, ctx: ToolContext) -> dict[str, Any]:
+    """What the past papers say each topic is worth, ranked by marks.
+
+    Use this for "what comes up most", "what's worth the most marks", "what
+    should I prioritise for the exam". This is evidence about the *papers*.
+
+    It is NOT the same question as "what am I weak on" — that is
+    `get_weak_topics`, which is about your attempts. Never present one as the
+    other: a topic can carry heavy marks and be a strength, or be rare and be a
+    weakness, and conflating them produces confident bad advice.
+
+    Weighted by marks rather than by how often a topic appears, and then by
+    whether a candidate could avoid the question at all — five optional
+    twenty-mark questions of which three are attempted means any one is worth
+    0.6 of its printed value in expectation.
+
+    Reads only rows a human has verified. If papers_analysed is 0 the honest
+    answer is that there is no evidence yet, NOT that the topics are unimportant.
+    Always say how many papers the claim rests on.
+    """
+    course = await _owned_course(course_id, ctx)
+    if course is None:
+        return {"error": "Unit not found."}
+
+    signals = await topic_signals(ctx.session, ctx.user_id, course_id, scope=CorpusScope.PRODUCTION)
+    papers = await papers_analysed(
+        ctx.session, ctx.user_id, course_id, scope=CorpusScope.PRODUCTION
+    )
+    if not signals:
+        return {
+            "course_id": course_id,
+            "unit": course.code,
+            "papers_analysed": papers,
+            "topics": [],
+            "note": (
+                "No verified past-paper questions for this unit yet, so there is "
+                "no evidence about what carries marks. This is missing evidence, "
+                "not evidence that the topics are unimportant."
+            ),
+        }
+
+    total = sum(signal.attemptable_weight for signal in signals) or 1.0
+    ranked = sorted(signals, key=lambda s: s.attemptable_weight, reverse=True)
+    return {
+        "course_id": course_id,
+        "unit": course.code,
+        "papers_analysed": papers,
+        "topics": [
+            {
+                "topic_id": signal.topic_id,
+                "topic": signal.topic,
+                "share_of_marks": round(signal.attemptable_weight / total, 3),
+                "expected_marks_per_paper": round(signal.per_paper, 1),
+                "printed_marks": round(signal.printed_weight, 1),
+                "questions": signal.question_count,
+                "compulsory_questions": signal.compulsory_questions,
+                "papers_seen": signal.papers_seen,
+                "latest_year": signal.latest_year,
+            }
+            for signal in ranked
+        ],
+        "note": (
+            f"Based on {papers} verified paper(s). Marks are what a candidate can "
+            "expect to face, not what is printed, so optional questions are "
+            "discounted."
+        ),
+    }
