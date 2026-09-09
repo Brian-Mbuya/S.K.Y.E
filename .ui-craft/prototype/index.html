@@ -59,7 +59,18 @@
         </div>
       </div>
 
-      <button class="cta"><svg><use href="#i-play"/></svg>Start this block</button>
+      <!-- No "start" button. The planner already decided this block runs
+           09:30-10:30 and the clock is what makes it live; a button claiming to
+           begin it would ask the user to confirm what the system already knows.
+           Deviating is a secondary action on the block itself. -->
+      <button class="cta ghost">Ask Jarvis</button>
+
+      <div class="semester">
+        <div class="semester-head">
+          <span>SEMESTER 1 2026 · WEEK 5 OF 15</span><span>71 days left</span>
+        </div>
+        <div class="semester-track"><div class="semester-fill" style="width:33%"></div></div>
+      </div>
 
       <div class="section-label">Rest of today</div>
       <div class="timeline">
@@ -69,6 +80,9 @@
             <div class="name">Consensus &amp; Paxos</div>
             <div class="why">CAT in 3 days · 22% of the paper · weakest topic</div>
             <span class="tag hot">Running</span>
+            <div class="deviate">
+              <button>Done early</button><button>Not doing this</button>
+            </div>
           </div>
         </div>
         <div class="slot class">

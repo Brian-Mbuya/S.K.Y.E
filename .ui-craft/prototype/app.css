@@ -503,3 +503,35 @@ body {
 .banner .t { font: 600 14px/1.3 var(--sans); }
 .banner .s { font: 400 12px/1.4 var(--sans); color: var(--text-2); margin-top: 3px; }
 .banner > svg:first-child { width: 18px; height: 18px; color: var(--accent); }
+
+/* ---- semester ------------------------------------------------------------ */
+/* The one deadline nothing notifies you about: it does not arrive, it runs out. */
+
+.semester { margin-top: 20px; }
+.semester-head {
+  display: flex; justify-content: space-between;
+  font: 600 10px/1 var(--mono);
+  letter-spacing: 0.16em;
+  color: var(--text-3);
+}
+.semester-track {
+  margin-top: 8px;
+  height: 4px;
+  border-radius: var(--r-full);
+  background: rgba(255, 122, 77, 0.13);
+  overflow: hidden;
+}
+.semester-fill { height: 4px; border-radius: var(--r-full); background: var(--accent); }
+
+/* Deviating costs a tap more than complying: the plan is the default. */
+.deviate { display: flex; gap: 8px; margin-top: 11px; }
+.deviate button {
+  flex: 1;
+  padding: 9px 0;
+  border-radius: var(--r-full);
+  border: 1px solid var(--hairline);
+  background: transparent;
+  color: var(--text-2);
+  font: 500 12.5px/1 var(--sans);
+  cursor: pointer;
+}
