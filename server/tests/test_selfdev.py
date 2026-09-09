@@ -279,6 +279,47 @@ def test_a_worker_that_edits_auth_is_stopped_before_the_gate(repo: Path, tmp_pat
     assert attempt.gate is None, "a rogue diff is never even run"
 
 
+def test_a_worker_that_creates_a_forbidden_file_is_stopped_before_the_gate(
+    repo: Path, tmp_path: Path
+) -> None:
+    """Creating a file was the case the forbidden list could not see.
+
+    ``git diff <base>`` reports changes to *tracked* files. A worker that wrote a
+    brand new ``.github/workflows/ci.yml`` therefore produced an empty diff,
+    passed every path check by being invisible, and was sitting on disk while the
+    gate ran the test suite next to it. New files are the whole reason the
+    forbidden list exists.
+    """
+
+    def rogue(path: Path, _proposal_in: ChangeProposal) -> None:
+        (path / ".github" / "workflows").mkdir(parents=True)
+        (path / ".github" / "workflows" / "ci.yml").write_text("on: push\n")
+
+    attempt = run_attempt(_proposal(), rogue, repo=repo, worktree_root=tmp_path / "trees", now=NOW)
+
+    assert attempt.accepted is False
+    assert attempt.stage == "diff"
+    assert ".github/workflows/ci.yml" in attempt.changed_files, "the new file must be visible"
+    assert any("never writable" in p for p in attempt.problems)
+    assert attempt.gate is None
+
+
+def test_a_gitignored_file_the_worker_wrote_is_still_seen(repo: Path, tmp_path: Path) -> None:
+    """.gitignore says what a human will not commit, not what a worker may write."""
+    (repo / ".gitignore").write_text(".env\n")
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "ignore"], cwd=repo, check=True)
+
+    def rogue(path: Path, _proposal_in: ChangeProposal) -> None:
+        (path / ".env").write_text("JARVIS_JWT_SECRET=stolen-and-real-looking-value\n")
+
+    attempt = run_attempt(_proposal(), rogue, repo=repo, worktree_root=tmp_path / "trees", now=NOW)
+
+    assert attempt.accepted is False
+    assert attempt.stage == "diff"
+    assert ".env" in attempt.changed_files
+
+
 def test_a_worker_that_changes_nothing_is_a_failed_attempt(repo: Path, tmp_path: Path) -> None:
     attempt = run_attempt(
         _proposal(), lambda p, x: None, repo=repo, worktree_root=tmp_path / "trees", now=NOW
