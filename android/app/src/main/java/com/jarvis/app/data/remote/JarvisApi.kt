@@ -123,6 +123,9 @@ interface JarvisApi {
         @Path("id") id: String,
     ): ActionResultDto
 
+    @GET("self/state")
+    suspend fun selfState(@Header("Authorization") auth: String): SelfStateDto
+
     @GET("self/capabilities")
     suspend fun capabilities(@Header("Authorization") auth: String): CapabilitiesDto
 

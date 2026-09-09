@@ -70,6 +70,18 @@ Send it as `Authorization: Bearer <token>`.
 
 ```bash
 docker compose --env-file server/.env -f docker/docker-compose.yml up -d --build
+
+### Deploying an update
+
+```bash
+./scripts/deploy-dell.sh
+```
+
+Pull, rebuild, migrate, record the change. The phone updates itself over the
+air and the server does not, so this is the half that has to be remembered —
+and forgetting it is how the app ends up months ahead of the backend it talks
+to, with Jarvis confidently describing an outdated toolset. Today now names the
+mismatch when it sees one, but running this is what fixes it.
 ```
 
 The `server` container applies migrations then serves on `:8000`; `db` is

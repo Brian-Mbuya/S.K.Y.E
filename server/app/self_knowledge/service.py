@@ -179,6 +179,15 @@ async def self_state(session: AsyncSession, *, app_version: str) -> dict[str, An
 
     return {
         "app_version": app_version,
+        # The tool names this process actually serves, read from the live
+        # registry rather than from the capabilities table.
+        #
+        # The table is a synced copy and can be stale or empty; the registry is
+        # what a request will really find. A client that needs `get_study_plan`
+        # can compare against this and say "your server predates the planner"
+        # instead of the user discovering it by interrogating Jarvis about his
+        # own abilities and getting a confident, outdated list.
+        "served_tools": sorted(REGISTRY.keys()),
         "capabilities": {
             "total": sum(count for _, count in live),
             "by_risk": {risk: count for risk, count in live},
