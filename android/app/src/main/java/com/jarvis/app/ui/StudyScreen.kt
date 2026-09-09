@@ -471,6 +471,27 @@ private fun UnitCardRow(unit: UnitCardDto, onClick: () -> Unit) {
     }
 }
 
+private fun docTypeLabel(docType: String): String =
+    when (docType) {
+        "course_outline" -> "Course outline"
+        "lecture_notes" -> "Lecture notes"
+        "past_paper" -> "Past paper"
+        "cat" -> "CAT"
+        "assignment" -> "Assignment"
+        "timetable" -> "Timetable"
+        else -> "Material"
+    }
+
+/** Never dress a failure as a pending read: "couldn't read" is the honest word. */
+private fun ocrStatusLabel(status: String): String =
+    when (status) {
+        "done" -> "ready"
+        "pending" -> "processing…"
+        "processing" -> "reading…"
+        "error" -> "couldn't read"
+        else -> status
+    }
+
 @Composable
 private fun MaterialRow(doc: DocumentListItem, onClick: () -> Unit) {
     Surface(
