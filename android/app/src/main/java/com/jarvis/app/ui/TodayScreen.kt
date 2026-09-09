@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Canvas
@@ -52,6 +53,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.JarvisApp
+import com.jarvis.app.data.remote.TaskDto
 import com.jarvis.app.data.sync.ConnectionStatus
 import com.jarvis.app.data.sync.Reachability
 import com.jarvis.app.data.sync.ServerFeatures
@@ -116,171 +118,216 @@ fun TodayScreen(
     // "why this now?" needs no explanation of which "this".
     PublishJarvisContext(overlay, JarvisContext(screen = "today"))
 
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding =
-            androidx.compose.foundation.layout.PaddingValues(
-                start = JarvisSpacing.Screen,
-                end = JarvisSpacing.Screen,
-                bottom = 28.dp,
-            ),
-    ) {
-        item { StatusStrip(state.status) }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding =
+                androidx.compose.foundation.layout.PaddingValues(
+                    start = JarvisSpacing.Screen,
+                    end = JarvisSpacing.Screen,
+                    bottom = 28.dp,
+                ),
+        ) {
+            item { StatusStrip(state.status) }
 
-        // A server older than the app is its own failure, not a network blip.
-        if (state.serverMissing.isNotEmpty()) {
+            // A server older than the app is its own failure, not a network blip.
+            if (state.serverMissing.isNotEmpty()) {
+                item {
+                    Notice(
+                        text = ServerFeatures.describe(state.serverMissing),
+                        action = null,
+                        onAction = {},
+                    )
+                }
+            }
+
+            item { Core(live = live, next = next, now = now, reviewsDue = state.reviewsDue) }
+
             item {
-                Notice(
-                    text = ServerFeatures.describe(state.serverMissing),
-                    action = null,
-                    onAction = {},
+                PrimaryAction(
+                    building = state.building,
+                    planLoaded = state.planLoaded,
+                    hasPlan = state.blocks.isNotEmpty(),
+                    onBuild = { vm.buildPlan() },
+                    onAsk = onOpenJarvis,
                 )
+            }
+
+            state.semester?.let { semester -> item { SemesterBar(semester) } }
+
+            // Reminders are asked for here, not at launch: there is now something
+            // to be notified about, which is the only moment the request makes sense.
+            if (
+                state.nextClass != null &&
+                    ReminderPermissions.needsRuntimeRequest() &&
+                    !ReminderPermissions.canNotify(context)
+            ) {
+                item {
+                    Notice(
+                        text =
+                            if (state.notificationsBlocked)
+                                "Reminders are off. Jarvis still works — turn notifications on in " +
+                                    "system settings whenever you want them."
+                            else "Let Jarvis remind you ten minutes before each class?",
+                        action = if (state.notificationsBlocked) null else "Turn on reminders",
+                        onAction = {
+                            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        },
+                    )
+                }
+            }
+
+            if (state.blocks.isNotEmpty()) {
+                item { SectionLabel("Rest of today") }
+                items(state.blocks, key = { it.id }) { block ->
+                    BlockCard(
+                        block = block,
+                        now = now,
+                        onDone = { vm.recordBlock(block.id, "completed", block.minutes) },
+                        onSkip = { vm.recordBlock(block.id, "skipped") },
+                        onAsk = {
+                            overlay.setContext(
+                                JarvisContext(
+                                    screen = "planner_block",
+                                    plannerBlockId = block.id,
+                                )
+                            )
+                            overlay.open()
+                        },
+                    )
+                    Spacer(Modifier.height(JarvisSpacing.Gap))
+                }
+            }
+
+            if (state.todayClasses.isNotEmpty()) {
+                item { SectionLabel("Classes") }
+                items(state.todayClasses, key = { it.id }) { slot ->
+                    ClassCard(
+                        code = slot.courseCode,
+                        title = slot.courseTitle,
+                        start = slot.startTime,
+                        end = slot.endTime,
+                        venue = slot.venue,
+                    )
+                    Spacer(Modifier.height(JarvisSpacing.Gap))
+                }
+            }
+
+            if (state.upcoming.isNotEmpty()) {
+                item { SectionLabel("Due soon") }
+                // Named `assessment`, not `item`: inside a LazyListScope a parameter
+                // called `item` shadows the `item { }` builder, and the next person
+                // to add a row here would get a baffling error.
+                items(state.upcoming.take(4), key = { it.id }) { assessment ->
+                    val days = daysUntil(assessment.assessmentDate, LocalDate.now(now.zone))
+                    CompactRow(
+                        label =
+                            "${assessment.courseCode} · ${assessment.kind}" +
+                                (assessment.title?.let { " · $it" } ?: ""),
+                        meta =
+                            when (days) {
+                                0L -> "today"
+                                1L -> "tomorrow"
+                                else -> "in $days days"
+                            },
+                        trailing = if (days <= 7) "${days}d" else null,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
+            }
+
+            if (state.tasks.isNotEmpty()) {
+                item { SectionLabel("Tasks") }
+                items(state.tasks, key = { it.id }) { task ->
+                    TaskRow(task = task, onComplete = { vm.completeTask(task.id) })
+                    Spacer(Modifier.height(6.dp))
+                }
+            }
+
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        buildString {
+                            append("${state.courses.size} units · ${state.armedReminders} reminders")
+                            if (state.freeMinutes > 0) append(" · ${state.freeMinutes} min free")
+                        },
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JarvisColors.TextFaint,
+                    )
+                    // `load` already runs the whole sequence — cache, then every
+                    // sync, then the outbox drain. The second call this used to make
+                    // was a leftover from when the plan fetched itself separately.
+                    TextButton(onClick = { vm.load(now) }) {
+                        Text("Sync", color = JarvisColors.TextMuted)
+                    }
+                }
+            }
+
+            state.error?.let { message ->
+                item { Notice(text = message, action = "Dismiss", onAction = { vm.dismissError() }) }
+            }
+
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(JarvisSpacing.Gap),
+                ) {
+                    OutlinedButton(onClick = onOpenStudy, modifier = Modifier.weight(1f)) {
+                        Text("Study")
+                    }
+                    OutlinedButton(onClick = onOpenSettings, modifier = Modifier.weight(1f)) {
+                        Text("Settings")
+                    }
+                }
             }
         }
 
-        item { Core(live = live, next = next, now = now, reviewsDue = state.reviewsDue) }
-
-        item {
-            PrimaryAction(
-                building = state.building,
-                planLoaded = state.planLoaded,
-                hasPlan = state.blocks.isNotEmpty(),
-                onBuild = { vm.buildPlan() },
-                onAsk = onOpenJarvis,
+        // Anchored bottom-start so it never lands under the orb, which owns the
+        // bottom-end corner on every screen.
+        state.undo?.let { undone ->
+            LaunchedEffect(undone.task.id) {
+                delay(6_000)
+                vm.clearUndo()
+            }
+            UndoBar(
+                text = "Completed \u201c${undone.task.title}\u201d",
+                onUndo = { vm.undoComplete() },
+                modifier = Modifier.align(Alignment.BottomStart),
             )
         }
+    }
+}
 
-        state.semester?.let { semester -> item { SemesterBar(semester) } }
-
-        // Reminders are asked for here, not at launch: there is now something
-        // to be notified about, which is the only moment the request makes sense.
-        if (
-            state.nextClass != null &&
-                ReminderPermissions.needsRuntimeRequest() &&
-                !ReminderPermissions.canNotify(context)
-        ) {
-            item {
-                Notice(
-                    text =
-                        if (state.notificationsBlocked)
-                            "Reminders are off. Jarvis still works — turn notifications on in " +
-                                "system settings whenever you want them."
-                        else "Let Jarvis remind you ten minutes before each class?",
-                    action = if (state.notificationsBlocked) null else "Turn on reminders",
-                    onAction = {
-                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    },
-                )
-            }
-        }
-
-        if (state.blocks.isNotEmpty()) {
-            item { SectionLabel("Rest of today") }
-            items(state.blocks, key = { it.id }) { block ->
-                BlockCard(
-                    block = block,
-                    now = now,
-                    onDone = { vm.recordBlock(block.id, "completed", block.minutes) },
-                    onSkip = { vm.recordBlock(block.id, "skipped") },
-                    onAsk = {
-                        overlay.setContext(
-                            JarvisContext(
-                                screen = "planner_block",
-                                plannerBlockId = block.id,
-                            )
-                        )
-                        overlay.open()
-                    },
-                )
-                Spacer(Modifier.height(JarvisSpacing.Gap))
-            }
-        }
-
-        if (state.todayClasses.isNotEmpty()) {
-            item { SectionLabel("Classes") }
-            items(state.todayClasses, key = { it.id }) { slot ->
-                ClassCard(
-                    code = slot.courseCode,
-                    title = slot.courseTitle,
-                    start = slot.startTime,
-                    end = slot.endTime,
-                    venue = slot.venue,
-                )
-                Spacer(Modifier.height(JarvisSpacing.Gap))
-            }
-        }
-
-        if (state.upcoming.isNotEmpty()) {
-            item { SectionLabel("Due soon") }
-            // Named `assessment`, not `item`: inside a LazyListScope a parameter
-            // called `item` shadows the `item { }` builder, and the next person
-            // to add a row here would get a baffling error.
-            items(state.upcoming.take(4), key = { it.id }) { assessment ->
-                val days = daysUntil(assessment.assessmentDate, LocalDate.now(now.zone))
-                CompactRow(
-                    label =
-                        "${assessment.courseCode} · ${assessment.kind}" +
-                            (assessment.title?.let { " · $it" } ?: ""),
-                    meta =
-                        when (days) {
-                            0L -> "today"
-                            1L -> "tomorrow"
-                            else -> "in $days days"
-                        },
-                    trailing = if (days <= 7) "${days}d" else null,
-                )
-                Spacer(Modifier.height(6.dp))
-            }
-        }
-
-        if (state.tasks.isNotEmpty()) {
-            item { SectionLabel("Tasks") }
-            items(state.tasks, key = { it.id }) { task ->
-                TaskRow(title = task.title, onComplete = { vm.completeTask(task.id) })
-                Spacer(Modifier.height(6.dp))
-            }
-        }
-
-        item {
-            Row(
-                Modifier.fillMaxWidth().padding(top = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    buildString {
-                        append("${state.courses.size} units · ${state.armedReminders} reminders")
-                        if (state.freeMinutes > 0) append(" · ${state.freeMinutes} min free")
-                    },
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = JarvisColors.TextFaint,
-                )
-                // `load` already runs the whole sequence — cache, then every
-                // sync, then the outbox drain. The second call this used to make
-                // was a leftover from when the plan fetched itself separately.
-                TextButton(onClick = { vm.load(now) }) {
-                    Text("Sync", color = JarvisColors.TextMuted)
-                }
-            }
-        }
-
-        state.error?.let { message ->
-            item { Notice(text = message, action = "Dismiss", onAction = { vm.dismissError() }) }
-        }
-
-        item {
-            Row(
-                Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(JarvisSpacing.Gap),
-            ) {
-                OutlinedButton(onClick = onOpenStudy, modifier = Modifier.weight(1f)) {
-                    Text("Study")
-                }
-                OutlinedButton(onClick = onOpenSettings, modifier = Modifier.weight(1f)) {
-                    Text("Settings")
-                }
-            }
-        }
+/**
+ * The way back from a tap.
+ *
+ * Six seconds, then the completion stands. Undo reaches the server rather than
+ * only the screen — see `TodayViewModel.undoComplete`.
+ */
+@Composable
+private fun UndoBar(text: String, onUndo: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .padding(start = JarvisSpacing.Screen, end = 78.dp, bottom = 18.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(JarvisColors.Surface2)
+            .border(1.dp, JarvisColors.Hairline, RoundedCornerShape(14.dp))
+            .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = JarvisColors.TextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        TextButton(onClick = onUndo) { Text("Undo", color = JarvisColors.Accent) }
     }
 }
 
@@ -796,24 +843,65 @@ private fun CompactRow(label: String, meta: String, trailing: String?) {
     }
 }
 
+/**
+ * One task.
+ *
+ * The checkbox is the only thing that completes it. The row used to complete on
+ * a tap anywhere, which meant reading a task and finishing it were the same
+ * gesture — every scroll-and-poke destroyed a row, and there was no way back.
+ * Tapping the body now shows the task's own detail if it has one, and nothing
+ * at all if it does not.
+ */
 @Composable
-private fun TaskRow(title: String, onComplete: () -> Unit) {
-    Row(
+private fun TaskRow(task: TaskDto, onComplete: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val detail = task.detail?.takeIf { it.isNotBlank() }
+
+    Column(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(JarvisColors.Surface)
             .border(1.dp, JarvisColors.HairlineSoft, RoundedCornerShape(10.dp))
-            .clickable { onComplete() }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .then(
+                if (detail == null) Modifier
+                else Modifier.clickable { expanded = !expanded }
+            )
+            .padding(start = 6.dp, end = 14.dp, top = 4.dp, bottom = 4.dp)
     ) {
-        Box(
-            Modifier.size(21.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .border(1.5.dp, JarvisColors.Hairline, RoundedCornerShape(7.dp))
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(title, style = MaterialTheme.typography.bodyMedium, color = JarvisColors.Text)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // A 44dp target around a 21dp box: the square is the affordance,
+            // the padding is what a thumb actually hits.
+            Box(
+                Modifier.size(44.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        onClickLabel = "Mark \"${task.title}\" complete",
+                        onClick = onComplete,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.size(21.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .border(1.5.dp, JarvisColors.Hairline, RoundedCornerShape(7.dp))
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            Text(
+                task.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = JarvisColors.Text,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (detail != null && expanded) {
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = JarvisColors.TextFaint,
+                modifier = Modifier.padding(start = 50.dp, bottom = 10.dp),
+            )
+        }
     }
 }
 

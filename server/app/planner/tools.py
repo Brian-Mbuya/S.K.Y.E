@@ -53,7 +53,10 @@ async def get_study_plan(ctx: ToolContext, day: str = "") -> dict[str, Any]:
     }
 
 
-@jarvis_tool(risk=Risk.WRITE)
+# Scores every candidate against the whole semester and re-places the day.
+# Idempotent by construction — a rebuild replaces the plan rather than adding to
+# it — so a resumed job may safely run it again.
+@jarvis_tool(risk=Risk.WRITE, expected_seconds=3.0, retry_safe=True)
 async def build_study_plan(ctx: ToolContext, day: str = "") -> dict[str, Any]:
     """Build or rebuild the plan for a day. Blocks the user pinned are kept.
 

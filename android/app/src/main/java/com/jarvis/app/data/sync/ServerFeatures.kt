@@ -36,6 +36,10 @@ object ServerFeatures {
             // 7D/7E — context and the interruption policy.
             "get_current_context",
             "get_nudge_stats",
+            // Undo on Today. The checkbox reaches /tasks/{id}/reopen, which
+            // shipped with this tool — an older Dell 404s the undo, and that
+            // should be named here rather than surface as "couldn't restore".
+            "reopen_task",
         )
 
     /** Which expected tools this server does not serve. Empty means current. */

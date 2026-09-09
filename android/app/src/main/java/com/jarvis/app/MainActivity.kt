@@ -2,6 +2,7 @@ package com.jarvis.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -81,7 +82,6 @@ private enum class Tab {
 
 /** Destinations reached from a tab rather than from the bar. */
 private enum class Detail {
-    None,
     Settings,
     Library,
     Setup,
@@ -101,7 +101,14 @@ private fun RootScaffold() {
     val app = LocalContext.current.applicationContext as JarvisApp
     val updateState by app.container.updates.state.collectAsState()
     var tab by remember { mutableStateOf(Tab.Today) }
-    var detail by remember { mutableStateOf(Detail.None) }
+    // A stack rather than one slot: Setup is opened from Settings, and closing
+    // it has to land back on Settings. A single `detail` variable could only
+    // ever return to the tab, which is how the old build sent you to the
+    // launcher from two screens deep.
+    var detailStack by remember { mutableStateOf(emptyList<Detail>()) }
+    val detail = detailStack.lastOrNull()
+    val openDetail = { destination: Detail -> detailStack = detailStack + destination }
+    val closeDetail = { detailStack = detailStack.dropLast(1) }
     var dismissedVersion by remember { mutableStateOf<Int?>(null) }
     var routed by remember { mutableStateOf(false) }
 
@@ -136,7 +143,7 @@ private fun RootScaffold() {
                 )
             },
             confirmButton = {
-                Button(onClick = { detail = Detail.Settings }) { Text("View update") }
+                Button(onClick = { openDetail(Detail.Settings) }) { Text("View update") }
             },
             dismissButton = {
                 TextButton(onClick = { dismissedVersion = available.versionCode }) { Text("Later") }
@@ -152,6 +159,14 @@ private fun RootScaffold() {
         )
     val overlayState by overlay.state.collectAsState()
 
+    // Back walks up the app rather than out of it. Screens with a stack of
+    // their own — Study, inside a unit — register their own handler further
+    // down the tree, and the last one composed wins, so this only sees what
+    // they did not handle.
+    BackHandler(enabled = detail != null || tab != Tab.Today) {
+        if (detail != null) closeDetail() else tab = Tab.Today
+    }
+
     Scaffold(
         containerColor = JarvisColors.Background,
         topBar = {
@@ -162,7 +177,7 @@ private fun RootScaffold() {
                         titleContentColor = JarvisColors.Text,
                     ),
                 title = {
-                    if (detail == Detail.None) {
+                    if (detail == null) {
                         Wordmark(
                             when (tab) {
                                 Tab.Today -> "Jarvis"
@@ -176,30 +191,30 @@ private fun RootScaffold() {
                                 Detail.Settings -> "Settings"
                                 Detail.Library -> "Library"
                                 Detail.Setup -> "Setup"
-                                Detail.None -> ""
+                                null -> ""
                             },
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
                 },
                 actions = {
-                    if (detail != Detail.None) {
-                        TextButton(onClick = { detail = Detail.None }) {
+                    if (detail != null) {
+                        TextButton(onClick = { closeDetail() }) {
                             Text("Done", color = JarvisColors.Accent)
                         }
                     } else {
-                        // Library and Setup belong to Study rather than to the
-                        // tab bar: they are where you go having already decided
-                        // what you want, which is not what a thumb rail is for.
+                        // Library belongs to Study rather than to the tab bar:
+                        // it is where you go having already decided what you
+                        // want, which is not what a thumb rail is for. Setup is
+                        // not here at all any more — a screen you touch once a
+                        // semester does not deserve permanent chrome next to
+                        // one you touch daily, and its home is Settings.
                         if (tab == Tab.Study) {
-                            TextButton(onClick = { detail = Detail.Library }) {
+                            TextButton(onClick = { openDetail(Detail.Library) }) {
                                 Text("Library", color = JarvisColors.TextMuted)
                             }
-                            TextButton(onClick = { detail = Detail.Setup }) {
-                                Text("Setup", color = JarvisColors.TextMuted)
-                            }
                         }
-                        IconButton(onClick = { detail = Detail.Settings }) {
+                        IconButton(onClick = { openDetail(Detail.Settings) }) {
                             Icon(
                                 JarvisIcons.Settings,
                                 contentDescription = "Settings",
@@ -212,7 +227,7 @@ private fun RootScaffold() {
             )
         },
         bottomBar = {
-            if (detail == Detail.None) {
+            if (detail == null) {
                 NavigationBar(containerColor = JarvisColors.Background) {
                     NavItem(Tab.Today, tab, JarvisIcons.Home, "Today") { tab = it }
                     NavItem(Tab.Jarvis, tab, JarvisIcons.Chat, "Jarvis") { tab = it }
@@ -223,16 +238,16 @@ private fun RootScaffold() {
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (detail) {
-                Detail.Settings -> SettingsScreen()
+                Detail.Settings -> SettingsScreen(onOpenSetup = { openDetail(Detail.Setup) })
                 Detail.Library -> LibraryScreen()
                 Detail.Setup -> SetupScreen()
-                Detail.None ->
+                null ->
                     when (tab) {
                         Tab.Today ->
                             TodayScreen(
                                 onOpenStudy = { tab = Tab.Study },
                                 onOpenJarvis = { tab = Tab.Jarvis },
-                                onOpenSettings = { detail = Detail.Settings },
+                                onOpenSettings = { openDetail(Detail.Settings) },
                                 overlay = overlay,
                             )
                         Tab.Jarvis -> ChatScreen()
@@ -244,7 +259,7 @@ private fun RootScaffold() {
             // assistant is furniture. Screens deeper in publish their own
             // context with PublishJarvisContext and inherit this orb.
             JarvisOrb(
-                visible = detail == Detail.None && tab != Tab.Jarvis,
+                visible = detail == null && tab != Tab.Jarvis,
                 onClick = { overlay.open() },
             )
         }

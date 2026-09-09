@@ -47,9 +47,14 @@ Android app targets the Dell's LAN IP via a **runtime-configurable** base URL
 (app setting, not a build constant). Render and Supabase are **not used**.
 See `docs/architecture.md`.
 
-**Jarvis School:** the product brief is `docs/JARVIS_SCHOOL_SPEC.md` and the
-order of operations is `ROADMAP.md`. Decisions with consequences now live in
-`docs/adr/` (ADR 0001), not in the decisions log below.
+**Jarvis School:** the product brief is `docs/JARVIS_SCHOOL_SPEC.md`. The order
+of operations is **`ROADMAP_V4.md`** — `ROADMAP.md` is now the history of what
+was built and what each phase's bugs taught, not the plan. Decisions with
+consequences live in `docs/adr/` (ADR 0001), not in the decisions log below.
+
+**Jarvis is not a school app.** Academic is the first mature domain, not the
+product boundary. Shared infrastructure — tasks, reminders, Today, memory,
+timeline, the tool registry — must stay domain-neutral; see ROADMAP_V4 P4.
 
 ## Permission tiers
 READ (auto) | WRITE (auto + audit) | SENSITIVE (requires confirmation)

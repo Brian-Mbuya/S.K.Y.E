@@ -19,7 +19,7 @@ from enum import StrEnum
 
 from sqlalchemy import ColumnElement, true
 
-from app.models import Document
+from app.models import Course, Document
 
 # Provenance of material generated for testing rather than uploaded by the user.
 SYNTHETIC_SOURCE_KIND = "synthetic_fixture"
@@ -37,6 +37,29 @@ class CorpusScope(StrEnum):
     PRODUCTION = "production"
     FIXTURE = "fixture"
     ALL = "all"
+
+
+# The semester the fixture ingester stamps on its course. Structural rather
+# than a title substring, so filtering on it cannot be defeated by a rename.
+FIXTURE_SEMESTER = "FIXTURE"
+
+
+def course_filter(scope: CorpusScope = CorpusScope.PRODUCTION) -> ColumnElement[bool]:
+    """The WHERE clause that keeps fixture *units* out of real lists.
+
+    The document boundary was never enough on its own. A fixture course is
+    isolated from retrieval but still appeared in the unit list, the dashboard
+    and the planner's candidates — so Study showed eight units when there were
+    seven, and every count derived from that list was quietly wrong.
+
+    A wrong count is worse than a missing feature: it is the thing that makes a
+    user stop believing the rest of the screen.
+    """
+    if scope is CorpusScope.PRODUCTION:
+        return Course.semester != FIXTURE_SEMESTER
+    if scope is CorpusScope.FIXTURE:
+        return Course.semester == FIXTURE_SEMESTER
+    return true()
 
 
 def document_filter(scope: CorpusScope = CorpusScope.PRODUCTION) -> ColumnElement[bool]:

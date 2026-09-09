@@ -34,6 +34,14 @@ jobs:
           echo "VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
           echo "VERSION_NAME=0.1.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
           echo "PUBLISHED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+          # Only a build of main is a release. A workflow_dispatch run on
+          # another ref produces an artifact that must never be mistaken
+          # for one, so it is labelled with the ref it was built from.
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            echo "CHANNEL=main" >> "$GITHUB_ENV"
+          else
+            echo "CHANNEL=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+          fi
 
       - name: Build unsigned APK
         env:
@@ -52,6 +60,10 @@ jobs:
           # bullets joined with " · ". jq handles all JSON escaping.
           NOTES=$(awk 'f && /^## /{exit} /^## /{f=1;next} f && NF{sub(/^[-*][ ]*/,"");printf "%s%s",sep,$0;sep=" · "}' CHANGELOG.md)
           [ -z "$NOTES" ] && NOTES="Wireless build from main"
+          # `channel` is what lets the app tell a published main release
+          # from any other artifact that happens to have the same shape.
+          # This job only runs on main, so it is recorded at the one moment
+          # it is known for certain.
           jq -n \
             --argjson version_code "$VERSION_CODE" \
             --arg version_name "$VERSION_NAME" \
@@ -59,7 +71,10 @@ jobs:
             --argjson size_bytes "$SIZE" \
             --arg notes "$NOTES" \
             --arg published_at "$PUBLISHED_AT" \
-            '{version_code:$version_code,version_name:$version_name,sha256:$sha256,size_bytes:$size_bytes,notes:$notes,published_at:$published_at}' \
+            --arg channel "$CHANNEL" \
+            --arg git_sha "$GITHUB_SHA" \
+            --argjson run_number "$GITHUB_RUN_NUMBER" \
+            '{version_code:$version_code,version_name:$version_name,sha256:$sha256,size_bytes:$size_bytes,notes:$notes,published_at:$published_at,channel:$channel,git_sha:$git_sha,run_number:$run_number}' \
             > version.json
           cat version.json
 

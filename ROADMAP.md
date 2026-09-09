@@ -1,3 +1,6 @@
+> **This file is history.** What was built, why, and what each phase's bugs
+> taught. The forward plan is [`ROADMAP_V4.md`](ROADMAP_V4.md).
+
 # JARVIS SCHOOL — BUILD ROADMAP v1
 
 **Owner:** Brian
@@ -1396,3 +1399,82 @@ Keystore key.
 **Still to come:** the Study tab, unit detail with repeated-question analysis
 (question-level repetition does not exist server-side yet and is real new work),
 and multi-image upload for notes, past papers and marked CATs.
+
+### Execution lanes and durable jobs  ✅ *shipped (ADR 0009)*
+
+Jarvis had one request shape for every kind of work: an HTTP turn that must
+finish before the client gives up. That shape is wrong at both ends, and the
+measurements said so — "what's my next class?" spent twenty seconds on one
+indexed row, while anything genuinely long hit the timeout and produced "I did
+not complete that message in time — retry", throwing away everything it had
+already done.
+
+The fast half landed first (`app/fastpath.py`): a lookup now costs one model
+call carrying **one** tool schema instead of two carrying all fifty-nine —
+28,993 bytes of JSON down to 229, with the embedding call and hybrid search
+skipped entirely. The router decision itself costs 0.0014 ms.
+
+This is the other half. Four lanes, and the important design decision is that
+**a lane is chosen from evidence rather than predicted**. Only the fast lane is
+decided up front, by the router that already refuses conjunctions, refuses
+length, and anchors to the whole message. Everything else starts interactive and
+*escalates* when something measurable says it must: the tool the model actually
+selected declares it cannot finish inside the remaining budget, or the budget
+ran out mid-loop. A classifier guessing "this looks like a long one" would have
+been a second, worse model making a decision it has no evidence for — and it
+would have been wrong in the expensive direction, since a compound request
+mistaken for a lookup answers a question nobody asked.
+
+Reasoning effort is not reduced anywhere. The durable lane exists so that hard
+work can take the time it honestly needs at full effort; the worker runs with no
+deadline at all, because nothing is waiting on a socket.
+
+**No new infrastructure (N8).** The queue is a Postgres table claimed with a
+guarded `UPDATE` — one user with single-digit concurrency does not need a broker,
+and buying one would have been infrastructure without a measurement. The worker
+is the `AsyncIOScheduler` that already runs the reminder tick, added as a *third*
+job for the same reason the proactive tick is a second one: a stuck command must
+never be able to stop a reminder firing (N9). The job pattern is generalised from
+`ingestion_jobs`, which has been resumable and idempotent since Phase 4.
+
+**Two rules the schema enforces rather than the control flow.**
+
+- *The row comes first.* A job is committed before the acknowledgement is
+  written, because "I've queued that" is only true if something durable says so.
+  Queued and running are separate states on the wire: they are different
+  promises.
+- *A completed side effect is recorded, not remembered.* `job_side_effects` is
+  unique on `(job_id, idempotency_key)`. Restart, retry and resume are all very
+  good at violating "do not do it twice" when that is only a property of control
+  flow; a constraint survives all three.
+
+Delivery is tracked apart from completion, because they fail separately. Work
+that finished but could not reach the conversation is not failed work, and
+re-running it would repeat every side effect it had on the way — so
+`POST /jobs/{id}/redeliver` retries the delivery alone.
+
+Approval stops rebuilding intent from chat history. A parked action pauses *the
+job*; approving resumes that same job from its checkpoint, with the approved
+action's outcome handed to it as a fact rather than as work still to do.
+
+Progress reuses the channel from the "show the work" pass rather than growing a
+second one. An interactive turn's progress stays in memory — correct, because
+the request is what it describes — and a job's is persisted on its row, because
+a job outlives every process that watches it.
+
+**The deadline here is the request orchestrator's, not the planner's (N6).** It
+is how much wall-clock time an HTTP turn has left. Nothing in this work reads or
+writes a study block, and the two must not be conflated because they share a
+word.
+
+30 tests, one per acceptance property, plus an end-to-end run that escalates,
+crashes mid-job, is reclaimed by lease expiry, replays the write it had already
+completed instead of repeating it, and delivers into the original conversation.
+705 green.
+
+**Honest limit.** Nothing the model can call today is minutes-long, so in
+production the lane currently fires on budget exhaustion — the multi-round turns
+that were the measured failure. The genuinely long work (ingestion, OCR,
+practice-paper generation) reaches Jarvis through HTTP endpoints rather than
+tools. When one of those becomes a tool it declares `expected_seconds` and routes
+to the durable lane on its first call, with no further wiring.

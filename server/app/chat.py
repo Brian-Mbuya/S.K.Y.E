@@ -6,6 +6,8 @@ Conversations and messages are persisted to Postgres, and after each turn a
 background job extracts durable memories (never blocking the reply).
 """
 
+import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -22,11 +24,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import app.academics.assistant_tools  # noqa: F401  -- registers the academic CRUD tools
 import app.academics.tools  # noqa: F401  -- registers the academic read/grade tools
 import app.context.tools  # noqa: F401  -- registers the context tools
+import app.execution.diagnostics  # noqa: F401  -- registers the execution self-test
 import app.learning.tools  # noqa: F401  -- registers the learning tools
 import app.memory.recall  # noqa: F401  -- registers the conversation-history tools
 import app.planner.tools  # noqa: F401  -- registers the planner tools
 import app.self_knowledge.tools  # noqa: F401  -- registers the self-knowledge tools
 import app.tools.builtin  # noqa: F401  -- registers the built-in tools on import
+from app import fastpath, progress
 from app.academics.setup_service import (
     OnboardingState,
     last_undoable_change,
@@ -37,6 +41,8 @@ from app.brain.model_config import build_brain
 from app.brain.provider import BrainProvider, BrainResponse
 from app.config import Settings, get_settings
 from app.db import SessionLocal, get_session
+from app.execution import jobs as job_service
+from app.execution.lanes import Deadline, Lane, escalation_reason, initial_lane
 from app.memory.conversation import (
     build_context,
     maybe_summarise,
@@ -45,7 +51,7 @@ from app.memory.conversation import (
 )
 from app.memory.embeddings import get_embedder
 from app.memory.extraction import extract_memories
-from app.models import Conversation, Message
+from app.models import CommandJob, Conversation, Message
 from app.notifications.fcm import get_fcm_sender
 from app.observability import TurnTrace, new_request_id, request_id, user_ref
 from app.permissions.policy import Risk, TrustContext
@@ -144,6 +150,11 @@ class ChatRequest(BaseModel):
     # client sends identifiers and Jarvis resolves them with the tools it
     # already has, rather than pasting the screen into the prompt.
     screen_context: ScreenContext | None = None
+    # A client-generated id for this turn. Its only use is GET /chat/progress,
+    # so the phone can show what Jarvis is actually doing instead of the word
+    # "thinking". Optional, and a malformed one costs the progress display and
+    # nothing else.
+    turn_id: str | None = Field(default=None, max_length=64)
 
 
 # Tools whose success makes the phone's cached copy of the semester wrong.
@@ -175,6 +186,21 @@ class UndoOffer(BaseModel):
     summary: str
 
 
+class JobRef(BaseModel):
+    """A durable job the client can follow.
+
+    ``state`` is on the wire because "queued" and "running" are different
+    promises: one says a worker will get to this, the other says it already has.
+    An acknowledgement that blurs them is the "I've started that" which was
+    never true.
+    """
+
+    id: str
+    state: str
+    lane: str
+    reason: str
+
+
 class ChatResponse(BaseModel):
     reply: str
     conversation_id: str
@@ -185,6 +211,10 @@ class ChatResponse(BaseModel):
     # Set when the turn made a reversible change, so the client can offer
     # "Done — COSC 473 removed. [Undo]" instead of having asked first.
     undo: UndoOffer | None = None
+    # Set when the work outgrew the request and became a durable job. The reply
+    # is then an acknowledgement, and the answer arrives in this conversation
+    # when the job finishes.
+    job: JobRef | None = None
 
 
 def _assistant_message(result: BrainResponse) -> dict[str, Any]:
@@ -289,6 +319,49 @@ def _call_signature(name: str, args: dict[str, Any]) -> str:
     return name + "|" + json.dumps(args, sort_keys=True, default=str)[:400]
 
 
+def _idempotency_key(signature: str) -> str:
+    """A stable name for one consequential call within one job.
+
+    The signature already identifies a call uniquely inside a turn — the loop
+    refuses to run the same one twice — so hashing it gives a key that survives
+    a restart without carrying the arguments around in a second place.
+    """
+    return hashlib.sha256(signature.encode()).hexdigest()[:32]
+
+
+class EscalateToJob(Exception):
+    """The interactive budget cannot cover what is left. Persist and continue.
+
+    Raised from inside the loop rather than returned, because the escalation can
+    happen several frames down and every intermediate branch would otherwise
+    have to learn about it. It carries the conversation as it stands, so the job
+    resumes from the work already done instead of starting again.
+    """
+
+    def __init__(self, reason: str, messages: list[dict[str, Any]], step: int) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.messages = messages
+        self.step = step
+
+
+class ApprovalPause(Exception):
+    """A job's tool call needs the user. The same job waits for the answer."""
+
+    def __init__(
+        self,
+        pending_action_id: str,
+        summary: str,
+        messages: list[dict[str, Any]],
+        step: int,
+    ) -> None:
+        super().__init__(summary)
+        self.pending_action_id = pending_action_id
+        self.summary = summary
+        self.messages = messages
+        self.step = step
+
+
 async def run_conversation(
     messages: list[dict[str, Any]],
     *,
@@ -300,12 +373,26 @@ async def run_conversation(
     role: str = "default",
     max_rounds: int = _MAX_TOOL_ROUNDS,
     trace: TurnTrace | None = None,
+    deadline: Deadline | None = None,
+    job: CommandJob | None = None,
 ) -> tuple[str, str, set[str]]:
     """Drive the brain/tool loop.
 
     Returns (reply_text, model_used, tools_that_changed_data). The third
     element is what lets the caller keep the phone's cached state honest:
     a chat command must not update Postgres and leave Today stale.
+
+    ``deadline`` is the *request orchestrator's* budget — how long an HTTP turn
+    has before the client gives up — and has nothing to do with the academic
+    planner's ownership of the study schedule (N6). When the budget cannot cover
+    the next step the loop raises ``EscalateToJob`` rather than pressing on into
+    a timeout. Reasoning effort is never reduced to fit: the durable lane exists
+    so hard work can take the time it honestly needs.
+
+    ``job`` is set when this *is* the durable run. It makes the loop
+    checkpoint after each round, publish its stages to a place that survives the
+    process, and replay a consequential call that a previous attempt already
+    completed instead of doing it twice.
 
     Two rules keep a turn from eating itself, both learned from a real failure
     where the model spent every round re-running the same search, grew the
@@ -327,8 +414,18 @@ async def run_conversation(
     seen_calls: dict[str, str] = {}
 
     for round_number in range(max_rounds):
+        # Checked before the call, not after: a round started with no budget
+        # left is a round the client will never see the end of.
+        if deadline is not None and round_number > 0:
+            reason = escalation_reason(deadline)
+            if reason is not None:
+                raise EscalateToJob(reason, messages, round_number)
         trace.rounds = round_number + 1
         trace.enter(f"model_round_{round_number + 1}")
+        if job is not None:
+            job_service.record_progress(
+                job, "Thinking" if round_number == 0 else f"Thinking (round {round_number + 1})"
+            )
         started = time.perf_counter()
         result = await brain.reason(messages, tools=tools or None, role=role)
         trace.record_model(int((time.perf_counter() - started) * 1000), result.model or "")
@@ -377,6 +474,53 @@ async def run_conversation(
                 )
                 continue
 
+            # The tool's own declared cost, against what is left of the turn.
+            # This is the lane decision: it comes from the tool the model
+            # actually chose, so nothing had to guess from the wording.
+            spec = REGISTRY.get(call.name)
+            if deadline is not None and spec is not None:
+                reason = escalation_reason(
+                    deadline,
+                    tool=call.name,
+                    expected_seconds=spec.execution.expected_seconds,
+                )
+                if reason is not None:
+                    raise EscalateToJob(reason, messages, round_number)
+
+            # Already done on an earlier attempt? Replay the record instead of
+            # repeating the effect. This is the resume path's whole safety
+            # story, and it is a row rather than a flag for that reason.
+            key = _idempotency_key(signature)
+            replay = (
+                await job_service.recall_effect(ctx.session, job, idempotency_key=key)
+                if job is not None and spec is not None and not spec.execution.retry_safe
+                else None
+            )
+            if replay is not None and job is not None:
+                logger.info("side effect replayed: name=%s job=%s key=%s", call.name, job.id, key)
+                seen_calls[signature] = replay.status
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call.id,
+                        "content": json.dumps(
+                            {
+                                "ok": replay.status == "ok",
+                                "status": replay.status,
+                                "content": replay.result,
+                                "note": "Already completed on an earlier attempt.",
+                            },
+                            default=str,
+                        ),
+                    }
+                )
+                continue
+
+            # Before, not after: a line that appears once the tool has already
+            # returned is a receipt, and the point of this is to show the wait.
+            progress.publish_tool(trace.progress_key, call.name)
+            if job is not None:
+                job_service.record_progress(job, f"Running {call.name}")
             tool_started = time.perf_counter()
             outcome = await execute_tool(
                 call.name,
@@ -385,6 +529,16 @@ async def run_conversation(
                 ctx=ctx,
                 restricted_allowlist=restricted_allowlist,
             )
+            if job is not None and spec is not None and not spec.execution.retry_safe:
+                await job_service.remember_effect(
+                    ctx.session,
+                    job,
+                    idempotency_key=key,
+                    tool=call.name,
+                    step=round_number,
+                    status=outcome.status,
+                    result=outcome.content,
+                )
             trace.record_tool(
                 int((time.perf_counter() - tool_started) * 1000), ok=outcome.status == "ok"
             )
@@ -400,15 +554,43 @@ async def run_conversation(
                 denied = True
             elif outcome.status == "confirmation_required":
                 pending = True
+                if job is not None and outcome.pending_action_id:
+                    # The tool result goes in *before* the pause, so the
+                    # checkpoint is a conversation that can be resumed rather
+                    # than one with a tool call dangling unanswered.
+                    messages.append(_tool_message(call.id, outcome))
+                    # The job waits. Approving resumes *this* job from its
+                    # checkpoint rather than rebuilding the intent from chat.
+                    raise ApprovalPause(
+                        outcome.pending_action_id,
+                        str(outcome.content),
+                        messages,
+                        round_number,
+                    )
             elif outcome.ok and REGISTRY[call.name].policy.risk is not Risk.READ:
                 successful_actions.add(call.name)
             elif not outcome.ok:
                 failures.append(outcome.content)
             messages.append(_tool_message(call.id, outcome))
 
+        if job is not None:
+            # After the round, because a checkpoint taken mid-round would
+            # resume into a conversation missing a tool result it is about to
+            # be asked to reason over.
+            await job_service.checkpoint_job(
+                ctx.session,
+                job,
+                messages=messages,
+                step=round_number + 1,
+                note=f"round {round_number + 1}: {len(result.tool_calls)} tool call(s)",
+            )
+            await job_service.renew_lease(ctx.session, job)
+
     # Rounds exhausted. Ask once more with no tools, so the model has to answer
     # from what it gathered instead of reaching for another search.
     trace.enter("final_answer")
+    if job is not None:
+        job_service.record_progress(job, "Writing the answer")
     messages.append(
         {
             "role": "user",
@@ -535,6 +717,40 @@ async def _run_extraction(
         logger.warning("extraction task failed: %s", exc)
 
 
+class ProgressStep(BaseModel):
+    label: str
+    ms: int
+
+
+class ProgressOut(BaseModel):
+    steps: list[ProgressStep]
+    done: bool
+    ms: int
+
+
+@router.get("/chat/progress/{turn_id}", response_model=ProgressOut)
+async def chat_progress(
+    turn_id: str,
+    user_id: str = Depends(get_current_user_id),
+) -> ProgressOut:
+    """What the turn with this id is doing, right now.
+
+    Polled by the phone while it waits, so "Jarvis is thinking…" can be
+    replaced by the stage that is actually running. An unknown id is an empty
+    board rather than a 404: the poll legitimately races the POST that creates
+    it, and a client that treats the race as an error would flash a failure at
+    the user for a display.
+    """
+    board = progress.read(turn_id, owner=user_id)
+    if board is None:
+        return ProgressOut(steps=[], done=False, ms=0)
+    return ProgressOut(
+        steps=[ProgressStep(label=step.label, ms=step.ms) for step in board.steps],
+        done=board.done,
+        ms=board.elapsed_ms,
+    )
+
+
 @router.post("/chat")
 async def chat(
     request: ChatRequest,
@@ -546,6 +762,8 @@ async def chat(
     trace = TurnTrace(request_id=new_request_id(), user_ref=user_ref(user_id))
     conversation_id = request.conversation_id or uuid4().hex
     trace.conversation_id = conversation_id
+    trace.progress_key = progress.valid_key(request.turn_id)
+    progress.start(trace.progress_key, owner=user_id)
 
     trace.enter("load_conversation")
     conversation = await session.get(Conversation, conversation_id)
@@ -602,7 +820,9 @@ async def chat(
     # state + a bounded tail of raw messages. This is what makes "continue"
     # work after a restart.
     trace.enter("build_context")
+    context_started = time.perf_counter()
     memory_block, history = await build_context(session, conversation_id)
+    trace.record_context(int((time.perf_counter() - context_started) * 1000))
 
     embedder = get_embedder(settings)
     system_content = _SYSTEM_PROMPT + "\n" + clock_context(request.device_context)
@@ -612,9 +832,20 @@ async def chat(
     system_content += _onboarding_steer(await onboarding_state(session, user_id))
     if memory_block:
         system_content += "\n\n" + memory_block
-    recall = await recall_context(session, user_id, request.message, embedder=embedder)
-    if recall:
-        system_content += "\n\n" + recall
+    # A question that is a lookup does not need the semantic recall that costs a
+    # network embedding call before the model is even asked. Skipped entirely
+    # for a matched intent rather than computed and discarded.
+    fast = fastpath.match(request.message) if not request.attachment_ids else None
+    if fast is None:
+        trace.enter("retrieval")
+        retrieval_started = time.perf_counter()
+        recall = await recall_context(session, user_id, request.message, embedder=embedder)
+        trace.record_retrieval(int((time.perf_counter() - retrieval_started) * 1000))
+        if recall:
+            system_content += "\n\n" + recall
+    else:
+        trace.fast_path = fast.tool
+        progress.publish(trace.progress_key, "fast_path")
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system_content},
         *history,
@@ -638,17 +869,95 @@ async def chat(
         name.strip() for name in settings.jarvis_restricted_tools.split(",") if name.strip()
     )
 
+    lane_choice = initial_lane(fast_tool=fast.tool if fast is not None else None)
+    trace.lane = lane_choice.lane.value
+    trace.lane_reason = lane_choice.reason
+    # The orchestrator's budget for this HTTP turn. Not the planner's clock:
+    # nothing here reads or writes a study block (N6).
+    deadline = Deadline(budget_seconds=settings.interactive_budget_seconds)
+
     try:
         reply, used_model, changed_tools = await run_conversation(
             messages,
             brain=brain,
             ctx=ctx,
             trust_context=trust_context,
-            tools=openai_tool_specs(),
+            tools=(
+                openai_tool_specs(include_diagnostics=settings.diagnostics_enabled)
+                if fast is None
+                else [REGISTRY[fast.tool].openai_schema()]
+            ),
             restricted_allowlist=allowlist,
             role="default",
             trace=trace,
+            deadline=deadline,
         )
+    except EscalateToJob as escalation:
+        # The work outgrew the request. Persist it, *then* say so — the
+        # acknowledgement is only true because the row exists, and it is
+        # committed before the sentence is written.
+        trace.enter("escalate_to_job")
+        job = await job_service.create_job(
+            session,
+            user_id=user_id,
+            conversation_id=conversation_id,
+            message_id=user_message_id,
+            request=request.message,
+            lane=Lane.DURABLE.value,
+            lane_reason=escalation.reason,
+            # Unchanged from the interactive turn. The durable lane exists so
+            # hard work can take longer, never so it can think less.
+            reasoning_role="default",
+            checkpoint={"messages": escalation.messages},
+            deadline_at=None,
+        )
+        stored_user = await session.get(Message, user_message_id)
+        if stored_user is not None:
+            stored_user.status = "complete"
+        acknowledgement = (
+            "That needs more time than a single reply allows, so I've queued it "
+            "and I'll post the answer here when it's done. "
+            f"(Reason: {escalation.reason}.)"
+        )
+        session.add(
+            Message(
+                conversation_id=conversation_id,
+                role="assistant",
+                content=acknowledgement,
+                trust_context="trusted",
+                status="complete",
+                request_id=trace.request_id,
+            )
+        )
+        await touch_conversation(session, conversation)
+        await session.commit()
+        trace.lane = Lane.DURABLE.value
+        trace.lane_reason = escalation.reason
+        trace.job_id = job.id
+        trace.finish("escalated")
+        return ChatResponse(
+            reply=acknowledgement,
+            conversation_id=conversation_id,
+            model="",
+            job=JobRef(
+                id=job.id,
+                state=job.state,
+                lane=job.lane,
+                reason=escalation.reason,
+            ),
+        )
+    except asyncio.CancelledError:
+        # The phone hung up mid-turn.
+        #
+        # `CancelledError` is a BaseException, so it walked straight past the
+        # handler below and left the session holding an open, half-written
+        # transaction. The next statement on that connection then failed with
+        # PendingRollbackError instead of the cancellation — the turn was lost
+        # *and* the error blamed the wrong thing. Roll back, then re-raise so
+        # the cancellation still propagates as a cancellation.
+        await session.rollback()
+        trace.finish("cancelled")
+        raise
     except Exception as exc:
         # Record what actually broke, keep the user's turn, and let them retry
         # into the same conversation.

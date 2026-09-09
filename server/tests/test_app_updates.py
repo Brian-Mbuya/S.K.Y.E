@@ -157,3 +157,90 @@ def test_long_release_notes_are_truncated_not_fatal(client: TestClient, tmp_path
     finally:
         settings.android_update_dir = original
         get_settings.cache_clear()
+
+
+def _release_with_provenance(
+    tmp_path: Path, *, version_code: int = 7, channel: str = "main"
+) -> None:
+    """A manifest carrying the provenance the OTA workflow now stamps in."""
+    apk = b"signed-apk-fixture"
+    (tmp_path / "jarvis-latest.apk").write_bytes(apk)
+    (tmp_path / "version.json").write_text(
+        json.dumps(
+            {
+                "version_code": version_code,
+                "version_name": "0.1.7",
+                "sha256": hashlib.sha256(apk).hexdigest(),
+                "size_bytes": len(apk),
+                "notes": "Test release",
+                "published_at": "2026-09-05T00:00:00Z",
+                "channel": channel,
+                "git_sha": "abc1234",
+                "run_number": version_code,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_the_check_reports_where_the_build_came_from(client: TestClient, tmp_path: Path) -> None:
+    """Provenance travels with the release, so the app can refuse a non-release.
+
+    Without it a workflow_dispatch artifact from any branch looks exactly like a
+    published build once it reaches the update directory.
+    """
+    _release_with_provenance(tmp_path, channel="main")
+    get_settings.cache_clear()
+    settings = get_settings()
+    original = settings.android_update_dir
+    settings.android_update_dir = str(tmp_path)
+    try:
+        body = client.get("/app/update/check", params={"version_code": 1}).json()
+        assert body["channel"] == "main"
+        assert body["git_sha"] == "abc1234"
+        assert body["run_number"] == 7
+    finally:
+        settings.android_update_dir = original
+        get_settings.cache_clear()
+
+
+def test_a_manifest_without_provenance_is_still_a_valid_release(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """Every release published before these fields existed must keep working."""
+    _release(tmp_path)
+    get_settings.cache_clear()
+    settings = get_settings()
+    original = settings.android_update_dir
+    settings.android_update_dir = str(tmp_path)
+    try:
+        response = client.get("/app/update/check", params={"version_code": 1})
+        assert response.status_code == 200
+        body = response.json()
+        assert body["available"] is True
+        assert body["channel"] == ""
+    finally:
+        settings.android_update_dir = original
+        get_settings.cache_clear()
+
+
+def test_the_check_answers_the_backend_version_question_too(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """ "Is my app current?" and "is my server current?" are one moment's question.
+
+    They were answerable only on different screens, which is how a phone months
+    ahead of its backend still looked healthy from Settings.
+    """
+    _release_with_provenance(tmp_path)
+    get_settings.cache_clear()
+    settings = get_settings()
+    original = settings.android_update_dir
+    settings.android_update_dir = str(tmp_path)
+    try:
+        body = client.get("/app/update/check", params={"version_code": 1}).json()
+        assert body["server_app_version"] == settings.app_version
+        assert body["checked_at"]
+    finally:
+        settings.android_update_dir = original
+        get_settings.cache_clear()

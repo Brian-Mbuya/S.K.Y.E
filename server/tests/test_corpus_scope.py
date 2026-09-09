@@ -382,3 +382,33 @@ async def test_the_document_library_hides_fixtures(db_session) -> None:
         ).all()
     )
     assert [d.filename for d in rows] == ["real.pdf"]
+
+
+# --- fixture units must not reach a real list ------------------------------------
+
+
+def test_the_course_filter_excludes_the_fixture_semester() -> None:
+    """Eight units when there are seven is a credibility bug, not a cosmetic one.
+
+    The document boundary isolated fixture *material* from retrieval but left
+    the fixture *course* in the unit list, the dashboard and the planner's
+    candidates — so every count derived from that list was quietly wrong, and a
+    wrong count is what makes a user stop believing the rest of the screen.
+    """
+    from app.retrieval.scope import FIXTURE_SEMESTER, CorpusScope, course_filter
+
+    production = str(course_filter(CorpusScope.PRODUCTION))
+    fixture = str(course_filter(CorpusScope.FIXTURE))
+
+    assert "!=" in production, "production must exclude, not include"
+    assert "=" in fixture
+    assert FIXTURE_SEMESTER == "FIXTURE"
+
+
+def test_the_marker_is_structural_rather_than_a_title_substring() -> None:
+    """Renaming the fixture course must not smuggle it back into the list."""
+    from app.retrieval.scope import course_filter
+
+    clause = str(course_filter())
+    assert "semester" in clause
+    assert "title" not in clause

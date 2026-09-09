@@ -24,6 +24,20 @@ interface JarvisApi {
         @Body body: ChatRequest,
     ): ChatResponse
 
+    /** What the in-flight turn is doing. Polled while waiting on `chat`. */
+    @GET("chat/progress/{id}")
+    suspend fun turnProgress(
+        @Header("Authorization") authorization: String,
+        @Path("id") turnId: String,
+    ): TurnProgressDto
+
+    /** A durable job's state and its persisted progress. */
+    @GET("jobs/{id}")
+    suspend fun job(
+        @Header("Authorization") authorization: String,
+        @Path("id") jobId: String,
+    ): JobDto
+
     @GET("conversations")
     suspend fun listConversations(
         @Header("Authorization") authorization: String,
@@ -164,6 +178,13 @@ interface JarvisApi {
 
     @POST("tasks/{id}/complete")
     suspend fun completeTask(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+    ): TaskDto
+
+    /** Undo a completion. Idempotent, so a retry is safe. */
+    @POST("tasks/{id}/reopen")
+    suspend fun reopenTask(
         @Header("Authorization") auth: String,
         @Path("id") id: String,
     ): TaskDto

@@ -37,3 +37,16 @@ async def test_complete_removes_from_open_list(db_session: AsyncSession) -> None
 
     listed = await _call(db_session, "list_tasks", {})
     assert listed.content == []  # no longer pending
+
+
+async def test_reopen_puts_it_back_on_the_open_list(db_session: AsyncSession) -> None:
+    """Undo has to reach the data, not just the screen that drew it."""
+    created = await _call(db_session, "create_task", {"title": "Buy milk"})
+    task_id = created.content["id"]
+    await _call(db_session, "complete_task", {"task_id": task_id})
+
+    reopened = await _call(db_session, "reopen_task", {"task_id": task_id})
+    assert reopened.content == {"id": task_id, "status": "pending"}
+
+    listed = await _call(db_session, "list_tasks", {})
+    assert [t["id"] for t in listed.content] == [task_id]
