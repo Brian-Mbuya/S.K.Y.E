@@ -6,10 +6,12 @@ import com.jarvis.app.data.local.JarvisDatabase
 import com.jarvis.app.data.remote.JarvisApi
 import com.jarvis.app.data.sync.Outbox
 import com.jarvis.app.data.sync.RecoverySnapshot
+import com.jarvis.app.data.sync.ServerFeatures
 import com.jarvis.app.data.sync.SurvivalSync
 import com.jarvis.app.settings.SettingsStore
 import com.jarvis.app.updates.UpdateManager
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -26,7 +28,20 @@ class AppContainer(context: Context) {
     val appContext: Context = context.applicationContext
 
     val settings = SettingsStore(context.applicationContext)
-    val updates = UpdateManager(context.applicationContext, settings)
+    // The probe is a lambda, not a value: `api` is built below and the answer
+    // must be fetched at check time anyway, against whatever base URL is
+    // configured then.
+    val updates =
+        UpdateManager(
+            context.applicationContext,
+            settings,
+            featureProbe = {
+                val served = api(settings.baseUrl.first())
+                    .selfState("Bearer " + settings.token.first())
+                    .servedTools
+                ServerFeatures.missing(served)
+            },
+        )
 
     val database: JarvisDatabase =
         Room.databaseBuilder(context.applicationContext, JarvisDatabase::class.java, "jarvis.db")

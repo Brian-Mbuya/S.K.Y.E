@@ -30,6 +30,15 @@ private data class UpdateManifest(
     @SerialName("size_bytes") val sizeBytes: Long,
     val notes: String = "",
     @SerialName("download_url") val downloadUrl: String? = null,
+    // The server has distinguished current / update_available / server_behind
+    // since the endpoint was written. The app parsed none of it and rendered
+    // every non-update as "up to date", which threw the diagnosis away at the
+    // last possible moment. These defaults keep an older server working.
+    val status: String = "",
+    @SerialName("published_at") val publishedAt: String = "",
+    val channel: String = "",
+    @SerialName("git_sha") val gitSha: String = "",
+    @SerialName("server_app_version") val serverAppVersion: String = "",
 )
 
 data class AppUpdate(
@@ -46,11 +55,28 @@ data class UpdateUiState(
     val downloading: Boolean = false,
     val available: AppUpdate? = null,
     val message: String = "",
+    /**
+     * The full diagnosis. Null only before the first check has been attempted.
+     *
+     * [message] remains for transient progress ("Downloading update…"); the
+     * verdict lives here, where it has a name rather than a mood.
+     */
+    val report: UpdateDiagnosis.Report? = null,
 )
 
 class UpdateManager(
     private val context: Context,
     private val settingsStore: SettingsStore,
+    /**
+     * Which tools this build expects that the server does not serve.
+     *
+     * Asked at the same moment as the version check because they are the same
+     * question — "is what I am talking to new enough?" — and answering them on
+     * different screens is why a phone months ahead of its backend looked
+     * healthy from Settings. Failure is not fatal: an unreachable server has
+     * already been reported by the check itself.
+     */
+    private val featureProbe: suspend () -> List<String> = { emptyList() },
 ) {
     private val client =
         OkHttpClient.Builder()
@@ -84,8 +110,30 @@ class UpdateManager(
                         )
                     }
                 }
+            val missing = runCatching { featureProbe() }.getOrDefault(emptyList())
+            val report =
+                UpdateDiagnosis.diagnose(
+                    installedVersionCode = BuildConfig.VERSION_CODE,
+                    installedVersionName = BuildConfig.VERSION_NAME,
+                    manifest =
+                        UpdateDiagnosis.Manifest(
+                            versionCode = manifest.versionCode,
+                            versionName = manifest.versionName,
+                            channel = manifest.channel,
+                            gitSha = manifest.gitSha,
+                            serverAppVersion = manifest.serverAppVersion,
+                            notes = manifest.notes,
+                            downloadUrl = manifest.downloadUrl,
+                            observedAtMillis = System.currentTimeMillis(),
+                        ),
+                    nowMillis = System.currentTimeMillis(),
+                    missingFeatures = missing,
+                )
+            // The download is offered only when the diagnosis says so. Version
+            // arithmetic alone is not enough: a build from the wrong channel can
+            // carry a higher version code and must still be refused.
             val update =
-                if (manifest.available && manifest.downloadUrl != null) {
+                if (report.offerUpdate && manifest.downloadUrl != null) {
                     AppUpdate(
                         manifest.versionCode,
                         manifest.versionName,
@@ -101,14 +149,22 @@ class UpdateManager(
                 } else {
                     null
                 }
+            _state.value = UpdateUiState(available = update, report = report, message = "")
+        } catch (exc: Exception) {
+            // A failed check is its own state, never silence and never "up to
+            // date". Whatever was on screen before is replaced by the reason.
             _state.value =
                 UpdateUiState(
-                    available = update,
-                    message =
-                        if (update == null) "Jarvis is up to date." else "Version ${update.versionName} is ready.",
+                    report =
+                        UpdateDiagnosis.diagnose(
+                            installedVersionCode = BuildConfig.VERSION_CODE,
+                            installedVersionName = BuildConfig.VERSION_NAME,
+                            manifest = null,
+                            failure = exc.message ?: exc::class.java.simpleName,
+                            nowMillis = System.currentTimeMillis(),
+                        ),
+                    message = "",
                 )
-        } catch (exc: Exception) {
-            _state.value = UpdateUiState(message = "Could not check for updates: ${exc.message}")
         }
     }
 

@@ -24,6 +24,9 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.JarvisApp
 import com.jarvis.app.BuildConfig
+import com.jarvis.app.data.sync.ServerFeatures
+import java.text.DateFormat
+import java.util.Date
 import kotlinx.coroutines.launch
 
 /**
@@ -89,10 +92,54 @@ fun SettingsScreen(onOpenSetup: () -> Unit = {}) {
         }
 
         Text("App updates", style = MaterialTheme.typography.titleMedium)
+
+        // Everything the check compared, always on screen. The point is that a
+        // wrong answer should be arguable: if the numbers here disagree with
+        // what was published, that is visible without a log.
         Text(
-            "Installed version ${BuildConfig.VERSION_NAME}",
+            "Installed  ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
             style = MaterialTheme.typography.bodyMedium,
         )
+        val report = updateState.report
+        if (report != null) {
+            Text(report.headline, style = MaterialTheme.typography.titleSmall)
+            Text(report.detail, style = MaterialTheme.typography.bodySmall)
+            Text(
+                "Available  " +
+                    (report.availableVersionName ?: "unknown") +
+                    " (" + (report.availableVersionCode?.toString() ?: "—") + ")",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                "Channel  ${report.channel ?: "unknown"}",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                "Backend  ${report.backendVersion ?: "unknown"}",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                "Last successful check  " +
+                    (report.lastCheckMillis?.let {
+                        DateFormat.getDateTimeInstance().format(Date(it))
+                    } ?: "never"),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                if (report.missingFeatures.isEmpty()) {
+                    "Backend features  all expected features served"
+                } else {
+                    "Backend features  " + ServerFeatures.describe(report.missingFeatures)
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
+        } else {
+            Text(
+                "No update check has run yet on this install.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
         OutlinedButton(
             onClick = { scope.launch { app.container.updates.check() } },
             enabled = !updateState.checking && !updateState.downloading,

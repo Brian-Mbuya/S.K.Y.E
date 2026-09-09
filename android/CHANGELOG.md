@@ -5,6 +5,8 @@ wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
 ## Latest
+- Settings now shows what the update check actually found: installed and available version, channel, backend version, when the last check succeeded, and whether the server is missing features this app needs. A failed or stale check says so instead of "up to date".
+- Long jobs survive the app. Work that outgrows a single reply is queued, keeps its progress across a close-and-reopen, and posts the answer back into the same chat.
 - Jarvis now tells you what he is doing while you wait — "Searching your notes", "Running get_next_class", "Writing the reply" — instead of just "thinking".
 - Tasks: tapping a card no longer completes it. Tick the checkbox, and Undo puts it back where it was for six seconds.
 - Today's reminder count is the reminders left to fire today, not every repeat the phone had armed in advance.

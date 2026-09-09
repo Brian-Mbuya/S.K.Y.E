@@ -51,3 +51,9 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
+
+      # The update-check decision is gated here. Compiling the app proved
+      # nothing about whether it can tell a dead release pipeline from a
+      # healthy one, which is how that went unnoticed.
+      - name: Unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest
