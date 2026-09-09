@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.jarvis.app.data.local.JarvisDatabase
 import com.jarvis.app.data.remote.JarvisApi
+import com.jarvis.app.data.sync.Outbox
 import com.jarvis.app.settings.SettingsStore
 import com.jarvis.app.updates.UpdateManager
 import java.util.concurrent.TimeUnit
@@ -29,6 +30,9 @@ class AppContainer(context: Context) {
         Room.databaseBuilder(context.applicationContext, JarvisDatabase::class.java, "jarvis.db")
             .fallbackToDestructiveMigration()
             .build()
+
+    /** Writes made while the server was unreachable, replayed when it is back. */
+    val outbox: Outbox = Outbox(database.outboxDao())
 
     private val json = Json { ignoreUnknownKeys = true }
 

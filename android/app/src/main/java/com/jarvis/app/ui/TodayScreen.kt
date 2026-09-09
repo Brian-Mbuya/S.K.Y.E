@@ -52,6 +52,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.JarvisApp
+import com.jarvis.app.data.sync.ConnectionStatus
+import com.jarvis.app.data.sync.Reachability
 import com.jarvis.app.notifications.ReminderPermissions
 import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.theme.JarvisSpacing
@@ -110,6 +112,8 @@ fun TodayScreen(onOpenStudy: () -> Unit, onOpenJarvis: () -> Unit, onOpenSetting
                 bottom = 28.dp,
             ),
     ) {
+        item { StatusStrip(state.status) }
+
         item { Core(live = live, next = next, now = now, reviewsDue = state.reviewsDue) }
 
         item {
@@ -213,7 +217,6 @@ fun TodayScreen(onOpenStudy: () -> Unit, onOpenJarvis: () -> Unit, onOpenSetting
                     buildString {
                         append("${state.courses.size} units · ${state.armedReminders} reminders")
                         if (state.freeMinutes > 0) append(" · ${state.freeMinutes} min free")
-                        if (state.offline) append(" · offline")
                     },
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.bodySmall,
@@ -241,6 +244,76 @@ fun TodayScreen(onOpenStudy: () -> Unit, onOpenJarvis: () -> Unit, onOpenSetting
                     Text("Settings")
                 }
             }
+        }
+    }
+}
+
+/**
+ * What Jarvis can currently do, in one line.
+ *
+ * Deliberately not a spinner. A spinner promises "wait and this resolves",
+ * which is a lie when the Dell is switched off — and the honest thing to tell
+ * someone reading a stale plan is how stale it is, so they can decide whether
+ * to trust it. Nothing is hidden behind an indeterminate animation.
+ *
+ * ONLINE draws nothing at all. A status bar that is always present becomes
+ * furniture, and the state worth a pixel is the one where something is wrong.
+ */
+@Composable
+private fun StatusStrip(status: ConnectionStatus) {
+    if (status.reachability == Reachability.ONLINE && status.pendingWrites == 0) return
+
+    val (label, tint) =
+        when (status.reachability) {
+            Reachability.ONLINE -> "Online" to JarvisColors.Ok
+            Reachability.DEGRADED -> "Phone only" to JarvisColors.Warn
+            Reachability.OFFLINE -> "No data yet" to JarvisColors.Danger
+        }
+    val detail =
+        buildString {
+            when (status.reachability) {
+                Reachability.DEGRADED ->
+                    append(status.staleLabel()?.let { "last sync $it" } ?: "never synced")
+                Reachability.OFFLINE ->
+                    append("nothing cached — connect once to fill this in")
+                Reachability.ONLINE -> Unit
+            }
+            if (status.pendingWrites > 0) {
+                if (isNotEmpty()) append(" · ")
+                append(
+                    if (status.pendingWrites == 1) "1 change queued"
+                    else "${status.pendingWrites} changes queued"
+                )
+            }
+        }
+
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(top = 4.dp, bottom = 4.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(tint.copy(alpha = 0.09f))
+            .border(1.dp, tint.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(tint))
+        Spacer(Modifier.width(9.dp))
+        Text(
+            label.uppercase(),
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 9.5.sp,
+            letterSpacing = 1.6.sp,
+            color = tint,
+        )
+        if (detail.isNotEmpty()) {
+            Spacer(Modifier.width(9.dp))
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = JarvisColors.TextMuted,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
