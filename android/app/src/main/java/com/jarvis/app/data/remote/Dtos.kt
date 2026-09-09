@@ -557,3 +557,10 @@ data class CapabilityStateDto(
 
 @Serializable
 data class CapabilitiesDto(val states: Map<String, CapabilityStateDto> = emptyMap())
+
+/** What the server actually serves, from its live tool registry. */
+@Serializable
+data class SelfStateDto(
+    @SerialName("app_version") val appVersion: String = "",
+    @SerialName("served_tools") val servedTools: List<String> = emptyList(),
+)
