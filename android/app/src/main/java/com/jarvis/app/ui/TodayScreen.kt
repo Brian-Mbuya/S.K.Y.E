@@ -54,6 +54,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.JarvisApp
 import com.jarvis.app.data.sync.ConnectionStatus
 import com.jarvis.app.data.sync.Reachability
+import com.jarvis.app.data.sync.ServerFeatures
 import com.jarvis.app.notifications.ReminderPermissions
 import com.jarvis.app.ui.jarvis.JarvisContext
 import com.jarvis.app.ui.jarvis.JarvisOverlayViewModel
@@ -125,6 +126,17 @@ fun TodayScreen(
             ),
     ) {
         item { StatusStrip(state.status) }
+
+        // A server older than the app is its own failure, not a network blip.
+        if (state.serverMissing.isNotEmpty()) {
+            item {
+                Notice(
+                    text = ServerFeatures.describe(state.serverMissing),
+                    action = null,
+                    onAction = {},
+                )
+            }
+        }
 
         item { Core(live = live, next = next, now = now, reviewsDue = state.reviewsDue) }
 
