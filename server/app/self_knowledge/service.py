@@ -48,6 +48,13 @@ async def sync_capabilities(
     tool that comes back is revived rather than duplicated.
     """
     moment = _as_utc(now or datetime.now(UTC))
+    # An empty registry means the caller forgot to import the tool modules, not
+    # that Jarvis lost every ability overnight. Syncing it would mark every row
+    # `removed_at` and leave him truthfully reporting that he can do nothing.
+    # Refusing is the only safe reading of no evidence.
+    if not REGISTRY:
+        return {"added": 0, "updated": 0, "retired": 0, "revived": 0, "skipped_empty_registry": 1}
+
     existing = {
         row.name: row for row in (await session.execute(select(Capability))).scalars().all()
     }

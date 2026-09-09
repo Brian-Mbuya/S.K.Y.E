@@ -20,6 +20,19 @@ import subprocess
 import sys
 from pathlib import Path
 
+# Importing these is what puts the tools in the registry. Without them this
+# script syncs an *empty* registry, which reported "0 added" and looked like a
+# success while leaving Jarvis unable to verify a single one of his own
+# capabilities.
+import app.academics.assistant_tools  # noqa: F401
+import app.academics.tools  # noqa: F401
+import app.context.tools  # noqa: F401
+import app.execution.diagnostics  # noqa: F401
+import app.learning.tools  # noqa: F401
+import app.memory.recall  # noqa: F401
+import app.planner.tools  # noqa: F401
+import app.self_knowledge.tools  # noqa: F401
+import app.tools.builtin  # noqa: F401
 from app.db import SessionLocal
 from app.self_knowledge.changes import LOG_FORMAT, parse_log
 from app.self_knowledge.service import record_commits, sync_capabilities

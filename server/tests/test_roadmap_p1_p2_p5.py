@@ -10,12 +10,13 @@ from collections.abc import AsyncIterator
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from app.config import get_settings
 from app.db import Base
-from app.models import Course, Deployment, SystemChange, ToolExecution
+from app.models import Capability, Course, Deployment, SystemChange, ToolExecution
 from app.planner.service import ensure_plan, get_plan
 from app.self_knowledge.health import error_rate, readiness, recent_errors
 from app.tools.registry import REGISTRY, ToolContext
@@ -263,3 +264,33 @@ def test_every_self_awareness_tool_is_read_only() -> None:
         "get_topic_weighting",
     ):
         assert REGISTRY[name].policy.risk.value == "READ", name
+
+
+@pytest.mark.asyncio
+async def test_an_empty_registry_never_retires_every_capability(
+    session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The bug that left Jarvis unable to verify a single one of his abilities.
+
+    `scripts/ingest_system_changes` imported the sync function but not the tool
+    modules, so it synced an empty registry and reported "0 added" — a success
+    message for having done nothing. Had the table been populated, the same run
+    would have marked every row removed and left Jarvis truthfully reporting
+    that he could do nothing at all.
+
+    No evidence is not evidence of absence.
+    """
+    from app.self_knowledge.service import sync_capabilities
+
+    session.add(Capability(name="list_units", risk="READ", description="units"))
+    await session.flush()
+
+    monkeypatch.setattr("app.self_knowledge.service.REGISTRY", {})
+    result = await sync_capabilities(session)
+
+    assert result["retired"] == 0
+    assert result["skipped_empty_registry"] == 1
+    survivor = (
+        await session.execute(select(Capability).where(Capability.name == "list_units"))
+    ).scalar_one()
+    assert survivor.removed_at is None, "an import mistake must not retire a real capability"
