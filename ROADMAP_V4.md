@@ -498,13 +498,29 @@ data.
 
 ## 6. Immediate next actions
 
-1. ~~**P0.1 — profile the latency.**~~ Done: the stages are timed
-   (`retrieval_ms`, `context_ms`, `model_ms`, `tool_ms` per turn) and the
-   deterministic router landed. **P0.1b — execution lanes is what remains, and
-   the latency work is not finished without it.**
-2. ~~**P0.2–P0.6.**~~ Done. Verify on the phone after the next OTA: the
-   checkbox and its Undo, the reminder count, back from inside a unit, Setup
-   under Settings, and the live stage lines replacing "Jarvis is thinking".
-3. **Decide D1** (Full Context Mode → ADR 0009, and whether
-   AccessibilityService is in or deferred).
-4. **Decide D3** (does Gym wait for M6?).
+1. ~~**P0 — trust and speed.**~~ **CLOSED.** Latency profiled, deterministic
+   router landed, and execution lanes shipped (ADR 0009, migration
+   `0027_command_jobs`). Deployed and verified on the host, not just merged.
+2. ~~**P0.2–P0.6.**~~ Done and shipped in `0.1.23`.
+3. ~~**P1 — Today builds its own plan.**~~ Done. `GET /planner/today` builds a
+   day that has never had one; `get_plan` stays pure and `ensure_plan` is the
+   one seam that writes. The button is now a quiet "Rebuild". **What remains of
+   P1 is the arc itself** — summarising the *day* (workout, next reminder, free
+   minutes) behind a domain-neutral aggregator, which is entangled with P4 and
+   should wait for D3.
+4. ~~**P2 — the server gap.**~~ Done: topic weighting is a tool and an endpoint,
+   deliberately separate from weak-topics. **The rest of P2 is Android UI** —
+   unit detail tabs, materials grouping with safe delete, practice papers as
+   saved artifacts, multi-select upload. Days of client work, not server work.
+5. ~~**P5 — self-awareness.**~~ Done. `get_jarvis_version`,
+   `get_deployment_status`, `get_system_health`, `get_recent_errors`,
+   `get_recent_updates`, and the prompt now names them. Fixed the reason it
+   mattered: `capabilities` had **zero** live rows because the ingest script
+   synced an empty registry, so `get_capability` could not confirm anything.
+6. **Decide D1** (Full Context Mode → ADR 0009, and whether
+   AccessibilityService is in or deferred). **Blocks P3.**
+7. **Decide D3** (does Gym wait for M6?). **Blocks P4 and the rest of P1's arc.**
+
+**Where that leaves things.** Every days-scale server phase is closed. What is
+left is either weeks of work (P3, P4, M6–M9) or blocked on a decision that is
+Brian's to make, not the agent's. M6 is the one with a deadline.
