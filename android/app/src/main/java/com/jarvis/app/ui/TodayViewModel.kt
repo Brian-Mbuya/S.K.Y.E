@@ -252,9 +252,10 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             try {
                 val today = LocalDate.now(now.zone)
-                val current =
-                    api().semesters().firstOrNull { it.isCurrent }
-                        ?: api().semesters().firstOrNull()
+                // Fetched once, not once per branch: the second call was both a
+                // wasted round trip and a chance for the two to disagree.
+                val semesters = api().semesters(auth())
+                val current = semesters.firstOrNull { it.isCurrent } ?: semesters.firstOrNull()
                 val start = current?.startsOn?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                 val end = current?.endsOn?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                 if (current == null || start == null || end == null || !end.isAfter(start)) {
