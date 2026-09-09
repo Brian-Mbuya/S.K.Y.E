@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.academics.dashboard import today_overview, unit_cards
+from app.academics.papers import papers_analysed, topic_signals
 from app.academics.schemas import (
     ExtractedTimetablePayload,
     TimetableConfirmRequest,
@@ -33,7 +34,7 @@ from app.db import get_session
 from app.models import Course, TimetableEvent
 from app.questions.generate import generate_practice
 from app.questions.schemas import GeneratedQuestionOut, PracticePaperResponse
-from app.retrieval.scope import course_filter
+from app.retrieval.scope import CorpusScope, course_filter
 
 router = APIRouter(prefix="/academics", tags=["academics"])
 
@@ -55,6 +56,49 @@ async def get_units(
 ) -> list[UnitCard]:
     """All of the user's units with real material/question/attempt counts."""
     return await unit_cards(session, user_id)
+
+
+@router.get("/units/{course_id}/topic-weighting")
+async def topic_weighting(
+    course_id: str,
+    user_id: str = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    """What the verified papers say each topic is worth.
+
+    Separate from the weak-topics endpoint on purpose. "What comes up most" is
+    a fact about the papers and "what am I weak on" is a fact about the user;
+    serving them from one route would invite a client to render either label
+    over whichever number it happened to have.
+
+    An empty list with ``papers_analysed: 0`` means no evidence has been
+    verified yet — which a client must show as missing evidence, never as a
+    ranking in which every topic scores zero.
+    """
+    course = await session.get(Course, course_id)
+    if course is None or course.user_id != user_id or course.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unit not found.")
+
+    signals = await topic_signals(session, user_id, course_id, scope=CorpusScope.PRODUCTION)
+    papers = await papers_analysed(session, user_id, course_id, scope=CorpusScope.PRODUCTION)
+    total = sum(signal.attemptable_weight for signal in signals) or 1.0
+    return {
+        "course_id": course_id,
+        "unit": course.code,
+        "papers_analysed": papers,
+        "topics": [
+            {
+                "topic_id": signal.topic_id,
+                "topic": signal.topic,
+                "share_of_marks": round(signal.attemptable_weight / total, 3),
+                "expected_marks_per_paper": round(signal.per_paper, 1),
+                "questions": signal.question_count,
+                "papers_seen": signal.papers_seen,
+                "latest_year": signal.latest_year,
+            }
+            for signal in sorted(signals, key=lambda s: s.attemptable_weight, reverse=True)
+        ],
+    }
 
 
 @router.post("/units/{course_id}/practice", response_model=PracticePaperResponse)

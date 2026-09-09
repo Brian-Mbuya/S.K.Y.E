@@ -556,9 +556,14 @@ private fun PrimaryAction(
             loud = true
         }
         planLoaded && !hasPlan -> {
-            label = "Build today's plan"
+            // The server builds today's plan on first view now, so reaching
+            // here means it built one and there was genuinely nothing to
+            // schedule — no open tasks, or too little of the day left. Asking
+            // the user to press "Build today's plan" at that point offers them
+            // a button whose only outcome is the same empty day.
+            label = "Rebuild today's plan"
             action = onBuild
-            loud = true
+            loud = false
         }
         else -> {
             // There is a plan and it is running itself. The only thing left
