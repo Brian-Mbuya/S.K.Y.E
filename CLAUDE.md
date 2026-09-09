@@ -141,6 +141,28 @@ re-litigate them:
   (rejected permanently). ECC contributes workflow discipline; the safety
   envelope is CI, which we already own. Self-development ships last and never
   self-approves changes to the autonomy table, the gates, or its own scope.
+- **Offline Survival Mode (7.5).** The network is a *refresh source*, never a
+  precondition for rendering. Room holds authoritative copies of plan, timetable,
+  semester, reminders, units, recent conversation headings and capability state;
+  every screen reads local-first. Do not reintroduce a load path that awaits the
+  network before drawing.
+- **`sync_state` is per domain and separates attempt from success (7.5).** One
+  global "last sync" cannot tell "nothing changed" from "nothing worked" — the
+  exact failure that let the update checker report "up to date" for weeks.
+  Reachability is derived from these rows, never from a connectivity check: a
+  live wifi with a dead Dell is not ONLINE.
+- **Writes queue through the outbox (7.5).** Block feedback is enqueued before it
+  is sent, idempotent on a client-generated id (N6). A 4xx is dropped, not
+  retried forever — a payload the server will never accept would otherwise block
+  every write behind it permanently.
+- **Recovery snapshot is a seed, not a mirror (7.5).** Semester, timetable,
+  today's plan and upcoming reminders only, AES/GCM via the Android Keystore.
+  The key never leaves the phone, so this defends against a dead Dell, not a lost
+  phone; off-device recovery would need a user passphrase and is deliberately
+  not implied. Room still uses `fallbackToDestructiveMigration` — justified in
+  the `JarvisDatabase` docstring (the schema only moves when an APK installs, and
+  the APK arrives over the air from the Dell, so the user was online moments
+  before). Real migrations are owed once an instrumented test can prove one.
 - **Proactivity is opt-in (7G).** `JARVIS_PROACTIVE_ENABLED` defaults to false and
   the proactive tick is a *separate* APScheduler job from the reminder tick, so a
   nudge failure can never stop a reminder firing. Nudge wording is a fixed string

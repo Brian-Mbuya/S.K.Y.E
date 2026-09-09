@@ -52,7 +52,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.JarvisApp
+import com.jarvis.app.data.sync.ConnectionStatus
+import com.jarvis.app.data.sync.Reachability
 import com.jarvis.app.notifications.ReminderPermissions
+import com.jarvis.app.ui.jarvis.JarvisContext
+import com.jarvis.app.ui.jarvis.JarvisOverlayViewModel
+import com.jarvis.app.ui.jarvis.PublishJarvisContext
 import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.theme.JarvisSpacing
 import java.time.Duration
@@ -74,7 +79,12 @@ import kotlinx.coroutines.delay
  * plan or supply a more persuasive rationale than the one the planner had.
  */
 @Composable
-fun TodayScreen(onOpenStudy: () -> Unit, onOpenJarvis: () -> Unit, onOpenSettings: () -> Unit) {
+fun TodayScreen(
+    onOpenStudy: () -> Unit,
+    onOpenJarvis: () -> Unit,
+    onOpenSettings: () -> Unit,
+    overlay: JarvisOverlayViewModel,
+) {
     val context = LocalContext.current
     val app = context.applicationContext as JarvisApp
     val vm: TodayViewModel =
@@ -101,6 +111,10 @@ fun TodayScreen(onOpenStudy: () -> Unit, onOpenJarvis: () -> Unit, onOpenSetting
     val live = state.blocks.firstOrNull { it.isLive(now) && it.isPlanned() }
     val next = state.blocks.firstOrNull { it.isPlanned() && it.start.isAfter(now) }
 
+    // Today's own context. A block's Ask button narrows it to that block, so
+    // "why this now?" needs no explanation of which "this".
+    PublishJarvisContext(overlay, JarvisContext(screen = "today"))
+
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding =
@@ -110,6 +124,8 @@ fun TodayScreen(onOpenStudy: () -> Unit, onOpenJarvis: () -> Unit, onOpenSetting
                 bottom = 28.dp,
             ),
     ) {
+        item { StatusStrip(state.status) }
+
         item { Core(live = live, next = next, now = now, reviewsDue = state.reviewsDue) }
 
         item {
@@ -154,6 +170,15 @@ fun TodayScreen(onOpenStudy: () -> Unit, onOpenJarvis: () -> Unit, onOpenSetting
                     now = now,
                     onDone = { vm.recordBlock(block.id, "completed", block.minutes) },
                     onSkip = { vm.recordBlock(block.id, "skipped") },
+                    onAsk = {
+                        overlay.setContext(
+                            JarvisContext(
+                                screen = "planner_block",
+                                plannerBlockId = block.id,
+                            )
+                        )
+                        overlay.open()
+                    },
                 )
                 Spacer(Modifier.height(JarvisSpacing.Gap))
             }
@@ -213,13 +238,15 @@ fun TodayScreen(onOpenStudy: () -> Unit, onOpenJarvis: () -> Unit, onOpenSetting
                     buildString {
                         append("${state.courses.size} units · ${state.armedReminders} reminders")
                         if (state.freeMinutes > 0) append(" · ${state.freeMinutes} min free")
-                        if (state.offline) append(" · offline")
                     },
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.bodySmall,
                     color = JarvisColors.TextFaint,
                 )
-                TextButton(onClick = { vm.load(now); vm.loadPlan() }) {
+                // `load` already runs the whole sequence — cache, then every
+                // sync, then the outbox drain. The second call this used to make
+                // was a leftover from when the plan fetched itself separately.
+                TextButton(onClick = { vm.load(now) }) {
                     Text("Sync", color = JarvisColors.TextMuted)
                 }
             }
@@ -241,6 +268,76 @@ fun TodayScreen(onOpenStudy: () -> Unit, onOpenJarvis: () -> Unit, onOpenSetting
                     Text("Settings")
                 }
             }
+        }
+    }
+}
+
+/**
+ * What Jarvis can currently do, in one line.
+ *
+ * Deliberately not a spinner. A spinner promises "wait and this resolves",
+ * which is a lie when the Dell is switched off — and the honest thing to tell
+ * someone reading a stale plan is how stale it is, so they can decide whether
+ * to trust it. Nothing is hidden behind an indeterminate animation.
+ *
+ * ONLINE draws nothing at all. A status bar that is always present becomes
+ * furniture, and the state worth a pixel is the one where something is wrong.
+ */
+@Composable
+private fun StatusStrip(status: ConnectionStatus) {
+    if (status.reachability == Reachability.ONLINE && status.pendingWrites == 0) return
+
+    val (label, tint) =
+        when (status.reachability) {
+            Reachability.ONLINE -> "Online" to JarvisColors.Ok
+            Reachability.DEGRADED -> "Phone only" to JarvisColors.Warn
+            Reachability.OFFLINE -> "No data yet" to JarvisColors.Danger
+        }
+    val detail =
+        buildString {
+            when (status.reachability) {
+                Reachability.DEGRADED ->
+                    append(status.staleLabel()?.let { "last sync $it" } ?: "never synced")
+                Reachability.OFFLINE ->
+                    append("nothing cached — connect once to fill this in")
+                Reachability.ONLINE -> Unit
+            }
+            if (status.pendingWrites > 0) {
+                if (isNotEmpty()) append(" · ")
+                append(
+                    if (status.pendingWrites == 1) "1 change queued"
+                    else "${status.pendingWrites} changes queued"
+                )
+            }
+        }
+
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(top = 4.dp, bottom = 4.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(tint.copy(alpha = 0.09f))
+            .border(1.dp, tint.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(tint))
+        Spacer(Modifier.width(9.dp))
+        Text(
+            label.uppercase(),
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 9.5.sp,
+            letterSpacing = 1.6.sp,
+            color = tint,
+        )
+        if (detail.isNotEmpty()) {
+            Spacer(Modifier.width(9.dp))
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = JarvisColors.TextMuted,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
@@ -504,7 +601,13 @@ private fun SectionLabel(text: String) {
 }
 
 @Composable
-private fun BlockCard(block: Block, now: ZonedDateTime, onDone: () -> Unit, onSkip: () -> Unit) {
+private fun BlockCard(
+    block: Block,
+    now: ZonedDateTime,
+    onDone: () -> Unit,
+    onSkip: () -> Unit,
+    onAsk: () -> Unit,
+) {
     val running = block.isLive(now) && block.isPlanned()
     val elapsed = block.isElapsedUnreported(now)
     val settled = !block.isPlanned()
@@ -604,6 +707,11 @@ private fun BlockCard(block: Block, now: ZonedDateTime, onDone: () -> Unit, onSk
                 OutlinedButton(onClick = onSkip, modifier = Modifier.weight(1f)) {
                     Text("Not doing this", color = JarvisColors.TextMuted)
                 }
+            }
+            Spacer(Modifier.height(JarvisSpacing.Gap))
+            // "Why this now?" without having to say which "this".
+            OutlinedButton(onClick = onAsk, modifier = Modifier.fillMaxWidth()) {
+                Text("Ask about this block", color = JarvisColors.Accent)
             }
         }
     }

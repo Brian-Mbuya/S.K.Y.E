@@ -51,6 +51,7 @@ from app.observability import TurnTrace, new_request_id, request_id, user_ref
 from app.permissions.policy import Risk, TrustContext
 from app.phone_context import DeviceContext, attachment_context, clock_context
 from app.retrieval.service import recall_context
+from app.screen_context import ScreenContext, screen_context_line
 from app.tools.executor import ToolResult, execute_tool
 from app.tools.registry import REGISTRY, ToolContext, openai_tool_specs
 
@@ -139,6 +140,10 @@ class ChatRequest(BaseModel):
     think_hard: bool = False
     attachment_ids: list[str] = Field(default_factory=list, max_length=5)
     device_context: DeviceContext | None = None
+    # What the user is looking at, as ids. See app/screen_context.py — the
+    # client sends identifiers and Jarvis resolves them with the tools it
+    # already has, rather than pasting the screen into the prompt.
+    screen_context: ScreenContext | None = None
 
 
 # Tools whose success makes the phone's cached copy of the semester wrong.
@@ -601,6 +606,9 @@ async def chat(
 
     embedder = get_embedder(settings)
     system_content = _SYSTEM_PROMPT + "\n" + clock_context(request.device_context)
+    screen_line = screen_context_line(request.screen_context)
+    if screen_line:
+        system_content += "\n" + screen_line
     system_content += _onboarding_steer(await onboarding_state(session, user_id))
     if memory_block:
         system_content += "\n\n" + memory_block

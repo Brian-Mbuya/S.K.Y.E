@@ -1326,3 +1326,73 @@ was accepted*. Package-scoped sources now require one.
 under rules so the history is usable when it arrives), a real coding agent
 behind `run_attempt`, LLM task decomposition, and Graphiti — which stays
 benched until memory fails in production rather than in a benchmark.
+
+
+---
+
+### 7.5 — UI remodel + Offline Survival Mode  ✅ *shipped (Today); Study pending*
+
+Two things at once, because the second turned out to be load-bearing for the
+first.
+
+**The UI.** Six tabs became three — Today, Jarvis, Study. Six destinations for a
+one-person app left every label truncated, and the icons were emoji, which
+ignore tint and render in whatever the system font decides. Nine icons are now
+drawn from path data in `ui/JarvisIcons.kt`; `material-icons-extended` is ~10MB
+for nine glyphs and the subset material3 ships is not safe to guess at when the
+build cannot be run locally. The accent is a single coral orange and it is the
+only saturated colour in the app, which is what makes it readable as signal.
+
+**The planner reached the phone.** It never had. The app made zero `/planner/*`
+calls, so Full Today, the six-component priority and every reason the planner
+computed stopped at the server. Today is now built around it, and the reasons
+are rendered verbatim — the app may not reorder the plan or improve on its
+rationale, the same rule the system prompt puts on Jarvis.
+
+**Nothing starts a block.** The "Start this block" button was a design lie: the
+planner had already decided the block runs 09:30–10:30 and the clock is what
+makes it live, so the button recorded an outcome while claiming to begin one.
+Asking someone to declare they are doing the thing scheduled for them is the
+pattern an ambient assistant exists to remove. Deviating is now a secondary
+action on the block, one tap deeper than complying, and an elapsed unreported
+block is its own state — silence is not evidence the work happened, and logging
+it as success would feed the planner an outcome it never observed.
+
+**Offline Survival Mode.** N7 says the Dell is unreliable, and the planner lived
+only on the server, so a dead Dell turned Jarvis into a spinner. The network is
+now a refresh source rather than a precondition: Room holds the plan, timetable,
+semester, reminders, units, conversation headings and capability state, and
+every screen reads it first. Instants are epoch millis, not text — text is how a
+07:00+03:00 block once came back as 07:00Z and landed inside a 10:00 lecture.
+
+Writes queue through the outbox, which had existed as dead scaffold since M4b
+and had never been used by anything. `sync_state` is per domain and separates
+attempt from success, because one global "last sync" cannot distinguish
+"nothing changed" from "nothing worked" — the same shape as the update bug
+below. Status is derived from those rows, never from a connectivity check, and
+ONLINE draws nothing at all: a bar that is always present becomes furniture.
+
+**Two bugs found on the way, both silent-failure shaped:**
+
+- **"Jarvis is up to date" could not be false.** The update check collapsed the
+  phone being current and the server advertising a build *older* than the one
+  installed into the same `available: false`. The second is what a dead release
+  sync looks like, and it was reported as good news for weeks. `/app/update/check`
+  now returns `current` / `update_available` / `server_behind` and echoes what it
+  compared against. The Dell's sync script also returned silently when it
+  declined to overwrite a newer staged release, which can freeze `/updates`
+  permanently; it warns now.
+- **The planner crashed on any rebuild after a pinned block had started.** Pin
+  09:00, re-plan at 09:05, 500. "Nothing in the past" governs where a run may
+  *place* a block; a locked block that has begun is history, not an error. It had
+  been failing intermittently in CI and reading as a flake — it is not one, it
+  needs real time to overtake a block the test just created.
+
+**Deliberately not done:** real Room migrations (unverifiable without a device —
+see the `JarvisDatabase` docstring for why destructive fallback is survivable
+here), and off-device recovery, which needs a user passphrase rather than a
+Keystore key.
+
+**Still to come:** the Study tab, unit detail with repeated-question analysis
+(question-level repetition does not exist server-side yet and is real new work),
+and multi-image upload for notes, past papers and marked CATs.
