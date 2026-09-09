@@ -22,7 +22,7 @@ echo "==> Current: $(git rev-parse --short HEAD) on $(git rev-parse --abbrev-ref
 
 # A dirty tree means someone edited on the Dell. Stopping is right: a rebuild
 # would either discard that work or bake it into a release nobody reviewed.
-if ! git diff --quiet || ! git diff --cached --quiet; then
+if [[ -n "$(git status --porcelain)" ]]; then
     echo "!!  Uncommitted changes on the Dell. Commit or stash them first." >&2
     git status --short >&2
     exit 1
@@ -53,12 +53,12 @@ fi
 # Migrations run inside the container so they use the same image and the same
 # database URL the app will use — not whatever happens to be on the host.
 echo "==> Applying migrations"
-"${COMPOSE[@]}" exec -T api alembic upgrade head
+"${COMPOSE[@]}" exec -T server alembic upgrade head
 
 # Phase 7B: Jarvis knows what changed about himself only because this ran.
 # Skipping it does not break anything, so it must not stop the deploy.
 echo "==> Recording what changed"
-"${COMPOSE[@]}" exec -T api python scripts/ingest_system_changes.py || {
+"${COMPOSE[@]}" exec -T server python scripts/ingest_system_changes.py || {
     echo "..  system-change ingestion failed; the deploy is still good." >&2
 }
 
