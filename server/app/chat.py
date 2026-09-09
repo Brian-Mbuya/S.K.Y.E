@@ -27,7 +27,7 @@ import app.memory.recall  # noqa: F401  -- registers the conversation-history to
 import app.planner.tools  # noqa: F401  -- registers the planner tools
 import app.self_knowledge.tools  # noqa: F401  -- registers the self-knowledge tools
 import app.tools.builtin  # noqa: F401  -- registers the built-in tools on import
-from app import fastpath
+from app import fastpath, progress
 from app.academics.setup_service import (
     OnboardingState,
     last_undoable_change,
@@ -145,6 +145,11 @@ class ChatRequest(BaseModel):
     # client sends identifiers and Jarvis resolves them with the tools it
     # already has, rather than pasting the screen into the prompt.
     screen_context: ScreenContext | None = None
+    # A client-generated id for this turn. Its only use is GET /chat/progress,
+    # so the phone can show what Jarvis is actually doing instead of the word
+    # "thinking". Optional, and a malformed one costs the progress display and
+    # nothing else.
+    turn_id: str | None = Field(default=None, max_length=64)
 
 
 # Tools whose success makes the phone's cached copy of the semester wrong.
@@ -378,6 +383,9 @@ async def run_conversation(
                 )
                 continue
 
+            # Before, not after: a line that appears once the tool has already
+            # returned is a receipt, and the point of this is to show the wait.
+            progress.publish_tool(trace.progress_key, call.name)
             tool_started = time.perf_counter()
             outcome = await execute_tool(
                 call.name,
@@ -536,6 +544,40 @@ async def _run_extraction(
         logger.warning("extraction task failed: %s", exc)
 
 
+class ProgressStep(BaseModel):
+    label: str
+    ms: int
+
+
+class ProgressOut(BaseModel):
+    steps: list[ProgressStep]
+    done: bool
+    ms: int
+
+
+@router.get("/chat/progress/{turn_id}", response_model=ProgressOut)
+async def chat_progress(
+    turn_id: str,
+    user_id: str = Depends(get_current_user_id),
+) -> ProgressOut:
+    """What the turn with this id is doing, right now.
+
+    Polled by the phone while it waits, so "Jarvis is thinking…" can be
+    replaced by the stage that is actually running. An unknown id is an empty
+    board rather than a 404: the poll legitimately races the POST that creates
+    it, and a client that treats the race as an error would flash a failure at
+    the user for a display.
+    """
+    board = progress.read(turn_id, owner=user_id)
+    if board is None:
+        return ProgressOut(steps=[], done=False, ms=0)
+    return ProgressOut(
+        steps=[ProgressStep(label=step.label, ms=step.ms) for step in board.steps],
+        done=board.done,
+        ms=board.elapsed_ms,
+    )
+
+
 @router.post("/chat")
 async def chat(
     request: ChatRequest,
@@ -547,6 +589,8 @@ async def chat(
     trace = TurnTrace(request_id=new_request_id(), user_ref=user_ref(user_id))
     conversation_id = request.conversation_id or uuid4().hex
     trace.conversation_id = conversation_id
+    trace.progress_key = progress.valid_key(request.turn_id)
+    progress.start(trace.progress_key, owner=user_id)
 
     trace.enter("load_conversation")
     conversation = await session.get(Conversation, conversation_id)
@@ -620,6 +664,7 @@ async def chat(
     # for a matched intent rather than computed and discarded.
     fast = fastpath.match(request.message) if not request.attachment_ids else None
     if fast is None:
+        trace.enter("retrieval")
         retrieval_started = time.perf_counter()
         recall = await recall_context(session, user_id, request.message, embedder=embedder)
         trace.record_retrieval(int((time.perf_counter() - retrieval_started) * 1000))
@@ -627,6 +672,7 @@ async def chat(
             system_content += "\n\n" + recall
     else:
         trace.fast_path = fast.tool
+        progress.publish(trace.progress_key, "fast_path")
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system_content},
         *history,

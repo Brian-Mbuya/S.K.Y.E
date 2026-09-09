@@ -4,12 +4,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jarvis.app.data.remote.ChatRequest
 import com.jarvis.app.data.remote.DeviceContext
+import com.jarvis.app.data.remote.followTurn
 import com.jarvis.app.di.AppContainer
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -42,6 +45,8 @@ data class OverlayUiState(
     val sending: Boolean = false,
     val turns: List<OverlayTurn> = emptyList(),
     val error: String? = null,
+    /** What the in-flight turn is doing, newest last. */
+    val progress: List<String> = emptyList(),
 )
 
 /**
@@ -92,20 +97,33 @@ class JarvisOverlayViewModel(private val container: AppContainer) : ViewModel() 
     fun ask(question: String, context: JarvisContext) {
         val trimmed = question.trim()
         if (trimmed.isEmpty() || _state.value.sending) return
-        _state.value = _state.value.copy(sending = true, error = null)
+        _state.value = _state.value.copy(sending = true, error = null, progress = emptyList())
+        val turnId = UUID.randomUUID().toString()
         viewModelScope.launch {
+            var watcher: Job? = null
             val turn =
                 try {
                     val token = container.settings.token.first()
                     val api = container.api(container.settings.baseUrl.first())
+                    val auth = "Bearer $token"
+                    // The same stage reporting the Chat screen uses. A question
+                    // asked from a unit page waits exactly as long as one asked
+                    // in chat, and deserves the same account of why.
+                    watcher =
+                        launch {
+                            followTurn(api, auth, turnId) { labels ->
+                                _state.value = _state.value.copy(progress = labels)
+                            }
+                        }
                     val response =
                         api.chat(
-                            "Bearer $token",
+                            auth,
                             ChatRequest(
                                 message = trimmed,
                                 attachmentIds = emptyList(),
                                 deviceContext = DeviceContext(ZoneId.systemDefault().id),
                                 screenContext = context,
+                                turnId = turnId,
                             ),
                         )
                     OverlayTurn(trimmed, response.reply, AnswerMode.FULL)
@@ -113,9 +131,15 @@ class JarvisOverlayViewModel(private val container: AppContainer) : ViewModel() 
                     throw e
                 } catch (e: Exception) {
                     localAnswer(trimmed)
+                } finally {
+                    watcher?.cancel()
                 }
             _state.value =
-                _state.value.copy(sending = false, turns = _state.value.turns + turn)
+                _state.value.copy(
+                    sending = false,
+                    turns = _state.value.turns + turn,
+                    progress = emptyList(),
+                )
         }
     }
 

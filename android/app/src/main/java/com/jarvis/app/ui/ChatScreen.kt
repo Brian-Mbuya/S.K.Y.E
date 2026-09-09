@@ -197,7 +197,7 @@ fun ChatScreen() {
                 items(state.messages) { message -> MessageBubble(message) }
             }
             if (state.sending) {
-                item { ThinkingBubble() }
+                item { ThinkingBubble(state.progress) }
             }
         }
         if (state.uploading || readingFile) Text(if (readingFile) "Opening file…" else "Uploading and reading attachment…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
@@ -346,20 +346,43 @@ private fun SuggestionRow(icon: String, label: String, onClick: () -> Unit) {
     }
 }
 
+/**
+ * The wait, shown honestly.
+ *
+ * "Jarvis is thinking…" said the same thing about a one-row lookup and about a
+ * turn running six tools across four model rounds, which left the user unable
+ * to tell working from hung. The lines here are the stages the server reports
+ * as it enters them: the current one in full, the ones already done above it,
+ * faded. Nothing is predicted — an empty list stays honest and says only that
+ * the turn has started.
+ */
 @Composable
-private fun ThinkingBubble() {
+private fun ThinkingBubble(steps: List<String>) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
         Surface(
             color = MaterialTheme.colorScheme.surfaceVariant,
             shape = MaterialTheme.shapes.medium,
         ) {
-            Row(
-                Modifier.padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                Text("Jarvis is thinking…", style = MaterialTheme.typography.bodyMedium)
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // Only the last few: a long turn should not push the
+                // conversation off the screen with its own bookkeeping.
+                steps.dropLast(1).takeLast(3).forEach { done ->
+                    Text(
+                        done,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text(
+                        steps.lastOrNull() ?: "Working on it…",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
         }
     }

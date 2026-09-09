@@ -24,6 +24,13 @@ interface JarvisApi {
         @Body body: ChatRequest,
     ): ChatResponse
 
+    /** What the in-flight turn is doing. Polled while waiting on `chat`. */
+    @GET("chat/progress/{id}")
+    suspend fun turnProgress(
+        @Header("Authorization") authorization: String,
+        @Path("id") turnId: String,
+    ): TurnProgressDto
+
     @GET("conversations")
     suspend fun listConversations(
         @Header("Authorization") authorization: String,

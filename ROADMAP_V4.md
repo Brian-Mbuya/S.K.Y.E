@@ -203,27 +203,46 @@ degraded for speed**.
 same rule as everywhere else in Jarvis: saying it happened is not evidence it
 happened.
 
-**P0.1c — Show the work.** "Jarvis is thinking" says nothing. The user cannot
-tell a slow lookup from a stuck tool from a model that will never answer. Surface
-the stage — retrieving, which tool is running, which step of a plan — and after
-the fact, what actually ran and how long it took. This is what makes the lanes
-legible instead of merely present.
+**P0.1c — Show the work.** ✅ *(shipped)* "Jarvis is thinking" said the same
+thing about a 300 ms lookup and a twenty-second six-tool turn, so the user could
+not tell working from hung. Each stage now announces itself **as it begins**:
+`app/progress.py` holds a bounded in-memory board per in-flight turn, published
+from `TurnTrace.enter` (the one place every stage transition already goes
+through, so the two cannot drift), plus a line per tool written *before* the
+tool runs. `GET /chat/progress/{turn_id}` serves it, owner-scoped, and the phone
+polls it while it waits — Chat shows the trail, the overlay shows the current
+line. Fixed strings and real tool names only; no model writes progress copy.
+An unknown id returns an empty board rather than 404 (the first poll races the
+POST), and a poll failure is swallowed: the answer never depends on the display.
+Board lives with the process — `TurnTrace` still writes the durable record.
 
-**P0.2 — Task completion.** Card body opens; an explicit checkbox completes;
-completion shows an Undo snackbar. This is a real bug, not a preference.
+*Still owed with P0.1b:* the after-the-fact summary (what ran, how long) on the
+finished message, and step-level progress inside a durable job.
 
-**P0.3 — Reminder count.** Today must show pending reminders for today, not
-`COUNT(*)` over AlarmManager-expanded instances. Recurrence expansion is an
-offline-survival implementation detail and must not surface as a number.
+**P0.2 — Task completion.** ✅ *(shipped)* An explicit 44 dp checkbox completes;
+the card body expands the task's detail instead of destroying the row. Undo runs
+for six seconds and restores the task **at its original index** — and reaches the
+server (`POST /tasks/{id}/reopen`, plus a `reopen_task` tool), because an undo
+that only repainted the screen would be corrected into a lie by the next sync.
 
-**P0.4 — Fixture data.** `environment = TEST | REAL` on telemetry and seeded
-rows; hide TEST unless Developer Mode is on. "COSC 434 (fixture)" sitting in the
-real unit list is a credibility bug.
+**P0.3 — Reminder count.** ✅ *(shipped)* `ReminderDao.pendingToday(from, endOfDay)`
+counts what is still to fire today. The recurrence expansion stays where it
+belongs — arming alarms offline — instead of being read as a number.
 
-**P0.5 — Back navigation.** Per-tab back stacks; back inside a unit returns to
-Study, not to the launcher.
+**P0.4 — Fixture data.** ✅ *(shipped, server side)* Extended the existing
+`app/retrieval/scope.py` rather than inventing a parallel flag: `FIXTURE_SEMESTER`
+plus `course_filter(scope)`, applied in the unit list, the dashboard, setup and
+the planner's candidates. Structural, so a rename cannot defeat it. A Developer
+Mode toggle to *show* fixtures is not built — nothing needs it yet.
 
-**P0.6 — Setup moves into Settings.** It is onboarding, not a daily destination.
+**P0.5 — Back navigation.** ✅ *(shipped)* There was no back handling at all —
+system back left the app from two screens deep. The root detail is a stack now,
+and Study registers its own `BackHandler` below it (the last handler composed
+wins), so back inside a unit lands on Study and back from a paper's questions
+lands on the unit it was opened from.
+
+**P0.6 — Setup moves into Settings.** ✅ *(shipped)* Off Study's top bar, into
+Settings under "Semester".
 
 **Exit:** counts agree across screens, no accidental completion, simple
 questions answer in seconds, no synthetic rows in real lists — **and** a
@@ -443,8 +462,13 @@ data.
 
 ## 6. Immediate next actions
 
-1. **P0.1 — profile the latency.** In progress. Measure before optimising: the
-   20 seconds has a shape and guessing at it wastes the fix.
-2. **Decide D1** (Full Context Mode → ADR 0009, and whether
+1. ~~**P0.1 — profile the latency.**~~ Done: the stages are timed
+   (`retrieval_ms`, `context_ms`, `model_ms`, `tool_ms` per turn) and the
+   deterministic router landed. **P0.1b — execution lanes is what remains, and
+   the latency work is not finished without it.**
+2. ~~**P0.2–P0.6.**~~ Done. Verify on the phone after the next OTA: the
+   checkbox and its Undo, the reminder count, back from inside a unit, Setup
+   under Settings, and the live stage lines replacing "Jarvis is thinking".
+3. **Decide D1** (Full Context Mode → ADR 0009, and whether
    AccessibilityService is in or deferred).
-3. **Decide D3** (does Gym wait for M6?).
+4. **Decide D3** (does Gym wait for M6?).

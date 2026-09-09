@@ -7,10 +7,13 @@ import com.jarvis.app.data.remote.ChatFailureEnvelope
 import com.jarvis.app.data.remote.ChatRequest
 import com.jarvis.app.data.remote.DeviceContext
 import com.jarvis.app.data.remote.UndoRequest
+import com.jarvis.app.data.remote.followTurn
 import com.jarvis.app.di.AppContainer
 import com.jarvis.app.notifications.ReminderSyncWorker
 import java.time.ZoneId
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,6 +58,11 @@ data class ChatUiState(
     val loadingHistory: Boolean = false,
     /** True while a saved conversation is being reopened. */
     val restoring: Boolean = false,
+    /**
+     * What the in-flight turn is doing, newest last. Empty when nothing is in
+     * flight, or when the server is too old to say.
+     */
+    val progress: List<String> = emptyList(),
 )
 
 class ChatViewModel(private val container: AppContainer) : ViewModel() {
@@ -224,15 +232,27 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         val shown =
             if (retryOf != null) draft.messages
             else draft.messages + ChatMessage("user", message + draft.attachments.joinToString("") { "\nAttached: ${it.filename}" })
-        _state.value = draft.copy(sending = true, error = null, input = "", messages = shown, retryOf = null, retryText = null)
+        _state.value = draft.copy(sending = true, error = null, input = "", messages = shown, retryOf = null, retryText = null, progress = emptyList())
+        // Generated here so the app can start watching the turn before the
+        // server has finished creating it.
+        val turnId = UUID.randomUUID().toString()
         viewModelScope.launch {
+            var watcher: Job? = null
             try {
                 val token = container.settings.token.first()
                 check(token.isNotBlank()) { "Set your token in Settings first." }
-                val response = container.api(container.settings.baseUrl.first()).chat("Bearer $token", ChatRequest(
+                val api = container.api(container.settings.baseUrl.first())
+                val auth = "Bearer $token"
+                watcher = launch {
+                    followTurn(api, auth, turnId) { labels ->
+                        _state.value = state.value.copy(progress = labels)
+                    }
+                }
+                val response = api.chat(auth, ChatRequest(
                     message = message, conversationId = conversationId, retryOf = retryOf,
                     // The device reports its own zone; the server never assumes one.
                     attachmentIds = draft.attachments.map { it.id }, deviceContext = DeviceContext(ZoneId.systemDefault().id),
+                    turnId = turnId,
                 ))
                 conversationId = response.conversationId
                 container.settings.setConversationId(response.conversationId)
@@ -279,6 +299,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         retryOf = failure?.retryOf ?: retryOf,
                         retryText = if (failure != null || retryOf != null) message else null,
                     )
+            } finally {
+                watcher?.cancel()
+                _state.value = state.value.copy(progress = emptyList())
             }
         }
     }
