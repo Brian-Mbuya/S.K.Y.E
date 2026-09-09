@@ -378,7 +378,9 @@ async def test_seven_days_against_a_real_semester_hold_every_constraint(
 # --- tools ----------------------------------------------------------------------
 
 
-async def test_the_chat_tools_read_and_build_the_same_plan(db_session: AsyncSession) -> None:
+async def test_the_chat_tools_read_and_build_the_same_plan(
+    db_session: AsyncSession, planner_at_morning: object
+) -> None:
     await _semester(db_session)
 
     added = await execute_tool(
@@ -414,7 +416,7 @@ async def test_planner_read_tools_are_read_tier_and_writes_are_write_tier() -> N
 
 
 def test_the_full_today_path_works_end_to_end_without_a_model_call(
-    api: TestClient, token: str
+    api: TestClient, token: str, planner_at_morning: object
 ) -> None:
     """Full Today must render in one request with the brain unreachable.
 
@@ -506,3 +508,86 @@ async def test_planning_a_day_that_has_already_passed_returns_nothing_rather_tha
     assert plan.free_minutes == 0
     # The work still exists and is still reported as unplaced.
     assert [entry["task_id"] for entry in plan.unscheduled] == ["t1"]
+
+
+async def test_the_hour_the_suite_runs_at_is_not_allowed_to_decide_the_result(
+    db_session: AsyncSession,
+) -> None:
+    """The same day, the same task, four clocks — and every answer is correct.
+
+    This is the bug that made CI fail for 55 minutes a day and pass the rest of
+    the time. ``free_windows`` drops anything already past, so once the local
+    clock is inside ``min_block_minutes`` of the sleep boundary there is nowhere
+    left to put a block and an empty plan is the *right* answer. Three tests
+    built a plan without saying when, and so asserted "a free day" against
+    whatever hour the runner happened to start at — 23:05 to midnight in
+    Africa/Nairobi is 20:05 to 21:00 UTC, which is where CI runs.
+
+    So the late-evening behaviour is pinned here as behaviour rather than left
+    to be rediscovered: an empty plan late at night is correct, but it must be
+    empty *and honest* — the work still has to be reported as unplaced, not
+    quietly dropped because the day ran out.
+    """
+    await _semester(db_session)
+    await _task(db_session, task_id="t-late", title="Revise consensus", minutes=60)
+    await db_session.flush()
+
+    morning = await generate_plan(
+        db_session, "brian", day=MONDAY, now=_at(MONDAY, 9).astimezone(UTC)
+    )
+    assert morning.items, "a whole day ahead should schedule the only open task"
+
+    # 22:55 leaves 35 minutes before the 23:30 sleep boundary. That clears the
+    # 25-minute floor, so the day is short but still usable.
+    usable = await generate_plan(
+        db_session, "brian", day=MONDAY, now=_at(MONDAY, 22, 55).astimezone(UTC)
+    )
+    assert usable.items, "35 minutes is over the floor, so a short block still fits"
+    for item in usable.items:
+        assert item.end_at <= _at(MONDAY, 23, 30).astimezone(UTC), "nothing runs past bedtime"
+
+    # 23:10 leaves 20 minutes, and 23:50 leaves none at all. Both are under the
+    # floor, so both are correctly empty — and both still owe an account of the
+    # work they could not place.
+    for hour, minute in ((23, 10), (23, 50)):
+        late = await generate_plan(
+            db_session, "brian", day=MONDAY, now=_at(MONDAY, hour, minute).astimezone(UTC)
+        )
+        assert late.items == [], f"no room at {hour}:{minute:02d}, so no block"
+        assert late.free_minutes == 0
+        assert late.scheduled_minutes == 0
+        assert [entry["task_id"] for entry in late.unscheduled] == ["t-late"]
+
+
+async def test_the_injected_clock_reaches_the_signals_and_not_only_the_windows(
+    db_session: AsyncSession,
+) -> None:
+    """Passing ``now`` has to govern the whole plan, or it governs nothing.
+
+    ``generate_plan`` resolved one moment and used it for the windows, the
+    scorer and the constraint check — but the candidate signals were gathered
+    under a second, independent read of the wall clock. So "last studied N days
+    ago" was measured against the real today no matter what the caller pinned,
+    and a test could pin the clock, watch the windows obey, and still be scored
+    against whenever it happened to run.
+
+    ``revision_overdue`` is the probe because it is pure arithmetic on that
+    distance: five days against a 21-day saturation is 5/21, and nothing about
+    the machine's own clock may move it.
+    """
+    await _semester(db_session)
+    await _task(db_session, task_id="t-probe", title="Revise consensus", topic_id="tp1")
+    db_session.add(
+        TopicState(
+            user_id="brian",
+            topic_id="tp1",
+            course_id="c-cosc434",
+            last_studied_at=(_at(MONDAY, 9) - timedelta(days=5)).astimezone(UTC),
+        )
+    )
+    await db_session.commit()
+
+    plan = await generate_plan(db_session, "brian", day=MONDAY, now=_at(MONDAY, 9).astimezone(UTC))
+
+    assert plan.items
+    assert plan.items[0].components["revision_overdue"] == pytest.approx(5 / 21, abs=0.005)

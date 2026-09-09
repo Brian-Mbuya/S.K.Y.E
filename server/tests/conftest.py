@@ -9,7 +9,9 @@ to hit that SQLite file.
 import os
 import tempfile
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 os.environ.setdefault("JARVIS_JWT_SECRET", "test-secret-not-for-production-0123456789")
 os.environ.setdefault("JARVIS_USER_ID", "brian")
@@ -96,3 +98,24 @@ async def db_session() -> AsyncIterator[AsyncSession]:
         await session.run_sync(_seed_models)
         yield session
     await engine.dispose()
+
+
+@pytest.fixture
+def planner_at_morning(monkeypatch: pytest.MonkeyPatch) -> datetime:
+    """Pin the planner's clock to 09:00 in the user's timezone.
+
+    Not because the hour matters to what these tests assert, but because it
+    must not. The planner drops windows that have already passed, so between
+    23:05 and midnight local there is no room for even a minimum block and a
+    plan is *correctly* empty — which made three tests fail for 55 minutes a
+    day on CI, where UTC runs against an Africa/Nairobi profile, and pass the
+    rest of the time. A suite whose result depends on when it ran is not
+    evidence of anything.
+
+    Only the time of day is pinned. The date stays real, so anything measured
+    in days from today — deadlines, review intervals — keeps working.
+    """
+    zone = ZoneInfo("Africa/Nairobi")
+    pinned = datetime.now(UTC).astimezone(zone).replace(hour=9, minute=0, second=0, microsecond=0)
+    monkeypatch.setattr("app.planner.service._now", lambda: pinned.astimezone(UTC))
+    return pinned

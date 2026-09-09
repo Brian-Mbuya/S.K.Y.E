@@ -51,6 +51,28 @@ from app.planner.windows import Busy, Interval, free_windows, total_minutes
 from app.retrieval.scope import CorpusScope, course_filter
 
 
+def _now() -> datetime:
+    """The wall clock, read in exactly one place.
+
+    Every scheduling decision here is relative to "now": free windows drop
+    anything already past, and urgency is measured against it. So each public
+    entry point takes an optional ``now`` and resolves it *once*, then passes
+    that instant down — nothing below this level reads the clock again. Two
+    reads inside one plan are two different plans.
+
+    This function is the default when no caller supplies one. It exists so
+    there is a single seam to pin, rather than a `datetime.now` at every site:
+    read directly, they made the suite depend on the hour it ran at. Between
+    23:05 and midnight local there is no room left for a 25-minute block, so a
+    plan is *correctly* empty — which on CI, running UTC against an
+    Africa/Nairobi profile, is a 55-minute window each day in which the build
+    goes red with nothing changed.
+
+    Production behaviour is unchanged: this is still the wall clock.
+    """
+    return datetime.now(UTC)
+
+
 def _as_utc(dt: datetime) -> datetime:
     return dt.astimezone(UTC) if dt.tzinfo else dt.replace(tzinfo=UTC)
 
@@ -137,7 +159,9 @@ async def _skipped_slots(session: AsyncSession, user_id: str, zone: ZoneInfo) ->
     return dict(counts)
 
 
-async def _candidates(session: AsyncSession, user_id: str, *, zone: ZoneInfo) -> list[Candidate]:
+async def _candidates(
+    session: AsyncSession, user_id: str, *, zone: ZoneInfo, now: datetime
+) -> list[Candidate]:
     """Open study tasks, enriched with every signal the scorer may see."""
     tasks = (
         (
@@ -197,7 +221,6 @@ async def _candidates(session: AsyncSession, user_id: str, *, zone: ZoneInfo) ->
 
     shares = await _paper_shares(session, user_id, {c for c in course_ids if c})
     states = await _topic_states(session, user_id)
-    now = datetime.now(UTC)
 
     candidates: list[Candidate] = []
     for task in tasks:
@@ -294,7 +317,7 @@ async def generate_plan(
     """
     tz = await user_timezone(session, user_id)
     zone = ZoneInfo(tz)
-    moment = _as_utc(now or datetime.now(UTC))
+    moment = _as_utc(now or _now())
     target = day or moment.astimezone(zone).date()
 
     busy = await classes_on(session, user_id, target, zone)
@@ -324,7 +347,7 @@ async def generate_plan(
         for row in locked_rows
     ]
 
-    candidates = await _candidates(session, user_id, zone=zone)
+    candidates = await _candidates(session, user_id, zone=zone, now=moment)
     scored = [(candidate, score(candidate, now=moment, config=config)) for candidate in candidates]
     skipped = await _skipped_slots(session, user_id, zone)
 
@@ -466,7 +489,7 @@ async def get_plan(
     """The stored plan for a day. Never generates — reading must not write."""
     tz = await user_timezone(session, user_id)
     zone = ZoneInfo(tz)
-    target = day or datetime.now(UTC).astimezone(zone).date()
+    target = day or _now().astimezone(zone).date()
 
     items = (
         (
@@ -504,7 +527,7 @@ async def get_plan(
 
 
 async def reviews_due(session: AsyncSession, user_id: str, *, now: datetime | None = None) -> int:
-    moment = _as_utc(now or datetime.now(UTC))
+    moment = _as_utc(now or _now())
     return int(
         (
             await session.execute(
@@ -539,7 +562,7 @@ async def record_session(
     if item is None or item.user_id != user_id or item.deleted_at is not None:
         return None
 
-    moment = _as_utc(now or datetime.now(UTC))
+    moment = _as_utc(now or _now())
     minutes = max(0, actual_minutes)
     if outcome == "skipped":
         minutes = 0
@@ -608,13 +631,26 @@ async def record_session(
 
 
 async def upcoming_plan_days(
-    session: AsyncSession, user_id: str, *, days: int = 7, config: PlannerConfig = DEFAULT
+    session: AsyncSession,
+    user_id: str,
+    *,
+    days: int = 7,
+    now: datetime | None = None,
+    config: PlannerConfig = DEFAULT,
 ) -> list[PlanOut]:
-    """Generate the next ``days`` days, oldest first. Used by the 7-day gate."""
+    """Generate the next ``days`` days, oldest first. Used by the 7-day gate.
+
+    One clock is resolved here and passed down, so every day in the run is
+    planned against the same instant. Reading it per day would let a run that
+    straddles midnight plan the same date twice and skip another.
+    """
     tz = await user_timezone(session, user_id)
     zone = ZoneInfo(tz)
-    today = datetime.now(UTC).astimezone(zone).date()
+    moment = _as_utc(now or _now())
+    today = moment.astimezone(zone).date()
     return [
-        await generate_plan(session, user_id, day=today + timedelta(days=offset), config=config)
+        await generate_plan(
+            session, user_id, day=today + timedelta(days=offset), now=moment, config=config
+        )
         for offset in range(max(1, days))
     ]
