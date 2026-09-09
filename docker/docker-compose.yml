@@ -61,7 +61,10 @@ services:
       STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-jarvis}
       STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:-jarvis-storage-dev}
       ANDROID_UPDATE_DIR: /updates
-      APP_VERSION: "0.1.0"
+      # Handed in from the host by scripts/deploy-dell.sh: the image carries no
+      # repository, so a literal here is how /self/state ended up reporting
+      # 0.1.0 for every build ever deployed.
+      APP_VERSION: ${JARVIS_DEPLOY_VERSION:-dev}
     volumes:
       - ./updates:/updates:ro
     ports:

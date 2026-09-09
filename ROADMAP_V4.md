@@ -23,10 +23,16 @@ context bus, learning policy, provenance, self-development envelope), plus the
 7.5 UI pass — Today rebuilt around the planner, three tabs, Offline Survival
 Mode, the Jarvis overlay with screen context, and Study home.
 
-**The gate on all of it:** the Dell is running an older image. Until
-`./scripts/deploy-dell.sh` runs, Phase 7 exists in the repository and not on the
-machine Brian talks to. Today now names this ("your server is behind this app"),
-but naming it is not fixing it.
+**Deployed.** The Dell runs `e28cef66` as of 2026-09-09: `/readyz` ready, 58
+live tools, `get_study_plan` present, 111 commits of system history ingested.
+Phase 7 is now on the machine Brian actually talks to, not only in the
+repository.
+
+The deploy script I wrote blind needed three fixes to get there — wrong service
+name, missing venv, and system-change ingestion attempted inside an image that
+deliberately carries no git repository (PRs #5, #6). A fourth was still in the
+failure path afterwards, printing logs for a service that does not exist, which
+is exactly where a wrong name costs the most.
 
 **Outstanding from V3:**
 
@@ -368,9 +374,8 @@ data.
 
 ## 6. Immediate next actions
 
-1. **Run `./scripts/deploy-dell.sh`.** Everything above assumes the Dell is
-   running current code. It is not.
+1. **P0.1 — profile the latency.** In progress. Measure before optimising: the
+   20 seconds has a shape and guessing at it wastes the fix.
 2. **Decide D1** (Full Context Mode → ADR 0009, and whether
    AccessibilityService is in or deferred).
 3. **Decide D3** (does Gym wait for M6?).
-4. **Start P0.1** — profile the 20 seconds before optimising it.
