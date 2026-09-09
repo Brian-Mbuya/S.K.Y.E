@@ -61,6 +61,12 @@ services:
       STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-jarvis}
       STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:-jarvis-storage-dev}
       ANDROID_UPDATE_DIR: /updates
+      # Owner-only diagnostics (ADR 0010), including the durable-lane
+      # self-test. Off unless the host asks for it: the image never reads
+      # server/.env (it is dockerignored), so a setting that is not named
+      # here can never reach the container at all.
+      DIAGNOSTICS_ENABLED: ${JARVIS_DIAGNOSTICS_ENABLED:-0}
+      DIAGNOSTICS_STAGE_SECONDS: ${JARVIS_DIAGNOSTICS_STAGE_SECONDS:-8}
       # Handed in from the host by scripts/deploy-dell.sh: the image carries no
       # repository, so a literal here is how /self/state ended up reporting
       # 0.1.0 for every build ever deployed.
