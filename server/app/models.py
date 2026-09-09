@@ -1400,3 +1400,70 @@ class ContextSnapshot(Base):
     features: Mapped[Any] = mapped_column(JSON, default=dict)
     # How stale the newest event behind this snapshot was.
     newest_event_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# --- Phase 7E: prediction and intervention -------------------------------------
+
+
+class Prediction(Base):
+    """One shadow-mode prediction and, later, what actually happened.
+
+    Written before any model is allowed to act. A prediction with no recorded
+    outcome is worthless for learning, and an outcome recorded after the fact
+    from memory is worse than worthless, so both are rows and the second is
+    written by whatever observed it.
+    """
+
+    __tablename__ = "predictions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    # e.g. starts_planned_block, accepts_nudge
+    target: Mapped[str] = mapped_column(String(64), index=True)
+    model_version: Mapped[str] = mapped_column(String(32), default="")
+    features: Mapped[Any] = mapped_column(JSON, default=dict)
+    predicted: Mapped[float] = mapped_column(Float, default=0.0)
+    predicted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    # None until observed. Never inferred.
+    outcome: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Recommendation(Base):
+    """One intervention decision, including the decision not to intervene.
+
+    ``DO_NOTHING`` is a first-class action and is logged like any other. A
+    system that only records the times it spoke cannot learn when silence was
+    right, and would drift toward speaking more because that is all it can see.
+
+    ``propensity`` is the probability the policy assigned to the action it
+    chose. Without it, the log cannot be used for off-policy evaluation later —
+    and it cannot be reconstructed after the fact.
+    """
+
+    __tablename__ = "recommendations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    policy_version: Mapped[str] = mapped_column(String(32), index=True)
+    decided_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    context: Mapped[Any] = mapped_column(JSON, default=dict)
+    candidates: Mapped[Any] = mapped_column(JSON, default=list)
+    action: Mapped[str] = mapped_column(String(48), index=True)
+    propensity: Mapped[float] = mapped_column(Float, default=1.0)
+    # Deterministic codes, shown to the user as "why did you say that?".
+    reasons: Mapped[Any] = mapped_column(JSON, default=list)
+    # Which gate stopped it, when nothing was shown. The most useful column
+    # here: it says why Jarvis stayed quiet, which is most of the time.
+    suppressed_by: Mapped[str | None] = mapped_column(String(48), nullable=True, index=True)
+    delivered: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    # accepted | dismissed | ignored | stop_this
+    response: Mapped[str | None] = mapped_column(String(24), nullable=True, index=True)
+    responded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # What happened afterwards, independent of what the user tapped.
+    objective_outcome: Mapped[Any] = mapped_column(JSON, default=dict)
+    reward: Mapped[float | None] = mapped_column(Float, nullable=True)
