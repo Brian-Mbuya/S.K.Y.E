@@ -28,16 +28,20 @@ from app.brain.model_check import verify_model_ids
 from app.brain.model_config import load_models
 from app.chat import router as chat_router
 from app.config import Settings, get_settings
+from app.context.api import router as context_router
 from app.conversations import router as conversations_router
 from app.db import get_session
 from app.devices import router as devices_router
 from app.ingest.api import router as ingest_router
 from app.ingest.review import router as document_review_router
+from app.learning.api import router as learning_router
 from app.notifications.api import router as reminders_router
+from app.planner.api import router as planner_router
 from app.questions.api import router as questions_router
 from app.retrieval.api import router as retrieval_router
 from app.retrieval.qa import router as qa_router
 from app.scheduling.scheduler import start_scheduler, stop_scheduler
+from app.self_knowledge.api import router as self_router
 from app.study.api import router as study_router
 from app.tasks_api import router as tasks_router
 
@@ -67,6 +71,10 @@ app.include_router(actions_router)
 app.include_router(ingest_router)
 app.include_router(document_review_router)
 app.include_router(questions_router)
+app.include_router(context_router)
+app.include_router(learning_router)
+app.include_router(planner_router)
+app.include_router(self_router)
 app.include_router(study_router)
 app.include_router(retrieval_router)
 app.include_router(qa_router)

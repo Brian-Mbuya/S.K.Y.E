@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis — Phase 7.5 UI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<svg style="display:none">
+  <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2v-9a8 8 0 0 1 8-8h2a8 8 0 0 1 8 7z"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v18H6.5A2.5 2.5 0 0 0 4 22z"/><path d="M4 17.5h16"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 7.5 19.4a1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0-1.1-2.7H1a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 2.6 7.5a1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H7a1.6 1.6 0 0 0 1-1.5V1a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V7a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12.5 5.5 5.5L20 6"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5.5 11.5 6.5-6.5 6.5 6.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-hist" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="i-src" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V6"/><path d="m6 12 6-6 6 6"/><path d="M5 3h14"/></symbol>
+</svg>
+
+<div class="stage">
+
+<!-- ============================== TODAY ============================== -->
+<div class="frame-wrap">
+  <div class="phone-label">Today — home</div>
+  <div class="phone">
+    <div class="statusbar"><span>09:41</span><span class="right">⏸ ▮▮▮ 84%</span></div>
+
+    <div class="appbar">
+      <div class="wordmark"><span class="dot"></span>Jarvis</div>
+      <div class="icons">
+        <button class="iconbtn"><svg><use href="#i-hist"/></svg></button>
+        <button class="iconbtn"><svg><use href="#i-gear"/></svg></button>
+      </div>
+    </div>
+
+    <div class="body">
+      <!-- The core. One glance answers "what am I meant to be doing". -->
+      <div class="core">
+        <div class="ticks" id="ticks"></div>
+        <div class="ring r1"></div>
+        <div class="arc" style="--p:.34turn"></div>
+        <div class="ring r2"></div>
+        <div class="ring r3"></div>
+        <div class="core-inner">
+          <div class="core-kicker">Now · Study block</div>
+          <div class="core-title">Consensus &amp; Paxos</div>
+          <div class="core-time">41:12</div>
+          <div class="core-sub">until 10:30 · COSC 473</div>
+        </div>
+      </div>
+
+      <!-- No "start" button. The planner already decided this block runs
+           09:30-10:30 and the clock is what makes it live; a button claiming to
+           begin it would ask the user to confirm what the system already knows.
+           Deviating is a secondary action on the block itself. -->
+      <button class="cta ghost">Ask Jarvis</button>
+
+      <div class="semester">
+        <div class="semester-head">
+          <span>SEMESTER 1 2026 · WEEK 5 OF 15</span><span>71 days left</span>
+        </div>
+        <div class="semester-track"><div class="semester-fill" style="width:33%"></div></div>
+      </div>
+
+      <div class="section-label">Rest of today</div>
+      <div class="timeline">
+        <div class="slot live">
+          <div class="when">09:30<small>60 min</small></div>
+          <div class="what">
+            <div class="name">Consensus &amp; Paxos</div>
+            <div class="why">CAT in 3 days · 22% of the paper · weakest topic</div>
+            <span class="tag hot">Running</span>
+            <div class="deviate">
+              <button>Done early</button><button>Not doing this</button>
+            </div>
+          </div>
+        </div>
+        <div class="slot class">
+          <div class="when">11:00<small>2 hr</small></div>
+          <div class="what">
+            <div class="name">COSC 464 — Cryptography</div>
+            <div class="why">Lecture · LH 7</div>
+          </div>
+        </div>
+        <div class="slot">
+          <div class="when">14:00<small>45 min</small></div>
+          <div class="what">
+            <div class="name">Review queue</div>
+            <div class="why">12 cards due · 4 overdue since Friday</div>
+          </div>
+        </div>
+        <div class="slot">
+          <div class="when">16:30<small>90 min</small></div>
+          <div class="what">
+            <div class="name">Compiler assignment</div>
+            <div class="why">Due Thursday · not started</div>
+            <span class="tag warn">Deadline</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-label">Due soon</div>
+      <div class="row">
+        <div class="grow">
+          <div class="label">COSC 473 — CAT 2</div>
+          <div class="meta">Friday 12 Sep · 20% of the unit</div>
+        </div>
+        <span class="cnt">3d</span>
+      </div>
+      <div class="row">
+        <div class="grow">
+          <div class="label">Compiler assignment</div>
+          <div class="meta">Thursday 11 Sep · 15%</div>
+        </div>
+        <span class="cnt">2d</span>
+      </div>
+
+      <div class="section-label">Tasks</div>
+      <div class="row">
+        <span class="check on"><svg><use href="#i-check"/></svg></span>
+        <div class="grow"><div class="label" style="opacity:.5;text-decoration:line-through">Email Dr. Wanjiku about the resit</div></div>
+      </div>
+      <div class="row">
+        <span class="check"><svg><use href="#i-check"/></svg></span>
+        <div class="grow"><div class="label">Print the lab manual</div></div>
+      </div>
+      <div class="row">
+        <span class="check"><svg><use href="#i-check"/></svg></span>
+        <div class="grow"><div class="label">Pay hostel balance</div></div>
+      </div>
+    </div>
+
+    <div class="nav">
+      <button class="on"><svg><use href="#i-home"/></svg>Today</button>
+      <button><svg><use href="#i-chat"/></svg>Jarvis</button>
+      <button><svg><use href="#i-book"/></svg>Study</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============================== CHAT ============================== -->
+<div class="frame-wrap">
+  <div class="phone-label">Jarvis — chat</div>
+  <div class="phone">
+    <div class="statusbar"><span>09:41</span><span class="right">⏸ ▮▮▮ 84%</span></div>
+
+    <div class="appbar">
+      <div class="wordmark"><span class="dot"></span>Jarvis</div>
+      <div class="icons">
+        <button class="iconbtn"><svg><use href="#i-hist"/></svg></button>
+        <button class="iconbtn"><svg><use href="#i-plus"/></svg></button>
+      </div>
+    </div>
+
+    <div class="body">
+      <div class="thread">
+        <div class="msg user"><div class="bubble">what should I do first today?</div></div>
+
+        <div class="msg bot">
+          <div class="who"><span class="dot"></span>Jarvis</div>
+          <div class="prose">
+            <p><strong>Consensus &amp; Paxos</strong>, for the next hour.</p>
+            <p>It's first because your CAT is in three days, the topic is 22% of the marks across the four past papers I've read, and it's the weakest of the three you have left.</p>
+            <p>Cryptography at 11:00 is fixed, so the block ends at 10:30.</p>
+          </div>
+          <span class="cite"><svg><use href="#i-src"/></svg>From your study plan · 6 signals</span>
+          <div class="msgacts">
+            <button><svg><use href="#i-copy"/></svg></button>
+            <button><svg><use href="#i-hist"/></svg></button>
+          </div>
+        </div>
+
+        <div class="msg user"><div class="bubble">how did I do on the last one?</div></div>
+
+        <div class="msg bot">
+          <div class="who"><span class="dot"></span>Jarvis</div>
+          <div class="prose">
+            <p>CAT 1 was <strong>62%</strong> — 31 of 50.</p>
+            <p>You lost most of it on distributed transactions, which is also the topic you've skipped twice this week.</p>
+          </div>
+          <span class="cite"><svg><use href="#i-src"/></svg>From an attempt you recorded on 22 Aug</span>
+        </div>
+      </div>
+
+      <div class="chips" style="margin-top:22px">
+        <button class="chip">Plan my evening</button>
+        <button class="chip">What's due this week?</button>
+        <button class="chip">Remind me at 8</button>
+      </div>
+    </div>
+
+    <div class="composer">
+      <div class="field">
+        <button class="plus"><svg><use href="#i-plus"/></svg></button>
+        <input placeholder="Ask Jarvis…">
+        <button class="send"><svg><use href="#i-send"/></svg></button>
+      </div>
+    </div>
+
+    <div class="nav">
+      <button><svg><use href="#i-home"/></svg>Today</button>
+      <button class="on"><svg><use href="#i-chat"/></svg>Jarvis</button>
+      <button><svg><use href="#i-book"/></svg>Study</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============================== STUDY ============================== -->
+<div class="frame-wrap">
+  <div class="phone-label">Study — units &amp; material</div>
+  <div class="phone">
+    <div class="statusbar"><span>09:41</span><span class="right">⏸ ▮▮▮ 84%</span></div>
+
+    <div class="appbar">
+      <div class="wordmark"><span class="dot"></span>Study</div>
+      <div class="icons">
+        <button class="iconbtn"><svg><use href="#i-plus"/></svg></button>
+        <button class="iconbtn"><svg><use href="#i-gear"/></svg></button>
+      </div>
+    </div>
+
+    <div class="body">
+      <div class="banner" style="margin-top:4px">
+        <svg><use href="#i-src"/></svg>
+        <div class="txt">
+          <div class="t">9 questions need your eye</div>
+          <div class="s">Extracted from CAT 1 2024 — nothing counts until you verify it</div>
+        </div>
+        <svg class="chev"><use href="#i-chev"/></svg>
+      </div>
+
+      <div class="section-label">This semester</div>
+
+      <div class="unit">
+        <div class="donut-wrap"><div class="donut" style="--p:.62turn"></div><span class="val">62</span></div>
+        <div class="info">
+          <div class="code">COSC 473</div>
+          <div class="title">Distributed Systems</div>
+          <div class="facts">4 papers · 38 questions · CAT in 3 days</div>
+        </div>
+        <svg class="chev"><use href="#i-chev"/></svg>
+      </div>
+
+      <div class="unit">
+        <div class="donut-wrap"><div class="donut" style="--p:.78turn"></div><span class="val">78</span></div>
+        <div class="info">
+          <div class="code">COSC 464</div>
+          <div class="title">Cryptography &amp; Network Security</div>
+          <div class="facts">2 papers · 21 questions · no deadline set</div>
+        </div>
+        <svg class="chev"><use href="#i-chev"/></svg>
+      </div>
+
+      <div class="unit">
+        <div class="donut-wrap"><div class="donut" style="--p:.41turn"></div><span class="val">41</span></div>
+        <div class="info">
+          <div class="code">COSC 451</div>
+          <div class="title">Compiler Construction</div>
+          <div class="facts">1 paper · 9 questions · assignment Thursday</div>
+        </div>
+        <svg class="chev"><use href="#i-chev"/></svg>
+      </div>
+
+      <div class="section-label">Recently added</div>
+      <div class="row">
+        <div class="grow">
+          <div class="label">COSC 473 — CAT 1, 2024.pdf</div>
+          <div class="meta">Read · 12 pages · 14 questions found</div>
+        </div>
+        <span class="cnt">✓</span>
+      </div>
+      <div class="row">
+        <div class="grow">
+          <div class="label">Lecture 6 — Paxos.pdf</div>
+          <div class="meta">Reading… page 4 of 31</div>
+        </div>
+      </div>
+      <div class="row">
+        <div class="grow">
+          <div class="label">Crypto tutorial sheet 3.pdf</div>
+          <div class="meta">Read · 2 pages</div>
+        </div>
+        <span class="cnt">✓</span>
+      </div>
+
+      <button class="cta ghost" style="margin-top:18px"><svg><use href="#i-up"/></svg>Upload a paper or notes</button>
+    </div>
+
+    <div class="nav">
+      <button><svg><use href="#i-home"/></svg>Today</button>
+      <button><svg><use href="#i-chat"/></svg>Jarvis</button>
+      <button class="on"><svg><use href="#i-book"/></svg>Study</button>
+    </div>
+  </div>
+</div>
+
+</div>
+
+<script>
+  // Hour ticks around the core.
+  const t = document.getElementById('ticks');
+  if (t) for (let i = 0; i < 24; i++) {
+    const el = document.createElement('i');
+    el.style.transform = `rotate(${i * 15}deg)`;
+    if (i % 6 === 0) { el.style.height = '10px'; el.style.background = 'rgba(255,168,130,.3)'; }
+    t.appendChild(el);
+  }
+</script>
+</body>
+</html>

@@ -762,3 +762,567 @@ where they belong.
 resolve it — its eleven topics are this repository's own past-paper-derived
 draft, elaborated, so treating it as an independent source would be circular.
 Pending a genuine syllabus, outline or lecturer material.
+
+---
+
+## Phase 7A–7F — Adaptive Jarvis (continuity → context → learning → self-development)
+
+Recorded after the memory-first research paper and ADR 0007. This sits **beside**
+Phase 7's deterministic planner, not instead of it: the planner stays the boss
+(N6), and every layer here is an addition around a deterministic core.
+
+The order is the point. Each stage exists to make the next one measurable.
+
+### 7A — Autobiography  ✅ *shipped*
+
+Jarvis can read his own conversation log. `recall_conversations` (today /
+yesterday / this_week / last_week / last_7_days / this_month / last_month / all,
+or an explicit `YYYY-MM-DD[..YYYY-MM-DD]`) and `list_conversation_days`, both
+READ tier, both resolving the range deterministically in the user's timezone —
+no LLM does date arithmetic.
+
+The failure that prompted this is now a test, not an anecdote: asked about
+yesterday, Jarvis returns exactly that local day's messages with their ids, and
+nothing from the days either side. A 23:30 local message belongs to that day; a
+01:00 local message does not belong to the day before. An empty window reports
+`message_count: 0` so "we didn't talk then" is something he states rather than
+infers. `tests/test_recall.py`.
+
+**Gate:** closed. 14 tests; suite green at 387.
+
+### 7B — Self-knowledge and provenance  ✅ *shipped*
+
+Four tables (`0022_self`), and a rule about who writes them: `capabilities` is
+synced from the live tool registry, `system_changes` is parsed from git,
+`deployments` is written by whatever deployed, `memory_sources` is written by the
+memory write paths at write time. **None of them by the model.** Every tool here
+is READ — an assistant that could edit its own capability list could tell you it
+can do things it cannot. ADR 0008.
+
+**Capabilities are derived, never authored.** One row per registered tool,
+carrying the tool's real risk tier from its policy, so the list cannot claim a
+tool is safer than the executor treats it. A tool that disappears is retired
+(`removed_at`), not deleted: "could you do that in March?" keeps an answer.
+
+**Commits are classified onto ADR 0007's autonomy table** — `docs`/`tests` are
+`auto`, `security`/`ci`/`migration` are `human`, and anything touching the
+machinery that changes Jarvis is `never`. A commit takes the class of the
+riskiest thing it touches. Nothing is granted by this; recording it now means the
+policy **accumulates a history to be judged against before it is ever enforced**.
+
+**Provenance carries a relation**: `stated` (the user said it), `extracted` (a
+model inferred it), `derived`. That distinction is the point — a fact inferred
+from a conversation must not later be defended as a direct quote, and the prompt
+now says so. Supersession carries evidence forward: "I live in Embu" → "I've
+moved to Nairobi" leaves the current belief supported by *both* turns, with the
+superseded row keeping its own. Without that, every restatement quietly launders
+a sourced claim into an unsourced one.
+
+`search_system_changes` shares `resolve_range` with `recall_conversations`, so
+"what changed yesterday" and "what did we talk about yesterday" resolve the same
+window by the same code.
+
+**Not built, deliberately:** a `known_limitations` table. One nobody populates is
+worse than none, because its emptiness reads as "no limitations". The absence of
+a capability *is* the limitation, and `get_capability` says so.
+
+**Gate:** closed. "What changed in you last week?" answers from rows with short
+SHAs; "where did you get that?" resolves to the turn, or reports
+`traceable: false` rather than inventing one. 35 tests; suite green at 449.
+
+**New deploy step:** run `scripts/ingest_system_changes.py` after deploying.
+Skipping it is visible rather than silent — `get_self_state` reports
+`history_ingested: false` and the prompt requires Jarvis to say so instead of
+claiming nothing changed.
+
+### 7C.0 — Freeze JarvisMemEval  ✅ *shipped, before any schema*
+
+**Built and frozen before the entity/relation work begins**, because a suite
+written alongside an implementation measures how well that implementation does
+what its author was already thinking about. It congratulates the design.
+
+31 approved cases in `server/evals/memory/`, covering all 14 categories, with
+`MANIFEST.json` recording a SHA-256 over the case file plus the 7B scores. A test
+compares the hash on every run: editing a case is allowed, doing it quietly is
+not. Tier 1 is hermetic and free, so it guards every push; tier 2 (answer-level
+abstention quality) needs a real model call and stays opt-in.
+
+Cases ask the **question a user would ask** and score what the *production*
+readers surface — `hybrid_search`, `recall_conversations`, `search_memory`,
+`explain`. An earlier draft checked whether the seeded rows existed and scored
+100%, which measured the fixture builder rather than the system.
+
+**7B baseline:**
+
+| | | | |
+|---|---|---|---|
+| overall | 87.1% | multi_hop_accuracy | 100% |
+| fact_recall | 100% | source_accuracy | 100% |
+| temporal_recall | 100% | contradiction_resolution | 100% |
+| **historical_reach** | **0%** | abstention | 100% |
+| supersession_accuracy | 33.3% | **false_memory_rate** | **0%** |
+
+**What that says.** Every reader filters `valid_to IS NULL` — correctly, since a
+retired fact must never be recalled as current. So as of 7B there is *no path to
+"what was true then" at all*: the system is **safe and forgetful**. It cannot lie
+about the past because it cannot discuss the past, and those two zeroes are the
+same fact from both sides.
+
+Closing that gap is dangerous in the obvious way: the moment superseded facts
+become reachable, `false_memory_rate` can rise. The baseline test enforces the
+asymmetry — every other metric may only rise, `false_memory_rate` may only fall.
+
+### 7C.1–7C.4 — then, and only then, the schema
+
+1. **Baseline recorded** (above). Done.
+2. **Build relational memory.** `entity` / `entity_alias` / `relation` with
+   `valid_from` / `valid_to`, `confidence`, `supersedes_id`, hanging off the
+   `memory_sources` provenance that already exists. Keep three levels distinct —
+   **episodic** (what happened), **semantic** (durable facts and preferences),
+   **relational** (structure where structure earns its place). "I hated leg day
+   because my back was sore" must not explode into eleven entities and seventeen
+   edges.
+3. **Re-run the identical benchmark.** No new questions, no re-freeze. That is
+   what makes "did this improve Jarvis?" answerable instead of "does this look
+   clever?".
+4. **Only then benchmark Graphiti** — same input memories, same cases, same
+   retrieval budget, same model where one is needed. It must win by enough to
+   justify another moving part on a 16 GB i3. 92% vs 90% is not enough; 97% vs
+   81% on temporal recall is.
+
+### 7C.2 — Temporal claims  ✅ *shipped*
+
+The problem statement the benchmark produced, which is much cleaner than "we
+need a knowledge graph": *memory could represent supersession, but production
+retrieval could not reconstruct prior truth*. So the job was **gain historical
+reach without introducing temporal confusion**, and the schema follows from it.
+
+**Retrieval intent is explicit** (`app/memory/temporal.py`). `CURRENT` / `AS_OF`
+/ `BETWEEN` / `HISTORY`, and the mode is the shape of the call rather than a
+parameter with a permissive default: `CURRENT` *rejects* time bounds instead of
+ignoring them, and the historical modes require the span they are about. The
+historical reader is a separately named tool (`what_was_true`), so "what is my
+gym routine?" cannot reach "I used to train Monday mornings" by accident.
+
+**Four times, not two.** `recorded_at` (Jarvis wrote it down), `asserted_at` (the
+user said it), `valid_from` / `valid_to` (**true in the world**). "I stopped
+going to the gym in August", said on 1 September, is recorded in September and
+valid from August; a system storing only record time answers "when Jarvis heard
+about it" while appearing to answer "when it was true". Precision is stored
+beside each bound, so "sometime in August" is never sharpened into midnight on
+the 1st.
+
+**Supersession is not the only relation.** A claim carries a strength from 7B's
+provenance — stated (3) > extracted (2) > derived (1) — and
+`supersedes` / `contradicts` / `clarifies` / `confirms` are decided by evidence,
+not arrival order. The lecturer's confirmation retires the earlier hedge because
+it is better evidence; the *reverse* order leaves the confirmation standing and
+marks the hedge `disputed`, an honest third state rather than pretending the
+newest claim won.
+
+**Minimal structure.** `entities` + `entity_aliases` are thin and optional — a
+claim without a subject entity is still a claim. Episodic memory stays in
+`messages`, semantic facts stay in `memories`, and `claims.memory_id` points at
+the row that already holds the text and its provenance, so a claim is the
+temporal layer over a memory rather than a second copy. No `claim_sources`
+table: provenance already hangs off the memory, and a second independent source
+becomes a `confirms` relation. A table with no writer is worse than no table.
+
+**Result on the identical frozen questions:** historical_reach 0% → 100%,
+supersession 33.3% → 100%, with `false_memory_rate` and
+`current_state_contamination` both held at 0%.
+
+**The benchmark earned its keep on the way.** The first run scored 93.5% with
+false memory at **6.5%** — `reconcile` only fires when a competing claim arrives,
+and "semester's over" produces no competing claim, so expired facts stayed live.
+Supersession is detectable and expiry is not; they needed separate doors.
+
+### 7C.3 — harden the benchmark  ✅ *shipped*
+
+12 adversarial cases in six clusters (43 total), added because the 31 had
+saturated and a benchmark everything passes is not evidence. **First contact
+scored 83.7%**, four of the six clusters failing, `false_memory_rate` back at
+7.0% — and it found two real design bugs:
+
+- **A retracted claim was reachable as history.** Retirement and retraction
+  differ: Embu *was* true and a question about last month should find it;
+  Friday never was. Historical modes filtered on the interval alone, so a
+  mistake survived as something Jarvis could recount as having been the case.
+- **An interval already over when reported stayed current.** "I lived in Nairobi
+  from May to July", said in September, carried the right dates while its memory
+  stayed open — ordinary recall offered a finished chapter of the user's life as
+  though it were today. That was the whole 7.0%.
+
+Both fixed; the hardened suite now scores 100% with `false_memory_rate` and
+`current_state_contamination` at 0%, `conflict_reporting` and
+`temporal_abstention_accuracy` at 100%. Two equally good accounts of one fixed
+fact now stay **conflicted** rather than resolving to whichever arrived last —
+"newer wins" is right for a changing state and wrong for a fixed one, and the
+difference is whether the claim has a moment at which it became true.
+
+### 7C — CLOSED
+
+Native temporal memory passes the frozen regression suite (43 cases, 20
+categories, 100%) with `false_memory_rate` and `current_state_contamination` at
+0%. **Further benchmark expansion is deferred until production exposes a new
+failure class**, and Graphiti is benchmarked only if memory starts failing in
+real use. There is no memory problem severe enough to justify another
+architecture detour, and the standing risk is the opposite one: polishing
+foundations instead of giving Jarvis presence, learning and autonomy.
+
+*(Retained for the record — the open item at the moment 7C closed:)*
+**the suite is saturated *again*.** It is a strong regression
+gate — it caught two bugs inspection did not — and a weak discriminator, which
+is what the Graphiti comparison needs. Run today it would report a tie and prove
+nothing. The next cases must embarrass **both** architectures on first contact:
+three-hop chains with two edges retired at different times, conflicts a later
+stronger source resolves, aliases introduced after the facts that use them, and
+imprecise intervals that overlap a neighbouring claim.
+
+### 7C — Entities and validity intervals
+
+The migration the ROADMAP already specified under *Future — memory*: `entity` and
+`relation` tables with `valid_from` / `valid_to`, plus `commitments` as a typed
+record (subject, policy, reason, status, trigger contexts, source message ids).
+
+A commitment that stops applying has its interval closed. It is never deleted —
+"what did I believe in March, and what changed?" is a query, not a guess.
+
+`memory_sources` (7B) is the provenance half of this and already exists; what
+7C adds is entities, relations and the query path over them.
+
+**Gate:** **JarvisMemEval** — a memory benchmark built from real conversations,
+under the same `approved` gate as the RAG suite, with LongMemEval's failure
+categories as the template: exact recall, temporal recall, multi-session
+aggregation, changed fact, contradictory fact, preference, commitment,
+self-knowledge, and **abstention when no evidence exists**. Track false-memory
+rate alongside recall — a confident answer with no source is the failure that
+matters. Exact temporal recall targets 100%: a vector miss on "what did we
+discuss yesterday" is not an acceptable probabilistic outcome when the
+timestamped rows exist.
+
+That benchmark is also what settles the Graphiti question (ADR 0007); without
+it, "X is better" is unfalsifiable.
+
+### 7D — Context event bus (Android)
+
+One vocabulary, one writer. Collectors emit `ContextEvent`s — app foreground,
+screen state, notification metadata, place transition (geofence categories:
+HOME / CAMPUS / LIBRARY / HOSTEL / …, never raw coordinates through the reasoning
+path), activity transition, charging, network, calendar approach, planner state.
+Nothing calls the model directly; a state reducer maintains a `ContextSnapshot`.
+
+Rejected here permanently, per ADR 0007: accessibility-service screen scraping,
+and READ_SMS as an M-Pesa architecture. Financial context is a confidence-ranked
+estimate with an `as_of`, never a stated balance.
+
+**The phone is the privacy boundary**, not the server. Raw location, raw
+notification text and raw app events are interpreted **on device**; the backend
+receives small normalised features — `place=campus`, `social_screen_minutes_30m=22`,
+`activity=walking` — and never coordinates or message bodies. Consent is itself
+data (`sensor_consent`: source, purpose, upload mode, on-device TTL, server
+retention, policy version), and revocation must do three things: stop collection,
+cancel queued uploads, and purge derived server data. "Permission off" while
+Jarvis quietly keeps six months of derived context is fake consent.
+
+Sync is an append-only Room outbox drained by WorkManager, each event carrying
+`event_id` and `schema_version`, upserted idempotently server-side (N6).
+
+**Gate:** a day of real events reconstructs the day's context correctly with
+Jarvis silent throughout; plus a revocation test, an offline/retry test, a
+battery-delta test, and **raw-sensitive-data reaching the server = 0**.
+
+### 7D — Context bus  ✅ *server side shipped*
+
+`sensor_consent`, `context_events`, `context_snapshots` (`0025_context`), with
+the privacy boundary enforced in Python at the moment an event arrives rather
+than described in a document.
+
+**The phone is the sensor computer and the boundary; the server is the reasoning
+computer.** The device sends `place = CAMPUS`, `social_screen_minutes_30m = 22`.
+It cannot send coordinates, notification text or message bodies, because there is
+**no `upload_mode` that permits them** — the value does not exist, so no call
+site can select it and no bug can enable it. A payload carrying a forbidden key
+is **refused whole**, never stripped: stripping teaches the client that sending
+raw data is fine and hides the collector bug that sent it.
+
+**Deny by default.** A source with no consent row has none. A new sensor cannot
+start uploading because someone forgot to write a rule.
+
+**Ingest is idempotent on `event_id`** (N6) — the phone drains an outbox over a
+link that drops, so a duplicate is ordinary and must never double a screen-time
+total. Rejections say why, per event, and do not block the rest of the batch.
+
+**Revocation does all three things**: stops collection, destroys what was derived,
+and **returns the count** — without the number, "we deleted it" is a claim nobody
+can test. Retention is stamped at write time, so widening consent later cannot
+retroactively extend what is kept.
+
+One bug the tests caught: the reducer summed anything whose key contained
+"minutes", which double-counts overlapping windows — two readings of a 30-minute
+gauge are not 30 minutes of anything. Accumulation is now opt-in by an explicit
+`_total` / `_count` suffix.
+
+**Not built:** the Android collectors. This is the server contract and the
+consent engine; the Kotlin side is M4b's track and is honestly still open.
+
+### 7E — Prediction, then intervention
+
+Log training examples from day one; keep recommendations deterministic while the
+history builds. Then River for `P(next_action | context)`, evaluated offline
+before it is allowed online.
+
+Then Vowpal Wabbit as the intervention policy over a small action set in which
+**`DO_NOTHING` is a first-class action** — and, before the bandit ever scores,
+deterministic gates: confidence floor, similarity cooldown, dismissed-topic
+cooldown, driving, DND/sleep, raised threshold for anything touching money or
+relationships.
+
+Exploration starts near zero. Jarvis is not running experiments on Brian.
+
+**Gate:** every recommendation carries a user-visible "why" listing its actual
+inputs, and acceptance rate is tracked against a silent baseline.
+
+### 7E — Prediction and intervention  ✅ *shipped, shadow mode*
+
+`predictions` and `recommendations` (`0026_learning`), plus the gates that run
+**before** anything is predicted.
+
+**Silence is the default and it has to survive a confident model.** Order is
+gates → prediction → policy, so a model that never runs cannot talk anyone into
+being interrupted. Every gate is a named Python rule — `low_confidence`,
+`quiet_hours`, `cooldown`, `repeat_cooldown`, `daily_cap`, `driving`,
+`do_not_disturb`, `dismissed_repeatedly`, `user_said_stop` — and the one that
+fired is written to `suppressed_by`. "Why didn't you say anything?" is a column.
+
+**`DO_NOTHING` is logged like any other action.** A system that only records the
+times it spoke has no evidence silence was ever right and drifts toward speaking.
+`silence_rate` is the headline statistic.
+
+**Money and relationships need more confidence** than a study nudge (0.80 vs
+0.55) — being wrong there costs more than being quiet. `stop_this` is an
+instruction, not a rating: it holds for a month and outranks any confidence.
+
+**Reward is about outcomes, not taps.** Optimising for "notification tapped" is
+how an assistant learns to write clickbait. Doing the work beats agreeing to it,
+and silence followed by a fine day earns a little — otherwise the policy could
+only ever learn by talking.
+
+**River is shadow-only.** It predicts, the prediction is written down, the
+outcome is recorded when observed, and `calibration()` decides whether it has
+beaten the base rate over ≥50 observations. It has not, so nothing it says
+reaches anyone. The predictor rebuilds from the log rather than a pickle, so the
+training set stays a table anyone can query, and degrades to a prior if the
+import fails rather than taking the server down.
+
+One bug the tests caught: `first_allowed` used a `for/else` that overwrote the
+real gate reason with `no_candidates`, destroying exactly the thing the log
+exists for. It now reports the gate that stopped the *strongest* candidate.
+
+**Not built:** the contextual bandit. `propensity` is written anyway (always 1.0
+under rules) because a propensity nobody recorded at decision time cannot be
+reconstructed, and without it the history is useless for off-policy evaluation.
+
+### 7F — Controlled self-development  ✅ *envelope shipped; no worker wired in*
+
+The safety property is the **gate**, not the worker. A change is safe because
+ruff, mypy and the test suite ran against it and passed, and unsafe otherwise —
+and nothing about which model wrote it changes that. So the envelope is what
+got built, and it is tested against a worker that behaves and one that does not.
+
+    proposal → validate → worktree → (worker) → validate the diff → gate →
+    autonomy decision → audit row → destroy the worktree
+
+**A proposal is a typed contract**, not a prompt: `allowed_paths`,
+`forbidden_paths`, `max_changed_lines`, `required_evals`, budget. It is
+validated *before a directory exists*, so a request that could never have merged
+is never even written. Naming a forbidden path makes it **malformed, not
+denied** — denial can be argued with.
+
+**The diff is checked against the same rules the proposal was.** A worker can be
+asked for one thing and write another, so scope, size and credential-shaped
+content are re-checked before the gate ever runs.
+
+**The constitutional boundary is two independent mechanisms.**
+`FORBIDDEN_PATHS` makes `.github/**`, `selfdev/**`, `auth/**`,
+`permissions/**`, the privacy boundary, the interruption gates, migrations and
+anything secret-shaped unreachable; `autonomy.decide` returns `NEVER` for
+`self_dev` regardless. Jarvis may improve himself; he may never improve his
+authority to improve himself.
+
+**A red gate collapses every class to `HUMAN`.** No class is trusted enough to
+skip the checks, because the checks are the only reason any of this is safe.
+Only `docs` and `tests` may merge themselves; **nothing deploys itself**, and
+the empty `AUTO_DEPLOY_CLASSES` set makes turning that on a visible decision
+rather than an oversight.
+
+**Checks run with a redacted environment** — an allowlist, so a secret added
+tomorrow is excluded by default. A worker holding `JARVIS_JWT_SECRET` is a
+worker that can mint tokens. A timeout is a failure, and an empty gate is not a
+green one.
+
+**Every attempt is recorded in `system_changes`**, including the refused ones —
+"what have you tried to change about yourself?" is the same query as "what
+changed", and the refusals are the more interesting half.
+
+One bug the tests found, in the worst possible place: `is_forbidden` used
+`path.lstrip("./")`, which strips a *set of characters* — so
+`.github/workflows/ci.yml` became `github/...` and matched nothing. **Every
+dotfile in the forbidden list was reachable, including the CI workflow that is
+the gate.**
+
+**Not built, deliberately: no coding agent is wired in.** `run_attempt` takes
+the worker as a callable, which is what makes the envelope testable against a
+rogue one. Handing a real model that callable is a separate decision, and the
+history in `system_changes` should be queried first — how many real commits
+would this table have let through?
+
+---
+
+### Phase 7 — deterministic planner + Full Today: SHIPPED
+
+The planner Phase 7A–7F assumed already existed. It did not: `study/blocker.py`
+filled slots with FSRS reviews, and there was no prioritisation, no free-window
+computation, no session feedback and no decision log. Built now, because every
+later stage sits on it — the intervention policy in 7E needs candidate actions
+to choose between, and they come from here.
+
+**Tables** (migration `0021_planner`): `study_tasks`, `topic_state`,
+`planner_runs`, `study_plan_items`, `study_sessions`.
+
+**Layout.** `windows`, `scoring` and `assign` are pure — no database, no clock of
+their own — so a plan is a function of its inputs and a logged decision can be
+replayed exactly. `service.py` is the only module that touches rows.
+
+**Weights live in one module.** `planner/weights.py` holds every number, stamped
+with `WEIGHTS_VERSION` on each run. A weight at its call site is a weight nobody
+can tune and a change nobody can attribute.
+
+**Every run is logged from day one.** `planner_runs` records the free windows it
+saw, the ceiling it worked under, the skipped-slot counts, and every candidate's
+six component scores — including the candidates it did **not** schedule, because
+"why didn't you pick that?" is the more interesting question. This is the table
+that would have been impossible to backfill.
+
+**Hard constraints are asserted over the finished plan**, not trusted from the
+algorithm: nothing in the past, nothing colliding with a class (padded by the
+walk to the lecture hall), no double-booking, ceiling respected, locked blocks
+untouched. `check_hard_constraints` raises rather than returning a bad plan, and
+a randomised suite runs 60 generated days through it.
+
+**No LLM anywhere in this path.** The "why" on each block is the arithmetic that
+produced it, resolved deterministically, so Full Today renders with the model
+unreachable. The system prompt now forbids Jarvis reordering the plan or
+substituting a more persuasive rationale for the planner's own.
+
+**Skipping is data.** A skip records a session with zero minutes, raises the
+topic's historical risk — which *raises* tomorrow's priority for that work, since
+repeatedly unfinished work is the work most worth scheduling — and discounts that
+hour of the day. It produces no notification and no reprimand.
+
+**Three bugs the tests caught**, each of which would have been silent in
+production for a while:
+
+- SQLite's `DATETIME` drops a timezone offset rather than converting it, so a
+  block built as 07:00+03:00 read back as 07:00Z — inside the 10:00 lecture.
+  Everything is normalised to UTC before storage now, which is correct on both
+  backends. Round-trip regression test added.
+- The past-time guard was only applied when planning *today*, so planning any
+  other day could place blocks that had already gone. `now` is now always passed;
+  a past day returns an empty plan instead of raising.
+- A task with no deadline, no topic and no analysed papers scored zero and had
+  **no reason at all**, failing the "every item is explainable" gate. It now says
+  what is missing rather than manufacturing a justification.
+
+**Exit gate:** 7 days planned against a seeded semester with zero collisions,
+zero past-scheduling, a reason on every item, manual overrides surviving
+regeneration, and completing/skipping visibly changing the next day. Suite green
+at 424.
+
+**Deliberately not built:** LLM task decomposition and difficulty estimation.
+They are the one part of Phase 7 the ROADMAP assigns to the model, and they are
+additive — the planner works without them, and adding them must not put a model
+call on the Today path.
+
+---
+
+### 7G — The seam, and the security review  ✅ *shipped; Phase 7 CLOSED*
+
+Phase 7 ended as four modules that had never met. The planner ranked, the
+context bus reduced, the review queue counted, and the policy had nothing to
+choose between — every intervention test built its own `Candidate` by hand. A
+policy with no producer is a policy that has never run.
+
+**`learning/candidates.py` is the join.** `propose()` turns rows the
+deterministic layers already wrote into candidate actions: a planned block due
+about now, sustained phone use *inside* a block the planner scheduled, a class
+starting while the phone says he is somewhere else, a review backlog on a day
+with room. `evaluate()` runs propose → gates → decide → log.
+
+Three rules hold it:
+
+- **The planner owns the clock** (N6). Nothing here invents a time, a task or a
+  deadline; every candidate points at an existing row. No plan means nothing to
+  say, which is the correct output rather than a gap to fill.
+- **Stale context is not context.** The reducer's `_fresh` flag is a hard gate,
+  not a discount. A six-hour-old "at home" is *no* evidence about where Brian is
+  standing, and treating it as weak evidence is how an assistant ends up
+  confidently wrong about the physical world. Context with no freshness marker
+  at all is treated the same way.
+- **Confidence is arithmetic** over stored numbers. No model is reachable from
+  this path, and a test asserts it against the module source rather than trusting
+  the docstring.
+
+**`learning/tick.py` is the only path where Jarvis speaks first.** Fixed wording
+per action — nothing fluent writes push copy, because the one thing worse than
+an unhelpful nudge is a persuasive wrong one. Delivery to active devices only;
+a dead token deactivates its device. It is **off by default**
+(`JARVIS_PROACTIVE_ENABLED`) and runs as a scheduler job separate from the
+reminder tick, so a nudge failure can never stop a reminder firing.
+
+**`POST /learning/evaluate` takes no body.** The situation comes from what the
+phone already sent through the consent boundary, so a client can ask Jarvis to
+*think* but never what to think. There is no request field that can invent a
+place, a distraction or an urgency.
+
+#### The security review found three holes
+
+Each read as enforced and was not. Each now has a test that fails without the
+fix — verified by reverting the fix and watching it go red, because the two
+benchmark tautologies earlier in this phase were a good enough lesson.
+
+**The self-dev diff could not see files the worker created.** `git diff <base>`
+reports changes to *tracked* files. A worker that wrote a brand new
+`.github/workflows/ci.yml` produced an **empty diff**, passed every
+forbidden-path check by being invisible, and was sitting on disk while the gate
+ran the test suite beside it. Creating a file is precisely what the forbidden
+list exists to stop, and it was the one case the check could not observe. This
+was the second bug in that boundary in one phase, both of the same species: the
+rule was right and the thing it was applied to was wrong. Everything is now
+staged before the diff is taken, `--force` included — `.gitignore` describes what
+a human will not commit and says nothing about what an automated worker may
+write, so a dropped `.env` is the most interesting entry on the list, not an
+exempt one.
+
+**Notification consent with an empty allowlist permitted every package.** "Only
+M-PESA and Moodle" is a decision; an empty list means no decision was made, and
+deny-by-default has to read it that way.
+
+**An event that omitted its package skipped the allowlist entirely.** The check
+only ran when a package was present, so *sending less information widened what
+was accepted*. Package-scoped sources now require one.
+
+#### Exit gate
+
+- 623 tests green; ruff, ruff-format and mypy clean across 113 modules.
+- Six migrations (`0021`–`0026`), single head.
+- JarvisMemEval at its ratcheted floor; `false_memory_rate` and
+  `current_state_contamination` still 0.
+- Full Today renders with the brain unreachable; no LLM in the planner, the
+  reminder path, the seam or the tick.
+- Every new endpoint is user-scoped through `get_current_user_id`; audited.
+
+**Still deliberately not built:** the contextual bandit (propensity is logged
+under rules so the history is usable when it arrives), a real coding agent
+behind `run_attempt`, LLM task decomposition, and Graphiti — which stays
+benched until memory fails in production rather than in a benchmark.

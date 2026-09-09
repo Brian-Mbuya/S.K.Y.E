@@ -131,6 +131,26 @@ re-litigate them:
 - **Paper ingestion input (M6): uploaded files only.** Accept PDFs and existing
   images captured by the phone's native/AI camera app. Do not add in-app camera
   capture yet; most papers are online and third-party camera views are poorer.
+- **Autonomy stack (ADR 0007).** Adopt: local Postgres as the ledger, the
+  existing FTS+pgvector+RRF retrieval, deterministic temporal recall over
+  `messages`, and later River (prediction) + Vowpal Wabbit (intervention policy,
+  with `DO_NOTHING` first-class). Reject: Graphiti (needs a graph DB — anti-goal
+  and N8; the gap is an entity/relation migration, benchmark first), Letta and
+  Mem0 (second runtime / redundant), Home Assistant and ActivityWatch (blueprint
+  only, no laptop in scope), accessibility-service screen scraping and READ_SMS
+  (rejected permanently). ECC contributes workflow discipline; the safety
+  envelope is CI, which we already own. Self-development ships last and never
+  self-approves changes to the autonomy table, the gates, or its own scope.
+- **Proactivity is opt-in (7G).** `JARVIS_PROACTIVE_ENABLED` defaults to false and
+  the proactive tick is a *separate* APScheduler job from the reminder tick, so a
+  nudge failure can never stop a reminder firing. Nudge wording is a fixed string
+  per action — no model writes push copy.
+- **The client never supplies a situation (7G).** `POST /learning/evaluate` takes no
+  body; context comes from what the phone already sent through the consent
+  boundary. Do not add a context argument to it.
+- **Package-scoped consent (7D, hardened).** For `notifications`, an empty allowlist
+  permits nothing and an event must name its package. Sending less information must
+  never widen what is accepted.
 - **Timetable extraction (M5): preview then confirm.** One cheap structured model
   call produces a flat provider payload; strict Pydantic validation happens in
   Jarvis. The signed preview is user-bound and expires after 30 minutes. Confirm
@@ -147,6 +167,74 @@ re-litigate them:
 - [ ] **M6** — academic core B (the FYP core): ingestion + **OCR escalation** + question
   extraction + **correction UI** + F1 eval. Uploaded PDFs/images only—no camera.
   (a: ingest, b: extract+verify, c: attempts/analytics.)
+- [x] **Phase 7 core** — deterministic planner + Full Today. Six-component priority with
+  weights in one module, free-window computation, hard constraints asserted over the
+  finished plan, session feedback (skips raise priority, never scold), and `planner_runs`
+  logging every candidate's component scores from day one. No LLM in the path.
+- [x] **Phase 7A** — conversation recall (ADR 0007). `recall_conversations` /
+  `list_conversation_days`, deterministic ranges in the user's timezone.
+- [x] **Phase 7B** — self-knowledge + provenance (ADR 0008). `capabilities` synced from
+  the tool registry, `system_changes` parsed from git and classified onto the autonomy
+  table, `deployments` with a rollback target, `memory_sources` recording *why* a fact
+  is believed (stated / extracted / derived), carried forward through supersession.
+  All tools READ. Deploy step: `scripts/ingest_system_changes.py`.
+- [x] **Phase 7C.0** — JarvisMemEval frozen (31 cases, 14 categories) *before* the
+  entity/relation schema, with the 7B baseline recorded: 87.1% overall,
+  `historical_reach` 0%, `false_memory_rate` 0%. Tier 1 is hermetic and gates every
+  push; every metric may only rise and `false_memory_rate` may only fall.
+- [x] **Phase 7C.2** — temporal claims. Explicit retrieval modes (CURRENT / AS_OF /
+  BETWEEN / HISTORY, where CURRENT *rejects* time bounds), four distinct times
+  (recorded / asserted / valid_from / valid_to) with precision, and reconciliation by
+  evidence strength rather than recency (supersedes / contradicts / clarifies /
+  confirms). Same frozen questions: historical_reach 0%→100%, supersession
+  33.3%→100%, false_memory_rate and current_state_contamination held at 0%.
+- [x] **Phase 7C.3** — JarvisMemEval hardened to 43 cases / 20 categories. First run
+  83.7%, which found two real bugs: a retracted claim was reachable as history, and an
+  interval already over when reported stayed current. Both fixed; retraction ≠ retirement,
+  and two equal accounts of a fixed fact stay conflicted rather than resolving by recency.
+  **7C CLOSED.** Native temporal memory passes the frozen suite; further benchmark
+  expansion is deferred until production exposes a new failure class, and Graphiti is
+  benchmarked only if memory starts failing in real use.
+- [x] **Phase 7D (server)** — context bus. `sensor_consent` / `context_events` /
+  `context_snapshots`, privacy boundary enforced in Python: no upload mode permits raw
+  content, forbidden keys refuse the whole payload, deny-by-default consent, ingest
+  idempotent on `event_id` (N6), revocation purges derived data and returns the count.
+  Android collectors are **not** built — that is M4b's track.
+- [x] **Phase 7E** — prediction + intervention policy, shadow mode. Deterministic gates
+  run *before* any model (`suppressed_by` names the one that fired); `DO_NOTHING` is
+  logged like any action so silence is learnable; reward comes from outcomes not taps;
+  `stop_this` outranks confidence for 30 days. River predicts into `predictions` and
+  stays shadow-only until `calibration()` says it beats the base rate over ≥50
+  observations. Bandit **not** built; `propensity` recorded now so the log is usable later.
+  Dependency added: `river` — online learning over one user's stream, pure Python, no service.
+- [x] **Phase 7F** — the self-development *envelope*. Typed change proposal validated
+  before a worktree exists; the diff re-checked against the same rules; gate (ruff+mypy+
+  pytest) in a redacted env with an allowlist; autonomy table where `self_dev` is NEVER
+  and a red gate collapses everything to HUMAN; only docs/tests may self-merge and
+  nothing self-deploys; every attempt recorded in `system_changes` including refusals.
+  **No coding agent is wired in** — `run_attempt` takes the worker as a callable so the
+  envelope is testable against a rogue one.
+- [x] **Phase 7D** — context bus (ADR 0007). The phone sends *derived* features only;
+  the boundary is Python, not a policy document. Deny by default, reject-raw-whole
+  (never strip — stripping teaches the client that sending raw is fine), a closed
+  place vocabulary, no consent mode that permits raw content, and revocation that
+  purges and says how many rows it destroyed. Windowed gauges never sum.
+- [x] **Phase 7E** — prediction, then intervention. Order is **gates → prediction →
+  policy**: a model that never runs cannot talk anyone into being interrupted.
+  `DO_NOTHING` is logged like any other action with the gate that produced it, so
+  `silence_rate` is measurable. Reward comes from outcomes, not taps. River is
+  shadow-only and has not earned calibration.
+- [x] **Phase 7F** — self-development *envelope*, no worker wired in. The safety
+  property is the gate (ruff/mypy/pytest in a redacted env; a timeout is a failure,
+  an empty gate is not green), and the constitutional boundary is two independent
+  mechanisms: `FORBIDDEN_PATHS` and `autonomy.decide` returning NEVER for `self_dev`.
+  Jarvis may improve himself; never his authority to improve himself.
+- [x] **Phase 7G** — the seam (`learning/candidates.py`) and the proactive tick.
+  Deterministic rows in, candidate actions out; **stale context is not context**
+  (`_fresh` is a hard gate, not a discount); `POST /learning/evaluate` takes no body
+  so a client can ask Jarvis to think, never what to think. Proactivity is off by
+  default. **PHASE 7 CLOSED** — 623 tests green, see ROADMAP 7G for the exit gate
+  and the three security holes the review found.
 - [ ] **M7** — **FSRS** review queue (py-fsrs, default params) + greedy time-blocker (if-then intentions).
 - [ ] **M8** — hybrid retrieval (RRF) over notes + past papers.
 - [ ] **M9** — topic ratings (Elo/Bayesian) — **gated: only once ≥100 verified attempts exist**.

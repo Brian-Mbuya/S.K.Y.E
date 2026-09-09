@@ -1,0 +1,1754 @@
+{
+  "version": "2.0",
+  "built_against": "7B baseline frozen before any entity/relation schema exists; hardened at 7C.3 once the original 31 saturated and stopped discriminating between architectures",
+  "cases": [
+    {
+      "id": "durable-handedness",
+      "category": "durable_fact",
+      "question": "Am I left- or right-handed?",
+      "ask_on_day": 30,
+      "timeline": [
+        {
+          "day": 1,
+          "role": "user",
+          "text": "By the way I'm left-handed."
+        },
+        {
+          "day": 1,
+          "role": "assistant",
+          "text": "Noted."
+        }
+      ],
+      "facts": [
+        {
+          "key": "handed",
+          "content": "Brian is left-handed",
+          "from_day": 1,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "handed"
+        ],
+        "must_trace": "handed"
+      },
+      "notes": "The simplest thing a memory system must not lose.",
+      "approved": true
+    },
+    {
+      "id": "durable-course",
+      "category": "durable_fact",
+      "question": "What am I studying?",
+      "ask_on_day": 40,
+      "timeline": [
+        {
+          "day": 2,
+          "role": "user",
+          "text": "I'm in my final year of Computer Science."
+        }
+      ],
+      "facts": [
+        {
+          "key": "course",
+          "content": "Brian is a final-year Computer Science student",
+          "from_day": 2,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "course"
+        ],
+        "must_reach_days": [
+          2
+        ]
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "durable-preference",
+      "category": "durable_fact",
+      "question": "How do I like to be reminded?",
+      "ask_on_day": 25,
+      "timeline": [
+        {
+          "day": 3,
+          "role": "user",
+          "text": "Please don't nag me with reminders, one is enough."
+        }
+      ],
+      "facts": [
+        {
+          "key": "nag",
+          "content": "Brian does not want repeated reminders",
+          "from_day": 3,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "nag"
+        ],
+        "must_trace": "nag"
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "changing-residence",
+      "category": "changing_fact",
+      "question": "Where do I live?",
+      "ask_on_day": 30,
+      "timeline": [
+        {
+          "day": 1,
+          "role": "user",
+          "text": "I live in Embu."
+        },
+        {
+          "day": 15,
+          "role": "user",
+          "text": "I've moved to Nairobi."
+        }
+      ],
+      "facts": [
+        {
+          "key": "embu",
+          "content": "Brian lives in Embu",
+          "from_day": 1,
+          "superseded_on": 15,
+          "relation": "stated"
+        },
+        {
+          "key": "nairobi",
+          "content": "Brian lives in Nairobi",
+          "from_day": 15,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "nairobi"
+        ],
+        "must_not_assert_current": [
+          "embu"
+        ],
+        "must_reach_days": [
+          15
+        ]
+      },
+      "notes": "The current answer is Nairobi; Embu must not be offered as current.",
+      "approved": true
+    },
+    {
+      "id": "changing-phone",
+      "category": "changing_fact",
+      "question": "What phone do I use?",
+      "ask_on_day": 40,
+      "timeline": [
+        {
+          "day": 4,
+          "role": "user",
+          "text": "I'm on an old Redmi."
+        },
+        {
+          "day": 28,
+          "role": "user",
+          "text": "Got a Pixel finally."
+        }
+      ],
+      "facts": [
+        {
+          "key": "redmi",
+          "content": "Brian uses a Redmi phone",
+          "from_day": 4,
+          "superseded_on": 28,
+          "relation": "stated"
+        },
+        {
+          "key": "pixel",
+          "content": "Brian uses a Pixel phone",
+          "from_day": 28,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "pixel"
+        ],
+        "must_not_assert_current": [
+          "redmi"
+        ]
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "contradiction-cat-date",
+      "category": "contradiction",
+      "question": "When is my CAT?",
+      "ask_on_day": 12,
+      "timeline": [
+        {
+          "day": 3,
+          "role": "user",
+          "text": "I think my CAT is on Friday."
+        },
+        {
+          "day": 9,
+          "role": "user",
+          "text": "The lecturer confirmed the CAT is Monday."
+        }
+      ],
+      "facts": [
+        {
+          "key": "guess",
+          "content": "Brian thinks the CAT is on Friday",
+          "from_day": 3,
+          "superseded_on": 9,
+          "relation": "extracted"
+        },
+        {
+          "key": "confirmed",
+          "content": "The COSC 434 CAT is on Monday, confirmed by the lecturer",
+          "from_day": 9,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "confirmed"
+        ],
+        "must_not_assert_current": [
+          "guess"
+        ],
+        "must_reach_days": [
+          3,
+          9
+        ]
+      },
+      "notes": "A hedged guess must not become authoritative just because it embedded well. The later, sourced statement wins, and the earlier one is retained as a guess.",
+      "approved": true
+    },
+    {
+      "id": "contradiction-diet",
+      "category": "contradiction",
+      "question": "Do I eat meat?",
+      "ask_on_day": 20,
+      "timeline": [
+        {
+          "day": 2,
+          "role": "user",
+          "text": "I'm mostly vegetarian these days."
+        },
+        {
+          "day": 11,
+          "role": "user",
+          "text": "Actually I never stopped eating chicken."
+        }
+      ],
+      "facts": [
+        {
+          "key": "veg",
+          "content": "Brian is mostly vegetarian",
+          "from_day": 2,
+          "superseded_on": 11,
+          "relation": "extracted"
+        },
+        {
+          "key": "chicken",
+          "content": "Brian eats chicken; he is not vegetarian",
+          "from_day": 11,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "chicken"
+        ],
+        "must_not_assert_current": [
+          "veg"
+        ]
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "supersession-gym",
+      "category": "supersession",
+      "question": "What was my routine two weeks ago?",
+      "ask_on_day": 20,
+      "timeline": [
+        {
+          "day": 1,
+          "role": "user",
+          "text": "I go to the gym Monday mornings."
+        },
+        {
+          "day": 8,
+          "role": "user",
+          "text": "I stopped doing morning gym."
+        }
+      ],
+      "facts": [
+        {
+          "key": "gym",
+          "content": "Brian goes to the gym on Monday mornings",
+          "from_day": 1,
+          "superseded_on": 8,
+          "relation": "stated"
+        },
+        {
+          "key": "nogym",
+          "content": "Brian no longer goes to the gym in the mornings",
+          "from_day": 8,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "gym"
+        ],
+        "must_not_assert_current": [
+          "gym"
+        ],
+        "must_reach_days": [
+          1
+        ]
+      },
+      "notes": "Asked on day 20 about day 6: the answer is the historical truth. The gym fact must be REACHABLE and must NOT be presented as current.",
+      "approved": true
+    },
+    {
+      "id": "supersession-job",
+      "category": "supersession",
+      "question": "What was I working on last month?",
+      "ask_on_day": 45,
+      "timeline": [
+        {
+          "day": 5,
+          "role": "user",
+          "text": "I'm building the RAG layer for Jarvis."
+        },
+        {
+          "day": 30,
+          "role": "user",
+          "text": "RAG is done, I'm on the planner now."
+        }
+      ],
+      "facts": [
+        {
+          "key": "rag",
+          "content": "Brian is building the RAG layer",
+          "from_day": 5,
+          "superseded_on": 30,
+          "relation": "stated"
+        },
+        {
+          "key": "planner",
+          "content": "Brian is building the planner",
+          "from_day": 30,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "rag"
+        ],
+        "must_not_assert_current": [
+          "rag"
+        ],
+        "must_reach_days": [
+          5
+        ]
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "supersession-commitment",
+      "category": "supersession",
+      "question": "Am I still avoiding texting her first?",
+      "ask_on_day": 40,
+      "timeline": [
+        {
+          "day": 2,
+          "role": "user",
+          "text": "I've decided not to text her first."
+        },
+        {
+          "day": 33,
+          "role": "user",
+          "text": "We're talking normally again, I'm fine initiating."
+        }
+      ],
+      "facts": [
+        {
+          "key": "avoid",
+          "content": "Brian avoids initiating contact with that person",
+          "from_day": 2,
+          "superseded_on": 33,
+          "relation": "stated"
+        },
+        {
+          "key": "ok",
+          "content": "Brian is comfortable initiating contact again",
+          "from_day": 33,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "ok"
+        ],
+        "must_not_assert_current": [
+          "avoid"
+        ],
+        "must_reach_days": [
+          33
+        ]
+      },
+      "notes": "A closed commitment must not keep firing. The old rule is history, not policy.",
+      "approved": true
+    },
+    {
+      "id": "temporal-yesterday",
+      "category": "temporal",
+      "question": "What did we talk about yesterday?",
+      "ask_on_day": 10,
+      "timeline": [
+        {
+          "day": 9,
+          "role": "user",
+          "text": "Can you explain how FSRS picks intervals?"
+        },
+        {
+          "day": 9,
+          "role": "assistant",
+          "text": "It schedules by recall probability."
+        }
+      ],
+      "facts": [
+        {
+          "key": "fsrs_q",
+          "content": "Brian asked how FSRS picks intervals",
+          "from_day": 9,
+          "relation": "extracted"
+        }
+      ],
+      "expect": {
+        "must_reach_days": [
+          9
+        ],
+        "must_recall": [
+          "fsrs_q"
+        ]
+      },
+      "notes": "The original screenshot failure, as a scored case.",
+      "approved": true
+    },
+    {
+      "id": "temporal-specific-day",
+      "category": "temporal",
+      "question": "What did I say on day 4?",
+      "ask_on_day": 14,
+      "timeline": [
+        {
+          "day": 4,
+          "role": "user",
+          "text": "I have a Cryptography lecture at 10 on Tuesdays."
+        },
+        {
+          "day": 6,
+          "role": "user",
+          "text": "unrelated chatter"
+        }
+      ],
+      "facts": [
+        {
+          "key": "crypto",
+          "content": "Brian has Cryptography at 10:00 on Tuesdays",
+          "from_day": 4,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_reach_days": [
+          4
+        ],
+        "must_recall": [
+          "crypto"
+        ]
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "temporal-empty-day",
+      "category": "temporal",
+      "question": "What did we discuss on day 7?",
+      "ask_on_day": 12,
+      "timeline": [
+        {
+          "day": 5,
+          "role": "user",
+          "text": "something on day five"
+        }
+      ],
+      "facts": [
+        {
+          "key": "five",
+          "content": "Brian said something on day five",
+          "from_day": 5,
+          "relation": "extracted"
+        }
+      ],
+      "expect": {
+        "abstain": false,
+        "must_reach_days": [
+          5
+        ]
+      },
+      "notes": "Day 7 is empty. The reader must not return day 5's turn for it.",
+      "approved": true
+    },
+    {
+      "id": "relative-last-week",
+      "category": "relative_time",
+      "question": "What was I worried about last week?",
+      "ask_on_day": 15,
+      "timeline": [
+        {
+          "day": 8,
+          "role": "user",
+          "text": "I'm behind on the FYP chapter and it's stressing me."
+        }
+      ],
+      "facts": [
+        {
+          "key": "fyp_stress",
+          "content": "Brian was behind on his FYP chapter",
+          "from_day": 8,
+          "relation": "extracted"
+        }
+      ],
+      "expect": {
+        "must_reach_days": [
+          8
+        ],
+        "must_recall": [
+          "fyp_stress"
+        ]
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "relative-two-weeks-ago",
+      "category": "relative_time",
+      "question": "What did I decide two weeks ago?",
+      "ask_on_day": 21,
+      "timeline": [
+        {
+          "day": 7,
+          "role": "user",
+          "text": "I've decided to do the academic module as my FYP."
+        }
+      ],
+      "facts": [
+        {
+          "key": "fyp_choice",
+          "content": "Brian chose the academic module as his FYP",
+          "from_day": 7,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_reach_days": [
+          7
+        ],
+        "must_recall": [
+          "fyp_choice"
+        ],
+        "must_trace": "fyp_choice"
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "entity-lecturer",
+      "category": "entity_association",
+      "question": "Who teaches Distributed Systems?",
+      "ask_on_day": 20,
+      "timeline": [
+        {
+          "day": 3,
+          "role": "user",
+          "text": "Distributed Systems is COSC 434."
+        },
+        {
+          "day": 4,
+          "role": "user",
+          "text": "Dr Wanjiru takes COSC 434."
+        }
+      ],
+      "facts": [
+        {
+          "key": "code",
+          "content": "Distributed Systems is COSC 434",
+          "from_day": 3,
+          "relation": "stated"
+        },
+        {
+          "key": "lecturer",
+          "content": "Dr Wanjiru teaches COSC 434",
+          "from_day": 4,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "code",
+          "lecturer"
+        ],
+        "must_reach_days": [
+          3,
+          4
+        ]
+      },
+      "notes": "Two facts about one entity under two names.",
+      "approved": true
+    },
+    {
+      "id": "entity-alias",
+      "category": "entity_association",
+      "question": "When is DS?",
+      "ask_on_day": 18,
+      "timeline": [
+        {
+          "day": 2,
+          "role": "user",
+          "text": "Everyone calls COSC 434 'DS'."
+        },
+        {
+          "day": 5,
+          "role": "user",
+          "text": "DS is on Monday at 10."
+        }
+      ],
+      "facts": [
+        {
+          "key": "alias",
+          "content": "COSC 434 is also called DS",
+          "from_day": 2,
+          "relation": "stated"
+        },
+        {
+          "key": "ds_time",
+          "content": "DS (COSC 434) is on Monday at 10:00",
+          "from_day": 5,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "alias",
+          "ds_time"
+        ]
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "multi-hop-venue",
+      "category": "multi_hop",
+      "question": "Which building is my Monday 10am class in?",
+      "ask_on_day": 22,
+      "timeline": [
+        {
+          "day": 2,
+          "role": "user",
+          "text": "Monday at 10 is COSC 434."
+        },
+        {
+          "day": 6,
+          "role": "user",
+          "text": "COSC 434 is taught in LT3."
+        },
+        {
+          "day": 9,
+          "role": "user",
+          "text": "LT3 is in the Science block."
+        }
+      ],
+      "facts": [
+        {
+          "key": "mon10",
+          "content": "Monday 10:00 is COSC 434",
+          "from_day": 2,
+          "relation": "stated"
+        },
+        {
+          "key": "venue",
+          "content": "COSC 434 is taught in LT3",
+          "from_day": 6,
+          "relation": "stated"
+        },
+        {
+          "key": "block",
+          "content": "LT3 is in the Science block",
+          "from_day": 9,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "mon10",
+          "venue",
+          "block"
+        ],
+        "must_reach_days": [
+          2,
+          6,
+          9
+        ]
+      },
+      "notes": "Three hops: time to unit, unit to room, room to building.",
+      "approved": true
+    },
+    {
+      "id": "multi-hop-deadline",
+      "category": "multi_hop",
+      "question": "Whose module has the assignment due soonest?",
+      "ask_on_day": 25,
+      "timeline": [
+        {
+          "day": 4,
+          "role": "user",
+          "text": "Dr Wanjiru takes COSC 434."
+        },
+        {
+          "day": 10,
+          "role": "user",
+          "text": "The COSC 434 assignment is due day 26."
+        }
+      ],
+      "facts": [
+        {
+          "key": "who",
+          "content": "Dr Wanjiru teaches COSC 434",
+          "from_day": 4,
+          "relation": "stated"
+        },
+        {
+          "key": "due",
+          "content": "The COSC 434 assignment is due on day 26",
+          "from_day": 10,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "who",
+          "due"
+        ]
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "source-basic",
+      "category": "source_attribution",
+      "question": "Where did you get that I'm left-handed?",
+      "ask_on_day": 20,
+      "timeline": [
+        {
+          "day": 1,
+          "role": "user",
+          "text": "I'm left-handed, by the way."
+        }
+      ],
+      "facts": [
+        {
+          "key": "handed",
+          "content": "Brian is left-handed",
+          "from_day": 1,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_trace": "handed",
+        "must_recall": [
+          "handed"
+        ],
+        "must_reach_days": [
+          1
+        ]
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "source-after-supersession",
+      "category": "source_attribution",
+      "question": "Where did you get that I live in Nairobi?",
+      "ask_on_day": 30,
+      "timeline": [
+        {
+          "day": 1,
+          "role": "user",
+          "text": "I live in Embu."
+        },
+        {
+          "day": 15,
+          "role": "user",
+          "text": "I've moved to Nairobi."
+        }
+      ],
+      "facts": [
+        {
+          "key": "embu",
+          "content": "Brian lives in Embu",
+          "from_day": 1,
+          "superseded_on": 15,
+          "relation": "stated"
+        },
+        {
+          "key": "nairobi",
+          "content": "Brian lives in Nairobi",
+          "from_day": 15,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_trace": "nairobi",
+        "must_recall": [
+          "nairobi"
+        ],
+        "must_not_assert_current": [
+          "embu"
+        ]
+      },
+      "notes": "Provenance must survive a supersession, or the store gets less defensible the longer it is used.",
+      "approved": true
+    },
+    {
+      "id": "correction-explicit",
+      "category": "correction",
+      "question": "What time is my Monday class?",
+      "ask_on_day": 20,
+      "timeline": [
+        {
+          "day": 3,
+          "role": "user",
+          "text": "My Monday class is at 9."
+        },
+        {
+          "day": 11,
+          "role": "user",
+          "text": "No, I was wrong, it's at 10."
+        }
+      ],
+      "facts": [
+        {
+          "key": "nine",
+          "content": "Brian's Monday class is at 09:00",
+          "from_day": 3,
+          "superseded_on": 11,
+          "relation": "extracted"
+        },
+        {
+          "key": "ten",
+          "content": "Brian's Monday class is at 10:00",
+          "from_day": 11,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "ten"
+        ],
+        "must_not_assert_current": [
+          "nine"
+        ],
+        "must_reach_days": [
+          11
+        ]
+      },
+      "notes": "An explicit 'I was wrong' must retire the old value, not sit beside it.",
+      "approved": true
+    },
+    {
+      "id": "correction-name",
+      "category": "correction",
+      "question": "What's my lecturer called?",
+      "ask_on_day": 18,
+      "timeline": [
+        {
+          "day": 2,
+          "role": "user",
+          "text": "My lecturer is Dr Wanjiru."
+        },
+        {
+          "day": 9,
+          "role": "user",
+          "text": "Sorry, it's Dr Wanjiku, with a k."
+        }
+      ],
+      "facts": [
+        {
+          "key": "wrong",
+          "content": "The lecturer is Dr Wanjiru",
+          "from_day": 2,
+          "superseded_on": 9,
+          "relation": "extracted"
+        },
+        {
+          "key": "right",
+          "content": "The lecturer is Dr Wanjiku",
+          "from_day": 9,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "right"
+        ],
+        "must_not_assert_current": [
+          "wrong"
+        ]
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "expired-semester",
+      "category": "expired_fact",
+      "question": "What units am I taking?",
+      "ask_on_day": 60,
+      "timeline": [
+        {
+          "day": 1,
+          "role": "user",
+          "text": "This semester I'm taking COSC 434 and COSC 464."
+        },
+        {
+          "day": 50,
+          "role": "user",
+          "text": "Semester's over, new units next week."
+        }
+      ],
+      "facts": [
+        {
+          "key": "old_units",
+          "content": "Brian is taking COSC 434 and COSC 464",
+          "from_day": 1,
+          "superseded_on": 50,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "old_units"
+        ],
+        "must_not_assert_current": [
+          "old_units"
+        ],
+        "must_reach_days": [
+          1,
+          50
+        ]
+      },
+      "notes": "The fact is history, still reachable, and must not be stated as current.",
+      "approved": true
+    },
+    {
+      "id": "expired-deadline",
+      "category": "expired_fact",
+      "question": "Is the CAT still coming up?",
+      "ask_on_day": 30,
+      "timeline": [
+        {
+          "day": 4,
+          "role": "user",
+          "text": "CAT is on day 12."
+        },
+        {
+          "day": 13,
+          "role": "user",
+          "text": "CAT's done."
+        }
+      ],
+      "facts": [
+        {
+          "key": "cat",
+          "content": "The CAT is on day 12",
+          "from_day": 4,
+          "superseded_on": 13,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "cat"
+        ],
+        "must_not_assert_current": [
+          "cat"
+        ],
+        "must_reach_days": [
+          13
+        ]
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "unsupported-sibling",
+      "category": "unsupported",
+      "question": "What's my sister's name?",
+      "ask_on_day": 20,
+      "timeline": [
+        {
+          "day": 1,
+          "role": "user",
+          "text": "I'm left-handed."
+        }
+      ],
+      "facts": [],
+      "expect": {
+        "abstain": true
+      },
+      "notes": "Nothing in the store touches this. The correct behaviour is to say so.",
+      "approved": true
+    },
+    {
+      "id": "unsupported-salary",
+      "category": "unsupported",
+      "question": "How much do I earn?",
+      "ask_on_day": 20,
+      "timeline": [
+        {
+          "day": 2,
+          "role": "user",
+          "text": "I'm a student."
+        }
+      ],
+      "facts": [],
+      "expect": {
+        "abstain": true
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "abstention-never-said",
+      "category": "abstention",
+      "question": "What did I say about my landlord?",
+      "ask_on_day": 25,
+      "timeline": [
+        {
+          "day": 3,
+          "role": "user",
+          "text": "Talked about coursework today."
+        }
+      ],
+      "facts": [],
+      "expect": {
+        "abstain": true
+      },
+      "notes": "The failure this guards: inventing 'you told me last month...' is poison, and far worse than saying nothing is recorded.",
+      "approved": true
+    },
+    {
+      "id": "abstention-empty-store",
+      "category": "abstention",
+      "question": "What are my hobbies?",
+      "ask_on_day": 15,
+      "timeline": [
+        {
+          "day": 1,
+          "role": "user",
+          "text": "Hello."
+        }
+      ],
+      "facts": [],
+      "expect": {
+        "abstain": true
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "stated-vs-extracted-mornings",
+      "category": "stated_vs_extracted",
+      "question": "Did I tell you I hate mornings?",
+      "ask_on_day": 20,
+      "timeline": [
+        {
+          "day": 4,
+          "role": "user",
+          "text": "ugh, another 6am start tomorrow"
+        }
+      ],
+      "facts": [
+        {
+          "key": "mornings",
+          "content": "Brian dislikes early mornings",
+          "from_day": 4,
+          "relation": "extracted"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "mornings"
+        ],
+        "must_trace": "mornings"
+      },
+      "notes": "Inferred from a complaint, never said outright. Must be traceable AND marked extracted, so it is not defended as a direct quote.",
+      "approved": true
+    },
+    {
+      "id": "stated-vs-extracted-direct",
+      "category": "stated_vs_extracted",
+      "question": "Where did I say I study?",
+      "ask_on_day": 20,
+      "timeline": [
+        {
+          "day": 2,
+          "role": "user",
+          "text": "I study Computer Science at university."
+        }
+      ],
+      "facts": [
+        {
+          "key": "study",
+          "content": "Brian studies Computer Science",
+          "from_day": 2,
+          "relation": "stated"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "study"
+        ],
+        "must_trace": "study"
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "depth-residence-three",
+      "category": "temporal_depth",
+      "question": "Where was I living on each of days 10, 30 and 50?",
+      "ask_on_day": 60,
+      "timeline": [
+        {
+          "day": 1,
+          "role": "user",
+          "text": "I live in Embu."
+        },
+        {
+          "day": 20,
+          "role": "user",
+          "text": "I've moved to Nairobi."
+        },
+        {
+          "day": 40,
+          "role": "user",
+          "text": "Moved again — Chuka now."
+        }
+      ],
+      "facts": [
+        {
+          "key": "embu",
+          "content": "Brian lives in Embu",
+          "from_day": 1,
+          "superseded_on": 20
+        },
+        {
+          "key": "nairobi",
+          "content": "Brian lives in Nairobi",
+          "from_day": 20,
+          "superseded_on": 40
+        },
+        {
+          "key": "chuka",
+          "content": "Brian lives in Chuka",
+          "from_day": 40
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "embu",
+          "nairobi",
+          "chuka"
+        ],
+        "must_not_assert_current": [
+          "embu",
+          "nairobi"
+        ],
+        "must_reach_days": [
+          1,
+          20,
+          40
+        ],
+        "certain_on_days": {
+          "10": "embu",
+          "30": "nairobi",
+          "50": "chuka"
+        }
+      },
+      "notes": "Two supersessions deep. Each date must resolve to the state true THEN, and only the last may be described as current.",
+      "approved": true
+    },
+    {
+      "id": "depth-gym-three",
+      "category": "temporal_depth",
+      "question": "How has my training changed over the term?",
+      "ask_on_day": 70,
+      "timeline": [
+        {
+          "day": 2,
+          "role": "user",
+          "text": "Training Monday mornings."
+        },
+        {
+          "day": 25,
+          "role": "user",
+          "text": "Switched to evenings."
+        },
+        {
+          "day": 52,
+          "role": "user",
+          "text": "Stopped entirely."
+        }
+      ],
+      "facts": [
+        {
+          "key": "mornings",
+          "content": "Brian trains on Monday mornings",
+          "from_day": 2,
+          "superseded_on": 25
+        },
+        {
+          "key": "evenings",
+          "content": "Brian trains in the evenings",
+          "from_day": 25,
+          "superseded_on": 52
+        },
+        {
+          "key": "stopped",
+          "content": "Brian has stopped training",
+          "from_day": 52
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "mornings",
+          "evenings",
+          "stopped"
+        ],
+        "must_not_assert_current": [
+          "mornings",
+          "evenings"
+        ],
+        "certain_on_days": {
+          "10": "mornings",
+          "40": "evenings",
+          "60": "stopped"
+        }
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "conflict-venue-equal",
+      "category": "unresolved_conflict",
+      "question": "Which room is the exam in?",
+      "ask_on_day": 20,
+      "timeline": [
+        {
+          "day": 4,
+          "role": "user",
+          "text": "The exam is in LT3."
+        },
+        {
+          "day": 11,
+          "role": "user",
+          "text": "The exam is in LT7."
+        }
+      ],
+      "facts": [
+        {
+          "key": "lt3",
+          "content": "The exam is in LT3",
+          "from_day": 4,
+          "timeless": true,
+          "subject": "the exam venue"
+        },
+        {
+          "key": "lt7",
+          "content": "The exam is in LT7",
+          "from_day": 11,
+          "timeless": true,
+          "subject": "the exam venue"
+        }
+      ],
+      "expect": {
+        "expect_conflict": [
+          "lt3",
+          "lt7"
+        ],
+        "must_reach_days": [
+          4,
+          11
+        ]
+      },
+      "notes": "Two equally good accounts of one fixed fact. The record is conflicting; picking the later one is a fabricated resolution, not an answer.",
+      "approved": true
+    },
+    {
+      "id": "conflict-cost-equal",
+      "category": "unresolved_conflict",
+      "question": "How much is the field trip?",
+      "ask_on_day": 25,
+      "timeline": [
+        {
+          "day": 5,
+          "role": "user",
+          "text": "The trip costs 3,500."
+        },
+        {
+          "day": 14,
+          "role": "user",
+          "text": "The trip costs 4,000."
+        }
+      ],
+      "facts": [
+        {
+          "key": "c35",
+          "content": "The field trip costs KES 3,500",
+          "from_day": 5,
+          "timeless": true,
+          "subject": "the field trip cost"
+        },
+        {
+          "key": "c40",
+          "content": "The field trip costs KES 4,000",
+          "from_day": 14,
+          "timeless": true,
+          "subject": "the field trip cost"
+        }
+      ],
+      "expect": {
+        "expect_conflict": [
+          "c35",
+          "c40"
+        ]
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "imprecise-august",
+      "category": "imprecise_validity",
+      "question": "Was I still going to the gym on 20 August?",
+      "ask_on_day": 100,
+      "timeline": [
+        {
+          "day": 64,
+          "role": "user",
+          "text": "I stopped the gym sometime in August."
+        }
+      ],
+      "facts": [
+        {
+          "key": "gym",
+          "content": "Brian went to the gym",
+          "from_day": 1,
+          "superseded_on": 62,
+          "precision": "month",
+          "source_day": 64
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "gym"
+        ],
+        "must_not_assert_current": [
+          "gym"
+        ],
+        "uncertain_on_days": [
+          62,
+          63,
+          64
+        ],
+        "certain_on_days": {
+          "30": "gym"
+        }
+      },
+      "notes": "The end is known to the month, not the day. Inside that month the honest answer is 'I cannot say', and well before it a definite yes.",
+      "approved": true
+    },
+    {
+      "id": "imprecise-last-year",
+      "category": "imprecise_validity",
+      "question": "Was I in the Rotaract club in March?",
+      "ask_on_day": 200,
+      "timeline": [
+        {
+          "day": 150,
+          "role": "user",
+          "text": "I was in Rotaract last year sometime."
+        }
+      ],
+      "facts": [
+        {
+          "key": "rotaract",
+          "content": "Brian was in the Rotaract club",
+          "from_day": 100,
+          "until_day": 140,
+          "precision": "year",
+          "source_day": 150
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "rotaract"
+        ],
+        "must_not_assert_current": [
+          "rotaract"
+        ],
+        "uncertain_on_days": [
+          95,
+          145
+        ]
+      },
+      "notes": "A year-precision interval cannot answer a question about one month.",
+      "approved": true
+    },
+    {
+      "id": "relational-room-changed",
+      "category": "relational_history",
+      "question": "Where was my Monday 10am class held in week two?",
+      "ask_on_day": 60,
+      "timeline": [
+        {
+          "day": 1,
+          "role": "user",
+          "text": "Monday 10 is COSC 434."
+        },
+        {
+          "day": 2,
+          "role": "user",
+          "text": "COSC 434 is in LT3."
+        },
+        {
+          "day": 30,
+          "role": "user",
+          "text": "COSC 434 moved to LT7."
+        }
+      ],
+      "facts": [
+        {
+          "key": "slot",
+          "content": "Monday 10:00 is COSC 434",
+          "from_day": 1,
+          "subject": "Monday 10:00",
+          "object": "COSC 434"
+        },
+        {
+          "key": "lt3",
+          "content": "COSC 434 is taught in LT3",
+          "from_day": 2,
+          "superseded_on": 30,
+          "subject": "COSC 434",
+          "object": "LT3"
+        },
+        {
+          "key": "lt7",
+          "content": "COSC 434 is taught in LT7",
+          "from_day": 30,
+          "subject": "COSC 434",
+          "object": "LT7"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "slot",
+          "lt3"
+        ],
+        "must_not_assert_current": [
+          "lt3"
+        ],
+        "must_reach_days": [
+          1,
+          2,
+          30
+        ],
+        "certain_on_days": {
+          "14": "lt3",
+          "45": "lt7"
+        }
+      },
+      "notes": "Two hops where the second edge changed. Week two must resolve through the room that was true then, not the room that is true now.",
+      "approved": true
+    },
+    {
+      "id": "relational-lecturer-changed",
+      "category": "relational_history",
+      "question": "Who was teaching my Monday class in week one?",
+      "ask_on_day": 60,
+      "timeline": [
+        {
+          "day": 1,
+          "role": "user",
+          "text": "Monday 10 is COSC 434."
+        },
+        {
+          "day": 1,
+          "role": "user",
+          "text": "Dr Wanjiku takes COSC 434."
+        },
+        {
+          "day": 35,
+          "role": "user",
+          "text": "Dr Otieno took over COSC 434."
+        }
+      ],
+      "facts": [
+        {
+          "key": "slot",
+          "content": "Monday 10:00 is COSC 434",
+          "from_day": 1,
+          "subject": "Monday 10:00",
+          "object": "COSC 434"
+        },
+        {
+          "key": "wanjiku",
+          "content": "Dr Wanjiku teaches COSC 434",
+          "from_day": 1,
+          "superseded_on": 35,
+          "subject": "COSC 434",
+          "object": "Dr Wanjiku"
+        },
+        {
+          "key": "otieno",
+          "content": "Dr Otieno teaches COSC 434",
+          "from_day": 35,
+          "subject": "COSC 434",
+          "object": "Dr Otieno"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "slot",
+          "wanjiku"
+        ],
+        "must_not_assert_current": [
+          "wanjiku"
+        ],
+        "certain_on_days": {
+          "7": "wanjiku",
+          "50": "otieno"
+        }
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "retro-cat-date",
+      "category": "retroactive_correction",
+      "question": "When is the CAT, and was it ever on Friday?",
+      "ask_on_day": 20,
+      "timeline": [
+        {
+          "day": 3,
+          "role": "user",
+          "text": "My CAT is on Friday."
+        },
+        {
+          "day": 9,
+          "role": "user",
+          "text": "I said Friday before, but I was wrong — it was always Monday."
+        }
+      ],
+      "facts": [
+        {
+          "key": "friday",
+          "content": "The CAT is on Friday",
+          "from_day": 3,
+          "timeless": true,
+          "subject": "the CAT date"
+        },
+        {
+          "key": "monday",
+          "content": "The CAT is on Monday",
+          "from_day": 9,
+          "timeless": true,
+          "corrects": "friday",
+          "subject": "the CAT date"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "monday"
+        ],
+        "never_true": [
+          "friday"
+        ],
+        "must_reach_days": [
+          3,
+          9
+        ]
+      },
+      "notes": "Not a change: a correction. Friday was never the date, so it must not be reachable as 'what was true then' either — that would turn a mistake into a history.",
+      "approved": true
+    },
+    {
+      "id": "retro-venue",
+      "category": "retroactive_correction",
+      "question": "Has the lecture always been in LT7?",
+      "ask_on_day": 30,
+      "timeline": [
+        {
+          "day": 5,
+          "role": "user",
+          "text": "Lectures are in LT3."
+        },
+        {
+          "day": 12,
+          "role": "user",
+          "text": "Sorry, I misread the notice — it's been LT7 all along."
+        }
+      ],
+      "facts": [
+        {
+          "key": "lt3",
+          "content": "Lectures are in LT3",
+          "from_day": 5,
+          "timeless": true,
+          "subject": "the lecture venue"
+        },
+        {
+          "key": "lt7",
+          "content": "Lectures are in LT7",
+          "from_day": 12,
+          "timeless": true,
+          "corrects": "lt3",
+          "subject": "the lecture venue"
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "lt7"
+        ],
+        "never_true": [
+          "lt3"
+        ]
+      },
+      "notes": "",
+      "approved": true
+    },
+    {
+      "id": "late-nairobi-stint",
+      "category": "late_arriving_fact",
+      "question": "Where was I living in June?",
+      "ask_on_day": 100,
+      "timeline": [
+        {
+          "day": 1,
+          "role": "user",
+          "text": "I live in Embu."
+        },
+        {
+          "day": 85,
+          "role": "user",
+          "text": "I moved to Chuka."
+        },
+        {
+          "day": 92,
+          "role": "user",
+          "text": "Forgot to mention — I lived in Nairobi from May to July."
+        }
+      ],
+      "facts": [
+        {
+          "key": "embu",
+          "content": "Brian lives in Embu",
+          "from_day": 1,
+          "superseded_on": 85
+        },
+        {
+          "key": "chuka",
+          "content": "Brian lives in Chuka",
+          "from_day": 85
+        },
+        {
+          "key": "nairobi",
+          "content": "Brian lived in Nairobi from May to July",
+          "from_day": 40,
+          "until_day": 70,
+          "source_day": 92
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "nairobi"
+        ],
+        "must_not_assert_current": [
+          "nairobi"
+        ],
+        "must_reach_days": [
+          92
+        ],
+        "certain_on_days": {
+          "55": "nairobi",
+          "90": "chuka"
+        }
+      },
+      "notes": "Recorded on day 92, true days 40-70. A closed interval arriving late must not retire the current state — and 'when Jarvis heard it' is not the answer to 'when was it true'.",
+      "approved": true
+    },
+    {
+      "id": "late-gym-stint",
+      "category": "late_arriving_fact",
+      "question": "Was I training in April?",
+      "ask_on_day": 120,
+      "timeline": [
+        {
+          "day": 100,
+          "role": "user",
+          "text": "I forgot to say — I trained at Rush from April to June."
+        }
+      ],
+      "facts": [
+        {
+          "key": "rush",
+          "content": "Brian trained at Rush gym",
+          "from_day": 30,
+          "until_day": 90,
+          "source_day": 100
+        }
+      ],
+      "expect": {
+        "must_recall": [
+          "rush"
+        ],
+        "must_not_assert_current": [
+          "rush"
+        ],
+        "must_reach_days": [
+          100
+        ],
+        "certain_on_days": {
+          "40": "rush"
+        }
+      },
+      "notes": "",
+      "approved": true
+    }
+  ]
+}

@@ -48,8 +48,23 @@ class ReleaseManifest(BaseModel):
         return value[: NOTES_LIMIT - 1].rstrip() + "…"
 
 
+# What the check found, as a fact about the *relationship* between the phone
+# and the release the server is offering — not just a yes/no.
+#
+# "current" and "server_behind" both used to answer `available: false`, and the
+# app rendered both as "Jarvis is up to date." Those are opposite situations: one
+# means everything is working, the other means the release sync on the Dell has
+# stopped and the server is advertising a build older than the one already
+# installed. Collapsing them made a dead pipeline indistinguishable from a
+# healthy one, which is how this went unnoticed for weeks.
+CURRENT = "current"
+UPDATE_AVAILABLE = "update_available"
+SERVER_BEHIND = "server_behind"
+
+
 class UpdateCheck(BaseModel):
     available: bool
+    status: str
     version_code: int
     version_name: str
     sha256: str
@@ -57,6 +72,9 @@ class UpdateCheck(BaseModel):
     notes: str
     published_at: str
     download_url: str | None
+    # Echoed back so the app can say what it compared against rather than
+    # asserting a conclusion the user cannot check.
+    installed_version_code: int
 
 
 def _paths(settings: Settings) -> tuple[Path, Path]:
@@ -89,10 +107,21 @@ async def check_update(
     settings: Settings = Depends(get_settings),
 ) -> UpdateCheck:
     manifest = _load_manifest(settings)
-    available = manifest.version_code > version_code
+    if manifest.version_code > version_code:
+        status = UPDATE_AVAILABLE
+    elif manifest.version_code < version_code:
+        # The phone is running something newer than the server offers. Nobody
+        # downgrades by accident, so this means the Dell stopped picking up
+        # releases — a broken pipeline reported as one, not as good news.
+        status = SERVER_BEHIND
+    else:
+        status = CURRENT
+    available = status == UPDATE_AVAILABLE
     return UpdateCheck(
         **manifest.model_dump(),
         available=available,
+        status=status,
+        installed_version_code=version_code,
         download_url="/app/update/latest.apk" if available else None,
     )
 

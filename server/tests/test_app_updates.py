@@ -48,6 +48,53 @@ def test_check_reports_available(client: TestClient, tmp_path: Path) -> None:
         get_settings.cache_clear()
 
 
+def test_a_server_offering_an_older_build_says_so_instead_of_up_to_date(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """The failure that hid for weeks: a dead release sync looked like good news.
+
+    When the Dell stops pulling releases, its manifest keeps describing a build
+    the phone has already installed or passed. ``available: false`` was the only
+    signal, and the app rendered it as "Jarvis is up to date." — so a pipeline
+    that had not produced anything since Phase 4 reported itself as healthy.
+    Nobody downgrades by accident, so a server offering something older than the
+    installed build is a broken pipeline and has to be named as one.
+    """
+    _release(tmp_path, version_code=7)
+    settings = get_settings()
+    original = settings.android_update_dir
+    settings.android_update_dir = str(tmp_path)
+    try:
+        body = client.get("/app/update/check", params={"version_code": 19}).json()
+        assert body["available"] is False
+        assert body["status"] == "server_behind"
+        # Both halves of the comparison come back, so the app can show its
+        # working rather than asserting a conclusion the user cannot check.
+        assert body["version_code"] == 7
+        assert body["installed_version_code"] == 19
+    finally:
+        settings.android_update_dir = original
+
+
+def test_the_three_outcomes_are_distinguishable(client: TestClient, tmp_path: Path) -> None:
+    _release(tmp_path, version_code=7)
+    settings = get_settings()
+    original = settings.android_update_dir
+    settings.android_update_dir = str(tmp_path)
+    try:
+        assert client.get("/app/update/check", params={"version_code": 1}).json()["status"] == (
+            "update_available"
+        )
+        assert client.get("/app/update/check", params={"version_code": 7}).json()["status"] == (
+            "current"
+        )
+        assert client.get("/app/update/check", params={"version_code": 9}).json()["status"] == (
+            "server_behind"
+        )
+    finally:
+        settings.android_update_dir = original
+
+
 def test_check_reports_current(client: TestClient, tmp_path: Path) -> None:
     _release(tmp_path)
     settings = get_settings()

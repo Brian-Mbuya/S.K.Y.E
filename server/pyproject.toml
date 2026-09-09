@@ -27,6 +27,9 @@ dependencies = [
     # Free CPU OCR tier for printed scans, before the paid multimodal one.
     "pytesseract>=0.3.10",
     "pillow>=10.3",
+    # Online/incremental learning for next-action prediction. Pure Python, no
+    # service, and degrades to a prior when absent (app/learning/predictor.py).
+    "river>=0.21",
 ]
 
 # PEP 735 dependency group; `uv sync --dev` installs these.

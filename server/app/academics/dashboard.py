@@ -15,13 +15,37 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.academics.schemas import TodayOverview, UnitCard
 from app.academics.service import _next_occurrence, next_class, today_classes, upcoming_deadlines
 from app.models import Attempt, Course, Document, Question, TimetableEvent
+from app.planner.service import get_plan, reviews_due
 
 
 async def today_overview(session: AsyncSession, user_id: str) -> TodayOverview:
+    """Full Today in one query pass, with no model call anywhere in it.
+
+    The focus strip is read, never generated: building a plan is a write, and a
+    screen that silently replans every time it is opened would make the plan
+    change under the user while they read it.
+    """
+    plan = await get_plan(session, user_id)
     return TodayOverview(
         next_class=await next_class(session, user_id),
         today_classes=await today_classes(session, user_id),
         deadlines=await upcoming_deadlines(session, user_id, days=14),
+        focus=[
+            {
+                "id": item.id,
+                "title": item.title,
+                "kind": item.kind,
+                "start": item.start_at.isoformat(),
+                "end": item.end_at.isoformat(),
+                "minutes": item.minutes,
+                "status": item.status,
+                "why": item.reasons,
+            }
+            for item in plan.items
+        ],
+        reviews_due=await reviews_due(session, user_id),
+        free_minutes=plan.free_minutes,
+        scheduled_minutes=plan.scheduled_minutes,
     )
 
 

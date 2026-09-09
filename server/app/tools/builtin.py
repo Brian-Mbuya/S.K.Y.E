@@ -10,9 +10,11 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import or_, select
 
+from app.memory.claims import retire_claim
 from app.memory.embeddings import safe_embed
 from app.models import Memory, Note, Preference, Profile, Reminder, Task
 from app.permissions.policy import Risk
+from app.self_knowledge.provenance import STATED, record_source
 from app.tools.registry import ToolContext, jarvis_tool
 
 
@@ -89,6 +91,20 @@ async def remember(fact: str, ctx: ToolContext) -> dict[str, str]:
     )
     ctx.session.add(memory)
     await ctx.session.flush()
+    # The user said this in so many words, so the relation is "stated" — the
+    # strongest kind of evidence a memory can carry.
+    if ctx.message_id:
+        memory.source_message_id = ctx.message_id
+        await record_source(
+            ctx.session,
+            user_id=ctx.user_id,
+            memory_id=memory.id,
+            source_type="message",
+            source_id=ctx.message_id,
+            relation=STATED,
+            excerpt=fact,
+        )
+        await ctx.session.flush()
     return {"id": memory.id, "remembered": fact}
 
 
@@ -103,7 +119,9 @@ async def forget(query: str, ctx: ToolContext) -> dict[str, int]:
     rows = (await ctx.session.execute(stmt)).scalars().all()
     now = datetime.now(UTC)
     for memory in rows:
-        memory.valid_to = now
+        # Through retire_claim, so the temporal layer closes with the memory.
+        # Two places deciding what is still true is two places to disagree.
+        await retire_claim(ctx.session, ctx.user_id, memory_id=memory.id, at=now)
     await ctx.session.flush()
     return {"forgotten": len(rows)}
 
