@@ -30,6 +30,7 @@ from sqlalchemy.pool import StaticPool
 
 import app.academics.assistant_tools  # noqa: F401  -- register the academic CRUD tools
 import app.academics.tools  # noqa: F401  -- register the academic read tools
+import app.context.tools  # noqa: F401  -- registers the context tools
 import app.memory.recall  # noqa: F401  -- register the conversation-history tools
 import app.models  # noqa: F401  -- register ORM tables on Base.metadata
 import app.planner.tools  # noqa: F401  -- register the planner tools

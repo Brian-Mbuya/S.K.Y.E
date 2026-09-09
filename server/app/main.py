@@ -28,6 +28,7 @@ from app.brain.model_check import verify_model_ids
 from app.brain.model_config import load_models
 from app.chat import router as chat_router
 from app.config import Settings, get_settings
+from app.context.api import router as context_router
 from app.conversations import router as conversations_router
 from app.db import get_session
 from app.devices import router as devices_router
@@ -69,6 +70,7 @@ app.include_router(actions_router)
 app.include_router(ingest_router)
 app.include_router(document_review_router)
 app.include_router(questions_router)
+app.include_router(context_router)
 app.include_router(planner_router)
 app.include_router(self_router)
 app.include_router(study_router)

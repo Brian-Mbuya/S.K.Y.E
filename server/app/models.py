@@ -1304,3 +1304,99 @@ class ClaimRelation(Base):
     relation: Mapped[str] = mapped_column(String(16), index=True)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# --- Phase 7D: context and consent ---------------------------------------------
+
+
+class SensorConsent(Base):
+    """What Jarvis is allowed to observe, as data rather than as a setting.
+
+    Consent has to be enforceable, which means it has to be queryable. A rule
+    living in a config file or a prompt is a rule nothing checks at the moment an
+    event arrives.
+
+    ``upload_mode`` is the load-bearing column. ``features_only`` means the
+    device may send derived numbers — ``social_screen_minutes_30m=22`` — and
+    never the raw material they came from. There is deliberately no mode that
+    permits raw coordinates or message text.
+    """
+
+    __tablename__ = "sensor_consent"
+    __table_args__ = (UniqueConstraint("user_id", "source", name="uq_sensor_consent_user_source"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    # app_usage | screen | notifications | place | activity | device | finance
+    source: Mapped[str] = mapped_column(String(32), index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    purpose: Mapped[str] = mapped_column(String(255), default="")
+    # features_only | none. There is no "raw".
+    upload_mode: Mapped[str] = mapped_column(String(16), default="features_only")
+    on_device_retention_hours: Mapped[int] = mapped_column(Integer, default=24)
+    server_retention_days: Mapped[int] = mapped_column(Integer, default=90)
+    # Which apps this source may report at all, when it reports per-app things.
+    package_allowlist: Mapped[Any] = mapped_column(JSON, default=list)
+    policy_version: Mapped[int] = mapped_column(Integer, default=1)
+    granted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class ContextEvent(Base):
+    """One normalised observation about the user's situation.
+
+    Append-only, and idempotent on ``event_id`` (N6): the phone drains an outbox
+    over an unreliable link, so the same event arrives twice as a matter of
+    course rather than as an error.
+
+    ``features`` holds derived values only. What the device saw — the
+    coordinates, the notification text, the per-second app switches — stays on
+    the device. The server is the long-term reasoning computer; the phone is the
+    sensor computer and the privacy boundary.
+    """
+
+    __tablename__ = "context_events"
+    __table_args__ = (UniqueConstraint("user_id", "event_id", name="uq_context_event_user_event"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    # Client-generated, stable across retries. The idempotency key.
+    event_id: Mapped[str] = mapped_column(String(64), index=True)
+    device_id: Mapped[str] = mapped_column(String(64), default="")
+    source: Mapped[str] = mapped_column(String(32), index=True)
+    type: Mapped[str] = mapped_column(String(48), index=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    # behavioural | sensitive | financial. Drives retention and what may be shown.
+    privacy_class: Mapped[str] = mapped_column(String(16), default="behavioural", index=True)
+    features: Mapped[Any] = mapped_column(JSON, default=dict)
+    schema_version: Mapped[int] = mapped_column(Integer, default=1)
+    # Set from the consent row's retention at write time, so a later consent
+    # change cannot retroactively extend how long something is kept.
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+
+
+class ContextSnapshot(Base):
+    """The reduced current situation, recomputed from events.
+
+    A cache, never an authority: everything here is reconstructable from
+    ``context_events``, and is thrown away and rebuilt when consent changes.
+    """
+
+    __tablename__ = "context_snapshots"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    computed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    features: Mapped[Any] = mapped_column(JSON, default=dict)
+    # How stale the newest event behind this snapshot was.
+    newest_event_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

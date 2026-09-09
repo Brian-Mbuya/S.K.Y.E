@@ -185,6 +185,11 @@ re-litigate them:
   **7C CLOSED.** Native temporal memory passes the frozen suite; further benchmark
   expansion is deferred until production exposes a new failure class, and Graphiti is
   benchmarked only if memory starts failing in real use.
+- [x] **Phase 7D (server)** — context bus. `sensor_consent` / `context_events` /
+  `context_snapshots`, privacy boundary enforced in Python: no upload mode permits raw
+  content, forbidden keys refuse the whole payload, deny-by-default consent, ingest
+  idempotent on `event_id` (N6), revocation purges derived data and returns the count.
+  Android collectors are **not** built — that is M4b's track.
 - [ ] **M7** — **FSRS** review queue (py-fsrs, default params) + greedy time-blocker (if-then intentions).
 - [ ] **M8** — hybrid retrieval (RRF) over notes + past papers.
 - [ ] **M9** — topic ratings (Elo/Bayesian) — **gated: only once ≥100 verified attempts exist**.
