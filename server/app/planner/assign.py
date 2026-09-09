@@ -59,7 +59,17 @@ def check_hard_constraints(
     for placement in placements:
         if placement.end <= placement.start:
             raise ConstraintViolation(f"{placement.candidate.title}: block ends before it starts")
-        if placement.start < now:
+        # "Nothing in the past" is a rule about where this run may *place* a
+        # block, not about blocks that already exist. A locked block is one the
+        # user pinned, and once the clock passes its start it becomes history —
+        # re-planning around it must not fail because it began.
+        #
+        # Asserting pastness over locked blocks made the planner crash on any
+        # rebuild after a pinned block had started: pin the 09:00 block, re-plan
+        # at 09:05, and /planner/plan returned 500. It only showed up as a test
+        # failure when the suite happened to run late enough in the day for real
+        # time to overtake the block it had just created.
+        if not placement.locked and placement.start < now:
             raise ConstraintViolation(
                 f"{placement.candidate.title}: scheduled at {placement.start} which is in the past"
             )

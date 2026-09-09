@@ -293,6 +293,36 @@ def test_a_collision_is_reported_as_a_violation_not_silently_accepted() -> None:
         check_hard_constraints(overlapping, busy=[], now=now, ceiling_minutes=600)
 
 
+def test_a_pinned_block_that_has_already_started_survives_a_rebuild() -> None:
+    """Re-planning around a running block must not fail because it began.
+
+    "Nothing in the past" governs where this run may *place* a block. A locked
+    block is one the user pinned, and the moment the clock passes its start it
+    is history rather than a scheduling error. Asserting pastness over it made
+    every rebuild after a pinned block started return 500 — pin 09:00, re-plan
+    at 09:05, and the planner crashed. It surfaced only as an intermittent test
+    failure, because it needed real time to overtake a block the test had just
+    created.
+    """
+    from app.planner.assign import Placement
+    from app.planner.scoring import Score
+
+    now = at(9, 5)
+    running = [Placement(_candidate(task_id="a"), Score(total=0.5), at(9), at(10), 60, locked=True)]
+    check_hard_constraints(running, busy=[], now=now, ceiling_minutes=600)
+
+
+def test_an_unpinned_block_in_the_past_is_still_a_violation() -> None:
+    """The exemption is for pinned blocks only — the rule itself still holds."""
+    from app.planner.assign import Placement
+    from app.planner.scoring import Score
+
+    now = at(9, 5)
+    stale = [Placement(_candidate(task_id="a"), Score(total=0.5), at(9), at(10), 60)]
+    with pytest.raises(ConstraintViolation, match="in the past"):
+        check_hard_constraints(stale, busy=[], now=now, ceiling_minutes=600)
+
+
 def test_scheduling_into_a_class_is_a_violation() -> None:
     from app.planner.assign import Placement
     from app.planner.scoring import Score
