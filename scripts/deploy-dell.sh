@@ -53,12 +53,16 @@ fi
 # Migrations run inside the container so they use the same image and the same
 # database URL the app will use — not whatever happens to be on the host.
 echo "==> Applying migrations"
-"${COMPOSE[@]}" exec -T server alembic upgrade head
+"${COMPOSE[@]}" exec -T server uv run alembic upgrade head
 
 # Phase 7B: Jarvis knows what changed about himself only because this ran.
+# This runs on the host because the server image deliberately has no Git repository.
 # Skipping it does not break anything, so it must not stop the deploy.
 echo "==> Recording what changed"
-"${COMPOSE[@]}" exec -T server python scripts/ingest_system_changes.py || {
+(
+    cd server
+    uv run python -m scripts.ingest_system_changes
+) || {
     echo "..  system-change ingestion failed; the deploy is still good." >&2
 }
 
