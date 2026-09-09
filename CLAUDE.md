@@ -197,6 +197,13 @@ re-litigate them:
   stays shadow-only until `calibration()` says it beats the base rate over ≥50
   observations. Bandit **not** built; `propensity` recorded now so the log is usable later.
   Dependency added: `river` — online learning over one user's stream, pure Python, no service.
+- [x] **Phase 7F** — the self-development *envelope*. Typed change proposal validated
+  before a worktree exists; the diff re-checked against the same rules; gate (ruff+mypy+
+  pytest) in a redacted env with an allowlist; autonomy table where `self_dev` is NEVER
+  and a red gate collapses everything to HUMAN; only docs/tests may self-merge and
+  nothing self-deploys; every attempt recorded in `system_changes` including refusals.
+  **No coding agent is wired in** — `run_attempt` takes the worker as a callable so the
+  envelope is testable against a rogue one.
 - [ ] **M7** — **FSRS** review queue (py-fsrs, default params) + greedy time-blocker (if-then intentions).
 - [ ] **M8** — hybrid retrieval (RRF) over notes + past papers.
 - [ ] **M9** — topic ratings (Elo/Bayesian) — **gated: only once ≥100 verified attempts exist**.

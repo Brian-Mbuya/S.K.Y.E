@@ -1123,35 +1123,59 @@ exists for. It now reports the gate that stopped the *strongest* candidate.
 under rules) because a propensity nobody recorded at decision time cannot be
 reconstructed, and without it the history is useless for off-policy evaluation.
 
-### 7F — Controlled self-development
+### 7F — Controlled self-development  ✅ *envelope shipped; no worker wired in*
 
-Last, because 7A–7E are what make "did that change improve me?" answerable.
+The safety property is the **gate**, not the worker. A change is safe because
+ruff, mypy and the test suite ran against it and passed, and unsafe otherwise —
+and nothing about which model wrote it changes that. So the envelope is what
+got built, and it is tested against a worker that behaves and one that does not.
 
-Change request → risk classification → git worktree → bounded cheap worker →
-gate (ruff + mypy + tests + benchmarks) → policy gate against the ADR 0007
-autonomy table → merge → deploy → health check → `system_changes` row → rollback
-SHA retained. Escalate to a stronger model on repeated failure, and to Brian on
-anything the table reserves.
+    proposal → validate → worktree → (worker) → validate the diff → gate →
+    autonomy decision → audit row → destroy the worktree
 
-The worker is model-agnostic. ECC contributes workflow discipline, not the
-envelope; the envelope is CI, and it already exists.
+**A proposal is a typed contract**, not a prompt: `allowed_paths`,
+`forbidden_paths`, `max_changed_lines`, `required_evals`, budget. It is
+validated *before a directory exists*, so a request that could never have merged
+is never even written. Naming a forbidden path makes it **malformed, not
+denied** — denial can be argued with.
 
-A change proposal is a typed contract, not a prompt: `allowed_paths`,
-`forbidden_paths` (`.github/**`, `server/app/auth/**`, `**/.env*`, the autonomy
-table itself), `change_class`, `max_changed_lines`, `required_evals`, and a model
-budget. The gate runs ruff + mypy + pytest + JarvisMemEval + the planner
-regression suite, and adds **Gitleaks, Semgrep and Trivy** to what CI already
-does; Promptfoo (already in the repo, `workflow_dispatch`-only) covers prompt and
-RAG regression. OpenTelemetry spans the whole path. Langfuse and OPA are deferred
-until raw OTel and a typed Python ruleset are demonstrably not enough.
+**The diff is checked against the same rules the proposal was.** A worker can be
+asked for one thing and write another, so scope, size and credential-shaped
+content are re-checked before the gate ever runs.
 
-The classified history from 7B is the prerequisite: before any of this is
-switched on, answer *from rows* how many real commits the autonomy table would
-have let through.
+**The constitutional boundary is two independent mechanisms.**
+`FORBIDDEN_PATHS` makes `.github/**`, `selfdev/**`, `auth/**`,
+`permissions/**`, the privacy boundary, the interruption gates, migrations and
+anything secret-shaped unreachable; `autonomy.decide` returns `NEVER` for
+`self_dev` regardless. Jarvis may improve himself; he may never improve his
+authority to improve himself.
 
-**Gate:** a bounded change lands end-to-end with before/after benchmark numbers
-recorded, and a deliberately broken change is caught and rolled back
-automatically without Brian intervening.
+**A red gate collapses every class to `HUMAN`.** No class is trusted enough to
+skip the checks, because the checks are the only reason any of this is safe.
+Only `docs` and `tests` may merge themselves; **nothing deploys itself**, and
+the empty `AUTO_DEPLOY_CLASSES` set makes turning that on a visible decision
+rather than an oversight.
+
+**Checks run with a redacted environment** — an allowlist, so a secret added
+tomorrow is excluded by default. A worker holding `JARVIS_JWT_SECRET` is a
+worker that can mint tokens. A timeout is a failure, and an empty gate is not a
+green one.
+
+**Every attempt is recorded in `system_changes`**, including the refused ones —
+"what have you tried to change about yourself?" is the same query as "what
+changed", and the refusals are the more interesting half.
+
+One bug the tests found, in the worst possible place: `is_forbidden` used
+`path.lstrip("./")`, which strips a *set of characters* — so
+`.github/workflows/ci.yml` became `github/...` and matched nothing. **Every
+dotfile in the forbidden list was reachable, including the CI workflow that is
+the gate.**
+
+**Not built, deliberately: no coding agent is wired in.** `run_attempt` takes
+the worker as a callable, which is what makes the envelope testable against a
+rogue one. Handing a real model that callable is a separate decision, and the
+history in `system_changes` should be queried first — how many real commits
+would this table have let through?
 
 ---
 
