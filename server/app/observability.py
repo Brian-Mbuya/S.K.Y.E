@@ -20,6 +20,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
+from app import progress
+
 logger = logging.getLogger("app.turn")
 
 _request_id: ContextVar[str] = ContextVar("request_id", default="")
@@ -58,6 +60,11 @@ class TurnTrace:
     # Set when a request skipped the model entirely. The number worth watching
     # as the fast path grows: a router that never fires is not a fast path.
     fast_path: str = ""
+    # The live progress board this turn publishes to, if the client asked for
+    # one. Hung off the trace rather than published at each call site because
+    # `enter` is already the one place every stage transition goes through, and
+    # two parallel lists of stages would drift apart within a month.
+    progress_key: str = ""
     started: float = field(default_factory=time.perf_counter)
     outcome: str = "pending"
     error_type: str | None = None
@@ -66,6 +73,8 @@ class TurnTrace:
     def enter(self, stage: str) -> None:
         """Mark the stage. If a turn dies, this is where it died."""
         self.stage = stage
+        if self.progress_key:
+            progress.publish(self.progress_key, stage)
 
     def record_model(self, milliseconds: int, model: str) -> None:
         self.model_ms += milliseconds
@@ -111,6 +120,8 @@ class TurnTrace:
 
     def finish(self, outcome: str, *, error: BaseException | None = None) -> None:
         self.outcome = outcome
+        if self.progress_key:
+            progress.finish(self.progress_key)
         if error is not None:
             self.error_type = type(error).__name__
             # The message, not the payload: enough to identify the fault

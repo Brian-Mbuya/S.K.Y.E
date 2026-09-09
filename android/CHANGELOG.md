@@ -5,6 +5,12 @@ wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
 ## Latest
+- Jarvis now tells you what he is doing while you wait — "Searching your notes", "Running get_next_class", "Writing the reply" — instead of just "thinking".
+- Tasks: tapping a card no longer completes it. Tick the checkbox, and Undo puts it back where it was for six seconds.
+- Today's reminder count is the reminders left to fire today, not every repeat the phone had armed in advance.
+- The back button works. Back inside a unit goes to Study; back from a paper goes to the unit; back from Settings goes where you came from.
+- Setup moved into Settings. It is a once-a-semester screen, not a permanent button next to Library.
+- Test units no longer appear in your real unit list, dashboard or study plan.
 - Your chats are kept. Close the app, restart your phone, or leave it a week — reopening picks up where you left off.
 - New "Chats" button lists your past conversations; ones with unfinished work are marked.
 - If Jarvis is midway through a job with you, "continue" still works tomorrow. It remembers the task, not just the words.

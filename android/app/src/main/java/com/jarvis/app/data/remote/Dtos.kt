@@ -21,6 +21,28 @@ data class ChatRequest(
      * rather than dropped — the boundary fails loudly on the way in.
      */
     @SerialName("screen_context") val screenContext: JarvisContext? = null,
+    /**
+     * An id for this turn, generated here, so the app can ask the server what
+     * the turn is doing while it waits. Display only — the answer does not
+     * depend on it.
+     */
+    @SerialName("turn_id") val turnId: String? = null,
+)
+
+/** One thing Jarvis is doing, and how far into the turn it started. */
+@Serializable data class ProgressStepDto(val label: String, val ms: Int = 0)
+
+/**
+ * What the turn is doing right now.
+ *
+ * An unknown turn comes back empty rather than 404: the first poll races the
+ * request that creates the board.
+ */
+@Serializable
+data class TurnProgressDto(
+    val steps: List<ProgressStepDto> = emptyList(),
+    val done: Boolean = false,
+    val ms: Int = 0,
 )
 
 @Serializable
