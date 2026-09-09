@@ -7,10 +7,14 @@ import com.jarvis.app.data.remote.ChatFailureEnvelope
 import com.jarvis.app.data.remote.ChatRequest
 import com.jarvis.app.data.remote.DeviceContext
 import com.jarvis.app.data.remote.UndoRequest
+import com.jarvis.app.data.remote.followJob
+import com.jarvis.app.data.remote.followTurn
 import com.jarvis.app.di.AppContainer
 import com.jarvis.app.notifications.ReminderSyncWorker
 import java.time.ZoneId
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,6 +59,19 @@ data class ChatUiState(
     val loadingHistory: Boolean = false,
     /** True while a saved conversation is being reopened. */
     val restoring: Boolean = false,
+    /**
+     * What the in-flight turn is doing, newest last. Empty when nothing is in
+     * flight, or when the server is too old to say.
+     */
+    val progress: List<String> = emptyList(),
+    /**
+     * A durable job this conversation is waiting on.
+     *
+     * Set when a turn outgrew its request. The acknowledgement is already on
+     * screen; this is what keeps the wait honest until the answer arrives.
+     */
+    val watchingJob: String? = null,
+    val jobState: String? = null,
 )
 
 class ChatViewModel(private val container: AppContainer) : ViewModel() {
@@ -224,15 +241,27 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         val shown =
             if (retryOf != null) draft.messages
             else draft.messages + ChatMessage("user", message + draft.attachments.joinToString("") { "\nAttached: ${it.filename}" })
-        _state.value = draft.copy(sending = true, error = null, input = "", messages = shown, retryOf = null, retryText = null)
+        _state.value = draft.copy(sending = true, error = null, input = "", messages = shown, retryOf = null, retryText = null, progress = emptyList())
+        // Generated here so the app can start watching the turn before the
+        // server has finished creating it.
+        val turnId = UUID.randomUUID().toString()
         viewModelScope.launch {
+            var watcher: Job? = null
             try {
                 val token = container.settings.token.first()
                 check(token.isNotBlank()) { "Set your token in Settings first." }
-                val response = container.api(container.settings.baseUrl.first()).chat("Bearer $token", ChatRequest(
+                val api = container.api(container.settings.baseUrl.first())
+                val auth = "Bearer $token"
+                watcher = launch {
+                    followTurn(api, auth, turnId) { labels ->
+                        _state.value = state.value.copy(progress = labels)
+                    }
+                }
+                val response = api.chat(auth, ChatRequest(
                     message = message, conversationId = conversationId, retryOf = retryOf,
                     // The device reports its own zone; the server never assumes one.
                     attachmentIds = draft.attachments.map { it.id }, deviceContext = DeviceContext(ZoneId.systemDefault().id),
+                    turnId = turnId,
                 ))
                 conversationId = response.conversationId
                 container.settings.setConversationId(response.conversationId)
@@ -242,6 +271,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         undoChangeId = response.undo?.changeId,
                         undoSummary = response.undo?.summary,
                     )
+                response.job?.let { queued -> watchJob(queued.id, queued.state) }
                 if (response.changed.isNotEmpty()) {
                     // The turn changed the semester, so the cached window and
                     // Today are now stale. Re-sync through the existing worker
@@ -279,6 +309,65 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         retryOf = failure?.retryOf ?: retryOf,
                         retryText = if (failure != null || retryOf != null) message else null,
                     )
+            } finally {
+                watcher?.cancel()
+                _state.value = state.value.copy(progress = emptyList())
+            }
+        }
+    }
+
+    /**
+     * Wait for a durable job, and post its answer here when it lands.
+     *
+     * The acknowledgement already said this would happen; this is what makes it
+     * true without the user having to leave and come back. A job that fails says
+     * which step failed, because that is the only part of a failure anyone can
+     * act on.
+     */
+    private fun watchJob(jobId: String, initialState: String) {
+        // Named `initialState`, not `state`: a parameter called `state` shadows
+        // the ViewModel's own flow and every read below would silently mean the
+        // wrong thing.
+        _state.value = state.value.copy(watchingJob = jobId, jobState = initialState)
+        viewModelScope.launch {
+            try {
+                val token = container.settings.token.first()
+                if (token.isBlank()) return@launch
+                val api = container.api(container.settings.baseUrl.first())
+                val finished =
+                    followJob(api, "Bearer $token", jobId) { job ->
+                        _state.value =
+                            state.value.copy(
+                                jobState = job.state,
+                                progress = job.progress.map { it.label },
+                            )
+                    }
+                val text =
+                    when {
+                        finished == null -> null
+                        finished.result != null -> finished.result
+                        finished.state == "FAILED" ->
+                            "That job stopped at ${finished.failureStep ?: "an unknown step"}. " +
+                                (finished.failureReason ?: "No reason was recorded.")
+                        finished.state == "CANCELLED" -> "That job was cancelled."
+                        else -> null
+                    }
+                _state.value =
+                    state.value.copy(
+                        watchingJob = null,
+                        jobState = finished?.state,
+                        progress = emptyList(),
+                        messages =
+                            if (text == null) state.value.messages
+                            else state.value.messages + ChatMessage("assistant", text),
+                    )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The job is still running on the Dell whatever happened here.
+                // Losing sight of it is not the same as it failing, and must
+                // not be reported as one.
+                _state.value = state.value.copy(watchingJob = null)
             }
         }
     }

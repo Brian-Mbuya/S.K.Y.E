@@ -160,8 +160,11 @@ fun JarvisSheet(
             }
 
             if (state.sending) {
+                // The stage the server is actually in, not the word "thinking".
+                // One line here rather than the Chat screen's trail: the sheet
+                // is a glance, and a growing list would push the input down.
                 Text(
-                    "Thinking…",
+                    state.progress.lastOrNull() ?: "Working on it…",
                     style = MaterialTheme.typography.bodySmall,
                     color = JarvisColors.TextFaint,
                 )

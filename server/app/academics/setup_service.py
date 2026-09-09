@@ -22,6 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Assessment, ChangeLog, Course, Profile, Semester, TimetableEvent
+from app.retrieval.scope import course_filter
 
 ASSESSMENT_KINDS = ("cat", "assignment", "exam", "project")
 WEEKDAY_NAMES = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -418,7 +419,9 @@ async def delete_semester(
 async def list_courses(
     session: AsyncSession, user_id: str, *, semester: str | None = None
 ) -> list[Course]:
-    stmt = select(Course).where(Course.user_id == user_id, Course.deleted_at.is_(None))
+    stmt = select(Course).where(
+        Course.user_id == user_id, Course.deleted_at.is_(None), course_filter()
+    )
     if semester:
         stmt = stmt.where(Course.semester == semester)
     return list((await session.scalars(stmt.order_by(Course.code))).all())

@@ -94,7 +94,9 @@ async def test_today_overview_shape(db_session: AsyncSession) -> None:
 
 
 @pytest.mark.asyncio
-async def test_today_carries_the_planner_focus_strip(db_session: AsyncSession) -> None:
+async def test_today_carries_the_planner_focus_strip(
+    db_session: AsyncSession, planner_at_morning: object
+) -> None:
     """Full Today is one request and never waits on a model."""
     from datetime import UTC, datetime
     from zoneinfo import ZoneInfo

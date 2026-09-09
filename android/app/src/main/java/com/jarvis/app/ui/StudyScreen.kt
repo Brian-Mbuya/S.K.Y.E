@@ -26,6 +26,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -94,6 +95,11 @@ fun StudyScreen(overlay: JarvisOverlayViewModel) {
             else -> JarvisContext(screen = "study")
         },
     )
+
+    // Composed deeper than the root handler, so this wins while Study has
+    // somewhere of its own to go back to. Back from a unit lands on Study, not
+    // on the launcher.
+    BackHandler(enabled = state.tab != StudyTab.HUB) { vm.back() }
 
     LaunchedEffect(Unit) { vm.loadHub() }
     LaunchedEffect(state.toast) {

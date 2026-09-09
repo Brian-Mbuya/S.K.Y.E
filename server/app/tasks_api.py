@@ -90,3 +90,35 @@ async def complete_task(
         status=task.status,
         created_at=task.created_at,
     )
+
+
+@router.post("/tasks/{task_id}/reopen", response_model=TaskOut)
+async def reopen_task(
+    task_id: str,
+    user_id: str = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_session),
+) -> TaskOut:
+    """Put a completed task back on the list.
+
+    Undo has to actually undo. The phone marks a task done the moment the
+    checkbox is tapped, which is the right latency but the wrong commitment if
+    the only way back is retyping it — an "Undo" that restored the row locally
+    and left it done on the server would be corrected into a lie by the next
+    sync.
+
+    Idempotent: reopening a task that is already open is a no-op, so a retry
+    over a flaky link cannot fail on the second attempt.
+    """
+    task = await session.get(Task, task_id)
+    if task is None or task.user_id != user_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found.")
+    task.status = "pending"
+    task.completed_at = None
+    await session.commit()
+    return TaskOut(
+        id=task.id,
+        title=task.title,
+        detail=task.detail,
+        status=task.status,
+        created_at=task.created_at,
+    )

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,17 @@ class ReleaseManifest(BaseModel):
     size_bytes: int = Field(gt=0)
     notes: str = ""
     published_at: str = ""
+    # Where this build came from. Absent on anything published before the
+    # provenance fields existed, which is why they default rather than fail:
+    # an older manifest is still a perfectly good release.
+    #
+    # `channel` is the reason this is not cosmetic. The OTA workflow only runs
+    # on main, but nothing in the artifact said so, so a build fetched from any
+    # other run would have been indistinguishable from a published release once
+    # it reached /updates. Now the app can refuse to call it one.
+    channel: str = ""
+    git_sha: str = ""
+    run_number: int = 0
 
     @field_validator("notes")
     @classmethod
@@ -71,10 +83,24 @@ class UpdateCheck(BaseModel):
     size_bytes: int
     notes: str
     published_at: str
+    # Passed through from the manifest so the app can refuse an artifact that
+    # was never a release. Empty on anything published before the OTA workflow
+    # started stamping them.
+    channel: str
+    git_sha: str
+    run_number: int
     download_url: str | None
     # Echoed back so the app can say what it compared against rather than
     # asserting a conclusion the user cannot check.
     installed_version_code: int
+    # What the server itself is running, returned with the update answer rather
+    # than from a second call. The two questions ("is my app current?" and "is
+    # the backend current?") are asked at the same moment and were previously
+    # answerable only in different screens.
+    server_app_version: str
+    # Server clock, so the app can show when this answer was actually produced
+    # instead of when it happened to render it.
+    checked_at: str
 
 
 def _paths(settings: Settings) -> tuple[Path, Path]:
@@ -122,6 +148,8 @@ async def check_update(
         available=available,
         status=status,
         installed_version_code=version_code,
+        server_app_version=settings.app_version,
+        checked_at=datetime.now(UTC).isoformat(),
         download_url="/app/update/latest.apk" if available else None,
     )
 

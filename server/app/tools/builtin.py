@@ -126,7 +126,8 @@ async def forget(query: str, ctx: ToolContext) -> dict[str, int]:
     return {"forgotten": len(rows)}
 
 
-@jarvis_tool(risk=Risk.READ)
+# Embeds the query before it can search.
+@jarvis_tool(risk=Risk.READ, expected_seconds=2.0)
 async def search_memory(ctx: ToolContext, query: str = "") -> list[dict[str, Any]]:
     """Recall durable facts saved about the user. Pass a query to filter by text, or
     leave it empty for the most important recent facts. Forgotten facts are never
@@ -204,6 +205,18 @@ async def complete_task(task_id: str, ctx: ToolContext) -> dict[str, Any]:
     task.completed_at = datetime.now(UTC)
     await ctx.session.flush()
     return {"id": task.id, "status": "done"}
+
+
+@jarvis_tool(risk=Risk.WRITE)
+async def reopen_task(task_id: str, ctx: ToolContext) -> dict[str, Any]:
+    """Put a completed task back on the open list (undo a completion)."""
+    task = await ctx.session.get(Task, task_id)
+    if task is None or task.user_id != ctx.user_id:
+        return {"error": "Task not found."}
+    task.status = "pending"
+    task.completed_at = None
+    await ctx.session.flush()
+    return {"id": task.id, "status": "pending"}
 
 
 @jarvis_tool(risk=Risk.READ)

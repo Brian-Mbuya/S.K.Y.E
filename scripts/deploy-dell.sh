@@ -35,6 +35,9 @@ git pull --ff-only origin main
 echo "==> Now at: $(git rev-parse --short HEAD)"
 
 echo "==> Rebuilding and restarting"
+# The image has no repository inside it, so the version has to be handed in
+# from here or the server reports a config default for ever.
+export JARVIS_DEPLOY_VERSION="$(git describe --tags --always --dirty 2>/dev/null || git rev-parse --short HEAD)"
 "${COMPOSE[@]}" up -d --build
 
 echo "==> Waiting for the API to answer"
@@ -46,7 +49,7 @@ for _ in $(seq 1 30); do
 done
 if ! curl -fsS http://localhost:8000/healthz >/dev/null 2>&1; then
     echo "!!  The API did not come up. Logs:" >&2
-    "${COMPOSE[@]}" logs --tail 40 api >&2 || true
+    "${COMPOSE[@]}" logs --tail 40 server >&2 || true
     exit 1
 fi
 
@@ -65,6 +68,28 @@ echo "==> Recording what changed"
 ) || {
     echo "..  system-change ingestion failed; the deploy is still good." >&2
 }
+
+# Phase 7B built `deployments` so Jarvis can answer "what are you running, and
+# what would you roll back to". Nothing was writing rows, so /self/state
+# reported the config default 0.1.0 and no deployment at all — Jarvis could not
+# say what he was, which is the same complaint that started this.
+#
+# Recorded from the host, which is the only place that knows the SHA: the image
+# deliberately carries no repository.
+echo "==> Recording the deployment"
+DEPLOY_SHA="$(git rev-parse HEAD)"
+DEPLOY_VERSION="$(git describe --tags --always --dirty 2>/dev/null || git rev-parse --short HEAD)"
+PREVIOUS_SHA="$(git rev-parse HEAD~1 2>/dev/null || true)"
+TOKEN="$(cd server && uv run python -c 'from app.auth.jwt import mint_token; from app.config import get_settings; print(mint_token(get_settings()))' 2>/dev/null || true)"
+if [[ -n "$TOKEN" ]]; then
+    curl -fsS -X POST http://localhost:8000/self/deployments \
+        -H "Authorization: Bearer $TOKEN" \
+        -H "Content-Type: application/json" \
+        -d "{\"git_sha\":\"$DEPLOY_SHA\",\"app_version\":\"$DEPLOY_VERSION\",\"health\":\"healthy\",\"rollback_target\":\"$PREVIOUS_SHA\"}" \
+        >/dev/null || echo "..  could not record the deployment; the deploy is still good." >&2
+else
+    echo "..  could not mint a token to record the deployment; the deploy is still good." >&2
+fi
 
 echo
 echo "==> Deployed $(git rev-parse --short HEAD)"

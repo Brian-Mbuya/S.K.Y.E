@@ -72,6 +72,9 @@ android {
 }
 
 dependencies {
+    // JVM unit tests. The update decision is plain Kotlin precisely so it
+    // can be proved here rather than on a device.
+    testImplementation(libs.junit)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

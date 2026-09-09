@@ -59,6 +59,29 @@ class Settings(BaseSettings):
     proactive_enabled: bool = False
     proactive_interval_seconds: int = 600
 
+    # Execution lanes (ADR 0009). `interactive_budget_seconds` is the request
+    # orchestrator's deadline — how long an HTTP turn may take before the client
+    # gives up. Set below the phone's 120s read timeout so work escalates to a
+    # durable job *before* the phone stops listening, but close enough to it
+    # that answers the user would have waited for are not turned into
+    # acknowledgements. Nothing to do with the academic planner's clock (N6).
+    interactive_budget_seconds: float = 100.0
+    # The worker that drains `command_jobs`. A separate scheduler job from the
+    # reminder tick for the same reason the proactive tick is: a stuck job must
+    # never be able to stop a reminder firing (N9).
+    job_worker_enabled: bool = True
+    job_worker_interval_seconds: int = 5
+
+    # Owner-only diagnostics: the execution self-test, and the tool that proves
+    # the durable lane end to end from the phone. Off by default because it is
+    # a development aid, not a capability — with this false the tool is not in
+    # the list the model sees and refuses if it is called anyway.
+    diagnostics_enabled: bool = False
+    # How long each self-test stage sleeps. Short enough that the whole run
+    # finishes while someone is watching, long enough that the app can be
+    # closed and reopened in the middle of it.
+    diagnostics_stage_seconds: float = 8.0
+
     # Signed Android releases synchronized onto the Dell host.
     android_update_dir: str = "/updates"
 

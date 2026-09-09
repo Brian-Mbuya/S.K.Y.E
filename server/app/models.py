@@ -1467,3 +1467,111 @@ class Recommendation(Base):
     # What happened afterwards, independent of what the user tapped.
     objective_outcome: Mapped[Any] = mapped_column(JSON, default=dict)
     reward: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
+class CommandJob(Base):
+    """One unit of work that outlived the request that asked for it.
+
+    A chat turn has to finish before the client gives up. Work that legitimately
+    takes minutes had nowhere to live, so it hit the timeout and produced "I did
+    not complete that message in time — retry", throwing away everything it had
+    already done. This row is where that work lives instead: it is created
+    *before* any material work begins, so the acknowledgement the user gets is
+    backed by something real rather than by an intention.
+
+    Resumable in the same sense ``ingestion_jobs`` is, and for the same reason.
+    ``checkpoint`` holds the conversation state as of the last completed step,
+    so a resume continues rather than restarts, and completed side effects are
+    recorded in ``job_side_effects`` rather than being re-derived from it.
+
+    See ADR 0009.
+    """
+
+    __tablename__ = "command_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    # Where the answer goes back to. A job with no conversation would have
+    # nowhere to deliver, which is the same as not finishing.
+    conversation_id: Mapped[str] = mapped_column(String(36), index=True)
+    # The user's message this job serves, so a resumed job can mark it complete.
+    message_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    request: Mapped[str] = mapped_column(Text)
+
+    # QUEUED | PLANNING | RUNNING | WAITING_FOR_APPROVAL | RETRYING
+    #       | COMPLETED | FAILED | CANCELLED
+    state: Mapped[str] = mapped_column(String(32), default="QUEUED", index=True)
+    lane: Mapped[str] = mapped_column(String(24), default="durable")
+    # Why this lane, in words. A lane choice nobody can explain is a lane choice
+    # nobody can correct.
+    lane_reason: Mapped[str] = mapped_column(String(255), default="")
+    # The model role this job runs at. Recorded because the whole point of the
+    # durable lane is that hard work keeps its reasoning effort.
+    reasoning_role: Mapped[str] = mapped_column(String(24), default="default")
+
+    plan: Mapped[Any] = mapped_column(JSON, default=list)
+    current_step: Mapped[int] = mapped_column(Integer, default=0)
+    completed_steps: Mapped[Any] = mapped_column(JSON, default=list)
+    # The resume point: the conversation as of the last completed step.
+    checkpoint: Mapped[Any] = mapped_column(JSON, default=dict)
+    # Appended when a stage begins, never when it ends. Persisted rather than
+    # held in memory because a job outlives every process that watches it.
+    progress: Mapped[Any] = mapped_column(JSON, default=list)
+
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    # Held by the worker currently running this job. An expired lease is how a
+    # job orphaned by a crash gets picked up again rather than sitting in
+    # RUNNING for ever.
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    # The interactive turn's budget, kept for the record: it is why this job
+    # exists at all.
+    deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    pending_action_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+
+    failure_step: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    result: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Whether the result reached the conversation. Separate from `state` on
+    # purpose: work that finished but could not be delivered is not failed
+    # work, and re-running it would repeat every side effect it already had.
+    delivered: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    delivery_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    delivery_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class JobSideEffect(Base):
+    """A consequential call this job has already made.
+
+    The unique constraint is the guarantee. "Do not repeat a completed side
+    effect" is otherwise a property of control flow, which restarts, retries and
+    resumes are all very good at violating — here a second attempt at the same
+    key cannot insert, so it returns the recorded outcome instead of calling the
+    tool again.
+
+    Generalised from the rule ``ingestion_jobs`` has followed since Phase 4:
+    retrying a stage must not duplicate its effects.
+    """
+
+    __tablename__ = "job_side_effects"
+    __table_args__ = (UniqueConstraint("job_id", "idempotency_key", name="uq_job_effect_key"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    job_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("command_jobs.id", ondelete="CASCADE"), index=True
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(128))
+    tool: Mapped[str] = mapped_column(String(255))
+    step: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(32), default="ok")
+    # The tool's own output, replayed verbatim on a repeat rather than re-run.
+    result: Mapped[Any] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
