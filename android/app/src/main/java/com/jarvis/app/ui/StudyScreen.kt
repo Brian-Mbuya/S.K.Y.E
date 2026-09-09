@@ -161,11 +161,11 @@ private fun HubView(state: StudyUiState, vm: StudyViewModel) {
 
         if (state.pendingCount > 0) {
             item {
-                ActionRow("$${'$'}{state.pendingCount} waiting for approval") { vm.openPending() }
+                ActionRow("${state.pendingCount} waiting for approval") { vm.openPending() }
             }
         }
         if (state.dueCount > 0) {
-            item { ActionRow("${'$'}{state.dueCount} reviews due") { vm.startReview() } }
+            item { ActionRow("${state.dueCount} reviews due") { vm.startReview() } }
         }
 
         item { StudySectionLabel("This semester") }
@@ -434,7 +434,7 @@ private fun UnitCardRow(unit: UnitCardDto, onClick: () -> Unit) {
             // number — not a zero, which reads as "you got everything wrong".
             if (unit.attempts > 0 && unit.accuracy != null) {
                 Text(
-                    "${'$'}{(unit.accuracy * 100).toInt()}%",
+                    "${(unit.accuracy * 100).toInt()}%",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 13.sp,
                     color = JarvisColors.Text,
@@ -459,11 +459,12 @@ private fun UnitCardRow(unit: UnitCardDto, onClick: () -> Unit) {
         Text(
             buildString {
                 append(
-                    if (unit.materialsCount == 1) "1 document" else "${'$'}{unit.materialsCount} documents"
+                    if (unit.materialsCount == 1) "1 document"
+                    else "${unit.materialsCount} documents"
                 )
                 append(" · ")
                 append(debt.label())
-                if (unit.attempts > 0) append(" · ${'$'}{unit.attempts} attempts")
+                if (unit.attempts > 0) append(" · ${unit.attempts} attempts")
             },
             style = MaterialTheme.typography.bodySmall,
             color = if (debt.blocking) JarvisColors.Warn else JarvisColors.TextFaint,
