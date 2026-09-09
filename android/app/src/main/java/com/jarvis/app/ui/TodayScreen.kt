@@ -55,6 +55,9 @@ import com.jarvis.app.JarvisApp
 import com.jarvis.app.data.sync.ConnectionStatus
 import com.jarvis.app.data.sync.Reachability
 import com.jarvis.app.notifications.ReminderPermissions
+import com.jarvis.app.ui.jarvis.JarvisContext
+import com.jarvis.app.ui.jarvis.JarvisOverlayViewModel
+import com.jarvis.app.ui.jarvis.PublishJarvisContext
 import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.theme.JarvisSpacing
 import java.time.Duration
@@ -76,7 +79,12 @@ import kotlinx.coroutines.delay
  * plan or supply a more persuasive rationale than the one the planner had.
  */
 @Composable
-fun TodayScreen(onOpenStudy: () -> Unit, onOpenJarvis: () -> Unit, onOpenSettings: () -> Unit) {
+fun TodayScreen(
+    onOpenStudy: () -> Unit,
+    onOpenJarvis: () -> Unit,
+    onOpenSettings: () -> Unit,
+    overlay: JarvisOverlayViewModel,
+) {
     val context = LocalContext.current
     val app = context.applicationContext as JarvisApp
     val vm: TodayViewModel =
@@ -102,6 +110,10 @@ fun TodayScreen(onOpenStudy: () -> Unit, onOpenJarvis: () -> Unit, onOpenSetting
 
     val live = state.blocks.firstOrNull { it.isLive(now) && it.isPlanned() }
     val next = state.blocks.firstOrNull { it.isPlanned() && it.start.isAfter(now) }
+
+    // Today's own context. A block's Ask button narrows it to that block, so
+    // "why this now?" needs no explanation of which "this".
+    PublishJarvisContext(overlay, JarvisContext(screen = "today"))
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -158,6 +170,15 @@ fun TodayScreen(onOpenStudy: () -> Unit, onOpenJarvis: () -> Unit, onOpenSetting
                     now = now,
                     onDone = { vm.recordBlock(block.id, "completed", block.minutes) },
                     onSkip = { vm.recordBlock(block.id, "skipped") },
+                    onAsk = {
+                        overlay.setContext(
+                            JarvisContext(
+                                screen = "planner_block",
+                                plannerBlockId = block.id,
+                            )
+                        )
+                        overlay.open()
+                    },
                 )
                 Spacer(Modifier.height(JarvisSpacing.Gap))
             }
@@ -580,7 +601,13 @@ private fun SectionLabel(text: String) {
 }
 
 @Composable
-private fun BlockCard(block: Block, now: ZonedDateTime, onDone: () -> Unit, onSkip: () -> Unit) {
+private fun BlockCard(
+    block: Block,
+    now: ZonedDateTime,
+    onDone: () -> Unit,
+    onSkip: () -> Unit,
+    onAsk: () -> Unit,
+) {
     val running = block.isLive(now) && block.isPlanned()
     val elapsed = block.isElapsedUnreported(now)
     val settled = !block.isPlanned()
@@ -680,6 +707,11 @@ private fun BlockCard(block: Block, now: ZonedDateTime, onDone: () -> Unit, onSk
                 OutlinedButton(onClick = onSkip, modifier = Modifier.weight(1f)) {
                     Text("Not doing this", color = JarvisColors.TextMuted)
                 }
+            }
+            Spacer(Modifier.height(JarvisSpacing.Gap))
+            // "Why this now?" without having to say which "this".
+            OutlinedButton(onClick = onAsk, modifier = Modifier.fillMaxWidth()) {
+                Text("Ask about this block", color = JarvisColors.Accent)
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.jarvis.app.data.remote
 
+import com.jarvis.app.ui.jarvis.JarvisContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -14,6 +15,12 @@ data class ChatRequest(
     @SerialName("retry_of") val retryOf: String? = null,
     @SerialName("attachment_ids") val attachmentIds: List<String>,
     @SerialName("device_context") val deviceContext: DeviceContext,
+    /**
+     * What the user is looking at, as ids. The server mirrors this with
+     * `extra="forbid"`, so a field added here and not there is refused whole
+     * rather than dropped — the boundary fails loudly on the way in.
+     */
+    @SerialName("screen_context") val screenContext: JarvisContext? = null,
 )
 
 @Serializable

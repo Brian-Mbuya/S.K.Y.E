@@ -41,6 +41,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.JarvisApp
+import com.jarvis.app.ui.jarvis.JarvisContext
+import com.jarvis.app.ui.jarvis.JarvisOverlayViewModel
+import com.jarvis.app.ui.jarvis.PublishJarvisContext
 import com.jarvis.app.data.remote.DocumentListItem
 import com.jarvis.app.data.remote.QuestionDto
 import com.jarvis.app.data.remote.UnitCardDto
@@ -51,11 +54,33 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun StudyScreen() {
+fun StudyScreen(overlay: JarvisOverlayViewModel) {
     val app = LocalContext.current.applicationContext as JarvisApp
     val vm: StudyViewModel =
         viewModel(factory = viewModelFactory { initializer { StudyViewModel(app.container) } })
     val state by vm.state.collectAsState()
+
+    // Where the user is inside Study, so the orb asks about the unit or question
+    // on screen rather than about "Study" in the abstract.
+    PublishJarvisContext(
+        overlay,
+        when (state.tab) {
+            StudyTab.UNIT ->
+                JarvisContext(
+                    screen = "unit_detail",
+                    unitId = state.selectedUnit?.id,
+                    unitCode = state.selectedUnit?.code,
+                )
+            StudyTab.QUESTIONS ->
+                JarvisContext(
+                    screen = "question",
+                    unitId = state.selectedUnit?.id,
+                    unitCode = state.selectedUnit?.code,
+                    documentId = state.currentDocId.ifBlank { null },
+                )
+            else -> JarvisContext(screen = "study")
+        },
+    )
 
     LaunchedEffect(Unit) { vm.loadHub() }
     LaunchedEffect(state.toast) {
