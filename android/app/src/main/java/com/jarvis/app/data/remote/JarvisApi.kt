@@ -168,6 +168,13 @@ interface JarvisApi {
         @Path("id") id: String,
     ): TaskDto
 
+    /** Undo a completion. Idempotent, so a retry is safe. */
+    @POST("tasks/{id}/reopen")
+    suspend fun reopenTask(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+    ): TaskDto
+
     @POST("academics/units/{id}/practice")
     suspend fun generatePractice(
         @Header("Authorization") auth: String,

@@ -33,6 +33,7 @@ from app.db import get_session
 from app.models import Course, TimetableEvent
 from app.questions.generate import generate_practice
 from app.questions.schemas import GeneratedQuestionOut, PracticePaperResponse
+from app.retrieval.scope import course_filter
 
 router = APIRouter(prefix="/academics", tags=["academics"])
 
@@ -204,7 +205,11 @@ async def confirm_timetable_import(
     courses = list(
         (
             await session.execute(
-                select(Course).where(Course.user_id == user_id, Course.deleted_at.is_(None))
+                select(Course).where(
+                    Course.user_id == user_id,
+                    Course.deleted_at.is_(None),
+                    course_filter(),
+                )
             )
         )
         .scalars()

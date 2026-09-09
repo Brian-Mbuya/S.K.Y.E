@@ -16,6 +16,7 @@ from app.academics.schemas import TodayOverview, UnitCard
 from app.academics.service import _next_occurrence, next_class, today_classes, upcoming_deadlines
 from app.models import Attempt, Course, Document, Question, TimetableEvent
 from app.planner.service import get_plan, reviews_due
+from app.retrieval.scope import course_filter
 
 
 async def today_overview(session: AsyncSession, user_id: str) -> TodayOverview:
@@ -83,7 +84,11 @@ async def unit_cards(session: AsyncSession, user_id: str) -> list[UnitCard]:
         (
             await session.execute(
                 select(Course)
-                .where(Course.user_id == user_id, Course.deleted_at.is_(None))
+                .where(
+                    Course.user_id == user_id,
+                    Course.deleted_at.is_(None),
+                    course_filter(),
+                )
                 .order_by(Course.code)
             )
         )

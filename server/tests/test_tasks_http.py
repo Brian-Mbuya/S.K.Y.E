@@ -1,0 +1,83 @@
+"""The tasks REST surface the phone talks to, and Undo in particular.
+
+The tool-level tests next door cover what Jarvis can do with tasks. These
+cover what the *user's thumb* can do, which is a different path: the checkbox
+completes immediately and the snackbar has to be able to take it back.
+"""
+
+from collections.abc import AsyncIterator, Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
+
+from app.auth.jwt import mint_token
+from app.config import get_settings
+from app.db import Base, get_session
+from app.main import app
+
+
+@pytest.fixture
+def client() -> Iterator[TestClient]:
+    engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        poolclass=StaticPool,
+        connect_args={"check_same_thread": False},
+    )
+
+    async def _session() -> AsyncIterator[AsyncSession]:
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+        async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+            yield session
+
+    previous = app.dependency_overrides.get(get_session)
+    app.dependency_overrides[get_session] = _session
+    try:
+        yield TestClient(app)
+    finally:
+        if previous is not None:
+            app.dependency_overrides[get_session] = previous
+        else:
+            del app.dependency_overrides[get_session]
+
+
+@pytest.fixture
+def headers() -> dict[str, str]:
+    return {"Authorization": f"Bearer {mint_token(get_settings(), subject='brian')}"}
+
+
+def _create(client: TestClient, headers: dict[str, str], title: str) -> str:
+    response = client.post("/tasks", headers=headers, json={"title": title})
+    assert response.status_code == 200, response.text
+    return response.json()["id"]
+
+
+def test_undo_puts_the_task_back(client: TestClient, headers: dict[str, str]) -> None:
+    """The snackbar's Undo has to reach the server, not just the screen."""
+    task_id = _create(client, headers, "Email the lecturer")
+
+    assert client.post(f"/tasks/{task_id}/complete", headers=headers).status_code == 200
+    assert client.get("/tasks", headers=headers).json() == []
+
+    reopened = client.post(f"/tasks/{task_id}/reopen", headers=headers)
+    assert reopened.status_code == 200, reopened.text
+    assert reopened.json()["status"] == "pending"
+
+    open_ids = [t["id"] for t in client.get("/tasks", headers=headers).json()]
+    assert open_ids == [task_id]
+
+
+def test_reopen_is_idempotent(client: TestClient, headers: dict[str, str]) -> None:
+    """A retry over a flaky link must not fail on the second attempt."""
+    task_id = _create(client, headers, "Print the past paper")
+    client.post(f"/tasks/{task_id}/complete", headers=headers)
+
+    first = client.post(f"/tasks/{task_id}/reopen", headers=headers)
+    second = client.post(f"/tasks/{task_id}/reopen", headers=headers)
+    assert first.json() == second.json()
+
+
+def test_reopen_unknown_task_is_404(client: TestClient, headers: dict[str, str]) -> None:
+    assert client.post("/tasks/does-not-exist/reopen", headers=headers).status_code == 404

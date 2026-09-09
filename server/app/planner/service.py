@@ -48,7 +48,7 @@ from app.planner.schemas import PlanItemOut, PlanOut
 from app.planner.scoring import Candidate, Score, score
 from app.planner.weights import DEFAULT, PlannerConfig
 from app.planner.windows import Busy, Interval, free_windows, total_minutes
-from app.retrieval.scope import CorpusScope
+from app.retrieval.scope import CorpusScope, course_filter
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -160,7 +160,11 @@ async def _candidates(session: AsyncSession, user_id: str, *, zone: ZoneInfo) ->
     courses = {
         c.id: c
         for c in (
-            (await session.execute(select(Course).where(Course.id.in_(course_ids or {""}))))
+            (
+                await session.execute(
+                    select(Course).where(Course.id.in_(course_ids or {""}), course_filter())
+                )
+            )
             .scalars()
             .all()
         )

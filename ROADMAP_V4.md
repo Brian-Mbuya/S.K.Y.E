@@ -142,6 +142,73 @@ that is a database lookup. *Targets: cached local < 500 ms, single tool call
 < 2 s, simple model answer < 3–5 s.* Profile first — publish where the 20 s
 actually goes before optimising a guess.
 
+**P0.1b — Adaptive execution lanes.** *(the other half of the latency work —
+P0.1 is not finished without it)*
+
+The danger in P0.1 is that "make it fast" quietly becomes "make it shallow":
+lower reasoning everywhere, shorten every timeout, force everything through the
+router. That trades one bad assistant for another. Speed for lookups must not
+cost capability on hard work.
+
+Four lanes, chosen per request:
+
+| Lane | For | Behaviour |
+|---|---|---|
+| **Fast deterministic** | exact low-risk lookups | skip retrieval, deterministic rendering, target < 500 ms |
+| **Standard interactive** | ordinary questions, a few tools | normal context + model path, within the interactive budget |
+| **Durable long-running** | research, multi-document analysis, bulk work, long tool chains | persist a job *before* material work; acknowledge truthfully; execute outside the request; checkpoint; resume; deliver back into the conversation |
+| **Approval-required** | risky or consequential | persist the plan, request approval, resume *that job* rather than reconstructing intent from chat history |
+
+**Choosing the lane must not cost a model call.** P0.1's router already handles
+the obvious deterministic cases. For everything else the first planning decision
+returns an execution policy alongside its plan, or the lane comes from cheap
+metadata on the selected tools.
+
+**Tool registry gains execution metadata:** typical duration, maximum
+synchronous duration, `can_run_in_background`, `checkpointable`, retry policy,
+idempotency requirement — alongside the risk tier it already carries.
+
+**The deadline becomes visible to the orchestrator.** It must know how much
+synchronous time is left and convert to a durable job *before* the client gives
+up. "I did not complete that message in time — retry" is the failure this
+exists to delete.
+
+**Job state machine:** `QUEUED → PLANNING → RUNNING → WAITING_FOR_APPROVAL →
+RETRYING → COMPLETED | FAILED`, persisting the originating conversation, the
+chosen lane, the plan and current step, completed tool calls, idempotency keys,
+checkpoints, retry count, progress summary, and the final output or an
+actionable failure reason.
+
+**Bounded retries with per-tool timeouts, and a retry must never repeat a
+completed side effect** — the idempotency keys are what make that true rather
+than hoped for. On failure Jarvis names the step that failed and keeps enough
+state to continue, instead of asking the user to start again.
+
+**Instrument:** lane and why it was chosen, estimated vs actual duration, queue
+time, retrieval and context time, model time per call, tool time per tool, time
+to first acknowledgement, completion time, background transitions, retries and
+timeout cause, and whether a resume actually succeeded.
+
+**Acceptance:** "what's my next class?" stays fast · a normal multi-tool
+question stays interactive · a deliberately slow multi-step task becomes a
+durable job *before* the deadline · the user gets a quick truthful
+acknowledgement rather than a timeout · the job survives a server restart and
+continues from its checkpoint · completed side effects are not repeated after a
+retry · approval-required work resumes after approval · the final answer lands
+in the original conversation · compound requests are never mistaken for
+lookups · **high-effort work keeps its reasoning quality rather than being
+degraded for speed**.
+
+**Never claim work has started unless a durable job row exists.** This is the
+same rule as everywhere else in Jarvis: saying it happened is not evidence it
+happened.
+
+**P0.1c — Show the work.** "Jarvis is thinking" says nothing. The user cannot
+tell a slow lookup from a stuck tool from a model that will never answer. Surface
+the stage — retrieving, which tool is running, which step of a plan — and after
+the fact, what actually ran and how long it took. This is what makes the lanes
+legible instead of merely present.
+
 **P0.2 — Task completion.** Card body opens; an explicit checkbox completes;
 completion shows an Undo snackbar. This is a real bug, not a preference.
 
@@ -159,7 +226,9 @@ Study, not to the launcher.
 **P0.6 — Setup moves into Settings.** It is onboarding, not a daily destination.
 
 **Exit:** counts agree across screens, no accidental completion, simple
-questions answer in seconds, no synthetic rows in real lists.
+questions answer in seconds, no synthetic rows in real lists — **and** a
+deliberately long task becomes a durable job instead of a timeout. The latency
+work is not done until both ends are covered.
 
 ---
 
