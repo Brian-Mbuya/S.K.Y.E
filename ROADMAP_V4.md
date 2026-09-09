@@ -203,6 +203,12 @@ degraded for speed**.
 same rule as everywhere else in Jarvis: saying it happened is not evidence it
 happened.
 
+**Reuse P0.1c's channel, do not build a second one.** `app/progress.py` already
+carries per-stage lines to the phone. A durable job's steps belong on the same
+board keyed by the job id — with one difference that matters: a job outlives the
+request, so its progress must be persisted with the job row rather than held in
+memory. The in-memory board is right for a turn and wrong for a job.
+
 **P0.1c — Show the work.** ✅ *(shipped)* "Jarvis is thinking" said the same
 thing about a 300 ms lookup and a twenty-second six-tool turn, so the user could
 not tell working from hung. Each stage now announces itself **as it begins**:
