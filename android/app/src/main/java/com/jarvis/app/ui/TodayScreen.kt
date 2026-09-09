@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -115,16 +114,15 @@ fun TodayScreen(onOpenStudy: () -> Unit, onOpenJarvis: () -> Unit, onOpenSetting
 
         item {
             PrimaryAction(
-                live = live,
-                next = next,
                 building = state.building,
                 planLoaded = state.planLoaded,
                 hasPlan = state.blocks.isNotEmpty(),
-                onStart = { live?.let { vm.recordBlock(it.id, "completed", it.minutes) } },
                 onBuild = { vm.buildPlan() },
                 onAsk = onOpenJarvis,
             )
         }
+
+        state.semester?.let { semester -> item { SemesterBar(semester) } }
 
         // Reminders are asked for here, not at launch: there is now something
         // to be notified about, which is the only moment the request makes sense.
@@ -370,68 +368,119 @@ private fun Core(live: Block?, next: Block?, now: ZonedDateTime, reviewsDue: Int
 }
 
 /**
- * The one button.
+ * The one button — and it never says "start".
  *
- * What it offers depends on what the deterministic layer actually produced. It
- * never invents an action: with no plan it offers to build one, and with a
- * built plan that scheduled nothing it says so rather than pretending.
+ * A block does not need starting. The planner already decided it runs from
+ * 09:30 to 10:30, and [Block.isLive] reads that off the clock; a button that
+ * claimed to begin it would be asking the user to confirm something the system
+ * already knows, which is precisely the "declare what you are doing" pattern an
+ * ambient assistant exists to remove.
+ *
+ * So the primary action only ever appears for something the deterministic layer
+ * genuinely cannot settle on its own: there is no plan, so build one. While a
+ * block is running there is nothing here at all — deviating from it is a
+ * secondary action on the block itself, because deviation is the rare case and
+ * should cost more than compliance, not less.
  */
 @Composable
 private fun PrimaryAction(
-    live: Block?,
-    next: Block?,
     building: Boolean,
     planLoaded: Boolean,
     hasPlan: Boolean,
-    onStart: () -> Unit,
     onBuild: () -> Unit,
     onAsk: () -> Unit,
 ) {
     val label: String
     val action: () -> Unit
+    val loud: Boolean
     when {
         building -> {
             label = "Building your plan…"
             action = {}
+            loud = true
         }
-        live != null -> {
-            label = "Finish this block"
-            action = onStart
-        }
-        !planLoaded -> {
-            label = "Ask Jarvis"
-            action = onAsk
-        }
-        !hasPlan -> {
+        planLoaded && !hasPlan -> {
             label = "Build today's plan"
             action = onBuild
-        }
-        next != null -> {
-            label = "Ask Jarvis"
-            action = onAsk
+            loud = true
         }
         else -> {
-            label = "Rebuild today's plan"
-            action = onBuild
+            // There is a plan and it is running itself. The only thing left
+            // worth offering is a conversation.
+            label = "Ask Jarvis"
+            action = onAsk
+            loud = false
         }
     }
 
-    Button(
-        onClick = action,
-        enabled = !building,
-        modifier = Modifier.padding(top = 4.dp).fillMaxWidth().height(56.dp),
-        shape = CircleShape,
-        colors =
-            ButtonDefaults.buttonColors(
-                containerColor = JarvisColors.Accent,
-                contentColor = JarvisColors.OnAccent,
-            ),
-    ) {
-        if (live != null) {
-            Icon(JarvisIcons.Play, contentDescription = null, Modifier.size(17.dp))
-            Spacer(Modifier.width(9.dp))
+    if (loud) {
+        Button(
+            onClick = action,
+            enabled = !building,
+            modifier = Modifier.padding(top = 4.dp).fillMaxWidth().height(56.dp),
+            shape = CircleShape,
+            colors =
+                ButtonDefaults.buttonColors(
+                    containerColor = JarvisColors.Accent,
+                    contentColor = JarvisColors.OnAccent,
+                ),
+        ) {
+            Text(label, fontWeight = FontWeight.SemiBold)
         }
-        Text(label, fontWeight = FontWeight.SemiBold)
+    } else {
+        OutlinedButton(
+            onClick = action,
+            modifier = Modifier.padding(top = 4.dp).fillMaxWidth().height(52.dp),
+            shape = CircleShape,
+        ) {
+            Text(label, color = JarvisColors.Text, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+/**
+ * The semester, as a bar.
+ *
+ * A semester is the one deadline nothing notifies you about: it does not
+ * arrive, it runs out. Weeks elapsed over weeks total, from the two dates
+ * already on the record — absent entirely rather than estimated when those
+ * dates were never entered.
+ */
+@Composable
+private fun SemesterBar(semester: SemesterProgress) {
+    val (week, weeks) = semester.weekOfTotal
+    Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${semester.label.uppercase()} · WEEK $week OF $weeks",
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 10.sp,
+                letterSpacing = 1.6.sp,
+                color = JarvisColors.TextFaint,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "${semester.daysLeft} days left",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+                color = JarvisColors.TextFaint,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(
+            Modifier.fillMaxWidth()
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(JarvisColors.Accent.copy(alpha = 0.13f))
+        ) {
+            Box(
+                Modifier.fillMaxWidth(semester.fraction)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(JarvisColors.Accent)
+            )
+        }
     }
 }
 
@@ -457,6 +506,7 @@ private fun SectionLabel(text: String) {
 @Composable
 private fun BlockCard(block: Block, now: ZonedDateTime, onDone: () -> Unit, onSkip: () -> Unit) {
     val running = block.isLive(now) && block.isPlanned()
+    val elapsed = block.isElapsedUnreported(now)
     val settled = !block.isPlanned()
     var expanded by remember { mutableStateOf(false) }
 
@@ -507,6 +557,9 @@ private fun BlockCard(block: Block, now: ZonedDateTime, onDone: () -> Unit, onSk
                 if (running) {
                     Spacer(Modifier.height(8.dp))
                     Tag("Running", JarvisColors.AccentHot)
+                } else if (elapsed) {
+                    Spacer(Modifier.height(8.dp))
+                    Tag("Elapsed", JarvisColors.TextFaint)
                 } else if (settled) {
                     Spacer(Modifier.height(8.dp))
                     Tag(
@@ -517,15 +570,39 @@ private fun BlockCard(block: Block, now: ZonedDateTime, onDone: () -> Unit, onSk
             }
         }
 
-        // A skip is recorded and nothing else happens. No lecture, no "you
-        // really should" — the planner raises that topic's priority tomorrow,
-        // which is the entire response it gets.
-        if (expanded && block.isPlanned()) {
+        // An elapsed block asks once, quietly, and only where it already is.
+        // It is never a notification: the hour is gone either way, and chasing
+        // the user for a status update is the assistant serving its own data
+        // collection rather than the person.
+        if (elapsed) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "How did that go?",
+                style = MaterialTheme.typography.bodySmall,
+                color = JarvisColors.TextFaint,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(JarvisSpacing.Gap)) {
+                OutlinedButton(onClick = onDone, modifier = Modifier.weight(1f)) { Text("Did it") }
+                OutlinedButton(onClick = onSkip, modifier = Modifier.weight(1f)) {
+                    Text("Didn't", color = JarvisColors.TextMuted)
+                }
+            }
+        } else if (expanded && running) {
+            // Deviating from a running block costs a tap more than complying
+            // with it, which is the right way round: the plan is the default
+            // and the user is not asked to confirm it.
+            //
+            // A skip is recorded and nothing else happens. No lecture, no "you
+            // really should" — the planner raises that topic's priority
+            // tomorrow, which is the entire response it gets.
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(JarvisSpacing.Gap)) {
-                OutlinedButton(onClick = onDone, modifier = Modifier.weight(1f)) { Text("Done") }
+                OutlinedButton(onClick = onDone, modifier = Modifier.weight(1f)) {
+                    Text("Done early")
+                }
                 OutlinedButton(onClick = onSkip, modifier = Modifier.weight(1f)) {
-                    Text("Skip", color = JarvisColors.TextMuted)
+                    Text("Not doing this", color = JarvisColors.TextMuted)
                 }
             }
         }

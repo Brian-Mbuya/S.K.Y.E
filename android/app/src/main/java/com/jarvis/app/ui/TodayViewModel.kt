@@ -13,6 +13,7 @@ import com.jarvis.app.di.AppContainer
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -47,7 +48,25 @@ data class Block(
     fun isLive(now: ZonedDateTime): Boolean = !now.isBefore(start) && now.isBefore(end)
 
     fun isPlanned(): Boolean = status == "planned"
+
+    /**
+     * The hour has gone and nothing was reported about it.
+     *
+     * Deliberately its own state rather than an assumed completion. Silence is
+     * not evidence the work happened, and recording it as a completion would
+     * feed the planner a success it never observed — which is worse than
+     * knowing nothing, because the planner acts on it.
+     */
+    fun isElapsedUnreported(now: ZonedDateTime): Boolean = isPlanned() && !now.isBefore(end)
 }
+
+/** How far through the semester today is. Pure arithmetic over two dates. */
+data class SemesterProgress(
+    val label: String,
+    val weekOfTotal: Pair<Int, Int>,
+    val fraction: Float,
+    val daysLeft: Long,
+)
 
 data class TodayUiState(
     val loading: Boolean = false,
@@ -67,6 +86,7 @@ data class TodayUiState(
     val planLoaded: Boolean = false,
     val building: Boolean = false,
     val tasks: List<TaskDto> = emptyList(),
+    val semester: SemesterProgress? = null,
 )
 
 /**
@@ -95,6 +115,7 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
             refresh(now)
             loadPlan()
             loadTasks()
+            loadSemester(now)
         }
     }
 
@@ -215,6 +236,49 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
             } catch (e: Exception) {
                 _state.value =
                     _state.value.copy(blocks = previous, error = "Couldn't record that block.")
+            }
+        }
+    }
+
+    /**
+     * Where today sits in the semester.
+     *
+     * Asked for because a semester is the one deadline with no notification
+     * attached to it: it simply runs out. Computed from the two dates already
+     * on the record, so it is arithmetic rather than an estimate, and it is
+     * absent rather than guessed when the dates were never entered.
+     */
+    fun loadSemester(now: ZonedDateTime = ZonedDateTime.now()) {
+        viewModelScope.launch {
+            try {
+                val today = LocalDate.now(now.zone)
+                val current =
+                    api().semesters().firstOrNull { it.isCurrent }
+                        ?: api().semesters().firstOrNull()
+                val start = current?.startsOn?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                val end = current?.endsOn?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                if (current == null || start == null || end == null || !end.isAfter(start)) {
+                    _state.value = _state.value.copy(semester = null)
+                    return@launch
+                }
+                val span = ChronoUnit.DAYS.between(start, end).toFloat()
+                val gone = ChronoUnit.DAYS.between(start, today).toFloat()
+                val weeks = Math.ceil(span / 7.0).toInt().coerceAtLeast(1)
+                val week = (Math.floor(gone / 7.0).toInt() + 1).coerceIn(1, weeks)
+                _state.value =
+                    _state.value.copy(
+                        semester =
+                            SemesterProgress(
+                                label = current.label,
+                                weekOfTotal = week to weeks,
+                                fraction = (gone / span).coerceIn(0f, 1f),
+                                daysLeft = ChronoUnit.DAYS.between(today, end).coerceAtLeast(0L),
+                            )
+                    )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(semester = null)
             }
         }
     }
