@@ -178,13 +178,17 @@ class JarvisOverlayViewModel(private val container: AppContainer) : ViewModel() 
         }
 
         runCatching {
-            container.database.reminderDao().upcoming(System.currentTimeMillis()).firstOrNull()?.let
-                {
-                    facts.add(
-                        "Your next reminder is " +
-                            Instant.ofEpochMilli(it.fireAt).atZone(zone).format(HHMM) + "."
-                    )
-                }
+            // `?.let` and its lambda stay on one line: a newline between them
+            // makes Kotlin read `let` as a property reference and the block as
+            // an unrelated lambda.
+            val nextReminder =
+                container.database.reminderDao().upcoming(System.currentTimeMillis()).firstOrNull()
+            if (nextReminder != null) {
+                facts.add(
+                    "Your next reminder is " +
+                        Instant.ofEpochMilli(nextReminder.fireAt).atZone(zone).format(HHMM) + "."
+                )
+            }
         }
 
         runCatching {
