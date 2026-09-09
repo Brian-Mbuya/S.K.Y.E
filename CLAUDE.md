@@ -190,6 +190,13 @@ re-litigate them:
   content, forbidden keys refuse the whole payload, deny-by-default consent, ingest
   idempotent on `event_id` (N6), revocation purges derived data and returns the count.
   Android collectors are **not** built — that is M4b's track.
+- [x] **Phase 7E** — prediction + intervention policy, shadow mode. Deterministic gates
+  run *before* any model (`suppressed_by` names the one that fired); `DO_NOTHING` is
+  logged like any action so silence is learnable; reward comes from outcomes not taps;
+  `stop_this` outranks confidence for 30 days. River predicts into `predictions` and
+  stays shadow-only until `calibration()` says it beats the base rate over ≥50
+  observations. Bandit **not** built; `propensity` recorded now so the log is usable later.
+  Dependency added: `river` — online learning over one user's stream, pure Python, no service.
 - [ ] **M7** — **FSRS** review queue (py-fsrs, default params) + greedy time-blocker (if-then intentions).
 - [ ] **M8** — hybrid retrieval (RRF) over notes + past papers.
 - [ ] **M9** — topic ratings (Elo/Bayesian) — **gated: only once ≥100 verified attempts exist**.

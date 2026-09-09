@@ -1083,6 +1083,46 @@ Exploration starts near zero. Jarvis is not running experiments on Brian.
 **Gate:** every recommendation carries a user-visible "why" listing its actual
 inputs, and acceptance rate is tracked against a silent baseline.
 
+### 7E — Prediction and intervention  ✅ *shipped, shadow mode*
+
+`predictions` and `recommendations` (`0026_learning`), plus the gates that run
+**before** anything is predicted.
+
+**Silence is the default and it has to survive a confident model.** Order is
+gates → prediction → policy, so a model that never runs cannot talk anyone into
+being interrupted. Every gate is a named Python rule — `low_confidence`,
+`quiet_hours`, `cooldown`, `repeat_cooldown`, `daily_cap`, `driving`,
+`do_not_disturb`, `dismissed_repeatedly`, `user_said_stop` — and the one that
+fired is written to `suppressed_by`. "Why didn't you say anything?" is a column.
+
+**`DO_NOTHING` is logged like any other action.** A system that only records the
+times it spoke has no evidence silence was ever right and drifts toward speaking.
+`silence_rate` is the headline statistic.
+
+**Money and relationships need more confidence** than a study nudge (0.80 vs
+0.55) — being wrong there costs more than being quiet. `stop_this` is an
+instruction, not a rating: it holds for a month and outranks any confidence.
+
+**Reward is about outcomes, not taps.** Optimising for "notification tapped" is
+how an assistant learns to write clickbait. Doing the work beats agreeing to it,
+and silence followed by a fine day earns a little — otherwise the policy could
+only ever learn by talking.
+
+**River is shadow-only.** It predicts, the prediction is written down, the
+outcome is recorded when observed, and `calibration()` decides whether it has
+beaten the base rate over ≥50 observations. It has not, so nothing it says
+reaches anyone. The predictor rebuilds from the log rather than a pickle, so the
+training set stays a table anyone can query, and degrades to a prior if the
+import fails rather than taking the server down.
+
+One bug the tests caught: `first_allowed` used a `for/else` that overwrote the
+real gate reason with `no_candidates`, destroying exactly the thing the log
+exists for. It now reports the gate that stopped the *strongest* candidate.
+
+**Not built:** the contextual bandit. `propensity` is written anyway (always 1.0
+under rules) because a propensity nobody recorded at decision time cannot be
+reconstructed, and without it the history is useless for off-policy evaluation.
+
 ### 7F — Controlled self-development
 
 Last, because 7A–7E are what make "did that change improve me?" answerable.

@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import app.academics.assistant_tools  # noqa: F401  -- registers the academic CRUD tools
 import app.academics.tools  # noqa: F401  -- registers the academic read/grade tools
 import app.context.tools  # noqa: F401  -- registers the context tools
+import app.learning.tools  # noqa: F401  -- registers the learning tools
 import app.memory.recall  # noqa: F401  -- registers the conversation-history tools
 import app.planner.tools  # noqa: F401  -- registers the planner tools
 import app.self_knowledge.tools  # noqa: F401  -- registers the self-knowledge tools
