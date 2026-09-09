@@ -14,6 +14,7 @@ import com.jarvis.app.data.remote.TaskCreate
 import com.jarvis.app.data.remote.TaskDto
 import com.jarvis.app.data.sync.ConnectionStatus
 import com.jarvis.app.data.sync.Reachability
+import com.jarvis.app.data.sync.ServerFeatures
 import com.jarvis.app.di.AppContainer
 import java.time.Duration
 import java.time.LocalDate
@@ -92,6 +93,8 @@ data class TodayUiState(
     val building: Boolean = false,
     val tasks: List<TaskDto> = emptyList(),
     val semester: SemesterProgress? = null,
+    /** Expected server features this Dell does not serve. Empty is healthy. */
+    val serverMissing: List<String> = emptyList(),
     /** What Jarvis can currently do, and how stale what it is showing is. */
     val status: ConnectionStatus =
         ConnectionStatus(Reachability.OFFLINE, staleForMillis = null, pendingWrites = 0),
@@ -142,6 +145,7 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
             // snapshot should capture a state the server agreed with, and there
             // is no point re-encrypting the same rows on every screen open.
             runCatching { container.recovery.write(container.database) }
+            checkServerFeatures()
             drainOutboxNow()
             loadTasks()
             updateStatus()
@@ -395,6 +399,21 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
         } catch (e: Exception) {
             sync.recordFailure(SyncDomain.SEMESTER, at, e.message)
         }
+    }
+
+    /**
+     * Is the Dell running a build this app can actually use?
+     *
+     * The phone updates over the air and the server does not, so the app can
+     * run months ahead of the backend it talks to. Left undetected that shows
+     * up as scattered network errors and an assistant confidently describing
+     * an outdated toolset — so it is checked once per load and named.
+     */
+    private suspend fun checkServerFeatures() {
+        val missing =
+            runCatching { ServerFeatures.missing(api().selfState(auth()).servedTools) }
+                .getOrDefault(emptyList())
+        _state.value = _state.value.copy(serverMissing = missing)
     }
 
     fun loadTasks() {

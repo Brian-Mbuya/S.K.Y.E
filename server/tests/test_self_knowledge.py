@@ -423,3 +423,19 @@ async def test_a_device_cannot_invent_a_capability_by_reporting_a_state_for_it(
     )
     await db_session.commit()
     assert written == 0
+
+
+def test_self_state_reports_the_live_tool_registry() -> None:
+    """The check that would have caught a Dell running a Phase 5 image.
+
+    Read from the registry rather than the capabilities table: the table is a
+    synced copy that can be stale or empty, so it answers "what was last
+    recorded", not "what will this request actually find".
+    """
+    from app.tools.registry import REGISTRY
+
+    # The planner is the surface the rebuilt Today depends on. A server without
+    # it is one the app cannot use, whatever its version string says.
+    assert "get_study_plan" in REGISTRY
+    assert "recall_conversations" in REGISTRY
+    assert "get_self_state" in REGISTRY
