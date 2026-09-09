@@ -29,6 +29,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+
 # Only READ tools belong here. Anything that writes needs the model's reading of
 # intent — "remind me at six" is not a lookup, and a router that guesses at a
 # write is a router that eventually creates the wrong thing.
@@ -51,7 +52,9 @@ _ROUTES: tuple[tuple[re.Pattern[str], FastIntent], ...] = (
         FastIntent("get_next_class", {}, "You have no upcoming classes on your timetable."),
     ),
     (
-        re.compile(r"^(what|which)('?s| is| are)? ?(my )?(classes|class) (today|do i have today)\??$"),
+        re.compile(
+            r"^(what|which)('?s| is| are)? ?(my )?(classes|class) (today|do i have today)\??$"
+        ),
         FastIntent("get_today_classes", {}, "You have no classes today."),
     ),
     (
@@ -67,11 +70,15 @@ _ROUTES: tuple[tuple[re.Pattern[str], FastIntent], ...] = (
         FastIntent("get_study_plan", {}, "No plan has been built for today yet."),
     ),
     (
-        re.compile(r"^what('?s| is| are)? ?(my )?reminders?( do i have)?\??$|^list (my )?reminders\??$"),
+        re.compile(
+            r"^what('?s| is| are)? ?(my )?reminders?( do i have)?\??$|^list (my )?reminders\??$"
+        ),
         FastIntent("list_reminders", {}, "You have no reminders set."),
     ),
     (
-        re.compile(r"^what('?s| is| are)? ?(my )?(upcoming )?deadlines?\??$|^what('?s| is) due\??$"),
+        re.compile(
+            r"^what('?s| is| are)? ?(my )?(upcoming )?deadlines?\??$|^what('?s| is) due\??$"
+        ),
         FastIntent("get_upcoming_deadlines", {}, "Nothing is due in the next week."),
     ),
     (
@@ -83,7 +90,9 @@ _ROUTES: tuple[tuple[re.Pattern[str], FastIntent], ...] = (
         FastIntent("get_current_context", {}, "The phone has not reported where you are."),
     ),
     (
-        re.compile(r"^what (units|courses) (do i have|am i taking)\??$|^list (my )?(units|courses)\??$"),
+        re.compile(
+            r"^what (units|courses) (do i have|am i taking)\??$|^list (my )?(units|courses)\??$"
+        ),
         FastIntent("list_units", {}, "No units are set up for this semester yet."),
     ),
 )

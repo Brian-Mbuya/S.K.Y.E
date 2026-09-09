@@ -26,8 +26,16 @@ import com.jarvis.app.JarvisApp
 import com.jarvis.app.BuildConfig
 import kotlinx.coroutines.launch
 
+/**
+ * @param onOpenSetup opens semester setup, which lives here now.
+ *
+ * Setup used to sit in Study's top bar next to Library, one tap from every
+ * study session, for a screen that is touched once a semester. Rarely-used
+ * configuration belongs behind the gear, next to the other things you change
+ * and then forget about.
+ */
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(onOpenSetup: () -> Unit = {}) {
     val app = LocalContext.current.applicationContext as JarvisApp
     val vm: SettingsViewModel =
         viewModel(factory = viewModelFactory { initializer { SettingsViewModel(app.container) } })
@@ -73,6 +81,11 @@ fun SettingsScreen() {
         }
         if (state.status.isNotEmpty()) {
             Text(state.status, style = MaterialTheme.typography.bodyMedium)
+        }
+
+        Text("Semester", style = MaterialTheme.typography.titleMedium)
+        OutlinedButton(onClick = onOpenSetup, modifier = Modifier.fillMaxWidth()) {
+            Text("Units, timetable and semester dates")
         }
 
         Text("App updates", style = MaterialTheme.typography.titleMedium)

@@ -99,8 +99,22 @@ class StudyViewModel(private val container: AppContainer) : ViewModel() {
         _state.value = _state.value.copy(error = message)
     }
 
+    /**
+     * Up one level, not out.
+     *
+     * Questions are opened from a unit, so leaving them lands on that unit —
+     * going all the way to the hub meant re-finding the unit you were already
+     * standing in every time you closed a paper.
+     */
     fun back() {
-        _state.value = _state.value.copy(tab = StudyTab.HUB, error = null)
+        val current = _state.value
+        if (current.tab == StudyTab.QUESTIONS && current.selectedUnit != null) {
+            // The unit's documents are already loaded; this is a step back, not
+            // a fresh visit, so it costs no request.
+            _state.value = current.copy(tab = StudyTab.UNIT, error = null)
+            return
+        }
+        _state.value = current.copy(tab = StudyTab.HUB, error = null)
         loadHub()
     }
 

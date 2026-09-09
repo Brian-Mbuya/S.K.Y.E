@@ -206,6 +206,18 @@ async def complete_task(task_id: str, ctx: ToolContext) -> dict[str, Any]:
     return {"id": task.id, "status": "done"}
 
 
+@jarvis_tool(risk=Risk.WRITE)
+async def reopen_task(task_id: str, ctx: ToolContext) -> dict[str, Any]:
+    """Put a completed task back on the open list (undo a completion)."""
+    task = await ctx.session.get(Task, task_id)
+    if task is None or task.user_id != ctx.user_id:
+        return {"error": "Task not found."}
+    task.status = "pending"
+    task.completed_at = None
+    await ctx.session.flush()
+    return {"id": task.id, "status": "pending"}
+
+
 @jarvis_tool(risk=Risk.READ)
 async def list_tasks(ctx: ToolContext) -> list[dict[str, str]]:
     """List the user's open (pending) tasks."""

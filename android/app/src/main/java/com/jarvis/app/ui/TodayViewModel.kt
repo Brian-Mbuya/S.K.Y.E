@@ -74,6 +74,9 @@ data class SemesterProgress(
     val daysLeft: Long,
 )
 
+/** A task just ticked off, and where it sat, so Undo restores the order too. */
+data class UndoneTask(val task: TaskDto, val index: Int)
+
 data class TodayUiState(
     val loading: Boolean = false,
     val refreshing: Boolean = false,
@@ -92,6 +95,8 @@ data class TodayUiState(
     val planLoaded: Boolean = false,
     val building: Boolean = false,
     val tasks: List<TaskDto> = emptyList(),
+    /** A completion that can still be taken back. Null once the offer lapses. */
+    val undo: UndoneTask? = null,
     val semester: SemesterProgress? = null,
     /** Expected server features this Dell does not serve. Empty is healthy. */
     val serverMissing: List<String> = emptyList(),
@@ -211,7 +216,16 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
                         .sortedBy { it.startTime },
                 upcoming = academic.assessments().filter { withinSevenDays(it, today) },
                 armedReminders =
-                    container.database.reminderDao().upcoming(System.currentTimeMillis()).size,
+                    container.database
+                        .reminderDao()
+                        .pendingToday(
+                            now.toInstant().toEpochMilli(),
+                            now.toLocalDate()
+                                .plusDays(1)
+                                .atStartOfDay(now.zone)
+                                .toInstant()
+                                .toEpochMilli(),
+                        ),
             )
     }
 
@@ -443,18 +457,73 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /**
+     * Tick a task off.
+     *
+     * Optimistic, and reversible. The row leaves the list immediately because
+     * waiting on a round trip to acknowledge a checkbox feels broken, but the
+     * task is kept with the position it came from so Undo can put it back
+     * exactly where it was rather than at the top of the list.
+     */
     fun completeTask(id: String) {
+        val previous = _state.value.tasks
+        val index = previous.indexOfFirst { it.id == id }
+        if (index < 0) return
+        _state.value =
+            _state.value.copy(
+                tasks = previous.filterIndexed { position, _ -> position != index },
+                undo = UndoneTask(previous[index], index),
+            )
         viewModelScope.launch {
-            val previous = _state.value.tasks
-            _state.value = _state.value.copy(tasks = previous.filterNot { it.id == id })
             try {
                 api().completeTask(auth(), id)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(tasks = previous)
+                // The completion never landed, so there is nothing to undo and
+                // the offer has to go away with it — an Undo button for a
+                // completion that did not happen undoes the wrong thing.
+                _state.value =
+                    _state.value.copy(
+                        tasks = previous,
+                        undo = null,
+                        error = e.message ?: "Couldn't complete that task",
+                    )
             }
         }
+    }
+
+    /**
+     * Take it back.
+     *
+     * This reaches the server. A local-only undo would be corrected into a lie
+     * by the next sync, which is worse than not offering one.
+     */
+    fun undoComplete() {
+        val pending = _state.value.undo ?: return
+        val restored = _state.value.tasks.toMutableList()
+        restored.add(pending.index.coerceIn(0, restored.size), pending.task)
+        _state.value = _state.value.copy(tasks = restored, undo = null)
+        viewModelScope.launch {
+            try {
+                api().reopenTask(auth(), pending.task.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Say so rather than leaving a task on screen that the server
+                // still considers done.
+                _state.value =
+                    _state.value.copy(
+                        tasks = _state.value.tasks.filterNot { it.id == pending.task.id },
+                        error = e.message ?: "Couldn't restore that task",
+                    )
+            }
+        }
+    }
+
+    /** The offer has expired or been ignored. The completion stands. */
+    fun clearUndo() {
+        _state.value = _state.value.copy(undo = null)
     }
 
     fun dismissError() {

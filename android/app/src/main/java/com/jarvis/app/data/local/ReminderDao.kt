@@ -15,6 +15,20 @@ interface ReminderDao {
     @Query("SELECT * FROM reminder_events WHERE fireAt >= :fromMillis ORDER BY fireAt")
     suspend fun upcoming(fromMillis: Long): List<ReminderEventEntity>
 
+    /**
+     * Reminders still to fire *today*, for the number shown on Today.
+     *
+     * `upcoming()` returns every cached instance a recurrence rule expands to,
+     * which is how the screen came to announce 46 reminders when the user has a
+     * handful of rules. That expansion exists so alarms survive the server
+     * going away — it is an offline-survival implementation detail and has no
+     * business being read as a count of anything.
+     */
+    @Query(
+        "SELECT COUNT(*) FROM reminder_events WHERE fireAt >= :fromMillis AND fireAt < :endOfDay"
+    )
+    suspend fun pendingToday(fromMillis: Long, endOfDay: Long): Int
+
     @Query("SELECT * FROM reminder_events WHERE id = :id")
     suspend fun byId(id: String): ReminderEventEntity?
 
