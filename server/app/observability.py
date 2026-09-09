@@ -49,6 +49,15 @@ class TurnTrace:
     rounds: int = 0
     model_ms: int = 0
     tool_ms: int = 0
+    # The work before the model is even asked. Invisible until now, which is
+    # why "why does this take 20 seconds" could only be answered by guessing:
+    # a turn embeds the query and runs a hybrid search before the first token,
+    # and neither showed up anywhere.
+    retrieval_ms: int = 0
+    context_ms: int = 0
+    # Set when a request skipped the model entirely. The number worth watching
+    # as the fast path grows: a router that never fires is not a fast path.
+    fast_path: str = ""
     started: float = field(default_factory=time.perf_counter)
     outcome: str = "pending"
     error_type: str | None = None
@@ -62,6 +71,12 @@ class TurnTrace:
         self.model_ms += milliseconds
         if model:
             self.model = model
+
+    def record_retrieval(self, milliseconds: int) -> None:
+        self.retrieval_ms += milliseconds
+
+    def record_context(self, milliseconds: int) -> None:
+        self.context_ms += milliseconds
 
     def record_tool(self, milliseconds: int, *, ok: bool) -> None:
         self.tool_calls += 1
@@ -87,6 +102,9 @@ class TurnTrace:
             "total_ms": self.total_ms,
             "model_ms": self.model_ms,
             "tool_ms": self.tool_ms,
+            "retrieval_ms": self.retrieval_ms,
+            "context_ms": self.context_ms,
+            "fast_path": self.fast_path,
             "error_type": self.error_type,
             "error": self.error_detail,
         }
