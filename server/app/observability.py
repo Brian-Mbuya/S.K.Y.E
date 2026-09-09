@@ -60,6 +60,14 @@ class TurnTrace:
     # Set when a request skipped the model entirely. The number worth watching
     # as the fast path grows: a router that never fires is not a fast path.
     fast_path: str = ""
+    # Which lane this turn ran in, and why it was chosen. Recorded because a
+    # lane decision nobody can see is a lane decision nobody can correct — and
+    # because "was it escalated, and after how long" is the number that says
+    # whether the budget is set anywhere near right.
+    lane: str = ""
+    lane_reason: str = ""
+    # Set when the turn became a durable job.
+    job_id: str = ""
     # The live progress board this turn publishes to, if the client asked for
     # one. Hung off the trace rather than published at each call site because
     # `enter` is already the one place every stage transition goes through, and
@@ -114,6 +122,9 @@ class TurnTrace:
             "retrieval_ms": self.retrieval_ms,
             "context_ms": self.context_ms,
             "fast_path": self.fast_path,
+            "lane": self.lane,
+            "lane_reason": self.lane_reason,
+            "job_id": self.job_id,
             "error_type": self.error_type,
             "error": self.error_detail,
         }

@@ -134,6 +134,31 @@ def publish(turn_id: str, stage: str) -> None:
     board.steps.append(Step(label=label, ms=int((time.monotonic() - board.started) * 1000)))
 
 
+def publish_label(turn_id: str, label: str, *, owner: str = "") -> None:
+    """Add a line verbatim.
+
+    Used by durable jobs, whose stages are their own rather than the chat
+    turn's. Creates the board if it does not exist: a job's first line may be
+    written long after any request that would have started one, and losing the
+    live view of a job because nobody called ``start`` would be silly.
+
+    ``owner`` is carried so the same ownership check applies here as everywhere
+    else — a board created without one is readable by nobody, which is the safe
+    direction to be wrong in.
+    """
+    if not turn_id:
+        return
+    board = _boards.get(turn_id)
+    if board is None:
+        _boards[turn_id] = board = Board(owner=owner)
+        _evict()
+    if board.done or len(board.steps) >= _MAX_STEPS:
+        return
+    if board.steps and board.steps[-1].label == label:
+        return
+    board.steps.append(Step(label=label, ms=int((time.monotonic() - board.started) * 1000)))
+
+
 def publish_tool(turn_id: str, name: str) -> None:
     """A tool is about to run. Its own name, not a paraphrase of it."""
     board = _boards.get(turn_id)

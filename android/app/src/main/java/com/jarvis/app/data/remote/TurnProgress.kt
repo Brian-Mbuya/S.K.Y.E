@@ -44,3 +44,40 @@ suspend fun followTurn(
         }
     }
 }
+
+/**
+ * Follow a durable job until it settles.
+ *
+ * A turn that outgrew its request comes back as an acknowledgement and a job
+ * id. This watches that job so the answer lands in the conversation the user is
+ * already looking at, rather than only appearing on the next sync.
+ *
+ * Slower than the turn poll on purpose: a job runs for minutes, and asking
+ * every half-second says nothing new while costing the Dell a request each time.
+ * Failures are swallowed and retried — losing the connection while a job runs
+ * must not look like the job failing.
+ */
+suspend fun followJob(
+    api: JarvisApi,
+    authorization: String,
+    jobId: String,
+    onUpdate: (JobDto) -> Unit,
+): JobDto? {
+    val interval = 3_000L
+    while (currentCoroutineContext().isActive) {
+        delay(interval)
+        val job =
+            try {
+                api.job(authorization, jobId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+        if (job != null) {
+            onUpdate(job)
+            if (job.settled) return job
+        }
+    }
+    return null
+}

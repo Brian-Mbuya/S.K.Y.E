@@ -126,7 +126,8 @@ async def forget(query: str, ctx: ToolContext) -> dict[str, int]:
     return {"forgotten": len(rows)}
 
 
-@jarvis_tool(risk=Risk.READ)
+# Embeds the query before it can search.
+@jarvis_tool(risk=Risk.READ, expected_seconds=2.0)
 async def search_memory(ctx: ToolContext, query: str = "") -> list[dict[str, Any]]:
     """Recall durable facts saved about the user. Pass a query to filter by text, or
     leave it empty for the most important recent facts. Forgotten facts are never

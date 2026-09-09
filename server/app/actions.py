@@ -17,8 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.jwt import get_current_user_id
 from app.config import Settings, get_settings
 from app.db import get_session
+from app.execution.jobs import JobState, resume_after_approval
 from app.memory.embeddings import get_embedder
-from app.models import PendingAction
+from app.models import CommandJob, PendingAction
 from app.permissions.policy import TrustContext
 from app.tools.executor import execute_approved
 from app.tools.registry import ToolContext
@@ -86,8 +87,46 @@ async def approve_pending(
         return ApprovalResult("failed", content=result.content)
 
     pending.status = "approved"
+    await _resume_waiting_job(session, action_id, result.content)
     await session.commit()
     return ApprovalResult("approved", content=result.content)
+
+
+async def _resume_waiting_job(session: AsyncSession, action_id: str, outcome: Any) -> None:
+    """Put a durable job that was waiting on this action back in the queue.
+
+    The same job, from the same checkpoint. Everything it had already done stays
+    done — the alternative, reconstructing what the user wanted from the chat
+    history after an approval, is precisely the thing the job row exists to
+    replace.
+
+    The approved action has *already run* here, so its outcome is handed to the
+    resumed job as a fact rather than as work still to do.
+    """
+    job = (
+        await session.execute(
+            select(CommandJob).where(
+                CommandJob.pending_action_id == action_id,
+                CommandJob.state == JobState.WAITING_FOR_APPROVAL.value,
+            )
+        )
+    ).scalar_one_or_none()
+    if job is None:
+        return
+    checkpoint = dict(job.checkpoint or {})
+    messages = list(checkpoint.get("messages") or [])
+    messages.append(
+        {
+            "role": "user",
+            "content": (
+                "The action you asked me to approve has been approved and carried out. "
+                f"Its result: {outcome!r}. Do not run it again — continue from here."
+            ),
+        }
+    )
+    checkpoint["messages"] = messages
+    job.checkpoint = checkpoint
+    await resume_after_approval(session, job)
 
 
 async def reject_pending(session: AsyncSession, action_id: str, *, user_id: str) -> ApprovalResult:
