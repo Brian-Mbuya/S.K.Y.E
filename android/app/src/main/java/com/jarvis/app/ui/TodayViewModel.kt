@@ -5,10 +5,15 @@ import androidx.lifecycle.viewModelScope
 import com.jarvis.app.data.local.CachedAssessment
 import com.jarvis.app.data.local.CachedCourse
 import com.jarvis.app.data.local.CachedSlot
+import com.jarvis.app.data.local.CachedPlanItem
+import com.jarvis.app.data.local.CachedSemester
+import com.jarvis.app.data.local.SyncDomain
 import com.jarvis.app.data.remote.PlanItemDto
 import com.jarvis.app.data.remote.SessionFeedbackDto
 import com.jarvis.app.data.remote.TaskCreate
 import com.jarvis.app.data.remote.TaskDto
+import com.jarvis.app.data.sync.ConnectionStatus
+import com.jarvis.app.data.sync.Reachability
 import com.jarvis.app.di.AppContainer
 import java.time.Duration
 import java.time.LocalDate
@@ -87,6 +92,9 @@ data class TodayUiState(
     val building: Boolean = false,
     val tasks: List<TaskDto> = emptyList(),
     val semester: SemesterProgress? = null,
+    /** What Jarvis can currently do, and how stale what it is showing is. */
+    val status: ConnectionStatus =
+        ConnectionStatus(Reachability.OFFLINE, staleForMillis = null, pendingWrites = 0),
 )
 
 /**
@@ -108,15 +116,80 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
 
     private suspend fun api() = container.api(container.settings.baseUrl.first())
 
+    /**
+     * Render from what is already on the phone, then go and refresh it.
+     *
+     * The order is the whole architecture. Everything the screen needs is read
+     * out of Room first, so Today draws with the Dell switched off, Tailscale
+     * down, or no signal at all. The network then updates that store — it is a
+     * refresh source, never a precondition for rendering. Nothing below awaits
+     * a response before the user sees their day.
+     */
     fun load(now: ZonedDateTime = ZonedDateTime.now()) {
         _state.value = _state.value.copy(loading = _state.value.courses.isEmpty())
         viewModelScope.launch {
             renderFromCache(now)
+            renderPlanFromCache(now)
+            updateStatus()
             refresh(now)
-            loadPlan()
+            syncPlanNow(now)
+            syncSemesterNow(now)
+            // Not awaited for anything on this screen: units, conversations and
+            // capabilities are topped up so *other* screens survive the Dell
+            // going away, and a failure in any of them must not delay Today.
+            runCatching { container.survival.refresh(api(), auth()) }
+            // Rewritten after a successful sync rather than on a timer: the
+            // snapshot should capture a state the server agreed with, and there
+            // is no point re-encrypting the same rows on every screen open.
+            runCatching { container.recovery.write(container.database) }
+            drainOutboxNow()
             loadTasks()
-            loadSemester(now)
+            updateStatus()
         }
+    }
+
+    /** The plan and semester as last synced. No network, no waiting. */
+    private suspend fun renderPlanFromCache(now: ZonedDateTime) {
+        val dao = container.database.planDao()
+        val today = LocalDate.now(now.zone).toString()
+        val cached = runCatching { dao.itemsFor(today) }.getOrDefault(emptyList())
+        _state.value =
+            _state.value.copy(
+                blocks = cached.map { it.toBlock(now.zone) }.sortedBy { b -> b.start },
+                planLoaded = cached.isNotEmpty(),
+                semester = semesterProgress(
+                    runCatching { dao.semesters() }.getOrDefault(emptyList()),
+                    now,
+                ),
+            )
+    }
+
+    /**
+     * Recompute the status line from what actually synced.
+     *
+     * Derived from sync rows rather than from a connectivity check: a live wifi
+     * with a dead Dell is not "online", and reporting it as such is the exact
+     * lie this whole pass exists to remove.
+     */
+    private suspend fun updateStatus() {
+        val rows = runCatching { container.database.syncStateDao().all() }.getOrDefault(emptyList())
+        val pending = runCatching { container.outbox.pendingCount() }.getOrDefault(0)
+        val current = _state.value
+        _state.value =
+            current.copy(
+                status =
+                    ConnectionStatus.from(
+                        rows = rows,
+                        domains = listOf(SyncDomain.PLAN, SyncDomain.ACADEMIC),
+                        // A screen with nothing to draw is offline whatever the
+                        // timestamps say.
+                        hasLocalData =
+                            current.blocks.isNotEmpty() ||
+                                current.todayClasses.isNotEmpty() ||
+                                current.courses.isNotEmpty(),
+                        pendingWrites = pending,
+                    )
+            )
     }
 
     private suspend fun renderFromCache(now: ZonedDateTime) {
@@ -158,26 +231,42 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    /** Today's plan. Its absence is a real answer, not an error to hide. */
-    fun loadPlan(zone: ZoneId = ZoneId.systemDefault()) {
-        viewModelScope.launch {
-            try {
-                val focus = api().plannerToday(auth())
-                _state.value =
-                    _state.value.copy(
-                        blocks = focus.items.mapNotNull { it.toBlock(zone) }.sortedBy { it.start },
-                        reviewsDue = focus.reviewsDue,
-                        freeMinutes = focus.freeMinutes,
-                        planLoaded = true,
-                    )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // The plan is one section of the screen. Losing it must not
-                // take the timetable and deadlines down with it.
-                _state.value = _state.value.copy(offline = true, planLoaded = true)
-            }
+    /**
+     * Refresh the plan from the server and write it through to Room.
+     *
+     * The cache is updated before the UI, so what the screen shows and what
+     * survives the next Dell outage are the same thing. A failure records
+     * itself against [SyncDomain.PLAN] and changes nothing on screen — what is
+     * already there is the last plan that was real, and blanking it would be
+     * strictly less useful than showing it with its age.
+     */
+    fun syncPlan(now: ZonedDateTime = ZonedDateTime.now()) {
+        viewModelScope.launch { syncPlanNow(now) }
+    }
+
+    private suspend fun syncPlanNow(now: ZonedDateTime) {
+        val zone = now.zone
+        val today = LocalDate.now(zone).toString()
+        val sync = container.database.syncStateDao()
+        val at = System.currentTimeMillis()
+        try {
+            val focus = api().plannerToday(auth())
+            container.database.planDao().replaceDay(today, focus.items.mapNotNull { it.toCached(today) })
+            container.database.planDao().prune(LocalDate.now(zone).minusDays(14).toString())
+            sync.recordSuccess(SyncDomain.PLAN, at)
+            _state.value =
+                _state.value.copy(
+                    blocks = focus.items.mapNotNull { it.toBlock(zone) }.sortedBy { it.start },
+                    reviewsDue = focus.reviewsDue,
+                    freeMinutes = focus.freeMinutes,
+                    planLoaded = true,
+                )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            sync.recordFailure(SyncDomain.PLAN, at, e.message)
         }
+        updateStatus()
     }
 
     /** Build (or rebuild) today's plan. Locked blocks survive it. */
@@ -187,6 +276,11 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             try {
                 val plan = api().buildPlan(auth())
+                val day = LocalDate.now(zone).toString()
+                container.database.planDao()
+                    .replaceDay(day, plan.items.mapNotNull { it.toCached(day) })
+                container.database.syncStateDao()
+                    .recordSuccess(SyncDomain.PLAN, System.currentTimeMillis())
                 _state.value =
                     _state.value.copy(
                         building = false,
@@ -194,6 +288,7 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
                         freeMinutes = plan.freeMinutes,
                         planLoaded = true,
                     )
+                updateStatus()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -206,81 +301,99 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
     /**
      * Record what happened in a block.
      *
-     * A skip is ordinary data: it goes to the same endpoint as a completion and
-     * produces no reprimand here or anywhere else. The server raises that
-     * topic's priority for tomorrow, which is the only response it gets.
+     * Queued first, sent second. Tapping "Did it" on a lecture-hall wifi drop
+     * has to count: if it silently evaporates, the planner never learns from
+     * that hour and the user learns not to trust the button. The queue is
+     * idempotent on a client-generated id (non-negotiable 6), so a drain that
+     * runs twice over a flaky link cannot record the hour twice.
+     *
+     * A skip is ordinary data. It takes the same path as a completion and
+     * produces no reprimand here or anywhere else — the server raises that
+     * topic's priority tomorrow, which is the only response it gets.
      */
     fun recordBlock(id: String, outcome: String, actualMinutes: Int = 0) {
         viewModelScope.launch {
-            val previous = _state.value.blocks
             // Mirror the server's own mapping rather than storing the outcome
             // verbatim: it records a completion as "done" and everything else
             // under its own name, and a local copy that disagrees would show
             // the wrong state until the next refresh corrected it.
             val settled = if (outcome == "completed") "done" else outcome
-            // Optimistic: the row is the user's own report of their own hour,
-            // so it should not wait on a round trip to look accepted.
+            // Optimistic, and now also durable: the row is the user's own
+            // report of their own hour, so it should neither wait on a round
+            // trip to look accepted nor be lost when there is no round trip to
+            // wait on.
             _state.value =
                 _state.value.copy(
-                    blocks = previous.map { if (it.id == id) it.copy(status = settled) else it }
+                    blocks =
+                        _state.value.blocks.map {
+                            if (it.id == id) it.copy(status = settled) else it
+                        }
                 )
-            try {
-                api()
-                    .recordBlock(
-                        auth(),
-                        id,
-                        SessionFeedbackDto(outcome = outcome, actualMinutes = actualMinutes),
-                    )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.value =
-                    _state.value.copy(blocks = previous, error = "Couldn't record that block.")
+            runCatching {
+                container.database.planDao().putItems(
+                    container.database.planDao()
+                        .itemsFor(LocalDate.now(ZoneId.systemDefault()).toString())
+                        .filter { it.id == id }
+                        .map { it.copy(status = settled) }
+                )
             }
+            container.outbox.queueBlockFeedback(id, outcome, actualMinutes)
+            drainOutboxNow()
+            updateStatus()
         }
+    }
+
+    /** Send anything queued while the server was away. */
+    fun drainOutbox() {
+        viewModelScope.launch { drainOutboxNow() }
+    }
+
+    private suspend fun drainOutboxNow() {
+        val at = System.currentTimeMillis()
+        val sync = container.database.syncStateDao()
+        try {
+            container.outbox.drain(api(), auth())
+            sync.recordSuccess(SyncDomain.OUTBOX, at)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            sync.recordFailure(SyncDomain.OUTBOX, at, e.message)
+        }
+    }
+
+    fun syncSemester(now: ZonedDateTime = ZonedDateTime.now()) {
+        viewModelScope.launch { syncSemesterNow(now) }
     }
 
     /**
      * Where today sits in the semester.
      *
-     * Asked for because a semester is the one deadline with no notification
-     * attached to it: it simply runs out. Computed from the two dates already
-     * on the record, so it is arithmetic rather than an estimate, and it is
-     * absent rather than guessed when the dates were never entered.
+     * A semester is the one deadline with no notification attached: it does not
+     * arrive, it runs out. Cached like everything else, so "week 5 of 15" is
+     * still true with the server down — the two dates it needs have not changed
+     * just because the Dell is off.
      */
-    fun loadSemester(now: ZonedDateTime = ZonedDateTime.now()) {
-        viewModelScope.launch {
-            try {
-                val today = LocalDate.now(now.zone)
-                // Fetched once, not once per branch: the second call was both a
-                // wasted round trip and a chance for the two to disagree.
-                val semesters = api().semesters(auth())
-                val current = semesters.firstOrNull { it.isCurrent } ?: semesters.firstOrNull()
-                val start = current?.startsOn?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                val end = current?.endsOn?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                if (current == null || start == null || end == null || !end.isAfter(start)) {
-                    _state.value = _state.value.copy(semester = null)
-                    return@launch
-                }
-                val span = ChronoUnit.DAYS.between(start, end).toFloat()
-                val gone = ChronoUnit.DAYS.between(start, today).toFloat()
-                val weeks = Math.ceil(span / 7.0).toInt().coerceAtLeast(1)
-                val week = (Math.floor(gone / 7.0).toInt() + 1).coerceIn(1, weeks)
-                _state.value =
-                    _state.value.copy(
-                        semester =
-                            SemesterProgress(
-                                label = current.label,
-                                weekOfTotal = week to weeks,
-                                fraction = (gone / span).coerceIn(0f, 1f),
-                                daysLeft = ChronoUnit.DAYS.between(today, end).coerceAtLeast(0L),
-                            )
+    private suspend fun syncSemesterNow(now: ZonedDateTime) {
+        val at = System.currentTimeMillis()
+        val sync = container.database.syncStateDao()
+        try {
+            val rows =
+                api().semesters(auth()).map {
+                    CachedSemester(
+                        id = it.id,
+                        label = it.label,
+                        startsOn = it.startsOn,
+                        endsOn = it.endsOn,
+                        isCurrent = it.isCurrent,
                     )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.value = _state.value.copy(semester = null)
-            }
+                }
+            container.database.planDao().replaceSemesters(rows)
+            sync.recordSuccess(SyncDomain.SEMESTER, at)
+            _state.value = _state.value.copy(semester = semesterProgress(rows, now))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            sync.recordFailure(SyncDomain.SEMESTER, at, e.message)
         }
     }
 
@@ -408,3 +521,74 @@ private fun parseInstant(raw: String, zone: ZoneId): ZonedDateTime? =
         .recoverCatching { java.time.LocalDateTime.parse(raw).atZone(java.time.ZoneOffset.UTC)
             .withZoneSameInstant(zone) }
         .getOrNull()
+
+/**
+ * One plan item as it is stored on the phone.
+ *
+ * Instants become epoch millis here. Storing them as text is how a
+ * 07:00+03:00 block once came back as 07:00Z and landed inside a 10:00
+ * lecture — an instant cannot carry that ambiguity, so the bug cannot recur
+ * through this door.
+ */
+private fun PlanItemDto.toCached(day: String): CachedPlanItem? {
+    val start = parseInstant(startAt, ZoneId.of("UTC")) ?: return null
+    val end = parseInstant(endAt, ZoneId.of("UTC")) ?: return null
+    return CachedPlanItem(
+        id = id,
+        planDate = day,
+        title = title,
+        kind = kind,
+        startAt = start.toInstant().toEpochMilli(),
+        endAt = end.toInstant().toEpochMilli(),
+        minutes = minutes,
+        status = status,
+        locked = locked,
+        // Newline-joined rather than JSON: a reason is a line of prose, and a
+        // reason containing a newline would be a bug worth seeing rather than
+        // one worth escaping around.
+        reasons = reasons.joinToString("\n"),
+        courseId = courseId,
+    )
+}
+
+private fun CachedPlanItem.toBlock(zone: ZoneId): Block =
+    Block(
+        id = id,
+        title = title,
+        kind = kind,
+        start = java.time.Instant.ofEpochMilli(startAt).atZone(zone),
+        end = java.time.Instant.ofEpochMilli(endAt).atZone(zone),
+        minutes = minutes,
+        status = status,
+        locked = locked,
+        reasons = if (reasons.isBlank()) emptyList() else reasons.split("\n"),
+    )
+
+/**
+ * Weeks elapsed over weeks total, from the two dates already on the record.
+ *
+ * Absent rather than estimated when those dates were never entered: a progress
+ * bar guessing at a semester length would be a confident number nobody can
+ * check, which is worse than no bar at all.
+ */
+private fun semesterProgress(
+    rows: List<CachedSemester>,
+    now: ZonedDateTime,
+): SemesterProgress? {
+    val today = LocalDate.now(now.zone)
+    val current = rows.firstOrNull { it.isCurrent } ?: rows.firstOrNull() ?: return null
+    val start = current.startsOn?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
+    val end = current.endsOn?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
+    if (!end.isAfter(start)) return null
+
+    val span = ChronoUnit.DAYS.between(start, end).toFloat()
+    val gone = ChronoUnit.DAYS.between(start, today).toFloat()
+    val weeks = Math.ceil(span / 7.0).toInt().coerceAtLeast(1)
+    val week = (Math.floor(gone / 7.0).toInt() + 1).coerceIn(1, weeks)
+    return SemesterProgress(
+        label = current.label,
+        weekOfTotal = week to weeks,
+        fraction = (gone / span).coerceIn(0f, 1f),
+        daysLeft = ChronoUnit.DAYS.between(today, end).coerceAtLeast(0L),
+    )
+}

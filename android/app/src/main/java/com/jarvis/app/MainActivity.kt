@@ -42,6 +42,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.foundation.shape.CircleShape
 import com.jarvis.app.ui.ChatScreen
 import com.jarvis.app.ui.JarvisIcons
@@ -50,6 +53,10 @@ import com.jarvis.app.ui.SettingsScreen
 import com.jarvis.app.ui.SetupScreen
 import com.jarvis.app.ui.StudyScreen
 import com.jarvis.app.ui.TodayScreen
+import com.jarvis.app.ui.jarvis.JarvisOrb
+import com.jarvis.app.ui.jarvis.JarvisOverlayViewModel
+import com.jarvis.app.ui.jarvis.JarvisSheet
+import com.jarvis.app.ui.jarvis.suggestionsFor
 import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.theme.JarvisTheme
 import kotlinx.coroutines.flow.first
@@ -137,6 +144,14 @@ private fun RootScaffold() {
         )
     }
 
+    // One overlay for the whole app. Chat is a place you go; this is Jarvis
+    // being reachable from wherever you already are.
+    val overlay: JarvisOverlayViewModel =
+        viewModel(
+            factory = viewModelFactory { initializer { JarvisOverlayViewModel(app.container) } }
+        )
+    val overlayState by overlay.state.collectAsState()
+
     Scaffold(
         containerColor = JarvisColors.Background,
         topBar = {
@@ -218,13 +233,31 @@ private fun RootScaffold() {
                                 onOpenStudy = { tab = Tab.Study },
                                 onOpenJarvis = { tab = Tab.Jarvis },
                                 onOpenSettings = { detail = Detail.Settings },
+                                overlay = overlay,
                             )
                         Tab.Jarvis -> ChatScreen()
-                        Tab.Study -> StudyScreen()
+                        Tab.Study -> StudyScreen(overlay = overlay)
                     }
             }
+
+            // Not on Chat: an orb that opens an assistant sheet on top of the
+            // assistant is furniture. Screens deeper in publish their own
+            // context with PublishJarvisContext and inherit this orb.
+            JarvisOrb(
+                visible = detail == Detail.None && tab != Tab.Jarvis,
+                onClick = { overlay.open() },
+            )
         }
     }
+
+    val screenContext by overlay.context.collectAsState()
+    JarvisSheet(
+        context = screenContext,
+        state = overlayState,
+        suggestions = suggestionsFor(screenContext),
+        onAsk = { overlay.ask(it, screenContext) },
+        onDismiss = { overlay.close() },
+    )
 }
 
 @Composable
