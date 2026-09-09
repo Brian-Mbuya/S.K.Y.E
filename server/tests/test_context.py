@@ -149,6 +149,51 @@ async def test_a_package_outside_the_allowlist_is_refused(db_session: AsyncSessi
     assert refused.accepted is False
 
 
+async def test_notification_consent_with_no_allowlist_permits_nothing(
+    db_session: AsyncSession,
+) -> None:
+    """An empty allowlist means nothing was decided, not that everything is allowed."""
+    await set_consent(db_session, "brian", source="notifications", enabled=True, now=NOW)
+    await db_session.commit()
+
+    decision = await evaluate(
+        db_session,
+        "brian",
+        source="notifications",
+        privacy_class="sensitive",
+        features={"category": "transaction"},
+        package="com.mpesa",
+    )
+
+    assert decision.accepted is False
+    assert "names no packages" in decision.reason
+
+
+async def test_an_event_that_omits_its_package_cannot_skip_the_allowlist(
+    db_session: AsyncSession,
+) -> None:
+    """Sending *less* information must never widen what is accepted."""
+    await set_consent(
+        db_session,
+        "brian",
+        source="notifications",
+        enabled=True,
+        package_allowlist=["com.mpesa"],
+        now=NOW,
+    )
+    await db_session.commit()
+
+    decision = await evaluate(
+        db_session,
+        "brian",
+        source="notifications",
+        privacy_class="sensitive",
+        features={"category": "transaction"},
+    )
+
+    assert decision.accepted is False, "no package meant the allowlist was never consulted"
+
+
 # --- ingestion is idempotent (N6) ------------------------------------------------
 
 

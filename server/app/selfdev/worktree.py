@@ -51,9 +51,32 @@ def create(repo: Path, slug: str, *, root: Path, now: datetime | None = None) ->
     return Worktree(branch=branch, path=path, base_sha=base)
 
 
+def _stage_everything(worktree: Worktree) -> None:
+    """Stage every file the worker left behind, ignored ones included.
+
+    Without this the check is blind in the worst possible direction. ``git diff``
+    against the base commit shows changes to *tracked* files only, so a worker
+    that **creates** a file — ``.github/workflows/anything.yml``,
+    ``server/conftest.py``, ``server/.env`` — produces an empty diff, sails past
+    every forbidden-path check, and is then present on disk while the gate runs
+    its own test suite. New files are exactly the case the forbidden list exists
+    for, and they were the case it could not see.
+
+    ``--force`` is deliberate: ``.gitignore`` describes what a human does not
+    want committed, and has nothing to do with what an automated worker is
+    allowed to write. A dotfile that git would ignore is the most interesting
+    thing on the list, not the least.
+    """
+    _git("add", "-A", "--force", ".", cwd=worktree.path)
+
+
 def changed_files(worktree: Worktree, repo: Path) -> dict[str, int]:
-    """Path → lines touched, against the commit the worktree started from."""
-    result = _git("diff", "--numstat", worktree.base_sha, cwd=worktree.path)
+    """Path → lines touched, against the commit the worktree started from.
+
+    Includes files the worker created. See ``_stage_everything``.
+    """
+    _stage_everything(worktree)
+    result = _git("diff", "--numstat", "--cached", worktree.base_sha, cwd=worktree.path)
     changed: dict[str, int] = {}
     for line in result.stdout.splitlines():
         parts = line.split("\t")
@@ -67,7 +90,9 @@ def changed_files(worktree: Worktree, repo: Path) -> dict[str, int]:
 
 
 def diff_text(worktree: Worktree) -> str:
-    return _git("diff", worktree.base_sha, cwd=worktree.path).stdout
+    """The full patch, new files included — it is scanned for credential shapes."""
+    _stage_everything(worktree)
+    return _git("diff", "--cached", worktree.base_sha, cwd=worktree.path).stdout
 
 
 def destroy(worktree: Worktree, repo: Path) -> None:

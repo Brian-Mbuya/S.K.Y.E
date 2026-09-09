@@ -44,6 +44,12 @@ SOURCES = (
     "finance",  # a balance estimate with a confidence, never an SMS body
 )
 
+# Sources where the interesting question is *which app*, so consent is
+# meaningless without an allowlist. "Notifications, but only M-PESA and Moodle"
+# is a decision; "notifications" on its own is a firehose, and an empty
+# allowlist here means nothing was decided rather than everything was allowed.
+PACKAGE_SCOPED_SOURCES = frozenset({"notifications"})
+
 FEATURES_ONLY = "features_only"
 NO_UPLOAD = "none"
 UPLOAD_MODES = (FEATURES_ONLY, NO_UPLOAD)
@@ -189,6 +195,15 @@ async def evaluate(
         return Decision(False, f"consent for {source!r} does not permit upload")
 
     allowlist = list(consent.package_allowlist or [])
+    if source in PACKAGE_SCOPED_SOURCES:
+        # Both halves matter and both were missing. An empty allowlist was
+        # reading as "everything", and an event that simply omitted its package
+        # skipped the check entirely — so the narrowest possible consent could
+        # be bypassed by sending less information, which is backwards.
+        if not allowlist:
+            return Decision(False, f"consent for {source!r} names no packages")
+        if not package:
+            return Decision(False, f"an event from {source!r} must say which package it is from")
     if package and allowlist and package not in allowlist:
         return Decision(False, f"package {package!r} is not on the allowlist for {source!r}")
 
