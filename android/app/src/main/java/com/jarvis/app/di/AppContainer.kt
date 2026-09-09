@@ -5,6 +5,8 @@ import androidx.room.Room
 import com.jarvis.app.data.local.JarvisDatabase
 import com.jarvis.app.data.remote.JarvisApi
 import com.jarvis.app.data.sync.Outbox
+import com.jarvis.app.data.sync.RecoverySnapshot
+import com.jarvis.app.data.sync.SurvivalSync
 import com.jarvis.app.settings.SettingsStore
 import com.jarvis.app.updates.UpdateManager
 import java.util.concurrent.TimeUnit
@@ -33,6 +35,12 @@ class AppContainer(context: Context) {
 
     /** Writes made while the server was unreachable, replayed when it is back. */
     val outbox: Outbox = Outbox(database.outboxDao())
+
+    /** Tops up what the phone must still know once the server is gone. */
+    val survival: SurvivalSync = SurvivalSync(database.survivalDao(), database.syncStateDao())
+
+    /** The encrypted seed that survives the Dell's disk, not just its downtime. */
+    val recovery: RecoverySnapshot = RecoverySnapshot(context.applicationContext)
 
     private val json = Json { ignoreUnknownKeys = true }
 
