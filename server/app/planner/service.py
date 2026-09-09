@@ -55,7 +55,7 @@ def _as_utc(dt: datetime) -> datetime:
     return dt.astimezone(UTC) if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
-async def _classes_on(
+async def classes_on(
     session: AsyncSession, user_id: str, day: date_cls, zone: ZoneInfo
 ) -> list[Busy]:
     """The user's classes on ``day``, as concrete instants in their timezone."""
@@ -293,7 +293,7 @@ async def generate_plan(
     moment = _as_utc(now or datetime.now(UTC))
     target = day or moment.astimezone(zone).date()
 
-    busy = await _classes_on(session, user_id, target, zone)
+    busy = await classes_on(session, user_id, target, zone)
     # ``now`` is always supplied, not only for today. It is a no-op for a future
     # day, and for a past one it correctly empties the day rather than offering
     # windows that have already gone — planning a day in the past should return

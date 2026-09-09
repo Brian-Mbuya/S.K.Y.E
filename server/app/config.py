@@ -53,6 +53,12 @@ class Settings(BaseSettings):
     fcm_credentials_file: str | None = None
     fcm_project_id: str | None = None
 
+    # Proactivity (Phase 7E). Off by default: an assistant that starts
+    # interrupting because it was deployed is not a feature. The gates make it
+    # quiet; this makes it silent.
+    proactive_enabled: bool = False
+    proactive_interval_seconds: int = 600
+
     # Signed Android releases synchronized onto the Dell host.
     android_update_dir: str = "/updates"
 

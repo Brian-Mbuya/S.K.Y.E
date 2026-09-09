@@ -1,8 +1,11 @@
-"""Learning endpoints: feedback in, statistics out.
+"""Learning endpoints: evaluations in, feedback in, statistics out.
 
-No endpoint here causes an interruption. Deciding whether to speak happens on
-the server's own schedule through ``policy.decide``; these are for recording
-what the user did about it and for looking at how the policy is behaving.
+``/evaluate`` is the one endpoint that can produce a notification, and it takes
+no context from the caller. It reads the situation the phone already ingested
+through the consent boundary, so there is no request body that can invent a
+place, a distraction or an urgency — the client can ask Jarvis to *think*, never
+what to think. Everything else here records what the user did about a suggestion
+or reports how the policy is behaving.
 """
 
 from __future__ import annotations
@@ -14,15 +17,31 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import get_current_user_id
+from app.config import get_settings
 from app.db import get_session
 from app.learning.gates import ACTIONS, DEFAULT
 from app.learning.policy import acceptance_stats, record_outcome, record_response
 from app.learning.predictor import calibration
+from app.learning.tick import run_once
+from app.notifications.fcm import get_fcm_sender
 
 router = APIRouter(prefix="/learning", tags=["learning"])
 
 UserId = Annotated[str, Depends(get_current_user_id)]
 Db = Annotated[AsyncSession, Depends(get_session)]
+
+
+@router.post("/evaluate")
+async def evaluate_now(user_id: UserId, session: Db) -> dict[str, Any]:
+    """Ask whether there is anything worth saying right now. Usually there is not.
+
+    Takes no body. The situation comes from the ingested context, and the answer
+    is almost always ``DO_NOTHING`` with the gate that produced it named — which
+    is the response worth reading, not a failure to find something.
+    """
+    decision = await run_once(session, get_fcm_sender(get_settings()), user_id)
+    await session.commit()
+    return decision
 
 
 class FeedbackIn(BaseModel):
