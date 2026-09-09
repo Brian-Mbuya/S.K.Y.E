@@ -13,6 +13,7 @@ import com.jarvis.app.data.remote.PracticePaperDto
 import com.jarvis.app.data.remote.QuestionDto
 import com.jarvis.app.data.remote.TopicRatingsDto
 import com.jarvis.app.data.remote.UnitCardDto
+import com.jarvis.app.data.remote.WeakQuestionDto
 import com.jarvis.app.di.AppContainer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,7 +49,35 @@ data class StudyUiState(
     val reviewIndex: Int = 0,
     val pending: List<PendingActionDto> = emptyList(),
     val toast: String? = null,
+    /** Rendered from Room before any request goes out. */
+    val fromCache: Boolean = false,
+    val weakQuestions: List<WeakQuestionDto> = emptyList(),
 )
+
+/**
+ * How much of this unit's extracted work has actually been checked by a human.
+ *
+ * Analytics and the planner run only on `verified_by_user = true` rows, so a
+ * unit with nine unverified questions is a unit whose "22% of the paper" claims
+ * rest on the one that was verified. That is not a detail to bury: an empty
+ * analysis and an unverified one look identical on screen, and only one of them
+ * is the user's to fix.
+ */
+data class VerificationDebt(val verified: Int, val total: Int) {
+    val outstanding: Int
+        get() = (total - verified).coerceAtLeast(0)
+
+    val blocking: Boolean
+        get() = outstanding > 0 && verified == 0
+
+    fun label(): String =
+        when {
+            total == 0 -> "no questions extracted yet"
+            outstanding == 0 -> "all $total verified"
+            verified == 0 -> "none of $total verified — no analytics yet"
+            else -> "analytics use $verified of $total"
+        }
+}
 
 class StudyViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(StudyUiState())
@@ -75,21 +104,78 @@ class StudyViewModel(private val container: AppContainer) : ViewModel() {
         loadHub()
     }
 
+    /**
+     * Units from Room first, then the network.
+     *
+     * Offline Survival Mode already caches unit summaries, so Study opens with
+     * the semester on screen whether or not the Dell is up. The network then
+     * refreshes it; a failure leaves the cached units in place and says so
+     * rather than blanking a screen that was perfectly readable a moment ago.
+     */
     fun loadHub() {
-        _state.value = _state.value.copy(loading = true, error = null, tab = StudyTab.HUB)
+        _state.value = _state.value.copy(loading = _state.value.units.isEmpty(), tab = StudyTab.HUB)
         viewModelScope.launch {
+            renderUnitsFromCache()
             try {
                 val a = auth()
                 val api = api()
                 _state.value =
                     _state.value.copy(
                         loading = false,
+                        error = null,
+                        fromCache = false,
                         summary = api.analyticsSummary(a),
                         ratings = api.topicRatings(a),
                         dueCount = api.dueReviews(a).size,
                         pendingCount = api.pendingActions(a).size,
                         units = api.units(a),
                         documents = api.listDocuments(a),
+                        weakQuestions = runCatching { api.weakQuestions(a) }.getOrDefault(emptyList()),
+                    )
+            } catch (e: Exception) {
+                // Cached units are still on screen and still true as of the last
+                // sync. Losing the network is not a reason to lose the semester.
+                _state.value = _state.value.copy(loading = false, fromCache = true)
+                if (_state.value.units.isEmpty()) fail(e)
+            }
+        }
+    }
+
+    private suspend fun renderUnitsFromCache() {
+        val cached =
+            runCatching { container.database.survivalDao().units() }.getOrDefault(emptyList())
+        if (cached.isEmpty() || _state.value.units.isNotEmpty()) return
+        _state.value =
+            _state.value.copy(
+                loading = false,
+                fromCache = true,
+                units =
+                    cached.map {
+                        UnitCardDto(
+                            id = it.id,
+                            code = it.code,
+                            title = it.title,
+                            semester = it.semester,
+                            materialsCount = it.materialsCount,
+                            questionsCount = it.questionsCount,
+                            verifiedQuestions = it.verifiedQuestions,
+                            attempts = it.attempts,
+                            accuracy = it.accuracy,
+                        )
+                    },
+            )
+    }
+
+    /** Mark an extracted question as checked. This is what feeds the analytics. */
+    fun verifyQuestion(questionId: String) {
+        viewModelScope.launch {
+            try {
+                val updated = api().verifyQuestion(auth(), questionId)
+                _state.value =
+                    _state.value.copy(
+                        questions =
+                            _state.value.questions.map { if (it.id == updated.id) updated else it },
+                        toast = "Verified.",
                     )
             } catch (e: Exception) {
                 fail(e)

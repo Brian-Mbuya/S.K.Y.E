@@ -91,6 +91,17 @@ interface JarvisApi {
     @GET("analytics/summary")
     suspend fun analyticsSummary(@Header("Authorization") auth: String): AnalyticsSummaryDto
 
+    /** Personal performance, per question. Not exam frequency — see the report. */
+    @GET("analytics/weak-questions")
+    suspend fun weakQuestions(@Header("Authorization") auth: String): List<WeakQuestionDto>
+
+    /** Verification is what moves a question into the analytics the planner uses. */
+    @POST("questions/{id}/verify")
+    suspend fun verifyQuestion(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+    ): QuestionDto
+
     @GET("analytics/topic-ratings")
     suspend fun topicRatings(@Header("Authorization") auth: String): TopicRatingsDto
 
