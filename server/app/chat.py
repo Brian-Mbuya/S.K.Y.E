@@ -6,6 +6,7 @@ Conversations and messages are persisted to Postgres, and after each turn a
 background job extracts durable memories (never blocking the reply).
 """
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -23,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import app.academics.assistant_tools  # noqa: F401  -- registers the academic CRUD tools
 import app.academics.tools  # noqa: F401  -- registers the academic read/grade tools
 import app.context.tools  # noqa: F401  -- registers the context tools
+import app.execution.diagnostics  # noqa: F401  -- registers the execution self-test
 import app.learning.tools  # noqa: F401  -- registers the learning tools
 import app.memory.recall  # noqa: F401  -- registers the conversation-history tools
 import app.planner.tools  # noqa: F401  -- registers the planner tools
@@ -880,7 +882,11 @@ async def chat(
             brain=brain,
             ctx=ctx,
             trust_context=trust_context,
-            tools=(openai_tool_specs() if fast is None else [REGISTRY[fast.tool].openai_schema()]),
+            tools=(
+                openai_tool_specs(include_diagnostics=settings.diagnostics_enabled)
+                if fast is None
+                else [REGISTRY[fast.tool].openai_schema()]
+            ),
             restricted_allowlist=allowlist,
             role="default",
             trace=trace,
@@ -940,6 +946,18 @@ async def chat(
                 reason=escalation.reason,
             ),
         )
+    except asyncio.CancelledError:
+        # The phone hung up mid-turn.
+        #
+        # `CancelledError` is a BaseException, so it walked straight past the
+        # handler below and left the session holding an open, half-written
+        # transaction. The next statement on that connection then failed with
+        # PendingRollbackError instead of the cancellation — the turn was lost
+        # *and* the error blamed the wrong thing. Roll back, then re-raise so
+        # the cancellation still propagates as a cancellation.
+        await session.rollback()
+        trace.finish("cancelled")
+        raise
     except Exception as exc:
         # Record what actually broke, keep the user's turn, and let them retry
         # into the same conversation.

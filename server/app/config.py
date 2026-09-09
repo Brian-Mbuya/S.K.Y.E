@@ -72,6 +72,16 @@ class Settings(BaseSettings):
     job_worker_enabled: bool = True
     job_worker_interval_seconds: int = 5
 
+    # Owner-only diagnostics: the execution self-test, and the tool that proves
+    # the durable lane end to end from the phone. Off by default because it is
+    # a development aid, not a capability — with this false the tool is not in
+    # the list the model sees and refuses if it is called anyway.
+    diagnostics_enabled: bool = False
+    # How long each self-test stage sleeps. Short enough that the whole run
+    # finishes while someone is watching, long enough that the app can be
+    # closed and reopened in the middle of it.
+    diagnostics_stage_seconds: float = 8.0
+
     # Signed Android releases synchronized onto the Dell host.
     android_update_dir: str = "/updates"
 

@@ -79,12 +79,27 @@ async def execute_job(session: AsyncSession, job: CommandJob, settings: Settings
     await session.flush()
 
     brain = await build_brain(session, settings)
+
+    async def report(label: str) -> None:
+        """Publish a stage from inside a long tool, durably.
+
+        The commit is the whole reason this exists. ``record_progress`` flushes,
+        and a flush is invisible to the request handler answering ``GET /jobs``
+        on another connection until this job ends — so without committing, a
+        job that runs for two minutes looks queued for two minutes and then
+        finished, which is precisely the "is it working or hung?" question the
+        progress lines were added to answer.
+        """
+        job_service.record_progress(job, label[:200])
+        await session.commit()
+
     ctx = ToolContext(
         session=session,
         user_id=job.user_id,
         embedder=get_embedder(settings),
         fcm=get_fcm_sender(settings),
         message_id=job.message_id,
+        report_progress=report,
     )
     allowlist = frozenset(
         name.strip() for name in settings.jarvis_restricted_tools.split(",") if name.strip()
@@ -96,7 +111,7 @@ async def execute_job(session: AsyncSession, job: CommandJob, settings: Settings
             brain=brain,
             ctx=ctx,
             trust_context=await _trust_for(session, job),
-            tools=openai_tool_specs(),
+            tools=openai_tool_specs(include_diagnostics=settings.diagnostics_enabled),
             restricted_allowlist=allowlist,
             role=job.reasoning_role,
             deadline=None,  # nobody is waiting on a socket; that is the point

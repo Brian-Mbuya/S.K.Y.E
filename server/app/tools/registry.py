@@ -19,6 +19,11 @@ from app.permissions.policy import Risk, ToolPolicy
 ToolFunc = Callable[..., Awaitable[Any]]
 
 
+#: How a long-running tool says where it has got to. Supplied by the durable
+#: worker; never by the model, which does not know this exists.
+ProgressReporter = Callable[[str], Awaitable[None]]
+
+
 @dataclass
 class ToolContext:
     """Infrastructure passed to a tool by the executor — never exposed to the LLM."""
@@ -32,6 +37,15 @@ class ToolContext:
     # where a remembered fact came from — provenance has to be captured at the
     # moment of writing, because it is the only moment the evidence is known.
     message_id: str | None = None
+    # Set only on the durable lane. A tool that runs for minutes reports its
+    # stages through this so the phone can see them *while* it works.
+    #
+    # It commits, and that is the point: `record_progress` alone only flushes,
+    # and a flushed row is invisible to every other connection until the job
+    # ends. A progress line nobody can read until the work is finished is not
+    # progress. Interactive tools get `None` and report nothing — they finish
+    # inside one request, where the in-memory board already covers it.
+    report_progress: ProgressReporter | None = None
 
 
 @dataclass(frozen=True)
@@ -82,6 +96,10 @@ class ToolSpec:
     args_model: type[BaseModel]
     wants_context: bool
     execution: ExecutionProfile = field(default_factory=ExecutionProfile)
+    # A development/diagnostic tool. Hidden from the model unless diagnostics
+    # are switched on, so a disabled diagnostic is not merely refused at the
+    # end — it is never offered, and cannot be talked into existence.
+    diagnostic: bool = False
 
     @property
     def name(self) -> str:
@@ -128,6 +146,7 @@ def jarvis_tool(
     max_sync_seconds: float | None = None,
     background_eligible: bool = True,
     retry_safe: bool | None = None,
+    diagnostic: bool = False,
 ) -> Callable[[ToolFunc], ToolFunc]:
     """Register a tool, with its policy and what it costs to run.
 
@@ -153,6 +172,7 @@ def jarvis_tool(
             func=func,
             args_model=args_model,
             wants_context=wants_context,
+            diagnostic=diagnostic,
             execution=ExecutionProfile(
                 expected_seconds=(
                     defaults.expected_seconds if expected_seconds is None else expected_seconds
@@ -169,6 +189,15 @@ def jarvis_tool(
     return decorator
 
 
-def openai_tool_specs() -> list[dict[str, Any]]:
-    """Tool definitions in OpenAI/LiteLLM function-calling format."""
-    return [spec.openai_schema() for spec in REGISTRY.values()]
+def openai_tool_specs(*, include_diagnostics: bool = False) -> list[dict[str, Any]]:
+    """Tool definitions in OpenAI/LiteLLM function-calling format.
+
+    Diagnostics are excluded unless explicitly asked for. The caller passes the
+    setting rather than reading it here, so the decision is visible at the call
+    site instead of hidden behind a global.
+    """
+    return [
+        spec.openai_schema()
+        for spec in REGISTRY.values()
+        if include_diagnostics or not spec.diagnostic
+    ]
