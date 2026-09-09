@@ -27,6 +27,7 @@ import app.memory.recall  # noqa: F401  -- registers the conversation-history to
 import app.planner.tools  # noqa: F401  -- registers the planner tools
 import app.self_knowledge.tools  # noqa: F401  -- registers the self-knowledge tools
 import app.tools.builtin  # noqa: F401  -- registers the built-in tools on import
+from app import fastpath
 from app.academics.setup_service import (
     OnboardingState,
     last_undoable_change,
@@ -602,7 +603,9 @@ async def chat(
     # state + a bounded tail of raw messages. This is what makes "continue"
     # work after a restart.
     trace.enter("build_context")
+    context_started = time.perf_counter()
     memory_block, history = await build_context(session, conversation_id)
+    trace.record_context(int((time.perf_counter() - context_started) * 1000))
 
     embedder = get_embedder(settings)
     system_content = _SYSTEM_PROMPT + "\n" + clock_context(request.device_context)
@@ -612,9 +615,18 @@ async def chat(
     system_content += _onboarding_steer(await onboarding_state(session, user_id))
     if memory_block:
         system_content += "\n\n" + memory_block
-    recall = await recall_context(session, user_id, request.message, embedder=embedder)
-    if recall:
-        system_content += "\n\n" + recall
+    # A question that is a lookup does not need the semantic recall that costs a
+    # network embedding call before the model is even asked. Skipped entirely
+    # for a matched intent rather than computed and discarded.
+    fast = fastpath.match(request.message) if not request.attachment_ids else None
+    if fast is None:
+        retrieval_started = time.perf_counter()
+        recall = await recall_context(session, user_id, request.message, embedder=embedder)
+        trace.record_retrieval(int((time.perf_counter() - retrieval_started) * 1000))
+        if recall:
+            system_content += "\n\n" + recall
+    else:
+        trace.fast_path = fast.tool
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system_content},
         *history,
@@ -644,7 +656,7 @@ async def chat(
             brain=brain,
             ctx=ctx,
             trust_context=trust_context,
-            tools=openai_tool_specs(),
+            tools=(openai_tool_specs() if fast is None else [REGISTRY[fast.tool].openai_schema()]),
             restricted_allowlist=allowlist,
             role="default",
             trace=trace,
