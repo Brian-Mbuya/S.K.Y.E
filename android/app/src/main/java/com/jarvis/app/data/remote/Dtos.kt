@@ -479,3 +479,59 @@ data class QaResponse(
 
 @Serializable
 data class ReindexResult(val documents: Int, val chunks: Int, val skipped: Int)
+
+// --- planner (Phase 7) -------------------------------------------------------
+// The deterministic planner has existed server-side since Phase 7 and the app
+// has never called it. `reasons` is the planner's own arithmetic, rendered as
+// given: the app must not restate it more persuasively, and neither may Jarvis.
+
+@Serializable
+data class PlanItemDto(
+    val id: String,
+    val title: String,
+    val kind: String = "revision",
+    @SerialName("start_at") val startAt: String,
+    @SerialName("end_at") val endAt: String,
+    val minutes: Int = 0,
+    val status: String = "planned",
+    val locked: Boolean = false,
+    @SerialName("priority_score") val priorityScore: Double = 0.0,
+    val reasons: List<String> = emptyList(),
+    @SerialName("task_id") val taskId: String? = null,
+    @SerialName("course_id") val courseId: String? = null,
+    @SerialName("topic_id") val topicId: String? = null,
+)
+
+@Serializable
+data class TodayFocusDto(
+    @SerialName("plan_date") val planDate: String = "",
+    val items: List<PlanItemDto> = emptyList(),
+    @SerialName("free_minutes") val freeMinutes: Int = 0,
+    @SerialName("scheduled_minutes") val scheduledMinutes: Int = 0,
+    @SerialName("reviews_due") val reviewsDue: Int = 0,
+    @SerialName("generated_at") val generatedAt: String? = null,
+)
+
+@Serializable
+data class PlanDto(
+    @SerialName("plan_date") val planDate: String = "",
+    val timezone: String = "",
+    @SerialName("free_minutes") val freeMinutes: Int = 0,
+    @SerialName("scheduled_minutes") val scheduledMinutes: Int = 0,
+    val items: List<PlanItemDto> = emptyList(),
+)
+
+/** What actually happened in a block. A skip is data, never a failure. */
+@Serializable
+data class SessionFeedbackDto(
+    val outcome: String = "completed",
+    @SerialName("actual_minutes") val actualMinutes: Int = 0,
+)
+
+@Serializable
+data class SessionResultDto(
+    val id: String,
+    val outcome: String = "completed",
+    @SerialName("planned_minutes") val plannedMinutes: Int = 0,
+    @SerialName("actual_minutes") val actualMinutes: Int = 0,
+)

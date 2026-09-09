@@ -1,5 +1,12 @@
-"""APScheduler wiring: one in-process interval job that scans the reminders
-table. No LLM anywhere in the firing path.
+"""APScheduler wiring: in-process interval jobs.
+
+Two of them, and they are not the same kind of thing. The reminder tick scans a
+table the user filled in and fires what is due — no judgement, no suppression,
+no LLM anywhere in that path. The proactive tick decides whether Jarvis has
+anything worth saying unprompted, and is off unless explicitly enabled.
+
+They are separate jobs on purpose: a proactive evaluation that throws must never
+be able to stop a reminder from firing.
 """
 
 from __future__ import annotations
@@ -11,6 +18,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 
 from app.config import Settings
 from app.db import SessionLocal
+from app.learning.tick import run_once
 from app.notifications.fcm import get_fcm_sender
 from app.scheduling.service import run_due
 
@@ -35,6 +43,23 @@ async def _tick(settings: Settings, *, reconcile: bool = False) -> None:
         logger.warning("scheduler tick failed: %s", exc)
 
 
+async def _proactive_tick(settings: Settings) -> None:
+    """One proactive evaluation. Usually decides nothing, and logs that it did."""
+    try:
+        fcm = get_fcm_sender(settings)
+        async with SessionLocal() as session:
+            decision = await run_once(session, fcm, settings.jarvis_user_id)
+            await session.commit()
+        if decision["speaks"]:
+            logger.info(
+                "proactive: %s delivered to %d device(s)",
+                decision["action"],
+                decision["delivered_to"],
+            )
+    except Exception as exc:  # never let a nudge failure disturb the reminder job
+        logger.warning("proactive tick failed: %s", exc)
+
+
 async def start_scheduler(settings: Settings) -> None:
     global _scheduler
     if _scheduler is not None:
@@ -49,9 +74,22 @@ async def start_scheduler(settings: Settings) -> None:
         replace_existing=True,
         max_instances=1,
     )
+    if settings.proactive_enabled:
+        scheduler.add_job(
+            _proactive_tick,
+            IntervalTrigger(seconds=settings.proactive_interval_seconds),
+            args=[settings],
+            id="proactive_tick",
+            replace_existing=True,
+            max_instances=1,
+        )
     scheduler.start()
     _scheduler = scheduler
-    logger.info("scheduler started (every %ds)", settings.scheduler_interval_seconds)
+    logger.info(
+        "scheduler started (reminders every %ds, proactive %s)",
+        settings.scheduler_interval_seconds,
+        f"every {settings.proactive_interval_seconds}s" if settings.proactive_enabled else "off",
+    )
 
 
 async def stop_scheduler() -> None:

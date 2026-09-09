@@ -91,3 +91,42 @@ async def test_today_overview_shape(db_session: AsyncSession) -> None:
     assert overview.next_class is None
     assert overview.today_classes == []
     assert overview.deadlines == []
+
+
+@pytest.mark.asyncio
+async def test_today_carries_the_planner_focus_strip(db_session: AsyncSession) -> None:
+    """Full Today is one request and never waits on a model."""
+    from datetime import UTC, datetime
+    from zoneinfo import ZoneInfo
+
+    from app.models import StudyTask
+    from app.planner.service import generate_plan
+
+    course = await _course(db_session, code="COSC 434")
+    await db_session.commit()
+
+    empty = await today_overview(db_session, "brian")
+    # No plan built is "no plan yet", not "nothing to do".
+    assert empty.focus == []
+    assert empty.reviews_due == 0
+
+    db_session.add(
+        StudyTask(
+            user_id="brian",
+            course_id=course.id,
+            topic_id="tp1",
+            title="Revise consensus",
+            kind="revision",
+            estimated_minutes=60,
+            remaining_minutes=60,
+        )
+    )
+    await db_session.commit()
+    today = datetime.now(UTC).astimezone(ZoneInfo("Africa/Nairobi")).date()
+    await generate_plan(db_session, "brian", day=today)
+    await db_session.commit()
+
+    overview = await today_overview(db_session, "brian")
+    assert overview.focus, "a built plan should surface on Today"
+    assert all(block["why"] for block in overview.focus)
+    assert overview.scheduled_minutes > 0

@@ -840,3 +840,630 @@ class PaperSection(Base):
         if self.questions_offered <= 0:
             return 1.0
         return min(1.0, self.questions_required / self.questions_offered)
+
+
+# --- Phase 7: the deterministic planner ----------------------------------------
+
+
+class StudyTask(Base):
+    """A unit of study work the planner can place in a free window.
+
+    Distinct from ``tasks`` (a generic todo the user ticks off) and from
+    ``review_states`` (atomic recall, owned by FSRS). A study task is the thing
+    that takes an hour: revise a topic, draft an assignment, work through a past
+    paper section.
+
+    ``remaining_minutes`` is what the planner schedules against, so a task
+    half-done yesterday asks for half as much today without losing its estimate.
+    """
+
+    __tablename__ = "study_tasks"
+    __table_args__ = (
+        CheckConstraint("estimated_minutes > 0", name="ck_study_task_estimate"),
+        CheckConstraint("remaining_minutes >= 0", name="ck_study_task_remaining"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    # Plain references: courses and topics are soft-deleted, so a database
+    # CASCADE would only fire on a hard delete that must not happen. Same
+    # convention as the rest of the academic layer.
+    course_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    topic_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    assessment_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    title: Mapped[str] = mapped_column(String(500))
+    kind: Mapped[str] = mapped_column(String(32), default="revision")
+    estimated_minutes: Mapped[int] = mapped_column(Integer, default=60)
+    remaining_minutes: Mapped[int] = mapped_column(Integer, default=60)
+    # A task can carry its own deadline, or inherit the assessment's.
+    due_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+
+
+class TopicState(Base):
+    """What the planner believes about one topic, updated only by evidence.
+
+    ``mastery`` moves on verified attempts and on session feedback; it is never
+    set by a model's opinion. ``historical_risk`` records how often work on this
+    topic was planned and then not done — which is data about the plan, not a
+    judgement about the user.
+    """
+
+    __tablename__ = "topic_state"
+    __table_args__ = (UniqueConstraint("user_id", "topic_id", name="uq_topic_state_user_topic"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    topic_id: Mapped[str] = mapped_column(String(36), index=True)
+    course_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    mastery: Mapped[float] = mapped_column(Float, default=0.0)
+    # How much evidence sits behind ``mastery``. A mastery of 0.9 from two
+    # attempts is not the same claim as 0.9 from forty, and the scorer damps
+    # the thin one rather than trusting it.
+    samples: Mapped[int] = mapped_column(Integer, default=0)
+    historical_risk: Mapped[float] = mapped_column(Float, default=0.0)
+    planned_count: Mapped[int] = mapped_column(Integer, default=0)
+    skipped_count: Mapped[int] = mapped_column(Integer, default=0)
+    minutes_studied: Mapped[int] = mapped_column(Integer, default=0)
+    last_studied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class PlannerRun(Base):
+    """One planning pass: what it saw, what it decided, and under which weights.
+
+    Written on the first day the planner runs and never backfilled — learned
+    per-user weights need history, and history that was not recorded at the time
+    cannot be reconstructed afterwards. ``decisions`` holds every candidate's
+    component scores, including the ones that were not scheduled, because
+    "why didn't you pick that?" is the more interesting question.
+    """
+
+    __tablename__ = "planner_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    plan_date: Mapped[date] = mapped_column(Date, index=True)
+    tz: Mapped[str] = mapped_column(String(64), default="Africa/Nairobi")
+    weights_version: Mapped[str] = mapped_column(String(32))
+    generated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    free_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    scheduled_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    candidate_count: Mapped[int] = mapped_column(Integer, default=0)
+    scheduled_count: Mapped[int] = mapped_column(Integer, default=0)
+    # The free windows the planner saw, and the ceilings it was working under.
+    inputs: Mapped[Any] = mapped_column(JSON, default=dict)
+    # Per-candidate component breakdown, scheduled or not.
+    decisions: Mapped[Any] = mapped_column(JSON, default=list)
+
+
+class StudyPlanItem(Base):
+    """One placed block of study time.
+
+    ``locked`` marks a block the user moved or pinned by hand. Regeneration
+    plans around locked blocks rather than over them — a manual override that a
+    nightly re-plan quietly discards is worse than no planner at all.
+    """
+
+    __tablename__ = "study_plan_items"
+    __table_args__ = (CheckConstraint("end_at > start_at", name="ck_plan_item_time_order"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    planner_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    plan_date: Mapped[date] = mapped_column(Date, index=True)
+    task_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    topic_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    course_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    kind: Mapped[str] = mapped_column(String(32), default="revision")
+    title: Mapped[str] = mapped_column(String(500))
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    minutes: Mapped[int] = mapped_column(Integer, default=0)
+    priority_score: Mapped[float] = mapped_column(Float, default=0.0)
+    # Deterministic reason codes, resolved to prose without an LLM.
+    reasons: Mapped[Any] = mapped_column(JSON, default=list)
+    components: Mapped[Any] = mapped_column(JSON, default=dict)
+    locked: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(16), default="planned", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+
+
+class StudySession(Base):
+    """What actually happened in a block — including that it did not happen.
+
+    A skip is recorded as a session with zero minutes and outcome ``skipped``.
+    Skipping is data: repeated skips at a time of day lower that slot's
+    confidence so tomorrow's plan stops putting work there. They do not
+    generate a reprimand, and nothing here is scored against the user.
+    """
+
+    __tablename__ = "study_sessions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    plan_item_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    task_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    topic_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    planned_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    actual_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    # 1 (easy) to 5 (brutal). Optional: an unrated session is still evidence.
+    difficulty: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    reflection: Mapped[str | None] = mapped_column(Text, nullable=True)
+    outcome: Mapped[str] = mapped_column(String(16), default="completed", index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+
+
+# --- Phase 7B: self-knowledge and provenance -----------------------------------
+
+
+class MemorySource(Base):
+    """Why Jarvis believes a memory.
+
+    The important column in the memory schema is not ``embedding`` — it is this
+    table. An embedding decides what gets *retrieved*; provenance decides
+    whether a claim can be *defended*. "Where did you get that?" has to resolve
+    to a row somebody wrote, not to a model's recollection of having been told.
+
+    ``Memory.source_message_id`` remains for the single originating turn. This
+    generalises it: a fact can be supported by several turns, a document page,
+    or an earlier memory it was derived from, and each link keeps its own time.
+    """
+
+    __tablename__ = "memory_sources"
+    __table_args__ = (
+        UniqueConstraint("memory_id", "source_type", "source_id", name="uq_memory_source_triple"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    memory_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("memories.id", ondelete="CASCADE"), index=True
+    )
+    # message | document_page | memory | tool_result | user_statement
+    source_type: Mapped[str] = mapped_column(String(32), index=True)
+    source_id: Mapped[str] = mapped_column(String(64))
+    # When the *source* happened, which is not when the link was written: a fact
+    # extracted today from a conversation last month is evidence from last month.
+    source_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # "stated" (the user said it), "extracted" (a model inferred it from the
+    # source), "derived" (computed from other memories). A claim's strength
+    # depends on which of those it is.
+    relation: Mapped[str] = mapped_column(String(32), default="stated")
+    excerpt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Capability(Base):
+    """One thing Jarvis can do, derived from the tool registry — never written by hand.
+
+    A hand-maintained capability list is a list of things that were true once.
+    These rows are synced from ``REGISTRY``, so "can you read my conversation
+    history?" is answered by what is actually wired up. A tool that disappears
+    gets ``removed_at`` rather than being deleted, so the question "could you do
+    that in March?" still has an answer.
+    """
+
+    __tablename__ = "capabilities"
+    __table_args__ = (UniqueConstraint("name", name="uq_capability_name"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(128), index=True)
+    kind: Mapped[str] = mapped_column(String(32), default="tool")
+    description: Mapped[str] = mapped_column(Text, default="")
+    risk: Mapped[str] = mapped_column(String(16), default="READ")
+    confirm_required: Mapped[bool] = mapped_column(Boolean, default=False)
+    trusted_only: Mapped[bool] = mapped_column(Boolean, default=False)
+    first_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    last_verified_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    removed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+
+
+class SystemChange(Base):
+    """One commit to Jarvis, classified and kept.
+
+    Populated from git rather than from a model's memory of what it wrote. This
+    is what turns "why does Today show room numbers?" from a plausible story
+    into a citation: the commit, its date, the files, and the autonomy class the
+    change would have fallen under.
+    """
+
+    __tablename__ = "system_changes"
+    __table_args__ = (UniqueConstraint("git_sha", name="uq_system_change_sha"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    git_sha: Mapped[str] = mapped_column(String(40), index=True)
+    subject: Mapped[str] = mapped_column(String(500))
+    body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    author: Mapped[str] = mapped_column(String(255), default="")
+    # Derived from the paths touched, deterministically. See self_knowledge.changes.
+    change_class: Mapped[str] = mapped_column(String(32), default="app", index=True)
+    # What ADR 0007's autonomy table would allow for this class: auto / review /
+    # human. Recorded per change so the policy can be audited against history
+    # before anything is ever allowed to merge itself.
+    autonomy: Mapped[str] = mapped_column(String(16), default="review")
+    files_changed: Mapped[Any] = mapped_column(JSON, default=list)
+    insertions: Mapped[int] = mapped_column(Integer, default=0)
+    deletions: Mapped[int] = mapped_column(Integer, default=0)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    ingested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    deployment_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+
+
+class Deployment(Base):
+    """One release of Jarvis onto the Dell, with the SHA to go back to.
+
+    ``rollback_target`` is the point of the row. The Dell is the only host and
+    it is unreliable (N7); a deploy with no recorded way back is a deploy that
+    can end the assistant.
+    """
+
+    __tablename__ = "deployments"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    git_sha: Mapped[str] = mapped_column(String(40), index=True)
+    app_version: Mapped[str] = mapped_column(String(32), default="")
+    artifact_digest: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    health: Mapped[str] = mapped_column(String(16), default="unknown", index=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    rollback_target: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    promoted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+
+
+class CapabilityState(Base):
+    """Whether a capability is usable *right now*, as distinct from whether it exists.
+
+    ``capabilities`` is structural: the tool is wired up. That is not the same
+    claim as being able to act. A notification tool can be registered while the
+    Android listener permission is revoked, the phone is offline, or the Dell is
+    unreachable — and "I have notification capability" would then be true and
+    thoroughly misleading.
+
+    Append-only. The latest observation for a capability is its current state,
+    and the ones before it are why: "why didn't you remind me on Tuesday?" is a
+    question about history, so the history has to survive.
+    """
+
+    __tablename__ = "capability_states"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    capability_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("capabilities.id", ondelete="CASCADE"), index=True
+    )
+    # available | degraded | unavailable | unknown. "unknown" is the honest
+    # default for anything never probed, and must not be reported as working.
+    status: Mapped[str] = mapped_column(String(16), default="unknown", index=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # "server" when a probe on the Dell observed it, "device" when the phone
+    # reported it. A revoked Android permission is only visible from the phone.
+    observed_by: Mapped[str] = mapped_column(String(16), default="server")
+    observed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    deployment_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+
+
+# --- Phase 7C: temporal claims -------------------------------------------------
+
+
+class Entity(Base):
+    """A person, place, course or thing facts can be about.
+
+    Deliberately thin. This is not an ontology and nothing is required to have
+    one: a claim without a subject entity is still a claim. Entities exist so
+    that two statements about the same thing under two names can be joined, and
+    for nothing else yet.
+    """
+
+    __tablename__ = "entities"
+    __table_args__ = (
+        UniqueConstraint("user_id", "kind", "canonical_name", name="uq_entity_user_kind_name"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    kind: Mapped[str] = mapped_column(String(32), default="thing", index=True)
+    canonical_name: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class EntityAlias(Base):
+    """Another name for an entity. "DS" and "COSC 434" are one course."""
+
+    __tablename__ = "entity_aliases"
+    __table_args__ = (UniqueConstraint("user_id", "alias", name="uq_entity_alias_user_alias"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    entity_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("entities.id", ondelete="CASCADE"), index=True
+    )
+    alias: Mapped[str] = mapped_column(String(255))
+    # "stated" when the user said the names are the same; "inferred" otherwise.
+    origin: Mapped[str] = mapped_column(String(16), default="stated")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Claim(Base):
+    """A fact with a validity interval in *world* time, and a strength.
+
+    Four different times, and conflating any two of them produces a confident
+    wrong answer:
+
+    - ``recorded_at`` — when Jarvis wrote the row down.
+    - ``asserted_at`` — when the user said it.
+    - ``valid_from`` / ``valid_to`` — when the fact was true **in the world**.
+
+    "I stopped going to the gym in August", said on 1 September, is recorded and
+    asserted in September and valid from August. Without the distinction, every
+    historical query silently answers "when Jarvis heard about it" instead of
+    "when it was true", which is a different question with a different answer.
+
+    The text and the provenance are not duplicated here: ``memory_id`` points at
+    the row that already holds both, so a claim is the *temporal and relational*
+    layer over an existing memory rather than a second copy of it.
+    """
+
+    __tablename__ = "claims"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    memory_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("memories.id", ondelete="CASCADE"), index=True
+    )
+
+    # Optional structure. A claim is useful without it; filling it in is what
+    # makes multi-hop questions answerable.
+    subject_entity_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    subject_text: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    predicate: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    object_entity_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    object_text: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+    confidence: Mapped[float] = mapped_column(Float, default=1.0)
+    # 3 stated / 2 extracted / 1 derived. What lets a lecturer's confirmation
+    # outrank an earlier hedge on grounds other than being newer.
+    strength: Mapped[int] = mapped_column(SmallInteger, default=2, index=True)
+
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    asserted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    valid_from: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    valid_to: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    # exact | day | month | year | unknown. A fact whose start is "sometime in
+    # August" must not be stored as though it were midnight on the 1st: invented
+    # precision is indistinguishable from knowledge at query time.
+    valid_from_precision: Mapped[str] = mapped_column(String(16), default="exact")
+    valid_to_precision: Mapped[str] = mapped_column(String(16), default="exact")
+
+    # active | retired | disputed. Retired means something stronger replaced it.
+    # Disputed means something conflicts and nothing yet outranks it — an
+    # honest third state, rather than pretending the newest claim won.
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ClaimRelation(Base):
+    """How one claim stands to another.
+
+    Supersession is not the only thing that happens between two statements, and
+    treating it as if it were makes every later utterance authoritative. A
+    hedge followed by a firmer statement is ``supersedes``; two hedges that
+    disagree are ``contradicts`` and neither retires the other.
+    """
+
+    __tablename__ = "claim_relations"
+    __table_args__ = (
+        UniqueConstraint("claim_id", "related_claim_id", "relation", name="uq_claim_relation"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    claim_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("claims.id", ondelete="CASCADE"), index=True
+    )
+    related_claim_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("claims.id", ondelete="CASCADE"), index=True
+    )
+    # supersedes | contradicts | clarifies | confirms
+    relation: Mapped[str] = mapped_column(String(16), index=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# --- Phase 7D: context and consent ---------------------------------------------
+
+
+class SensorConsent(Base):
+    """What Jarvis is allowed to observe, as data rather than as a setting.
+
+    Consent has to be enforceable, which means it has to be queryable. A rule
+    living in a config file or a prompt is a rule nothing checks at the moment an
+    event arrives.
+
+    ``upload_mode`` is the load-bearing column. ``features_only`` means the
+    device may send derived numbers — ``social_screen_minutes_30m=22`` — and
+    never the raw material they came from. There is deliberately no mode that
+    permits raw coordinates or message text.
+    """
+
+    __tablename__ = "sensor_consent"
+    __table_args__ = (UniqueConstraint("user_id", "source", name="uq_sensor_consent_user_source"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    # app_usage | screen | notifications | place | activity | device | finance
+    source: Mapped[str] = mapped_column(String(32), index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    purpose: Mapped[str] = mapped_column(String(255), default="")
+    # features_only | none. There is no "raw".
+    upload_mode: Mapped[str] = mapped_column(String(16), default="features_only")
+    on_device_retention_hours: Mapped[int] = mapped_column(Integer, default=24)
+    server_retention_days: Mapped[int] = mapped_column(Integer, default=90)
+    # Which apps this source may report at all, when it reports per-app things.
+    package_allowlist: Mapped[Any] = mapped_column(JSON, default=list)
+    policy_version: Mapped[int] = mapped_column(Integer, default=1)
+    granted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class ContextEvent(Base):
+    """One normalised observation about the user's situation.
+
+    Append-only, and idempotent on ``event_id`` (N6): the phone drains an outbox
+    over an unreliable link, so the same event arrives twice as a matter of
+    course rather than as an error.
+
+    ``features`` holds derived values only. What the device saw — the
+    coordinates, the notification text, the per-second app switches — stays on
+    the device. The server is the long-term reasoning computer; the phone is the
+    sensor computer and the privacy boundary.
+    """
+
+    __tablename__ = "context_events"
+    __table_args__ = (UniqueConstraint("user_id", "event_id", name="uq_context_event_user_event"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    # Client-generated, stable across retries. The idempotency key.
+    event_id: Mapped[str] = mapped_column(String(64), index=True)
+    device_id: Mapped[str] = mapped_column(String(64), default="")
+    source: Mapped[str] = mapped_column(String(32), index=True)
+    type: Mapped[str] = mapped_column(String(48), index=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    # behavioural | sensitive | financial. Drives retention and what may be shown.
+    privacy_class: Mapped[str] = mapped_column(String(16), default="behavioural", index=True)
+    features: Mapped[Any] = mapped_column(JSON, default=dict)
+    schema_version: Mapped[int] = mapped_column(Integer, default=1)
+    # Set from the consent row's retention at write time, so a later consent
+    # change cannot retroactively extend how long something is kept.
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+
+
+class ContextSnapshot(Base):
+    """The reduced current situation, recomputed from events.
+
+    A cache, never an authority: everything here is reconstructable from
+    ``context_events``, and is thrown away and rebuilt when consent changes.
+    """
+
+    __tablename__ = "context_snapshots"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    computed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    features: Mapped[Any] = mapped_column(JSON, default=dict)
+    # How stale the newest event behind this snapshot was.
+    newest_event_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# --- Phase 7E: prediction and intervention -------------------------------------
+
+
+class Prediction(Base):
+    """One shadow-mode prediction and, later, what actually happened.
+
+    Written before any model is allowed to act. A prediction with no recorded
+    outcome is worthless for learning, and an outcome recorded after the fact
+    from memory is worse than worthless, so both are rows and the second is
+    written by whatever observed it.
+    """
+
+    __tablename__ = "predictions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    # e.g. starts_planned_block, accepts_nudge
+    target: Mapped[str] = mapped_column(String(64), index=True)
+    model_version: Mapped[str] = mapped_column(String(32), default="")
+    features: Mapped[Any] = mapped_column(JSON, default=dict)
+    predicted: Mapped[float] = mapped_column(Float, default=0.0)
+    predicted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    # None until observed. Never inferred.
+    outcome: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Recommendation(Base):
+    """One intervention decision, including the decision not to intervene.
+
+    ``DO_NOTHING`` is a first-class action and is logged like any other. A
+    system that only records the times it spoke cannot learn when silence was
+    right, and would drift toward speaking more because that is all it can see.
+
+    ``propensity`` is the probability the policy assigned to the action it
+    chose. Without it, the log cannot be used for off-policy evaluation later —
+    and it cannot be reconstructed after the fact.
+    """
+
+    __tablename__ = "recommendations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    policy_version: Mapped[str] = mapped_column(String(32), index=True)
+    decided_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    context: Mapped[Any] = mapped_column(JSON, default=dict)
+    candidates: Mapped[Any] = mapped_column(JSON, default=list)
+    action: Mapped[str] = mapped_column(String(48), index=True)
+    propensity: Mapped[float] = mapped_column(Float, default=1.0)
+    # Deterministic codes, shown to the user as "why did you say that?".
+    reasons: Mapped[Any] = mapped_column(JSON, default=list)
+    # Which gate stopped it, when nothing was shown. The most useful column
+    # here: it says why Jarvis stayed quiet, which is most of the time.
+    suppressed_by: Mapped[str | None] = mapped_column(String(48), nullable=True, index=True)
+    delivered: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    # accepted | dismissed | ignored | stop_this
+    response: Mapped[str | None] = mapped_column(String(24), nullable=True, index=True)
+    responded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # What happened afterwards, independent of what the user tapped.
+    objective_outcome: Mapped[Any] = mapped_column(JSON, default=dict)
+    reward: Mapped[float | None] = mapped_column(Float, nullable=True)

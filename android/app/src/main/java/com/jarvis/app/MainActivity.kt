@@ -4,18 +4,28 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -23,27 +33,51 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.material3.IconButton
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.CircleShape
 import com.jarvis.app.ui.ChatScreen
-import kotlinx.coroutines.flow.first
-import com.jarvis.app.ui.SettingsScreen
+import com.jarvis.app.ui.JarvisIcons
 import com.jarvis.app.ui.LibraryScreen
+import com.jarvis.app.ui.SettingsScreen
 import com.jarvis.app.ui.SetupScreen
 import com.jarvis.app.ui.StudyScreen
-import com.jarvis.app.ui.TasksScreen
 import com.jarvis.app.ui.TodayScreen
+import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.theme.JarvisTheme
+import kotlinx.coroutines.flow.first
 
+/**
+ * Three tabs, not six.
+ *
+ * The previous bar carried Today, Study, Jarvis, Library, Tasks and Setup, each
+ * labelled with an emoji — six destinations for an app one person uses, at a
+ * width that left every label truncated. Tasks now live on Today, where they
+ * are actually looked at; Library and Setup are reached from Study and
+ * Settings, which is where you go when you already know what you want.
+ *
+ * What is left is the three things worth a thumb: what is happening now, asking
+ * about it, and the material behind it.
+ */
 private enum class Tab {
     Today,
-    Study,
     Jarvis,
-    Library,
-    Tasks,
-    Setup,
+    Study,
+}
+
+/** Destinations reached from a tab rather than from the bar. */
+private enum class Detail {
+    None,
     Settings,
+    Library,
+    Setup,
 }
 
 class MainActivity : ComponentActivity() {
@@ -60,14 +94,14 @@ private fun RootScaffold() {
     val app = LocalContext.current.applicationContext as JarvisApp
     val updateState by app.container.updates.state.collectAsState()
     var tab by remember { mutableStateOf(Tab.Today) }
+    var detail by remember { mutableStateOf(Detail.None) }
     var dismissedVersion by remember { mutableStateOf<Int?>(null) }
     var routed by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { app.container.updates.check() }
 
     // A student whose semester is not set up yet lands in the guided
-    // conversation, not on an empty Today or a form. Once setup is complete,
-    // Today is the home screen and Setup becomes the manual editor.
+    // conversation, not on an empty Today or a form.
     LaunchedEffect(Unit) {
         if (routed) return@LaunchedEffect
         routed = true
@@ -84,6 +118,7 @@ private fun RootScaffold() {
     if (available != null && dismissedVersion != available.versionCode) {
         AlertDialog(
             onDismissRequest = { dismissedVersion = available.versionCode },
+            containerColor = JarvisColors.Surface2,
             title = { Text("Jarvis update available") },
             text = {
                 Text(
@@ -94,92 +129,140 @@ private fun RootScaffold() {
                 )
             },
             confirmButton = {
-                Button(onClick = { tab = Tab.Settings }) { Text("View update") }
+                Button(onClick = { detail = Detail.Settings }) { Text("View update") }
             },
             dismissButton = {
-                TextButton(onClick = { dismissedVersion = available.versionCode }) {
-                    Text("Later")
-                }
+                TextButton(onClick = { dismissedVersion = available.versionCode }) { Text("Later") }
             },
         )
     }
+
     Scaffold(
+        containerColor = JarvisColors.Background,
         topBar = {
             TopAppBar(
+                colors =
+                    TopAppBarDefaults.topAppBarColors(
+                        containerColor = JarvisColors.Background,
+                        titleContentColor = JarvisColors.Text,
+                    ),
                 title = {
-                    Text(
-                        when (tab) {
-                            Tab.Today -> "Jarvis"
-                            Tab.Study -> "Study"
-                            Tab.Jarvis -> "Jarvis"
-                            Tab.Library -> "Library"
-                            Tab.Tasks -> "Tasks"
-                            Tab.Setup -> "Setup"
-                            Tab.Settings -> "Settings"
-                        }
-                    )
+                    if (detail == Detail.None) {
+                        Wordmark(
+                            when (tab) {
+                                Tab.Today -> "Jarvis"
+                                Tab.Jarvis -> "Jarvis"
+                                Tab.Study -> "Study"
+                            }
+                        )
+                    } else {
+                        Text(
+                            when (detail) {
+                                Detail.Settings -> "Settings"
+                                Detail.Library -> "Library"
+                                Detail.Setup -> "Setup"
+                                Detail.None -> ""
+                            },
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 },
                 actions = {
-                    IconButton(onClick = { tab = Tab.Settings }) { Text("⚙️") }
+                    if (detail != Detail.None) {
+                        TextButton(onClick = { detail = Detail.None }) {
+                            Text("Done", color = JarvisColors.Accent)
+                        }
+                    } else {
+                        // Library and Setup belong to Study rather than to the
+                        // tab bar: they are where you go having already decided
+                        // what you want, which is not what a thumb rail is for.
+                        if (tab == Tab.Study) {
+                            TextButton(onClick = { detail = Detail.Library }) {
+                                Text("Library", color = JarvisColors.TextMuted)
+                            }
+                            TextButton(onClick = { detail = Detail.Setup }) {
+                                Text("Setup", color = JarvisColors.TextMuted)
+                            }
+                        }
+                        IconButton(onClick = { detail = Detail.Settings }) {
+                            Icon(
+                                JarvisIcons.Settings,
+                                contentDescription = "Settings",
+                                tint = JarvisColors.TextMuted,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
                 },
             )
         },
         bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = tab == Tab.Today,
-                    onClick = { tab = Tab.Today },
-                    icon = { Text("🏠") },
-                    label = { Text("Today") },
-                )
-                NavigationBarItem(
-                    selected = tab == Tab.Study,
-                    onClick = { tab = Tab.Study },
-                    icon = { Text("🎓") },
-                    label = { Text("Study") },
-                )
-                NavigationBarItem(
-                    selected = tab == Tab.Jarvis,
-                    onClick = { tab = Tab.Jarvis },
-                    icon = { Text("💬") },
-                    label = { Text("Jarvis") },
-                )
-                NavigationBarItem(
-                    selected = tab == Tab.Library,
-                    onClick = { tab = Tab.Library },
-                    icon = { Text("📚") },
-                    label = { Text("Library") },
-                )
-                NavigationBarItem(
-                    selected = tab == Tab.Tasks,
-                    onClick = { tab = Tab.Tasks },
-                    icon = { Text("✅") },
-                    label = { Text("Tasks") },
-                )
-                NavigationBarItem(
-                    selected = tab == Tab.Setup,
-                    onClick = { tab = Tab.Setup },
-                    icon = { Text("🗓️") },
-                    label = { Text("Setup") },
-                )
+            if (detail == Detail.None) {
+                NavigationBar(containerColor = JarvisColors.Background) {
+                    NavItem(Tab.Today, tab, JarvisIcons.Home, "Today") { tab = it }
+                    NavItem(Tab.Jarvis, tab, JarvisIcons.Chat, "Jarvis") { tab = it }
+                    NavItem(Tab.Study, tab, JarvisIcons.Book, "Study") { tab = it }
+                }
             }
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            when (tab) {
-                Tab.Today ->
-                    TodayScreen(
-                        onOpenStudy = { tab = Tab.Study },
-                        onOpenJarvis = { tab = Tab.Jarvis },
-                        onOpenTasks = { tab = Tab.Tasks },
-                    )
-                Tab.Study -> StudyScreen()
-                Tab.Jarvis -> ChatScreen()
-                Tab.Library -> LibraryScreen()
-                Tab.Tasks -> TasksScreen()
-                Tab.Setup -> SetupScreen()
-                Tab.Settings -> SettingsScreen()
+            when (detail) {
+                Detail.Settings -> SettingsScreen()
+                Detail.Library -> LibraryScreen()
+                Detail.Setup -> SetupScreen()
+                Detail.None ->
+                    when (tab) {
+                        Tab.Today ->
+                            TodayScreen(
+                                onOpenStudy = { tab = Tab.Study },
+                                onOpenJarvis = { tab = Tab.Jarvis },
+                                onOpenSettings = { detail = Detail.Settings },
+                            )
+                        Tab.Jarvis -> ChatScreen()
+                        Tab.Study -> StudyScreen()
+                    }
             }
         }
     }
+}
+
+@Composable
+private fun Wordmark(text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(JarvisColors.Accent))
+        Spacer(Modifier.width(9.dp))
+        Text(
+            text.uppercase(),
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+            letterSpacing = 4.sp,
+            color = JarvisColors.Text,
+        )
+    }
+}
+
+@Composable
+private fun RowScope.NavItem(
+    target: Tab,
+    current: Tab,
+    icon: ImageVector,
+    label: String,
+    onSelect: (Tab) -> Unit,
+) {
+    NavigationBarItem(
+        selected = current == target,
+        onClick = { onSelect(target) },
+        icon = { Icon(icon, contentDescription = label, Modifier.size(21.dp)) },
+        label = { Text(label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) },
+        colors =
+            NavigationBarItemDefaults.colors(
+                selectedIconColor = JarvisColors.Accent,
+                selectedTextColor = JarvisColors.Accent,
+                unselectedIconColor = JarvisColors.TextFaint,
+                unselectedTextColor = JarvisColors.TextFaint,
+                indicatorColor = JarvisColors.Accent.copy(alpha = 0.12f),
+            ),
+    )
 }

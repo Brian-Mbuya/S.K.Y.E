@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.brain.provider import BrainProvider
 from app.memory.embeddings import Embedder, safe_embed
 from app.models import Memory
+from app.self_knowledge.provenance import EXTRACTED, carry_forward, record_source
 
 logger = logging.getLogger(__name__)
 
@@ -166,7 +167,14 @@ def _build_prompt(user_message: str, assistant_reply: str, recent: list[Memory])
     )
 
 
-async def _apply(op: MemoryOp, *, session: AsyncSession, user_id: str, embedder: Embedder) -> bool:
+async def _apply(
+    op: MemoryOp,
+    *,
+    session: AsyncSession,
+    user_id: str,
+    embedder: Embedder,
+    source_message_id: str | None = None,
+) -> bool:
     now = datetime.now(UTC)
     if op.kind == "task":
         # Durable memory is not where the current task lives. Storing it here
@@ -190,28 +198,36 @@ async def _apply(op: MemoryOp, *, session: AsyncSession, user_id: str, embedder:
             # near-copy that will crowd out everything else at recall time.
             logger.info("extraction: merging restated memory %s", existing.id)
             existing.valid_to = now
-            session.add(
-                Memory(
-                    user_id=user_id,
-                    content=op.content,
-                    importance=max(
-                        _clamp_importance(op.importance, existing.importance), existing.importance
-                    ),
-                    embedding=embedding,
-                    embedding_model=embedder.model_version,
-                    source_message_id=existing.source_message_id,
-                )
-            )
-            return True
-        session.add(
-            Memory(
+            replacement = Memory(
                 user_id=user_id,
                 content=op.content,
-                importance=_clamp_importance(op.importance, 5),
+                importance=max(
+                    _clamp_importance(op.importance, existing.importance), existing.importance
+                ),
                 embedding=embedding,
                 embedding_model=embedder.model_version,
+                source_message_id=existing.source_message_id,
             )
+            session.add(replacement)
+            await session.flush()
+            # Restating a fact must not launder a sourced claim into an
+            # unsourced one, so the old row's evidence comes along.
+            await carry_forward(
+                session, user_id=user_id, from_memory_id=existing.id, to_memory_id=replacement.id
+            )
+            await _link(session, user_id, replacement, source_message_id, op.content)
+            return True
+        fresh = Memory(
+            user_id=user_id,
+            content=op.content,
+            importance=_clamp_importance(op.importance, 5),
+            embedding=embedding,
+            embedding_model=embedder.model_version,
+            source_message_id=source_message_id,
         )
+        session.add(fresh)
+        await session.flush()
+        await _link(session, user_id, fresh, source_message_id, op.content)
         return True
     if op.op == "DELETE" and op.id:
         old = await session.get(Memory, op.id)
@@ -222,18 +238,48 @@ async def _apply(op: MemoryOp, *, session: AsyncSession, user_id: str, embedder:
         old = await session.get(Memory, op.id)
         if old is not None and old.user_id == user_id and old.valid_to is None:
             old.valid_to = now
-            session.add(
-                Memory(
-                    user_id=user_id,
-                    content=op.content,
-                    importance=_clamp_importance(op.importance, old.importance),
-                    embedding=await safe_embed(embedder, op.content),
-                    embedding_model=embedder.model_version,
-                    source_message_id=old.source_message_id,
-                )
+            revised = Memory(
+                user_id=user_id,
+                content=op.content,
+                importance=_clamp_importance(op.importance, old.importance),
+                embedding=await safe_embed(embedder, op.content),
+                embedding_model=embedder.model_version,
+                source_message_id=old.source_message_id,
             )
+            session.add(revised)
+            await session.flush()
+            await carry_forward(
+                session, user_id=user_id, from_memory_id=old.id, to_memory_id=revised.id
+            )
+            await _link(session, user_id, revised, source_message_id, op.content)
             return True
     return False
+
+
+async def _link(
+    session: AsyncSession,
+    user_id: str,
+    memory: Memory,
+    source_message_id: str | None,
+    excerpt: str | None,
+) -> None:
+    """Record that this memory came from a turn, as an inference rather than a quote.
+
+    The relation is EXTRACTED, not STATED: a model decided this was worth
+    keeping, and a claim inferred from a conversation should not later be
+    defended as though the user said it outright.
+    """
+    if not source_message_id:
+        return
+    await record_source(
+        session,
+        user_id=user_id,
+        memory_id=memory.id,
+        source_type="message",
+        source_id=source_message_id,
+        relation=EXTRACTED,
+        excerpt=excerpt,
+    )
 
 
 async def extract_memories(
@@ -244,6 +290,7 @@ async def extract_memories(
     user_id: str,
     brain: BrainProvider,
     embedder: Embedder,
+    source_message_id: str | None = None,
 ) -> int:
     """Run one extraction pass and apply the ops. Returns how many were applied."""
     turn = f"{user_message}\n{assistant_reply}"
@@ -258,7 +305,13 @@ async def extract_memories(
 
     applied = 0
     for op in result.ops:
-        if await _apply(op, session=session, user_id=user_id, embedder=embedder):
+        if await _apply(
+            op,
+            session=session,
+            user_id=user_id,
+            embedder=embedder,
+            source_message_id=source_message_id,
+        ):
             applied += 1
     await session.commit()
     return applied

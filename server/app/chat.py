@@ -21,6 +21,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.academics.assistant_tools  # noqa: F401  -- registers the academic CRUD tools
 import app.academics.tools  # noqa: F401  -- registers the academic read/grade tools
+import app.context.tools  # noqa: F401  -- registers the context tools
+import app.learning.tools  # noqa: F401  -- registers the learning tools
+import app.memory.recall  # noqa: F401  -- registers the conversation-history tools
+import app.planner.tools  # noqa: F401  -- registers the planner tools
+import app.self_knowledge.tools  # noqa: F401  -- registers the self-knowledge tools
 import app.tools.builtin  # noqa: F401  -- registers the built-in tools on import
 from app.academics.setup_service import (
     OnboardingState,
@@ -500,7 +505,13 @@ def _reply_or_fallback(
     )
 
 
-async def _run_extraction(user_message: str, reply: str, user_id: str, settings: Settings) -> None:
+async def _run_extraction(
+    user_message: str,
+    reply: str,
+    user_id: str,
+    settings: Settings,
+    source_message_id: str | None = None,
+) -> None:
     """Background: extract durable memories from the turn. Own session, own errors."""
     try:
         embedder = get_embedder(settings)
@@ -513,6 +524,7 @@ async def _run_extraction(user_message: str, reply: str, user_id: str, settings:
                 user_id=user_id,
                 brain=brain,
                 embedder=embedder,
+                source_message_id=source_message_id,
             )
     except Exception as exc:  # a background failure must never surface to the user
         logger.warning("extraction task failed: %s", exc)
@@ -606,6 +618,7 @@ async def chat(
         user_id=user_id,
         embedder=embedder,
         fcm=get_fcm_sender(settings),
+        message_id=user_message_id,
     )
     tainted = await session.scalar(
         select(Message.id)
@@ -674,7 +687,9 @@ async def chat(
         and settings.gemini_api_key
         and not trust_context.untrusted
     ):
-        background_tasks.add_task(_run_extraction, request.message, reply, user_id, settings)
+        background_tasks.add_task(
+            _run_extraction, request.message, reply, user_id, settings, user_message_id
+        )
     # Working memory is updated out of band: it must never delay or fail a reply.
     background_tasks.add_task(
         _update_memory, conversation_id, user_id, request.message, reply, settings

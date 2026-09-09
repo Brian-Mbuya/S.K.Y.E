@@ -146,3 +146,32 @@ snapshots somewhere else periodically.
 The Android release keystore (`.signing/release-key.jks`) is not in this set and
 exists only on this machine. Losing it means the phone can never take another
 update of the same app.
+
+## After every deploy: refresh Jarvis's memory of itself
+
+```bash
+cd server
+uv run python -m scripts.ingest_system_changes          # last 200 commits + capability sync
+uv run python -m scripts.ingest_system_changes --all    # first run, or after a long gap
+```
+
+Idempotent on the commit SHA, so running it twice is free and running it after
+every deploy is the intended usage. It also re-syncs `capabilities` from the live
+tool registry, which is how "can you read my notifications?" gets a true answer
+instead of a prompt-shaped one.
+
+Skipping it is visible rather than silent: `GET /self/state` reports
+`history_ingested: false`, and the system prompt requires Jarvis to say no
+history has been loaded rather than claiming nothing changed.
+
+Record the release itself so there is a way back — the Dell is the only host:
+
+```bash
+curl -sX POST http://localhost:8000/self/deployments \
+  -H "Authorization: Bearer $JARVIS_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"git_sha":"'"$(git rev-parse HEAD)"'","app_version":"0.1.0","health":"ok",
+       "rollback_target":"'"$(git rev-parse HEAD~1)"'"}'
+```
+
+A deploy with no recorded `rollback_target` is a deploy that can end the
+assistant.

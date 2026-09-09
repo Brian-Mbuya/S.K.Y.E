@@ -112,6 +112,23 @@ interface JarvisApi {
         @Path("id") id: String,
     ): ActionResultDto
 
+    // --- planner (Phase 7) ---------------------------------------------------
+    // The deterministic planner has existed server-side since Phase 7 and the
+    // app has never called it, so Full Today never reached the phone.
+
+    @GET("planner/today")
+    suspend fun plannerToday(@Header("Authorization") auth: String): TodayFocusDto
+
+    @POST("planner/plan")
+    suspend fun buildPlan(@Header("Authorization") auth: String): PlanDto
+
+    @POST("planner/items/{id}/session")
+    suspend fun recordBlock(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+        @Body feedback: SessionFeedbackDto,
+    ): SessionResultDto
+
     // --- dashboard / units / tasks ---
     @GET("academics/overview")
     suspend fun overview(@Header("Authorization") auth: String): TodayOverviewDto

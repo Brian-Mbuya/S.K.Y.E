@@ -33,10 +33,22 @@ try {
     $manifest = [System.IO.File]::ReadAllText($manifestPath, [System.Text.Encoding]::UTF8) |
         ConvertFrom-Json
     # Never replace a newer locally published update with an older CI release.
+    #
+    # This guard returned silently, which made it indistinguishable from a
+    # successful sync: a staged manifest with a version_code above anything CI
+    # will ever produce freezes /updates permanently, and the only symptom is
+    # the phone saying "up to date" forever. Say so instead, loudly enough for
+    # the scheduled task's log to show it.
     $installedManifest = Join-Path $Destination "version.json"
     if (Test-Path -LiteralPath $installedManifest) {
-        $installed = [System.IO.File]::ReadAllText($installedManifest) | ConvertFrom-Json
-        if ([long]$installed.version_code -gt [long]$manifest.version_code) { return }
+        $installed = [System.IO.File]::ReadAllText($installedManifest, [System.Text.Encoding]::UTF8) |
+            ConvertFrom-Json
+        if ([long]$installed.version_code -gt [long]$manifest.version_code) {
+            Write-Warning ("Staged release $($installed.version_code) is newer than the CI " +
+                "release $($manifest.version_code); leaving it in place. If this repeats, the " +
+                "staged manifest is stuck and /updates will never advance again.")
+            return
+        }
     }
     $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $unsignedApk).Hash.ToLowerInvariant()
     $size = (Get-Item -LiteralPath $unsignedApk).Length

@@ -28,6 +28,10 @@ class ToolContext:
     embedder: Embedder = field(default_factory=HashEmbedder)
     # Optional: when set, a pending SENSITIVE action pushes a confirmation.
     fcm: FCMSender | None = None
+    # The user turn this tool call is serving, when there is one. Used to record
+    # where a remembered fact came from — provenance has to be captured at the
+    # moment of writing, because it is the only moment the evidence is known.
+    message_id: str | None = None
 
 
 @dataclass
