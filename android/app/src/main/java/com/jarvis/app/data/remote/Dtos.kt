@@ -535,3 +535,18 @@ data class SessionResultDto(
     @SerialName("planned_minutes") val plannedMinutes: Int = 0,
     @SerialName("actual_minutes") val actualMinutes: Int = 0,
 )
+
+// --- self-knowledge (Phase 7B) ----------------------------------------------
+// `status` is deliberately separate from the capability merely existing: 7B
+// split "registered" from "usable" so absence could not be read as
+// impossibility, and the client must not collapse them again.
+
+@Serializable
+data class CapabilityStateDto(
+    val status: String = "unknown",
+    val reason: String? = null,
+    @SerialName("observed_at") val observedAt: String? = null,
+)
+
+@Serializable
+data class CapabilitiesDto(val states: Map<String, CapabilityStateDto> = emptyMap())

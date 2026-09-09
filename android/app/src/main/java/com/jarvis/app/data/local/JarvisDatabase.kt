@@ -34,8 +34,11 @@ import androidx.room.RoomDatabase
             CachedPlanItem::class,
             CachedSemester::class,
             SyncStateEntity::class,
+            CachedUnit::class,
+            CachedConversation::class,
+            CachedCapability::class,
         ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class JarvisDatabase : RoomDatabase() {
@@ -48,4 +51,6 @@ abstract class JarvisDatabase : RoomDatabase() {
     abstract fun planDao(): PlanDao
 
     abstract fun syncStateDao(): SyncStateDao
+
+    abstract fun survivalDao(): SurvivalDao
 }

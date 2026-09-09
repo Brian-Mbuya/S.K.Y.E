@@ -112,6 +112,9 @@ interface JarvisApi {
         @Path("id") id: String,
     ): ActionResultDto
 
+    @GET("self/capabilities")
+    suspend fun capabilities(@Header("Authorization") auth: String): CapabilitiesDto
+
     // --- planner (Phase 7) ---------------------------------------------------
     // The deterministic planner has existed server-side since Phase 7 and the
     // app has never called it, so Full Today never reached the phone.

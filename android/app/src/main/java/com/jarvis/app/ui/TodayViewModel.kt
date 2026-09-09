@@ -134,6 +134,14 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
             refresh(now)
             syncPlanNow(now)
             syncSemesterNow(now)
+            // Not awaited for anything on this screen: units, conversations and
+            // capabilities are topped up so *other* screens survive the Dell
+            // going away, and a failure in any of them must not delay Today.
+            runCatching { container.survival.refresh(api(), auth()) }
+            // Rewritten after a successful sync rather than on a timer: the
+            // snapshot should capture a state the server agreed with, and there
+            // is no point re-encrypting the same rows on every screen open.
+            runCatching { container.recovery.write(container.database) }
             drainOutboxNow()
             loadTasks()
             updateStatus()
