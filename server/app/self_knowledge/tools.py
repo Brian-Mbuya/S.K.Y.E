@@ -20,8 +20,9 @@ from app.memory.recall import PERIODS, resolve_range, user_timezone
 from app.models import Capability, Memory, SystemChange
 from app.permissions.policy import Risk
 from app.self_knowledge.availability import UNKNOWN, current
+from app.self_knowledge.health import error_rate, readiness, recent_errors
 from app.self_knowledge.provenance import explain
-from app.self_knowledge.service import self_state
+from app.self_knowledge.service import latest_deployment, self_state
 from app.tools.registry import ToolContext, jarvis_tool
 
 _MAX_CHANGES = 40
@@ -208,3 +209,129 @@ async def why_do_you_believe(
     if result is None:
         return {"found": False, "note": "No such memory."}
     return {"found": True, **result}
+
+
+@jarvis_tool(risk=Risk.READ)
+async def get_jarvis_version(ctx: ToolContext) -> dict[str, Any]:
+    """The exact build you are running: version string, deployed commit, and when.
+
+    Use this for "what version are you", "are you up to date", "what commit is
+    running". Report the build identifier verbatim — it is a git describe, not a
+    marketing version, and a vague paraphrase makes it useless for checking
+    against what was deployed. If deployed_sha is null, no deployment has been
+    recorded and you must say so rather than guessing from the version string.
+    """
+    settings = get_settings()
+    row = await latest_deployment(ctx.session)
+    return {
+        "app_version": settings.app_version,
+        "deployed_sha": row.git_sha if row else None,
+        "deployed_at": row.promoted_at.isoformat() if row and row.promoted_at else None,
+        "rollback_target": row.rollback_target if row else None,
+        "note": (
+            "No deployment has been recorded; the version string is whatever the "
+            "process was started with."
+            if row is None
+            else "Version and deployment agree if app_version contains deployed_sha."
+        ),
+    }
+
+
+@jarvis_tool(risk=Risk.READ)
+async def get_deployment_status(ctx: ToolContext) -> dict[str, Any]:
+    """The current release and the one to roll back to.
+
+    Use this for "what is deployed", "when did you last deploy", "what would you
+    roll back to". The rollback target is the point of the record: the host is
+    the only one there is, so a release with no recorded way back is a release
+    that can end the assistant.
+    """
+    row = await latest_deployment(ctx.session)
+    if row is None:
+        return {
+            "deployed": False,
+            "note": (
+                "No deployment recorded. Either none has happened since the "
+                "deployments table was added, or the deploy script could not "
+                "reach the API to record it."
+            ),
+        }
+    return {
+        "deployed": True,
+        "git_sha": row.git_sha,
+        "app_version": row.app_version,
+        "health": row.health,
+        "rollback_target": row.rollback_target,
+        "promoted_at": row.promoted_at.isoformat() if row.promoted_at else None,
+    }
+
+
+@jarvis_tool(risk=Risk.READ)
+async def get_system_health(ctx: ToolContext) -> dict[str, Any]:
+    """Whether every dependency is working right now: database, models, embeddings.
+
+    Use this for "are you working", "is anything broken", "why are your answers
+    worse than usual". Status is one of ready / degraded / unready. Degraded is
+    the important one: the database is fine and deterministic answers — the
+    timetable, deadlines, the plan — still work, but something the model or
+    retrieval path needs does not. Name the failing check rather than saying
+    you are fine.
+    """
+    return await readiness(ctx.session, get_settings())
+
+
+@jarvis_tool(risk=Risk.READ)
+async def get_recent_errors(ctx: ToolContext, hours: int = 24) -> dict[str, Any]:
+    """What has actually failed recently: tools, durable jobs, and chat turns.
+
+    Use this for "what went wrong", "why did that fail", "have you been having
+    problems". An empty result means nothing was recorded in the window — say
+    that, rather than claiming everything is fine, because the two are not the
+    same. Refused (denied) tool calls are not errors and are not listed: the
+    permission system saying no is it working.
+    """
+    window = max(1, min(int(hours), 168))
+    report = await recent_errors(ctx.session, ctx.user_id, hours=window)
+    report["rate"] = await error_rate(ctx.session, ctx.user_id, hours=window)
+    return report
+
+
+@jarvis_tool(risk=Risk.READ)
+async def get_recent_updates(ctx: ToolContext, limit: int = 10) -> dict[str, Any]:
+    """What changed about you most recently, newest first, with no query needed.
+
+    Use this for "what's new", "what have you changed lately", "what did you
+    just ship". `search_system_changes` answers a *question* about history; this
+    answers "what happened", which is the one a user actually asks first.
+
+    If the list is empty, commit history has not been ingested on this host —
+    say that. It does not mean nothing has changed.
+    """
+    count = max(1, min(int(limit), _MAX_CHANGES))
+    rows = (
+        (
+            await ctx.session.execute(
+                select(SystemChange).order_by(SystemChange.occurred_at.desc()).limit(count)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return {
+        "count": len(rows),
+        "note": (
+            "No system changes have been ingested on this host, which is not the "
+            "same as nothing having changed."
+            if not rows
+            else ""
+        ),
+        "changes": [
+            {
+                "subject": row.subject,
+                "change_class": row.change_class,
+                "at": row.occurred_at.isoformat() if row.occurred_at else None,
+                "sha": row.git_sha[:8] if row.git_sha else None,
+            }
+            for row in rows
+        ],
+    }

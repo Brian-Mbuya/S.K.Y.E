@@ -16,7 +16,6 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import Depends, FastAPI, Response, status
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.academics.api import router as academics_router
@@ -24,8 +23,6 @@ from app.academics.setup import router as academics_setup_router
 from app.actions import router as actions_router
 from app.app_updates import router as app_updates_router
 from app.auth.jwt import get_current_user_id
-from app.brain.model_check import verify_model_ids
-from app.brain.model_config import load_models
 from app.chat import router as chat_router
 from app.config import Settings, get_settings
 from app.context.api import router as context_router
@@ -43,6 +40,7 @@ from app.retrieval.api import router as retrieval_router
 from app.retrieval.qa import router as qa_router
 from app.scheduling.scheduler import start_scheduler, stop_scheduler
 from app.self_knowledge.api import router as self_router
+from app.self_knowledge.health import readiness
 from app.study.api import router as study_router
 from app.tasks_api import router as tasks_router
 
@@ -98,50 +96,14 @@ async def readyz(
 ) -> dict[str, Any]:
     """Readiness: database, model config, and live model IDs.
 
-    Every check reports independently so a failure names itself. Only the
-    database is fatal — without it nothing works. A model-config or provider
-    problem degrades Jarvis to deterministic answers, which is still useful,
-    so it is reported as ``degraded`` rather than taking the service down.
+    The checks themselves live in ``self_knowledge.health`` so this endpoint and
+    the ``get_system_health`` tool cannot drift. A health answer from Jarvis
+    that disagrees with the health endpoint would be worse than none.
     """
-    checks: dict[str, dict[str, Any]] = {}
-
-    try:
-        await session.execute(text("SELECT 1"))
-        checks["database"] = {"ok": True}
-    except Exception as exc:
-        checks["database"] = {"ok": False, "detail": f"{type(exc).__name__}: {exc}"}
-
-    models = {}
-    try:
-        models = await load_models(session)
-        checks["model_config"] = {"ok": True, "roles": sorted(models)}
-    except Exception as exc:
-        checks["model_config"] = {"ok": False, "detail": str(exc)}
-
-    ok, detail = await verify_model_ids(models, settings.gemini_api_key)
-    checks["model_ids"] = {"ok": ok, "detail": detail}
-
-    # The hash embedder is a development fixture. Serving retrieval on
-    # pseudo-embeddings produces confident nonsense, so say so out loud.
-    embedder_ok = settings.embedding_provider != "hash"
-    checks["embeddings"] = {
-        "ok": embedder_ok,
-        "detail": (
-            "hash stub — retrieval results are not semantically meaningful"
-            if not embedder_ok
-            else settings.embedding_provider
-        ),
-    }
-
-    if not checks["database"]["ok"]:
-        state = "unready"
+    report = await readiness(session, settings)
+    if report["status"] == "unready":
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-    elif all(check["ok"] for check in checks.values()):
-        state = "ready"
-    else:
-        state = "degraded"
-
-    return {"status": state, "version": settings.app_version, "checks": checks}
+    return report
 
 
 @app.get("/me")

@@ -24,7 +24,13 @@ from app.planner.schemas import (
     StudyTaskOut,
     TodayFocus,
 )
-from app.planner.service import generate_plan, get_plan, record_session, reviews_due
+from app.planner.service import (
+    ensure_plan,
+    generate_plan,
+    get_plan,
+    record_session,
+    reviews_due,
+)
 
 router = APIRouter(prefix="/planner", tags=["planner"])
 
@@ -78,8 +84,15 @@ async def read(user_id: UserId, session: Db, day: date_cls | None = None) -> Pla
 
 @router.get("/today", response_model=TodayFocus)
 async def today(user_id: UserId, session: Db) -> TodayFocus:
-    """Today's focus strip. Deterministic, one request, no model call."""
-    plan = await get_plan(session, user_id)
+    """Today's focus strip. Deterministic, one request, no model call.
+
+    Builds the plan if today has never had one. `POST /plan` remains the
+    explicit rebuild, for when the user wants to reconsider a day that already
+    has one — the automatic path only ever fires once per day.
+    """
+    plan, built = await ensure_plan(session, user_id)
+    if built:
+        await session.commit()
     return TodayFocus(
         plan_date=plan.plan_date,
         items=plan.items,
