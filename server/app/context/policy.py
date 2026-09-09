@@ -1,0 +1,200 @@
+"""The privacy boundary, enforced in Python at the moment an event arrives.
+
+The phone is the sensor computer and the server is the reasoning computer, and
+the line between them is the point of this module. The device may send
+``social_screen_minutes_30m = 22``. It may not send the coordinates, the
+notification text, or the SMS body those numbers were derived from — and
+"may not" has to mean a rejected request, not a policy document.
+
+Two rules, both deliberately blunt:
+
+**Deny by default.** A source with no consent row has no consent. Absence is
+never permission, and a new sensor added to the app cannot start uploading
+because someone forgot to write a rule for it.
+
+**Reject raw, do not sanitise it.** A payload carrying a forbidden key is
+refused whole rather than quietly stripped. Stripping teaches the client that
+sending raw data is fine, and the one time the stripper has a gap, the raw data
+is in the database for ever.
+
+There is no consent mode that permits raw content. Not "ask first", not
+"encrypted" — the mode simply does not exist, so no future call site can select
+it and no bug can enable it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import SensorConsent
+
+# What the phone may report, and what each source is for. A source outside this
+# set is unknown, and unknown is refused.
+SOURCES = (
+    "app_usage",  # minutes per category, never per-second switches
+    "screen",  # on/off, unlock counts, session lengths
+    "notifications",  # package + category metadata, never text
+    "place",  # HOME / CAMPUS / LIBRARY, never coordinates
+    "activity",  # still / walking / vehicle
+    "device",  # charging, battery bucket, connectivity
+    "finance",  # a balance estimate with a confidence, never an SMS body
+)
+
+FEATURES_ONLY = "features_only"
+NO_UPLOAD = "none"
+UPLOAD_MODES = (FEATURES_ONLY, NO_UPLOAD)
+
+# Place categories. Deliberately a closed vocabulary: a free-text place name is
+# a location by another route.
+PLACES = ("HOME", "CAMPUS", "LECTURE_HALL", "LIBRARY", "HOSTEL", "GYM", "TOWN", "UNKNOWN")
+
+# Feature keys that mean raw data has crossed the boundary. Matched as
+# substrings, case-insensitively, because the goal is to catch the shape of a
+# mistake rather than to enumerate every spelling of it.
+FORBIDDEN_KEY_PARTS = (
+    "lat",
+    "lon",
+    "lng",
+    "coord",
+    "gps",
+    "address",
+    "text",
+    "body",
+    "message",
+    "content",
+    "title",
+    "sender",
+    "recipient",
+    "phone",
+    "contact",
+    "email",
+    "sms",
+    "transcript",
+    "screenshot",
+    "image",
+    "url",
+    "ssid",
+    "raw",
+)
+
+# A feature value must be a number, a bool, or a short token from a known
+# vocabulary. Free text is how raw content arrives wearing a different name.
+MAX_TOKEN_LENGTH = 64
+
+BEHAVIOURAL = "behavioural"
+SENSITIVE = "sensitive"
+FINANCIAL = "financial"
+PRIVACY_CLASSES = (BEHAVIOURAL, SENSITIVE, FINANCIAL)
+
+# Default server retention by class, used when a consent row does not say.
+DEFAULT_RETENTION_DAYS = {BEHAVIOURAL: 90, SENSITIVE: 30, FINANCIAL: 30}
+
+
+class ConsentError(ValueError):
+    """The event may not be accepted. The message is shown to the client."""
+
+
+@dataclass(frozen=True)
+class Decision:
+    accepted: bool
+    reason: str = ""
+    expires_at: datetime | None = None
+    privacy_class: str = BEHAVIOURAL
+
+
+def check_features(features: object) -> None:
+    """Reject anything that is not a derived, bounded value. Raises ``ConsentError``."""
+    if not isinstance(features, dict):
+        raise ConsentError("features must be an object of derived values")
+    if len(features) > 40:
+        raise ConsentError("too many features; this looks like a raw dump")
+
+    for key, value in features.items():
+        lowered = str(key).lower()
+        for part in FORBIDDEN_KEY_PARTS:
+            if part in lowered:
+                # Refused whole. Stripping the key would teach the client that
+                # sending it is acceptable, and would hide the bug that sent it.
+                raise ConsentError(
+                    f"feature {key!r} looks like raw data; the device must send derived values only"
+                )
+        if isinstance(value, bool | int | float):
+            continue
+        if isinstance(value, str):
+            if len(value) > MAX_TOKEN_LENGTH:
+                raise ConsentError(f"feature {key!r} is free text, not a token")
+            continue
+        raise ConsentError(f"feature {key!r} must be a number, a flag, or a short token")
+
+
+def check_place(features: dict[str, object]) -> None:
+    """A place is a category from a closed list, never a name or a position."""
+    place = features.get("place")
+    if place is None:
+        return
+    if not isinstance(place, str) or place.upper() not in PLACES:
+        raise ConsentError(f"place must be one of {', '.join(PLACES)}")
+
+
+async def consent_for(session: AsyncSession, user_id: str, source: str) -> SensorConsent | None:
+    return (
+        await session.execute(
+            select(SensorConsent).where(
+                SensorConsent.user_id == user_id, SensorConsent.source == source
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def evaluate(
+    session: AsyncSession,
+    user_id: str,
+    *,
+    source: str,
+    privacy_class: str,
+    features: dict[str, object],
+    package: str | None = None,
+    now: datetime | None = None,
+) -> Decision:
+    """Whether this event may be stored, and for how long.
+
+    Every refusal is a rejected write, not a filtered field. The client is told
+    why so a mis-built collector is a visible bug rather than silent data loss.
+    """
+    moment = now.astimezone(UTC) if now and now.tzinfo else (now or datetime.now(UTC))
+
+    if source not in SOURCES:
+        return Decision(False, f"unknown source {source!r}")
+    if privacy_class not in PRIVACY_CLASSES:
+        return Decision(False, f"unknown privacy class {privacy_class!r}")
+
+    try:
+        check_features(features)
+        check_place(features)
+    except ConsentError as exc:
+        return Decision(False, str(exc))
+
+    consent = await consent_for(session, user_id, source)
+    if consent is None:
+        # Deny by default. A sensor nobody wrote a rule for does not get one for
+        # free just by being new.
+        return Decision(False, f"no consent recorded for {source!r}")
+    if not consent.enabled or consent.revoked_at is not None:
+        return Decision(False, f"consent for {source!r} is not active")
+    if consent.upload_mode != FEATURES_ONLY:
+        return Decision(False, f"consent for {source!r} does not permit upload")
+
+    allowlist = list(consent.package_allowlist or [])
+    if package and allowlist and package not in allowlist:
+        return Decision(False, f"package {package!r} is not on the allowlist for {source!r}")
+
+    days = consent.server_retention_days or DEFAULT_RETENTION_DAYS.get(privacy_class, 30)
+    return Decision(
+        True,
+        expires_at=moment + timedelta(days=days),
+        privacy_class=privacy_class,
+    )

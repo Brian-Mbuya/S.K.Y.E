@@ -1032,6 +1032,40 @@ Sync is an append-only Room outbox drained by WorkManager, each event carrying
 Jarvis silent throughout; plus a revocation test, an offline/retry test, a
 battery-delta test, and **raw-sensitive-data reaching the server = 0**.
 
+### 7D — Context bus  ✅ *server side shipped*
+
+`sensor_consent`, `context_events`, `context_snapshots` (`0025_context`), with
+the privacy boundary enforced in Python at the moment an event arrives rather
+than described in a document.
+
+**The phone is the sensor computer and the boundary; the server is the reasoning
+computer.** The device sends `place = CAMPUS`, `social_screen_minutes_30m = 22`.
+It cannot send coordinates, notification text or message bodies, because there is
+**no `upload_mode` that permits them** — the value does not exist, so no call
+site can select it and no bug can enable it. A payload carrying a forbidden key
+is **refused whole**, never stripped: stripping teaches the client that sending
+raw data is fine and hides the collector bug that sent it.
+
+**Deny by default.** A source with no consent row has none. A new sensor cannot
+start uploading because someone forgot to write a rule.
+
+**Ingest is idempotent on `event_id`** (N6) — the phone drains an outbox over a
+link that drops, so a duplicate is ordinary and must never double a screen-time
+total. Rejections say why, per event, and do not block the rest of the batch.
+
+**Revocation does all three things**: stops collection, destroys what was derived,
+and **returns the count** — without the number, "we deleted it" is a claim nobody
+can test. Retention is stamped at write time, so widening consent later cannot
+retroactively extend what is kept.
+
+One bug the tests caught: the reducer summed anything whose key contained
+"minutes", which double-counts overlapping windows — two readings of a 30-minute
+gauge are not 30 minutes of anything. Accumulation is now opt-in by an explicit
+`_total` / `_count` suffix.
+
+**Not built:** the Android collectors. This is the server contract and the
+consent engine; the Kotlin side is M4b's track and is honestly still open.
+
 ### 7E — Prediction, then intervention
 
 Log training examples from day one; keep recommendations deterministic while the
