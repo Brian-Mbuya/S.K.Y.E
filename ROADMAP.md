@@ -1243,3 +1243,86 @@ at 424.
 They are the one part of Phase 7 the ROADMAP assigns to the model, and they are
 additive — the planner works without them, and adding them must not put a model
 call on the Today path.
+
+---
+
+### 7G — The seam, and the security review  ✅ *shipped; Phase 7 CLOSED*
+
+Phase 7 ended as four modules that had never met. The planner ranked, the
+context bus reduced, the review queue counted, and the policy had nothing to
+choose between — every intervention test built its own `Candidate` by hand. A
+policy with no producer is a policy that has never run.
+
+**`learning/candidates.py` is the join.** `propose()` turns rows the
+deterministic layers already wrote into candidate actions: a planned block due
+about now, sustained phone use *inside* a block the planner scheduled, a class
+starting while the phone says he is somewhere else, a review backlog on a day
+with room. `evaluate()` runs propose → gates → decide → log.
+
+Three rules hold it:
+
+- **The planner owns the clock** (N6). Nothing here invents a time, a task or a
+  deadline; every candidate points at an existing row. No plan means nothing to
+  say, which is the correct output rather than a gap to fill.
+- **Stale context is not context.** The reducer's `_fresh` flag is a hard gate,
+  not a discount. A six-hour-old "at home" is *no* evidence about where Brian is
+  standing, and treating it as weak evidence is how an assistant ends up
+  confidently wrong about the physical world. Context with no freshness marker
+  at all is treated the same way.
+- **Confidence is arithmetic** over stored numbers. No model is reachable from
+  this path, and a test asserts it against the module source rather than trusting
+  the docstring.
+
+**`learning/tick.py` is the only path where Jarvis speaks first.** Fixed wording
+per action — nothing fluent writes push copy, because the one thing worse than
+an unhelpful nudge is a persuasive wrong one. Delivery to active devices only;
+a dead token deactivates its device. It is **off by default**
+(`JARVIS_PROACTIVE_ENABLED`) and runs as a scheduler job separate from the
+reminder tick, so a nudge failure can never stop a reminder firing.
+
+**`POST /learning/evaluate` takes no body.** The situation comes from what the
+phone already sent through the consent boundary, so a client can ask Jarvis to
+*think* but never what to think. There is no request field that can invent a
+place, a distraction or an urgency.
+
+#### The security review found three holes
+
+Each read as enforced and was not. Each now has a test that fails without the
+fix — verified by reverting the fix and watching it go red, because the two
+benchmark tautologies earlier in this phase were a good enough lesson.
+
+**The self-dev diff could not see files the worker created.** `git diff <base>`
+reports changes to *tracked* files. A worker that wrote a brand new
+`.github/workflows/ci.yml` produced an **empty diff**, passed every
+forbidden-path check by being invisible, and was sitting on disk while the gate
+ran the test suite beside it. Creating a file is precisely what the forbidden
+list exists to stop, and it was the one case the check could not observe. This
+was the second bug in that boundary in one phase, both of the same species: the
+rule was right and the thing it was applied to was wrong. Everything is now
+staged before the diff is taken, `--force` included — `.gitignore` describes what
+a human will not commit and says nothing about what an automated worker may
+write, so a dropped `.env` is the most interesting entry on the list, not an
+exempt one.
+
+**Notification consent with an empty allowlist permitted every package.** "Only
+M-PESA and Moodle" is a decision; an empty list means no decision was made, and
+deny-by-default has to read it that way.
+
+**An event that omitted its package skipped the allowlist entirely.** The check
+only ran when a package was present, so *sending less information widened what
+was accepted*. Package-scoped sources now require one.
+
+#### Exit gate
+
+- 623 tests green; ruff, ruff-format and mypy clean across 113 modules.
+- Six migrations (`0021`–`0026`), single head.
+- JarvisMemEval at its ratcheted floor; `false_memory_rate` and
+  `current_state_contamination` still 0.
+- Full Today renders with the brain unreachable; no LLM in the planner, the
+  reminder path, the seam or the tick.
+- Every new endpoint is user-scoped through `get_current_user_id`; audited.
+
+**Still deliberately not built:** the contextual bandit (propensity is logged
+under rules so the history is usable when it arrives), a real coding agent
+behind `run_attempt`, LLM task decomposition, and Graphiti — which stays
+benched until memory fails in production rather than in a benchmark.

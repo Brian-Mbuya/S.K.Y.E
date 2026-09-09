@@ -141,6 +141,16 @@ re-litigate them:
   (rejected permanently). ECC contributes workflow discipline; the safety
   envelope is CI, which we already own. Self-development ships last and never
   self-approves changes to the autonomy table, the gates, or its own scope.
+- **Proactivity is opt-in (7G).** `JARVIS_PROACTIVE_ENABLED` defaults to false and
+  the proactive tick is a *separate* APScheduler job from the reminder tick, so a
+  nudge failure can never stop a reminder firing. Nudge wording is a fixed string
+  per action — no model writes push copy.
+- **The client never supplies a situation (7G).** `POST /learning/evaluate` takes no
+  body; context comes from what the phone already sent through the consent
+  boundary. Do not add a context argument to it.
+- **Package-scoped consent (7D, hardened).** For `notifications`, an empty allowlist
+  permits nothing and an event must name its package. Sending less information must
+  never widen what is accepted.
 - **Timetable extraction (M5): preview then confirm.** One cheap structured model
   call produces a flat provider payload; strict Pydantic validation happens in
   Jarvis. The signed preview is user-bound and expires after 30 minutes. Confirm
@@ -204,6 +214,27 @@ re-litigate them:
   nothing self-deploys; every attempt recorded in `system_changes` including refusals.
   **No coding agent is wired in** — `run_attempt` takes the worker as a callable so the
   envelope is testable against a rogue one.
+- [x] **Phase 7D** — context bus (ADR 0007). The phone sends *derived* features only;
+  the boundary is Python, not a policy document. Deny by default, reject-raw-whole
+  (never strip — stripping teaches the client that sending raw is fine), a closed
+  place vocabulary, no consent mode that permits raw content, and revocation that
+  purges and says how many rows it destroyed. Windowed gauges never sum.
+- [x] **Phase 7E** — prediction, then intervention. Order is **gates → prediction →
+  policy**: a model that never runs cannot talk anyone into being interrupted.
+  `DO_NOTHING` is logged like any other action with the gate that produced it, so
+  `silence_rate` is measurable. Reward comes from outcomes, not taps. River is
+  shadow-only and has not earned calibration.
+- [x] **Phase 7F** — self-development *envelope*, no worker wired in. The safety
+  property is the gate (ruff/mypy/pytest in a redacted env; a timeout is a failure,
+  an empty gate is not green), and the constitutional boundary is two independent
+  mechanisms: `FORBIDDEN_PATHS` and `autonomy.decide` returning NEVER for `self_dev`.
+  Jarvis may improve himself; never his authority to improve himself.
+- [x] **Phase 7G** — the seam (`learning/candidates.py`) and the proactive tick.
+  Deterministic rows in, candidate actions out; **stale context is not context**
+  (`_fresh` is a hard gate, not a discount); `POST /learning/evaluate` takes no body
+  so a client can ask Jarvis to think, never what to think. Proactivity is off by
+  default. **PHASE 7 CLOSED** — 623 tests green, see ROADMAP 7G for the exit gate
+  and the three security holes the review found.
 - [ ] **M7** — **FSRS** review queue (py-fsrs, default params) + greedy time-blocker (if-then intentions).
 - [ ] **M8** — hybrid retrieval (RRF) over notes + past papers.
 - [ ] **M9** — topic ratings (Elo/Bayesian) — **gated: only once ≥100 verified attempts exist**.
