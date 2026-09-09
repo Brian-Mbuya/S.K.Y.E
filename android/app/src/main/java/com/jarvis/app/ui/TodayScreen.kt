@@ -222,7 +222,10 @@ fun TodayScreen(onOpenStudy: () -> Unit, onOpenJarvis: () -> Unit, onOpenSetting
                     style = MaterialTheme.typography.bodySmall,
                     color = JarvisColors.TextFaint,
                 )
-                TextButton(onClick = { vm.load(now); vm.loadPlan() }) {
+                // `load` already runs the whole sequence — cache, then every
+                // sync, then the outbox drain. The second call this used to make
+                // was a leftover from when the plan fetched itself separately.
+                TextButton(onClick = { vm.load(now) }) {
                     Text("Sync", color = JarvisColors.TextMuted)
                 }
             }
