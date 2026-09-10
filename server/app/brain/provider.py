@@ -40,6 +40,41 @@ class BrainResponse(BaseModel):
     model: str
 
 
+def _split_instructor_mode(
+    params: dict[str, Any],
+) -> tuple[dict[str, Any], instructor.Mode | None]:
+    """Separate how Instructor should ask from what LiteLLM is called with.
+
+    Instructor defaults to tool-calling, which the hosted models do well and a
+    small local one does not: asked for a tool call, Qwen3 1.7B returned 1,835
+    tokens of reasoning about whether it should call the tool, and no call. The
+    same model answers a JSON-schema request first time.
+
+    So the mode travels in the model row's ``params`` beside ``api_base``,
+    because it is a fact about the *endpoint*, not about the code — the same
+    rule that keeps model strings out of Python. It is popped rather than
+    passed on: LiteLLM would reject it as an unknown argument.
+    """
+    remaining = dict(params)
+    name = remaining.pop("instructor_mode", None)
+    if name is None:
+        return remaining, None
+    # Accept either the enum's value ("json_mode") or its member name ("JSON"),
+    # because the two differ and configuration written from the docs uses
+    # whichever the author saw first.
+    try:
+        return remaining, instructor.Mode(name)
+    except ValueError:
+        pass
+    try:
+        return remaining, instructor.Mode[str(name).upper()]
+    except KeyError:
+        # A typo in configuration must not take structured output down with it;
+        # Instructor's default still works for every hosted model.
+        logger.warning("unknown instructor_mode %r; using the default", name)
+        return remaining, None
+
+
 class BrainProvider:
     """Async reasoning seam. ``reason`` resolves the model by role."""
 
@@ -78,16 +113,21 @@ class BrainProvider:
         role: str = "default",
     ) -> Any:
         spec = self._resolve(role)
+        params, instructor_mode = _split_instructor_mode(spec.params)
 
         # Structured output: Instructor returns a validated Pydantic instance.
         if response_model is not None:
-            client: Any = instructor.from_litellm(litellm.acompletion)
+            client: Any = (
+                instructor.from_litellm(litellm.acompletion, mode=instructor_mode)
+                if instructor_mode is not None
+                else instructor.from_litellm(litellm.acompletion)
+            )
             return await client.chat.completions.create(
                 model=spec.model_string,
                 messages=messages,
                 response_model=response_model,
                 api_key=self._api_key,
-                **spec.params,
+                **params,
             )
 
         start = perf_counter()
@@ -96,7 +136,7 @@ class BrainProvider:
             messages=messages,
             tools=tools,
             api_key=self._api_key,
-            **spec.params,
+            **params,
         )
         latency_ms = (perf_counter() - start) * 1000.0
 
