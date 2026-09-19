@@ -243,9 +243,15 @@ class Reminder(Base):
     scheduler scans for due rows. ``rrule`` is RFC 5545 (null = one-off)."""
 
     __tablename__ = "reminders"
+    __table_args__ = (
+        UniqueConstraint("user_id", "client_event_id", name="uq_reminders_client_event"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(String(255), index=True)
+    # Set when the phone created it (N6): a retry of the same capture is the
+    # same reminder, not a second one. Null for rows Jarvis made himself.
+    client_event_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     text: Mapped[str] = mapped_column(Text)
     rrule: Mapped[str | None] = mapped_column(String(500), nullable=True)
     tz: Mapped[str] = mapped_column(String(64), default="Africa/Nairobi")
