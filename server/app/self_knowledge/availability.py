@@ -9,7 +9,7 @@ for a week.
 Two sources, and neither of them is the model:
 
 - **server probes**, which observe what the Dell can see: is FCM configured, is a
-  device registered, is a brain key present, is there any material to search.
+  device registered, can the default model run, is there any material to search.
 - **device reports**, posted by the phone, which is the only thing that can see a
   revoked Android permission.
 
@@ -26,6 +26,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.brain.model_config import brain_unavailable
 from app.config import Settings
 from app.models import Capability, CapabilityState, Device, Document
 from app.notifications.fcm import NoopFCMSender, get_fcm_sender
@@ -98,10 +99,16 @@ async def probe(
         push = Observation("", AVAILABLE, f"{len(fresh)} device(s) checked in recently")
     observations += [Observation(name, push.status, push.reason) for name in _NEEDS_PUSH]
 
+    # A key is evidence about hosted models only; a self-hosted default role
+    # (ADR 0011) works without one, and the rule deciding that lives in one place.
+    try:
+        blocked = await brain_unavailable(session, settings)
+    except RuntimeError as exc:  # no 'default' row: the table itself is the problem
+        blocked = str(exc)
     brain = (
-        Observation("", AVAILABLE, "model key configured")
-        if settings.gemini_api_key
-        else Observation("", UNAVAILABLE, "no model key configured")
+        Observation("", AVAILABLE, "default model configured")
+        if blocked is None
+        else Observation("", UNAVAILABLE, blocked)
     )
     observations += [Observation(name, brain.status, brain.reason) for name in _NEEDS_BRAIN]
 

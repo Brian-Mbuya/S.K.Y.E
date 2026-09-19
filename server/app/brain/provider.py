@@ -14,7 +14,7 @@ import instructor
 import litellm
 from pydantic import BaseModel, Field
 
-from app.brain.model_config import ModelSpec
+from app.brain.model_config import ModelSpec, resolve
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +83,7 @@ class BrainProvider:
         self._api_key = api_key
 
     def _resolve(self, role: str) -> ModelSpec:
-        return self._models.get(role) or self._models["default"]
+        return resolve(self._models, role)
 
     @overload
     async def reason(

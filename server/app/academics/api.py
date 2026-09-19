@@ -27,7 +27,7 @@ from app.academics.schemas import (
     UnitCard,
 )
 from app.auth.jwt import get_current_user_id
-from app.brain.model_config import build_brain
+from app.brain.model_config import brain_unavailable, build_brain
 from app.brain.provider import BrainProvider
 from app.config import Settings, get_settings
 from app.db import get_session
@@ -110,11 +110,8 @@ async def generate_practice_paper(
     session: AsyncSession = Depends(get_session),
 ) -> PracticePaperResponse:
     """Generate a NEW practice paper for a unit, grounded in its materials."""
-    if not settings.gemini_api_key:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="No GEMINI_API_KEY configured on the server.",
-        )
+    if (blocked := await brain_unavailable(session, settings)) is not None:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=blocked)
     brain = await build_brain(session, settings)
     try:
         created, grounded = await generate_practice(
@@ -302,10 +299,10 @@ async def preview_timetable_import(
     settings: Settings = Depends(get_settings),
     session: AsyncSession = Depends(get_session),
 ) -> TimetablePreviewResponse:
-    if not settings.gemini_api_key:
+    if (blocked := await brain_unavailable(session, settings, role="extraction")) is not None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Timetable extraction is not configured.",
+            detail=f"Timetable extraction is not configured. {blocked}",
         )
     brain = await build_brain(session, settings)
     try:

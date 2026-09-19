@@ -17,6 +17,18 @@ _FAKE_MODELS = {
     "cheap": ModelSpec("vendor/famous-4.0-lite"),
 }
 
+# Self-hosted rows name their endpoint in params (ADR 0011); that is what makes
+# them self-hosted, not anything about the model string.
+_LOCAL = {"api_base": "http://localhost:11434"}
+_ALL_LOCAL = {
+    "default": ModelSpec("local_chat/small-1.7b", _LOCAL),
+    "extraction": ModelSpec("local_chat/small-1.7b", _LOCAL),
+}
+_MIXED = {
+    "default": ModelSpec("vendor/famous-4.0-flash"),
+    "extraction": ModelSpec("local_chat/small-1.7b", _LOCAL),
+}
+
 
 @pytest.fixture(autouse=True)
 def _offline(monkeypatch) -> None:
@@ -100,6 +112,61 @@ async def test_verify_model_ids_survives_a_provider_outage(monkeypatch) -> None:
 
     assert ok is False
     assert "ConnectError" in detail
+
+
+async def test_self_hosted_roles_are_verified_at_their_own_endpoint_without_a_key(
+    monkeypatch,
+) -> None:
+    async def fake_tags(_base: str) -> frozenset[str]:
+        return frozenset({"small-1.7b"})
+
+    monkeypatch.setattr(model_check, "local_models", fake_tags)
+    ok, detail = await model_check.verify_model_ids(_ALL_LOCAL, None)
+    assert ok is True
+    assert "2 role(s)" in detail
+
+
+async def test_a_tag_pulled_without_a_version_is_listed_as_latest(monkeypatch) -> None:
+    async def fake_tags(_base: str) -> frozenset[str]:
+        return frozenset({"small-1.7b:latest"})
+
+    monkeypatch.setattr(model_check, "local_models", fake_tags)
+    ok, _ = await model_check.verify_model_ids(_ALL_LOCAL, None)
+    assert ok is True
+
+
+async def test_a_stopped_local_server_is_reported_not_fatal(monkeypatch) -> None:
+    async def down(_base: str) -> frozenset[str]:
+        raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(model_check, "local_models", down)
+    ok, detail = await model_check.verify_model_ids(_ALL_LOCAL, None)
+    assert ok is False
+    assert "could not reach http://localhost:11434" in detail
+    assert "ConnectError" in detail
+
+
+async def test_a_tag_the_local_server_lacks_is_named_with_what_it_has(monkeypatch) -> None:
+    async def fake_tags(_base: str) -> frozenset[str]:
+        return frozenset({"other:latest"})
+
+    monkeypatch.setattr(model_check, "local_models", fake_tags)
+    ok, detail = await model_check.verify_model_ids(_ALL_LOCAL, None)
+    assert ok is False
+    assert "default='local_chat/small-1.7b'" in detail
+    assert "other:latest" in detail
+
+
+async def test_mixed_rows_need_the_key_only_for_the_hosted_ones(monkeypatch) -> None:
+    async def fake_tags(_base: str) -> frozenset[str]:
+        return frozenset({"small-1.7b"})
+
+    monkeypatch.setattr(model_check, "local_models", fake_tags)
+    ok, detail = await model_check.verify_model_ids(_MIXED, None)
+    assert ok is False
+    assert "hosted role(s): default" in detail
+    # The local role is fine and is not blamed for the missing key.
+    assert "extraction" not in detail
 
 
 def test_the_hash_embedder_never_reports_ready(client: TestClient) -> None:

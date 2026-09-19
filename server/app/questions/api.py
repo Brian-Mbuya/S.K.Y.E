@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import get_current_user_id
-from app.brain.model_config import build_brain
+from app.brain.model_config import brain_unavailable, build_brain
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.models import Document, Question
@@ -61,11 +61,8 @@ async def extract_document_questions(
             status_code=status.HTTP_409_CONFLICT,
             detail="Document is not finished processing yet.",
         )
-    if not settings.gemini_api_key:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="No GEMINI_API_KEY configured on the server.",
-        )
+    if (blocked := await brain_unavailable(session, settings, role="extraction")) is not None:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=blocked)
     brain = await build_brain(session, settings)
     created = await extract_questions(session, doc, brain=brain)
     await session.commit()
