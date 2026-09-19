@@ -18,6 +18,18 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 COMPOSE=(docker compose --env-file server/.env -f docker/docker-compose.yml)
 
+# The compose file has no `${VAR:?}` guards on these: Compose validates every
+# service's substitutions before it looks at which services were asked for, so
+# a guard on `server` also broke `up -d db` for local development. This is
+# where the Dell is refused a deploy without them instead — before anything is
+# pulled or rebuilt. Same precedence as Compose: the shell first, then the file.
+for var in JARVIS_JWT_SECRET EMBEDDING_MODEL; do
+    if [[ -z "${!var:-}" ]] && ! grep -Eq "^${var}=[^[:space:]]" server/.env; then
+        echo "!!  ${var} is not set in server/.env (or the environment)." >&2
+        exit 1
+    fi
+done
+
 echo "==> Current: $(git rev-parse --short HEAD) on $(git rev-parse --abbrev-ref HEAD)"
 
 # A dirty tree means someone edited on the Dell. Stopping is right: a rebuild
