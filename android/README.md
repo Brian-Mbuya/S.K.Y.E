@@ -29,6 +29,23 @@ release. The Dell's scheduled task pulls it outbound, verifies it, signs it with
 the local-only Jarvis key, and places it in `docker/updates/`. GitHub never gets
 the signing key or SSH/Tailscale access to the Dell.
 
+**The Dell can also build it itself** (since 2026-09-20 — JDK 17 and the SDK
+are in `C:\JarvisAIndroid`, no GitHub in the loop):
+
+```bash
+bash scripts/stage-android-release.sh
+```
+
+builds the release from the working tree, signs it with `.signing/` (created
+on first run; back that folder up — losing it means a reinstall) and stages
+`docker/updates/`. A key change means one manual install from
+`https://<dell>.<tailnet>.ts.net/app/update/latest.apk`; every build after
+that arrives over the air. Debug builds and the JVM tests:
+
+```bash
+cd android && JAVA_HOME=C:/JarvisAI/android/jdk ANDROID_HOME=C:/JarvisAI/android/sdk ./gradlew --no-daemon assembleDebug testDebugUnitTest
+```
+
 ## Open & run
 
 1. Open **Android Studio** → *Open* → select this `android/` folder.

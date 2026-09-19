@@ -5,11 +5,11 @@
 
 | Phase | Server | Android |
 |---|---|---|
-| 1 — switch on | `PROACTIVE_ENABLED=1` is the documented default (2026-09-19) | nav / chat removal: **not started** |
-| 2 — write path | `POST/PATCH/DELETE /reminders`, idempotent on `event_id` (2026-09-19) | `JarvisApi` + outbox + capture bar: **not started** |
-| 3a — battery | `CHARGE_NOW` / `UNUSUAL_DRAIN` / `UNPLUG` rules on the `device` source (2026-09-19) | receiver: **not started** |
+| 1 — switch on | `PROACTIVE_ENABLED=1` is the documented default (2026-09-19) | Today · Signals · Setup; chat tab, orb and "Ask about this block" removed, code dormant (2026-09-20) |
+| 2 — write path | `POST/PATCH/DELETE /reminders`, idempotent on `event_id` (2026-09-19) | `JarvisApi` writes, outbox kinds, capture bar with the regex parser (7 tests) (2026-09-20) |
+| 3a — battery | `CHARGE_NOW` / `UNUSUAL_DRAIN` / `UNPLUG` rules on the `device` source (2026-09-19) | Signals toggle → consent → 15-min worker publishes `device` features (2026-09-20) |
 | 3b–3e | `LEAVE_FOR_CLASS`, `DISTRACTION_MINUTES`, `FINANCIAL_WARNING` already exist; 3d is covered by quiet hours (22:30–07:00) | **not started** |
-| 4 — UI | `GET /learning/log` for "What Jarvis did", silences included (2026-09-19) | **not started** |
+| 4 — UI | `GET /learning/log` for "What Jarvis did", silences included (2026-09-19) | Setup has the verification card; wake meter, alerts, Now card, the log and swipe-verify: **not started** |
 | 5 — the one LLM job | `daily_briefs` + tick after 05:00 + `GET /brief/today` (2026-09-19); an empty day is written plainly, the model is not asked — the 1.7B invented deadlines from nothing on its first run | Today card: **not started** |
 | learns / adapts / predicts | every approved nudge gets a shadow prediction; the response scores it; calibration gate unchanged (2026-09-19) | — |
 
@@ -17,9 +17,12 @@
 `drain_pct_per_hour`, `plugged_full_minutes`; (source `screen`): `screen_on`;
 (source `place`): `place`. Anything else is refused at the boundary.
 
-**Android is blocked on delivery, not on code.** The Dell has no Android SDK,
-no JDK and no `.signing/release-key.jks`; CI builds the APK on push but only
-the signing key installed on the old node can update the app in place.
+**Android builds on the Dell now (2026-09-20).** JDK 17 and the SDK live in
+`C:\JarvisAIndroid`; `scripts/stage-android-release.sh` builds, signs with
+the Dell's own key (`.signing/`, created 2026-09-20 — back it up) and stages
+`docker/updates/`. The app on the phone was signed by the old node's key, so
+the first install of a Dell-built APK is by hand from
+`/app/update/latest.apk`; after that, over the air.
 
 ---
 
