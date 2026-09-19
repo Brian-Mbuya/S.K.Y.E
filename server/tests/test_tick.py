@@ -15,12 +15,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.context.service import ingest, set_consent
 from app.learning.gates import DO_NOTHING
+from app.learning.policy import HOLDOUT, PolicyConfig
 from app.learning.tick import HEADLINES, compose, run_once
 from app.models import Device, PlannerRun, Recommendation, StudyPlanItem
 from app.notifications.fcm import SendResult
 
 NAIROBI_NOON = datetime(2026, 9, 9, 9, 0, tzinfo=UTC)  # 12:00 in Nairobi
 DAY = date(2026, 9, 9)
+
+# Delivery tests say they are not about the holdout, so that a nudge withheld
+# by design cannot make "it reached the device" a coin toss.
+NO_HOLDOUT = PolicyConfig(holdout_rate=0.0)
+SHADOW = PolicyConfig(holdout_rate=1.0)
 
 
 class RecordingSender:
@@ -153,7 +159,7 @@ async def test_a_gated_decision_reaches_the_device(db_session: AsyncSession) -> 
     await _imminent_block(db_session)
     sender = RecordingSender()
 
-    decision = await run_once(db_session, sender, "brian", now=NAIROBI_NOON)
+    decision = await run_once(db_session, sender, "brian", now=NAIROBI_NOON, policy=NO_HOLDOUT)
     await db_session.commit()
 
     assert decision["action"] == "START_PLANNED_BLOCK"
@@ -165,6 +171,28 @@ async def test_a_gated_decision_reaches_the_device(db_session: AsyncSession) -> 
     assert payload["data"]["recommendation_id"] == decision["recommendation_id"]
 
 
+async def test_a_withheld_decision_reaches_nobody_but_is_recorded_in_full(
+    db_session: AsyncSession,
+) -> None:
+    """The holdout is a silent phone plus a row that says what it would have said."""
+    await _device(db_session)
+    await _imminent_block(db_session)
+    sender = RecordingSender()
+
+    decision = await run_once(db_session, sender, "brian", now=NAIROBI_NOON, policy=SHADOW)
+    await db_session.commit()
+
+    assert decision["action"] == DO_NOTHING
+    assert decision["withheld_action"] == "START_PLANNED_BLOCK"
+    assert decision["suppressed_by"] == HOLDOUT
+    assert decision["delivered_to"] == 0
+    assert sender.sent == []
+    row = (await db_session.execute(select(Recommendation))).scalars().one()
+    assert row.delivered is False
+    assert row.withheld_action == "START_PLANNED_BLOCK"
+    assert row.reasons, "the counterfactual keeps the reasons it would have shown"
+
+
 async def test_the_tick_reads_the_situation_the_phone_reported(
     db_session: AsyncSession,
 ) -> None:
@@ -173,7 +201,9 @@ async def test_the_tick_reads_the_situation_the_phone_reported(
     await _imminent_block(db_session)
     await _report_place(db_session, "HOSTEL")
 
-    decision = await run_once(db_session, RecordingSender(), "brian", now=NAIROBI_NOON)
+    decision = await run_once(
+        db_session, RecordingSender(), "brian", now=NAIROBI_NOON, policy=NO_HOLDOUT
+    )
 
     assert decision["context_known"] is True
     assert "currently at hostel" in decision["reasons"]
@@ -185,7 +215,7 @@ async def test_an_inactive_device_is_not_notified(db_session: AsyncSession) -> N
     await _imminent_block(db_session)
     sender = RecordingSender()
 
-    decision = await run_once(db_session, sender, "brian", now=NAIROBI_NOON)
+    decision = await run_once(db_session, sender, "brian", now=NAIROBI_NOON, policy=NO_HOLDOUT)
 
     assert decision["speaks"] is True
     assert decision["delivered_to"] == 0
@@ -198,7 +228,11 @@ async def test_a_dead_token_deactivates_its_device(db_session: AsyncSession) -> 
     await _imminent_block(db_session)
 
     decision = await run_once(
-        db_session, RecordingSender(unregistered=True), "brian", now=NAIROBI_NOON
+        db_session,
+        RecordingSender(unregistered=True),
+        "brian",
+        now=NAIROBI_NOON,
+        policy=NO_HOLDOUT,
     )
     await db_session.commit()
 
@@ -212,14 +246,35 @@ async def test_a_second_tick_moments_later_stays_quiet(db_session: AsyncSession)
     await _imminent_block(db_session)
     sender = RecordingSender()
 
-    first = await run_once(db_session, sender, "brian", now=NAIROBI_NOON)
-    second = await run_once(db_session, sender, "brian", now=NAIROBI_NOON + timedelta(minutes=2))
+    first = await run_once(db_session, sender, "brian", now=NAIROBI_NOON, policy=NO_HOLDOUT)
+    second = await run_once(
+        db_session, sender, "brian", now=NAIROBI_NOON + timedelta(minutes=2), policy=NO_HOLDOUT
+    )
     await db_session.commit()
 
     assert first["speaks"] is True
     assert second["action"] == DO_NOTHING
     assert second["suppressed_by"] == "cooldown"
     assert len(sender.sent) == 1, "one nudge, however often the job runs"
+
+
+async def test_a_withheld_nudge_keeps_the_next_tick_quiet_too(db_session: AsyncSession) -> None:
+    """Otherwise the interval job would re-draw every ten minutes until it spoke."""
+    await _device(db_session)
+    await _imminent_block(db_session)
+    sender = RecordingSender()
+
+    first = await run_once(db_session, sender, "brian", now=NAIROBI_NOON, policy=SHADOW)
+    # The second tick has no holdout at all; only the first one's row can keep it quiet.
+    second = await run_once(
+        db_session, sender, "brian", now=NAIROBI_NOON + timedelta(minutes=2), policy=NO_HOLDOUT
+    )
+    await db_session.commit()
+
+    assert first["withheld_action"] == "START_PLANNED_BLOCK"
+    assert second["action"] == DO_NOTHING
+    assert second["suppressed_by"] == "cooldown"
+    assert sender.sent == [], "the silent arm stays silent for the whole moment"
 
 
 async def test_the_evaluate_endpoint_takes_no_situation_from_the_caller() -> None:

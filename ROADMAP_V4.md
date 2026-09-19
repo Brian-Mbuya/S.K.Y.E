@@ -360,6 +360,53 @@ fabricated.
 **This is also what finally feeds 7E.** The gates, the policy and River have
 been waiting for a producer since Phase 7.
 
+**Order within P3, from the N=1 research** (`docs/research/predictive-
+assistant-n1.md`, cross-checked 2026-09-15). The prediction targets come online
+on very different timelines, and the order below is the one where each stage
+produces something usable before the next needs it.
+
+*Stage 0 — collect, don't model (weeks 0–2).* P3.1–P3.3 collectors in the
+battery-sustainable regime: geofences around HOME/CAMPUS/LIBRARY/HOSTEL/GYM
+seeded from the timetable, Activity Recognition transitions, UsageStats events,
+NotificationListener, coarse periodic location only for discovering a place
+without a geofence. Batched hourly uploads via WorkManager on charging +
+unmetered. Measure battery on the actual Tecno Spark 10 Pro against a
+<10–15%/day target; if over, cut location sampling before anything else.
+Nothing learned is trusted until there are ~10 clean behavioural days.
+
+*Stage 1 — next-place and departure (weeks 2–5).* Order-1, then order-2,
+time-of-day-conditioned transition counts over the place sequence with the
+timetable as prior — a table, not a library. Must beat the
+"most-frequent-place-for-this-slot" baseline before it is allowed to inform a
+candidate. Departure time as a discrete-time hazard (`leave_within_15m` per
+slot) through the existing River pipeline, in shadow, judged by the three
+calibration gates. **Server half shipped 2026-09-15** (`app/learning/
+mobility.py`, `mobility_tick`, `GET /learning/mobility`; see ROADMAP "P3
+Stage 1") against synthetic sequences. Order-2 and the timetable prior on the
+table wait for real data to show the order-1 table failing.
+
+*Stage 2 — interruptibility (weeks 4–8).* Unlocks, app-switch rate,
+notification latency, activity transitions → a shadow model; promoted to a
+gate on *when* a surviving nudge is delivered, never on whether. Routine
+mining stays unsupervised counts surfaced as confirmable rules; the LLM
+phrases them and does nothing else.
+
+*Stage 3 — adherence, last (weeks 6–12+).* Only after the automatic labeller
+(place + app + screen fusion, spot-checked by a rare confirmation) exists.
+The holdout is already in place (7E.1), so the labels it produces have a
+control group from the first nudge.
+
+**Thresholds that change the plan, written down now so they are not argued
+later:**
+
+- Next-place cannot beat the trivial baseline after 5 weeks → stop; the
+  baseline *is* the model.
+- Adherence never clears the calibration gate after 12 weeks → it stays a
+  passive dashboard, not a nudger. That is an acceptable outcome.
+- Any precision complaint about a nudge → lower `max_per_day` and raise
+  `min_confidence` the same day. A missed nudge is cheap; an annoying one
+  compounds.
+
 ---
 
 ### P4 — Domains, and Gym as the proof (weeks)
@@ -517,8 +564,12 @@ data.
    `get_recent_updates`, and the prompt now names them. Fixed the reason it
    mattered: `capabilities` had **zero** live rows because the ingest script
    synced an empty registry, so `get_capability` could not confirm anything.
-6. **Decide D1** (Full Context Mode → ADR 0009, and whether
-   AccessibilityService is in or deferred). **Blocks P3.**
+6. **Decide D1.** Drafted as **ADR 0012** (`docs/adr/0012-full-context-mode.md`,
+   status *proposed*; 0009 was taken by execution lanes). It proposes: raw
+   location and redacted notification content on the Dell under a `raw_local`
+   mode gated by a `FULL_CONTEXT_MODE` flag, never in a Gemini prompt;
+   AccessibilityService stays rejected. Accepting it is one PR that changes
+   the boundary and its tests together. **Blocks P3.**
 7. **Decide D3** (does Gym wait for M6?). **Blocks P4 and the rest of P1's arc.**
 
 **Where that leaves things.** Every days-scale server phase is closed. What is

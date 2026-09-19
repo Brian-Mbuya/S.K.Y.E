@@ -1454,6 +1454,10 @@ class Recommendation(Base):
     context: Mapped[Any] = mapped_column(JSON, default=dict)
     candidates: Mapped[Any] = mapped_column(JSON, default=list)
     action: Mapped[str] = mapped_column(String(48), index=True)
+    # What the gates approved and the holdout then withheld, on the rows where
+    # ``action`` is DO_NOTHING and ``suppressed_by`` is "holdout". The control
+    # group is only usable if it says what it was a control *for*.
+    withheld_action: Mapped[str | None] = mapped_column(String(48), nullable=True)
     propensity: Mapped[float] = mapped_column(Float, default=1.0)
     # Deterministic codes, shown to the user as "why did you say that?".
     reasons: Mapped[Any] = mapped_column(JSON, default=list)

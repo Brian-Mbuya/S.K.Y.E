@@ -48,3 +48,22 @@ def test_command_job_tables_are_created_by_a_migration() -> None:
     # And the claim/reclaim queries have indexes to run against.
     assert "ix_command_jobs_state" in sql
     assert "ix_command_jobs_lease" in sql
+
+
+def test_the_holdout_column_is_created_by_a_migration() -> None:
+    """A control group only tests know about is not one the deployed table has."""
+    env = os.environ.copy()
+    env["DATABASE_URL"] = "postgresql+asyncpg://postgres:pw@localhost:5432/postgres"
+    env.setdefault("JARVIS_JWT_SECRET", "test-secret")
+    server_dir = Path(__file__).parents[1]
+
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head", "--sql"],
+        cwd=server_dir,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "ALTER TABLE recommendations ADD COLUMN withheld_action" in result.stdout

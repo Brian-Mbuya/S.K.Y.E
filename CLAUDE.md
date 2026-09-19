@@ -182,6 +182,11 @@ re-litigate them:
   call produces a flat provider payload; strict Pydantic validation happens in
   Jarvis. The signed preview is user-bound and expires after 30 minutes. Confirm
   writes are idempotent by client event ID.
+- **Full Context Mode is ADR 0012, status *proposed* (2026-09-15).** Until Brian
+  accepts it the 7D boundary is unchanged: no upload mode permits raw content.
+  Do not widen `app/context/policy.py` ahead of that decision; when it is
+  accepted the boundary and its tests change in one PR. The N=1 prediction
+  research that informs it is filed at `docs/research/predictive-assistant-n1.md`.
 
 ## Milestone status  (roadmap now follows PLAN V3)
 - [x] **M0–M3** — skeleton/auth, brain, tools+policy engine, structured memory. Live-verified.
@@ -234,6 +239,18 @@ re-litigate them:
   stays shadow-only until `calibration()` says it beats the base rate over ≥50
   observations. Bandit **not** built; `propensity` recorded now so the log is usable later.
   Dependency added: `river` — online learning over one user's stream, pure Python, no service.
+- [x] **Phase 7E.1** — the holdout. Of the nudges the gates approve, `PROACTIVE_HOLDOUT_RATE`
+  (0.15) are withheld and logged with `withheld_action`, so adherence labels have a control
+  group; propensity is now real (`rules-v2`). A withheld nudge occupies the cooldown slot it
+  would have taken. `calibration()` has three named gates: ≥50 outcomes, Brier skill ≥0.10,
+  reliability bins within ±0.10. See ROADMAP 7E.1.
+- [x] **7D.1** — `retention_tick`: `purge_expired` now runs at startup and every 6 h. It had
+  only ever run on request, so context events expired on paper and stayed on disk.
+- [x] **P3 Stage 1, server half** — `app/learning/mobility.py`: next place as a printed
+  transition table scored prequentially against the slot baseline (`ready` needs ≥30
+  transitions and a ≥0.05 edge); departure as the `leave_within_15m` hazard through the
+  shadow predictor, one row per 15-min `mobility_tick`, outcomes read from the place log or
+  left open. Built against synthetic sequences; no collector exists yet. See ROADMAP.
 - [x] **Phase 7F** — the self-development *envelope*. Typed change proposal validated
   before a worktree exists; the diff re-checked against the same rules; gate (ruff+mypy+
   pytest) in a redacted env with an allowlist; autonomy table where `self_dev` is NEVER

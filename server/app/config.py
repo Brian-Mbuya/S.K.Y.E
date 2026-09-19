@@ -58,6 +58,23 @@ class Settings(BaseSettings):
     # quiet; this makes it silent.
     proactive_enabled: bool = False
     proactive_interval_seconds: int = 600
+    # Of the nudges the gates approve, this fraction is withheld at random and
+    # logged as what Jarvis would have said (7E.1). It is the control group: with
+    # it, "did the block happen?" can be compared with and without a nudge in
+    # front of it. 0 removes the control; 1 is the policy in shadow mode.
+    proactive_holdout_rate: float = 0.15
+
+    # Mobility shadow (P3 Stage 1). Every period, resolve the departure
+    # predictions whose horizon has passed and ask "will he leave in the next
+    # fifteen minutes?" once more. Shadow-only: writes rows, notifies nobody,
+    # and does nothing at all until the phone reports a place.
+    mobility_interval_seconds: int = 900
+
+    # Context retention (7D). Events carry the expiry their consent fixed at
+    # write time; this is how often the expired ones are actually deleted. Also
+    # runs once at startup, so a host that is rarely up for six hours straight
+    # still keeps the promise.
+    retention_interval_seconds: int = 6 * 3600
 
     # Execution lanes (ADR 0009). `interactive_budget_seconds` is the request
     # orchestrator's deadline — how long an HTTP turn may take before the client

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Prediction
@@ -33,6 +33,22 @@ MODEL_VERSION = "river-logreg-v1"
 # the predictor says so rather than producing a confident number from nothing.
 MIN_OBSERVATIONS = 50
 
+# Beating the base rate is not enough: with one user and a few dozen outcomes,
+# "slightly better than always guessing the average" is noise. The Brier skill
+# score (1 - brier / base_brier) has to clear this margin.
+MIN_SKILL = 0.10
+
+# Brier conflates discrimination with calibration, so a good score can hide a
+# model that is confidently wrong in one band and lucky in another. The
+# reliability diagram checks each band separately: predicted probability
+# against observed frequency, in a handful of wide bins because there is not
+# enough data for narrow ones. Every bin with enough points has to be within
+# this of the truth.
+RELIABILITY_TOLERANCE = 0.10
+RELIABILITY_BINS = 5
+# A bin with fewer points than this is not judged — its frequency is noise.
+MIN_BIN_OBSERVATIONS = 5
+
 try:  # pragma: no cover - exercised by whether the import succeeds
     from river import compose, linear_model, preprocessing
 
@@ -44,8 +60,9 @@ except ImportError:  # pragma: no cover
 @dataclass
 class Estimate:
     probability: float
-    # False until enough outcomes exist to have learned anything. A caller that
-    # ignores this is treating a prior as a prediction.
+    # False until ``calibration()`` says the model has earned it: enough
+    # outcomes, a real margin over the base rate, and a reliability diagram that
+    # holds up. A caller that ignores this is treating a prior as a prediction.
     calibrated: bool
     model_version: str
     observations: int
@@ -149,17 +166,10 @@ async def predict_and_log(
     features = numeric_features(context)
     probability = model.predict(features)
 
-    observed = int(
-        (
-            await session.execute(
-                select(func.count(Prediction.id)).where(
-                    Prediction.user_id == user_id,
-                    Prediction.target == target,
-                    Prediction.outcome.is_not(None),
-                )
-            )
-        ).scalar_one()
-    )
+    # The same verdict ``/learning/calibration`` gives. Two definitions of
+    # "calibrated" — one counting rows, one checking them — would let a caller
+    # act on the weaker one.
+    verdict = await calibration(session, user_id, target)
 
     row = Prediction(
         user_id=user_id,
@@ -175,9 +185,9 @@ async def predict_and_log(
     return (
         Estimate(
             probability=probability,
-            calibrated=observed >= MIN_OBSERVATIONS and _RIVER,
+            calibrated=bool(verdict["ready"]),
             model_version=row.model_version,
-            observations=observed,
+            observations=int(verdict["observations"]),
         ),
         row,
     )
@@ -201,12 +211,99 @@ async def record_outcome(
     return row
 
 
+def reliability(pairs: list[tuple[float, bool]]) -> list[dict[str, Any]]:
+    """The reliability diagram as rows: what was predicted against what happened.
+
+    ``judged`` is False for a bin too thin to say anything about; it is reported
+    so the gaps in the diagram are visible, but it cannot fail the gate.
+    """
+    width = 1.0 / RELIABILITY_BINS
+    bins: list[list[tuple[float, bool]]] = [[] for _ in range(RELIABILITY_BINS)]
+    for predicted, outcome in pairs:
+        index = min(int(predicted / width), RELIABILITY_BINS - 1)
+        bins[index].append((predicted, outcome))
+
+    out: list[dict[str, Any]] = []
+    for index, members in enumerate(bins):
+        row: dict[str, Any] = {
+            "lo": round(index * width, 2),
+            "hi": round((index + 1) * width, 2),
+            "n": len(members),
+            "predicted": None,
+            "observed": None,
+            "gap": None,
+            "judged": len(members) >= MIN_BIN_OBSERVATIONS,
+        }
+        if members:
+            mean_predicted = sum(p for p, _ in members) / len(members)
+            observed = sum(1 for _, o in members if o) / len(members)
+            row["predicted"] = round(mean_predicted, 4)
+            row["observed"] = round(observed, 4)
+            row["gap"] = round(abs(mean_predicted - observed), 4)
+        out.append(row)
+    return out
+
+
+def assess(pairs: list[tuple[float, bool]]) -> dict[str, Any]:
+    """The verdict on a set of (predicted, outcome) pairs. Pure, so it is testable.
+
+    Three named gates, all of which have to hold. Each is reported separately
+    because "not ready" on its own is a mood; "not ready: unreliable in the
+    0.6–0.8 band" is something a person can look at.
+    """
+    if not pairs:
+        return {
+            "observations": 0,
+            "brier": None,
+            "base_rate": None,
+            "base_brier": None,
+            "skill": None,
+            "max_gap": None,
+            "reliability": [],
+            "gates": {"enough_observations": False, "beats_base_rate": False, "reliable": False},
+            "ready": False,
+        }
+
+    n = len(pairs)
+    brier = sum((p - (1.0 if o else 0.0)) ** 2 for p, o in pairs) / n
+    base_rate = sum(1 for _, o in pairs if o) / n
+    # The Brier score of always predicting the base rate. Zero when every
+    # outcome was the same — and a target that only ever goes one way has
+    # nothing to learn and no skill to measure.
+    base_brier = base_rate * (1.0 - base_rate)
+    skill = (1.0 - brier / base_brier) if base_brier > 0 else None
+
+    diagram = reliability(pairs)
+    judged = [b["gap"] for b in diagram if b["judged"]]
+    # No bin thick enough to judge is not "reliable by default"; it is unknown,
+    # and unknown does not pass.
+    max_gap = max(judged) if judged else None
+
+    gates = {
+        "enough_observations": n >= MIN_OBSERVATIONS,
+        "beats_base_rate": skill is not None and skill >= MIN_SKILL,
+        "reliable": max_gap is not None and max_gap <= RELIABILITY_TOLERANCE,
+    }
+    return {
+        "observations": n,
+        "brier": round(brier, 4),
+        "base_rate": round(base_rate, 4),
+        "base_brier": round(base_brier, 4),
+        "skill": round(skill, 4) if skill is not None else None,
+        "max_gap": round(max_gap, 4) if max_gap is not None else None,
+        "reliability": diagram,
+        "gates": gates,
+        "ready": all(gates.values()),
+    }
+
+
 async def calibration(session: AsyncSession, user_id: str, target: str) -> dict[str, Any]:
     """How well the shadow predictions have matched reality so far.
 
     Brier score, because it punishes confident wrongness rather than rewarding
-    hedging. This is the number that decides whether the model is ever allowed
-    out of shadow mode.
+    hedging — but with a margin over the base rate and a reliability check,
+    because a Brier score alone can be beaten by luck at this sample size. This
+    is what decides whether the model is ever allowed out of shadow mode.
     """
     rows = (
         (
@@ -221,17 +318,9 @@ async def calibration(session: AsyncSession, user_id: str, target: str) -> dict[
         .scalars()
         .all()
     )
-    if not rows:
-        return {"observations": 0, "brier": None, "base_rate": None, "ready": False}
-
-    brier = sum((r.predicted - (1.0 if r.outcome else 0.0)) ** 2 for r in rows) / len(rows)
-    base_rate = sum(1 for r in rows if r.outcome) / len(rows)
-    return {
-        "observations": len(rows),
-        "brier": round(brier, 4),
-        "base_rate": round(base_rate, 4),
-        # Better than always predicting the base rate, and enough of it to mean
-        # something. Until both hold, the model stays in the shadows.
-        "ready": len(rows) >= MIN_OBSERVATIONS and brier < base_rate * (1 - base_rate),
-        "river_available": _RIVER,
-    }
+    verdict = assess([(float(r.predicted), bool(r.outcome)) for r in rows])
+    verdict["river_available"] = _RIVER
+    # Without the library there is no model, only the prior, and a prior is
+    # never allowed out of the shadows however the numbers look.
+    verdict["ready"] = bool(verdict["ready"] and _RIVER)
+    return verdict

@@ -35,7 +35,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.learning.policy import Candidate, decide
+from app.learning.policy import Candidate, PolicyConfig, decide
 from app.memory.recall import user_timezone
 from app.planner.service import classes_on, get_plan, reviews_due
 
@@ -181,6 +181,7 @@ async def evaluate(
     *,
     context: dict[str, Any],
     now: datetime | None = None,
+    policy: PolicyConfig | None = None,
 ) -> dict[str, Any]:
     """One proactive evaluation: propose, gate, decide, log.
 
@@ -200,6 +201,7 @@ async def evaluate(
         context=context,
         local_now=local_now,
         now=moment,
+        policy=policy,
         do_not_disturb=bool(context.get("do_not_disturb")),
     )
     return {
@@ -207,6 +209,7 @@ async def evaluate(
         "speaks": decision.speaks,
         "reasons": decision.reasons,
         "suppressed_by": decision.suppressed_by,
+        "withheld_action": decision.withheld_action,
         "detail": decision.detail,
         "recommendation_id": decision.recommendation_id,
         "considered": len(proposals),

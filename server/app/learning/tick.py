@@ -7,8 +7,10 @@ smallest module in the phase and has no judgement of its own.
 
 Three properties it has to keep.
 
-**Off unless asked for.** The tick is opt-in (``JARVIS_PROACTIVE``). An
+**Off unless asked for.** The tick is opt-in (``PROACTIVE_ENABLED``). An
 assistant that starts interrupting because it was deployed is not a feature.
+And once on, a fraction of what it would say is withheld (``PROACTIVE_HOLDOUT_RATE``)
+so the log has a control group — see ``policy.PolicyConfig``.
 
 **Reads the situation, never accepts it.** The context comes from what the phone
 already ingested through the consent boundary, not from the caller. There is no
@@ -31,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.context.service import current_context
 from app.learning.candidates import evaluate
+from app.learning.policy import PolicyConfig
 from app.models import Device
 from app.notifications.fcm import FCMSender
 
@@ -97,8 +100,9 @@ async def run_once(
     user_id: str,
     *,
     now: datetime | None = None,
+    policy: PolicyConfig | None = None,
 ) -> dict[str, Any]:
-    """One evaluation, delivered if it survived the gates.
+    """One evaluation, delivered if it survived the gates and the holdout.
 
     The row is written either way — including for the overwhelming majority of
     ticks that decide nothing. That row is the evidence that silence was the
@@ -106,7 +110,9 @@ async def run_once(
     """
     moment = now or datetime.now(UTC)
     snapshot = await current_context(session, user_id, now=moment)
-    decision = await evaluate(session, user_id, context=snapshot["features"], now=moment)
+    decision = await evaluate(
+        session, user_id, context=snapshot["features"], now=moment, policy=policy
+    )
     decision["context_known"] = snapshot["known"]
     decision["delivered_to"] = (
         await deliver(session, fcm, user_id, decision) if decision["speaks"] else 0

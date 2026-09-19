@@ -9,7 +9,9 @@ saying why.
 
 from __future__ import annotations
 
+import random
 from datetime import UTC, datetime, time, timedelta
+from typing import Any
 
 import pytest
 from sqlalchemy import select
@@ -25,7 +27,10 @@ from app.learning.gates import (
     first_allowed,
 )
 from app.learning.policy import (
+    HOLDOUT,
+    POLICY_VERSION,
     Candidate,
+    PolicyConfig,
     acceptance_stats,
     compute_reward,
     decide,
@@ -33,11 +38,16 @@ from app.learning.policy import (
     record_response,
 )
 from app.learning.predictor import (
+    MIN_BIN_OBSERVATIONS,
     MIN_OBSERVATIONS,
+    MIN_SKILL,
+    RELIABILITY_TOLERANCE,
     Predictor,
+    assess,
     calibration,
     numeric_features,
     predict_and_log,
+    reliability,
     train_from_log,
 )
 from app.learning.predictor import (
@@ -47,6 +57,11 @@ from app.models import Prediction, Recommendation
 
 NOW = datetime(2026, 9, 9, 15, 0, tzinfo=UTC)
 LOCAL = datetime(2026, 9, 9, 18, 0)  # 18:00 local — well inside waking hours
+
+# Tests about the gates say so: with the holdout on, a strong candidate is
+# withheld some of the time by design, and a test that asserts it was spoken
+# would be asserting a coin.
+NO_HOLDOUT = PolicyConfig(holdout_rate=0.0)
 
 
 def _input(action: str = "START_PLANNED_BLOCK", confidence: float = 0.9, **kwargs) -> GateInput:
@@ -197,6 +212,7 @@ async def test_a_delivered_decision_carries_its_reasons_and_propensity(
         context={"place": "LIBRARY", "free_minutes": 60},
         local_now=LOCAL,
         now=NOW,
+        policy=NO_HOLDOUT,
     )
     await db_session.commit()
 
@@ -205,8 +221,8 @@ async def test_a_delivered_decision_carries_its_reasons_and_propensity(
     row = (await db_session.execute(select(Recommendation))).scalars().one()
     assert row.delivered is True
     assert row.suppressed_by is None
-    # Deterministic now, but recorded so a bandit can use the history later. A
-    # propensity nobody wrote down cannot be reconstructed.
+    assert row.withheld_action is None
+    # With no holdout the rules alone decided, and rules are certain.
     assert row.propensity == 1.0
 
 
@@ -221,6 +237,7 @@ async def test_the_history_the_gates_see_is_only_what_reached_the_user(
         context={},
         local_now=LOCAL,
         now=NOW - timedelta(minutes=5),
+        policy=NO_HOLDOUT,
     )
     await db_session.commit()
 
@@ -231,9 +248,150 @@ async def test_the_history_the_gates_see_is_only_what_reached_the_user(
         context={},
         local_now=LOCAL,
         now=NOW,
+        policy=NO_HOLDOUT,
     )
     await db_session.commit()
     assert decision.action == "START_PLANNED_BLOCK"
+
+
+# --- the holdout: silence with a control group -----------------------------------
+
+
+def _decide_holdout(
+    seed: int, *, rate: float = 0.5, action: str = "START_PLANNED_BLOCK"
+) -> dict[str, Any]:
+    """Arguments for a decision with a seeded draw, so which arm it lands on is a fact."""
+    return {
+        "candidates": [Candidate(action, 0.9, ["due tomorrow"])],
+        "context": {"place": "LIBRARY"},
+        "local_now": LOCAL,
+        "now": NOW,
+        "policy": PolicyConfig(holdout_rate=rate),
+        "rng": random.Random(seed),
+    }
+
+
+def _first_draw_below(rate: float) -> int:
+    """A seed whose first draw lands in the holdout, found rather than guessed."""
+    return next(s for s in range(1000) if random.Random(s).random() < rate)
+
+
+def _first_draw_above(rate: float) -> int:
+    return next(s for s in range(1000) if random.Random(s).random() >= rate)
+
+
+async def test_a_withheld_nudge_is_logged_as_silence_that_says_what_it_withheld(
+    db_session: AsyncSession,
+) -> None:
+    """The control group is only usable if it says what it was a control for."""
+    decision = await decide(db_session, "brian", **_decide_holdout(_first_draw_below(0.5)))
+    await db_session.commit()
+
+    assert decision.action == DO_NOTHING
+    assert decision.speaks is False
+    assert decision.withheld_action == "START_PLANNED_BLOCK"
+    assert decision.suppressed_by == HOLDOUT
+    # What would have been said travels with the row; a counterfactual without
+    # its reasons is not a counterfactual.
+    assert decision.reasons == ["due tomorrow"]
+
+    row = (await db_session.execute(select(Recommendation))).scalars().one()
+    assert row.delivered is False
+    assert row.action == DO_NOTHING
+    assert row.withheld_action == "START_PLANNED_BLOCK"
+    assert row.suppressed_by == HOLDOUT
+    assert row.policy_version == POLICY_VERSION
+
+
+async def test_propensity_is_the_probability_of_the_arm_actually_taken(
+    db_session: AsyncSession,
+) -> None:
+    """1 - rate for speaking, rate for the withheld silence — never a constant."""
+    spoken = await decide(db_session, "brian", **_decide_holdout(_first_draw_above(0.3), rate=0.3))
+    await db_session.commit()
+    assert spoken.speaks is True
+    assert spoken.propensity == pytest.approx(0.7)
+
+    # A fresh moment, far enough on that the first nudge's cooldown has passed.
+    later = _decide_holdout(_first_draw_below(0.3), rate=0.3)
+    later["now"] = NOW + timedelta(hours=7)
+    withheld = await decide(db_session, "brian", **later)
+    await db_session.commit()
+    assert withheld.speaks is False
+    assert withheld.propensity == pytest.approx(0.3)
+
+
+async def test_rule_driven_silence_keeps_propensity_one(db_session: AsyncSession) -> None:
+    """The holdout is drawn only when the gates said yes. A gated silence is certain."""
+    decision = await decide(
+        db_session,
+        "brian",
+        candidates=[Candidate("START_PLANNED_BLOCK", 0.2, [])],
+        context={},
+        local_now=LOCAL,
+        now=NOW,
+        policy=PolicyConfig(holdout_rate=0.5),
+        rng=random.Random(_first_draw_below(0.5)),
+    )
+    assert decision.suppressed_by == "low_confidence"
+    assert decision.withheld_action is None
+    assert decision.propensity == 1.0
+
+
+async def test_a_withheld_nudge_occupies_the_slot_it_would_have_taken(
+    db_session: AsyncSession,
+) -> None:
+    """Otherwise the next tick simply draws again and the silence evaporates.
+
+    The silent arm has to mirror the spoken one in everything but the
+    notification, so a withheld nudge triggers the same cooldown a delivered
+    one would.
+    """
+    first = await decide(db_session, "brian", **_decide_holdout(_first_draw_below(0.5)))
+    await db_session.commit()
+    assert first.withheld_action == "START_PLANNED_BLOCK"
+
+    again = _decide_holdout(_first_draw_above(0.5))
+    again["now"] = NOW + timedelta(minutes=10)
+    second = await decide(db_session, "brian", **again)
+    await db_session.commit()
+
+    assert second.action == DO_NOTHING
+    assert second.suppressed_by == "cooldown"
+    assert second.withheld_action is None
+    assert second.propensity == 1.0
+
+
+async def test_money_and_relationships_are_never_withheld_for_the_log(
+    db_session: AsyncSession,
+) -> None:
+    """A warning withheld "to see what happens" is a cost with no lesson in it."""
+    decision = await decide(
+        db_session,
+        "brian",
+        **_decide_holdout(_first_draw_below(0.99), rate=0.99, action="FINANCIAL_WARNING"),
+    )
+    assert decision.action == "FINANCIAL_WARNING"
+    assert decision.propensity == 1.0
+    assert "FINANCIAL_WARNING" in PolicyConfig().holdout_exempt
+
+
+async def test_a_holdout_rate_of_one_is_the_policy_in_shadow_mode(
+    db_session: AsyncSession,
+) -> None:
+    """It decides, records what it would have said, and never says it."""
+    decision = await decide(
+        db_session, "brian", **_decide_holdout(_first_draw_above(0.5), rate=1.0)
+    )
+    assert decision.speaks is False
+    assert decision.withheld_action == "START_PLANNED_BLOCK"
+
+
+def test_the_holdout_rate_must_be_a_probability() -> None:
+    with pytest.raises(ValueError, match="probability"):
+        PolicyConfig(holdout_rate=1.5)
+    with pytest.raises(ValueError, match="probability"):
+        PolicyConfig(holdout_rate=-0.1)
 
 
 # --- reward is about outcomes, not taps --------------------------------------------
@@ -322,6 +480,7 @@ async def test_the_headline_statistic_is_how_often_jarvis_stayed_quiet(
         context={},
         local_now=LOCAL,
         now=NOW,
+        policy=NO_HOLDOUT,
     )
     await db_session.commit()
 
@@ -329,6 +488,17 @@ async def test_the_headline_statistic_is_how_often_jarvis_stayed_quiet(
     assert stats["decisions"] == 9
     assert stats["silence_rate"] == pytest.approx(8 / 9, abs=0.01)
     assert stats["suppressed_by"]["low_confidence"] == 8
+    assert stats["withheld"] == 0
+
+
+async def test_the_stats_count_the_control_group(db_session: AsyncSession) -> None:
+    """Zero withheld means the spoken rows have nothing to be compared against."""
+    await decide(db_session, "brian", **_decide_holdout(_first_draw_below(0.5)))
+    await db_session.commit()
+
+    stats = await acceptance_stats(db_session, "brian", now=NOW)
+    assert stats["withheld"] == 1
+    assert stats["suppressed_by"] == {HOLDOUT: 1}
 
 
 # --- prediction stays in the shadows ------------------------------------------------
@@ -435,7 +605,14 @@ async def test_the_model_stays_in_the_shadows_until_it_beats_the_base_rate(
 ) -> None:
     """Calibration decides when it is allowed out, not a feeling that it looks good."""
     empty = await calibration(db_session, "brian", "t")
-    assert empty == {"observations": 0, "brier": None, "base_rate": None, "ready": False}
+    assert empty["observations"] == 0
+    assert empty["brier"] is None
+    assert empty["ready"] is False
+    assert empty["gates"] == {
+        "enough_observations": False,
+        "beats_base_rate": False,
+        "reliable": False,
+    }
 
     for i in range(5):
         _, row = await predict_and_log(
@@ -449,6 +626,127 @@ async def test_the_model_stays_in_the_shadows_until_it_beats_the_base_rate(
     stats = await calibration(db_session, "brian", "t")
     assert stats["observations"] == 5
     assert stats["ready"] is False, f"5 is fewer than {MIN_OBSERVATIONS}"
+    assert stats["gates"]["enough_observations"] is False
+
+
+# --- the calibration gate: three named conditions ------------------------------------
+
+
+def _pairs(n: int, *, predicted: float, rate: float) -> list[tuple[float, bool]]:
+    """n predictions all saying `predicted`, of which a `rate` fraction came true."""
+    hits = round(n * rate)
+    return [(predicted, i < hits) for i in range(n)]
+
+
+def _well_calibrated(n_per_bin: int) -> list[tuple[float, bool]]:
+    """A model whose 0.1s happen a tenth of the time and 0.9s nine tenths: skilled and honest."""
+    return _pairs(n_per_bin, predicted=0.1, rate=0.1) + _pairs(n_per_bin, predicted=0.9, rate=0.9)
+
+
+def test_a_skilled_and_honest_model_clears_all_three_gates() -> None:
+    verdict = assess(_well_calibrated(MIN_OBSERVATIONS))
+    assert verdict["gates"] == {
+        "enough_observations": True,
+        "beats_base_rate": True,
+        "reliable": True,
+    }
+    assert verdict["ready"] is True
+    assert verdict["skill"] >= MIN_SKILL
+    assert verdict["max_gap"] <= RELIABILITY_TOLERANCE
+
+
+def test_barely_beating_the_base_rate_is_not_enough() -> None:
+    """At this sample size "slightly better than the average" is noise, not skill."""
+    # Half the outcomes are true; a model saying 0.48 for the falses and 0.52
+    # for the trues is a hair better than saying 0.5 — and useless.
+    falses = _pairs(MIN_OBSERVATIONS, predicted=0.48, rate=0.0)
+    trues = _pairs(MIN_OBSERVATIONS, predicted=0.52, rate=1.0)
+    verdict = assess(falses + trues)
+    assert verdict["brier"] < verdict["base_brier"], "it does beat the base rate"
+    assert 0 < verdict["skill"] < MIN_SKILL
+    assert verdict["gates"]["beats_base_rate"] is False
+    assert verdict["ready"] is False
+
+
+def test_a_good_brier_score_does_not_excuse_a_confidently_wrong_band() -> None:
+    """Brier conflates discrimination with calibration; the diagram does not."""
+    honest = _well_calibrated(MIN_OBSERVATIONS)
+    # Plus a band where it says 0.7 and is right only half the time. Enough
+    # rows to be judged, few enough that the overall Brier still looks fine.
+    overconfident = _pairs(MIN_BIN_OBSERVATIONS * 2, predicted=0.7, rate=0.5)
+    verdict = assess(honest + overconfident)
+    assert verdict["gates"]["beats_base_rate"] is True
+    assert verdict["gates"]["reliable"] is False
+    assert verdict["ready"] is False
+    bad = next(b for b in verdict["reliability"] if b["lo"] == 0.6)
+    assert bad["judged"] is True
+    assert bad["gap"] > RELIABILITY_TOLERANCE
+
+
+def test_a_bin_too_thin_to_judge_cannot_fail_the_gate_but_is_still_shown() -> None:
+    honest = _well_calibrated(MIN_OBSERVATIONS)
+    stray = _pairs(MIN_BIN_OBSERVATIONS - 1, predicted=0.7, rate=0.0)
+    verdict = assess(honest + stray)
+    thin = next(b for b in verdict["reliability"] if b["lo"] == 0.6)
+    assert thin["judged"] is False
+    assert thin["n"] == MIN_BIN_OBSERVATIONS - 1
+    assert thin["gap"] is not None, "reported, so the gap in the diagram is visible"
+    assert verdict["gates"]["reliable"] is True
+
+
+def test_no_judgeable_bin_means_unknown_and_unknown_does_not_pass() -> None:
+    """Reliability nobody could measure is not reliability."""
+    scattered = [(i / 100, i % 2 == 0) for i in range(0, 100, 25)]  # one point per bin
+    verdict = assess(scattered)
+    assert verdict["max_gap"] is None
+    assert verdict["gates"]["reliable"] is False
+
+
+def test_a_target_that_only_ever_goes_one_way_has_no_skill_to_measure() -> None:
+    verdict = assess(_pairs(MIN_OBSERVATIONS, predicted=0.95, rate=1.0))
+    assert verdict["base_brier"] == 0.0
+    assert verdict["skill"] is None
+    assert verdict["gates"]["beats_base_rate"] is False
+
+
+def test_the_reliability_diagram_bins_cover_the_unit_interval_once() -> None:
+    diagram = reliability([(0.0, False), (1.0, True), (0.999, True)])
+    assert diagram[0]["lo"] == 0.0
+    assert diagram[-1]["hi"] == 1.0
+    assert diagram[0]["n"] == 1
+    # 1.0 belongs to the top bin, not to a sixth one that does not exist.
+    assert diagram[-1]["n"] == 2
+    assert sum(b["n"] for b in diagram) == 3
+
+
+async def test_an_estimate_is_calibrated_only_when_the_full_verdict_says_so(
+    db_session: AsyncSession,
+) -> None:
+    """Counting rows and checking them must not be two different answers."""
+    # Enough observations, but every prediction was a coin flip on a target
+    # that came true 80% of the time — a model with rows and no skill.
+    for i in range(MIN_OBSERVATIONS):
+        _, row = await predict_and_log(
+            db_session,
+            "brian",
+            target="t",
+            context={"free_minutes": i % 7},
+            predictor=Predictor("t"),  # unseen model: predicts 0.5
+            now=NOW - timedelta(minutes=i),
+        )
+        await record_prediction_outcome(
+            db_session, "brian", prediction_id=row.id, outcome=(i % 5 != 0), now=NOW
+        )
+    await db_session.commit()
+
+    estimate, _ = await predict_and_log(
+        db_session, "brian", target="t", context={"free_minutes": 3}, now=NOW
+    )
+    verdict = await calibration(db_session, "brian", "t")
+    assert verdict["gates"]["enough_observations"] is True
+    assert verdict["ready"] is False
+    assert estimate.calibrated is False
+    assert estimate.observations == MIN_OBSERVATIONS
 
 
 def test_the_gate_config_holds_every_threshold_in_one_place() -> None:
