@@ -388,7 +388,7 @@ Single user, single tenant, private network — which lowers the blast radius bu
 | Deletion | Deleting a document cascades to original object, pages, chunks, embeddings, extracted questions, topic links, and jobs. There is a test |
 | Backups | Nightly `pg_dump -Fc`, 7 daily + 4 weekly. A restore is **actually performed** into a scratch environment and the app verified working afterwards |
 | Signing key | The release keystore is the app's identity. It must exist in more than one place |
-| Location | Not collected. Not requested. No location permission in the manifest |
+| Location | **Revised 2026-09-19 (ambient pivot).** A single-user, self-instrumented system may know *which place* the owner is at, never *where*: the phone maps a Wi-Fi network name to one of the closed `PLACES` categories (HOME / CAMPUS / LECTURE_HALL / LIBRARY / HOSTEL / GYM / TOWN / UNKNOWN) in a table the owner edits, and publishes the category. Coordinates and network names never leave the device; the server's boundary (`app/context/policy.py`) still refuses `lat`, `lon`, `ssid` and every raw key. Geofences, if ever added, publish the same categories |
 
 ---
 

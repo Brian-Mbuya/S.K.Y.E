@@ -48,8 +48,10 @@ Android app targets the Dell's LAN IP via a **runtime-configurable** base URL
 See `docs/architecture.md`.
 
 **Jarvis School:** the product brief is `docs/JARVIS_SCHOOL_SPEC.md`. The order
-of operations is **`ROADMAP_V4.md`** — `ROADMAP.md` is now the history of what
-was built and what each phase's bugs taught, not the plan. Decisions with
+of operations is **`docs/AMBIENT_PIVOT.md`** (2026-09-19): no chat, every model
+call a background job, every screen reads local data. `ROADMAP_V4.md` and
+`ROADMAP.md` are the history of what was built and what each phase's bugs
+taught, not the plan. Decisions with
 consequences live in `docs/adr/` (ADR 0001), not in the decisions log below.
 
 **Jarvis is not a school app.** Academic is the first mature domain, not the
@@ -168,7 +170,10 @@ re-litigate them:
   the `JarvisDatabase` docstring (the schema only moves when an APK installs, and
   the APK arrives over the air from the Dell, so the user was online moments
   before). Real migrations are owed once an instrumented test can prove one.
-- **Proactivity is opt-in (7G).** `JARVIS_PROACTIVE_ENABLED` defaults to false and
+- **Proactivity is on (ambient pivot, 2026-09-19; was opt-in in 7G).** The documented
+  default is `PROACTIVE_ENABLED=1`; the gates, not the flag, are what keep him quiet.
+  The code default stays false so a test database never nudges anyone. Originally:
+  `JARVIS_PROACTIVE_ENABLED` defaults to false and
   the proactive tick is a *separate* APScheduler job from the reminder tick, so a
   nudge failure can never stop a reminder firing. Nudge wording is a fixed string
   per action — no model writes push copy.
