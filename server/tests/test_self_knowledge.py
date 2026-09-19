@@ -164,6 +164,36 @@ async def test_recording_commits_is_idempotent_on_the_sha(db_session: AsyncSessi
     assert len((await db_session.execute(select(SystemChange))).scalars().all()) == 1
 
 
+async def test_re_ingesting_repairs_a_subject_stored_through_the_wrong_decoding(
+    db_session: AsyncSession,
+) -> None:
+    """A Windows host once read git's UTF-8 in its console codepage."""
+    mangled = "feat: reviews are planned â€” M7 complete"
+    db_session.add(
+        SystemChange(
+            git_sha="abc123",
+            subject=mangled,
+            author="Brian",
+            change_class="planner",
+            autonomy="HUMAN",
+            files_changed=[],
+            occurred_at=datetime.now(UTC),
+        )
+    )
+    await db_session.commit()
+
+    log = (
+        "\x01abc123\x1fBrian\x1f2026-09-07T09:00:00+03:00\x1f"
+        "feat: reviews are planned — M7 complete\x1f\n"
+        "40\t2\tserver/app/planner/service.py\n"
+    )
+    await record_commits(db_session, parse_log(log))
+    await db_session.commit()
+
+    row = (await db_session.execute(select(SystemChange))).scalar_one()
+    assert row.subject == "feat: reviews are planned — M7 complete"
+
+
 async def test_search_finds_changes_by_day_and_by_the_files_they_touched(
     db_session: AsyncSession,
 ) -> None:

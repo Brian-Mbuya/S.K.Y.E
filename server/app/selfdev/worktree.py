@@ -29,7 +29,11 @@ class Worktree:
 
 
 def _git(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=False)
+    # Explicit UTF-8: on Windows the default is the console codepage, which
+    # mangles any non-ASCII byte in a diff or a subject.
+    return subprocess.run(
+        ["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", check=False
+    )
 
 
 def head_sha(repo: Path) -> str:

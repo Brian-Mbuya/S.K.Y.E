@@ -52,7 +52,11 @@ def read_log(*, limit: int | None, since: str | None) -> str:
         command.append(f"--since={since}")
     if limit:
         command.append(f"-n{limit}")
-    result = subprocess.run(command, cwd=REPO_ROOT, capture_output=True, text=True, check=False)
+    # git writes UTF-8; without saying so, Windows decodes it in the console
+    # codepage and every em dash in a subject lands in the table as "â€”".
+    result = subprocess.run(
+        command, cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", check=False
+    )
     if result.returncode != 0:
         raise SystemExit(f"git log failed: {result.stderr.strip()}")
     return result.stdout
