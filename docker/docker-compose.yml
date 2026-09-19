@@ -65,6 +65,12 @@ services:
       JARVIS_MEMORY_EXTRACTION: ${JARVIS_MEMORY_EXTRACTION:-1}
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-gemini}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      # Local models (ADR 0011). The setting's default is the host's loopback,
+      # which inside a container is the container. Docker Desktop resolves
+      # host.docker.internal on its own and relays it to the host's loopback;
+      # Docker Engine on the Dell needs the extra_hosts line below. A `models`
+      # row that says ${OLLAMA_BASE_URL} gets this value at read time.
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       FCM_CREDENTIALS_JSON: ${FCM_CREDENTIALS_JSON:-}
       FCM_PROJECT_ID: ${FCM_PROJECT_ID:-}
       STORAGE_ENDPOINT: http://storage:9000
@@ -84,6 +90,8 @@ services:
       APP_VERSION: ${JARVIS_DEPLOY_VERSION:-dev}
     volumes:
       - ./updates:/updates:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8000:8000"
     depends_on:

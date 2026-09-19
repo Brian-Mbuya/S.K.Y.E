@@ -49,7 +49,7 @@ async def readiness(session: AsyncSession, settings: Settings) -> dict[str, Any]
 
     models = {}
     try:
-        models = await load_models(session)
+        models = await load_models(session, settings)
         checks["model_config"] = {"ok": True, "roles": sorted(models)}
     except Exception as exc:
         checks["model_config"] = {"ok": False, "detail": str(exc)}
