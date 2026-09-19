@@ -37,7 +37,7 @@ from app.academics.setup_service import (
     onboarding_state,
 )
 from app.auth.jwt import get_current_user_id
-from app.brain.model_config import build_brain
+from app.brain.model_config import brain_unavailable, build_brain
 from app.brain.provider import BrainProvider, BrainResponse
 from app.config import Settings, get_settings
 from app.db import SessionLocal, get_session
@@ -810,11 +810,8 @@ async def chat(
     # reading an attribute off it would itself raise inside the error handler.
     user_message_id = user_message.id
 
-    if not settings.gemini_api_key:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="No GEMINI_API_KEY configured on the server. Set it in the environment.",
-        )
+    if (blocked := await brain_unavailable(session, settings)) is not None:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=blocked)
 
     # Context is rebuilt from storage, not carried in memory: summary + working
     # state + a bounded tail of raw messages. This is what makes "continue"
@@ -1001,7 +998,7 @@ async def chat(
 
     if (
         settings.jarvis_memory_extraction
-        and settings.gemini_api_key
+        and await brain_unavailable(session, settings, role="extraction") is None
         and not trust_context.untrusted
     ):
         background_tasks.add_task(

@@ -53,37 +53,91 @@ async def available_models(api_key: str) -> frozenset[str]:
     return names
 
 
-async def verify_model_ids(models: dict[str, ModelSpec], api_key: str | None) -> tuple[bool, str]:
-    """Check every configured role against the provider's live model list.
+async def local_models(api_base: str) -> frozenset[str]:
+    """Model tags a self-hosted endpoint serves. Not cached: it is on this machine."""
+    async with httpx.AsyncClient(timeout=_TIMEOUT_SECONDS) as client:
+        response = await client.get(f"{api_base.rstrip('/')}/api/tags")
+        response.raise_for_status()
+        payload = response.json()
+    return frozenset(entry["name"] for entry in payload.get("models", []))
 
-    Returns ``(ok, detail)``. The detail names the offending role, the dead ID,
-    and enough valid IDs to fix it without leaving the logs.
-    """
+
+def _served_locally(model_string: str, served: frozenset[str]) -> bool:
+    # A tag pulled without a version is listed as ``name:latest``.
+    name = _bare(model_string)
+    return name in served or f"{name}:latest" in served
+
+
+async def _verify_hosted(models: dict[str, ModelSpec], api_key: str | None) -> str | None:
+    """A problem with the hosted rows, or ``None``."""
     if not api_key:
-        return False, "no API key configured"
-    if not models:
-        return False, "models table is empty; run migrations"
-
+        return "no API key configured for hosted role(s): " + ", ".join(sorted(models))
     try:
         available = await available_models(api_key)
     except Exception as exc:  # network, auth, or a provider-side change
-        return False, f"could not list provider models: {type(exc).__name__}: {exc}"
+        return f"could not list provider models: {type(exc).__name__}: {exc}"
 
     missing = {
         role: spec.model_string
         for role, spec in models.items()
         if _bare(spec.model_string) not in available
     }
-    if missing:
-        broken = ", ".join(f"{role}={model!r}" for role, model in sorted(missing.items()))
-        # Suggest ids from the same family as whatever is configured, so the
-        # hint stays useful after a provider swap. No vendor literal here —
-        # model strings live in the models table (see test_no_model_literals).
-        families = {_bare(spec.model_string).split("-", 1)[0] for spec in models.values()}
-        related = sorted(m for m in available if m.split("-", 1)[0] in families)
-        valid = ", ".join(related[:12] or sorted(available)[:12])
-        return False, f"unknown model id(s): {broken}. Valid ids include: {valid}"
+    if not missing:
+        return None
+    broken = ", ".join(f"{role}={model!r}" for role, model in sorted(missing.items()))
+    # Suggest ids from the same family as whatever is configured, so the
+    # hint stays useful after a provider swap. No vendor literal here —
+    # model strings live in the models table (see test_no_model_literals).
+    families = {_bare(spec.model_string).split("-", 1)[0] for spec in models.values()}
+    related = sorted(m for m in available if m.split("-", 1)[0] in families)
+    valid = ", ".join(related[:12] or sorted(available)[:12])
+    return f"unknown model id(s): {broken}. Valid ids include: {valid}"
 
+
+async def _verify_local(models: dict[str, ModelSpec]) -> list[str]:
+    """Problems with the self-hosted rows, one call per endpoint they name."""
+    by_base: dict[str, dict[str, ModelSpec]] = {}
+    for role, spec in models.items():
+        by_base.setdefault(str(spec.params["api_base"]), {})[role] = spec
+
+    problems: list[str] = []
+    for base, roles in sorted(by_base.items()):
+        try:
+            served = await local_models(base)
+        except Exception as exc:  # the local server is simply not running
+            problems.append(f"could not reach {base}: {type(exc).__name__}: {exc}")
+            continue
+        missing = {
+            role: spec.model_string
+            for role, spec in roles.items()
+            if not _served_locally(spec.model_string, served)
+        }
+        if missing:
+            broken = ", ".join(f"{role}={model!r}" for role, model in sorted(missing.items()))
+            listed = ", ".join(sorted(served)[:12]) or "nothing"
+            problems.append(f"not served by {base}: {broken}. It serves: {listed}")
+    return problems
+
+
+async def verify_model_ids(models: dict[str, ModelSpec], api_key: str | None) -> tuple[bool, str]:
+    """Check every configured role against the live model list it depends on.
+
+    Hosted rows are checked against the provider (which needs the key); a
+    self-hosted row (ADR 0011) against the endpoint it names, which needs no
+    key at all. Returns ``(ok, detail)``. The detail names the offending role,
+    the dead ID, and enough valid IDs to fix it without leaving the logs.
+    """
+    if not models:
+        return False, "models table is empty; run migrations"
+
+    hosted = {role: spec for role, spec in models.items() if not spec.self_hosted}
+    local = {role: spec for role, spec in models.items() if spec.self_hosted}
+
+    problems = await _verify_local(local)
+    if hosted and (hosted_problem := await _verify_hosted(hosted, api_key)) is not None:
+        problems.append(hosted_problem)
+    if problems:
+        return False, "; ".join(problems)
     return True, f"{len(models)} role(s) verified"
 
 

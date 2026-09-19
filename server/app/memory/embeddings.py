@@ -110,7 +110,12 @@ class GeminiEmbedder:
 
 
 class OllamaEmbedder:
-    """Real embeddings via a local Ollama server. Opt-in."""
+    """Real embeddings via a local Ollama server. Opt-in.
+
+    Same contract as the hosted embedder: batched, and the dimension is checked
+    on the way in. A vector of the wrong size would otherwise only fail at the
+    insert, past the point where ``safe_embed`` can keep the row.
+    """
 
     dim = EMBEDDING_DIM
 
@@ -120,13 +125,29 @@ class OllamaEmbedder:
         self.model_version = model
 
     async def embed(self, text: str) -> list[float]:
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        return (await self.embed_many([text]))[0]
+
+    async def embed_many(self, texts: list[str]) -> list[list[float]]:
+        """One request per batch: a document's chunks go through together."""
+        if not texts:
+            return []
+        if not self._model:
+            raise RuntimeError("EMBEDDING_MODEL is not set; refusing to guess a model id")
+
+        async with httpx.AsyncClient(timeout=120.0) as client:
             response = await client.post(
-                f"{self._url}/api/embeddings", json={"model": self._model, "prompt": text}
+                f"{self._url}/api/embed",
+                json={"model": self._model, "input": [text[:8000] for text in texts]},
             )
             response.raise_for_status()
             data = response.json()
-        return [float(x) for x in data["embedding"]]
+        vectors = [[float(x) for x in item] for item in data["embeddings"]]
+        for vector in vectors:
+            if len(vector) != self.dim:
+                raise RuntimeError(
+                    f"embedding model returned {len(vector)} dimensions, expected {self.dim}"
+                )
+        return vectors
 
 
 def get_embedder(settings: Settings) -> Embedder:
