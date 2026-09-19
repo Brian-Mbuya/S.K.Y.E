@@ -238,3 +238,13 @@ other request and the next turn. Roles until the P4: `default`, `cheap`,
 a file under `server/` changes and kills in-flight background tasks, so a
 paper ingested during an edit can be left unread; production runs without
 `--reload`, and the phone's extract endpoint re-reads any paper in 0.2 s.
+
+**Profiles, and a hosted attempt (2026-09-19).** Moving roles between hosts
+was a hand-written SQL update each time; it is now
+`uv run python -m scripts.model_profile hosted|local`, with both profiles as
+data in `scripts/model_profiles.json` (the seed rows and the ADR 0011 rows
+respectively). Brian supplied a Gemini key for testing while the Dell has no
+GPU: `/readyz` verified all four roles through it, but every generation call
+returned 429 "prepayment credits are depleted" for that key's project, so the
+table went back to `local` the same hour. The switch is one command once the
+project has credit, and needs no restart.
