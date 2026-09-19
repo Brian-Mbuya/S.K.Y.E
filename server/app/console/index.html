@@ -3,86 +3,178 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>J.A.R.V.I.S.</title>
+<meta name="color-scheme" content="dark">
+<title>Jarvis</title>
 <style>
+  /* The phone's palette (android/…/ui/theme/Theme.kt), verbatim. One accent,
+     and it always means something; warm graphite, never black; the ring is the
+     only element allowed to glow. Dark only, deliberately. */
   :root {
-    --bg: #04080d; --panel: #0a1119; --line: rgba(41, 211, 255, 0.16);
-    --text: #d3e6ef; --dim: #6f8797; --cyan: #29d3ff; --amber: #ffb454;
-    --green: #3ddc97; --red: #ff5c6c; --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    --accent: #FF7A4D; --accent-hot: #FF9466; --accent-deep: #C4552E; --on-accent: #2A1108;
+    --glow: rgba(255,122,77,.34);
+    --bg: #0B0A09; --surface: #141210; --surface-2: #1C1917; --surface-3: #262119;
+    --hairline: rgba(255,168,130,.14); --hairline-soft: rgba(255,168,130,.07);
+    --text: #F5EFEA; --muted: #B9ADA4; --faint: #7C726A;
+    --ok: #6FD08C; --warn: #E8B84B; --danger: #F0664F;
+    --serif: Georgia, "Iowan Old Style", "Palatino Linotype", "Book Antiqua", "Noto Serif", serif;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, "Roboto Mono", monospace;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, Segoe UI, sans-serif; padding: 0 16px 32px; }
-  body::before { content: ""; position: fixed; inset: 0; pointer-events: none;
-    background: radial-gradient(1200px 600px at 50% -10%, rgba(41,211,255,.08), transparent 60%); }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 0 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-  .wordmark { font-family: var(--mono); letter-spacing: .32em; font-size: 20px; color: var(--cyan); text-shadow: 0 0 18px rgba(41,211,255,.45); }
-  .wordmark small { display: block; letter-spacing: .12em; font-size: 10px; color: var(--dim); margin-top: 2px; }
-  .pill { font-family: var(--mono); font-size: 12px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--dim); }
-  .pill.ready { color: var(--green); border-color: rgba(61,220,151,.4); }
-  .pill.degraded { color: var(--amber); border-color: rgba(255,180,84,.4); }
-  .pill.unready, .pill.offline { color: var(--red); border-color: rgba(255,92,108,.4); }
-  main { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); margin-top: 14px; }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+  [hidden] { display: none !important; }
+  html { background: var(--bg); }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--serif); padding: 0 16px 40px; -webkit-font-smoothing: antialiased; }
+  a { color: var(--accent); }
+
+  /* kicker: the phone's small monospace label — uppercase, tracked, quiet */
+  .kicker { font: 600 10px/1 var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--faint); }
+  .kicker.accent { color: var(--accent); }
+
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 22px 0 14px; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--glow); }
+  .brand .wordmark { font: 600 19px/1 var(--serif); letter-spacing: .42em; color: var(--text); }
+  .brand small { display: block; margin-top: 5px; font: 10px/1 var(--mono); letter-spacing: .1em; color: var(--faint); }
+  .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .pill { font: 11px/1 var(--mono); letter-spacing: .08em; padding: 7px 11px; border: 1px solid var(--hairline); border-radius: 999px; color: var(--muted); }
+  .pill.ready { color: var(--ok); border-color: rgba(111,208,140,.35); }
+  .pill.degraded { color: var(--warn); border-color: rgba(232,184,75,.4); }
+  .pill.unready, .pill.offline { color: var(--danger); border-color: rgba(240,102,79,.4); }
+
+  /* banners: the phone's "PHONE ONLY · last sync" strip */
+  .banner { display: flex; gap: 12px; align-items: baseline; padding: 12px 16px; border-radius: 14px; border: 1px solid; margin: 4px 0 14px; }
+  .banner.warn { border-color: rgba(232,184,75,.35); background: rgba(232,184,75,.06); }
+  .banner.warn .kicker { color: var(--warn); }
+  .banner.danger { border-color: rgba(240,102,79,.4); background: rgba(240,102,79,.06); }
+  .banner.danger .kicker { color: var(--danger); }
+  .banner span:last-child { color: var(--muted); }
+
+  main { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+  section { background: var(--surface); border: 1px solid var(--hairline-soft); border-radius: 18px; padding: 16px 18px; min-width: 0; }
   section.wide { grid-column: 1 / -1; }
-  h2 { margin: 0 0 10px; font: 600 11px/1 var(--mono); letter-spacing: .22em; text-transform: uppercase; color: var(--cyan); display: flex; justify-content: space-between; align-items: center; }
-  h2 span.meta { color: var(--dim); letter-spacing: 0; font-weight: 400; }
-  .row { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px dashed rgba(255,255,255,.05); }
+  h2 { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; font: 600 10px/1 var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--faint); }
+  h2::after { content: ""; flex: 1; height: 1px; background: var(--hairline-soft); }
+  h2 .meta { order: 3; letter-spacing: 0; text-transform: none; font-weight: 400; color: var(--muted); white-space: nowrap; }
+
+  .row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--hairline-soft); }
   .row:last-child { border-bottom: 0; }
-  .k { color: var(--dim); } .v { font-family: var(--mono); text-align: right; }
-  .ok { color: var(--green); } .warn { color: var(--amber); } .bad { color: var(--red); } .mute { color: var(--dim); }
-  .unit { margin: 10px 0 4px; font-family: var(--mono); color: var(--text); }
-  .paper { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 4px 0 4px 10px; border-left: 2px solid var(--line); margin: 3px 0; }
+  .k { color: var(--muted); } .v { font: 13px var(--mono); text-align: right; color: var(--text); }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--danger); } .mute { color: var(--faint); }
+  .empty { color: var(--faint); font-style: italic; margin: 6px 0; }
+
+  /* the core: the day as an arc, what is happening now inside it */
+  .core { position: relative; display: grid; place-items: center; height: 248px; margin: 2px 0 6px; }
+  .core svg { position: absolute; inset: 0; margin: auto; }
+  .core .inner { position: relative; text-align: center; width: 176px; }
+  .core .title { margin: 10px 0 8px; font: 600 18px/1.25 var(--serif); color: var(--text); }
+  .core .big { font: 500 32px/1 var(--mono); color: var(--text); }
+  .core .sub { margin-top: 6px; font-size: 13px; color: var(--faint); }
+  .ring-track { fill: none; stroke: var(--accent); stroke-opacity: .11; stroke-width: 3; stroke-linecap: round; }
+  .ring-fill { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; }
+  .ring-fill.live { filter: drop-shadow(0 0 6px var(--glow)); }
+  .ring-line { fill: none; stroke: var(--hairline); stroke-width: 1; }
+  .ring-line.soft { stroke: var(--hairline-soft); }
+  .tick { stroke: var(--hairline); stroke-width: 1; }
+
+  .semester { margin: 14px 0 4px; }
+  .semester .line { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  .semester .bar { height: 3px; margin-top: 8px; border-radius: 2px; background: var(--hairline-soft); overflow: hidden; }
+  .semester .bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+
+  .item { display: grid; grid-template-columns: 96px 1fr auto; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--hairline-soft); }
+  .item:last-child { border-bottom: 0; }
+  .item .t { font: 13px var(--mono); color: var(--accent); }
+  .unit { margin: 12px 0 4px; font: 600 11px/1 var(--mono); letter-spacing: .12em; color: var(--accent); }
+  .unit .mute { font: 14px var(--serif); letter-spacing: 0; margin-left: 8px; }
+  .paper { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 5px 0 5px 10px; border-left: 2px solid var(--hairline); margin: 3px 0; }
   .paper .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tag { font-family: var(--mono); font-size: 11px; white-space: nowrap; }
-  .empty { color: var(--dim); font-style: italic; }
-  .item { display: grid; grid-template-columns: 96px 1fr auto; gap: 10px; padding: 5px 0; border-bottom: 1px dashed rgba(255,255,255,.05); }
-  .item .t { font-family: var(--mono); color: var(--cyan); }
+  .tag { font: 11px var(--mono); white-space: nowrap; color: var(--muted); }
+
   button, textarea, input { font: inherit; }
-  button { background: transparent; color: var(--cyan); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
-  button:hover { border-color: var(--cyan); } button:disabled { opacity: .5; cursor: default; }
-  textarea, input { width: 100%; background: #060c13; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
-  #log { max-height: 46vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
-  .msg { padding: 8px 12px; border-radius: 8px; max-width: 92%; white-space: pre-wrap; }
-  .msg.you { align-self: flex-end; background: rgba(41,211,255,.10); border: 1px solid var(--line); }
-  .msg.jarvis { align-self: flex-start; background: rgba(255,255,255,.04); border-left: 2px solid var(--cyan); }
-  .msg .meta { display: block; margin-top: 4px; font: 11px var(--mono); color: var(--dim); }
+  button { border-radius: 999px; padding: 8px 16px; cursor: pointer; font-size: 14px; }
+  button.ghost { background: transparent; color: var(--muted); border: 1px solid var(--hairline); }
+  button.ghost:hover { color: var(--text); border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--on-accent); border: 0; font-weight: 600; }
+  button.primary:hover { background: var(--accent-hot); }
+  button:disabled { opacity: .45; cursor: default; }
+  textarea, input { width: 100%; background: var(--surface-2); color: var(--text); border: 1px solid var(--hairline); border-radius: 12px; padding: 10px 12px; }
+  textarea:focus, input:focus { outline: none; border-color: var(--accent); }
+
+  #log { max-height: 46vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+  #log:empty::before { content: "How can I help?"; display: block; font: 600 26px/1.2 var(--serif); color: var(--text); margin: 6px 0 2px; }
+  #log:empty::after { content: "Ask a question, or tell him to do something. Anything he changes is listed under the reply."; display: block; color: var(--muted); margin-bottom: 4px; }
+  .msg { padding: 10px 14px; border-radius: 16px; max-width: 92%; white-space: pre-wrap; }
+  .msg.you { align-self: flex-end; background: var(--surface-3); border-bottom-right-radius: 4px; }
+  .msg.jarvis { align-self: flex-start; background: var(--surface-2); border-left: 2px solid var(--accent); border-bottom-left-radius: 4px; }
+  .msg .meta { display: block; margin-top: 6px; font: 11px var(--mono); color: var(--faint); }
   .compose { display: flex; gap: 8px; }
   .compose input { flex: 1; }
-  #gate { max-width: 560px; margin: 40px auto; }
-  #gate p { color: var(--dim); }
-  #gate code { font-family: var(--mono); color: var(--cyan); }
-  details summary { cursor: pointer; color: var(--dim); font-family: var(--mono); font-size: 12px; }
-  .tools { columns: 2; font: 12px var(--mono); color: var(--dim); margin: 8px 0 0; padding-left: 16px; }
-  @media (max-width: 700px) { .tools { columns: 1; } .item { grid-template-columns: 80px 1fr; } .item .s { grid-column: 2; } }
+
+  #gate { max-width: 560px; margin: 28px auto; }
+  #gate h1 { margin: 0 0 8px; font: 600 26px/1.2 var(--serif); }
+  #gate p { color: var(--muted); }
+  #gate code { font: 13px var(--mono); color: var(--accent); }
+  details summary { cursor: pointer; color: var(--muted); font: 12px var(--mono); padding: 6px 0; }
+  .tools { columns: 2; font: 12px var(--mono); color: var(--muted); margin: 6px 0 0; padding-left: 16px; }
+  @media (max-width: 700px) {
+    main { grid-template-columns: 1fr; }
+    .tools { columns: 1; }
+    .item { grid-template-columns: 80px 1fr; } .item .s { grid-column: 2; }
+    .brand .wordmark { font-size: 17px; letter-spacing: .36em; }
+  }
 </style>
 </head>
 <body>
 <header>
-  <div class="wordmark">J.A.R.V.I.S.<small id="tagline">just a rather very intelligent system</small></div>
-  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+  <div class="brand">
+    <span class="dot" aria-hidden="true"></span>
+    <div><span class="wordmark">JARVIS</span><small>J.A.R.V.I.S. · just a rather very intelligent system</small></div>
+  </div>
+  <div class="controls">
     <span class="pill" id="ready">connecting…</span>
     <span class="pill" id="who" hidden></span>
-    <button id="refresh" title="Refresh every panel">refresh</button>
-    <button id="forget" title="Forget the token in this browser" hidden>sign out</button>
+    <button class="ghost" id="refresh" title="Refresh every panel">Refresh</button>
+    <button class="ghost" id="forget" title="Forget the token in this browser" hidden>Sign out</button>
   </div>
 </header>
 
+<div class="banner" id="banner" hidden><span class="kicker" id="banner-kicker"></span><span id="banner-text"></span></div>
+
 <section id="gate" hidden>
-  <h2>Authorise this console</h2>
+  <h1>Authorise this console</h1>
   <p>Paste the device token this console should use. It is the same token the phone holds, and it stays in this browser only. From <code>server/</code>:</p>
   <p><code>uv run python -m scripts.mint_token</code></p>
   <textarea id="token" rows="3" placeholder="eyJhbGciOi…"></textarea>
-  <p style="display:flex;gap:8px;align-items:center"><button id="authorise">authorise</button><span id="gate-error" class="bad"></span></p>
+  <p style="display:flex;gap:12px;align-items:center"><button class="primary" id="authorise">Authorise</button><span id="gate-error" class="bad"></span></p>
 </section>
 
 <main id="panels" hidden>
   <section>
-    <h2>Systems <span class="meta" id="systems-meta"></span></h2>
-    <div id="systems"></div>
+    <h2>Today <span class="meta" id="today-meta"></span></h2>
+    <div class="core" id="core">
+      <svg viewBox="0 0 232 232" width="232" height="232" aria-hidden="true">
+        <g id="ticks"></g>
+        <circle class="ring-line soft" cx="116" cy="116" r="110"></circle>
+        <circle class="ring-line" cx="116" cy="116" r="93"></circle>
+        <circle class="ring-line soft" cx="116" cy="116" r="66"></circle>
+        <path class="ring-track" id="ring-track"></path>
+        <path class="ring-fill" id="ring-fill"></path>
+      </svg>
+      <div class="inner">
+        <div class="kicker accent" id="core-kicker">connecting</div>
+        <div class="title" id="core-title">—</div>
+        <div class="big" id="core-big">—</div>
+        <div class="sub" id="core-sub"></div>
+      </div>
+    </div>
+    <div class="semester" id="semester" hidden>
+      <div class="line"><span class="kicker" id="semester-label"></span><span class="kicker" id="semester-left"></span></div>
+      <div class="bar"><i id="semester-fill" style="width:0"></i></div>
+    </div>
+    <div id="today"></div>
   </section>
   <section>
-    <h2>Today <span class="meta" id="today-meta"></span></h2>
-    <div id="today"></div>
+    <h2>Systems <span class="meta" id="systems-meta"></span></h2>
+    <div id="systems"></div>
   </section>
   <section>
     <h2>Papers read <span class="meta" id="papers-meta"></span></h2>
@@ -93,11 +185,11 @@
     <div id="jobs"></div>
   </section>
   <section class="wide">
-    <h2>Console <span class="meta" id="chat-meta"></span></h2>
+    <h2>Jarvis <span class="meta" id="chat-meta"></span></h2>
     <div id="log"></div>
     <form class="compose" id="compose">
-      <input id="say" placeholder="Ask, or tell him to do something…" autocomplete="off">
-      <button id="send">send</button>
+      <input id="say" placeholder="Message" autocomplete="off">
+      <button class="primary" id="send">Send</button>
     </form>
   </section>
   <section class="wide">
@@ -133,7 +225,62 @@
     return response.json();
   }
 
+  // --- the ring: wake 07:00 to sleep 23:30, the planner's own shape ---------
+  const C = 116, TRACK = 101, START = 130, SWEEP = 280;
+  const polar = (deg, r) => { const a = deg * Math.PI / 180; return [C + r * Math.cos(a), C + r * Math.sin(a)]; };
+  function arc(sweep) {
+    if (sweep <= 0) return "";
+    const [x0, y0] = polar(START, TRACK), [x1, y1] = polar(START + Math.min(sweep, 359.9), TRACK);
+    return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${TRACK} ${TRACK} 0 ${sweep > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+  }
+  function ticks() {
+    let html = "";
+    for (let i = 0; i < 24; i++) {
+      const len = i % 6 === 0 ? 10 : 6, r0 = TRACK + 13, [x0, y0] = polar(i * 15 - 90, r0), [x1, y1] = polar(i * 15 - 90, r0 - len);
+      html += `<line class="tick" x1="${x0.toFixed(2)}" y1="${y0.toFixed(2)}" x2="${x1.toFixed(2)}" y2="${y1.toFixed(2)}"></line>`;
+    }
+    $("ticks").innerHTML = html;
+    $("ring-track").setAttribute("d", arc(SWEEP));
+  }
+  function dayProgress(now) {
+    const wake = new Date(now); wake.setHours(7, 0, 0, 0);
+    const sleep = new Date(now); sleep.setHours(23, 30, 0, 0);
+    return Math.max(0, Math.min(1, (now - wake) / (sleep - wake)));
+  }
+  const countdown = (ms) => {
+    const m = Math.max(0, Math.round(ms / 60000));
+    return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m` : `${m}m`;
+  };
+  function core(focus) {
+    const now = new Date();
+    const items = (focus?.items || []).filter((it) => it.status !== "skipped");
+    const live = items.find((it) => new Date(it.start_at) <= now && now < new Date(it.end_at));
+    const next = items.find((it) => new Date(it.start_at) > now);
+    const fill = $("ring-fill");
+    fill.setAttribute("d", arc(SWEEP * dayProgress(now)));
+    fill.classList.toggle("live", Boolean(live));
+    if (live) {
+      $("core-kicker").textContent = "Now · " + live.kind.replace(/_/g, " ");
+      $("core-title").textContent = live.title; $("core-big").textContent = countdown(new Date(live.end_at) - now);
+      $("core-sub").textContent = "until " + hhmm(live.end_at);
+    } else if (next) {
+      $("core-kicker").textContent = "Next up";
+      $("core-title").textContent = next.title; $("core-big").textContent = countdown(new Date(next.start_at) - now);
+      $("core-sub").textContent = "at " + hhmm(next.start_at);
+    } else {
+      $("core-kicker").textContent = "Nothing scheduled";
+      $("core-title").textContent = "Your day is open"; $("core-big").textContent = "—";
+      $("core-sub").textContent = focus?.generated_at ? `${focus.free_minutes} free minutes` : "no plan built yet";
+    }
+  }
+
   // --- readiness: public, so it renders before any token is known ----------
+  function banner(kind, kicker, text) {
+    const el = $("banner");
+    if (!kind) { el.hidden = true; return; }
+    el.className = "banner " + kind; el.hidden = false;
+    $("banner-kicker").textContent = kicker; $("banner-text").textContent = text;
+  }
   async function readiness() {
     const pill = $("ready");
     try {
@@ -141,9 +288,13 @@
       const body = await response.json();
       pill.textContent = body.status;
       pill.className = "pill " + body.status;
+      const failing = Object.entries(body.checks || {}).filter(([, c]) => !c.ok);
+      if (failing.length) banner("warn", body.status, failing.map(([k, c]) => `${k}: ${c.detail || "not ready"}`).join(" · "));
+      else banner(null);
       return body;
     } catch (_) {
       pill.textContent = "offline"; pill.className = "pill offline";
+      banner("danger", "offline", "The server is not answering. Showing nothing rather than something stale.");
       return null;
     }
   }
@@ -168,16 +319,38 @@
     $("systems-meta").textContent = new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
   }
 
+  async function semester() {
+    const el = $("semester");
+    try {
+      const list = await api("/academics/semesters");
+      const current = list.find((s) => s.is_current) || list[0];
+      if (!current) { el.hidden = true; return; }
+      let label = current.label;
+      let left = "";
+      if (current.starts_on && current.ends_on) {
+        const day = 86400000, start = new Date(current.starts_on), end = new Date(current.ends_on), now = new Date();
+        const weeks = Math.max(1, Math.round((end - start) / (7 * day)));
+        const week = Math.min(weeks, Math.max(1, Math.floor((now - start) / (7 * day)) + 1));
+        label += ` · week ${week} of ${weeks}`;
+        left = `${Math.max(0, Math.ceil((end - now) / day))} days left`;
+        $("semester-fill").style.width = `${Math.max(0, Math.min(100, ((now - start) / (end - start)) * 100)).toFixed(1)}%`;
+      }
+      $("semester-label").textContent = label; $("semester-left").textContent = left;
+      el.hidden = false;
+    } catch (_) { el.hidden = true; }
+  }
+
   async function today() {
     const el = $("today");
     try {
       const focus = await api("/planner/today");
-      $("today-meta").textContent = `${focus.plan_date} · ${focus.scheduled_minutes} min planned · ${focus.free_minutes} free · ${focus.reviews_due} reviews due`;
-      if (!focus.items?.length) { el.innerHTML = `<p class="empty">Nothing planned for today yet.</p>`; return; }
+      core(focus);
+      $("today-meta").textContent = `${focus.scheduled_minutes} min planned · ${focus.free_minutes} free · ${focus.reviews_due} reviews due`;
+      if (!focus.items?.length) { el.innerHTML = ""; return; }
       el.innerHTML = focus.items.map((it) =>
         `<div class="item"><span class="t">${hhmm(it.start_at)}–${hhmm(it.end_at)}</span><span>${esc(it.title)}<br><span class="mute">${esc(it.kind)}${it.reasons?.length ? " · " + esc(it.reasons[0]) : ""}</span></span><span class="s tag ${it.status === "done" ? "ok" : it.status === "skipped" ? "warn" : ""}">${esc(it.status)}${it.locked ? " · locked" : ""}</span></div>`
       ).join("");
-    } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
+    } catch (e) { core(null); el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
   }
 
   function paperStatus(q) {
@@ -198,7 +371,7 @@
       let html = "";
       for (const course of courses) {
         const mine = paperDocs.filter((d) => d.course_id === course.id);
-        html += `<div class="unit">${esc(course.code)} <span class="mute">${esc(course.title || "")}</span></div>`;
+        html += `<div class="unit">${esc(course.code)}<span class="mute">${esc(course.title || "")}</span></div>`;
         if (!mine.length) { html += `<div class="paper"><span class="name empty">no papers uploaded</span></div>`; continue; }
         for (const d of mine) {
           uploaded += 1; if (d.questions) read += 1; toCheck += d.questions?.needs_review || 0;
@@ -265,8 +438,9 @@
     if (!message) return;
     input.value = ""; $("send").disabled = true;
     say("you", message);
-    const pending = say("jarvis", "…", "thinking — the local model takes a while on this machine");
+    const pending = say("jarvis", "…", "thinking");
     const started = Date.now();
+    const tick = setInterval(() => { pending.lastChild.textContent = `thinking · ${Math.round((Date.now() - started) / 1000)}s`; }, 1000);
     try {
       const body = { message };
       if (conversationId) body.conversation_id = conversationId;
@@ -281,13 +455,13 @@
       jobs();
     } catch (e) {
       pending.textContent = "That did not go through: " + e.message; pending.classList.add("bad");
-    } finally { $("send").disabled = false; input.focus(); }
+    } finally { clearInterval(tick); $("send").disabled = false; input.focus(); }
   });
 
   // --- lifecycle ------------------------------------------------------------
   async function refreshAll() {
     const ready = await readiness();
-    await Promise.all([systems(ready), today(), papers(), jobs(), progress()]);
+    await Promise.all([systems(ready), today(), semester(), papers(), jobs(), progress()]);
   }
 
   async function enter() {
@@ -297,7 +471,7 @@
       $("gate").hidden = true; $("panels").hidden = false;
       await refreshAll();
       setInterval(async () => { const r = await readiness(); systems(r); jobs(); }, 30000);
-      setInterval(() => { today(); papers(); progress(); }, 120000);
+      setInterval(() => { today(); semester(); papers(); progress(); }, 120000);
     } catch (e) {
       token = null; try { localStorage.removeItem(KEY); } catch (_) {}
       $("gate").hidden = false; $("panels").hidden = true;
@@ -315,6 +489,7 @@
   $("forget").addEventListener("click", () => { token = null; try { localStorage.removeItem(KEY); } catch (_) {} location.reload(); });
   $("refresh").addEventListener("click", refreshAll);
 
+  ticks();
   readiness();
   if (token) enter(); else $("gate").hidden = false;
 })();
