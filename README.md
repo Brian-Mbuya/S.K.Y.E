@@ -113,6 +113,36 @@ mismatch when it sees one, but running this is what fixes it. It stops before
 pulling or rebuilding anything if `JARVIS_JWT_SECRET` or `EMBEDDING_MODEL` is
 missing from `server/.env` (or the shell environment).
 
+**Host-run server (when the image cannot be built):** the compose stack is
+the deployment, but an image build pulls ~120 MB through Docker's network
+path, and on a slow link that is hours. Until then the same API runs on the
+host as a logon task, on the loopback only, and Tailscale Serve is what the
+phone reaches:
+
+```bash
+powershell -ExecutionPolicy Bypass -File scripts/install-jarvis-server.ps1
+```
+
+```bash
+tailscale serve --bg 8000
+```
+
+The phone's base URL is then `https://<machine>.<tailnet>.ts.net` — no port,
+no firewall rule, tailnet only. Log: `server/logs/server.log`. Remove the task
+with `Unregister-ScheduledTask -TaskName "Jarvis server"`; stop serving with
+`tailscale serve --https=443 off`.
+
+**Bulk ingest:** a folder of papers goes in the way an upload would, in one go
+— original kept, pages read, chunks indexed, questions read from the print —
+linked to the unit each filename starts with:
+
+```bash
+cd server && uv run python -m scripts.ingest_folder "B:/past papers/cosc 434" --apply
+```
+
+Dry run without `--apply`; `--classify` adds the model's document-type guess
+(minutes per file on a CPU).
+
 **Dev loop (DB in Docker, app via uv for hot reload):**
 
 ```bash

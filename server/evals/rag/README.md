@@ -48,6 +48,21 @@ docker compose -f docker/docker-compose.yml --env-file server/.env exec -T serve
 docker compose -f docker/docker-compose.yml --env-file server/.env exec -T server uv run python -m evals.rag run
 ```
 
+Two flags on `run` exist for the retriever alone. `--retrieval-only` scores
+hit@k and nothing else — it needs embeddings, not the model, so it is what to
+run on a host with no key and a slow CPU. `--scan-all` scores every chunk
+instead of the index candidates (the pre-M8 path); the two must agree on a
+corpus smaller than the candidate cap and may differ above it, and the diff is
+the cost of pruning. From `server/` on the host:
+
+```bash
+uv run python -m evals.rag run --retrieval-only
+```
+
+```bash
+uv run python -m evals.rag run --retrieval-only --scan-all
+```
+
 `suggest` drafts candidates from the real corpus and writes
 `candidates-review.md` to read. It never touches a case you have already
 approved. `run` writes `results.json` and `results.md`.

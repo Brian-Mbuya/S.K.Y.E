@@ -41,7 +41,7 @@ is exactly where a wrong name costs the most.
 | M4b | Android app, offline-first | Partial — the offline half is done, sensors are not |
 | M6 | Ingestion → OCR → extraction → correction → F1 eval | **The FYP core.** Partly built |
 | M7 | FSRS review queue + time-blocker | Done 2026-09-19 — queue existed; the blocker now plans due reviews |
-| M8 | Hybrid retrieval (RRF) over notes + past papers | Not started |
+| M8 | Hybrid retrieval (RRF) over notes + past papers | Done 2026-09-19 — the indexes choose the candidates; naming a file ranks it first |
 | M9 | Topic ratings, gated on ≥100 verified attempts | Not started; server already enforces the gate |
 
 **What does not exist that people assume does:**
@@ -501,6 +501,31 @@ Scope: fuse, evaluate, and only then consider a reranker — ADR discipline says
 no reranker until an eval justifies one.
 
 **Blocked by nothing.** This is the most self-contained remaining milestone.
+
+**Done (2026-09-19).** RRF over two rankings had existed since Phase 5, but
+both rankings were computed in Python over *every* chunk in the corpus, and
+the `tsv` GIN and IVFFlat indexes from the M3 migration were never read. Now
+on Postgres the lexical candidates come from `plainto_tsquery` + `ts_rank_cd`
+(stemmed: "indexes" finds "index") and the vector candidates from pgvector's
+cosine operator, each capped at 30, plus every chunk of a document the
+question names; only that union is fused and diversified, so a search no
+longer grows with the library. On SQLite — the test database — every chunk is
+a candidate and the same fusion ranks it.
+
+Evaluated on the 40-case RAG benchmark with `--retrieval-only` (no model) on
+a 30-paper / 134-chunk corpus, index candidates against the old full scan:
+identical hit@6 before any other change (9/28 both), which is the property
+that mattered. The low absolute number found a real bug at library size:
+"named document" had meant *any filename token the other files lack*, and
+with six units in the library every COSC file was "named" by any question
+mentioning a unit. Named now means the question contains the file's whole
+name, and a named file's pages rank first. 9 → 13 of 28. Of the 15 left, 10
+expect documents this corpus does not hold (the old node's roadmap file and
+two photos) and 5 ask about "this exam paper" without naming one — a
+benchmark authoring gap its README already describes, not a retrieval one.
+Every case that names its file hits. Not done: a reranker (the eval does not
+justify one), and `service.hybrid_search` over notes and memories still scans
+in Python — those tables are tiny and a single user's.
 
 ### Phase 9 — Topic ratings
 

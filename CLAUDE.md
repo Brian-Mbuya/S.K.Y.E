@@ -282,7 +282,10 @@ re-litigate them:
 - [x] **M7** — **FSRS** review queue (py-fsrs, default params) + greedy time-blocker (if-then
   intentions). Due reviews are a planner candidate kind (`review`, one block per unit, earliest
   due date as deadline, minutes clamped to one sitting); verified questions only. `p7-v2`.
-- [ ] **M8** — hybrid retrieval (RRF) over notes + past papers.
+- [x] **M8** — hybrid retrieval (RRF) over notes + past papers. On Postgres the `tsv`/pgvector
+  indexes choose the candidates (top 30 each + any named file); the same fusion ranks them on
+  every engine. Naming a file means the question contains its whole name; its pages rank first.
+  Benchmark: `evals.rag run --retrieval-only [--scan-all]`; no reranker (the eval does not ask for one).
 - [ ] **M9** — topic ratings (Elo/Bayesian) — **gated: only once ≥100 verified attempts exist**.
 - **v4:** voice, earbud triggers, Windows OS agent, local Qwen3, proactivity.
 
