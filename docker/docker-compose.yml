@@ -66,6 +66,7 @@ services:
       # Ambient pivot: Jarvis runs. The image never reads server/.env, so a
       # setting not named here cannot reach the container at all.
       PROACTIVE_ENABLED: ${PROACTIVE_ENABLED:-1}
+      FULL_CONTEXT_MODE: ${FULL_CONTEXT_MODE:-1}
       PROACTIVE_INTERVAL_SECONDS: ${PROACTIVE_INTERVAL_SECONDS:-600}
       BRIEF_INTERVAL_SECONDS: ${BRIEF_INTERVAL_SECONDS:-900}
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-gemini}
