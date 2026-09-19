@@ -1477,6 +1477,9 @@ class Recommendation(Base):
     # What happened afterwards, independent of what the user tapped.
     objective_outcome: Mapped[Any] = mapped_column(JSON, default=dict)
     reward: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # The shadow prediction made for this nudge ("will he act on it?"), so the
+    # response can become its outcome. Null on plain silences.
+    prediction_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
 
 class CommandJob(Base):
