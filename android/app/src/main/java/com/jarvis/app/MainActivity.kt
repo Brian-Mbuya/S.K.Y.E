@@ -55,7 +55,7 @@ import com.jarvis.app.ui.SetupScreen
 import com.jarvis.app.ui.StudyScreen
 import com.jarvis.app.capture.CaptureBar
 import com.jarvis.app.capture.CaptureViewModel
-import com.jarvis.app.sensors.BatteryWorker
+import com.jarvis.app.sensors.SensorWorker
 import com.jarvis.app.ui.SignalsScreen
 import com.jarvis.app.ui.TodayScreen
 import com.jarvis.app.ui.jarvis.JarvisOverlayViewModel
@@ -126,8 +126,8 @@ private fun RootScaffold() {
                 if (!api.onboarding("Bearer $token").complete) tab = Tab.Setup
             }
         }
-        // The battery reading on open, if that signal is on.
-        if (app.container.sensors.batteryEnabled.first()) BatteryWorker.enqueue(app)
+        // One round of readings on open; each sensor checks its own toggle.
+        SensorWorker.enqueue(app)
     }
     val capture: CaptureViewModel =
         viewModel(factory = viewModelFactory { initializer { CaptureViewModel(app.container) } })
@@ -255,6 +255,9 @@ private fun RootScaffold() {
                             TodayScreen(
                                 onOpenStudy = { openDetail(Detail.Study) },
                                 onOpenSettings = { openDetail(Detail.Settings) },
+                                onOpenSetup = { step ->
+                                    tab = if (step == "signals") Tab.Signals else Tab.Setup
+                                },
                             )
                         Tab.Signals -> SignalsScreen()
                         Tab.Setup ->

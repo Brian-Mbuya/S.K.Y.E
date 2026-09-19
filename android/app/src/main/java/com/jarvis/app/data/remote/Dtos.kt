@@ -678,6 +678,8 @@ data class ContextEventIn(
     @SerialName("occurred_at") val occurredAt: String,
     @SerialName("privacy_class") val privacyClass: String = "behavioural",
     val features: JsonObject,
+    /** Which app, for notification-shaped sources. `package` is a Kotlin keyword. */
+    @SerialName("package") val packageName: String? = null,
     @SerialName("schema_version") val schemaVersion: Int = 1,
 )
 
@@ -749,3 +751,12 @@ data class BriefDto(
     @SerialName("generated_at") val generatedAt: String? = null,
     val stale: Boolean = false,
 )
+
+@Serializable
+data class NudgeFeedbackIn(
+    /** accepted | dismissed | ignored | stop_this */
+    val response: String,
+)
+
+@Serializable
+data class NudgeFeedbackDto(val id: String, val response: String? = null, val reward: Double? = null)

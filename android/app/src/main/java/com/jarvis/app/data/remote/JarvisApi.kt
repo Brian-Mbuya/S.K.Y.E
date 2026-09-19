@@ -372,4 +372,12 @@ interface JarvisApi {
 
     @GET("brief/today")
     suspend fun briefToday(@Header("Authorization") auth: String): BriefDto
+
+    /** What the user did about a nudge. A dismissal is a signal, not a swipe. */
+    @POST("learning/recommendations/{id}/feedback")
+    suspend fun nudgeFeedback(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+        @Body body: NudgeFeedbackIn,
+    ): NudgeFeedbackDto
 }
