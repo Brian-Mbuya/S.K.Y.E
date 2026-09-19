@@ -62,12 +62,41 @@ async def brain_unavailable(
     session: AsyncSession, settings: Settings, role: str = "default"
 ) -> str | None:
     """``unavailable_reason`` against the live models table."""
-    return unavailable_reason(await load_models(session), settings, role)
+    return unavailable_reason(await load_models(session, settings), settings, role)
 
 
-async def load_models(session: AsyncSession) -> dict[str, ModelSpec]:
+# The one placeholder a row may carry. The `models` table is shared by every
+# runtime that opens the database — the compose container, where the host's
+# Ollama is ``host.docker.internal``, and the host dev loop, where it is
+# ``localhost`` — and a literal address is right in only one of them. So the
+# row says "wherever this runtime's Ollama is" and each runtime answers from
+# its own ``OLLAMA_BASE_URL``. Nothing else is expanded.
+OLLAMA_PLACEHOLDER = "${OLLAMA_BASE_URL}"
+
+
+def expand_params(params: Mapping[str, Any], settings: Settings) -> dict[str, Any]:
+    return {
+        key: (
+            value.replace(OLLAMA_PLACEHOLDER, settings.ollama_base_url)
+            if isinstance(value, str)
+            else value
+        )
+        for key, value in params.items()
+    }
+
+
+async def load_models(
+    session: AsyncSession, settings: Settings | None = None
+) -> dict[str, ModelSpec]:
+    if settings is None:
+        from app.config import get_settings
+
+        settings = get_settings()
     rows = (await session.execute(select(Model))).scalars().all()
-    specs = {row.role: ModelSpec(row.model_string, dict(row.params or {})) for row in rows}
+    specs = {
+        row.role: ModelSpec(row.model_string, expand_params(row.params or {}, settings))
+        for row in rows
+    }
     if "default" not in specs:
         raise RuntimeError("models table has no 'default' role; run migrations")
     return specs
@@ -77,4 +106,6 @@ async def build_brain(session: AsyncSession, settings: Settings) -> BrainProvide
     # Local import avoids a module-load cycle (provider imports ModelSpec above).
     from app.brain.provider import BrainProvider
 
-    return BrainProvider(models=await load_models(session), api_key=settings.gemini_api_key)
+    return BrainProvider(
+        models=await load_models(session, settings), api_key=settings.gemini_api_key
+    )
