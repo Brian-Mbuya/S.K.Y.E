@@ -171,12 +171,21 @@ async def extract_questions(
     document: Document,
     *,
     brain: BrainProvider,
+    read_print: bool = True,
 ) -> list[PastPaperQuestion]:
     """Pull the questions out of one paper and store them, unverified.
+
+    The print is read first (``segment``): a typeset paper says everything the
+    rows need, and reading it costs nothing and is right. The model is the
+    fallback for a paper the print did not yield — a scan, an unusual layout.
+    ``read_print=False`` forces the model path, so the eval can measure it.
 
     Idempotent: re-extracting updates rows in place rather than adding a second
     copy, which would double the marks behind every signal.
     """
+    # Local import: ``segment`` builds this module's output types.
+    from app.academics import segment
+
     pages = list(
         (
             await session.scalars(
@@ -193,14 +202,25 @@ async def extract_questions(
     if not body.strip():
         return []
 
-    result = await brain.reason(
-        [
-            {"role": "system", "content": _EXTRACT},
-            {"role": "user", "content": f"Paper: {document.filename}\n\n{body[:40000]}"},
-        ],
-        response_model=ExtractedPaper,
-        role="extraction",
+    review: frozenset[str] = frozenset()
+    reading = (
+        segment.read_paper([(page.page_no, page.text or "") for page in pages])
+        if read_print
+        else None
     )
+    if reading is not None:
+        result = reading.paper
+        review = reading.verdict.review
+        logger.info("papers: %s read from print: %s", document.filename, reading.verdict.summary)
+    else:
+        result = await brain.reason(
+            [
+                {"role": "system", "content": _EXTRACT},
+                {"role": "user", "content": f"Paper: {document.filename}\n\n{body[:40000]}"},
+            ],
+            response_model=ExtractedPaper,
+            role="extraction",
+        )
 
     existing = {
         (row.question_number, row.subpart): row
@@ -252,8 +272,9 @@ async def extract_questions(
         row.section = clean_section(question.section)
         row.optional = optional_sections.get(row.section or "", False)
         # A question with no marks cannot carry weight in the signal, so it is
-        # flagged for a human rather than silently counted as zero.
-        row.needs_review = question.marks is None
+        # flagged for a human rather than silently counted as zero — as is one
+        # whose printed parts did not add up to its printed total.
+        row.needs_review = question.marks is None or key[0] in review
         stored.append(row)
 
     # Rows the new pass did not produce are retired rather than left behind.
@@ -738,6 +759,77 @@ async def extraction_confidence(
             1 for m in mappings if not m.verified_by_user and m.confidence < REVIEW_BELOW
         ),
     )
+
+
+@dataclass
+class PaperRead:
+    """One paper as Jarvis has it: read, checked, or still waiting for a human."""
+
+    document_id: str
+    filename: str
+    year: int | None
+    rows: int
+    needs_review: int
+    verified: int
+    marks: int
+
+
+async def papers_read(
+    session: AsyncSession,
+    user_id: str,
+    course_id: str,
+    *,
+    scope: CorpusScope = CorpusScope.PRODUCTION,
+) -> list[PaperRead]:
+    """Every paper of the unit and what was read from it, newest sitting first.
+
+    A paper with no rows was ingested but not read — a scan the print did not
+    yield and the model could not either, or one still processing. It is listed
+    so the gap is visible rather than the paper quietly not counting.
+    """
+    documents = list(
+        (
+            await session.scalars(
+                select(Document)
+                .where(
+                    Document.user_id == user_id,
+                    Document.course_id == course_id,
+                    Document.doc_type.in_(("past_paper", "cat")),
+                    Document.deleted_at.is_(None),
+                    document_filter(scope),
+                )
+                .order_by(Document.year.desc().nulls_last(), Document.created_at.desc())
+            )
+        ).all()
+    )
+    if not documents:
+        return []
+    questions = list(
+        (
+            await session.scalars(
+                select(PastPaperQuestion).where(
+                    PastPaperQuestion.document_id.in_([d.id for d in documents]),
+                    PastPaperQuestion.deleted_at.is_(None),
+                )
+            )
+        ).all()
+    )
+    by_document: dict[str, list[PastPaperQuestion]] = {}
+    for question in questions:
+        by_document.setdefault(question.document_id, []).append(question)
+    return [
+        PaperRead(
+            document_id=document.id,
+            filename=document.filename,
+            year=document.year or max((q.year for q in rows if q.year), default=None),
+            rows=len(rows),
+            needs_review=sum(1 for q in rows if q.needs_review),
+            verified=sum(1 for q in rows if q.verified_by_user),
+            marks=sum(q.marks or 0 for q in rows),
+        )
+        for document in documents
+        for rows in [by_document.get(document.id, [])]
+    ]
 
 
 async def review_queue(
