@@ -8,10 +8,14 @@
 | 1 — switch on | `PROACTIVE_ENABLED=1` is the documented default (2026-09-19) | Today · Signals · Setup; chat tab, orb and "Ask about this block" removed, code dormant (2026-09-20) |
 | 2 — write path | `POST/PATCH/DELETE /reminders`, idempotent on `event_id` (2026-09-19) | `JarvisApi` writes, outbox kinds, capture bar with the regex parser (7 tests) (2026-09-20) |
 | 3a — battery | `CHARGE_NOW` / `UNUSUAL_DRAIN` / `UNPLUG` rules on the `device` source (2026-09-19) | Signals toggle → consent → 15-min worker publishes `device` features (2026-09-20) |
-| 3b–3e | `LEAVE_FOR_CLASS`, `DISTRACTION_MINUTES`, `FINANCIAL_WARNING` already exist; 3d is covered by quiet hours (22:30–07:00) | **not started** |
-| 4 — UI | `GET /learning/log` for "What Jarvis did", silences included (2026-09-19) | Setup has the verification card; wake meter, alerts, Now card, the log and swipe-verify: **not started** |
+| 3b–3e | `LEAVE_FOR_CLASS` and `DISTRACTION_MINUTES` read what the phone now sends; 3d is quiet hours; `FINANCIAL_WARNING` is an action with **no rule yet** (weekly spend vs average, balance floor) | Wi-Fi → place table, location, usage by category, screen, notification listener with M-Pesa parsing (2026-09-20) |
+| 4 — UI | `GET /learning/log` for "What Jarvis did", silences included (2026-09-19) | Today: wake meter, brief, alerts, Did it / Not now with the why, reminders, the log (2026-09-20). Swipe-verify: **not started** |
 | 5 — the one LLM job | `daily_briefs` + tick after 05:00 + `GET /brief/today` (2026-09-19); an empty day is written plainly, the model is not asked — the 1.7B invented deadlines from nothing on its first run | Today card: **not started** |
 | learns / adapts / predicts | every approved nudge gets a shadow prediction; the response scores it; calibration gate unchanged (2026-09-19) | — |
+
+**Full Context Mode (ADR 0012) accepted 2026-09-20** — Brian: "stop limiting him". Every source permitted unless turned off, raw keys accepted, `location`/`wifi`/`wearable`/`calendar` added; the manifest declares every grant and Signals has "Allow everything". The strict boundary is the same code with `FULL_CONTEXT_MODE=0`.
+
+**Brian's profile** (the ChatGPT-written JSON, kept at `C:/JarvisAI/profile/`, not in git) is in memory: 80 rows via `scripts/import_profile.py`, profile facts timeless, semester facts expiring 2027-01-01, each a stated claim with its source. The brief reads his communication preferences.
 
 **The phone's feature names** (source `device`): `battery_pct`, `charging`,
 `drain_pct_per_hour`, `plugged_full_minutes`; (source `screen`): `screen_on`;
