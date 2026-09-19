@@ -6,6 +6,7 @@ development). Secrets never live in code — see CLAUDE.md non-negotiable #4.
 
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -130,6 +131,17 @@ class Settings(BaseSettings):
     ingest_tesseract_min_chars: int = 40
     # A page read with less confidence than this is flagged for human review.
     ingest_review_confidence: float = 0.75
+
+    @field_validator("jarvis_jwt_secret")
+    @classmethod
+    def secret_is_set(cls, value: str) -> str:
+        # Refused here, at boot, rather than by PyJWT on the first request.
+        # Compose hands an unset JARVIS_JWT_SECRET to the container as "", and
+        # a server that starts, reports /healthz ok, and then cannot sign or
+        # verify a single token is worse than one that never came up.
+        if not value.strip():
+            raise ValueError("JARVIS_JWT_SECRET is not set")
+        return value
 
 
 @lru_cache

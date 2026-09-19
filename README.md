@@ -70,6 +70,15 @@ Send it as `Authorization: Bearer <token>`.
 
 ```bash
 docker compose --env-file server/.env -f docker/docker-compose.yml up -d --build
+```
+
+The `server` container applies migrations then serves on `:8000`; `db` is
+Postgres/pgvector; `storage` is MinIO (pulled from `quay.io`, not Docker Hub);
+`backup` runs the nightly dump. `--env-file` supplies `JARVIS_JWT_SECRET` and
+`EMBEDDING_MODEL` for the compose substitution. Neither is guarded in the
+compose file itself (a guard there would also block the dev loop below): the
+server refuses to boot with an empty `JARVIS_JWT_SECRET`, and the deploy script
+refuses to run without either.
 
 ### Deploying an update
 
@@ -81,12 +90,9 @@ Pull, rebuild, migrate, record the change. The phone updates itself over the
 air and the server does not, so this is the half that has to be remembered —
 and forgetting it is how the app ends up months ahead of the backend it talks
 to, with Jarvis confidently describing an outdated toolset. Today now names the
-mismatch when it sees one, but running this is what fixes it.
-```
-
-The `server` container applies migrations then serves on `:8000`; `db` is
-Postgres/pgvector; `backup` runs the nightly dump. `--env-file` supplies
-`JARVIS_JWT_SECRET` for the compose substitution.
+mismatch when it sees one, but running this is what fixes it. It stops before
+pulling or rebuilding anything if `JARVIS_JWT_SECRET` or `EMBEDDING_MODEL` is
+missing from `server/.env` (or the shell environment).
 
 **Dev loop (DB in Docker, app via uv for hot reload):**
 
@@ -94,6 +100,9 @@ Postgres/pgvector; `backup` runs the nightly dump. `--env-file` supplies
 docker compose -f docker/docker-compose.yml up -d db
 cd server && uv run uvicorn app.main:app --reload
 ```
+
+`db` alone needs no `--env-file` and no variables; the hot-reload server reads
+`server/.env` itself.
 
 - `GET /healthz` → `{"status":"ok","version":...}` (public liveness)
 - `GET /readyz` → per-subsystem readiness: database, model config, model IDs, embeddings (public)
