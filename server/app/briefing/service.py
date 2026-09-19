@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.brain.provider import BrainProvider
 from app.memory.recall import user_timezone
-from app.models import Assessment, Course, DailyBrief, StudySession
+from app.models import Assessment, Course, DailyBrief, Memory, StudySession
 from app.planner.service import classes_on, reviews_due
 
 logger = logging.getLogger(__name__)
@@ -159,17 +159,40 @@ def plain_text(facts: dict[str, Any]) -> str:
     return " ".join(parts)
 
 
-def _prompt(facts: dict[str, Any]) -> list[dict[str, str]]:
+# Memories that describe how the owner wants to be spoken to. Written by the
+# profile import as "user profile · communication preferences · …".
+VOICE_PREFIX = "user profile · communication preferences"
+
+
+async def voice(session: AsyncSession, user_id: str) -> str:
+    """The owner's stated communication preferences, or "" when none are stored."""
+    rows = (
+        (
+            await session.execute(
+                select(Memory.content).where(
+                    Memory.user_id == user_id,
+                    Memory.valid_to.is_(None),
+                    Memory.content.like(f"{VOICE_PREFIX}%"),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return "\n".join(row.removeprefix(VOICE_PREFIX).strip(" ·") for row in rows)
+
+
+def _prompt(facts: dict[str, Any], voice_notes: str = "") -> list[dict[str, str]]:
+    system = (
+        "You write a morning brief for one student, from the facts given and nothing "
+        f"else. At most {MAX_WORDS} words, second person, plain sentences, no headings, "
+        "no advice that is not implied by a deadline. Never invent a time, a unit or "
+        "a number. If a section is empty, leave it out."
+    )
+    if voice_notes:
+        system += "\nHow he wants to be spoken to:\n" + voice_notes
     return [
-        {
-            "role": "system",
-            "content": (
-                "You write a morning brief for one student, from the facts given and nothing "
-                f"else. At most {MAX_WORDS} words, second person, plain sentences, no headings, "
-                "no advice that is not implied by a deadline. Never invent a time, a unit or "
-                "a number. If a section is empty, leave it out."
-            ),
-        },
+        {"role": "system", "content": system},
         {"role": "user", "content": f"Facts:\n{facts}"},
     ]
 
@@ -192,7 +215,7 @@ def nothing_to_phrase(facts: dict[str, Any]) -> bool:
 
 
 async def _write_text(
-    brain: BrainProvider | None, facts: dict[str, Any]
+    brain: BrainProvider | None, facts: dict[str, Any], voice_notes: str = ""
 ) -> tuple[str, str, str | None]:
     """(text, model, error). Falls back to the plain text, and says why."""
     if nothing_to_phrase(facts):
@@ -200,7 +223,9 @@ async def _write_text(
     if brain is None:
         return plain_text(facts), DETERMINISTIC, "no model available"
     try:
-        result = await brain.reason(_prompt(facts), response_model=BriefText, role="cheap")
+        result = await brain.reason(
+            _prompt(facts, voice_notes), response_model=BriefText, role="cheap"
+        )
     except Exception as exc:  # the job must never break the morning
         logger.warning("brief: model failed, writing the facts plainly: %s", exc)
         return plain_text(facts), DETERMINISTIC, f"{type(exc).__name__}: {exc}"[:500]
@@ -254,7 +279,7 @@ async def write_brief(
         return None
 
     facts = await gather(session, user_id, day=today, zone=zone)
-    text, model, error = await _write_text(brain, facts)
+    text, model, error = await _write_text(brain, facts, await voice(session, user_id))
     if existing is None:
         existing = DailyBrief(user_id=user_id, brief_date=today)
         session.add(existing)

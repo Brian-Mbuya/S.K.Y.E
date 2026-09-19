@@ -30,7 +30,7 @@ from app.briefing.service import (
 from app.config import get_settings
 from app.db import Base, get_session
 from app.main import app
-from app.models import Assessment, Course, DailyBrief, StudySession, TimetableEvent
+from app.models import Assessment, Course, DailyBrief, Memory, StudySession, TimetableEvent
 
 NAIROBI = ZoneInfo("Africa/Nairobi")
 DAY = date(2026, 9, 9)  # a Wednesday
@@ -132,6 +132,25 @@ async def test_the_model_writes_it_and_the_facts_are_kept_beside_it(
     assert row.inputs["classes"][0]["label"] == "COSC 451"
     assert brain.calls[0]["role"] == "cheap", "the cheap role: nobody is waiting on it"
     assert "COSC 451" in str(brain.calls[0]["messages"][-1]["content"])
+
+
+async def test_the_brief_is_written_in_his_voice_when_he_has_said_what_that_is(
+    db_session: AsyncSession,
+) -> None:
+    await _semester(db_session)
+    db_session.add(
+        Memory(
+            user_id="brian",
+            content="user profile · communication preferences · style: Direct, Plainspoken, Warm",
+            kind="profile",
+        )
+    )
+    await db_session.commit()
+    brain = _Brain()
+    await write_brief(db_session, "brian", brain=brain, now=MORNING)  # type: ignore[arg-type]
+    system = brain.calls[0]["messages"][0]["content"]
+    assert "How he wants to be spoken to" in system
+    assert "Direct, Plainspoken, Warm" in system
 
 
 async def test_a_failed_model_leaves_true_sentences_and_says_why(
