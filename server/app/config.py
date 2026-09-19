@@ -71,6 +71,12 @@ class Settings(BaseSettings):
     # and does nothing at all until the phone reports a place.
     mobility_interval_seconds: int = 900
 
+    # The morning brief (ambient pivot, phase 5): the one model job nobody
+    # waits on. The tick asks every period whether today's has been written
+    # yet and it is past five; a cron at 05:00 would miss every morning the
+    # Dell was off.
+    brief_interval_seconds: int = 900
+
     # Context retention (7D). Events carry the expiry their consent fixed at
     # write time; this is how often the expired ones are actually deleted. Also
     # runs once at startup, so a host that is rarely up for six hours straight

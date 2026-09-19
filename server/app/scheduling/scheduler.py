@@ -19,6 +19,8 @@ import logging
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 
+from app.brain.model_config import brain_unavailable, build_brain
+from app.briefing.service import write_brief
 from app.config import Settings
 from app.context.service import purge_expired
 from app.db import SessionLocal
@@ -126,6 +128,25 @@ async def _mobility_tick(settings: Settings) -> None:
         logger.warning("mobility tick failed: %s", exc)
 
 
+async def _brief_tick(settings: Settings) -> None:
+    """Write today's brief once it is past five and it has not been written.
+
+    The only model call left that nobody waits on. It is a tick rather than a
+    05:00 cron so a morning the Dell was off is caught up as soon as it is on.
+    """
+    try:
+        async with SessionLocal() as session:
+            brain = None
+            if await brain_unavailable(session, settings, "cheap") is None:
+                brain = await build_brain(session, settings)
+            row = await write_brief(session, settings.jarvis_user_id, brain=brain)
+            await session.commit()
+        if row is not None:
+            logger.info("brief: wrote %s (%s)", row.brief_date, row.model)
+    except Exception as exc:  # the morning must not depend on this
+        logger.warning("brief tick failed: %s", exc)
+
+
 async def start_scheduler(settings: Settings) -> None:
     global _scheduler
     if _scheduler is not None:
@@ -176,6 +197,14 @@ async def start_scheduler(settings: Settings) -> None:
         IntervalTrigger(seconds=settings.mobility_interval_seconds),
         args=[settings],
         id="mobility_tick",
+        replace_existing=True,
+        max_instances=1,
+    )
+    scheduler.add_job(
+        _brief_tick,
+        IntervalTrigger(seconds=settings.brief_interval_seconds),
+        args=[settings],
+        id="brief_tick",
         replace_existing=True,
         max_instances=1,
     )
