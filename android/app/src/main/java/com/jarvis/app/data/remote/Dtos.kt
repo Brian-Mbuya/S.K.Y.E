@@ -3,6 +3,7 @@ package com.jarvis.app.data.remote
 import com.jarvis.app.ui.jarvis.JarvisContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
 @Serializable
 data class HealthDto(val status: String, val version: String)
@@ -630,4 +631,121 @@ data class CapabilitiesDto(val states: Map<String, CapabilityStateDto> = emptyMa
 data class SelfStateDto(
     @SerialName("app_version") val appVersion: String = "",
     @SerialName("served_tools") val servedTools: List<String> = emptyList(),
+)
+
+// --- Ambient pivot ------------------------------------------------------------------
+
+@Serializable
+data class ReminderCreate(
+    val text: String,
+    /** ISO 8601; a naive value is read in [tz]. */
+    @SerialName("fire_at") val fireAt: String,
+    val rrule: String? = null,
+    val tz: String = "Africa/Nairobi",
+    /** The outbox event id: a retry of the same capture is the same reminder. */
+    @SerialName("event_id") val eventId: String? = null,
+)
+
+@Serializable
+data class ReminderUpdate(
+    val text: String? = null,
+    @SerialName("fire_at") val fireAt: String? = null,
+    val rrule: String? = null,
+    val active: Boolean? = null,
+)
+
+@Serializable
+data class ReminderDto(
+    val id: String,
+    val text: String,
+    val rrule: String? = null,
+    val tz: String = "Africa/Nairobi",
+    val dtstart: String,
+    @SerialName("next_fire_at") val nextFireAt: String? = null,
+    val active: Boolean = true,
+    @SerialName("client_event_id") val clientEventId: String? = null,
+)
+
+/**
+ * One observation for the context bus. [features] holds derived values only —
+ * a battery percentage, a place category — never coordinates, names or text.
+ */
+@Serializable
+data class ContextEventIn(
+    @SerialName("event_id") val eventId: String,
+    val source: String,
+    val type: String = "observation",
+    @SerialName("occurred_at") val occurredAt: String,
+    @SerialName("privacy_class") val privacyClass: String = "behavioural",
+    val features: JsonObject,
+    @SerialName("schema_version") val schemaVersion: Int = 1,
+)
+
+@Serializable
+data class ContextBatchIn(
+    @SerialName("device_id") val deviceId: String = "phone",
+    @SerialName("schema_version") val schemaVersion: Int = 1,
+    val events: List<ContextEventIn>,
+)
+
+@Serializable
+data class ContextIngestDto(
+    val accepted: Int = 0,
+    val duplicates: Int = 0,
+    val rejected: Int = 0,
+)
+
+@Serializable
+data class ConsentIn(
+    val source: String,
+    val enabled: Boolean,
+    val purpose: String = "",
+    @SerialName("server_retention_days") val serverRetentionDays: Int = 90,
+    @SerialName("on_device_retention_hours") val onDeviceRetentionHours: Int = 24,
+    @SerialName("package_allowlist") val packageAllowlist: List<String> = emptyList(),
+)
+
+@Serializable
+data class ConsentRowDto(
+    val source: String,
+    val enabled: Boolean,
+    @SerialName("upload_mode") val uploadMode: String = "features_only",
+)
+
+@Serializable
+data class ConsentGrantDto(
+    val enabled: Boolean = false,
+    val purpose: String = "",
+    @SerialName("revoked_at") val revokedAt: String? = null,
+)
+
+@Serializable
+data class ConsentStateDto(
+    val sources: List<String> = emptyList(),
+    val granted: Map<String, ConsentGrantDto> = emptyMap(),
+)
+
+/** One decision from the day's log — silences included, with the gate that made them. */
+@Serializable
+data class LearningLogDto(
+    val id: String,
+    val at: String,
+    val action: String,
+    @SerialName("withheld_action") val withheldAction: String? = null,
+    val spoke: Boolean = false,
+    @SerialName("suppressed_by") val suppressedBy: String? = null,
+    val reasons: List<String> = emptyList(),
+    val response: String? = null,
+    val reward: Double? = null,
+    val predicted: Double? = null,
+)
+
+@Serializable
+data class BriefDto(
+    val date: String,
+    val text: String,
+    val model: String = "deterministic",
+    val error: String? = null,
+    @SerialName("generated_at") val generatedAt: String? = null,
+    val stale: Boolean = false,
 )

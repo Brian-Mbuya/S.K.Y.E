@@ -89,6 +89,16 @@ object JarvisIcons {
         horizontalLineTo(20f)
     }
 
+    /** Three bars of different heights — the prototype's Signals glyph. */
+    val Signals: ImageVector = stroked("signals") {
+        moveTo(12f, 20f)
+        verticalLineTo(14f)
+        moveTo(5f, 20f)
+        verticalLineTo(11f)
+        moveTo(19f, 20f)
+        verticalLineTo(7f)
+    }
+
     val Settings: ImageVector = stroked("settings") {
         moveTo(15f, 12f)
         curveTo(15f, 13.66f, 13.66f, 15f, 12f, 15f)

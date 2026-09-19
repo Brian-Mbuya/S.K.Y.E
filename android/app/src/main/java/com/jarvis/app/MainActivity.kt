@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -47,44 +48,43 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.foundation.shape.CircleShape
-import com.jarvis.app.ui.ChatScreen
 import com.jarvis.app.ui.JarvisIcons
 import com.jarvis.app.ui.LibraryScreen
 import com.jarvis.app.ui.SettingsScreen
 import com.jarvis.app.ui.SetupScreen
 import com.jarvis.app.ui.StudyScreen
+import com.jarvis.app.capture.CaptureBar
+import com.jarvis.app.capture.CaptureViewModel
+import com.jarvis.app.sensors.BatteryWorker
+import com.jarvis.app.ui.SignalsScreen
 import com.jarvis.app.ui.TodayScreen
-import com.jarvis.app.ui.jarvis.JarvisOrb
 import com.jarvis.app.ui.jarvis.JarvisOverlayViewModel
-import com.jarvis.app.ui.jarvis.JarvisSheet
-import com.jarvis.app.ui.jarvis.suggestionsFor
 import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.theme.JarvisTheme
 import kotlinx.coroutines.flow.first
 
 /**
- * Three tabs, not six.
+ * Today · Signals · Setup (ambient pivot, phase 1).
  *
- * The previous bar carried Today, Study, Jarvis, Library, Tasks and Setup, each
- * labelled with an emoji — six destinations for an app one person uses, at a
- * width that left every label truncated. Tasks now live on Today, where they
- * are actually looked at; Library and Setup are reached from Study and
- * Settings, which is where you go when you already know what you want.
- *
- * What is left is the three things worth a thumb: what is happening now, asking
- * about it, and the material behind it.
+ * The chat tab is gone: Jarvis stops being something you ask and becomes
+ * something that runs. Every screen here reads local data, so it is instant
+ * whatever the model is doing. The one text field — the capture bar — sits
+ * above the tabs on every screen and is parsed on the phone; nothing typed
+ * into it waits on a network. Study is reached from Setup, as the
+ * verification work it now is, until the question backlog is cleared.
+ * ChatScreen and the overlay stay in the tree, dormant, not deleted.
  */
 private enum class Tab {
     Today,
-    Jarvis,
-    Study,
+    Signals,
+    Setup,
 }
 
 /** Destinations reached from a tab rather than from the bar. */
 private enum class Detail {
     Settings,
     Library,
-    Setup,
+    Study,
 }
 
 class MainActivity : ComponentActivity() {
@@ -114,8 +114,8 @@ private fun RootScaffold() {
 
     LaunchedEffect(Unit) { app.container.updates.check() }
 
-    // A student whose semester is not set up yet lands in the guided
-    // conversation, not on an empty Today or a form.
+    // A student whose semester is not set up yet lands on Setup, where the
+    // units and the timetable are typed in by hand — no conversation needed.
     LaunchedEffect(Unit) {
         if (routed) return@LaunchedEffect
         routed = true
@@ -123,10 +123,14 @@ private fun RootScaffold() {
             val token = app.container.settings.token.first()
             if (token.isNotBlank()) {
                 val api = app.container.api(app.container.settings.baseUrl.first())
-                if (!api.onboarding("Bearer $token").complete) tab = Tab.Jarvis
+                if (!api.onboarding("Bearer $token").complete) tab = Tab.Setup
             }
         }
+        // The battery reading on open, if that signal is on.
+        if (app.container.sensors.batteryEnabled.first()) BatteryWorker.enqueue(app)
     }
+    val capture: CaptureViewModel =
+        viewModel(factory = viewModelFactory { initializer { CaptureViewModel(app.container) } })
 
     val available = updateState.available
     if (available != null && dismissedVersion != available.versionCode) {
@@ -151,13 +155,12 @@ private fun RootScaffold() {
         )
     }
 
-    // One overlay for the whole app. Chat is a place you go; this is Jarvis
-    // being reachable from wherever you already are.
+    // Study still publishes a screen context to the overlay view model it was
+    // built around; the sheet itself is no longer shown anywhere.
     val overlay: JarvisOverlayViewModel =
         viewModel(
             factory = viewModelFactory { initializer { JarvisOverlayViewModel(app.container) } }
         )
-    val overlayState by overlay.state.collectAsState()
 
     // Back walks up the app rather than out of it. Screens with a stack of
     // their own — Study, inside a unit — register their own handler further
@@ -181,8 +184,8 @@ private fun RootScaffold() {
                         Wordmark(
                             when (tab) {
                                 Tab.Today -> "Jarvis"
-                                Tab.Jarvis -> "Jarvis"
-                                Tab.Study -> "Study"
+                                Tab.Signals -> "Signals"
+                                Tab.Setup -> "Setup"
                             }
                         )
                     } else {
@@ -190,7 +193,7 @@ private fun RootScaffold() {
                             when (detail) {
                                 Detail.Settings -> "Settings"
                                 Detail.Library -> "Library"
-                                Detail.Setup -> "Setup"
+                                Detail.Study -> "Study"
                                 null -> ""
                             },
                             fontWeight = FontWeight.SemiBold,
@@ -209,11 +212,6 @@ private fun RootScaffold() {
                         // not here at all any more — a screen you touch once a
                         // semester does not deserve permanent chrome next to
                         // one you touch daily, and its home is Settings.
-                        if (tab == Tab.Study) {
-                            TextButton(onClick = { openDetail(Detail.Library) }) {
-                                Text("Library", color = JarvisColors.TextMuted)
-                            }
-                        }
                         IconButton(onClick = { openDetail(Detail.Settings) }) {
                             Icon(
                                 JarvisIcons.Settings,
@@ -227,52 +225,47 @@ private fun RootScaffold() {
             )
         },
         bottomBar = {
-            if (detail == null) {
-                NavigationBar(containerColor = JarvisColors.Background) {
-                    NavItem(Tab.Today, tab, JarvisIcons.Home, "Today") { tab = it }
-                    NavItem(Tab.Jarvis, tab, JarvisIcons.Chat, "Jarvis") { tab = it }
-                    NavItem(Tab.Study, tab, JarvisIcons.Book, "Study") { tab = it }
+            Column {
+                // One field, every screen. Parsed on the phone as you type.
+                CaptureBar(capture)
+                if (detail == null) {
+                    NavigationBar(containerColor = JarvisColors.Background) {
+                        NavItem(Tab.Today, tab, JarvisIcons.Home, "Today") { tab = it }
+                        NavItem(Tab.Signals, tab, JarvisIcons.Signals, "Signals") { tab = it }
+                        NavItem(Tab.Setup, tab, JarvisIcons.Settings, "Setup") { tab = it }
+                    }
                 }
             }
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (detail) {
-                Detail.Settings -> SettingsScreen(onOpenSetup = { openDetail(Detail.Setup) })
+                Detail.Settings ->
+                    SettingsScreen(
+                        onOpenSetup = {
+                            closeDetail()
+                            tab = Tab.Setup
+                        }
+                    )
                 Detail.Library -> LibraryScreen()
-                Detail.Setup -> SetupScreen()
+                Detail.Study -> StudyScreen(overlay = overlay)
                 null ->
                     when (tab) {
                         Tab.Today ->
                             TodayScreen(
-                                onOpenStudy = { tab = Tab.Study },
-                                onOpenJarvis = { tab = Tab.Jarvis },
+                                onOpenStudy = { openDetail(Detail.Study) },
                                 onOpenSettings = { openDetail(Detail.Settings) },
-                                overlay = overlay,
                             )
-                        Tab.Jarvis -> ChatScreen()
-                        Tab.Study -> StudyScreen(overlay = overlay)
+                        Tab.Signals -> SignalsScreen()
+                        Tab.Setup ->
+                            SetupScreen(
+                                onOpenStudy = { openDetail(Detail.Study) },
+                                onOpenLibrary = { openDetail(Detail.Library) },
+                            )
                     }
             }
-
-            // Not on Chat: an orb that opens an assistant sheet on top of the
-            // assistant is furniture. Screens deeper in publish their own
-            // context with PublishJarvisContext and inherit this orb.
-            JarvisOrb(
-                visible = detail == null && tab != Tab.Jarvis,
-                onClick = { overlay.open() },
-            )
         }
     }
-
-    val screenContext by overlay.context.collectAsState()
-    JarvisSheet(
-        context = screenContext,
-        state = overlayState,
-        suggestions = suggestionsFor(screenContext),
-        onAsk = { overlay.ask(it, screenContext) },
-        onDismiss = { overlay.close() },
-    )
 }
 
 @Composable
