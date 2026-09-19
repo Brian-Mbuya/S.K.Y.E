@@ -27,4 +27,7 @@ COPY server/ ./
 
 EXPOSE 8000
 # Apply pending migrations, then serve. PORT is overridable but defaults to 8000.
-CMD ["sh", "-c", "uv run alembic upgrade head && uv run uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# --no-sync: the environment was built above with --no-dev and is complete.
+# Plain `uv run` re-syncs at every start and, seeing no dev group installed,
+# downloads ruff and mypy before the API answers — on a slow link, hours.
+CMD ["sh", "-c", "uv run --no-sync alembic upgrade head && uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

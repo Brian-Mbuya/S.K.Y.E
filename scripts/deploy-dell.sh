@@ -68,7 +68,9 @@ fi
 # Migrations run inside the container so they use the same image and the same
 # database URL the app will use — not whatever happens to be on the host.
 echo "==> Applying migrations"
-"${COMPOSE[@]}" exec -T server uv run alembic upgrade head
+# --no-sync: the image's environment is complete; a plain `uv run` would first
+# download the dev group it was built without.
+"${COMPOSE[@]}" exec -T server uv run --no-sync alembic upgrade head
 
 # Phase 7B: Jarvis knows what changed about himself only because this ran.
 # This runs on the host because the server image deliberately has no Git repository.

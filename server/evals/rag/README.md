@@ -37,15 +37,15 @@ answer would score a correct refusal as a failure. `validate` enforces that.
 Run inside the server container, which has the database and the key:
 
 ```bash
-docker compose -f docker/docker-compose.yml --env-file server/.env exec -T server uv run python -m evals.rag suggest
+docker compose -f docker/docker-compose.yml --env-file server/.env exec -T server uv run --no-sync python -m evals.rag suggest
 ```
 
 ```bash
-docker compose -f docker/docker-compose.yml --env-file server/.env exec -T server uv run python -m evals.rag validate
+docker compose -f docker/docker-compose.yml --env-file server/.env exec -T server uv run --no-sync python -m evals.rag validate
 ```
 
 ```bash
-docker compose -f docker/docker-compose.yml --env-file server/.env exec -T server uv run python -m evals.rag run
+docker compose -f docker/docker-compose.yml --env-file server/.env exec -T server uv run --no-sync python -m evals.rag run
 ```
 
 Two flags on `run` exist for the retriever alone. `--retrieval-only` scores
