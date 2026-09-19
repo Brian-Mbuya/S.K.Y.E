@@ -25,6 +25,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.JarvisApp
 import com.jarvis.app.BuildConfig
 import com.jarvis.app.data.sync.ServerFeatures
+import com.jarvis.app.ui.theme.JarvisColors
+import com.jarvis.app.updates.UpdateDiagnosis
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.launch
@@ -59,6 +61,12 @@ fun SettingsScreen(onOpenSetup: () -> Unit = {}) {
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+        Text(
+            "Over Tailscale: https://<machine>.<tailnet>.ts.net — no port. " +
+                "On the same Wi-Fi: http://<ip>:8000.",
+            style = MaterialTheme.typography.bodySmall,
+            color = JarvisColors.TextMuted,
+        )
         OutlinedTextField(
             value = state.token,
             onValueChange = vm::onTokenChange,
@@ -68,9 +76,10 @@ fun SettingsScreen(onOpenSetup: () -> Unit = {}) {
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
-            "Get the token on the server: docker compose exec server " +
-                "uv run python -m scripts.mint_token",
+            "Mint the token on the Dell, in server/: uv run python -m scripts.mint_token " +
+                "(docker compose exec server … when it runs in Docker).",
             style = MaterialTheme.typography.bodySmall,
+            color = JarvisColors.TextMuted,
         )
         Button(onClick = vm::save, modifier = Modifier.fillMaxWidth()) {
             Text(if (state.saved) "Saved" else "Save")
@@ -82,8 +91,22 @@ fun SettingsScreen(onOpenSetup: () -> Unit = {}) {
         ) {
             Text(if (state.checking) "Checking…" else "Check connection")
         }
-        if (state.status.isNotEmpty()) {
-            Text(state.status, style = MaterialTheme.typography.bodyMedium)
+        if (state.checking) {
+            Text("Checking…", style = MaterialTheme.typography.bodyMedium)
+        }
+        state.report?.let { report ->
+            Text(
+                report.headline,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (report.ok) JarvisColors.Ok else JarvisColors.Danger,
+            )
+            report.detail?.let { detail ->
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = JarvisColors.TextMuted,
+                )
+            }
         }
 
         Text("Semester", style = MaterialTheme.typography.titleMedium)
@@ -125,11 +148,17 @@ fun SettingsScreen(onOpenSetup: () -> Unit = {}) {
                     } ?: "never"),
                 style = MaterialTheme.typography.bodySmall,
             )
+            // A check that never reached the server has no opinion about its
+            // features. Saying "all served" there is the same lie as "up to
+            // date" was — an answer manufactured from an absence of evidence.
+            val featuresKnown =
+                report.outcome != UpdateDiagnosis.Outcome.CHECK_FAILED &&
+                    report.outcome != UpdateDiagnosis.Outcome.NEVER_CHECKED
             Text(
-                if (report.missingFeatures.isEmpty()) {
-                    "Backend features  all expected features served"
-                } else {
-                    "Backend features  " + ServerFeatures.describe(report.missingFeatures)
+                when {
+                    !featuresKnown -> "Backend features  unknown until a check succeeds"
+                    report.missingFeatures.isEmpty() -> "Backend features  all expected features served"
+                    else -> "Backend features  " + ServerFeatures.describe(report.missingFeatures)
                 },
                 style = MaterialTheme.typography.bodySmall,
             )
