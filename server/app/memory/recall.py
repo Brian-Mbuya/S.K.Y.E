@@ -88,10 +88,12 @@ def _day_bounds(day: date_cls, zone: ZoneInfo, *, days: int = 1) -> tuple[dateti
 
 
 def _label(start_local: date_cls, end_local: date_cls) -> str:
+    # The unpadded day is written as ``.day`` rather than strftime's ``%-d``:
+    # that flag is a glibc extension and Windows' strftime raises on it.
     if end_local - start_local == timedelta(days=1):
-        return start_local.strftime("%A %-d %B %Y")
+        return f"{start_local:%A} {start_local.day} {start_local:%B %Y}"
     last = end_local - timedelta(days=1)
-    return f"{start_local.strftime('%-d %B')} – {last.strftime('%-d %B %Y')}"
+    return f"{start_local.day} {start_local:%B} – {last.day} {last:%B %Y}"
 
 
 def resolve_range(
