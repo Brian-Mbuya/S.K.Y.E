@@ -10,7 +10,7 @@
 | 3a — battery | `CHARGE_NOW` / `UNUSUAL_DRAIN` / `UNPLUG` rules on the `device` source (2026-09-19) | receiver: **not started** |
 | 3b–3e | `LEAVE_FOR_CLASS`, `DISTRACTION_MINUTES`, `FINANCIAL_WARNING` already exist; 3d is covered by quiet hours (22:30–07:00) | **not started** |
 | 4 — UI | `GET /learning/log` for "What Jarvis did", silences included (2026-09-19) | **not started** |
-| 5 — the one LLM job | `daily_briefs` + tick after 05:00 + `GET /brief/today` (2026-09-19) | Today card: **not started** |
+| 5 — the one LLM job | `daily_briefs` + tick after 05:00 + `GET /brief/today` (2026-09-19); an empty day is written plainly, the model is not asked — the 1.7B invented deadlines from nothing on its first run | Today card: **not started** |
 | learns / adapts / predicts | every approved nudge gets a shadow prediction; the response scores it; calibration gate unchanged (2026-09-19) | — |
 
 **The phone's feature names** (source `device`): `battery_pct`, `charging`,
