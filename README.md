@@ -104,6 +104,12 @@ cd server && uv run uvicorn app.main:app --reload
 `db` alone needs no `--env-file` and no variables; the hot-reload server reads
 `server/.env` itself.
 
+- `GET /` → **the console**: Jarvis's own screen on the host. Readiness and
+  where each role runs, today's plan, every past paper and what was read from
+  it, durable jobs, capabilities, and a chat pane. One static page served by the
+  API process, no build step; it asks once for the same device token the phone
+  holds and keeps it in the browser. Open it on the Dell, or from the phone over
+  the LAN/tailnet at `http://<dell>:8000/`.
 - `GET /healthz` → `{"status":"ok","version":...}` (public liveness)
 - `GET /readyz` → per-subsystem readiness: database, model config, model IDs, embeddings (public)
 - `GET /me` → `{"user_id":...}` (requires a valid bearer token)
