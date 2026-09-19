@@ -234,13 +234,6 @@ async def list_tasks(ctx: ToolContext) -> list[dict[str, str]]:
 # --- reminders -----------------------------------------------------------------
 
 
-def _parse_fire_at(fire_at: str, tz_name: str) -> datetime:
-    dt = datetime.fromisoformat(fire_at)
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=ZoneInfo(tz_name))
-    return dt.astimezone(UTC)
-
-
 @jarvis_tool(risk=Risk.WRITE)
 async def create_reminder(
     text: str, fire_at: str, ctx: ToolContext, rrule: str = "", tz: str = "Africa/Nairobi"
@@ -249,18 +242,13 @@ async def create_reminder(
     it should fire) and, for a repeating reminder, an RFC 5545 rrule string like
     "FREQ=DAILY". Do the natural-language time parsing yourself — pass a concrete
     datetime and timezone; the tool does not parse prose."""
-    fire_utc = _parse_fire_at(fire_at, tz)
-    reminder = Reminder(
-        user_id=ctx.user_id,
-        text=text,
-        rrule=rrule or None,
-        tz=tz,
-        dtstart=fire_utc,
-        next_fire_at=fire_utc,
-        active=True,
+    from app.notifications.service import create_reminder as _create
+    from app.notifications.service import parse_fire_at
+
+    fire_utc = parse_fire_at(fire_at, tz)
+    reminder, _created = await _create(
+        ctx.session, ctx.user_id, text=text, fire_at=fire_utc, rrule=rrule or None, tz=tz
     )
-    ctx.session.add(reminder)
-    await ctx.session.flush()
     return {"id": reminder.id, "text": text, "next_fire_at": fire_utc.isoformat()}
 
 
@@ -286,10 +274,11 @@ async def list_reminders(ctx: ToolContext) -> list[dict[str, str]]:
 @jarvis_tool(risk=Risk.WRITE)
 async def cancel_reminder(reminder_id: str, ctx: ToolContext) -> dict[str, Any]:
     """Cancel a scheduled reminder by its id."""
-    reminder = await ctx.session.get(Reminder, reminder_id)
-    if reminder is None or reminder.user_id != ctx.user_id:
+    from app.notifications.service import cancel_reminder as _cancel
+    from app.notifications.service import get_reminder
+
+    reminder = await get_reminder(ctx.session, ctx.user_id, reminder_id)
+    if reminder is None:
         return {"error": "Reminder not found."}
-    reminder.active = False
-    reminder.next_fire_at = None
-    await ctx.session.flush()
+    await _cancel(ctx.session, reminder)
     return {"id": reminder.id, "cancelled": True}
