@@ -42,6 +42,9 @@ data class SetupUiState(
     val detectedZone: String = ZoneId.systemDefault().id,
     val semesters: List<SemesterDto> = emptyList(),
     val courses: List<CourseDto> = emptyList(),
+    /** Extracted questions nobody has checked yet, across the semester. */
+    val unverifiedQuestions: Int = 0,
+    val verifiedQuestions: Int = 0,
     val slots: List<TimetableSlotDto> = emptyList(),
     val assessments: List<AssessmentDto> = emptyList(),
     val slotDraft: SlotDraft = SlotDraft(),
@@ -106,6 +109,11 @@ class SetupViewModel(private val container: AppContainer) : ViewModel() {
         val profile = api.profile(auth)
         val semesters = api.semesters(auth)
         val courses = api.courses(auth)
+        // Best-effort: the card is informative, and a unit summary that fails
+        // must not take the setup form down with it.
+        val units = runCatching { api.units(auth) }.getOrDefault(emptyList())
+        val verifiedQuestions = units.sumOf { it.verifiedQuestions }
+        val unverifiedQuestions = units.sumOf { it.questionsCount } - verifiedQuestions
         val slots = api.timetable(auth)
         val assessments = api.assessments(auth)
         _state.value =
@@ -114,6 +122,8 @@ class SetupViewModel(private val container: AppContainer) : ViewModel() {
                 profile = profile,
                 semesters = semesters,
                 courses = courses,
+                unverifiedQuestions = unverifiedQuestions.coerceAtLeast(0),
+                verifiedQuestions = verifiedQuestions,
                 slots = slots,
                 assessments = assessments,
             )

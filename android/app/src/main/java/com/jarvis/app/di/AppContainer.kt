@@ -8,6 +8,7 @@ import com.jarvis.app.data.sync.Outbox
 import com.jarvis.app.data.sync.RecoverySnapshot
 import com.jarvis.app.data.sync.ServerFeatures
 import com.jarvis.app.data.sync.SurvivalSync
+import com.jarvis.app.sensors.SensorStore
 import com.jarvis.app.settings.SettingsStore
 import com.jarvis.app.updates.UpdateManager
 import java.util.concurrent.TimeUnit
@@ -28,6 +29,8 @@ class AppContainer(context: Context) {
     val appContext: Context = context.applicationContext
 
     val settings = SettingsStore(context.applicationContext)
+    /** The toggles the user set on Signals and the last reading each sensor made. */
+    val sensors = SensorStore(context.applicationContext)
     // The probe is a lambda, not a value: `api` is built below and the answer
     // must be fetched at check time anyway, against whatever base URL is
     // configured then.

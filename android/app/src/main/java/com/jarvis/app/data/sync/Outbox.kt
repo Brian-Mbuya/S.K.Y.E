@@ -3,7 +3,12 @@ package com.jarvis.app.data.sync
 import com.jarvis.app.data.local.OutboxDao
 import com.jarvis.app.data.local.OutboxEvent
 import com.jarvis.app.data.remote.JarvisApi
+import com.jarvis.app.data.remote.AssessmentCreate
+import com.jarvis.app.data.remote.ContextBatchIn
+import com.jarvis.app.data.remote.ContextEventIn
+import com.jarvis.app.data.remote.ReminderCreate
 import com.jarvis.app.data.remote.SessionFeedbackDto
+import com.jarvis.app.data.remote.TaskCreate
 import java.util.UUID
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -43,6 +48,60 @@ class Outbox(private val dao: OutboxDao) {
                         BlockFeedback.serializer(),
                         BlockFeedback(planItemId, outcome, actualMinutes),
                     ),
+                createdAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    /**
+     * Queue a capture-bar reminder. The outbox event id travels as the
+     * server's `event_id`, so a retry of this row is the same reminder.
+     */
+    suspend fun queueReminder(text: String, fireAtIso: String, tz: String) {
+        val eventId = UUID.randomUUID().toString()
+        dao.enqueue(
+            OutboxEvent(
+                eventId = eventId,
+                type = TYPE_REMINDER_CREATE,
+                payload =
+                    json.encodeToString(
+                        ReminderCreate.serializer(),
+                        ReminderCreate(text = text, fireAt = fireAtIso, tz = tz, eventId = eventId),
+                    ),
+                createdAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    suspend fun queueTask(title: String, detail: String? = null) {
+        dao.enqueue(
+            OutboxEvent(
+                eventId = UUID.randomUUID().toString(),
+                type = TYPE_TASK_CREATE,
+                payload = json.encodeToString(TaskCreate.serializer(), TaskCreate(title, detail)),
+                createdAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    suspend fun queueAssessment(body: AssessmentCreate) {
+        dao.enqueue(
+            OutboxEvent(
+                eventId = UUID.randomUUID().toString(),
+                type = TYPE_ASSESSMENT_CREATE,
+                payload = json.encodeToString(AssessmentCreate.serializer(), body),
+                createdAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    /** Queue one observation for the context bus. Idempotent on its event id server-side. */
+    suspend fun queueContext(event: ContextEventIn) {
+        dao.enqueue(
+            OutboxEvent(
+                eventId = event.eventId,
+                type = TYPE_CONTEXT_EVENT,
+                payload = json.encodeToString(ContextEventIn.serializer(), event),
                 createdAt = System.currentTimeMillis(),
             )
         )
@@ -100,6 +159,26 @@ class Outbox(private val dao: OutboxDao) {
                     )
                     Delivery.ACCEPTED
                 }
+                TYPE_REMINDER_CREATE -> {
+                    val body = json.decodeFromString(ReminderCreate.serializer(), event.payload)
+                    api.createReminder(auth, body)
+                    Delivery.ACCEPTED
+                }
+                TYPE_TASK_CREATE -> {
+                    val body = json.decodeFromString(TaskCreate.serializer(), event.payload)
+                    api.createTask(auth, body)
+                    Delivery.ACCEPTED
+                }
+                TYPE_ASSESSMENT_CREATE -> {
+                    val body = json.decodeFromString(AssessmentCreate.serializer(), event.payload)
+                    api.createAssessment(auth, body)
+                    Delivery.ACCEPTED
+                }
+                TYPE_CONTEXT_EVENT -> {
+                    val body = json.decodeFromString(ContextEventIn.serializer(), event.payload)
+                    api.publishContext(auth, ContextBatchIn(events = listOf(body)))
+                    Delivery.ACCEPTED
+                }
                 // A type this build does not understand was queued by a newer
                 // one. Dropping it is better than blocking the queue behind
                 // something this version can never send.
@@ -116,5 +195,9 @@ class Outbox(private val dao: OutboxDao) {
 
     private companion object {
         const val TYPE_BLOCK_FEEDBACK = "block_feedback"
+        const val TYPE_REMINDER_CREATE = "reminder_create"
+        const val TYPE_TASK_CREATE = "task_create"
+        const val TYPE_ASSESSMENT_CREATE = "assessment_create"
+        const val TYPE_CONTEXT_EVENT = "context_event"
     }
 }

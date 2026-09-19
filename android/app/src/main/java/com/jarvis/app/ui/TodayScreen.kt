@@ -58,9 +58,6 @@ import com.jarvis.app.data.sync.ConnectionStatus
 import com.jarvis.app.data.sync.Reachability
 import com.jarvis.app.data.sync.ServerFeatures
 import com.jarvis.app.notifications.ReminderPermissions
-import com.jarvis.app.ui.jarvis.JarvisContext
-import com.jarvis.app.ui.jarvis.JarvisOverlayViewModel
-import com.jarvis.app.ui.jarvis.PublishJarvisContext
 import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.theme.JarvisSpacing
 import java.time.Duration
@@ -84,9 +81,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun TodayScreen(
     onOpenStudy: () -> Unit,
-    onOpenJarvis: () -> Unit,
     onOpenSettings: () -> Unit,
-    overlay: JarvisOverlayViewModel,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as JarvisApp
@@ -116,7 +111,6 @@ fun TodayScreen(
 
     // Today's own context. A block's Ask button narrows it to that block, so
     // "why this now?" needs no explanation of which "this".
-    PublishJarvisContext(overlay, JarvisContext(screen = "today"))
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -149,7 +143,6 @@ fun TodayScreen(
                     planLoaded = state.planLoaded,
                     hasPlan = state.blocks.isNotEmpty(),
                     onBuild = { vm.buildPlan() },
-                    onAsk = onOpenJarvis,
                 )
             }
 
@@ -185,15 +178,6 @@ fun TodayScreen(
                         now = now,
                         onDone = { vm.recordBlock(block.id, "completed", block.minutes) },
                         onSkip = { vm.recordBlock(block.id, "skipped") },
-                        onAsk = {
-                            overlay.setContext(
-                                JarvisContext(
-                                    screen = "planner_block",
-                                    plannerBlockId = block.id,
-                                )
-                            )
-                            overlay.open()
-                        },
                     )
                     Spacer(Modifier.height(JarvisSpacing.Gap))
                 }
@@ -544,7 +528,6 @@ private fun PrimaryAction(
     planLoaded: Boolean,
     hasPlan: Boolean,
     onBuild: () -> Unit,
-    onAsk: () -> Unit,
 ) {
     val label: String
     val action: () -> Unit
@@ -566,11 +549,10 @@ private fun PrimaryAction(
             loud = false
         }
         else -> {
-            // There is a plan and it is running itself. The only thing left
-            // worth offering is a conversation.
-            label = "Ask Jarvis"
-            action = onAsk
-            loud = false
+            // There is a plan and it is running itself. Nothing to press:
+            // the block cards below carry Did it / Not now, which is the
+            // conversation now.
+            return
         }
     }
 
@@ -670,7 +652,6 @@ private fun BlockCard(
     now: ZonedDateTime,
     onDone: () -> Unit,
     onSkip: () -> Unit,
-    onAsk: () -> Unit,
 ) {
     val running = block.isLive(now) && block.isPlanned()
     val elapsed = block.isElapsedUnreported(now)
@@ -771,11 +752,6 @@ private fun BlockCard(
                 OutlinedButton(onClick = onSkip, modifier = Modifier.weight(1f)) {
                     Text("Not doing this", color = JarvisColors.TextMuted)
                 }
-            }
-            Spacer(Modifier.height(JarvisSpacing.Gap))
-            // "Why this now?" without having to say which "this".
-            OutlinedButton(onClick = onAsk, modifier = Modifier.fillMaxWidth()) {
-                Text("Ask about this block", color = JarvisColors.Accent)
             }
         }
     }

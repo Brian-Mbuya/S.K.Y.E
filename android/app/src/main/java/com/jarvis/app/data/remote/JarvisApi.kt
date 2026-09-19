@@ -320,4 +320,56 @@ interface JarvisApi {
         @Header("Authorization") auth: String,
         @Query("days") days: Int = 14,
     ): ReminderWindowDto
+
+    // --- Ambient pivot, phase 2: the write path. Until these existed nothing
+    // but the model could create a reminder, which made chat the last thing
+    // the app depended on.
+    @GET("reminders")
+    suspend fun reminders(@Header("Authorization") auth: String): List<ReminderDto>
+
+    @POST("reminders")
+    suspend fun createReminder(
+        @Header("Authorization") auth: String,
+        @Body body: ReminderCreate,
+    ): ReminderDto
+
+    @PATCH("reminders/{id}")
+    suspend fun updateReminder(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+        @Body body: ReminderUpdate,
+    ): ReminderDto
+
+    @DELETE("reminders/{id}")
+    suspend fun deleteReminder(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+    ): ReminderDto
+
+    // --- Ambient pivot, phase 3: the phone publishes derived features to the
+    // context bus. Categories and numbers only; the boundary is server-side
+    // Python and refuses anything raw.
+    @POST("context/events:batch")
+    suspend fun publishContext(
+        @Header("Authorization") auth: String,
+        @Body body: ContextBatchIn,
+    ): ContextIngestDto
+
+    @GET("context/consent")
+    suspend fun consent(@Header("Authorization") auth: String): ConsentStateDto
+
+    @PUT("context/consent")
+    suspend fun putConsent(
+        @Header("Authorization") auth: String,
+        @Body body: ConsentIn,
+    ): ConsentRowDto
+
+    @GET("learning/log")
+    suspend fun learningLog(
+        @Header("Authorization") auth: String,
+        @Query("limit") limit: Int = 30,
+    ): List<LearningLogDto>
+
+    @GET("brief/today")
+    suspend fun briefToday(@Header("Authorization") auth: String): BriefDto
 }

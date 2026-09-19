@@ -21,6 +21,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import com.jarvis.app.ui.theme.JarvisColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -48,8 +53,13 @@ private val ASSESSMENT_KINDS = listOf("cat", "assignment", "exam", "project")
  * Manual semester entry. Optimised for typing one real semester once: nothing
  * here is polished, and everything here remembers the last thing you typed.
  */
+/**
+ * @param onOpenStudy the verification work — Study, reached from here now
+ *   that the tab bar is Today · Signals · Setup (ambient pivot, phase 1).
+ * @param onOpenLibrary the material behind the units.
+ */
 @Composable
-fun SetupScreen() {
+fun SetupScreen(onOpenStudy: () -> Unit = {}, onOpenLibrary: () -> Unit = {}) {
     val app = LocalContext.current.applicationContext as JarvisApp
     val vm: SetupViewModel =
         viewModel(factory = viewModelFactory { initializer { SetupViewModel(app.container) } })
@@ -59,6 +69,17 @@ fun SetupScreen() {
         Modifier.fillMaxSize().padding(horizontal = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // Verification debt first: until questions are checked, nothing below
+        // can say which topics are weak. Everything the planner and the
+        // analytics do runs on verified rows only.
+        item {
+            VerificationCard(
+                unverified = state.unverifiedQuestions,
+                verified = state.verifiedQuestions,
+                onOpenStudy = onOpenStudy,
+                onOpenLibrary = onOpenLibrary,
+            )
+        }
         item {
             Row(
                 Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -577,6 +598,46 @@ private fun LazyRowOfChips(
                 onClick = { onSelect(course.id) },
                 label = { Text(course.code) },
             )
+        }
+    }
+}
+
+
+@Composable
+private fun VerificationCard(
+    unverified: Int,
+    verified: Int,
+    onOpenStudy: () -> Unit,
+    onOpenLibrary: () -> Unit,
+) {
+    val debt = unverified > 0
+    Column(
+        Modifier.fillMaxWidth()
+            .padding(top = 8.dp)
+            .border(
+                1.dp,
+                if (debt) JarvisColors.Warn.copy(alpha = 0.3f) else JarvisColors.Hairline,
+                RoundedCornerShape(13.dp),
+            )
+            .padding(14.dp)
+    ) {
+        Text(
+            if (debt) "$unverified questions unverified" else "Questions verified: $verified",
+            style = MaterialTheme.typography.titleSmall,
+            color = if (debt) JarvisColors.Warn else JarvisColors.Text,
+        )
+        Text(
+            if (debt)
+                "Until some are checked he can't tell which topics you're weak at. " +
+                    "Twenty takes a couple of minutes."
+            else "Analytics and the planner run on every one of these.",
+            style = MaterialTheme.typography.bodySmall,
+            color = JarvisColors.TextFaint,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onOpenStudy) { Text(if (debt) "Verify now" else "Open Study") }
+            TextButton(onClick = onOpenLibrary) { Text("Library", color = JarvisColors.TextMuted) }
         }
     }
 }

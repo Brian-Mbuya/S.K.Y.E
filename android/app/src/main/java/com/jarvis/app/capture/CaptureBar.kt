@@ -1,0 +1,144 @@
+package com.jarvis.app.capture
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.text.style.TextAlign
+import com.jarvis.app.ui.theme.JarvisColors
+import kotlinx.coroutines.delay
+
+/**
+ * "Tell Jarvis anything…" — the one field, above the tab bar on every screen.
+ *
+ * The parse renders as chips under the field before anything is saved, so
+ * what Enter will do is visible first. Coral is reserved for the live save
+ * button; the rest is hairline.
+ */
+@Composable
+fun CaptureBar(vm: CaptureViewModel) {
+    val state by vm.state.collectAsState()
+    val context = LocalContext.current
+
+    LaunchedEffect(state.saved) {
+        if (state.saved != null) {
+            delay(2200)
+            vm.onTextChange("")
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().background(JarvisColors.Background).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().height(20.dp).padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val saved = state.saved
+            val parse = state.parse
+            when {
+                saved != null ->
+                    Text(saved, color = JarvisColors.Ok, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                parse != null -> {
+                    Text(
+                        when (parse.kind) {
+                            CaptureKind.DEADLINE -> "Deadline"
+                            CaptureKind.REMINDER -> "Reminder"
+                            CaptureKind.TASK -> "Task"
+                        },
+                        color = JarvisColors.Accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    parse.unitCode?.let { Chip(it) }
+                    parse.dayLabel?.let { Chip(it) }
+                    parse.time?.let { Chip(String.format(java.util.Locale.ROOT, "%02d:%02d", it.hour, it.minute)) }
+                    if (parse.dayLabel == null && parse.time == null) Chip("no date")
+                    if (parse.kind == CaptureKind.DEADLINE && parse.unitCode == null) Chip("no unit → task")
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(13.dp))
+                .background(JarvisColors.Surface2)
+                .border(1.dp, JarvisColors.Hairline, RoundedCornerShape(13.dp))
+                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f)) {
+                if (state.text.isEmpty()) {
+                    Text("Tell Jarvis anything…", color = JarvisColors.TextFaint, fontSize = 15.sp)
+                }
+                BasicTextField(
+                    value = state.text,
+                    onValueChange = vm::onTextChange,
+                    singleLine = true,
+                    textStyle = TextStyle(color = JarvisColors.Text, fontSize = 15.sp),
+                    cursorBrush = SolidColor(JarvisColors.Accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { vm.commit(context) }),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            val live = state.parse != null
+            Box(
+                Modifier.size(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (live) JarvisColors.Accent else JarvisColors.Surface3)
+                    .clickable(enabled = live) { vm.commit(context) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "+",
+                    color = if (live) JarvisColors.OnAccent else JarvisColors.TextFaint,
+                    fontSize = 19.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Chip(text: String) {
+    Text(
+        text,
+        color = JarvisColors.TextMuted,
+        fontSize = 11.sp,
+        fontFamily = FontFamily.Monospace,
+        modifier =
+            Modifier.border(1.dp, JarvisColors.Hairline, RoundedCornerShape(20.dp))
+                .padding(horizontal = 8.dp, vertical = 1.dp),
+    )
+}

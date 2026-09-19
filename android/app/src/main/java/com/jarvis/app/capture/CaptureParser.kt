@@ -1,0 +1,198 @@
+package com.jarvis.app.capture
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
+
+/**
+ * What one line typed into the capture bar means.
+ *
+ * Pure regex, no network, no model (ambient pivot, phase 2). The parse is shown
+ * as chips while the user types and committed on Enter, so it has to be cheap
+ * and it has to be *predictable*: the same line always means the same thing.
+ * Ambiguous input still saves — as a plain task, never as an error.
+ */
+enum class CaptureKind {
+    DEADLINE,
+    REMINDER,
+    TASK,
+}
+
+data class Capture(
+    val kind: CaptureKind,
+    /** The line as typed, trimmed. Stored verbatim on a task or reminder. */
+    val text: String,
+    /** The line with the unit, day and time tokens removed — a deadline's title. */
+    val title: String,
+    /** "COSC 451", when the line names a unit the phone knows. */
+    val unitCode: String?,
+    /** For a deadline: CAT / Exam / Assignment / Quiz / Deadline. */
+    val deadlineKind: String?,
+    val date: LocalDate?,
+    val time: LocalTime?,
+    /** Short label for the chip: "Fri", "Tomorrow", "17/10". */
+    val dayLabel: String?,
+)
+
+object CaptureParser {
+    private val UNIT = Regex("""\b([a-z]{4})\s*-?\s*(\d{3})\b""")
+    private val BARE_UNIT = Regex("""\b(\d{3})\b""")
+    private val TIME_12 = Regex("""\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b""")
+    private val TIME_24 = Regex("""\b([01]?\d|2[0-3]):([0-5]\d)\b""")
+    private val DATE_DM = Regex("""\b(\d{1,2})/(\d{1,2})\b""")
+    private val DEADLINE_WORDS =
+        Regex("""\b(cat|exam|assignment|due|submit|submission|deadline|quiz|test)\b""")
+    private val REMIND = Regex("""\bremind(?:er)?\b""")
+    private val DAYS =
+        mapOf(
+            "monday" to DayOfWeek.MONDAY,
+            "mon" to DayOfWeek.MONDAY,
+            "tuesday" to DayOfWeek.TUESDAY,
+            "tue" to DayOfWeek.TUESDAY,
+            "tues" to DayOfWeek.TUESDAY,
+            "wednesday" to DayOfWeek.WEDNESDAY,
+            "wed" to DayOfWeek.WEDNESDAY,
+            "thursday" to DayOfWeek.THURSDAY,
+            "thu" to DayOfWeek.THURSDAY,
+            "thur" to DayOfWeek.THURSDAY,
+            "thurs" to DayOfWeek.THURSDAY,
+            "friday" to DayOfWeek.FRIDAY,
+            "fri" to DayOfWeek.FRIDAY,
+            "saturday" to DayOfWeek.SATURDAY,
+            "sat" to DayOfWeek.SATURDAY,
+            "sunday" to DayOfWeek.SUNDAY,
+            "sun" to DayOfWeek.SUNDAY,
+        )
+    private val DAY_WORD = Regex("""\b(today|tonight|tomorrow|${DAYS.keys.joinToString("|")})\b""")
+
+    /**
+     * @param knownUnits unit codes the phone has cached ("COSC 451"), so a bare
+     *   "451" resolves only to a unit that exists and "300 pages" stays text.
+     */
+    fun parse(raw: String, today: LocalDate, knownUnits: Set<String> = emptySet()): Capture? {
+        val text = raw.trim()
+        if (text.isEmpty()) return null
+        val low = text.lowercase(Locale.ROOT)
+        val strip = mutableListOf<IntRange>()
+
+        var unit: String? = null
+        UNIT.find(low)?.let { m ->
+            val code = "${m.groupValues[1].uppercase(Locale.ROOT)} ${m.groupValues[2]}"
+            if (knownUnits.isEmpty() || code in knownUnits) {
+                unit = code
+                strip += m.range
+            }
+        }
+        if (unit == null) {
+            for (m in BARE_UNIT.findAll(low)) {
+                val candidates = knownUnits.filter { it.endsWith(" " + m.groupValues[1]) }
+                if (candidates.size == 1) {
+                    unit = candidates.single()
+                    strip += m.range
+                    break
+                }
+            }
+        }
+
+        var time: LocalTime? = null
+        TIME_12.find(low)?.let { m ->
+            var hour = m.groupValues[1].toInt()
+            val minute = m.groupValues[2].ifEmpty { "0" }.toInt()
+            if (m.groupValues[3] == "pm" && hour < 12) hour += 12
+            if (m.groupValues[3] == "am" && hour == 12) hour = 0
+            if (hour in 0..23 && minute in 0..59) {
+                time = LocalTime.of(hour, minute)
+                strip += m.range
+            }
+        }
+        if (time == null) {
+            TIME_24.find(low)?.let { m ->
+                time = LocalTime.of(m.groupValues[1].toInt(), m.groupValues[2].toInt())
+                strip += m.range
+            }
+        }
+
+        var date: LocalDate? = null
+        var dayLabel: String? = null
+        DATE_DM.find(low)?.let { m ->
+            val day = m.groupValues[1].toInt()
+            val month = m.groupValues[2].toInt()
+            runCatching { LocalDate.of(today.year, month, day) }
+                .getOrNull()
+                ?.let { candidate ->
+                    // A day/month already gone this year means next year.
+                    date = if (candidate.isBefore(today)) candidate.plusYears(1) else candidate
+                    dayLabel = "${m.groupValues[1]}/${m.groupValues[2]}"
+                    strip += m.range
+                }
+        }
+        if (date == null) {
+            DAY_WORD.find(low)?.let { m ->
+                when (val word = m.groupValues[1]) {
+                    "today",
+                    "tonight" -> {
+                        date = today
+                        dayLabel = "Today"
+                    }
+                    "tomorrow" -> {
+                        date = today.plusDays(1)
+                        dayLabel = "Tomorrow"
+                    }
+                    else -> {
+                        val dow = DAYS.getValue(word)
+                        date = today.with(TemporalAdjusters.nextOrSame(dow))
+                        dayLabel =
+                            dow.name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() }.take(3)
+                    }
+                }
+                strip += m.range
+            }
+        }
+
+        var deadlineKind: String? = null
+        DEADLINE_WORDS.find(low)?.let { m ->
+            deadlineKind =
+                when (m.groupValues[1]) {
+                    "cat" -> "CAT"
+                    "exam", "test" -> "Exam"
+                    "assignment" -> "Assignment"
+                    "quiz" -> "Quiz"
+                    else -> "Deadline"
+                }
+            // The word becomes the deadline's kind; what is left is its title.
+            strip += m.range
+        }
+        val kind =
+            when {
+                deadlineKind != null -> CaptureKind.DEADLINE
+                time != null || REMIND.containsMatchIn(low) -> CaptureKind.REMINDER
+                else -> CaptureKind.TASK
+            }
+
+        val title =
+            buildString {
+                    var index = 0
+                    for (range in strip.sortedBy { it.first }) {
+                        if (range.first > index) append(text, index, range.first)
+                        index = maxOf(index, range.last + 1)
+                    }
+                    if (index < text.length) append(text, index, text.length)
+                }
+                .replace(Regex("""\s+"""), " ")
+                .trim(' ', ',', '-', '—')
+                .ifEmpty { deadlineKind ?: text }
+
+        return Capture(
+            kind = kind,
+            text = text,
+            title = title,
+            unitCode = unit,
+            deadlineKind = deadlineKind,
+            date = date,
+            time = time,
+            dayLabel = dayLabel,
+        )
+    }
+}
