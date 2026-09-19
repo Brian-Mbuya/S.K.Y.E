@@ -18,7 +18,7 @@
 (source `place`): `place`. Anything else is refused at the boundary.
 
 **Android builds on the Dell now (2026-09-20).** JDK 17 and the SDK live in
-`C:\JarvisAIndroid`; `scripts/stage-android-release.sh` builds, signs with
+`C:/JarvisAI/android`; `scripts/stage-android-release.sh` builds, signs with
 the Dell's own key (`.signing/`, created 2026-09-20 — back it up) and stages
 `docker/updates/`. The app on the phone was signed by the old node's key, so
 the first install of a Dell-built APK is by hand from
