@@ -50,6 +50,9 @@ HEADLINES: dict[str, str] = {
     "RESCHEDULE_TASK": "Something needs moving",
     "SURFACE_COMMITMENT": "You said you'd do this",
     "FINANCIAL_WARNING": "Money",
+    "CHARGE_NOW": "Charge your phone",
+    "UNUSUAL_DRAIN": "Battery draining faster than usual",
+    "UNPLUG": "Unplug",
 }
 
 

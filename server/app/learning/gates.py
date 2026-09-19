@@ -34,6 +34,11 @@ ACTIONS = (
     "RESCHEDULE_TASK",
     "SURFACE_COMMITMENT",
     "FINANCIAL_WARNING",
+    # Device care (ambient pivot 3a). Rules over the phone's own battery
+    # readings; the first signals that need no place and no plan.
+    "CHARGE_NOW",
+    "UNUSUAL_DRAIN",
+    "UNPLUG",
 )
 
 # Topics where being wrong costs more than being silent, so the bar is higher.
