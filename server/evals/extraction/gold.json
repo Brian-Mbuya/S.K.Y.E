@@ -1,0 +1,87 @@
+{
+  "version": "1.0",
+  "built_against": "M6 extraction as of 2026-09-15: papers.extract_questions + classify_questions on past_paper_questions. Gold rows are read off the paper by a human; a draft written by `suggest` from the system's own output stays approved: false until corrected.",
+  "papers": [
+    {
+      "id": "cosc-473-exam",
+      "filename": "COSC 473 Exam.pdf",
+      "unit": "COSC 473",
+      "notes": "COSC 473 E-Commerce Technologies, Chuka University, 23/03/2021, 3 pages (page 3 is blank furniture). Rows read off the PDF text by Claude on 2026-09-16, independently of the extraction model; Brian to verify against the paper before approving. Convention: 1(a) is one row worth 6 — its roman sub-items i-iii (2 marks each) fold into the subpart. Section A: Q1 compulsory; Section B: any two of Q2-Q5. No topics: COSC 473 has no approved taxonomy yet.",
+      "approved": false,
+      "source": "hand",
+      "questions": [
+        {"number": "One", "subpart": "a", "marks": 6, "page": 1, "topics": []},
+        {"number": "One", "subpart": "b", "marks": 4, "page": 1, "topics": []},
+        {"number": "One", "subpart": "c", "marks": 6, "page": 1, "topics": []},
+        {"number": "One", "subpart": "d", "marks": 6, "page": 1, "topics": []},
+        {"number": "One", "subpart": "e", "marks": 8, "page": 1, "topics": []},
+        {"number": "Two", "subpart": "a", "marks": 6, "page": 2, "topics": []},
+        {"number": "Two", "subpart": "b", "marks": 8, "page": 2, "topics": []},
+        {"number": "Two", "subpart": "c", "marks": 6, "page": 2, "topics": []},
+        {"number": "Three", "subpart": "a", "marks": 2, "page": 2, "topics": []},
+        {"number": "Three", "subpart": "b", "marks": 4, "page": 2, "topics": []},
+        {"number": "Three", "subpart": "c", "marks": 6, "page": 2, "topics": []},
+        {"number": "Three", "subpart": "d", "marks": 4, "page": 2, "topics": []},
+        {"number": "Three", "subpart": "e", "marks": 4, "page": 2, "topics": []},
+        {"number": "Four", "subpart": "a", "marks": 10, "page": 2, "topics": []},
+        {"number": "Four", "subpart": "b", "marks": 10, "page": 2, "topics": []},
+        {"number": "Five", "subpart": "a", "marks": 10, "page": 2, "topics": []},
+        {"number": "Five", "subpart": "b", "marks": 10, "page": 2, "topics": []}
+      ]
+    },
+    {
+      "id": "cosc-464-exam",
+      "filename": "COSC 464 Exam.pdf",
+      "unit": "COSC 464",
+      "notes": "COSC 464 Cryptography and Computer Security, Chuka University, 26/03/2021, 3 pages. Square-bracket marks, (a) style subparts, roman items. Rows read off the PDF text by Claude on 2026-09-18, independently of extraction; Brian to verify before approving. Convention: items with their own marks sum into the subpart — 2(a) = (i) 6 + (ii) 6 + (iii) 4 = 16; 3(a) = 6 + 4 = 10. Items without marks (1(a) i-v, 4(a) i-iv, 4(b) i-ii) fold into the subpart's printed mark. Section A: Q1 compulsory; Section B: any two of Q2-Q5. No topics: no approved taxonomy.",
+      "approved": false,
+      "source": "hand",
+      "questions": [
+        {"number": "One", "subpart": "a", "marks": 10, "page": 1, "topics": []},
+        {"number": "One", "subpart": "b", "marks": 4, "page": 1, "topics": []},
+        {"number": "One", "subpart": "c", "marks": 4, "page": 1, "topics": []},
+        {"number": "One", "subpart": "d", "marks": 4, "page": 1, "topics": []},
+        {"number": "One", "subpart": "e", "marks": 4, "page": 1, "topics": []},
+        {"number": "One", "subpart": "f", "marks": 4, "page": 1, "topics": []},
+        {"number": "Two", "subpart": "a", "marks": 16, "page": 2, "topics": []},
+        {"number": "Two", "subpart": "b", "marks": 4, "page": 2, "topics": []},
+        {"number": "Three", "subpart": "a", "marks": 10, "page": 2, "topics": []},
+        {"number": "Three", "subpart": "b", "marks": 10, "page": 2, "topics": []},
+        {"number": "Four", "subpart": "a", "marks": 10, "page": 2, "topics": []},
+        {"number": "Four", "subpart": "b", "marks": 4, "page": 2, "topics": []},
+        {"number": "Four", "subpart": "c", "marks": 6, "page": 2, "topics": []},
+        {"number": "Five", "subpart": "a", "marks": 10, "page": 3, "topics": []},
+        {"number": "Five", "subpart": "b", "marks": 10, "page": 3, "topics": []}
+      ]
+    },
+    {
+      "id": "cosc-451-supplementary-2020",
+      "filename": "COSC 451 (1).pdf",
+      "unit": "COSC 451",
+      "notes": "COSC 451 Advanced Database Systems, Chuka University, supplementary/special sitting, 17/11/2020, 3 pages. Digit question numbers, no per-question totals printed (only SECTION A (30 MARKS)), roman items with their own marks. Rows read off the PDF text by Claude on 2026-09-18, independently of extraction; Brian to verify before approving. As printed: Q3(b) is eight 2-mark items = 16, so Q3 sums to 21; Q5 starts at (c) — there is no (a) or (b). 1(e) begins on page 1 and its items run onto page 2; the row is on page 1. Section A: Q1 compulsory, any two of the rest. No topics: no approved taxonomy.",
+      "approved": false,
+      "source": "hand",
+      "questions": [
+        {"number": "1", "subpart": "a", "marks": 4, "page": 1, "topics": []},
+        {"number": "1", "subpart": "b", "marks": 4, "page": 1, "topics": []},
+        {"number": "1", "subpart": "c", "marks": 4, "page": 1, "topics": []},
+        {"number": "1", "subpart": "d", "marks": 4, "page": 1, "topics": []},
+        {"number": "1", "subpart": "e", "marks": 6, "page": 1, "topics": []},
+        {"number": "1", "subpart": "f", "marks": 5, "page": 2, "topics": []},
+        {"number": "1", "subpart": "g", "marks": 3, "page": 2, "topics": []},
+        {"number": "2", "subpart": "a", "marks": 6, "page": 2, "topics": []},
+        {"number": "2", "subpart": "b", "marks": 8, "page": 2, "topics": []},
+        {"number": "2", "subpart": "c", "marks": 6, "page": 2, "topics": []},
+        {"number": "3", "subpart": "a", "marks": 5, "page": 2, "topics": []},
+        {"number": "3", "subpart": "b", "marks": 16, "page": 2, "topics": []},
+        {"number": "4", "subpart": "a", "marks": 8, "page": 3, "topics": []},
+        {"number": "4", "subpart": "b", "marks": 6, "page": 3, "topics": []},
+        {"number": "4", "subpart": "c", "marks": 6, "page": 3, "topics": []},
+        {"number": "5", "subpart": "c", "marks": 4, "page": 3, "topics": []},
+        {"number": "5", "subpart": "d", "marks": 8, "page": 3, "topics": []},
+        {"number": "5", "subpart": "e", "marks": 4, "page": 3, "topics": []},
+        {"number": "5", "subpart": "f", "marks": 4, "page": 3, "topics": []}
+      ]
+    }
+  ]
+}

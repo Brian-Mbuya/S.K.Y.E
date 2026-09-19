@@ -1,0 +1,10 @@
+{
+  "frozen_at": "2026-09-15",
+  "gold_sha256": "6886c0c5b8145063bd0ce8b62d03458441aa4eb2b955c29d95820502f0e6e242",
+  "paper_count": 0,
+  "built_against": "M6 extraction as of 2026-09-15: papers.extract_questions + classify_questions on past_paper_questions. Gold rows are read off the paper by a human; a draft written by `suggest` from the system's own output stays approved: false until corrected.",
+  "baseline": null,
+  "floor": null,
+  "floor_updated": null,
+  "note": "Empty until the first real paper is labelled and approved. The freeze exists so the gold set cannot drift toward whatever extraction happens to be good at; re-freezing requires a reviewed diff."
+}
