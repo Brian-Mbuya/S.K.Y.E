@@ -13,7 +13,7 @@ and act on.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -125,6 +125,23 @@ async def _owned[Row: (Assessment, Course, Semester, TimetableEvent)](
 
 # --- change log -------------------------------------------------------------
 
+_last_change_at = datetime.min.replace(tzinfo=UTC)
+
+
+def _change_stamp() -> datetime:
+    """Now, but strictly later than the previous change this process recorded.
+
+    ``datetime.now()`` ticks at about 16 ms on Windows, so several changes in
+    one turn can read the same instant. Ordering would then fall through to the
+    row's random uuid, and "the last change" could be any of them.
+    """
+    global _last_change_at
+    now = datetime.now(UTC)
+    if now <= _last_change_at:
+        now = _last_change_at + timedelta(microseconds=1)
+    _last_change_at = now
+    return now
+
 
 async def record_change(
     session: AsyncSession,
@@ -146,7 +163,7 @@ async def record_change(
         # Set here, not by the database: server_default=now() is the
         # transaction timestamp, so every change in one turn would share it and
         # "the last change" would be decided by a random uuid tie-break.
-        created_at=datetime.now(UTC),
+        created_at=_change_stamp(),
         user_id=user_id,
         summary=summary,
         action=action,

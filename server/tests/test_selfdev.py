@@ -12,6 +12,7 @@ and the one thing that is never self-approved.
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
@@ -234,6 +235,8 @@ def test_an_unknown_check_fails_rather_than_being_skipped(tmp_path: Path) -> Non
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     """A tiny git repository, so the worktree machinery runs for real."""
+    if shutil.which("git") is None:
+        pytest.skip("git is not on PATH; the worktree tests need a real repository")
     root = tmp_path / "repo"
     (root / "server" / "app" / "academics").mkdir(parents=True)
     (root / "server" / "app" / "auth").mkdir(parents=True)
