@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import time
 
-WEIGHTS_VERSION = "p7-v1"
+WEIGHTS_VERSION = "p7-v2"  # v2: due reviews became a candidate kind
 
 
 @dataclass(frozen=True)
@@ -69,6 +69,9 @@ class DayShape:
     daily_ceiling_minutes: int = 240
     # Gap left after a block before the next one may start.
     break_minutes: int = 10
+    # Minutes one due FSRS review is assumed to take when sizing a review block.
+    # A past-paper question is recalled and checked, not flipped like a card.
+    review_minutes_each: int = 4
 
 
 @dataclass(frozen=True)

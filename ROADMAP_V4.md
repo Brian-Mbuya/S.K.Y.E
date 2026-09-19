@@ -40,7 +40,7 @@ is exactly where a wrong name costs the most.
 |---|---|---|
 | M4b | Android app, offline-first | Partial — the offline half is done, sensors are not |
 | M6 | Ingestion → OCR → extraction → correction → F1 eval | **The FYP core.** Partly built |
-| M7 | FSRS review queue + time-blocker | Not started |
+| M7 | FSRS review queue + time-blocker | Done 2026-09-19 — queue existed; the blocker now plans due reviews |
 | M8 | Hybrid retrieval (RRF) over notes + past papers | Not started |
 | M9 | Topic ratings, gated on ≥100 verified attempts | Not started; server already enforces the gate |
 
@@ -478,6 +478,18 @@ project rather than a feature, and it is the part most likely to be skipped.
 
 `py-fsrs` with default params, feeding the review counts Today already shows.
 The greedy time-blocker slots reviews into free windows the planner computes.
+
+**Done (2026-09-19).** The queue half had been built with M6c (`study/fsrs.py`,
+`/study/due`, scheduling on every attempt) but the planner only *counted*
+`reviews_due`. Due reviews are now a candidate kind (`review`): one block per
+unit, the earliest due date as its deadline — so it scores "due now" and then
+"overdue by Nd" on the same six components as a task — and minutes estimated
+per question (`review_minutes_each`) clamped to one sitting, so a hundred
+overdue questions asks for one block rather than the day. Only verified
+questions count. Weights version `p7-v2`. The block is what an if-then
+intention is: *at 14:00, review COSC 451*. Not done, deliberately: reviews do
+not yet split across days or pick which questions go in the block; the queue
+order (`/study/due`) already does that when the block starts.
 
 ### Phase 8 — Hybrid retrieval (RRF)
 

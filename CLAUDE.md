@@ -279,7 +279,9 @@ re-litigate them:
   so a client can ask Jarvis to think, never what to think. Proactivity is off by
   default. **PHASE 7 CLOSED** — 623 tests green, see ROADMAP 7G for the exit gate
   and the three security holes the review found.
-- [ ] **M7** — **FSRS** review queue (py-fsrs, default params) + greedy time-blocker (if-then intentions).
+- [x] **M7** — **FSRS** review queue (py-fsrs, default params) + greedy time-blocker (if-then
+  intentions). Due reviews are a planner candidate kind (`review`, one block per unit, earliest
+  due date as deadline, minutes clamped to one sitting); verified questions only. `p7-v2`.
 - [ ] **M8** — hybrid retrieval (RRF) over notes + past papers.
 - [ ] **M9** — topic ratings (Elo/Bayesian) — **gated: only once ≥100 verified attempts exist**.
 - **v4:** voice, earbud triggers, Windows OS agent, local Qwen3, proactivity.

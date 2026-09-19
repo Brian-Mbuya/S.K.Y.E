@@ -35,6 +35,7 @@ from app.models import (
     Assessment,
     Course,
     PlannerRun,
+    Question,
     ReviewState,
     StudyPlanItem,
     StudySession,
@@ -49,6 +50,11 @@ from app.planner.scoring import Candidate, Score, score
 from app.planner.weights import DEFAULT, PlannerConfig
 from app.planner.windows import Busy, Interval, free_windows, total_minutes
 from app.retrieval.scope import CorpusScope, course_filter
+
+# The candidate kind for due spaced-repetition reviews. A block of this kind has
+# no task behind it: its identity is the unit it reviews, and it is ``done``
+# when the reviews are, which the FSRS queue records on its own.
+REVIEW_KIND = "review"
 
 
 def _now() -> datetime:
@@ -263,6 +269,82 @@ async def _candidates(
     return candidates
 
 
+async def _review_candidates(
+    session: AsyncSession, user_id: str, *, now: datetime, config: PlannerConfig
+) -> list[Candidate]:
+    """Due FSRS reviews, one block per unit.
+
+    M7's second half. The queue already knew what was due; the blocker never
+    heard about it, so the Today strip could count twelve overdue reviews and
+    plan a day with no room for them. Here they compete with everything else on
+    the same six components: the earliest due date is the deadline (a review
+    is due *now*, so the block is at least "due now" and "overdue by Nd" after
+    that), and the minutes are an estimate per question clamped to one sitting,
+    so a hundred overdue questions asks for one block, not the whole day.
+
+    Only verified questions count, through the same rule as every other signal:
+    an unverified extraction is a suggestion, and a suggestion does not get
+    scheduled.
+    """
+    rows = (
+        await session.execute(
+            select(Question.course_id, ReviewState.due_at)
+            .join(Question, Question.id == ReviewState.question_id)
+            .where(
+                ReviewState.user_id == user_id,
+                ReviewState.due_at <= now,
+                Question.verified_by_user.is_(True),
+            )
+        )
+    ).all()
+    if not rows:
+        return []
+
+    due: dict[str | None, list[datetime]] = defaultdict(list)
+    for course_id, due_at in rows:
+        due[course_id].append(_as_utc(due_at))
+
+    courses = {
+        c.id: c
+        for c in (
+            (
+                await session.execute(
+                    select(Course).where(
+                        Course.id.in_({c for c in due if c} or {""}), course_filter()
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    }
+
+    candidates: list[Candidate] = []
+    for course_id, dues in sorted(due.items(), key=lambda pair: min(pair[1])):
+        course = courses.get(course_id or "")
+        count = len(dues)
+        minutes = max(
+            config.day.min_block_minutes,
+            min(config.day.max_block_minutes, count * config.day.review_minutes_each),
+        )
+        noun = "question" if count == 1 else "questions"
+        title = f"Review {count} due {noun}"
+        if course is not None:
+            title += f" · {course.code}"
+        candidates.append(
+            Candidate(
+                task_id=f"review:{course_id or 'all'}",
+                title=title,
+                kind=REVIEW_KIND,
+                remaining_minutes=minutes,
+                course_id=course_id,
+                course_code=course.code if course else None,
+                due_at=min(dues),
+            )
+        )
+    return candidates
+
+
 async def _locked_placements(
     session: AsyncSession, user_id: str, day: date_cls
 ) -> list[StudyPlanItem]:
@@ -348,6 +430,7 @@ async def generate_plan(
     ]
 
     candidates = await _candidates(session, user_id, zone=zone, now=moment)
+    candidates += await _review_candidates(session, user_id, now=moment, config=config)
     scored = [(candidate, score(candidate, now=moment, config=config)) for candidate in candidates]
     skipped = await _skipped_slots(session, user_id, zone)
 
@@ -432,7 +515,11 @@ async def generate_plan(
             user_id=user_id,
             planner_run_id=run.id,
             plan_date=target,
-            task_id=placement.candidate.task_id,
+            # A review block has no task row; ``review:<unit>`` is the
+            # candidate's identity for this run, not a foreign key.
+            task_id=(
+                None if placement.candidate.kind == REVIEW_KIND else placement.candidate.task_id
+            ),
             topic_id=placement.candidate.topic_id,
             course_id=placement.candidate.course_id,
             kind=placement.candidate.kind,
