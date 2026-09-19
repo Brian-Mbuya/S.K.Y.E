@@ -1,7 +1,9 @@
-"""M6b — question extraction, human correction, and the F1 evaluation.
+"""M6b — the phone's question rows, human correction, and the F1 evaluation.
 
-Extraction uses a fake brain (no network/key). Correction endpoints are called
-as plain functions against the isolated in-memory ``db_session``.
+Since 2026-09-18 the phone's rows are a projection of the past-paper reading:
+the print is read first and a model is only the fallback. The fake brain here
+plays that fallback (no network, no key). Correction endpoints are called as
+plain functions against the isolated in-memory ``db_session``.
 """
 
 from __future__ import annotations
@@ -14,6 +16,8 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.academics.papers import ExtractedPaper
+from app.academics.papers import ExtractedQuestion as PaperQuestion
 from app.models import Document, DocumentPage, Question
 from app.questions.api import (
     correct_question,
@@ -21,12 +25,12 @@ from app.questions.api import (
     list_document_questions,
     verify_question,
 )
-from app.questions.schemas import ExtractedQuestion, ExtractedQuestions, QuestionUpdate
+from app.questions.schemas import ExtractedQuestion, QuestionUpdate
 from app.questions.service import evaluate_extraction, extract_questions
 
 
 class _FakeBrain:
-    """Duck-typed BrainProvider returning a fixed extraction result."""
+    """Duck-typed BrainProvider playing the model fallback of the paper reader."""
 
     def __init__(self, questions: list[ExtractedQuestion]) -> None:
         self.questions = questions
@@ -42,8 +46,13 @@ class _FakeBrain:
     ) -> Any:
         self.calls += 1
         assert role == "extraction"
-        assert response_model is ExtractedQuestions
-        return ExtractedQuestions(questions=self.questions)
+        assert response_model is ExtractedPaper
+        return ExtractedPaper(
+            questions=[
+                PaperQuestion(question_number=q.number, text=q.text, marks=q.marks)
+                for q in self.questions
+            ]
+        )
 
 
 async def _doc_with_text(session: AsyncSession, text: str, user_id: str = "brian") -> Document:
@@ -91,6 +100,7 @@ async def test_extract_creates_unverified_questions(db_session: AsyncSession) ->
 
 @pytest.mark.asyncio
 async def test_reextraction_preserves_verified(db_session: AsyncSession) -> None:
+    """A human's version of a question stands; a re-read adds only what is new."""
     doc = await _doc_with_text(db_session, "1. Old question.")
     first = await extract_questions(
         db_session, doc, brain=_FakeBrain([ExtractedQuestion(number="1", text="Old question.")])
@@ -99,14 +109,42 @@ async def test_reextraction_preserves_verified(db_session: AsyncSession) -> None
     await db_session.flush()
 
     await extract_questions(
-        db_session, doc, brain=_FakeBrain([ExtractedQuestion(number="1", text="Fresh question.")])
+        db_session,
+        doc,
+        brain=_FakeBrain(
+            [
+                ExtractedQuestion(number="1", text="Fresh question."),
+                ExtractedQuestion(number="2", text="A new one."),
+            ]
+        ),
     )
 
     rows = await _questions(db_session, doc.id)
     texts = {q.text for q in rows}
     assert "Old question." in texts  # verified row kept
-    assert "Fresh question." in texts  # new unverified row added
+    assert "Fresh question." not in texts  # the machine does not shadow the human
+    assert "A new one." in texts  # what the re-read found that was not there
     assert len(rows) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_typeset_paper_is_read_from_print_with_no_model_call(
+    db_session: AsyncSession,
+) -> None:
+    """The phone's rows come from the same reading the signals use."""
+    doc = await _doc_with_text(
+        db_session,
+        "QUESTION ONE (10 MARKS)\na) Define a binary tree. (4 marks)\n"
+        "b) Compare BFS and DFS. (6 marks)\n",
+    )
+    brain = _FakeBrain([])
+
+    created = await extract_questions(db_session, doc, brain=brain)
+
+    assert brain.calls == 0
+    assert [(q.number, q.marks, q.page_no) for q in created] == [("1a", 4, 1), ("1b", 6, 1)]
+    assert created[0].text == "Define a binary tree."
+    assert all(q.verified_by_user is False for q in created)
 
 
 @pytest.mark.asyncio

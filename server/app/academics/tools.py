@@ -5,7 +5,8 @@ from typing import Any
 
 from sqlalchemy import select
 
-from app.academics.papers import papers_analysed, topic_signals
+from app.academics import setup_service as svc
+from app.academics.papers import papers_analysed, papers_read, topic_signals
 from app.academics.service import (
     calculate_grade,
     class_schedule,
@@ -136,6 +137,60 @@ async def grade_calculator(
     except (LookupError, ValueError) as exc:
         return {"error": str(exc)}
     return summary.model_dump()
+
+
+@jarvis_tool(risk=Risk.READ)
+async def get_papers_read(course: str, ctx: ToolContext) -> dict[str, Any]:
+    """What has been read from a unit's past papers, and what still needs a human.
+
+    ``course`` is the unit as the user says it — "COSC 473", or its title.
+    Papers are read automatically when uploaded: every question and subpart
+    with its marks, and the sections and their attempt rules. Use this for
+    "have you read my COSC 473 papers", "what did you find in that paper",
+    "is there anything I need to check". Per paper it reports the rows read,
+    how many a human should look at (a part without a printed mark, or a
+    question whose parts did not add up to its total), and how many a human
+    has confirmed.
+
+    Only confirmed rows feed the topic weighting and the planner, so a paper
+    with rows but nothing verified has been read, not yet trusted — say which.
+    A paper with no rows was uploaded but could not be read; say that too.
+    """
+    try:
+        unit = await svc.resolve_course(ctx.session, ctx.user_id, course)
+    except svc.Ambiguous as exc:
+        return {"error": str(exc), "candidates": exc.candidates}
+    except svc.AcademicError as exc:
+        return {"error": str(exc)}
+    papers = await papers_read(ctx.session, ctx.user_id, unit.id, scope=CorpusScope.PRODUCTION)
+    return {
+        "course_id": unit.id,
+        "papers": [
+            {
+                "document_id": paper.document_id,
+                "filename": paper.filename,
+                "year": paper.year,
+                "rows": paper.rows,
+                "needs_review": paper.needs_review,
+                "verified": paper.verified,
+                "marks_read": paper.marks,
+                "status": (
+                    "not read"
+                    if paper.rows == 0
+                    else "read, needs checking"
+                    if paper.needs_review
+                    else "read, not yet confirmed"
+                    if paper.verified < paper.rows
+                    else "confirmed"
+                ),
+            }
+            for paper in papers
+        ],
+        "unit": unit.code,
+        "papers_uploaded": len(papers),
+        "papers_read": sum(1 for paper in papers if paper.rows),
+        "rows_to_check": sum(paper.needs_review for paper in papers),
+    }
 
 
 @jarvis_tool(risk=Risk.READ)
