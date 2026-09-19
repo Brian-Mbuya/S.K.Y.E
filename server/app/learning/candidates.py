@@ -30,13 +30,16 @@ No LLM is called anywhere in this path.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from statistics import median
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.learning.policy import Candidate, PolicyConfig, decide
 from app.memory.recall import user_timezone
+from app.models import ContextEvent
 from app.planner.service import classes_on, get_plan, reviews_due
 
 # A block is worth mentioning from this long before it starts until this long
@@ -60,6 +63,18 @@ REVIEW_FLOOR = 8
 # Sustained phone use inside a planned block, in minutes, before it is worth
 # noticing. Deliberately generous: a glance at a message is not a relapse.
 DISTRACTION_MINUTES = 25
+
+# Device care (ambient pivot 3a). The phone publishes, on the `device` source:
+# `battery_pct` (0-100), `charging` (bool), `drain_pct_per_hour` (how fast it
+# is going down, 0 while charging) and `plugged_full_minutes` (how long it has
+# sat at 100 %). Every rule below is arithmetic over those gauges.
+CHARGE_BELOW_PCT = 20
+# Today's drain against the week's median: twice the usual is worth a word.
+DRAIN_RATIO = 2.0
+# Fewer readings than this and there is no "usual" to compare against.
+DRAIN_BASELINE_READINGS = 5
+DRAIN_BASELINE_DAYS = 7
+UNPLUG_AFTER_MINUTES = 60
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -162,6 +177,10 @@ async def propose(
                 )
                 break
 
+    candidates.extend(
+        await _device_care(session, user_id, features, zone=zone, now=moment, place=place)
+    )
+
     due = await reviews_due(session, user_id, now=moment)
     if due >= REVIEW_FLOOR and plan.free_minutes > 0:
         candidates.append(
@@ -173,6 +192,107 @@ async def propose(
         )
 
     return candidates
+
+
+def _number(value: Any) -> float | None:
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
+
+
+async def _drain_baseline(session: AsyncSession, user_id: str, *, now: datetime) -> float | None:
+    """The week's median drain rate, or None when there is not enough of a week.
+
+    Read from the events themselves rather than from a running average, so the
+    number is reproducible from rows anyone can query. Today's readings are
+    left out: a baseline that includes the day being judged judges nothing.
+    """
+    since = now - timedelta(days=DRAIN_BASELINE_DAYS)
+    rows = (
+        (
+            await session.execute(
+                select(ContextEvent).where(
+                    ContextEvent.user_id == user_id,
+                    ContextEvent.source == "device",
+                    ContextEvent.occurred_at >= since,
+                    ContextEvent.occurred_at < now - timedelta(hours=24),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    rates = [
+        rate
+        for row in rows
+        if (rate := _number((row.features or {}).get("drain_pct_per_hour"))) is not None
+        and rate > 0
+    ]
+    if len(rates) < DRAIN_BASELINE_READINGS:
+        return None
+    return float(median(rates))
+
+
+async def _device_care(
+    session: AsyncSession,
+    user_id: str,
+    features: dict[str, Any],
+    *,
+    zone: ZoneInfo,
+    now: datetime,
+    place: str,
+) -> list[Candidate]:
+    """Charge, unusual drain, unplug — from the battery gauges, nothing else."""
+    pct = _number(features.get("battery_pct"))
+    if pct is None:
+        return []
+    charging = features.get("charging") is True
+    drain = _number(features.get("drain_pct_per_hour"))
+    out: list[Candidate] = []
+
+    if pct <= CHARGE_BELOW_PCT and not charging:
+        confidence = 0.6 + (CHARGE_BELOW_PCT - pct) / CHARGE_BELOW_PCT * 0.3
+        reasons = [f"{int(pct)}% and not charging"]
+        # Escalate when a class runs past the projected empty: the phone dying
+        # in a lecture hall is the case the rule exists for.
+        if drain and drain > 0:
+            empty_at = now + timedelta(hours=pct / drain)
+            local_today = now.astimezone(zone).date()
+            for busy in await classes_on(session, user_id, local_today, zone):
+                if _as_utc(busy.start) <= empty_at < _as_utc(busy.end):
+                    confidence += 0.1
+                    reasons.append(
+                        f"{busy.label or 'class'} runs until "
+                        f"{_as_utc(busy.end).astimezone(zone):%H:%M}, past the projected empty "
+                        f"at {empty_at.astimezone(zone):%H:%M}"
+                    )
+                    break
+        if place and place != "HOSTEL":
+            reasons.append(f"at {place.lower()}, not the hostel")
+        out.append(
+            Candidate(action="CHARGE_NOW", confidence=min(0.98, confidence), reasons=reasons)
+        )
+
+    if drain and drain > 0 and not charging:
+        usual = await _drain_baseline(session, user_id, now=now)
+        if usual and usual > 0 and drain >= DRAIN_RATIO * usual:
+            ratio = drain / usual
+            out.append(
+                Candidate(
+                    action="UNUSUAL_DRAIN",
+                    confidence=min(0.9, 0.6 + (ratio - DRAIN_RATIO) * 0.1),
+                    reasons=[f"{drain:.0f}%/hr today against your {usual:.0f}%/hr usual"],
+                )
+            )
+
+    full_for = _number(features.get("plugged_full_minutes"))
+    if charging and pct >= 100 and full_for is not None and full_for >= UNPLUG_AFTER_MINUTES:
+        out.append(
+            Candidate(
+                action="UNPLUG",
+                confidence=0.6,
+                reasons=[f"at 100% and plugged in for {int(full_for)} min"],
+            )
+        )
+    return out
 
 
 async def evaluate(
