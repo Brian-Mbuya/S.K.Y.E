@@ -147,6 +147,18 @@ async def test_a_failed_model_leaves_true_sentences_and_says_why(
     assert none is not None and none.error == "no model available"
 
 
+async def test_an_empty_day_is_written_plainly_and_the_model_is_not_asked(
+    db_session: AsyncSession,
+) -> None:
+    """The first live brief invented deadlines from an empty day. Never again."""
+    brain = _Brain(text="All deadlines are due.")
+    row = await write_brief(db_session, "brian", brain=brain, now=MORNING)  # type: ignore[arg-type]
+    assert row is not None
+    assert row.text == "Wednesday: no classes."
+    assert row.model == DETERMINISTIC and row.error is None
+    assert brain.calls == [], "nothing to phrase, so no call"
+
+
 async def test_a_brief_that_ignores_the_limit_is_not_trusted(db_session: AsyncSession) -> None:
     await _semester(db_session)
     brain = _Brain(text="word " * 200)
