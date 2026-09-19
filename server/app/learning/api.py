@@ -19,8 +19,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.jwt import get_current_user_id
 from app.config import get_settings
 from app.db import get_session
+from app.learning import mobility
 from app.learning.gates import ACTIONS, DEFAULT
-from app.learning.policy import acceptance_stats, record_outcome, record_response
+from app.learning.policy import (
+    PolicyConfig,
+    acceptance_stats,
+    record_outcome,
+    record_response,
+)
 from app.learning.predictor import calibration
 from app.learning.tick import run_once
 from app.notifications.fcm import get_fcm_sender
@@ -39,7 +45,13 @@ async def evaluate_now(user_id: UserId, session: Db) -> dict[str, Any]:
     is almost always ``DO_NOTHING`` with the gate that produced it named — which
     is the response worth reading, not a failure to find something.
     """
-    decision = await run_once(session, get_fcm_sender(get_settings()), user_id)
+    settings = get_settings()
+    decision = await run_once(
+        session,
+        get_fcm_sender(settings),
+        user_id,
+        policy=PolicyConfig(holdout_rate=settings.proactive_holdout_rate),
+    )
     await session.commit()
     return decision
 
@@ -83,6 +95,7 @@ async def stats(user_id: UserId, session: Db, days: int = 30) -> dict[str, Any]:
             "min_confidence": DEFAULT.min_confidence,
             "min_confidence_sensitive": DEFAULT.min_confidence_sensitive,
             "max_per_day": DEFAULT.max_per_day,
+            "holdout_rate": get_settings().proactive_holdout_rate,
         },
     }
 
@@ -91,3 +104,13 @@ async def stats(user_id: UserId, session: Db, days: int = 30) -> dict[str, Any]:
 async def model_calibration(target: str, user_id: UserId, session: Db) -> dict[str, Any]:
     """Whether the shadow model has earned the right to influence anything yet."""
     return await calibration(session, user_id, target)
+
+
+@router.get("/mobility")
+async def mobility_report(user_id: UserId, session: Db) -> dict[str, Any]:
+    """Next place against its baseline, and the departure hazard's calibration.
+
+    Both shadow-only. The table is printed in full because a model at this
+    sample size should be one a person can read and argue with.
+    """
+    return await mobility.report(session, user_id)

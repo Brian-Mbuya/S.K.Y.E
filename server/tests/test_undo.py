@@ -166,6 +166,36 @@ async def test_undo_takes_the_most_recent_change(db_session: AsyncSession) -> No
     assert [c.code for c in await svc.list_courses(db_session, "brian")] == ["AAA"]
 
 
+async def test_changes_within_one_clock_tick_still_order_by_when_they_happened(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows' clock ticks at ~16 ms, so a burst of edits reads one instant.
+    The last one written must still be the last one undone — not whichever
+    drew the larger uuid."""
+    frozen = datetime(2026, 9, 15, 9, 0, tzinfo=UTC)
+
+    class StuckClock(datetime):
+        @classmethod
+        def now(cls, tz=None):  # type: ignore[override]
+            return frozen
+
+    monkeypatch.setattr(svc, "datetime", StuckClock)
+    await _semester(db_session)
+    await svc.create_course(db_session, "brian", code="AAA", title="First")
+    await svc.create_course(db_session, "brian", code="BBB", title="Second")
+    await svc.create_course(db_session, "brian", code="ZZZ", title="Third")
+    await db_session.commit()
+
+    history = await svc.recent_changes(db_session, "brian")
+    assert [row.summary for row in history[:3]] == [
+        "Added ZZZ (Third)",
+        "Added BBB (Second)",
+        "Added AAA (First)",
+    ]
+    stamps = [row.created_at for row in history]
+    assert stamps == sorted(stamps, reverse=True) and len(set(stamps)) == len(stamps)
+
+
 async def test_a_change_cannot_be_undone_twice(db_session: AsyncSession) -> None:
     await _semester(db_session)
     await svc.create_course(db_session, "brian", code="TEMP")

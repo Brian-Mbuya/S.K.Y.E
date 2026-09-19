@@ -24,6 +24,7 @@ from app.learning.candidates import (
     propose,
 )
 from app.learning.gates import DO_NOTHING
+from app.learning.policy import PolicyConfig
 from app.models import (
     Course,
     PlannerRun,
@@ -32,6 +33,10 @@ from app.models import (
     StudyPlanItem,
     TimetableEvent,
 )
+
+# This suite is about the seam, not the holdout; a strong candidate withheld
+# by design would make an assertion about delivery a coin toss.
+NO_HOLDOUT = PolicyConfig(holdout_rate=0.0)
 
 NAIROBI = ZoneInfo("Africa/Nairobi")
 # Wednesday 2026-09-09, 12:00 in Nairobi — inside waking hours, mid-week.
@@ -327,11 +332,14 @@ async def test_evaluate_delivers_a_strong_candidate_and_records_it(
     db_session.add_all([_run(), _plan_item(starts_in=timedelta(minutes=5), priority=0.95)])
     await db_session.flush()
 
-    result = await evaluate(db_session, "brian", context=FRESH | {"place": "LIBRARY"}, now=NOW)
+    result = await evaluate(
+        db_session, "brian", context=FRESH | {"place": "LIBRARY"}, now=NOW, policy=NO_HOLDOUT
+    )
     await db_session.commit()
 
     assert result["action"] == "START_PLANNED_BLOCK"
     assert result["speaks"] is True
+    assert result["withheld_action"] is None
     assert result["recommendation_id"]
 
     row = (await db_session.execute(select(Recommendation))).scalars().one()

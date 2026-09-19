@@ -1,12 +1,15 @@
 """APScheduler wiring: in-process interval jobs.
 
-Two of them, and they are not the same kind of thing. The reminder tick scans a
-table the user filled in and fires what is due — no judgement, no suppression,
-no LLM anywhere in that path. The proactive tick decides whether Jarvis has
-anything worth saying unprompted, and is off unless explicitly enabled.
+Several of them, and they are not the same kind of thing. The reminder tick
+scans a table the user filled in and fires what is due — no judgement, no
+suppression, no LLM anywhere in that path. The proactive tick decides whether
+Jarvis has anything worth saying unprompted, and is off unless explicitly
+enabled. The retention tick deletes context events past the expiry that was
+fixed when they were written.
 
-They are separate jobs on purpose: a proactive evaluation that throws must never
-be able to stop a reminder from firing.
+They are separate jobs on purpose: a proactive evaluation that throws, or a
+purge that finds the table locked, must never be able to stop a reminder from
+firing.
 """
 
 from __future__ import annotations
@@ -17,8 +20,11 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 
 from app.config import Settings
+from app.context.service import purge_expired
 from app.db import SessionLocal
 from app.execution.runner import run_once as run_jobs_once
+from app.learning import mobility
+from app.learning.policy import PolicyConfig
 from app.learning.tick import run_once
 from app.notifications.fcm import get_fcm_sender
 from app.scheduling.service import run_due
@@ -48,8 +54,9 @@ async def _proactive_tick(settings: Settings) -> None:
     """One proactive evaluation. Usually decides nothing, and logs that it did."""
     try:
         fcm = get_fcm_sender(settings)
+        policy = PolicyConfig(holdout_rate=settings.proactive_holdout_rate)
         async with SessionLocal() as session:
-            decision = await run_once(session, fcm, settings.jarvis_user_id)
+            decision = await run_once(session, fcm, settings.jarvis_user_id, policy=policy)
             await session.commit()
         if decision["speaks"]:
             logger.info(
@@ -57,6 +64,8 @@ async def _proactive_tick(settings: Settings) -> None:
                 decision["action"],
                 decision["delivered_to"],
             )
+        elif decision.get("withheld_action"):
+            logger.info("proactive: withheld %s (holdout)", decision["withheld_action"])
     except Exception as exc:  # never let a nudge failure disturb the reminder job
         logger.warning("proactive tick failed: %s", exc)
 
@@ -78,11 +87,53 @@ async def _job_tick(settings: Settings) -> None:
         logger.warning("command job tick failed: %s", exc)
 
 
+async def _retention_tick(settings: Settings) -> None:
+    """Delete context events whose retention has run out.
+
+    Retention is fixed on every event at write time (7D), and until this job
+    existed nothing enforced it: `purge_expired` ran only when someone called
+    the endpoint. A retention nobody enforces is a promise nobody kept, and the
+    events in question are the most personal rows in the database.
+    """
+    try:
+        async with SessionLocal() as session:
+            purged = await purge_expired(session, settings.jarvis_user_id)
+            await session.commit()
+        if purged:
+            logger.info("retention: purged %d expired context event(s)", purged)
+    except Exception as exc:  # a failed purge is retried next interval, never fatal
+        logger.warning("retention tick failed: %s", exc)
+
+
+async def _mobility_tick(settings: Settings) -> None:
+    """One row of the departure dataset, and the outcomes that are now knowable.
+
+    Shadow only. Nothing here can reach the user, so it does not need the
+    proactive flag — but it is still its own job, because a query over the
+    place log must never be in the reminder tick's way.
+    """
+    try:
+        async with SessionLocal() as session:
+            outcome = await mobility.tick(session, settings.jarvis_user_id)
+            await session.commit()
+        if outcome["resolved"] or outcome["predicted"]:
+            logger.info(
+                "mobility: resolved %d departure outcome(s), predicted %s",
+                outcome["resolved"],
+                outcome["predicted"],
+            )
+    except Exception as exc:  # a shadow that fails is a shadow that logs and waits
+        logger.warning("mobility tick failed: %s", exc)
+
+
 async def start_scheduler(settings: Settings) -> None:
     global _scheduler
     if _scheduler is not None:
         return
     await _tick(settings, reconcile=True)  # reconcile anything missed while down
+    # And enforce retention immediately: the Dell loses power and comes back,
+    # and an interval that only fires after six hours of uptime may never fire.
+    await _retention_tick(settings)
     scheduler = AsyncIOScheduler(timezone="UTC")
     scheduler.add_job(
         _tick,
@@ -110,13 +161,32 @@ async def start_scheduler(settings: Settings) -> None:
             replace_existing=True,
             max_instances=1,
         )
+    # Not optional and not behind a flag: it is the enforcement half of a
+    # consent the user already gave.
+    scheduler.add_job(
+        _retention_tick,
+        IntervalTrigger(seconds=settings.retention_interval_seconds),
+        args=[settings],
+        id="retention_tick",
+        replace_existing=True,
+        max_instances=1,
+    )
+    scheduler.add_job(
+        _mobility_tick,
+        IntervalTrigger(seconds=settings.mobility_interval_seconds),
+        args=[settings],
+        id="mobility_tick",
+        replace_existing=True,
+        max_instances=1,
+    )
     scheduler.start()
     _scheduler = scheduler
     logger.info(
-        "scheduler started (reminders every %ds, proactive %s, command jobs %s)",
+        "scheduler started (reminders every %ds, proactive %s, command jobs %s, retention %ds)",
         settings.scheduler_interval_seconds,
         f"every {settings.proactive_interval_seconds}s" if settings.proactive_enabled else "off",
         f"every {settings.job_worker_interval_seconds}s" if settings.job_worker_enabled else "off",
+        settings.retention_interval_seconds,
     )
 
 

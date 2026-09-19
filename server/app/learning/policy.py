@@ -17,26 +17,63 @@ including ``DO_NOTHING``, with the gate that suppressed it and the propensity
 the policy assigned. A system that only records the times it spoke has no
 evidence that silence was ever right, and will drift toward speaking more
 because that is the only outcome it can measure.
+
+Which is why some of the silence is deliberate. When the gates would let Jarvis
+speak, a fixed fraction of the time he does not — the **holdout** — and the row
+records what he would have said. Without it every "did the block happen?" label
+is contaminated by the nudge that preceded it, and no amount of later modelling
+can separate "he studies at 2pm" from "he studies at 2pm when told to". A
+propensity that is always 1.0 is a log with no control group.
 """
 
 from __future__ import annotations
 
+import random
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.learning.gates import (
     DO_NOTHING,
+    SENSITIVE_ACTIONS,
     GateConfig,
     GateInput,
+    GateResult,
     first_allowed,
 )
 from app.models import Recommendation
 
-POLICY_VERSION = "rules-v1"
+# v2: propensities are real. Under v1 every delivered action was logged at 1.0;
+# an analysis that mixes the two versions has to know which rows had a control.
+POLICY_VERSION = "rules-v2"
+
+# The ``suppressed_by`` value for a nudge withheld at random. Not a gate: the
+# gates had already said yes.
+HOLDOUT = "holdout"
+
+
+@dataclass(frozen=True)
+class PolicyConfig:
+    """The one non-deterministic thing in the policy, and where it is tuned."""
+
+    # When the gates would let Jarvis speak, this often he deliberately does not.
+    # 0 disables the holdout (and the log stops having a control group); 1.0 is
+    # the policy in shadow mode — it decides, records what it would have said,
+    # and never says it.
+    holdout_rate: float = 0.15
+    # Never withheld for the sake of the log. A money or relationship warning
+    # withheld "to see what happens" is a cost with no lesson in it.
+    holdout_exempt: frozenset[str] = SENSITIVE_ACTIONS
+
+    def __post_init__(self) -> None:
+        if not 0.0 <= self.holdout_rate <= 1.0:
+            raise ValueError("holdout_rate must be a probability")
+
+
+DEFAULT_POLICY = PolicyConfig()
 
 # How the response maps to reward. Deliberately not "did they tap it": a tapped
 # notification that changed nothing is not a success, and optimising for taps
@@ -69,6 +106,9 @@ class Decision:
     suppressed_by: str | None
     detail: str
     recommendation_id: str | None = None
+    # What the gates approved and the holdout then withheld. The counterfactual
+    # the row exists to record; None on every other kind of decision.
+    withheld_action: str | None = None
 
     @property
     def speaks(self) -> bool:
@@ -82,14 +122,25 @@ def _as_utc(dt: datetime) -> datetime:
 async def _history(
     session: AsyncSession, user_id: str, *, days: int = 30, now: datetime
 ) -> list[tuple[str, datetime, str | None]]:
-    """Delivered recommendations only. A suppressed one never happened to the user."""
+    """What the gates count as having spoken: delivered rows, and withheld ones.
+
+    A gate-suppressed suggestion never happened to the user and must not cause a
+    cooldown. A *withheld* one is different: it is treated exactly as though it
+    had been delivered — same cooldowns, same daily cap — so that the silent arm
+    mirrors the spoken one in everything but the notification. Otherwise the
+    next tick would simply draw again, and the holdout would evaporate to
+    ``rate ** ticks`` before the moment had passed.
+    """
     rows = (
         (
             await session.execute(
                 select(Recommendation)
                 .where(
                     Recommendation.user_id == user_id,
-                    Recommendation.delivered.is_(True),
+                    or_(
+                        Recommendation.delivered.is_(True),
+                        Recommendation.suppressed_by == HOLDOUT,
+                    ),
                     Recommendation.decided_at >= now - timedelta(days=days),
                 )
                 .order_by(Recommendation.decided_at.desc())
@@ -98,7 +149,7 @@ async def _history(
         .scalars()
         .all()
     )
-    return [(r.action, _as_utc(r.decided_at), r.response) for r in rows]
+    return [(r.withheld_action or r.action, _as_utc(r.decided_at), r.response) for r in rows]
 
 
 async def decide(
@@ -110,15 +161,22 @@ async def decide(
     local_now: datetime,
     now: datetime | None = None,
     config: GateConfig | None = None,
+    policy: PolicyConfig | None = None,
     do_not_disturb: bool = False,
+    rng: random.Random | None = None,
 ) -> Decision:
     """Choose an action — usually silence — and write down why.
 
     The recommendation row is created whatever is decided. ``delivered`` says
     whether anything reached the user; ``suppressed_by`` says which gate stopped
     it. Most rows will be ``DO_NOTHING``, and that is the system working.
+
+    The holdout is drawn *after* the gates, and only when they said yes. Drawn
+    before, the propensity of silence would be tangled up with quiet hours and
+    cooldowns, and the log could not say which silences were the experiment.
     """
     moment = _as_utc(now or datetime.now(UTC))
+    policy = policy or DEFAULT_POLICY
     history = await _history(session, user_id, now=moment)
 
     scored = [(c.action, c.confidence) for c in candidates]
@@ -138,11 +196,24 @@ async def decide(
     )
 
     candidate = by_action.get(chosen)
+    # Kept even when withheld: they describe what would have been said, and a
+    # counterfactual row without them is not a counterfactual.
     reasons = list(candidate.reasons) if candidate else []
-    # Rules are deterministic, so the action taken had probability 1. Recorded
-    # anyway: when a bandit replaces this, the log has to already carry the
-    # column, and a propensity nobody wrote down cannot be reconstructed.
+
+    # The rules are deterministic, so their choice had probability 1. The only
+    # chance in the policy is the holdout, and the propensity is the probability
+    # of the arm actually taken: 1 - rate for speaking, rate for the withheld
+    # silence. It is written at decision time because it cannot be reconstructed.
     propensity = 1.0
+    withheld: str | None = None
+    if chosen != DO_NOTHING and policy.holdout_rate > 0 and chosen not in policy.holdout_exempt:
+        draw = rng.random() if rng is not None else random.random()
+        if draw < policy.holdout_rate:
+            withheld, chosen = chosen, DO_NOTHING
+            propensity = policy.holdout_rate
+            result = GateResult(False, HOLDOUT, f"withheld {withheld} so silence has a control")
+        else:
+            propensity = 1.0 - policy.holdout_rate
 
     row = Recommendation(
         user_id=user_id,
@@ -151,6 +222,7 @@ async def decide(
         context=context,
         candidates=[{"action": c.action, "confidence": round(c.confidence, 4)} for c in candidates],
         action=chosen,
+        withheld_action=withheld,
         propensity=propensity,
         reasons=reasons,
         suppressed_by=None if chosen != DO_NOTHING else result.blocked_by,
@@ -166,6 +238,7 @@ async def decide(
         suppressed_by=row.suppressed_by,
         detail=result.detail,
         recommendation_id=row.id,
+        withheld_action=withheld,
     )
 
 
@@ -248,7 +321,13 @@ async def acceptance_stats(
         .all()
     )
     if not rows:
-        return {"decisions": 0, "silence_rate": None, "acceptance_rate": None, "suppressed_by": {}}
+        return {
+            "decisions": 0,
+            "silence_rate": None,
+            "acceptance_rate": None,
+            "withheld": 0,
+            "suppressed_by": {},
+        }
 
     silent = [r for r in rows if r.action == DO_NOTHING]
     spoken = [r for r in rows if r.action != DO_NOTHING]
@@ -262,6 +341,9 @@ async def acceptance_stats(
         "decisions": len(rows),
         "silence_rate": round(len(silent) / len(rows), 3),
         "spoken": len(spoken),
+        # The control group. Zero here means the spoken rows have nothing to be
+        # compared against, whatever their rewards say.
+        "withheld": sum(1 for r in silent if r.suppressed_by == HOLDOUT),
         "acceptance_rate": (
             round(sum(1 for r in answered if r.response == "accepted") / len(answered), 3)
             if answered

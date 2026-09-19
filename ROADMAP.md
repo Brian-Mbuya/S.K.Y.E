@@ -1126,6 +1126,93 @@ exists for. It now reports the gate that stopped the *strongest* candidate.
 under rules) because a propensity nobody recorded at decision time cannot be
 reconstructed, and without it the history is useless for off-policy evaluation.
 
+### 7E.1 — The holdout, and a calibration gate with three names  ✅ *(2026-09-15)*
+
+Two corrections from the N=1 prediction research, made before the Android
+collectors exist because neither can be retrofitted onto a log.
+
+**Some of the silence is deliberate.** When the gates approve a nudge, a fixed
+fraction of the time (`PROACTIVE_HOLDOUT_RATE`, default 0.15) Jarvis withholds
+it and logs `DO_NOTHING` / `suppressed_by = holdout` with the action in a new
+`withheld_action` column (`0028_holdout`). Without this, every "did the block
+happen?" label carries the nudge that preceded it, and nothing learned later
+can separate "he studies at 2pm" from "he studies at 2pm when told to".
+`propensity` stops being a constant: `1 − rate` on a delivered row, `rate` on a
+withheld one, `1.0` when the rules alone decided; `policy_version` is
+`rules-v2` so an analysis knows which rows had a control. Money and
+relationship warnings are exempt — withholding one "to see what happens" is a
+cost with no lesson in it. A rate of 1.0 is the policy in shadow mode.
+
+**A withheld nudge occupies the slot it would have taken.** The gates' history
+now includes holdout rows as though delivered — same cooldowns, same daily
+cap. Otherwise the ten-minute tick would simply draw again, and the silence
+would evaporate to `rate ** ticks` before the moment had passed. The silent arm
+mirrors the spoken one in everything but the notification.
+
+**`calibration()` names its gates.** "Beats the base rate" was any improvement
+at all, which at fifty observations is luck. Now: ≥ 50 outcomes, a Brier skill
+score of at least 0.10 over always-predicting-the-base-rate, and every
+reliability bin with ≥ 5 points within ±0.10 of the observed frequency (five
+wide bins; a bin too thin to judge is shown but cannot pass or fail). A target
+whose outcomes only ever went one way has no skill to measure and does not
+pass. `Estimate.calibrated` now reports this verdict rather than a row count,
+so counting rows and checking them cannot be two different answers.
+
+### 7D.1 — Retention is enforced, not just recorded  ✅ *(2026-09-15)*
+
+Found while drafting ADR 0012: every context event carries the expiry its
+consent fixed at write time, and `purge_expired` deleted the overdue ones —
+but only when a client called `POST /context/purge`. Nothing ever did. The
+most personal rows in the database expired on paper and stayed on disk.
+
+`retention_tick` is now a scheduler job of its own (every six hours, and once
+at startup, because a host that loses power may never be up for six hours
+straight). Not behind a flag: it is the enforcement half of a consent the user
+already gave. Its failure domain is separate from the reminder tick for the
+same reason the proactive tick's is.
+
+### P3 Stage 1 (server half) — next place and departure, in shadow  ✅ *(2026-09-15)*
+
+`app/learning/mobility.py`, built against synthetic place sequences because
+no collector exists yet. The first real geofence event lands in the same
+tables.
+
+**Next place is a table of counts**, not a library: order-1 transitions
+conditioned on (weekday-or-weekend, three-hour bucket), backing off to the
+unconditioned count below three observations. It is scored *prequentially* —
+every transition predicted from the ones before it, then learned — against
+the baseline the literature says is hard to beat: the most frequent
+destination for that slot. `ready` needs ≥30 transitions and a ≥0.05 edge.
+On a synthetic term where the 17:00 destination depends on where he is
+leaving from (LIBRARY→HOME, GYM→HOSTEL), the table scores 0.84 to the
+baseline's 0.73; on a routine where every slot has one destination it scores
+0.83 to 0.81 and is correctly *not* ready — the baseline is the model, use
+it. The whole table prints as rows via `GET /learning/mobility`.
+
+One scoring rule the tests forced: a transition is scored whenever the
+*baseline* could guess, and a place the table has never seen him leave is a
+miss for the table, not an exemption. The first version excused the table
+from exactly the moments it is being asked to earn.
+
+**Departure is a hazard.** "Will he leave in the next fifteen minutes?" asked
+every fifteen minutes by `mobility_tick` (its own scheduler job, shadow-only,
+no flag because nothing it does can reach the user) is discrete-time
+survival: one `predictions` row per period on target `leave_within_15m`,
+features = place, minutes here, hour, weekday, minutes to next timetabled
+class (capped at 600 so "no class" is a value rather than a gap). The outcome
+is read from the place log, never assumed: a different place (UNKNOWN
+included — the geofence stopped reporting him inside it) within the horizon
+is True; a later event of *any* source with no departure proves the phone was
+alive past the horizon and is False; silence leaves the row open, because
+uploads are batched and a label guessed before the batch arrives is a label
+made up. It goes through the same `calibration()` and the same three gates
+as everything else.
+
+**Not built, on purpose:** the timetable as a prior on the *transition
+table* (it enters departure as a feature, where it matters most); stay-point
+detection over coordinates (ADR 0012); any model whose parameters cannot be
+printed.
+
 ### 7F — Controlled self-development  ✅ *envelope shipped; no worker wired in*
 
 The safety property is the **gate**, not the worker. A change is safe because

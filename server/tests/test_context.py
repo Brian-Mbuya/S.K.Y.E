@@ -373,6 +373,62 @@ async def test_retention_is_fixed_when_the_event_is_written(db_session: AsyncSes
     assert (await db_session.execute(select(ContextEvent))).scalars().all() == []
 
 
+async def test_the_retention_tick_enforces_expiry_without_being_asked(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A retention nobody enforces is a promise nobody kept.
+
+    Until the scheduler ran this, `purge_expired` only happened when a client
+    called the endpoint — so the most personal rows in the database expired on
+    paper and stayed on disk.
+    """
+    from app.config import Settings
+    from app.scheduling import scheduler
+
+    await set_consent(
+        db_session, "brian", source="app_usage", enabled=True, server_retention_days=1, now=NOW
+    )
+    await db_session.commit()
+    await ingest(db_session, "brian", device_id="phone", events=[_event("old")], now=NOW)
+    await db_session.commit()
+    assert (await db_session.execute(select(ContextEvent))).scalars().one()
+
+    class _Factory:
+        """Stands in for SessionLocal: hands the tick this test's session."""
+
+        def __call__(self) -> _Factory:
+            return self
+
+        async def __aenter__(self) -> AsyncSession:
+            return db_session
+
+        async def __aexit__(self, *exc: object) -> bool:
+            return False
+
+    monkeypatch.setattr(scheduler, "SessionLocal", _Factory())
+    settings = Settings(jarvis_jwt_secret="s", database_url="sqlite+aiosqlite:///:memory:")
+    # NOW is a week in the past and the event had one day, so it is overdue by
+    # any real clock — the tick uses the real one, as it must in production.
+    await scheduler._retention_tick(settings)
+
+    assert (await db_session.execute(select(ContextEvent))).scalars().all() == []
+
+
+def test_the_retention_tick_is_its_own_job_and_runs_at_startup() -> None:
+    """Separate failure domain from reminders, and not gated behind a flag."""
+    import inspect
+
+    from app.scheduling import scheduler
+
+    source = inspect.getsource(scheduler)
+    assert 'id="retention_tick"' in source
+    assert "retention tick failed" in source
+    # Once at startup, before the interval job exists: a host that is rarely up
+    # for six hours straight must still keep the promise.
+    before_start = inspect.getsource(scheduler.start_scheduler).split("scheduler.start()")[0]
+    assert "_retention_tick(settings)" in before_start
+
+
 # --- what Jarvis can see ----------------------------------------------------------
 
 
