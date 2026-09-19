@@ -304,6 +304,8 @@ async def run_case(
     brain: BrainProvider,
     settings: Settings,
     k: int = DEFAULT_K,
+    retrieval_only: bool = False,
+    index_candidates: bool = True,
 ) -> CaseResult:
     result = CaseResult(case_id=case.id, question=case.question, answerable=case.answerable)
     started = time.perf_counter()
@@ -317,6 +319,7 @@ async def run_case(
             embedder=get_embedder(settings),
             doc_type=case.doc_type,
             limit=k,
+            index_candidates=index_candidates,
         )
         result.retrieved_documents = [p.document_title for p in passages]
         result.retrieved_pages = [p.page_no for p in passages]
@@ -325,6 +328,12 @@ async def run_case(
             result.retrieval_hit = any(
                 case.accepts(passage.document_title, passage.page_no) for passage in passages
             )
+
+        if retrieval_only:
+            # The first metric needs no model. Measuring it alone is how the
+            # retriever gets compared with itself without paying for answers.
+            result.latency_ms = int((time.perf_counter() - started) * 1000)
+            return result
 
         # 2. The answer itself, through the same path the app uses.
         answer = await answer_question(
@@ -378,11 +387,22 @@ async def run_benchmark(
     brain: BrainProvider,
     settings: Settings,
     k: int = DEFAULT_K,
+    retrieval_only: bool = False,
+    index_candidates: bool = True,
 ) -> Report:
     """Score every approved case. Unapproved candidates are never scored."""
     report = Report(benchmark=benchmark.name, k=k)
     for case in benchmark.approved:
         report.results.append(
-            await run_case(session, user_id, case, brain=brain, settings=settings, k=k)
+            await run_case(
+                session,
+                user_id,
+                case,
+                brain=brain,
+                settings=settings,
+                k=k,
+                retrieval_only=retrieval_only,
+                index_candidates=index_candidates,
+            )
         )
     return report

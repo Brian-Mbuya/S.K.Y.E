@@ -83,17 +83,36 @@ def _validate(path: Path) -> int:
     return 0
 
 
-async def _score(benchmark: bench.Benchmark, k: int):
+async def _score(
+    benchmark: bench.Benchmark, k: int, *, retrieval_only: bool, index_candidates: bool
+):
     settings = get_settings()
     async with SessionLocal() as session:
         brain = await build_brain(session, settings)
-        print(f"Scoring {len(benchmark.approved)} case(s) at k={k}…", flush=True)
+        how = "retrieval only" if retrieval_only else "full"
+        source = "index candidates" if index_candidates else "every chunk"
+        print(f"Scoring {len(benchmark.approved)} case(s) at k={k} ({how}, {source})…", flush=True)
         return await run_benchmark(
-            session, settings.jarvis_user_id, benchmark, brain=brain, settings=settings, k=k
+            session,
+            settings.jarvis_user_id,
+            benchmark,
+            brain=brain,
+            settings=settings,
+            k=k,
+            retrieval_only=retrieval_only,
+            index_candidates=index_candidates,
         )
 
 
-def _run(path: Path, k: int, out_json: Path, out_md: Path) -> int:
+def _run(
+    path: Path,
+    k: int,
+    out_json: Path,
+    out_md: Path,
+    *,
+    retrieval_only: bool = False,
+    index_candidates: bool = True,
+) -> int:
     benchmark = bench.load(path)
     if not benchmark.approved:
         print(
@@ -103,7 +122,9 @@ def _run(path: Path, k: int, out_json: Path, out_md: Path) -> int:
         )
         return 1
 
-    report = asyncio.run(_score(benchmark, k))
+    report = asyncio.run(
+        _score(benchmark, k, retrieval_only=retrieval_only, index_candidates=index_candidates)
+    )
 
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(
@@ -136,6 +157,16 @@ def main(argv: list[str] | None = None) -> int:
         "--json", dest="out_json", type=Path, default=DEFAULT_PATH.parent / "results.json"
     )
     run.add_argument("--md", dest="out_md", type=Path, default=DEFAULT_PATH.parent / "results.md")
+    run.add_argument(
+        "--retrieval-only",
+        action="store_true",
+        help="score hit@k only; needs embeddings, not the model",
+    )
+    run.add_argument(
+        "--scan-all",
+        action="store_true",
+        help="score every chunk instead of the index candidates (the pre-M8 path)",
+    )
 
     args = parser.parse_args(argv)
 
@@ -143,7 +174,14 @@ def main(argv: list[str] | None = None) -> int:
         return _suggest(args.benchmark, args.pages, args.unanswerable, args.sheet)
     if args.command == "validate":
         return _validate(args.benchmark)
-    return _run(args.benchmark, args.k, args.out_json, args.out_md)
+    return _run(
+        args.benchmark,
+        args.k,
+        args.out_json,
+        args.out_md,
+        retrieval_only=args.retrieval_only,
+        index_candidates=not args.scan_all,
+    )
 
 
 if __name__ == "__main__":

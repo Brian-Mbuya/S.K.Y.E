@@ -6,6 +6,16 @@ why it is robust on a corpus this small (Cormack et al. 2009).
 
 **Filter first, then rank.** Restricting to a unit or a document type is cheap
 and eliminates most wrong answers before similarity is ever computed.
+
+**The indexes choose the candidates (M8).** On Postgres the lexical candidates
+come from the ``tsv`` GIN index (``plainto_tsquery`` + ``ts_rank_cd``, so
+"indexes" finds "index") and the vector candidates from pgvector's cosine
+operator over the IVFFlat index, each capped at ``_CANDIDATES``; the chunks of
+any document the question names by filename are added so a citation to "my
+COSC 434 paper" can never be pruned. Only that union is scored and fused
+here, so the cost of a search no longer grows with the corpus. On SQLite —
+the test database — every chunk is a candidate and the same code ranks it,
+which is what keeps the hermetic tests honest about the fusion.
 """
 
 from __future__ import annotations
@@ -16,8 +26,9 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import ColumnElement, Row, Select, delete, func, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.memory.embeddings import Embedder, embed_batch, is_stub, safe_embed
@@ -65,17 +76,26 @@ def _tokens(text: str) -> set[str]:
 def _named_documents(documents: Iterable[Document], query_tokens: set[str]) -> set[str]:
     """Documents the question asked for by name.
 
-    Scored on what distinguishes a filename from the others, not on what they
-    share: every paper here is called "COSC 434 something", so those tokens
-    carry no information and the "(2)" is the entire signal. A question that
-    names nothing produces an empty set and everything ranks normally.
+    Named means the question contains the file's whole name — "according to
+    COSC 434 (1).pdf" — extension included. Anything looser goes wrong at
+    library size: an earlier rule scored filename tokens on what set them
+    apart from the *other* files, which worked while every file was called
+    "COSC 434 something" and, once thirty papers from six units were in, made
+    every COSC file "named" by any question that mentioned the unit. Where two
+    names are both contained ("COSC 434.pdf" inside "COSC 434 (1).pdf"), the
+    longer one is the one meant. A question that names nothing produces an
+    empty set and everything ranks normally.
     """
     titles = {d.id: _tokens(d.filename) for d in documents}
-    if len(titles) < 2:
-        return set()
-    common = set.intersection(*titles.values())
+    contained = {
+        document_id: tokens
+        for document_id, tokens in titles.items()
+        if tokens and tokens <= query_tokens
+    }
     return {
-        document_id for document_id, tokens in titles.items() if query_tokens & (tokens - common)
+        document_id
+        for document_id, tokens in contained.items()
+        if not any(tokens < other for other in contained.values())
     }
 
 
@@ -195,6 +215,78 @@ async def index_document(session: AsyncSession, document: Document, *, embedder:
 # --- searching --------------------------------------------------------------
 
 
+def _chunk_rows(filters: list[Any]) -> Select[tuple[DocumentChunk, Document]]:
+    return (
+        select(DocumentChunk, Document)
+        .join(Document, Document.id == DocumentChunk.document_id)
+        .where(*filters)
+    )
+
+
+async def _candidate_rows(
+    session: AsyncSession,
+    filters: list[Any],
+    *,
+    query: str,
+    query_tokens: set[str],
+    query_vector: list[float] | None,
+) -> list[Row[tuple[DocumentChunk, Document]]]:
+    """The chunks worth scoring, in no particular order.
+
+    Postgres: the top ``_CANDIDATES`` by full-text rank, the top ``_CANDIDATES``
+    by cosine distance, and every chunk of a document the question names.
+    Anything else: every chunk that passes the filters.
+    """
+    if session.get_bind().dialect.name != "postgresql":
+        return list((await session.execute(_chunk_rows(filters))).all())
+
+    ids: set[str] = set()
+
+    tsv: ColumnElement[Any] = literal_column("document_chunks.tsv")
+    tsquery = func.plainto_tsquery("english", query)
+    lexical = (
+        select(DocumentChunk.id)
+        .join(Document, Document.id == DocumentChunk.document_id)
+        .where(*filters, tsv.op("@@")(tsquery))
+        .order_by(func.ts_rank_cd(tsv, tsquery).desc())
+        .limit(_CANDIDATES)
+    )
+    ids.update((await session.execute(lexical)).scalars().all())
+
+    if query_vector is not None:
+        nearest = (
+            select(DocumentChunk.id)
+            .join(Document, Document.id == DocumentChunk.document_id)
+            .where(*filters, DocumentChunk.embedding.is_not(None))
+            .order_by(DocumentChunk.embedding.cosine_distance(query_vector))
+            .limit(_CANDIDATES)
+        )
+        ids.update((await session.execute(nearest)).scalars().all())
+
+    # A named document is what the question is about; its pages are candidates
+    # whether or not either index thought so.
+    documents = (
+        (
+            await session.execute(
+                select(Document)
+                .join(DocumentChunk, DocumentChunk.document_id == Document.id)
+                .where(*filters)
+                .distinct()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    named = _named_documents(documents, query_tokens)
+
+    if not ids and not named:
+        return []
+    chosen = _chunk_rows(filters).where(
+        (DocumentChunk.id.in_(ids or {""})) | (DocumentChunk.document_id.in_(named or {""}))
+    )
+    return list((await session.execute(chosen)).all())
+
+
 async def search(
     session: AsyncSession,
     user_id: str,
@@ -205,8 +297,13 @@ async def search(
     doc_type: str | None = None,
     limit: int = 6,
     scope: CorpusScope = CorpusScope.PRODUCTION,
+    index_candidates: bool = True,
 ) -> list[Passage]:
     """Hybrid search over the user's course material.
+
+    ``index_candidates=False`` scores every chunk that passes the filters, the
+    way this worked before M8. It exists for the benchmark to compare the two
+    on the same corpus; the app never passes it.
 
     Refuses rather than serving nonsense when embeddings are the stub: arbitrary
     neighbours returned with full confidence is the exact failure mode the
@@ -221,27 +318,29 @@ async def search(
 
     # Filter first — cheap, and it removes most of the wrong answers before any
     # similarity is computed.
-    stmt = (
-        select(DocumentChunk, Document)
-        .join(Document, Document.id == DocumentChunk.document_id)
-        .where(
-            DocumentChunk.user_id == user_id,
-            Document.deleted_at.is_(None),
-            # Synthetic fixtures are invisible unless a caller asks for them by
-            # name. They read exactly like real papers, which is the point.
-            document_filter(scope),
-        )
-    )
+    filters = [
+        DocumentChunk.user_id == user_id,
+        Document.deleted_at.is_(None),
+        # Synthetic fixtures are invisible unless a caller asks for them by
+        # name. They read exactly like real papers, which is the point.
+        document_filter(scope),
+    ]
     if course_id:
-        stmt = stmt.where(DocumentChunk.course_id == course_id)
+        filters.append(DocumentChunk.course_id == course_id)
     if doc_type:
-        stmt = stmt.where(DocumentChunk.doc_type == doc_type)
-    rows = list((await session.execute(stmt)).all())
-    if not rows:
-        return []
+        filters.append(DocumentChunk.doc_type == doc_type)
 
     query_vector = await safe_embed(embedder, query)
     query_tokens = _tokens(query)
+
+    if index_candidates:
+        rows = await _candidate_rows(
+            session, filters, query=query, query_tokens=query_tokens, query_vector=query_vector
+        )
+    else:
+        rows = list((await session.execute(_chunk_rows(filters))).all())
+    if not rows:
+        return []
 
     lexical: list[tuple[float, int]] = []
     vector_ranked: list[tuple[float, int]] = []
@@ -267,7 +366,26 @@ async def search(
     for rank, (_score, index) in enumerate(vector_ranked[:_CANDIDATES]):
         fused[index] = fused.get(index, 0.0) + 1.0 / (_RRF_K + rank + 1)
 
-    ranked = sorted(fused.items(), key=lambda item: item[1], reverse=True)
+    documents = [document for _chunk, document in rows]
+    named = _named_documents(documents, query_tokens)
+    preferred = _preferred_member(documents, _group_preferences(documents), query_tokens)
+
+    # A question that names a document is *about* that document, so its pages
+    # rank ahead of everything else — every one of them, including a page
+    # neither ranking reached, because "which page is Question Five on" is
+    # answered by the page that says so, not by the one that scored. With a
+    # library of similar exam papers this is the difference between citing the
+    # paper that was asked for and citing whichever paper's boilerplate
+    # happened to overlap the question most.
+    if named:
+        for index, (_chunk, document) in enumerate(rows):
+            if document.id in named:
+                fused.setdefault(index, 0.0)
+    ranked = sorted(
+        fused.items(),
+        key=lambda item: (rows[item[0]][1].id in named, item[1]),
+        reverse=True,
+    )
 
     # Diversify: take the best from each document first, then allow seconds,
     # rather than letting one source fill every slot.
@@ -282,9 +400,6 @@ async def search(
     # collapse hides the very document that was asked for behind whichever
     # sibling happened to rank first, and the answer comes back as "the
     # passages only include page 2 of the paper you named".
-    documents = [document for _chunk, document in rows]
-    named = _named_documents(documents, query_tokens)
-    preferred = _preferred_member(documents, _group_preferences(documents), query_tokens)
 
     per_document: dict[str, int] = {}
     group_texts: dict[str, list[tuple[str, str]]] = {}  # group -> (text, document id)
