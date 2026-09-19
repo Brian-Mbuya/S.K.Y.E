@@ -44,7 +44,15 @@ from app.learning.gates import (
     GateResult,
     first_allowed,
 )
+from app.learning.predictor import predict_and_log
+from app.learning.predictor import record_outcome as record_prediction_outcome
 from app.models import Recommendation
+
+# The nudge predictor's target: "will he act on this?" — accepted, or the
+# thing happening afterwards. One target for every action, with the action as
+# a feature, because one user produces too few outcomes per action to learn
+# seven models and the question is the same for all of them.
+NUDGE_TARGET = "nudge_acted_on"
 
 # v2: propensities are real. Under v1 every delivered action was logged at 1.0;
 # an analysis that mixes the two versions has to know which rows had a control.
@@ -231,6 +239,22 @@ async def decide(
     session.add(row)
     await session.flush()
 
+    # Shadow prediction for every nudge the gates approved, whether it was
+    # spoken or withheld: the withheld ones are the control group, and a
+    # predictor scored only on what was said would learn that nudges work.
+    # It is written after the decision, so it cannot have influenced it.
+    subject = withheld or (chosen if chosen != DO_NOTHING else None)
+    if subject is not None:
+        _, prediction = await predict_and_log(
+            session,
+            user_id,
+            target=NUDGE_TARGET,
+            context=nudge_features(context, subject, local_now, by_action[subject].confidence),
+            now=moment,
+        )
+        row.prediction_id = prediction.id
+        await session.flush()
+
     return Decision(
         action=chosen,
         propensity=propensity,
@@ -239,6 +263,53 @@ async def decide(
         detail=result.detail,
         recommendation_id=row.id,
         withheld_action=withheld,
+    )
+
+
+def nudge_features(
+    context: dict[str, Any], action: str, local_now: datetime, confidence: float
+) -> dict[str, Any]:
+    """What the predictor may know about a nudge: the situation, the action,
+    when it was, and how sure the rules were. Nothing about the outcome."""
+    features = {k: v for k, v in context.items() if not k.startswith("_")}
+    features.update(
+        {
+            "action": action,
+            "hour": local_now.hour,
+            "weekday": local_now.weekday(),
+            "confidence": round(confidence, 3),
+        }
+    )
+    return features
+
+
+def acted_on(response: str | None, outcome: dict[str, Any]) -> bool | None:
+    """The prediction's ground truth, or None while nothing is known yet.
+
+    Acting is accepting, or the work happening afterwards; a dismissal with no
+    work behind it is a no. Silence from the user is not evidence either way.
+    """
+    if outcome.get("task_started_within_minutes") is not None:
+        return True
+    if outcome.get("session_completed_minutes", 0) > 0:
+        return True
+    if response == "accepted":
+        return True
+    if response in ("dismissed", "ignored", "stop_this"):
+        return False
+    return None
+
+
+async def _score_prediction(
+    session: AsyncSession, user_id: str, row: Recommendation, now: datetime | None
+) -> None:
+    if row.prediction_id is None:
+        return
+    truth = acted_on(row.response, row.objective_outcome or {})
+    if truth is None:
+        return
+    await record_prediction_outcome(
+        session, user_id, prediction_id=row.prediction_id, outcome=truth, now=now
     )
 
 
@@ -259,6 +330,7 @@ async def record_response(
     row.response = response
     row.responded_at = _as_utc(now or datetime.now(UTC))
     row.reward = compute_reward(response, row.objective_outcome or {})
+    await _score_prediction(session, user_id, row, now)
     await session.flush()
     return row
 
@@ -276,6 +348,7 @@ async def record_outcome(
         return None
     row.objective_outcome = outcome
     row.reward = compute_reward(row.response, outcome)
+    await _score_prediction(session, user_id, row, None)
     await session.flush()
     return row
 

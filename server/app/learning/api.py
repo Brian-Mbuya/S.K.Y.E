@@ -10,10 +10,12 @@ or reports how the policy is behaving.
 
 from __future__ import annotations
 
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import get_current_user_id
@@ -83,6 +85,71 @@ async def feedback(
         )
     await session.commit()
     return {"id": row.id, "response": row.response, "reward": row.reward}
+
+
+@router.get("/log")
+async def log(
+    user_id: UserId,
+    session: Db,
+    day: date | None = None,
+    limit: int = 50,
+) -> list[dict[str, Any]]:
+    """What Jarvis did on a day, DO_NOTHING rows included.
+
+    The screen that shows this is how a quiet day reads as a decision rather
+    than a crash: each silence names the gate that produced it, each nudge
+    its reasons and what came of it, and — once there is one — the
+    probability the predictor gave it.
+    """
+    from zoneinfo import ZoneInfo
+
+    from app.memory.recall import user_timezone
+    from app.models import Prediction, Recommendation
+
+    zone = ZoneInfo(await user_timezone(session, user_id))
+    target = day or datetime.now(UTC).astimezone(zone).date()
+    start = datetime.combine(target, time.min, tzinfo=zone).astimezone(UTC)
+    end = start + timedelta(days=1)
+    rows = (
+        (
+            await session.execute(
+                select(Recommendation)
+                .where(
+                    Recommendation.user_id == user_id,
+                    Recommendation.decided_at >= start,
+                    Recommendation.decided_at < end,
+                )
+                .order_by(Recommendation.decided_at.desc())
+                .limit(max(1, min(limit, 500)))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    prediction_ids = [r.prediction_id for r in rows if r.prediction_id]
+    predicted: dict[str, float] = {}
+    if prediction_ids:
+        for p in (
+            (await session.execute(select(Prediction).where(Prediction.id.in_(prediction_ids))))
+            .scalars()
+            .all()
+        ):
+            predicted[p.id] = round(p.predicted, 3)
+    return [
+        {
+            "id": r.id,
+            "at": r.decided_at.astimezone(zone).isoformat(),
+            "action": r.action,
+            "withheld_action": r.withheld_action,
+            "spoke": r.delivered,
+            "suppressed_by": r.suppressed_by,
+            "reasons": list(r.reasons or []),
+            "response": r.response,
+            "reward": r.reward,
+            "predicted": predicted.get(r.prediction_id or ""),
+        }
+        for r in rows
+    ]
 
 
 @router.get("/stats")
