@@ -145,6 +145,10 @@ async def record_commits(session: AsyncSession, commits: list[ParsedCommit]) -> 
         row.change_class = commit.change_class
         row.autonomy = commit.autonomy
         row.files_changed = commit.files
+        # A sha's subject never changes in git, so re-reading it is harmless —
+        # and it is how a row stored through a wrong text decoding gets repaired.
+        row.subject = commit.subject[:500]
+        row.body = commit.body or None
         updated += 1
 
     await session.flush()
