@@ -1411,6 +1411,31 @@ class ContextSnapshot(Base):
 # --- Phase 7E: prediction and intervention -------------------------------------
 
 
+class DailyBrief(Base):
+    """One short brief per day, written at night by the only model job left.
+
+    ``inputs`` is what it read — the timetable, the deadlines, the review
+    count, the week's logged blocks — stored beside the text so the sentence
+    can be checked against the rows. ``model`` says who wrote it: "model", or
+    "deterministic" when the facts were written out plainly because the model
+    was unavailable or failed (``error`` says which).
+    """
+
+    __tablename__ = "daily_briefs"
+    __table_args__ = (UniqueConstraint("user_id", "brief_date", name="uq_daily_brief_user_day"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    brief_date: Mapped[date] = mapped_column(Date, index=True)
+    text: Mapped[str] = mapped_column(Text, default="")
+    inputs: Mapped[Any] = mapped_column(JSON, default=dict)
+    model: Mapped[str] = mapped_column(String(32), default="deterministic")
+    error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    generated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class Prediction(Base):
     """One shadow-mode prediction and, later, what actually happened.
 

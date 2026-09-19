@@ -23,6 +23,7 @@ from app.academics.setup import router as academics_setup_router
 from app.actions import router as actions_router
 from app.app_updates import router as app_updates_router
 from app.auth.jwt import get_current_user_id
+from app.briefing.api import router as brief_router
 from app.chat import router as chat_router
 from app.config import Settings, get_settings
 from app.console import router as console_router
@@ -62,6 +63,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Jarvis", version=get_settings().app_version, lifespan=lifespan)
 app.include_router(console_router)
+app.include_router(brief_router)
 app.include_router(academics_router)
 app.include_router(academics_setup_router)
 app.include_router(chat_router)
