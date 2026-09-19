@@ -1,90 +1,87 @@
-"""Question extraction and a deterministic F1 evaluation.
+"""The phone's view of a paper's questions, and a deterministic F1 evaluation.
 
-Extraction reads a document's page text and asks the model (extraction role, a
-structured Instructor call) for the list of questions. Rows are written
-unverified; a human confirms or corrects them before they count anywhere.
+The rows the phone lists, corrects and attempts live in ``questions`` — the
+table the FSRS review states and attempt analytics key on. They used to be
+produced by a separate model call over the page text, which could not split a
+question into its parts. Since 2026-09-18 they are a *projection* of the
+past-paper reading (``papers.extract_questions``: the print first, a model
+only as fallback), so the phone sees the same rows the topic signals and the
+planner use, and the reading happens once.
 
-``evaluate_extraction`` is the FYP's quality measure: precision/recall/F1 of
-predicted question texts against a hand-labelled gold set, matched by token
-overlap so minor OCR/whitespace differences don't break a true match.
+Rows are written unverified; a human confirms or corrects them before they
+count anywhere. Verified rows survive a re-read.
+
+``evaluate_extraction`` is the text-level F1 kept for the older question texts;
+the structural eval lives in ``evals/extraction``.
 """
 
 from __future__ import annotations
 
 import logging
 import re
-from typing import Any
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.academics import papers
+from app.academics.segment import display_number
 from app.brain.provider import BrainProvider
-from app.models import Document, DocumentPage, Question
-from app.questions.schemas import ExtractedQuestions
+from app.models import Document, PastPaperQuestion, Question
 
 logger = logging.getLogger(__name__)
-
-_PROMPT = (
-    "You are extracting exam questions from the text of a past paper. Return each "
-    "distinct question a student must answer, in order. Keep sub-parts (1a, 1b) as "
-    "separate questions. Copy the question text verbatim; never include answers, "
-    "instructions, headers, or rubric. If marks are shown (e.g. '(10 marks)'), set "
-    "them; otherwise leave marks null. If there are no questions, return an empty list."
-)
-
-# A page needs at least this much text to be worth an extraction call.
-_MIN_PAGE_CHARS = 15
-
-
-async def _extract(brain: BrainProvider, text: str) -> ExtractedQuestions:
-    messages: list[dict[str, Any]] = [{"role": "user", "content": _PROMPT + "\n\n---\n" + text}]
-    return await brain.reason(messages, response_model=ExtractedQuestions, role="extraction")
 
 
 async def extract_questions(
     session: AsyncSession, document: Document, *, brain: BrainProvider
 ) -> list[Question]:
-    """Extract questions from ``document`` and store them unverified.
+    """Read ``document`` and store its questions for the phone, unverified.
 
-    Re-running is safe: previously extracted *unverified* rows are cleared first,
-    while human-verified/corrected rows are preserved.
+    Runs the past-paper pipeline and mirrors its rows here. Re-running is safe:
+    previously extracted *unverified* rows are replaced, while human-verified
+    or corrected rows are preserved.
     """
-    pages = list(
-        (
-            await session.execute(
-                select(DocumentPage)
-                .where(DocumentPage.document_id == document.id)
-                .order_by(DocumentPage.page_no)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    text = "\n\n".join(
-        f"[page {p.page_no}]\n{p.text}" for p in pages if len(p.text.strip()) >= _MIN_PAGE_CHARS
-    )
-    if not text.strip():
-        return []
+    rows = await papers.extract_questions(session, document.user_id, document, brain=brain)
+    return await project_questions(session, document, rows)
 
+
+async def project_questions(
+    session: AsyncSession, document: Document, rows: list[PastPaperQuestion]
+) -> list[Question]:
+    """Mirror past-paper rows into the phone's table.
+
+    A verified row is a human's word and is kept; the projection skips any row
+    that would duplicate it, so a re-read never shadows a correction with the
+    machine's original.
+    """
+    verified = {
+        q.number
+        for q in (
+            await session.scalars(
+                select(Question).where(
+                    Question.document_id == document.id, Question.verified_by_user.is_(True)
+                )
+            )
+        ).all()
+    }
     await session.execute(
         delete(Question).where(
-            Question.document_id == document.id,
-            Question.verified_by_user.is_(False),
+            Question.document_id == document.id, Question.verified_by_user.is_(False)
         )
     )
 
-    result = await _extract(brain, text)
     created: list[Question] = []
-    for item in result.questions:
-        if not item.text.strip():
+    for row in rows:
+        number = display_number(row.question_number, row.subpart)[:32]
+        if number in verified or not row.text.strip():
             continue
         question = Question(
             user_id=document.user_id,
             document_id=document.id,
             course_id=document.course_id,
-            number=item.number.strip()[:32],
-            text=item.text.strip(),
-            marks=item.marks,
+            number=number,
+            text=row.text.strip(),
+            marks=row.marks,
+            page_no=row.page_no,
             verified_by_user=False,
         )
         session.add(question)

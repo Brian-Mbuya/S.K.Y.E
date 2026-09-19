@@ -95,6 +95,13 @@ _ROUTES: tuple[tuple[re.Pattern[str], FastIntent], ...] = (
         ),
         FastIntent("list_units", {}, "No units are set up for this semester yet."),
     ),
+    (
+        # "have you read my COSC 473 papers", "did you read the cosc 451 exams".
+        re.compile(
+            r"^(have|did) you read (my |the )?[a-z]{2,5} ?\d{3}( past)?( papers?| exams?)?\??$"
+        ),
+        FastIntent("get_papers_read", {}, "No papers have been uploaded for that unit."),
+    ),
 )
 
 # A question this long is not one of the shapes above, whatever it matches.

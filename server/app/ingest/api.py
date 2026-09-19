@@ -19,7 +19,7 @@ from fastapi import (
     UploadFile,
     status,
 )
-from sqlalchemy import func, select, update
+from sqlalchemy import Integer, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import get_current_user_id
@@ -28,14 +28,16 @@ from app.config import Settings, get_settings
 from app.db import SessionLocal, get_session
 from app.ingest.classify import classify_document
 from app.ingest.pipeline import find_duplicate, process_document, sha256_hex
+from app.ingest.questions import is_paper, read_past_paper
 from app.ingest.schemas import (
     DocumentListItem,
     DocumentStatusResponse,
     DocumentUpdate,
     IngestResponse,
+    QuestionSummary,
 )
 from app.memory.embeddings import get_embedder
-from app.models import Course, Document, DocumentPage, IngestionJob, Question
+from app.models import Course, Document, DocumentPage, IngestionJob, PastPaperQuestion, Question
 from app.retrieval.corpus import index_document
 from app.retrieval.scope import CorpusScope, document_filter
 from app.storage import StorageError, get_store, object_key
@@ -77,9 +79,9 @@ async def _process_in_background(
                 except Exception as exc:  # classification is best-effort
                     logger.warning("document classification failed for %s: %s", doc_id, exc)
                 try:
-                    # Last stage: make the document answerable. Failing here
-                    # leaves readable pages behind, so it is recorded and
-                    # retried rather than losing the whole ingest.
+                    # Make the document answerable. Failing here leaves
+                    # readable pages behind, so it is recorded and retried
+                    # rather than losing the whole ingest.
                     count = await index_document(session, doc, embedder=get_embedder(settings))
                     if job is not None:
                         job.stage = "indexed"
@@ -91,6 +93,13 @@ async def _process_in_background(
                         job.stage = "pages"
                         job.error = f"indexing failed: {exc}"[:2000]
                         await session.commit()
+                if is_paper(doc):
+                    # A paper is read for its questions without being asked.
+                    # Best-effort: the pages and the index are already safe.
+                    try:
+                        await read_past_paper(session, doc, brain=brain, job=job)
+                    except Exception as exc:
+                        logger.warning("question reading failed for %s: %s", doc_id, exc)
     except Exception as exc:  # a background failure must never crash the worker
         logger.warning("document ingest task failed for %s: %s", doc_id, exc)
 
@@ -216,6 +225,7 @@ async def list_documents(
         stmt = stmt.where(Document.course_id == course_id)
     stmt = stmt.order_by(Document.created_at.desc()).limit(200)
     rows = (await session.execute(stmt)).scalars().all()
+    read = await _questions_read(session, [d.id for d in rows])
     return [
         DocumentListItem(
             id=d.id,
@@ -225,9 +235,43 @@ async def list_documents(
             ocr_status=d.ocr_status,
             page_count=d.page_count,
             created_at=d.created_at,
+            questions=read.get(d.id),
         )
         for d in rows
     ]
+
+
+async def _questions_read(
+    session: AsyncSession, document_ids: list[str]
+) -> dict[str, QuestionSummary]:
+    """What was read from each paper: rows, rows to check, rows a human confirmed.
+
+    Absent from the result means nothing was read — a paper that is still
+    processing, or a document that is not a paper.
+    """
+    if not document_ids:
+        return {}
+    rows = (
+        await session.execute(
+            select(
+                PastPaperQuestion.document_id,
+                func.count(),
+                func.sum(func.cast(PastPaperQuestion.needs_review, Integer)),
+                func.sum(func.cast(PastPaperQuestion.verified_by_user, Integer)),
+            )
+            .where(
+                PastPaperQuestion.document_id.in_(document_ids),
+                PastPaperQuestion.deleted_at.is_(None),
+            )
+            .group_by(PastPaperQuestion.document_id)
+        )
+    ).all()
+    return {
+        document_id: QuestionSummary(
+            rows=int(total), needs_review=int(review or 0), verified=int(verified or 0)
+        )
+        for document_id, total, review, verified in rows
+    }
 
 
 @router.get("/{document_id}", response_model=DocumentStatusResponse)
@@ -261,6 +305,7 @@ async def get_document_status(
         error=doc.error,
         created_at=doc.created_at,
         engines=engines,
+        questions=(await _questions_read(session, [doc.id])).get(doc.id),
     )
 
 

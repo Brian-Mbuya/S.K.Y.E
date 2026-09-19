@@ -30,6 +30,16 @@ class IngestResponse(BaseModel):
     duplicate: bool = False
 
 
+class QuestionSummary(BaseModel):
+    """What was read from a paper. ``needs_review`` is the count a human should
+    look at — rows without a printed mark, or in a question whose parts did not
+    add up to its total."""
+
+    rows: int
+    needs_review: int
+    verified: int
+
+
 class DocumentStatusResponse(BaseModel):
     """Returned by GET /documents/{id} — the OCR state and per-engine page tallies."""
 
@@ -45,6 +55,8 @@ class DocumentStatusResponse(BaseModel):
     created_at: datetime
     # Count of pages read by each engine: native / gemini / skipped / error.
     engines: dict[str, int] = Field(default_factory=dict)
+    # None until the paper has been read for its questions (or if it is not one).
+    questions: QuestionSummary | None = None
 
 
 class DocumentListItem(BaseModel):
@@ -57,6 +69,7 @@ class DocumentListItem(BaseModel):
     ocr_status: str
     page_count: int
     created_at: datetime
+    questions: QuestionSummary | None = None
 
 
 class DocumentUpdate(BaseModel):
