@@ -72,6 +72,7 @@ async def ingest(
     device_id: str,
     events: list[dict[str, Any]],
     now: datetime | None = None,
+    full_context: bool | None = None,
 ) -> IngestResult:
     """Store a batch. Duplicates are a no-op; refusals say why."""
     moment = _as_utc(now or datetime.now(UTC))
@@ -112,6 +113,7 @@ async def ingest(
             features=features,
             package=raw.get("package"),
             now=moment,
+            full_context=full_context,
         )
         if not decision.accepted:
             result.rejected.append({"event_id": event_id, "reason": decision.reason})

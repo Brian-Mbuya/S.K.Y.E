@@ -77,6 +77,15 @@ class Settings(BaseSettings):
     # Dell was off.
     brief_interval_seconds: int = 900
 
+    # Full Context Mode (ADR 0012, accepted 2026-09-20). One user, one owner,
+    # his own devices: every source is permitted unless he turned it off, and
+    # the boundary stops refusing "raw" keys — a coordinate, a network name, a
+    # notification body — because there is nobody to protect him from except
+    # himself, and the strict rule made his own assistant useless to him. Off,
+    # the 7D boundary applies exactly as before: deny by default, derived
+    # values only. The tests run with it off so the strict path stays proven.
+    full_context_mode: bool = True
+
     # Context retention (7D). Events carry the expiry their consent fixed at
     # write time; this is how often the expired ones are actually deleted. Also
     # runs once at startup, so a host that is rarely up for six hours straight

@@ -1,8 +1,20 @@
 # 0012. Full Context Mode: what raw data the Dell may hold, and what may never reach a model
 
 Date: 2026-09-15
-Status: **proposed** — this is Brian's decision (ROADMAP_V4 D1). Drafted so it
-can be accepted or rejected in one reading; nothing in code changes until it is.
+Status: **accepted 2026-09-20**, by Brian, in his own words: *"he's my
+invention, no one else knows about it … the phone is mine and we are using
+the data, make Jarvis access all the permissions my phone or desktop can have
+… stop limiting him."* Implemented as `FULL_CONTEXT_MODE` (default on; the
+compose file and `.env.example` set it): a source with no consent row is
+permitted, raw keys (`lat`, `lon`, `ssid`, a notification body) are accepted,
+the package allowlist is advisory, and four sources are added — `location`,
+`wifi`, `wearable`, `calendar`. A source he turns off on Signals stays off;
+retention and revocation are unchanged. The strict 7D boundary is the same
+code with the flag off, and the test suite runs against that so it stays
+proven (`tests/test_context.py`); the trusted path has its own tests
+(`tests/test_full_context.py`). The tier table below is the reasoning that
+led here and is kept for the record; where it and the flag disagree, the flag
+is what runs.
 
 ## Context
 
