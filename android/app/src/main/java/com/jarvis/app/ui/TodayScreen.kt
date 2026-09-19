@@ -78,10 +78,14 @@ import kotlinx.coroutines.delay
  * server already did, passed through untouched: the app must not reorder the
  * plan or supply a more persuasive rationale than the one the planner had.
  */
+/**
+ * @param onOpenSetup opens Setup at a step ("units", "timetable", "signals").
+ */
 @Composable
 fun TodayScreen(
     onOpenStudy: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenSetup: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as JarvisApp
@@ -124,6 +128,30 @@ fun TodayScreen(
         ) {
             item { StatusStrip(state.status) }
 
+            // The wake meter: five things that make Jarvis useful, hidden once
+            // they are all done. Tapping a step goes where it is done.
+            if (state.wake.any { !it.done }) {
+                item {
+                    Spacer(Modifier.height(JarvisSpacing.Gap))
+                    WakeMeter(state.wake) { step ->
+                        when (step.key) {
+                            "verify" -> onOpenStudy()
+                            else -> onOpenSetup(step.key)
+                        }
+                    }
+                }
+            }
+            state.brief?.let { brief -> item { BriefLine(brief) } }
+            // Device-care alerts, dismissible; the dismissal is logged as a signal.
+            val alerts = alertsFrom(state.log, state.dismissedAlerts)
+            if (alerts.isNotEmpty()) {
+                item { Spacer(Modifier.height(JarvisSpacing.Gap)) }
+                items(alerts, key = { "alert-" + it.id }) { row ->
+                    AlertCard(row) { vm.dismissAlert(row.id) }
+                    Spacer(Modifier.height(JarvisSpacing.Gap))
+                }
+            }
+
             // A server older than the app is its own failure, not a network blip.
             if (state.serverMissing.isNotEmpty()) {
                 item {
@@ -136,6 +164,19 @@ fun TodayScreen(
             }
 
             item { Core(live = live, next = next, now = now, reviewsDue = state.reviewsDue) }
+            // The block on now (or next), its why, and the two buttons that
+            // teach the planner. The ring above shows the same block.
+            (live ?: next)?.let { block ->
+                item {
+                    NowActions(
+                        title = block.title,
+                        reasons = block.reasons,
+                        live = live != null,
+                        onDone = { vm.recordBlock(block.id, "completed", block.minutes) },
+                        onNotNow = { vm.recordBlock(block.id, "skipped") },
+                    )
+                }
+            }
 
             item {
                 PrimaryAction(
@@ -220,6 +261,20 @@ fun TodayScreen(
                 }
             }
 
+            if (state.remindersToday.isNotEmpty()) {
+                item { SectionLabel("Reminders today") }
+                items(state.remindersToday, key = { "rem-" + it.id }) { reminder ->
+                    CompactRow(
+                        label = reminder.title,
+                        meta = reminder.body,
+                        trailing =
+                            java.time.Instant.ofEpochMilli(reminder.fireAt)
+                                .atZone(now.zone)
+                                .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
+            }
             if (state.tasks.isNotEmpty()) {
                 item { SectionLabel("Tasks") }
                 items(state.tasks, key = { it.id }) { task ->
@@ -251,6 +306,27 @@ fun TodayScreen(
                 }
             }
 
+            // What Jarvis did, silences included. A quiet day is a decision.
+            item { SectionLabel("What Jarvis did") }
+            if (state.log.isEmpty()) {
+                item {
+                    Text(
+                        "Nothing decided yet today — or the Dell has not been reached.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JarvisColors.TextFaint,
+                    )
+                }
+            } else {
+                items(state.log.take(12), key = { "log-" + it.id }) { row -> LogRow(row) }
+                item {
+                    Text(
+                        "Silence is logged too. A quiet day is a decision, not a crash.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JarvisColors.TextFaint,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
             state.error?.let { message ->
                 item { Notice(text = message, action = "Dismiss", onAction = { vm.dismissError() }) }
             }

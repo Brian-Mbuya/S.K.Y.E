@@ -74,6 +74,7 @@ fun SetupScreen(onOpenStudy: () -> Unit = {}, onOpenLibrary: () -> Unit = {}) {
         // analytics do runs on verified rows only.
         item {
             VerificationCard(
+                known = state.questionsKnown,
                 unverified = state.unverifiedQuestions,
                 verified = state.verifiedQuestions,
                 onOpenStudy = onOpenStudy,
@@ -605,12 +606,13 @@ private fun LazyRowOfChips(
 
 @Composable
 private fun VerificationCard(
+    known: Boolean,
     unverified: Int,
     verified: Int,
     onOpenStudy: () -> Unit,
     onOpenLibrary: () -> Unit,
 ) {
-    val debt = unverified > 0
+    val debt = known && unverified > 0
     Column(
         Modifier.fillMaxWidth()
             .padding(top = 8.dp)
@@ -622,15 +624,22 @@ private fun VerificationCard(
             .padding(14.dp)
     ) {
         Text(
-            if (debt) "$unverified questions unverified" else "Questions verified: $verified",
+            when {
+                !known -> "Questions: not fetched yet"
+                debt -> "$unverified questions unverified"
+                else -> "Questions verified: $verified"
+            },
             style = MaterialTheme.typography.titleSmall,
             color = if (debt) JarvisColors.Warn else JarvisColors.Text,
         )
         Text(
-            if (debt)
-                "Until some are checked he can't tell which topics you're weak at. " +
-                    "Twenty takes a couple of minutes."
-            else "Analytics and the planner run on every one of these.",
+            when {
+                !known -> "Connect to the Dell once and this fills in."
+                debt ->
+                    "Until some are checked he can't tell which topics you're weak at. " +
+                        "Twenty takes a couple of minutes."
+                else -> "Analytics and the planner run on every one of these."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = JarvisColors.TextFaint,
         )

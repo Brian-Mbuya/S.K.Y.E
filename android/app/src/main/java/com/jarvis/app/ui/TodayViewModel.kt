@@ -5,6 +5,10 @@ import androidx.lifecycle.viewModelScope
 import com.jarvis.app.data.local.CachedAssessment
 import com.jarvis.app.data.local.CachedCourse
 import com.jarvis.app.data.local.CachedSlot
+import com.jarvis.app.data.local.ReminderEventEntity
+import com.jarvis.app.data.remote.BriefDto
+import com.jarvis.app.data.remote.LearningLogDto
+import com.jarvis.app.data.remote.NudgeFeedbackIn
 import com.jarvis.app.data.local.CachedPlanItem
 import com.jarvis.app.data.local.CachedSemester
 import com.jarvis.app.data.local.SyncDomain
@@ -100,6 +104,13 @@ data class TodayUiState(
     val semester: SemesterProgress? = null,
     /** Expected server features this Dell does not serve. Empty is healthy. */
     val serverMissing: List<String> = emptyList(),
+    // Ambient pivot (phase 4): the morning brief, the day's decisions, and
+    // how far setup has got — all read, none waited on.
+    val brief: BriefDto? = null,
+    val log: List<LearningLogDto> = emptyList(),
+    val dismissedAlerts: Set<String> = emptySet(),
+    val wake: List<WakeStep> = emptyList(),
+    val remindersToday: List<ReminderEventEntity> = emptyList(),
     /** What Jarvis can currently do, and how stale what it is showing is. */
     val status: ConnectionStatus =
         ConnectionStatus(Reachability.OFFLINE, staleForMillis = null, pendingWrites = 0),
@@ -153,7 +164,61 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
             checkServerFeatures()
             drainOutboxNow()
             loadTasks()
+            loadAmbient(now)
             updateStatus()
+        }
+    }
+
+    /**
+     * The brief, the day's log and the wake meter. Each is best-effort and
+     * independent: a Dell that is down leaves yesterday's brief and an empty
+     * log on screen, and the wake meter is computed from what the phone has.
+     */
+    private suspend fun loadAmbient(now: ZonedDateTime) {
+        val dao = container.database.reminderDao()
+        val startOfDay = now.toLocalDate().atStartOfDay(now.zone)
+        val endOfDay = startOfDay.plusDays(1)
+        val reminders =
+            runCatching { dao.upcoming(startOfDay.toInstant().toEpochMilli()) }
+                .getOrDefault(emptyList())
+                .filter { it.fireAt < endOfDay.toInstant().toEpochMilli() }
+        _state.value = _state.value.copy(remindersToday = reminders)
+
+        runCatching {
+            val token = container.settings.token.first()
+            if (token.isBlank()) return@runCatching
+            val api = api()
+            val auth = "Bearer $token"
+            val brief = runCatching { api.briefToday(auth) }.getOrNull()
+            val log = runCatching { api.learningLog(auth, 40) }.getOrDefault(emptyList())
+            _state.value = _state.value.copy(brief = brief ?: _state.value.brief, log = log)
+        }
+        _state.value = _state.value.copy(wake = wakeSteps())
+    }
+
+    private suspend fun wakeSteps(): List<WakeStep> {
+        val academic = container.database.academicDao()
+        val units = runCatching { academic.courses() }.getOrDefault(emptyList())
+        val slots = runCatching { academic.slots() }.getOrDefault(emptyList())
+        val signalsOn = container.sensors.batteryEnabled.first()
+        val verified =
+            runCatching {
+                    api().units(auth()).sumOf { it.verifiedQuestions }
+                }
+                .getOrDefault(-1)
+        return listOf(
+            WakeStep("units", "Add your units", units.isNotEmpty()),
+            WakeStep("timetable", "Enter your timetable", slots.isNotEmpty()),
+            WakeStep("signals", "Turn on signals", signalsOn),
+            WakeStep("verify", "Verify 20 questions", verified >= 20),
+        )
+    }
+
+    /** A dismissal is logged as a signal — the gates back an action off after two. */
+    fun dismissAlert(id: String) {
+        _state.value = _state.value.copy(dismissedAlerts = _state.value.dismissedAlerts + id)
+        viewModelScope.launch {
+            runCatching { api().nudgeFeedback(auth(), id, NudgeFeedbackIn("dismissed")) }
         }
     }
 

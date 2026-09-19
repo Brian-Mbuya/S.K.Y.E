@@ -18,7 +18,9 @@ class SettingsStore(private val context: Context) {
     val baseUrl: Flow<String> =
         context.dataStore.data.map { preferences ->
             preferences[baseUrlKey]
-                ?.takeUnless { it.isBlank() || it == LEGACY_EMULATOR_BASE_URL }
+                ?.takeUnless {
+                    it.isBlank() || it == LEGACY_EMULATOR_BASE_URL || it.trimEnd('/') == OLD_NODE_BASE_URL.trimEnd('/')
+                }
                 ?: DEFAULT_BASE_URL
         }
     val token: Flow<String> = context.dataStore.data.map { it[tokenKey] ?: "" }
@@ -45,7 +47,10 @@ class SettingsStore(private val context: Context) {
     }
 
     companion object {
-        const val DEFAULT_BASE_URL = "https://desktop-qprbui9.tail126952.ts.net/"
+        // The Dell's Tailscale name. A fresh install talks to the right
+        // machine before anything is typed; the old node is an old node.
+        const val DEFAULT_BASE_URL = "https://desktop-9629o3k.tail126952.ts.net/"
         private const val LEGACY_EMULATOR_BASE_URL = "http://10.0.2.2:8000"
+        private const val OLD_NODE_BASE_URL = "https://desktop-qprbui9.tail126952.ts.net/"
     }
 }
