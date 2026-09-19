@@ -174,10 +174,29 @@ def _prompt(facts: dict[str, Any]) -> list[dict[str, str]]:
     ]
 
 
+def nothing_to_phrase(facts: dict[str, Any]) -> bool:
+    """No classes, no deadlines, nothing due, nothing logged: a quiet day.
+
+    A model handed an empty day invents one. The first live brief, from
+    exactly these inputs, read "All deadlines are due. All tasks are
+    completed, partial, or skipped." — so an empty day is written plainly and
+    the model is not asked.
+    """
+    logged = facts.get("last_7_days") or {}
+    return not (
+        facts.get("classes")
+        or facts.get("deadlines")
+        or facts.get("reviews_due")
+        or any(logged.get(k) for k in ("completed", "partial", "skipped"))
+    )
+
+
 async def _write_text(
     brain: BrainProvider | None, facts: dict[str, Any]
 ) -> tuple[str, str, str | None]:
     """(text, model, error). Falls back to the plain text, and says why."""
+    if nothing_to_phrase(facts):
+        return plain_text(facts), DETERMINISTIC, None
     if brain is None:
         return plain_text(facts), DETERMINISTIC, "no model available"
     try:
