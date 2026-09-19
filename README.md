@@ -64,6 +64,25 @@ cd server && uv run python -m scripts.mint_token
 
 Send it as `Authorization: Bearer <token>`.
 
+## Where the brain runs
+
+Model strings live in the `models` table, by role, never in code. Two named
+profiles are data in `server/scripts/model_profiles.json`; apply one and the
+running server uses it on its next call — no restart:
+
+```bash
+cd server && uv run python -m scripts.model_profile hosted
+```
+
+puts every role on Gemini (needs `GEMINI_API_KEY`; fast, metered), and
+
+```bash
+cd server && uv run python -m scripts.model_profile local
+```
+
+puts the text roles on Ollama (free, slow on a CPU; OCR stays hosted because a
+text model cannot read a photograph). With no argument it prints the table.
+
 ## Run
 
 **Full stack (the real deployment):**

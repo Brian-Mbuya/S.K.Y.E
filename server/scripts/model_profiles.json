@@ -1,0 +1,64 @@
+{
+  "_": "Where each brain role runs. Applied with `uv run python -m scripts.model_profile <name>`. Data, not code: the literal guard keeps model strings out of app/ (CLAUDE.md, model rules).",
+  "hosted": {
+    "_": "The seed (migration 0005). Every role on Gemini; needs GEMINI_API_KEY. Fast, metered — for testing while the Dell has no GPU.",
+    "default": {
+      "model_string": "gemini/gemini-3.8-flash",
+      "params": {},
+      "notes": "$0.75/$3.75 (intro to 2026-12-31)"
+    },
+    "cheap": {
+      "model_string": "gemini/gemini-3.1-flash-lite",
+      "params": {},
+      "notes": "$0.25/$1.50"
+    },
+    "extraction": {
+      "model_string": "gemini/gemini-3.1-flash-lite",
+      "params": {},
+      "notes": "classification, tagging"
+    },
+    "multimodal_ocr": {
+      "model_string": "gemini/gemini-3.8-flash",
+      "params": {},
+      "notes": "handwriting / photographed pages"
+    }
+  },
+  "local": {
+    "_": "ADR 0011. Text roles on Ollama (qwen3:1.7b on CPU; the 4B blew the interactive budget). OCR stays hosted: a text model cannot read a photograph.",
+    "default": {
+      "model_string": "ollama_chat/qwen3:1.7b",
+      "params": {
+        "api_base": "http://localhost:11434",
+        "timeout": 180,
+        "instructor_mode": "json_mode",
+        "think": false
+      },
+      "notes": "local, free, ~40-75 s a turn on the i3"
+    },
+    "cheap": {
+      "model_string": "ollama_chat/qwen3:1.7b",
+      "params": {
+        "api_base": "http://localhost:11434",
+        "timeout": 180,
+        "instructor_mode": "json_mode",
+        "think": false
+      },
+      "notes": "local, free"
+    },
+    "extraction": {
+      "model_string": "ollama_chat/qwen3:1.7b",
+      "params": {
+        "api_base": "http://localhost:11434",
+        "timeout": 900,
+        "instructor_mode": "json_schema_mode",
+        "think": false
+      },
+      "notes": "classification, tagging; json_schema_mode sends the schema as Ollama `format`"
+    },
+    "multimodal_ocr": {
+      "model_string": "gemini/gemini-3.8-flash",
+      "params": {},
+      "notes": "handwriting / photographed pages"
+    }
+  }
+}
