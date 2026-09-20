@@ -66,3 +66,14 @@ def test_split_sender_reads_whatsapp_group_shape() -> None:
 
 def test_the_threshold_is_named() -> None:
     assert IMPORTANT_AT == 3
+
+
+def test_safaricom_is_not_a_person_to_reply_to() -> None:
+    sms = "com.google.android.apps.messaging"
+    result = triage(
+        sms,
+        "MPESA",
+        "UIK8970J6K Confirmed. Ksh230.00 sent to Equity Paybill Account on 20/9/26 at 2:04 PM "
+        "New M-PESA balance is Ksh315.40. Transaction cost, Ksh5.00.",
+    )
+    assert not result.important

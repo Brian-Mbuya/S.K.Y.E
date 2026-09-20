@@ -1,7 +1,7 @@
 """Two weeks of plausible signal history, so the rules have a baseline today.
 
-    uv run python -m scripts.seed_v5_history            # write 14 days
-    uv run python -m scripts.seed_v5_history --days 21
+    uv run python -m scripts.seed_v5_history            # write 28 days
+    uv run python -m scripts.seed_v5_history --days 14
     uv run python -m scripts.seed_v5_history --purge    # remove every seeded row
 
 Every v5 rule that compares "today" with "usual" — unusual drain, weekly
@@ -42,7 +42,13 @@ def _feat(**values: Any) -> dict[str, Any]:
 
 async def _slots(session: AsyncSession, user_id: str) -> list[TimetableEvent]:
     return list(
-        (await session.execute(select(TimetableEvent).where(TimetableEvent.user_id == user_id)))
+        (
+            await session.execute(
+                select(TimetableEvent).where(
+                    TimetableEvent.user_id == user_id, TimetableEvent.deleted_at.is_(None)
+                )
+            )
+        )
         .scalars()
         .all()
     )
@@ -98,7 +104,9 @@ def build(
     weekly_out = 0.0
     week_index = -1
     moment = start
-    end = now.astimezone(zone)
+    # Stop two hours short of now, so the phone's own latest readings — not
+    # these — are what the reducer calls the current situation.
+    end = now.astimezone(zone) - timedelta(hours=2)
     stamp = 0
     while moment < end:
         stamp += 1
@@ -241,7 +249,7 @@ def build(
 
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--days", type=int, default=14)
+    parser.add_argument("--days", type=int, default=28)
     parser.add_argument("--purge", action="store_true", help="delete every seeded row and stop")
     parser.add_argument("--seed", type=int, default=5)
     args = parser.parse_args()
