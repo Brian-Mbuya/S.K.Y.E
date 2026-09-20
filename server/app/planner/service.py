@@ -47,6 +47,7 @@ from app.models import (
 from app.planner.assign import Placement, build_plan, check_hard_constraints
 from app.planner.schemas import PlanItemOut, PlanOut
 from app.planner.scoring import Candidate, Score, score
+from app.planner.seed import seed_tasks
 from app.planner.weights import DEFAULT, PlannerConfig
 from app.planner.windows import Busy, Interval, free_windows, total_minutes
 from app.retrieval.scope import CorpusScope, course_filter
@@ -638,7 +639,15 @@ async def ensure_plan(
     Returns the plan and whether this call is what built it.
     """
     existing = await get_plan(session, user_id, day=day, config=config)
-    if existing.generated_at is not None:
+    if existing.generated_at is not None and existing.items:
+        return existing, False
+    # What the day holds is not only what was typed in: unconfirmed questions
+    # and upcoming deadlines become tasks before anything is scored. A day
+    # already planned to nothing is planned again only when that seeding
+    # produced new work — a genuinely empty day stays empty and costs three
+    # queries per view, and there are no locked blocks to reconsider.
+    seeded = await seed_tasks(session, user_id)
+    if existing.generated_at is not None and not seeded:
         return existing, False
     return await generate_plan(session, user_id, day=day, config=config), True
 

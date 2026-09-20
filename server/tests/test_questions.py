@@ -245,3 +245,50 @@ def test_evaluate_extraction_perfect_and_empty() -> None:
 def test_extract_endpoint_requires_auth(client: Any) -> None:
     resp = client.post("/documents/does-not-exist/questions/extract")
     assert resp.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_the_deck_lists_what_waits_and_a_batch_confirms_it(db_session: AsyncSession) -> None:
+    from app.models import Course
+    from app.questions.api import unverified_questions, verify_questions
+    from app.questions.schemas import VerifyBatchIn
+
+    course = Course(user_id="brian", code="COSC 434", title="Distributed Systems", semester="Y4S1")
+    db_session.add(course)
+    await db_session.flush()
+    doc = await _doc_with_text(db_session, "1. Define a distributed system.\n2. Explain RPC.")
+    doc.course_id = course.id
+    theirs = await _doc_with_text(db_session, "1. Not mine.", user_id="someone-else")
+    await db_session.flush()
+    for document, owner in ((doc, "brian"), (theirs, "someone-else")):
+        for number in ("1", "2"):
+            db_session.add(
+                Question(
+                    user_id=owner,
+                    document_id=document.id,
+                    course_id=document.course_id,
+                    number=number,
+                    text=f"Question {number}",
+                )
+            )
+    await db_session.flush()
+
+    deck = await unverified_questions(user_id="brian", session=db_session, limit=10)
+    assert [card.number for card in deck] == ["1", "2"]
+    assert deck[0].course_code == "COSC 434"
+    assert deck[0].document_name == "paper.pdf"
+
+    result = await verify_questions(
+        VerifyBatchIn(ids=[deck[0].id, "not-a-question"]), user_id="brian", session=db_session
+    )
+    assert (result.verified, result.remaining) == (1, 1)
+    # Again: nothing new is verified, and the other owner's rows are untouched.
+    again = await verify_questions(
+        VerifyBatchIn(ids=[deck[0].id]), user_id="brian", session=db_session
+    )
+    assert (again.verified, again.remaining) == (0, 1)
+    assert [
+        card.id for card in await unverified_questions(user_id="brian", session=db_session)
+    ] == [deck[1].id]
+    theirs_rows = await _questions(db_session, theirs.id)
+    assert all(not row.verified_by_user for row in theirs_rows)

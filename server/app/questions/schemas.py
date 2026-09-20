@@ -30,6 +30,22 @@ class QuestionOut(BaseModel):
     created_at: datetime
 
 
+class DeckQuestionOut(QuestionOut):
+    """One card in the verification deck: the question with where it came from."""
+
+    course_code: str | None = None
+    document_name: str | None = None
+
+
+class VerifyBatchIn(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=500)
+
+
+class VerifyBatchOut(BaseModel):
+    verified: int
+    remaining: int
+
+
 class ExtractResponse(BaseModel):
     document_id: str
     extracted: int

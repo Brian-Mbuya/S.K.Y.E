@@ -1,0 +1,268 @@
+"""The timetable PDF, read without a model.
+
+The university's "SCHEDULED TIMETABLE REPORT" is a ruled grid. These tests
+draw one with PyMuPDF — the same shape, days down the side and the four
+teaching slots across the top — and check the reader places every class,
+carries a merged day cell forward, survives a re-import, and falls back to
+reading lines when there is no grid at all.
+"""
+
+from collections.abc import AsyncIterator, Iterator
+from datetime import time
+
+import pymupdf
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
+
+from app.academics.timetable_pdf import parse_cell, parse_time_range, parse_timetable_pdf
+from app.auth.jwt import mint_token
+from app.config import get_settings
+from app.db import Base, get_session
+from app.main import app
+
+SLOTS = ("07:00-10:00", "10:00-13:00", "13:00-16:00", "16:00-19:00")
+# (day label, [cell per slot]) — the Year 4 week from the report.
+WEEK = [
+    ("MONDAY", ["", "", "COSC 434\nSRP R403\nDr. Kim", ""]),
+    ("TUESDAY", ["COSC 472\nBSR401", "", "", ""]),
+    ("WEDNESDAY", ["", "COSC 428\nSRP B01C", "COSC 435\nBSL303", "COSC 464\nSRP B01A"]),
+    ("THURSDAY", ["", "", "", ""]),
+    ("FRIDAY", ["COSC 451\nBSL303", "", "", ""]),
+]
+
+
+def _grid_pdf(week: list[tuple[str, list[str]]] = WEEK, *, title: bool = True) -> bytes:
+    """A ruled timetable grid, as the university prints it."""
+    document = pymupdf.open()
+    page = document.new_page(width=842, height=595)  # landscape A4
+    if title:
+        page.insert_text((40, 40), "CHUKA UNIVERSITY - SCHEDULED TIMETABLE REPORT", fontsize=12)
+        page.insert_text((40, 58), "BSc Computer Science Year 4 - Semester 1", fontsize=10)
+    left, top = 40.0, 80.0
+    day_width, slot_width, row_height = 110.0, 170.0, 80.0
+    columns = [left, left + day_width] + [
+        left + day_width + slot_width * (i + 1) for i in range(len(SLOTS))
+    ]
+    rows = [top + row_height * i for i in range(len(week) + 2)]
+    for x in columns:
+        page.draw_line((x, rows[0]), (x, rows[-1]))
+    for y in rows:
+        page.draw_line((columns[0], y), (columns[-1], y))
+    page.insert_text((columns[0] + 6, rows[0] + 20), "DAY / TIME", fontsize=9)
+    for index, slot in enumerate(SLOTS):
+        page.insert_text((columns[index + 1] + 6, rows[0] + 20), slot, fontsize=9)
+    for row_index, (day, cells) in enumerate(week):
+        y = rows[row_index + 1]
+        page.insert_text((columns[0] + 6, y + 20), day, fontsize=9)
+        for slot_index, cell in enumerate(cells):
+            if not cell:
+                continue
+            for line_index, line in enumerate(cell.split("\n")):
+                page.insert_text(
+                    (columns[slot_index + 1] + 6, y + 20 + 13 * line_index), line, fontsize=9
+                )
+    data = document.tobytes()
+    document.close()
+    return data
+
+
+def _lines_pdf() -> bytes:
+    document = pymupdf.open()
+    page = document.new_page()
+    lines = [
+        "TIMETABLE",
+        "Monday",
+        "13:00 - 16:00",
+        "COSC 434",
+        "SRP R403",
+        "Tuesday",
+        "07:00 - 10:00 COSC 472 BSR401",
+    ]
+    for index, line in enumerate(lines):
+        page.insert_text((40, 60 + 16 * index), line, fontsize=10)
+    data = document.tobytes()
+    document.close()
+    return data
+
+
+def test_time_ranges_in_every_print_style() -> None:
+    assert parse_time_range("07:00-10:00") == (time(7, 0), time(10, 0))
+    assert parse_time_range("7.00 – 10.00") == (time(7, 0), time(10, 0))
+    assert parse_time_range("1600-1900") == (time(16, 0), time(19, 0))
+    assert parse_time_range("7:00 AM to 10:00 AM") == (time(7, 0), time(10, 0))
+    assert parse_time_range("1:00 PM - 4:00 PM") == (time(13, 0), time(16, 0))
+    assert parse_time_range("MONDAY") is None
+    assert parse_time_range("10:00-07:00") is None  # ends before it starts
+
+
+def test_a_cell_yields_code_venue_and_lecturer() -> None:
+    assert parse_cell("COSC 434\nSRP R403\nDr. Kim") == [("COSC 434", "SRP R403", "Dr. Kim")]
+    assert parse_cell("COSC472 BSR401") == [("COSC 472", "BSR401", "")]
+    assert parse_cell("COSC 434\nSRP R403\nCOSC 435\nBSL303") == [
+        ("COSC 434", "SRP R403", ""),
+        ("COSC 435", "BSL303", ""),
+    ]
+    assert parse_cell("Lunch") == []
+
+
+def test_the_grid_is_read_by_geometry() -> None:
+    parsed = parse_timetable_pdf(_grid_pdf(), semester="2026.1")
+    assert parsed.reader == "grid"
+    got = {
+        (row.weekday, row.start_time, row.end_time, row.course_code, row.venue, row.lecturer)
+        for row in parsed.rows
+    }
+    assert got == {
+        (0, time(13, 0), time(16, 0), "COSC 434", "SRP R403", "Dr. Kim"),
+        (1, time(7, 0), time(10, 0), "COSC 472", "BSR401", ""),
+        (2, time(10, 0), time(13, 0), "COSC 428", "SRP B01C", ""),
+        (2, time(13, 0), time(16, 0), "COSC 435", "BSL303", ""),
+        (2, time(16, 0), time(19, 0), "COSC 464", "SRP B01A", ""),
+        (4, time(7, 0), time(10, 0), "COSC 451", "BSL303", ""),
+    }
+    assert all(row.semester == "2026.1" for row in parsed.rows)
+    assert parsed.unparsed == []
+
+
+def test_a_day_spanning_two_rows_is_carried_forward() -> None:
+    # Two groups on Wednesday print as two rows under one merged day cell.
+    week = [
+        ("MONDAY", ["", "", "COSC 434\nSRP R403", ""]),
+        ("WEDNESDAY", ["", "COSC 428\nSRP B01C", "", ""]),
+        ("", ["", "", "COSC 435\nBSL303", ""]),
+    ]
+    parsed = parse_timetable_pdf(_grid_pdf(week))
+    assert {(row.weekday, row.course_code) for row in parsed.rows} == {
+        (0, "COSC 434"),
+        (2, "COSC 428"),
+        (2, "COSC 435"),
+    }
+
+
+def test_lines_are_read_when_there_is_no_grid() -> None:
+    parsed = parse_timetable_pdf(_lines_pdf())
+    assert parsed.reader == "lines"
+    assert {(row.weekday, row.start_time, row.course_code, row.venue) for row in parsed.rows} == {
+        (0, time(13, 0), "COSC 434", "SRP R403"),
+        (1, time(7, 0), "COSC 472", "BSR401"),
+    }
+
+
+def test_not_a_timetable_reads_nothing() -> None:
+    document = pymupdf.open()
+    document.new_page().insert_text((40, 60), "Distributed Systems, lecture 3 notes", fontsize=10)
+    data = document.tobytes()
+    document.close()
+    parsed = parse_timetable_pdf(data)
+    assert parsed.rows == []
+    assert parsed.reader == "none"
+
+
+# --- the endpoint -----------------------------------------------------------
+
+
+@pytest.fixture
+def client() -> Iterator[TestClient]:
+    engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        poolclass=StaticPool,
+        connect_args={"check_same_thread": False},
+    )
+
+    async def _session() -> AsyncIterator[AsyncSession]:
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+        async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+            yield session
+
+    previous = app.dependency_overrides.get(get_session)
+    app.dependency_overrides[get_session] = _session
+    try:
+        yield TestClient(app)
+    finally:
+        if previous is not None:
+            app.dependency_overrides[get_session] = previous
+        else:
+            del app.dependency_overrides[get_session]
+
+
+@pytest.fixture
+def headers() -> dict[str, str]:
+    return {"Authorization": f"Bearer {mint_token(get_settings(), subject='brian')}"}
+
+
+def _upload(client: TestClient, headers: dict[str, str], data: bytes) -> dict:
+    response = client.post(
+        "/academics/timetable/import-pdf",
+        headers=headers,
+        files={"file": ("timetable.pdf", data, "application/pdf")},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_import_creates_missing_units_and_is_idempotent(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    assert (
+        client.post(
+            "/academics/semesters",
+            headers=headers,
+            json={"label": "2026.1", "starts_on": "2026-09-01", "ends_on": "2026-12-12"},
+        ).status_code
+        == 201
+    )
+    # One unit typed in already, under the current semester: it must be reused.
+    assert (
+        client.post(
+            "/academics/courses",
+            headers=headers,
+            json={"code": "COSC 434", "title": "Distributed Systems"},
+        ).status_code
+        == 201
+    )
+
+    first = _upload(client, headers, _grid_pdf())
+    assert first["imported"] == 6
+    assert first["already_there"] == 0
+    assert first["reader"] == "grid"
+    assert sorted(first["units_created"]) == [
+        "COSC 428",
+        "COSC 435",
+        "COSC 451",
+        "COSC 464",
+        "COSC 472",
+    ]
+    monday = [slot for slot in first["slots"] if slot["weekday"] == 0]
+    assert monday[0]["course_code"] == "COSC 434"
+    assert monday[0]["course_title"] == "Distributed Systems"
+    assert monday[0]["venue"] == "SRP R403"
+
+    courses = client.get("/academics/courses", headers=headers).json()
+    assert len([c for c in courses if c["code"] == "COSC 434"]) == 1
+    assert all(c["semester"] == "2026.1" for c in courses)
+
+    again = _upload(client, headers, _grid_pdf())
+    assert again["imported"] == 0
+    assert again["already_there"] == 6
+    assert client.get("/academics/timetable", headers=headers).json().__len__() == 6
+
+
+def test_import_without_a_semester_still_lands(client: TestClient, headers: dict[str, str]) -> None:
+    result = _upload(client, headers, _grid_pdf())
+    assert result["imported"] == 6
+    assert all(
+        c["semester"] == "Unspecified"
+        for c in client.get("/academics/courses", headers=headers).json()
+    )
+
+
+def test_a_non_pdf_is_refused(client: TestClient, headers: dict[str, str]) -> None:
+    response = client.post(
+        "/academics/timetable/import-pdf",
+        headers=headers,
+        files={"file": ("notes.txt", b"not a pdf", "text/plain")},
+    )
+    assert response.status_code == 422

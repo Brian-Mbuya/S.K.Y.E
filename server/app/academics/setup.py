@@ -11,11 +11,12 @@ from __future__ import annotations
 from datetime import date, datetime, time
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.academics import setup_service as svc
+from app.academics.timetable_pdf import parse_timetable_pdf
 from app.auth.jwt import get_current_user_id
 from app.db import get_session
 from app.models import Assessment, Course, Semester, TimetableEvent
@@ -345,6 +346,79 @@ async def create_timetable_slots(
     assert course is not None
     await session.commit()
     return [_timetable_out(event, course) for event in created]
+
+
+class TimetableImportOut(BaseModel):
+    imported: int
+    already_there: int
+    units_created: list[str]
+    reader: str
+    unparsed: list[str]
+    slots: list[TimetableOut]
+
+
+MAX_TIMETABLE_PDF_BYTES = 10 * 1024 * 1024
+
+
+@router.post("/timetable/import-pdf", response_model=TimetableImportOut)
+async def import_timetable_pdf(
+    user_id: UserId, session: Db, file: UploadFile = File(...)
+) -> TimetableImportOut:
+    """The university's timetable PDF, read by geometry and written as slots.
+
+    No model is involved: the grid's time header and day labels place every
+    unit code, so the import takes as long as opening the file. Re-importing
+    the same PDF changes nothing; a revised one adds only the new slots. What
+    the reader could not place comes back in ``unparsed`` for the owner to see.
+    """
+    data = await file.read()
+    if len(data) > MAX_TIMETABLE_PDF_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="That file is over 10 MB; a timetable is a page or two.",
+        )
+    profile = await svc.get_profile(session, user_id)
+    active = await svc.current_semester(session, user_id)
+    try:
+        parsed = parse_timetable_pdf(
+            data,
+            semester=active.label if active is not None else "Unspecified",
+            tz=profile.tz if profile is not None else svc.DEFAULT_TIMEZONE,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="That file could not be opened as a PDF.",
+        ) from exc
+    if not parsed.rows:
+        return TimetableImportOut(
+            imported=0,
+            already_there=0,
+            units_created=[],
+            reader=parsed.reader,
+            unparsed=parsed.unparsed,
+            slots=[],
+        )
+    try:
+        result = await svc.import_timetable_rows(
+            session, user_id, parsed.rows, unparsed=parsed.unparsed, reader=parsed.reader
+        )
+    except svc.AcademicError as exc:
+        raise _http(exc) from exc
+    await session.commit()
+    slots: list[TimetableOut] = []
+    for event in [*result.created, *result.existing]:
+        course = await session.get(Course, event.course_id)
+        if course is not None:
+            slots.append(_timetable_out(event, course))
+    return TimetableImportOut(
+        imported=len(result.created),
+        already_there=len(result.existing),
+        units_created=[course.code for course in result.courses_created],
+        reader=result.reader,
+        unparsed=result.unparsed,
+        slots=slots,
+    )
 
 
 @router.patch("/timetable/{event_id}", response_model=TimetableOut)

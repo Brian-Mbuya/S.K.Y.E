@@ -7,15 +7,22 @@ Extraction writes unverified rows. The correction endpoints (PATCH / verify) fli
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import get_current_user_id
 from app.brain.model_config import brain_unavailable, build_brain
 from app.config import Settings, get_settings
 from app.db import get_session
-from app.models import Document, Question
-from app.questions.schemas import ExtractResponse, QuestionOut, QuestionUpdate
+from app.models import Course, Document, Question
+from app.questions.schemas import (
+    DeckQuestionOut,
+    ExtractResponse,
+    QuestionOut,
+    QuestionUpdate,
+    VerifyBatchIn,
+    VerifyBatchOut,
+)
 from app.questions.service import extract_questions
 
 router = APIRouter(tags=["questions"])
@@ -92,6 +99,62 @@ async def list_document_questions(
         .all()
     )
     return [_to_out(q) for q in rows]
+
+
+@router.get("/questions/unverified", response_model=list[DeckQuestionOut])
+async def unverified_questions(
+    user_id: str = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_session),
+    limit: int = 60,
+) -> list[DeckQuestionOut]:
+    """The verification deck: every question still waiting for a human, oldest
+    paper first, with its unit and file so a card can say where it came from.
+    No model runs here — the rows were read off the print at ingest."""
+    rows = (
+        await session.execute(
+            select(Question, Course.code, Document.filename)
+            .outerjoin(Course, Course.id == Question.course_id)
+            .outerjoin(Document, Document.id == Question.document_id)
+            .where(Question.user_id == user_id, Question.verified_by_user.is_(False))
+            .order_by(
+                Question.course_id, Question.document_id, Question.created_at, Question.number
+            )
+            .limit(max(1, min(limit, 500)))
+        )
+    ).all()
+    return [
+        DeckQuestionOut(**_to_out(question).model_dump(), course_code=code, document_name=filename)
+        for question, code, filename in rows
+    ]
+
+
+@router.post("/questions/verify:batch", response_model=VerifyBatchOut)
+async def verify_questions(
+    body: VerifyBatchIn,
+    user_id: str = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_session),
+) -> VerifyBatchOut:
+    """Confirm many at once — the deck sends what was swiped right, in one call,
+    and a repeat of the same ids changes nothing."""
+    rows = (
+        await session.scalars(
+            select(Question).where(Question.user_id == user_id, Question.id.in_(body.ids))
+        )
+    ).all()
+    verified = 0
+    for question in rows:
+        if not question.verified_by_user:
+            question.verified_by_user = True
+            verified += 1
+    await session.commit()
+    remaining = (
+        await session.scalar(
+            select(func.count(Question.id)).where(
+                Question.user_id == user_id, Question.verified_by_user.is_(False)
+            )
+        )
+    ) or 0
+    return VerifyBatchOut(verified=verified, remaining=int(remaining))
 
 
 @router.patch("/questions/{question_id}", response_model=QuestionOut)
