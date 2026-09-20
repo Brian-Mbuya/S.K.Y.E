@@ -21,6 +21,7 @@ import com.jarvis.app.data.remote.DecisionsBatchIn
 import com.jarvis.app.di.AppContainer
 import com.jarvis.app.notifications.NudgeNotifier
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -109,6 +110,11 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
         // --- decide, here ---------------------------------------------------------
         val zoned = ZonedDateTime.now()
+        val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+        val routine = store.routine.first()
+        // Tonight's bedtime belongs to the day that started this morning; after
+        // midnight it is still "last night's" until the wake time.
+        val night = if (zoned.toLocalTime() < LocalTime.of(4, 0)) zoned.toLocalDate().minusDays(1) else zoned.toLocalDate()
         val situation =
             Situation(
                 now = zoned,
@@ -117,14 +123,19 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 drainHistory = drainHistory(db, nowMs),
                 knownSockets = knownSockets(db, nowMs),
                 place = place ?: store.lastPlace.first()?.takeIf { nowMs - it.second < 45 * 60_000L }?.first,
-                screenOn = screenOn,
+                screenOn = screenOn ?: Sensors.readScreen(applicationContext, nowMs)["screen_on"]?.let { (it as? JsonPrimitive)?.content?.toBooleanStrictOrNull() },
                 screenOnMinutes = screenOnMinutes,
-                slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList()),
+                slots = slots,
                 money =
                     if (store.isEnabled(Sensor.MPESA)) {
                         val ledger = db.ledgerDao().since(nowMs - 60L * 24 * 60 * 60_000L)
                         if (ledger.isEmpty()) null else Money.summary(ledger, zoned, store.budgets.first())
                     } else null,
+                routine = routine,
+                bedtime = RoutinePlanner.bedtime(routine, slots, night, zoned.zone),
+                wake = RoutinePlanner.wakeTime(routine, slots, zoned.toLocalDate(), zoned.zone),
+                lastInteractiveAt = Sensors.lastInteractiveAt(applicationContext, nowMs),
+                nagsEnabled = store.nagsEnabled.first(),
             )
         val history = db.decisionDao().spokenSince(nowMs - 31L * 24 * 60 * 60_000L)
         val decision = LocalJarvis.decide(situation, history)
@@ -145,6 +156,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             NudgeNotifier.show(applicationContext, decision.id, decision.action, decision.reasons, decision.urgent)
         }
         db.decisionDao().prune(nowMs - 45L * 24 * 60 * 60_000L)
+        // The next moment the routine cares about, to the minute.
+        RoutineAlarms.schedule(applicationContext, RoutineAlarms.next(situation, decision))
 
         // --- and tell the Dell, if it is there --------------------------------------
         try {
@@ -154,6 +167,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 val auth = "Bearer $token"
                 container.outbox.drain(api, auth)
                 syncDecisions(container, api, auth)
+                runCatching { api.routine(auth) }.getOrNull()?.let { store.setRoutineJson(it.toString()) }
             }
         } catch (e: Exception) {
             Log.i(TAG, "readings queued, server unreachable: ${e.message}")

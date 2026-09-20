@@ -250,7 +250,8 @@ private fun ListRow(row: Row, last: Boolean, onTick: () -> Unit) {
             Text(row.time, fontSize = 13.sp, color = JarvisColors.TextFaint, fontFamily = FontFamily.Monospace, modifier = Modifier.width(44.dp).padding(top = 1.dp))
             if (row.fixed) {
                 // A commitment is a fact, not a chore: a diamond, not a box.
-                Text("◆", fontSize = 12.sp, color = JarvisColors.TextFaint, modifier = Modifier.width(19.dp).padding(top = 2.dp))
+                // The routine's items are softer — his habit, not a lecture.
+                Text(if (row.routine) "◇" else "◆", fontSize = 12.sp, color = JarvisColors.TextFaint, modifier = Modifier.width(19.dp).padding(top = 2.dp))
             } else {
                 Box(Modifier.size(19.dp).clip(RoundedCornerShape(6.dp)).border(1.5.dp, JarvisColors.Hairline, RoundedCornerShape(6.dp)))
             }

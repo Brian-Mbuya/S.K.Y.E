@@ -68,7 +68,7 @@ class AlarmActivity : ComponentActivity() {
         val id = intent.getStringExtra(ReminderScheduler.EXTRA_ID).orEmpty()
         val title = intent.getStringExtra(ReminderScheduler.EXTRA_TITLE).orEmpty().ifBlank { "Reminder" }
         val body = intent.getStringExtra(ReminderScheduler.EXTRA_BODY).orEmpty()
-        val alarm = mode == MODE_ALARM
+        val alarm = mode == MODE_ALARM || mode == MODE_WAKE
 
         // Over the lock screen, screen on, like the clock app.
         if (Build.VERSION.SDK_INT >= 27) {
@@ -93,7 +93,7 @@ class AlarmActivity : ComponentActivity() {
                         Box(Modifier.size(10.dp).clip(CircleShape).background(JarvisColors.Accent))
                         Spacer(Modifier.height(14.dp))
                         Text(
-                            (if (alarm) "REMINDER · " else "JARVIS · ") + LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")),
+                            (if (mode == MODE_ALARM) "REMINDER · " else "JARVIS · ") + LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")),
                             fontFamily = FontFamily.Monospace,
                             fontSize = 13.sp,
                             letterSpacing = 2.sp,
@@ -114,7 +114,9 @@ class AlarmActivity : ComponentActivity() {
                         }
                         Spacer(Modifier.height(48.dp))
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (alarm) {
+                            if (mode == MODE_WAKE) {
+                                BigButton("I'm up", accent = true) { stop(null); finish() }
+                            } else if (alarm) {
                                 BigButton("Dismiss", accent = true) { stop(id); finish() }
                                 BigButton("Snooze ${ReminderScheduler.SNOOZE_MINUTES} min", accent = false) {
                                     stop(id)
@@ -198,6 +200,7 @@ class AlarmActivity : ComponentActivity() {
         private const val EXTRA_MODE = "mode"
         private const val MODE_ALARM = "alarm"
         private const val MODE_NUDGE = "nudge"
+        private const val MODE_WAKE = "wake"
 
         fun intent(context: Context, source: Intent): Intent =
             Intent(context, AlarmActivity::class.java).apply {
@@ -207,6 +210,10 @@ class AlarmActivity : ComponentActivity() {
                 putExtra(ReminderScheduler.EXTRA_TITLE, source.getStringExtra(ReminderScheduler.EXTRA_TITLE))
                 putExtra(ReminderScheduler.EXTRA_BODY, source.getStringExtra(ReminderScheduler.EXTRA_BODY))
             }
+
+        /** The wake nag: rings with the chosen ringtone until he says he is up. */
+        fun wakeIntent(context: Context, id: String, title: String, body: String): Intent =
+            nudgeIntent(context, id, title, body).putExtra(EXTRA_MODE, MODE_WAKE)
 
         fun nudgeIntent(context: Context, id: String, title: String, body: String): Intent =
             Intent(context, AlarmActivity::class.java).apply {

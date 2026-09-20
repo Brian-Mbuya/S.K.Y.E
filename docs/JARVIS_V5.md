@@ -69,6 +69,32 @@
   week; TODAY is what is left of today plus the tasks; the kicker carries
   the battery.
 
+**Round 3 (2026-09-20, 19:00): the routine, and the good kind of nagging.**
+
+- GPT's `server/profile/brian-routine-seed.json` + `scripts/seed_brian_routine.py`
+  are in. The script now writes **the routine only** by default; its
+  semester/timetable is behind `--timetable` because its Wednesday disagrees
+  with the PDF-verified order (it has 435/464/428; the DB has 428/435/464 —
+  Brian to confirm). `GET /academics/routine` serves it back; the phone keeps
+  a built-in copy of the same routine until then.
+- `sensors/Routine.kt` lays the day out by rule: wake target 06:30, earlier
+  for a 07:00 class (05:45) or the early gym (05:40); gym at 06:00 unless the
+  first class is within 90 min of its end, then after that class, else
+  skipped and said so; breakfast after the gym or 45 min after waking, before
+  the first class; supper 17:30 or 15 min after a class that runs past it;
+  revision in the longest free window (09–21, ≤2 h); wind-down 21:30; bedtime
+  23:00 or earlier so tomorrow's wake leaves 7.5 h. Shown as hollow diamonds in
+  TODAY and in the headline.
+- **Nags** (`Candidate.repeatMinutes`; toggle "Nag me" in the sheet): CHARGE_NOW
+  every 30 min (15 under 10 %) until charging; SLEEP_NOW every 15 min while the
+  screen is lit past bedtime (urgent after 45 min, mentions the charger);
+  WAKE_UP rings with the ringtone 20 min past the wake time if the phone has
+  been untouched for 4 h, every 10 min until he taps "I'm up"; CHARGE_OVERNIGHT
+  once from wind-down under 70 %; WIND_DOWN once. A nag ignores quiet hours
+  and the cooldowns; dismissing one is "not now", never "stop". Exact
+  AlarmManager wake-ups (`RoutineAlarms`) hit bedtime and the repeats to the
+  minute; WorkManager's 15 min is the floor.
+
 ---
 
 # Jarvis v5 — life assistant

@@ -7,16 +7,26 @@ Run from server/:
     uv run python -m scripts.seed_brian_routine
 
 Re-running is idempotent for preferences, memories, courses, and timetable rows.
+
+By default only the routine (preferences and memories) is written. The
+semester, courses and timetable in the seed file are written only with
+``--timetable``: the live timetable was verified against the university's
+PDF on 2026-09-20 and this file's Wednesday disagrees with it (it has COSC
+435 at 10:00, COSC 464 at 13:00, COSC 428 at 16:00; the verified order is
+428, 435, 464). Writing it blind would put twelve slots on the screen.
 """
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 from datetime import time
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import SessionLocal
@@ -32,12 +42,24 @@ def _clock(value: str) -> time:
 
 
 async def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Seed the stated routine; --timetable for the rest."
+    )
+    parser.add_argument(
+        "--timetable", action="store_true", help="also write the semester, courses and slots"
+    )
+    args = parser.parse_args()
     settings = get_settings()
     user_id = settings.jarvis_user_id
     data = json.loads(DATA_FILE.read_text(encoding="utf-8"))
     semester_label = data["semester"]["label"]
 
     async with SessionLocal() as session:
+        if not args.timetable:
+            await _seed_routine(session, user_id, data)
+            await session.commit()
+            print(f"Seeded routine preferences and memories for {user_id} (timetable untouched).")
+            return
         # Profile / timezone.
         profile = (
             await session.execute(select(Profile).where(Profile.user_id == user_id))
@@ -125,6 +147,17 @@ async def main() -> None:
                 event.tz = data["timezone"]
                 event.deleted_at = None
 
+        await _seed_routine(session, user_id, data)
+        await session.commit()
+
+        print(f"Seeded routine preferences, memories, and timetable for {user_id}.")
+        print(f"Semester: {semester_label}")
+        print(f"Timetable rows: {len(data['semester']['timetable'])}")
+        print("Owner-stated routines are priors; no fake sensor history was created.")
+
+
+async def _seed_routine(session: AsyncSession, user_id: str, data: dict[str, Any]) -> None:
+    if True:
         # Store routine rules as structured preferences.  These are priors for
         # planning; sensor evidence can later supersede them.
         routine = data["routine"]
@@ -218,13 +251,6 @@ async def main() -> None:
                         excerpt=fact,
                     )
                 )
-
-        await session.commit()
-
-        print(f"Seeded routine preferences, memories, and timetable for {user_id}.")
-        print(f"Semester: {semester_label}")
-        print(f"Timetable rows: {len(data['semester']['timetable'])}")
-        print("Owner-stated routines are priors; no fake sensor history was created.")
 
 
 if __name__ == "__main__":
