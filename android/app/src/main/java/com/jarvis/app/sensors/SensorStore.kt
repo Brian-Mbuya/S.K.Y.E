@@ -235,6 +235,23 @@ class SensorStore(private val context: Context) {
         context.sensorStore.edit { it[nagsKey] = on }
     }
 
+    // --- the gym checklist -----------------------------------------------------
+
+    private fun gymDoneKey(date: java.time.LocalDate) = stringPreferencesKey("gym_done_$date")
+
+    /** Which of the day's exercises he ticked, by index into the workout. */
+    fun gymDone(date: java.time.LocalDate): Flow<Set<Int>> =
+        context.sensorStore.data.map { p -> p[gymDoneKey(date)]?.split(',')?.mapNotNull { it.trim().toIntOrNull() }?.toSet() ?: emptySet() }
+
+    /** Remember the ticks for a day; days older than two weeks are forgotten with them. */
+    suspend fun setGymDone(date: java.time.LocalDate, done: Set<Int>) {
+        val keep = (0L..13L).map { gymDoneKey(date.minusDays(it)).name }.toSet()
+        context.sensorStore.edit { p ->
+            p[gymDoneKey(date)] = done.sorted().joinToString(",")
+            p.asMap().keys.filter { it.name.startsWith("gym_done_") && it.name !in keep }.forEach { p.remove(it) }
+        }
+    }
+
     // --- onboarding -------------------------------------------------------------
 
     /** Whether the battery-optimisation whitelist has been asked for once. */

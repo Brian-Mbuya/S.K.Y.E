@@ -9,8 +9,8 @@
 | 1 — strip | chat, conversations, ingest, questions, retrieval, planner, study, the brief and the tool-approval loop are **unmounted** (modules and migrations stay, dormant); study-derived candidates gone; the brief tick is not scheduled; 912 tests green (2026-09-20) | Chat, Study, Verify, Library, Tasks, Setup, Signals, the overlay and the old Today are deleted; no bottom navigation; `JarvisApi` and the DTOs trimmed to the v5 surface; 46 JVM tests green (2026-09-20) |
 | 2 — capture | `POST/PATCH/DELETE /reminders` already existed (2026-09-19) | capture bar + regex parser already on the phone (2026-09-20); routed through the outbox |
 | 3 — signals | `asleep` gate (charging + screen off + past 23:00); `TAKE_A_BREAK` from `screen_on_minutes` ≥ 120; `FINANCIAL_WARNING` from weekly `out` totals vs the median of earlier weeks and a KSh 200 balance floor; `CHARGE_NOW` names the nearest socket the phone has charged at; three dismissals disable a rule (2026-09-20). §10 of the school spec was revised 2026-09-19 | Four signals — Battery, Place, Screen, M-Pesa — each a toggle; `screen_on_minutes` from the usage event log; the listener is M-Pesa-only and publishes totals, never text; **no location sensor** (the place is the category, never a coordinate); the battery-optimisation whitelist is asked for once on first open (2026-09-20) |
-| 4 — the screen | `/self/state.served_routes` for the phone's server check; `/learning/stats` carries quiet hours (2026-09-20) | `HomeScreen`: headline (`Headlines`, pure Kotlin, 12 tests) → alerts (dismiss ×3 = `stop_this`) → one list (tasks tick through the outbox; reminders, deadlines and the next class render with a diamond) → one Jarvis line; `SettingsSheet`: signals + grants, places, timetable + PDF import, quiet hours, connection, app (2026-09-20) |
-| 5 — timetable import | day section-headers above each table block are read; the line reader never inherits a stale slot; replica fixtures for both (2026-09-20). **The real Chuka PDF is not on this machine** — drop it in `server/tests/fixtures/` and it becomes the fixture | Setup's import button moves into the settings sheet |
+| 4 — the screen | `/self/state.served_routes` for the phone's server check; `/learning/stats` carries quiet hours (2026-09-20) | `HomeScreen`: the next thing as a card (`Headlines.nextUp` — label, countdown, title, place, consequence; coral only while live) → alerts (dismiss ×3 = `stop_this`) → TODAY as a timeline (the gym row opens into the day's exercise checklist, ticks kept per day on the phone; tasks tick through the outbox) → TOMORROW (classes, reminders, deadlines, gym, revision; "up at 05:45" in the header) → AHEAD (deadlines and reminders inside two weeks, nothing else) → money → messages → one Jarvis line; 20 `Headlines` tests; `SettingsSheet`: signals + grants, places, timetable + PDF import, routine, budgets, alarms, quiet hours, connection, app (2026-09-20) |
+| 5 — timetable import | the real Chuka report (31 Aug 2026) is the fixture, `server/tests/fixtures/chuka_timetable_2026s1.pdf`, and `test_the_real_chuka_report_reads_exactly` pins all six classes with venue and lecturer: the day is a section header above each block, the first column is the venue, the cell is "CODE / Lecturer"; the line reader never inherits a stale slot (2026-09-20) | Setup's import button moves into the settings sheet |
 | 6 — patterns | not started; `scripts/seed_v5_history.py` writes 14 days of marked, purgeable history so the "usual" baselines exist today (2026-09-20) | — |
 | 7 — watch | not started (needs two weeks of v5) | — |
 
@@ -105,6 +105,22 @@ alarm fires an hour before (was ten minutes); the 06:30 "Today" brief
 reminder is gone. The gym is the split — Push Mon/Thu, Pull Tue/Fri, Legs +
 Core Wed/Sat, Sunday rest — with the exercises on the row, still moving
 after a 07:00 class. Deployed `384e2d2`; APK 0.1.184.
+
+**Round 5 (2026-09-20, evening): the real PDF, COSC 473, and a friendlier
+screen.** The Directorate's own timetable report is now the parser fixture
+and reads exactly (six classes, venue column, lecturer in the cell). Brian
+takes **COSC 473 E-commerce**, not COSC 428 — 428's course and Wednesday
+10:00 slot are soft-deleted on the Dell, 473 and COSC 482 (project) added,
+the seed JSON corrected to match. The screen was redrawn in the spirit of
+the mock he sent but in Jarvis's own type and colour: a "NEXT UP" card with
+a countdown ("in 34 min", "at 13:00", "tomorrow 13:00") and the consequence
+under it, coral only while something is live; TODAY as a timeline on one
+spine, where the gym row opens into that day's exercise checklist (Push /
+Pull / Legs + Core, ticks kept per date in DataStore, nobody told); TOMORROW
+with "up at 05:45" in its header; AHEAD holds only deadlines and reminders
+inside two weeks — Friday's class is the timetable, not news, and is not on
+the screen. Breakfast, wind-down and sleep are shown for today only; they
+are said when they come, not the night before.
 
 ---
 

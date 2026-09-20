@@ -170,6 +170,56 @@ class HeadlineTest {
         assertEquals("Can't reach Jarvis — last heard at 09:26.", Headlines.jarvisLine(null, sunday, heard))
     }
 
+    // --- the card, and what each section shows --------------------------------------
+
+    private val routine = com.jarvis.app.sensors.Routine()
+
+    @Test
+    fun `the card counts down inside the hour and names the time beyond it`() {
+        val monday = sunday.plusDays(1).withHour(12).withMinute(26)
+        val card = Headlines.nextUp(Headlines.upcoming(week, emptyList(), emptyList(), monday), monday, "HOSTEL")
+        assertEquals("NEXT UP", card.label)
+        assertEquals("COSC 434", card.title)
+        assertEquals("in 34 min", card.whenText)
+        assertEquals("SRP R403 · 13:00–16:00", card.meta)
+        assertEquals("At SRP R403. Leave by 12:40.", card.consequence)
+        assertFalse(card.live)
+        assertEquals("at 13:00", Headlines.countdown(monday.withHour(13).withMinute(0), monday.withHour(9)))
+        assertEquals("tomorrow 13:00", Headlines.countdown(monday.withHour(13).withMinute(0), sunday))
+        assertEquals("Friday 07:00", Headlines.countdown(sunday.plusDays(5).withHour(7).withMinute(0), sunday))
+    }
+
+    @Test
+    fun `the gym in progress is live and names its first exercises`() {
+        val monday = sunday.plusDays(1).withHour(6).withMinute(20)
+        val card = Headlines.nextUp(Headlines.upcoming(week, emptyList(), emptyList(), monday, routine), monday, "GYM")
+        assertEquals("NOW", card.label)
+        assertEquals("Gym — Push", card.title)
+        assertEquals("until 07:00", card.whenText)
+        assertTrue(card.live)
+        assertTrue(card.consequence, card.consequence.startsWith("Bench press, incline dumbbell press and 3 more."))
+    }
+
+    @Test
+    fun `tomorrow shows its classes and its workout but not its breakfast`() {
+        val all = Headlines.upcoming(week, emptyList(), emptyList(), sunday, routine)
+        val tomorrow = Headlines.tomorrow(all, sunday)
+        assertEquals(listOf("Gym — Push", "Revision", "COSC 434"), tomorrow.map { it.title })
+        assertEquals(listOf("Bench press", "Incline dumbbell press", "Seated dumbbell shoulder press", "Lateral raises", "Low-cable overhead triceps extension"), tomorrow.first().exercises)
+    }
+
+    @Test
+    fun `ahead is deadlines and reminders only — friday's class is the timetable, not news`() {
+        val cat = CachedAssessment(id = "cat", courseCode = "COSC 451", kind = "CAT", title = null, assessmentDate = "2026-09-24", dueTime = "14:00", weight = null)
+        val far = CachedAssessment(id = "exam", courseCode = "COSC 434", kind = "Exam", title = null, assessmentDate = "2026-11-20", dueTime = null, weight = null)
+        val call = reminder(sunday.plusDays(4).withHour(19).withMinute(0), "Call mum")
+        val all = Headlines.upcoming(week, listOf(call), listOf(cat, far), sunday, routine)
+        val ahead = Headlines.ahead(all, sunday)
+        assertEquals(listOf("COSC 451 CAT", "Call mum"), ahead.map { it.title })
+        assertEquals("in 4 days", Headlines.inDays(ahead.last().start, sunday))
+        assertTrue(Headlines.today(all, sunday).none { it.kind == Commitment.Kind.CLASS })
+    }
+
     @Test
     fun `a class that ended today is next week's`() {
         val mondayEvening = sunday.plusDays(1).withHour(17)

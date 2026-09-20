@@ -20,6 +20,7 @@ import com.jarvis.app.notifications.ReminderSyncWorker
 import com.jarvis.app.sensors.BatteryReading
 import com.jarvis.app.sensors.Money
 import com.jarvis.app.sensors.MoneySummary
+import com.jarvis.app.sensors.RoutinePlanner
 import com.jarvis.app.sensors.Sensor
 import com.jarvis.app.sensors.SensorWorker
 import java.time.ZoneId
@@ -30,23 +31,26 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** One line in a list: a task that ticks, or a commitment that does not. */
+/** One line on a timeline: a task that ticks, or a commitment that does not. */
 data class Row(
     val id: String,
-    /** "11:00", or "" when there is nothing to say. */
+    /** "11:00" today and tomorrow, "Wed" further out, "" for a task. */
     val time: String,
-    /** "MONDAY" on the first row of a new day in UPCOMING; "" otherwise. */
-    val dayHeader: String = "",
     val title: String,
-    /** "SRP R403 · 13:00–16:00" */
+    /** "SRP R403 · until 16:00" */
     val meta: String,
     /** "reminder" / "due" / "", the pill after the title. */
     val pill: String,
-    /** A commitment renders with a diamond and cannot be ticked. */
+    /** A commitment renders with a dot and cannot be ticked; a task gets a box. */
     val fixed: Boolean,
     val at: ZonedDateTime?,
-    /** From the routine — a hollow diamond. */
+    /** From the routine — a hollow dot. */
     val routine: Boolean = false,
+    /** Happening now — the coral dot. */
+    val live: Boolean = false,
+    /** The gym row carries the day's exercises; [ticked] are the ones done. */
+    val checklist: List<String> = emptyList(),
+    val ticked: Set<Int> = emptySet(),
 )
 
 /** A signal-derived alert Jarvis chose to say today. Dismissible. */
@@ -61,12 +65,17 @@ data class Alert(
 data class HomeUiState(
     val kicker: String = "",
     val battery: BatteryReading? = null,
-    val headline: Headline? = null,
+    /** The card at the top: what is happening or what is next. */
+    val nextUp: NextUp? = null,
     val alerts: List<Alert> = emptyList(),
-    /** The next few commitments across the week, soonest first. */
-    val upcoming: List<Row> = emptyList(),
-    /** Today's remaining reminders and deadlines, and every pending task. */
+    /** What is left of today, in order, then every pending task. */
     val today: List<Row> = emptyList(),
+    /** Tomorrow's classes, reminders, deadlines, gym and revision. */
+    val tomorrow: List<Row> = emptyList(),
+    /** "up at 05:45" — what tomorrow's first thing asks of tonight. */
+    val tomorrowNote: String = "",
+    /** Deadlines and reminders beyond tomorrow, inside two weeks. */
+    val ahead: List<Row> = emptyList(),
     val jarvisLine: String = "",
     /** The position and the pace, from the ledger on the phone. */
     val money: MoneySummary? = null,
@@ -105,6 +114,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private var dismissed: Set<String> = emptySet()
     private var place: String? = null
     private var battery: BatteryReading? = null
+    private var gymTicks: Set<Int> = emptySet()
 
     private suspend fun auth() = "Bearer ${container.settings.token.first()}"
 
@@ -139,6 +149,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val seen = runCatching { container.sensors.lastPlace.first() }.getOrNull()
         place = seen?.takeIf { nowMs - it.second < 45 * 60_000L }?.first
         battery = runCatching { container.sensors.lastReading.first() }.getOrNull()?.takeIf { nowMs - it.atMillis < 60 * 60_000L }
+        gymTicks = runCatching { container.sensors.gymDone(now.toLocalDate()).first() }.getOrDefault(emptySet())
         money =
             if (runCatching { container.sensors.isEnabled(Sensor.MPESA) }.getOrDefault(false)) {
                 val ledger = runCatching { db.ledgerDao().since(nowMs - 60L * 24 * 60 * 60_000L) }.getOrDefault(emptyList())
@@ -227,14 +238,17 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val commitments = Headlines.upcoming(slots, reminders, deadlines, now, routine)
         val statusRows = runCatching { container.database.syncStateDao().all() }.getOrDefault(emptyList())
         val pending = runCatching { container.outbox.pendingCount() }.getOrDefault(0)
+        val wake = RoutinePlanner.wakeTime(routine, slots, now.toLocalDate().plusDays(1), now.zone)
         _state.value =
             _state.value.copy(
                 kicker = Headlines.kicker(now, place),
                 battery = battery,
-                headline = Headlines.compose(commitments, now, place),
+                nextUp = Headlines.nextUp(commitments, now, place),
                 alerts = buildAlerts(),
-                upcoming = upcomingRows(commitments, now),
                 today = todayRows(commitments, now),
+                tomorrow = Headlines.tomorrow(commitments, now).map { row(it, now) },
+                tomorrowNote = "up at ${wake.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))}",
+                ahead = Headlines.ahead(commitments, now).map { row(it, now, dated = true) },
                 jarvisLine = Headlines.jarvisLineLocal(decisions, now),
                 money = money,
                 messages = messages,
@@ -248,12 +262,16 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             )
     }
 
-    private fun row(c: Commitment, now: ZonedDateTime, withDay: Boolean): Row {
-        return Row(
-            id = "${c.kind}:${c.title}:${c.start.toEpochSecond()}",
-            time = Headlines.clock(c.start, now),
-            title = c.title,
-            meta =
+    /**
+     * One commitment as a row. Today and tomorrow carry the clock; a dated
+     * row ("Wed") is one of the things ahead and says how far off it is.
+     */
+    private fun row(c: Commitment, now: ZonedDateTime, dated: Boolean = false, today: Boolean = false): Row {
+        val local = c.start.withZoneSameInstant(now.zone)
+        val when_ = "${local.dayOfMonth} ${local.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)} ${Headlines.clock(c.start, now)}"
+        val meta =
+            if (dated) "$when_ · ${Headlines.inDays(c.start, now)}"
+            else
                 when (c.kind) {
                     Commitment.Kind.CLASS ->
                         listOfNotNull(c.venue, c.end?.let { "until ${Headlines.clock(it, now)}" }).joinToString(" · ")
@@ -262,10 +280,16 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                                 c.end?.let { "until ${Headlines.clock(it, now)}" },
                                 c.venue?.lowercase()?.replace('_', ' '),
                                 c.note,
+                                c.exercises.takeIf { it.isNotEmpty() && !today }?.let { "${it.size} exercises" },
                             )
                             .joinToString(" · ")
                     else -> ""
-                },
+                }
+        return Row(
+            id = "${c.kind}:${c.key ?: c.title}:${c.start.toEpochSecond()}",
+            time = if (dated) local.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) else Headlines.clock(c.start, now),
+            title = c.title,
+            meta = meta,
             pill =
                 when (c.kind) {
                     Commitment.Kind.REMINDER -> "reminder"
@@ -275,43 +299,25 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             fixed = true,
             at = c.start,
             routine = c.kind == Commitment.Kind.ROUTINE,
+            live = c.isLive(now),
+            checklist = if (today) c.exercises else emptyList(),
+            ticked = if (today && c.exercises.isNotEmpty()) gymTicks else emptySet(),
         )
     }
 
-    /**
-     * Tomorrow and the days after, grouped under a day header: tomorrow in
-     * full (classes, reminders, deadlines and the routine), the rest of the
-     * week's classes, reminders and deadlines. Routine repeats daily and would
-     * drown the week, so it is shown for tomorrow only.
-     */
-    private fun upcomingRows(commitments: List<Commitment>, now: ZonedDateTime): List<Row> {
-        val tomorrow = now.toLocalDate().plusDays(1)
-        val weekOut = now.plusDays(7)
-        val ahead =
-            commitments.filter { c ->
-                val day = c.start.withZoneSameInstant(now.zone).toLocalDate()
-                !day.isBefore(tomorrow) && c.start.isBefore(weekOut) && (c.kind != Commitment.Kind.ROUTINE || day == tomorrow)
-            }
-        val out = mutableListOf<Row>()
-        var lastDay: java.time.LocalDate? = null
-        for (c in ahead.take(14)) {
-            val day = c.start.withZoneSameInstant(now.zone).toLocalDate()
-            val header =
-                if (day != lastDay) {
-                    if (day == tomorrow) "TOMORROW" else day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH).uppercase()
-                } else ""
-            lastDay = day
-            out += row(c, now, withDay = true).copy(dayHeader = header)
-        }
-        return out
-    }
-
-    /** What is left of today: reminders, deadlines and classes still to come, then every pending task. */
+    /** What is left of today, in order — the gym row with its checklist — then every pending task. */
     private fun todayRows(commitments: List<Commitment>, now: ZonedDateTime): List<Row> {
-        val endOfDay = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
-        val rows = commitments.filter { it.start.isBefore(endOfDay) }.map { row(it, now, withDay = false) }.toMutableList()
+        val rows = Headlines.today(commitments, now).map { row(it, now, today = true) }.toMutableList()
         for (t in tasks) rows += Row(id = t.id, time = "", title = t.title, meta = t.detail.orEmpty(), pill = "", fixed = false, at = null)
         return rows.sortedWith(compareBy<Row> { it.at == null }.thenBy { it.at })
+    }
+
+    /** Tick one of today's exercises. Kept on the phone, per day; nobody is told. */
+    fun toggleExercise(row: Row, index: Int) {
+        val next = if (index in gymTicks) gymTicks - index else gymTicks + index
+        gymTicks = next
+        _state.value = _state.value.copy(today = _state.value.today.map { if (it.id == row.id) it.copy(ticked = next) else it })
+        viewModelScope.launch { runCatching { container.sensors.setGymDone(ZonedDateTime.now().toLocalDate(), next) } }
     }
 
     private fun buildAlerts(): List<Alert> =

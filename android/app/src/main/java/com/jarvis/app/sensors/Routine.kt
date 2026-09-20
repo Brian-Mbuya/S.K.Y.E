@@ -125,8 +125,16 @@ data class Routine(
     }
 }
 
-/** One thing the routine puts in the day. */
-data class RoutineItem(val key: String, val title: String, val start: ZonedDateTime, val end: ZonedDateTime?, val place: String?, val note: String? = null)
+/** One thing the routine puts in the day. The gym item carries the day's exercises, in order. */
+data class RoutineItem(
+    val key: String,
+    val title: String,
+    val start: ZonedDateTime,
+    val end: ZonedDateTime?,
+    val place: String?,
+    val note: String? = null,
+    val exercises: List<String> = emptyList(),
+)
 
 object RoutinePlanner {
     private data class Busy(val start: LocalTime, val end: LocalTime, val code: String)
@@ -215,7 +223,8 @@ object RoutinePlanner {
                     at(it.first),
                     at(it.second),
                     routine.places["gym"],
-                    listOfNotNull(afterClass?.let { c -> "after ${c.code}" }, workout?.exercises?.joinToString(" · ")).joinToString(" — ").ifBlank { null },
+                    afterClass?.let { c -> "after ${c.code}" },
+                    workout?.exercises ?: emptyList(),
                 )
         }
         if (day.dayOfWeek in routine.gymDays && gym == null) {
