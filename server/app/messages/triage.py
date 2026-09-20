@@ -73,8 +73,27 @@ _CLASS_GROUP = re.compile(
     r"comp sci|computer science)\b",
     re.I,
 )
-_NOT_PEOPLE = frozenset({"MPESA", "M-PESA", "SAFARICOM", "FULIZA", "EQUITY", "KCB", "AIRTEL"})
-_MONEY_MESSAGE = re.compile(r"m-pesa balance|fuliza m-pesa|transaction cost", re.I)
+# Senders that are institutions, not people: their SMS is a ledger, never a
+# chat to reply to. Matched by word so "Equity Bank" and "EQUITY" both count.
+_NOT_PEOPLE = frozenset(
+    {
+        "MPESA",
+        "M-PESA",
+        "SAFARICOM",
+        "FULIZA",
+        "EQUITY",
+        "KCB",
+        "AIRTEL",
+        "COOP",
+        "NCBA",
+        "ABSA",
+        "HELB",
+    }
+)
+_MONEY_MESSAGE = re.compile(
+    r"m-pesa balance|fuliza m-pesa|transaction cost|confirmed\.?\s+payment of|available balance",
+    re.I,
+)
 _KIND_WORDS = {
     "cat": "CAT",
     "cats": "CAT",
@@ -106,6 +125,11 @@ class Triage:
         return self.score >= IMPORTANT_AT
 
 
+def _institution(sender: str) -> bool:
+    words = set(re.split(r"[^A-Z\-]+", sender.upper()))
+    return bool(words & _NOT_PEOPLE)
+
+
 def split_sender(title: str, text: str) -> tuple[str, str | None, str]:
     """WhatsApp puts the group in the title and "Sender: text" in the text."""
     title = title.strip()
@@ -130,7 +154,7 @@ def triage(package: str, title: str, text: str, *, known_units: set[str] | None 
     if not body or _NOISE.match(body):
         return result
     # Safaricom's money messages are the ledger's business, not a chat.
-    if sender.upper() in _NOT_PEOPLE or _MONEY_MESSAGE.search(body):
+    if _institution(sender) or _MONEY_MESSAGE.search(body):
         return result
 
     unit = _UNIT.search(body.upper()) or _UNIT.search((group or "").upper())
