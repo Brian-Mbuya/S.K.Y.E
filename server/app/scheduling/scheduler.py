@@ -200,14 +200,9 @@ async def start_scheduler(settings: Settings) -> None:
         replace_existing=True,
         max_instances=1,
     )
-    scheduler.add_job(
-        _brief_tick,
-        IntervalTrigger(seconds=settings.brief_interval_seconds),
-        args=[settings],
-        id="brief_tick",
-        replace_existing=True,
-        max_instances=1,
-    )
+    # The morning brief is not scheduled (v5): it was a model writing prose
+    # over study data no screen shows any more, and the 1.7B once invented
+    # deadlines from nothing. ``_brief_tick`` stays importable, dormant.
     scheduler.start()
     _scheduler = scheduler
     logger.info(

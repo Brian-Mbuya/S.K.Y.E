@@ -163,6 +163,9 @@ async def stats(user_id: UserId, session: Db, days: int = 30) -> dict[str, Any]:
             "min_confidence_sensitive": DEFAULT.min_confidence_sensitive,
             "max_per_day": DEFAULT.max_per_day,
             "holdout_rate": get_settings().proactive_holdout_rate,
+            # The settings sheet shows these; the phone never sets them.
+            "quiet_from": DEFAULT.quiet_from.strftime("%H:%M"),
+            "quiet_until": DEFAULT.quiet_until.strftime("%H:%M"),
         },
     }
 

@@ -17,7 +17,7 @@ from app.context.service import ingest, set_consent
 from app.learning.gates import DO_NOTHING
 from app.learning.policy import HOLDOUT, PolicyConfig
 from app.learning.tick import HEADLINES, compose, run_once
-from app.models import Device, PlannerRun, Recommendation, StudyPlanItem
+from app.models import Device, Recommendation
 from app.notifications.fcm import SendResult
 
 NAIROBI_NOON = datetime(2026, 9, 9, 9, 0, tzinfo=UTC)  # 12:00 in Nairobi
@@ -48,31 +48,29 @@ async def _device(session: AsyncSession, token: str = "tok-1") -> Device:
     return device
 
 
-async def _imminent_block(session: AsyncSession) -> None:
-    start = NAIROBI_NOON + timedelta(minutes=5)
-    session.add_all(
-        [
-            PlannerRun(
-                user_id="brian",
-                plan_date=DAY,
-                tz="Africa/Nairobi",
-                weights_version="p7-v1",
-                generated_at=NAIROBI_NOON - timedelta(hours=4),
-                free_minutes=180,
-            ),
-            StudyPlanItem(
-                user_id="brian",
-                plan_date=DAY,
-                kind="revision",
-                title="Revise consensus",
-                start_at=start,
-                end_at=start + timedelta(minutes=60),
-                minutes=60,
-                status="planned",
-                priority_score=0.95,
-                reasons=["Algorithms CAT in 3 days", "the topic is 22% of the paper"],
-            ),
-        ]
+async def _low_battery(session: AsyncSession, *, place: str | None = None) -> None:
+    """A 12 % battery, not charging, reported through the consent boundary.
+
+    The v5 candidate that needs no plan and no place: CHARGE_NOW. Reported
+    the way the phone reports it rather than written as a fixture shortcut,
+    so the tick is exercised end to end.
+    """
+    await set_consent(session, "brian", source="device", enabled=True, now=NAIROBI_NOON)
+    await ingest(
+        session,
+        "brian",
+        device_id="phone",
+        events=[
+            {
+                "event_id": "battery-low",
+                "source": "device",
+                "type": "battery",
+                "occurred_at": (NAIROBI_NOON - timedelta(minutes=2)).isoformat(),
+                "privacy_class": "behavioural",
+                "features": {"battery_pct": 12, "charging": False},
+            }
+        ],
+        now=NAIROBI_NOON,
     )
     await session.flush()
 
@@ -113,9 +111,9 @@ def test_every_action_has_a_fixed_headline() -> None:
 
 
 def test_the_body_is_the_deterministic_reasons() -> None:
-    title, body = compose("START_PLANNED_BLOCK", ["starts in 5 min", "CAT in 3 days", "extra"])
+    title, body = compose("CHARGE_NOW", ["starts in 5 min", "CAT in 3 days", "extra"])
 
-    assert title == "Study block"
+    assert title == "Charge your phone"
     assert body == "starts in 5 min; CAT in 3 days", "two reasons, not a paragraph"
 
 
@@ -156,17 +154,17 @@ async def test_an_empty_context_is_reported_as_unknown_rather_than_assumed(
 
 async def test_a_gated_decision_reaches_the_device(db_session: AsyncSession) -> None:
     await _device(db_session)
-    await _imminent_block(db_session)
+    await _low_battery(db_session)
     sender = RecordingSender()
 
     decision = await run_once(db_session, sender, "brian", now=NAIROBI_NOON, policy=NO_HOLDOUT)
     await db_session.commit()
 
-    assert decision["action"] == "START_PLANNED_BLOCK"
+    assert decision["action"] == "CHARGE_NOW"
     assert decision["delivered_to"] == 1
     assert len(sender.sent) == 1
     payload = sender.sent[0]
-    assert payload["title"] == "Study block"
+    assert payload["title"] == "Charge your phone"
     assert payload["data"]["type"] == "nudge"
     assert payload["data"]["recommendation_id"] == decision["recommendation_id"]
 
@@ -176,20 +174,20 @@ async def test_a_withheld_decision_reaches_nobody_but_is_recorded_in_full(
 ) -> None:
     """The holdout is a silent phone plus a row that says what it would have said."""
     await _device(db_session)
-    await _imminent_block(db_session)
+    await _low_battery(db_session)
     sender = RecordingSender()
 
     decision = await run_once(db_session, sender, "brian", now=NAIROBI_NOON, policy=SHADOW)
     await db_session.commit()
 
     assert decision["action"] == DO_NOTHING
-    assert decision["withheld_action"] == "START_PLANNED_BLOCK"
+    assert decision["withheld_action"] == "CHARGE_NOW"
     assert decision["suppressed_by"] == HOLDOUT
     assert decision["delivered_to"] == 0
     assert sender.sent == []
     row = (await db_session.execute(select(Recommendation))).scalars().one()
     assert row.delivered is False
-    assert row.withheld_action == "START_PLANNED_BLOCK"
+    assert row.withheld_action == "CHARGE_NOW"
     assert row.reasons, "the counterfactual keeps the reasons it would have shown"
 
 
@@ -198,21 +196,21 @@ async def test_the_tick_reads_the_situation_the_phone_reported(
 ) -> None:
     """The place comes through the consent boundary, and shows up in the reason."""
     await _device(db_session)
-    await _imminent_block(db_session)
-    await _report_place(db_session, "HOSTEL")
+    await _low_battery(db_session)
+    await _report_place(db_session, "CAMPUS")
 
     decision = await run_once(
         db_session, RecordingSender(), "brian", now=NAIROBI_NOON, policy=NO_HOLDOUT
     )
 
     assert decision["context_known"] is True
-    assert "currently at hostel" in decision["reasons"]
+    assert "at campus, not the hostel" in decision["reasons"]
 
 
 async def test_an_inactive_device_is_not_notified(db_session: AsyncSession) -> None:
     device = await _device(db_session)
     device.active = False
-    await _imminent_block(db_session)
+    await _low_battery(db_session)
     sender = RecordingSender()
 
     decision = await run_once(db_session, sender, "brian", now=NAIROBI_NOON, policy=NO_HOLDOUT)
@@ -225,7 +223,7 @@ async def test_an_inactive_device_is_not_notified(db_session: AsyncSession) -> N
 async def test_a_dead_token_deactivates_its_device(db_session: AsyncSession) -> None:
     """A reinstalled app must not keep a phantom device on the list forever."""
     device = await _device(db_session)
-    await _imminent_block(db_session)
+    await _low_battery(db_session)
 
     decision = await run_once(
         db_session,
@@ -243,7 +241,7 @@ async def test_a_dead_token_deactivates_its_device(db_session: AsyncSession) -> 
 async def test_a_second_tick_moments_later_stays_quiet(db_session: AsyncSession) -> None:
     """The cooldown is what stops an interval job becoming a stream of notifications."""
     await _device(db_session)
-    await _imminent_block(db_session)
+    await _low_battery(db_session)
     sender = RecordingSender()
 
     first = await run_once(db_session, sender, "brian", now=NAIROBI_NOON, policy=NO_HOLDOUT)
@@ -261,7 +259,7 @@ async def test_a_second_tick_moments_later_stays_quiet(db_session: AsyncSession)
 async def test_a_withheld_nudge_keeps_the_next_tick_quiet_too(db_session: AsyncSession) -> None:
     """Otherwise the interval job would re-draw every ten minutes until it spoke."""
     await _device(db_session)
-    await _imminent_block(db_session)
+    await _low_battery(db_session)
     sender = RecordingSender()
 
     first = await run_once(db_session, sender, "brian", now=NAIROBI_NOON, policy=SHADOW)
@@ -271,7 +269,7 @@ async def test_a_withheld_nudge_keeps_the_next_tick_quiet_too(db_session: AsyncS
     )
     await db_session.commit()
 
-    assert first["withheld_action"] == "START_PLANNED_BLOCK"
+    assert first["withheld_action"] == "CHARGE_NOW"
     assert second["action"] == DO_NOTHING
     assert second["suppressed_by"] == "cooldown"
     assert sender.sent == [], "the silent arm stays silent for the whole moment"

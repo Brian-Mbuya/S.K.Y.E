@@ -41,7 +41,7 @@ async def _spoken(session: AsyncSession, *, day: int = 0) -> Recommendation:
     decision = await decide(
         session,
         "brian",
-        candidates=[Candidate("START_PLANNED_BLOCK", 0.9, ["Algorithms due tomorrow"])],
+        candidates=[Candidate("CHARGE_NOW", 0.9, ["Algorithms due tomorrow"])],
         context={"place": "LIBRARY", "free_minutes": 60, "_fresh": True},
         local_now=LOCAL + timedelta(days=day),
         now=moment,
@@ -66,7 +66,7 @@ async def test_a_spoken_nudge_is_predicted_before_anyone_responds(
     assert prediction.outcome is None, "no ground truth yet"
     # The situation, the action and the hour are features; the reducer's
     # private markers are not.
-    assert prediction.features["action"] == "START_PLANNED_BLOCK"
+    assert prediction.features["action"] == "CHARGE_NOW"
     assert prediction.features["hour"] == 18
     assert prediction.features["place"] == "LIBRARY"
     assert "_fresh" not in prediction.features
@@ -76,7 +76,7 @@ async def test_a_silence_the_rules_chose_is_not_predicted(db_session: AsyncSessi
     decision = await decide(
         db_session,
         "brian",
-        candidates=[Candidate("START_PLANNED_BLOCK", 0.2, ["weak"])],
+        candidates=[Candidate("CHARGE_NOW", 0.2, ["weak"])],
         context={},
         local_now=LOCAL,
         now=NOW,
@@ -95,14 +95,14 @@ async def test_a_withheld_nudge_is_predicted_too_because_it_is_the_control(
     decision = await decide(
         db_session,
         "brian",
-        candidates=[Candidate("START_PLANNED_BLOCK", 0.9, ["due tomorrow"])],
+        candidates=[Candidate("CHARGE_NOW", 0.9, ["due tomorrow"])],
         context={"place": "LIBRARY"},
         local_now=LOCAL,
         now=NOW,
         policy=PolicyConfig(holdout_rate=0.5),
         rng=random.Random(seed),
     )
-    assert decision.action == DO_NOTHING and decision.withheld_action == "START_PLANNED_BLOCK"
+    assert decision.action == DO_NOTHING and decision.withheld_action == "CHARGE_NOW"
     row = await db_session.get(Recommendation, decision.recommendation_id or "")
     assert row is not None and row.prediction_id is not None
 

@@ -1,0 +1,181 @@
+<!-- Brian's brief of 2026-09-20, verbatim below the status block. This file
+     is the order of operations now; docs/AMBIENT_PIVOT.md and ROADMAP_V4.md
+     are history from here on. -->
+
+## Status (kept current)
+
+| Phase | Server | Android |
+|---|---|---|
+| 1 — strip | chat, conversations, ingest, questions, retrieval, planner, study, the brief and the tool-approval loop are **unmounted** (modules and migrations stay, dormant); study-derived candidates gone; the brief tick is not scheduled; 912 tests green (2026-09-20) | _pending_ |
+| 2 — capture | `POST/PATCH/DELETE /reminders` already existed (2026-09-19) | capture bar + regex parser already on the phone (2026-09-20); routed through the outbox |
+| 3 — signals | `asleep` gate (charging + screen off + past 23:00); `TAKE_A_BREAK` from `screen_on_minutes` ≥ 120; `FINANCIAL_WARNING` from weekly `out` totals vs the median of earlier weeks and a KSh 200 balance floor; `CHARGE_NOW` names the nearest socket the phone has charged at; three dismissals disable a rule (2026-09-20). §10 of the school spec was revised 2026-09-19 | _pending_: `screen_on_minutes`, M-Pesa-only listener with totals only, whitelist prompt |
+| 4 — the screen | `/self/state.served_routes` for the phone's server check; `/learning/stats` carries quiet hours (2026-09-20) | _pending_ |
+| 5 — timetable import | day section-headers above each table block are read; the line reader never inherits a stale slot; replica fixtures for both (2026-09-20). **The real Chuka PDF is not on this machine** — drop it in `server/tests/fixtures/` and it becomes the fixture | Setup's import button moves into the settings sheet |
+| 6 — patterns | not started (needs two weeks of data) | — |
+| 7 — watch | not started (needs two weeks of v5) | — |
+
+---
+
+# Jarvis v5 — life assistant
+
+## What this is
+
+A personal assistant for one user, Brian. Android (Kotlin/Compose) → Tailscale → Dell OptiPlex
+3060 (i3-8100, 16GB, UHD 630) → Docker → FastAPI → Postgres.
+
+**Jarvis knows my commitments and reads my phone. He speaks up rarely, and he is never wrong
+about a fact.** That is the whole product.
+
+No chat. No study features. No LLM on any path a human waits on. Nothing here needs a GPU.
+
+## The scope cut (read this before touching code)
+
+v4 tried to be an academic system: past-paper extraction, a question bank, verification,
+topic mastery, FSRS. **That is dropped.** Brian studies in NotebookLM. The study tower only
+existed to feed itself and it blocked everything downstream.
+
+Deleted from the product:
+- Question bank, extraction, verification UI, topic mastery, FSRS, study analytics
+- The Study screen
+- Chat, the chat tab, the chat FAB, "Ask about this block"
+- "Did it / Didn't" self-reporting. **A real assistant never asks you to confirm your own
+  behaviour.** Jarvis acts on what he can observe; he never interrogates.
+- The planner's study-block generation (it has nothing left to reason over)
+
+Keep in the repo, dormant, not deleted: `chat.py`, the study models and their migrations.
+Cutting scope is not the same as destroying work — the tables stay, the UI goes.
+
+## What v5 is made of
+
+Two sources of truth, and nothing else:
+
+**Commitments** — things Brian tells Jarvis once, in one line.
+`Timetable` · `Deadline` · `Reminder` (rrule, tz, next_fire_at) · `Task`
+
+**Signals** — things the phone observes by itself. No question is ever asked of the user.
+`time` · `battery` (level, charging, drain %/hr) · `place` (Wi-Fi SSID → category) ·
+`screen` (on/off, duration, foreground app)
+
+Everything Jarvis says is a deterministic rule over those two. The existing
+`learning/gates.py`, `learning/policy.py` and `context/` bus already do this correctly —
+keep them, strip the study-derived candidates, add the signal-derived ones.
+
+## Phase 1 — strip
+
+Delete the screens and paths listed above. Bottom navigation is removed entirely: v5 has
+**one screen plus a settings sheet**. Run `pytest` in `server/`; delete tests for deleted
+features rather than leaving them red.
+
+## Phase 2 — capture (the only way data gets in)
+
+`POST/PATCH/DELETE /reminders` do not exist yet and nothing but the deleted chat could create
+a reminder. Build them, owner-scoped, like `tasks_api.py`. Add to `JarvisApi.kt`, routed
+through the existing outbox so it works offline.
+
+Then the **capture bar**: one text field, fixed at the bottom of the screen, always visible.
+Parsed locally in Kotlin with regex. No network, no model, results shown as chips while typing.
+- time: `2pm`, `14:00`, `6.30pm` · day: `today`, `tonight`, `tomorrow`, weekday, `dd/mm`
+- contains due|submit|deadline|exam|cat → **Deadline**; has a time or "remind" → **Reminder**;
+  otherwise → **Task**
+- Ambiguous input still saves, as a plain task. Never an error, never a form.
+
+## Phase 3 — signals
+
+`docs/JARVIS_SCHOOL_SPEC.md` §10 forbids collecting location. **Revise it** with a dated
+decision: single user, self-instrumented, categories not coordinates. Keep the closed `PLACES`
+vocabulary (HOME/CAMPUS/LECTURE_HALL/LIBRARY/HOSTEL/GYM/TOWN/UNKNOWN) — store the category,
+never a coordinate.
+
+Order matters; each is independently shippable.
+
+**3a. Battery** — `ACTION_BATTERY_CHANGED` receiver, throttled. Publish level, charging, drain
+%/hr against a 7-day median. Rules: below 20% and not charging → charge now (say where the
+nearest known socket is if not at HOSTEL); drain > 2× median → unusual drain; 100% and plugged
+in over an hour → unplug. Escalate when a timetable slot runs past the projected empty time.
+
+**3b. Place** — read SSID, map through a user-editable table in Settings, with "add current
+network" while standing in the place. This unblocks `LEAVE_FOR_CLASS`, already written.
+
+**3c. Screen** — `UsageStatsManager` with its permission flow. Foreground app and duration.
+Rules: two hours continuous → suggest a break, once; charging + screen off + past 23:00 →
+asleep, suppress everything until 07:00.
+
+**3d. M-Pesa** — `NotificationListenerService`, M-Pesa only, behind a toggle, default off.
+Parse amount and balance; store totals, never message text. Wire the already-defined and
+unused `FINANCIAL_WARNING`: weekly spend vs the user's own average; balance below a floor.
+
+Prompt for a battery-optimisation whitelist during onboarding. Tecno kills background work and
+receivers die silently without it.
+
+## Phase 4 — the screen
+
+Prototype: https://claude.ai/artifact/CoZBjidiYQvF53XsQTvD13 — match the structure. Keep
+`JarvisColors`; coral is reserved for live state only.
+
+**One screen**, top to bottom:
+1. **Headline** — what's next, in a sentence. "Nothing until Monday 13:00." Plus the
+   consequence: "COSC 434 at SRP R403. Leave by 12:40." Serif, large, the only display type.
+2. **Alerts** — signal-derived, dismissible. Three dismissals of the same rule disables it.
+3. **Today** — one list: reminders, tasks, and the next fixed commitment. Tasks tick off;
+   commitments don't (they're facts, not chores — render with a diamond, not a checkbox).
+4. **Jarvis** — *one line*: "Quiet so far — one thing said today, at 09:59." Never a per-check
+   log. Showing that he polled 31 times is noise that makes him look busy doing nothing.
+5. **Capture bar**, fixed.
+
+**Settings sheet** behind the gear: signals, places, timetable (+ PDF import), quiet hours.
+Not a tab. Nobody visits settings daily.
+
+An empty day renders as a calm sentence, not an empty ring. "Nothing until Monday" is a
+complete, correct, useful answer.
+
+## Phase 5 — timetable import (fix the extractor)
+
+`server/app/academics/timetable_pdf.py` is broken on the real Chuka PDF. Symptom: nearly every
+class imports as 16:00–19:00 and lecturer names land in the venue field.
+
+Cause: Chuka prints the day as a **section header above each table block**, not as a left-hand
+column cell. `_rows_from_grid` finds no day in any non-time column, so `day` stays `None`,
+every cell goes to `unparsed`, and the caller falls through to `_rows_from_lines`, which
+carries the last time range it saw (16:00–19:00) across every subsequent line.
+
+Fix: in the grid reader, when the table has no day column, look for a day name in the text
+immediately preceding the table block on the page (PyMuPDF gives block coordinates — take the
+nearest text block above the table's bbox) and use it as the day for that whole table.
+Keep the line reader as a fallback but make it stop inheriting a stale slot: if a line has a
+unit code but no time range of its own and no slot was set on that same line, emit it as
+`unparsed` rather than guessing.
+
+Verify against the real PDF: 6 slots, Mon 13:00–16:00 COSC 434 SRP R403, Tue 07:00–10:00
+COSC 472 BSR401, Wed 10:00–13:00 COSC 428 SRP B01C, Wed 13:00–16:00 COSC 435 BSL303,
+Wed 16:00–19:00 COSC 464 SRP B01A, Fri 07:00–10:00 COSC 451 BSL303. Lecturer names must land
+in `lecturer`, venues in `venue`. Add it as a test fixture.
+
+## Phase 6 — patterns (only after two weeks of real data)
+
+No new sensors. Learn from what has accumulated: which hours he actually leaves for campus,
+when he charges, which weekday his battery dies, when he goes quiet at night. Use these to
+time nudges better. This is the only "prediction" in v5 and it needs no model — medians and
+counts over the signal history.
+
+## Phase 7 — Oraimo watch (do not start until v5 has run for two weeks)
+
+The watch (OSW-805, BLE 2.402–2.480 GHz) becomes a **read-only peripheral**: pair over BLE,
+read whatever the advertised GATT services expose (heart rate, steps, sleep), publish as
+signals. Nothing else.
+
+Firmware extraction and replacement are **a separate project**, not part of Jarvis, and not
+this semester. Do not flash anything, do not touch test pads.
+
+## Rules
+
+- No LLM on any interactive path. If a screen waits on a model, the design is wrong.
+- Jarvis never asks the user to report on himself. He observes or he stays quiet.
+- Every statement traces to a deterministic rule over a commitment or a signal.
+- Silence is the default. A nudge earns its way past the gates.
+- Must run well on a UHD 630. The P4, when it arrives, changes nothing in this document.
+
+## Done when
+
+Brian goes a week without opening the app, gets told to charge his phone before an evening
+class and to leave for COSC 434, adds a reminder in one line without a form, and trusts that
+a quiet day means nothing needed him.

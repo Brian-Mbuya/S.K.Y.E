@@ -43,16 +43,13 @@ logger = logging.getLogger(__name__)
 # carry the specifics, and a notification that oversells itself gets dismissed
 # once and ignored forever.
 HEADLINES: dict[str, str] = {
-    "START_PLANNED_BLOCK": "Study block",
-    "REVIEW_BEFORE_CLASS": "Reviews due",
     "LEAVE_FOR_CLASS": "Time to leave",
-    "TAKE_A_BREAK": "Break?",
-    "RESCHEDULE_TASK": "Something needs moving",
     "SURFACE_COMMITMENT": "You said you'd do this",
-    "FINANCIAL_WARNING": "Money",
     "CHARGE_NOW": "Charge your phone",
     "UNUSUAL_DRAIN": "Battery draining faster than usual",
     "UNPLUG": "Unplug",
+    "TAKE_A_BREAK": "Two hours on the screen",
+    "FINANCIAL_WARNING": "Money",
 }
 
 

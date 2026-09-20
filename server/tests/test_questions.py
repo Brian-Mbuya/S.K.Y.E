@@ -242,11 +242,6 @@ def test_evaluate_extraction_perfect_and_empty() -> None:
     assert empty["recall"] == 0.0
 
 
-def test_extract_endpoint_requires_auth(client: Any) -> None:
-    resp = client.post("/documents/does-not-exist/questions/extract")
-    assert resp.status_code == 401
-
-
 @pytest.mark.asyncio
 async def test_the_deck_lists_what_waits_and_a_batch_confirms_it(db_session: AsyncSession) -> None:
     from app.models import Course

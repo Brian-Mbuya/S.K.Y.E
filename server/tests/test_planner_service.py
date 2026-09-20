@@ -415,55 +415,6 @@ async def test_planner_read_tools_are_read_tier_and_writes_are_write_tier() -> N
     assert REGISTRY["record_study_session"].policy.risk == "WRITE"
 
 
-def test_the_full_today_path_works_end_to_end_without_a_model_call(
-    api: TestClient, token: str, planner_at_morning: object
-) -> None:
-    """Full Today must render in one request with the brain unreachable.
-
-    Nothing in this path touches ``BrainProvider``: no key is configured for it
-    to use and no call is made. Reasons come back as arithmetic.
-    """
-    headers = {"Authorization": f"Bearer {token}"}
-
-    created = api.post(
-        "/planner/tasks",
-        headers=headers,
-        json={"title": "Revise consensus", "estimated_minutes": 90},
-    )
-    assert created.status_code == 201
-
-    built = api.post("/planner/plan", headers=headers)
-    assert built.status_code == 200
-    assert built.json()["items"], "a free day should schedule the only open task"
-
-    today = api.get("/planner/today", headers=headers)
-    assert today.status_code == 200
-    body = today.json()
-    assert body["plan_date"]
-    assert body["reviews_due"] == 0
-    assert body["items"] and all(item["reasons"] for item in body["items"])
-
-    # Pinning survives a rebuild.
-    item_id = body["items"][0]["id"]
-    assert api.post(f"/planner/items/{item_id}/lock", headers=headers).status_code == 200
-    rebuilt = api.post("/planner/plan", headers=headers).json()
-    assert item_id in [i["id"] for i in rebuilt["items"]]
-
-    # And a skip is accepted as an ordinary outcome.
-    skipped = api.post(
-        f"/planner/items/{item_id}/session",
-        headers=headers,
-        json={"outcome": "skipped"},
-    )
-    assert skipped.status_code == 200
-    assert skipped.json()["actual_minutes"] == 0
-
-    rejected = api.post(
-        f"/planner/items/{item_id}/session", headers=headers, json={"outcome": "vibes"}
-    )
-    assert rejected.status_code == 422
-
-
 async def test_a_block_survives_a_round_trip_through_the_database_as_the_same_instant(
     db_session: AsyncSession,
 ) -> None:

@@ -27,18 +27,17 @@ DO_NOTHING = "DO_NOTHING"
 # everything else has to earn its place ahead of it.
 ACTIONS = (
     DO_NOTHING,
-    "START_PLANNED_BLOCK",
-    "REVIEW_BEFORE_CLASS",
+    # Commitments: the timetable is a fact, and being elsewhere before it is
+    # the one thing Jarvis says about it.
     "LEAVE_FOR_CLASS",
-    "TAKE_A_BREAK",
-    "RESCHEDULE_TASK",
     "SURFACE_COMMITMENT",
-    "FINANCIAL_WARNING",
-    # Device care (ambient pivot 3a). Rules over the phone's own battery
-    # readings; the first signals that need no place and no plan.
+    # Signals (v5 phase 3): battery, screen, money. Rules over the phone's own
+    # readings; none needs a plan and none asks the user anything.
     "CHARGE_NOW",
     "UNUSUAL_DRAIN",
     "UNPLUG",
+    "TAKE_A_BREAK",
+    "FINANCIAL_WARNING",
 )
 
 # Topics where being wrong costs more than being silent, so the bar is higher.
@@ -55,8 +54,11 @@ class GateConfig:
     # wrong interruption is not merely noise.
     min_confidence_sensitive: float = 0.80
 
-    quiet_from: time = time(22, 30)
+    quiet_from: time = time(23, 0)
     quiet_until: time = time(7, 0)
+    # Asleep is inferred, never asked (v5 3c): charging, screen off, and past
+    # this hour. Everything is suppressed until the morning edge of quiet.
+    asleep_from: time = time(23, 0)
 
     # Nothing at all within this of the last delivered nudge.
     global_cooldown_minutes: int = 90
@@ -65,9 +67,10 @@ class GateConfig:
     # Hard ceiling, whatever the policy thinks.
     max_per_day: int = 4
 
-    # After this many dismissals of one action, stop offering it for a while.
-    dismissals_before_backoff: int = 2
-    backoff_hours: int = 48
+    # Three dismissals of the same rule disables it (v5): the phone sends the
+    # third as `stop_this`, and this is the fallback should it not.
+    dismissals_before_backoff: int = 3
+    backoff_hours: int = 24 * 30
     # "Stop doing this" is not a dismissal. It is an instruction, and it lasts.
     stop_this_days: int = 30
 
@@ -109,6 +112,24 @@ def _within_quiet_hours(local: datetime, config: GateConfig) -> bool:
     return at >= config.quiet_from or at < config.quiet_until
 
 
+def _asleep(context: dict[str, Any], local: datetime, config: GateConfig) -> bool:
+    """Plugged in, screen dark, late: he is asleep, whatever the clock says.
+
+    Inferred from two gauges the phone already sends rather than asked. The
+    window runs from ``asleep_from`` to the morning end of quiet hours, so
+    an evening that starts before quiet hours is still covered once the
+    phone is on the charger with the screen off.
+    """
+    if context.get("_fresh") is not True:
+        return False
+    if context.get("charging") is not True or context.get("screen_on") is not False:
+        return False
+    at = local.time()
+    if config.asleep_from <= config.quiet_until:
+        return config.asleep_from <= at < config.quiet_until
+    return at >= config.asleep_from or at < config.quiet_until
+
+
 def check(payload: GateInput, *, config: GateConfig = DEFAULT) -> GateResult:
     """Whether this intervention may be delivered. Ordered cheapest-first.
 
@@ -139,6 +160,9 @@ def check(payload: GateInput, *, config: GateConfig = DEFAULT) -> GateResult:
 
     if _within_quiet_hours(payload.local_now, config):
         return GateResult(False, "quiet_hours", "it is the middle of the night")
+
+    if _asleep(payload.context, payload.local_now, config):
+        return GateResult(False, "asleep", "charging with the screen off, late")
 
     delivered = [(a, w, r) for a, w, r in payload.history]
     today = [entry for entry in delivered if entry[1].astimezone(UTC).date() == payload.now.date()]

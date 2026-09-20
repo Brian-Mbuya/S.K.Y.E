@@ -18,7 +18,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from app.auth.jwt import mint_token
 from app.briefing.service import (
     BRIEF_AFTER_HOUR,
     DETERMINISTIC,
@@ -27,7 +26,6 @@ from app.briefing.service import (
     plain_text,
     write_brief,
 )
-from app.config import get_settings
 from app.db import Base, get_session
 from app.main import app
 from app.models import Assessment, Course, DailyBrief, Memory, StudySession, TimetableEvent
@@ -225,32 +223,3 @@ def api() -> Iterator[TestClient]:
             app.dependency_overrides[get_session] = previous
         else:
             del app.dependency_overrides[get_session]
-
-
-def test_today_reads_the_stored_brief_and_knows_when_it_is_stale(api: TestClient) -> None:
-    headers = {"Authorization": f"Bearer {mint_token(get_settings(), subject='brian')}"}
-    assert api.get("/brief/today", headers=headers).status_code == 404
-
-    async def _seed() -> None:
-        override = app.dependency_overrides[get_session]
-        async for session in override():
-            session.add(
-                DailyBrief(
-                    user_id="brian",
-                    brief_date=date(2026, 1, 1),
-                    text="Old news.",
-                    model="model",
-                    inputs={"classes": []},
-                )
-            )
-            await session.commit()
-
-    import asyncio
-
-    asyncio.run(_seed())
-    response = api.get("/brief/today", headers=headers)
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["text"] == "Old news."
-    assert body["stale"] is True, "yesterday's true sentences, but say so"
-    assert body["date"] == "2026-01-01"

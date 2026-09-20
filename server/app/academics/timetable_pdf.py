@@ -13,9 +13,14 @@ Two readers, tried in order:
    that holds the time ranges says which axis is time, the day names say which
    axis is the day, and every remaining cell with a unit code in it is a class.
    Merged day cells (one label spanning several rows) are carried forward.
+   The real report prints the day as a **section header above each table
+   block** rather than as a left-hand cell, so a table with no day column
+   takes its day from the nearest text block above it on the page.
 2. **The lines.** A timetable exported without rules, or one line per class,
-   is read from the text: a day name sets the day, a time range sets the slot,
-   and a unit code on a line — or on the same line as both — is a class.
+   is read from the text: a day name sets the day, and a line is a class only
+   when it carries its own time range, or directly follows one. A slot never
+   survives past the first class that uses it — a stale slot is how every
+   class once imported as 16:00–19:00.
 
 Anything the readers could not place is returned as ``unparsed`` so the owner
 sees what was skipped rather than discovering it in November.
@@ -66,6 +71,12 @@ _TIME_RANGE = re.compile(
 # reader that took those for units would file every class in a room.
 _UNIT = re.compile(r"\b([A-Z]{4})\s?-?\s?(\d{3}[A-Z]?)\b")
 _TITLE_NOISE = re.compile(r"^(unit|course|code|venue|lecturer|room|day|time)s?\b", re.IGNORECASE)
+# A day name anywhere in a section header ("MONDAY", "Day: Monday", "MONDAY (Wk 1-13)").
+_DAY_ANYWHERE = re.compile(
+    r"\b(" + "|".join(sorted(WEEKDAYS, key=len, reverse=True)) + r")\b", re.IGNORECASE
+)
+# How far above a table its day header may sit. The page title is further.
+_HEADER_REACH = 80.0
 
 
 @dataclass
@@ -146,8 +157,40 @@ def _split_venue(remainder: str, lines: list[str]) -> tuple[str, str]:
     return remainder[:255], ""
 
 
+def day_in_text(text: str) -> int | None:
+    """The first day name in a run of text, or None."""
+    match = _DAY_ANYWHERE.search(text)
+    return WEEKDAYS[match.group(1).lower()] if match else None
+
+
+def day_above(blocks: list[tuple[Any, ...]], bbox: tuple[float, float, float, float]) -> int | None:
+    """The day printed as a section header just above a table.
+
+    ``blocks`` are PyMuPDF text blocks ``(x0, y0, x1, y1, text, no, type)``.
+    The nearest one that ends above the table's top edge, overlaps it
+    horizontally, sits within reach and names a day is the header for that
+    whole table.
+    """
+    x0, top, x1, _ = bbox
+    best: tuple[float, int] | None = None
+    for block in blocks:
+        if len(block) < 5 or (len(block) > 6 and block[6] != 0):
+            continue
+        bx0, bx1, by1, text = float(block[0]), float(block[2]), float(block[3]), str(block[4])
+        if by1 > top + 2 or top - by1 > _HEADER_REACH:
+            continue
+        if bx1 < x0 or bx0 > x1:
+            continue
+        day = day_in_text(text)
+        if day is None:
+            continue
+        if best is None or by1 > best[0]:
+            best = (by1, day)
+    return best[1] if best else None
+
+
 def _rows_from_grid(
-    table: list[list[str | None]], semester: str, tz: str
+    table: list[list[str | None]], semester: str, tz: str, *, day_hint: int | None = None
 ) -> tuple[list[TimetableRow], list[str]] | None:
     cells = [[(cell or "").strip() for cell in row] for row in table]
     if not cells or not cells[0]:
@@ -174,7 +217,9 @@ def _rows_from_grid(
 
     rows: list[TimetableRow] = []
     unparsed: list[str] = []
-    day: int | None = None
+    # No day column? The section header above the table is the day for the
+    # whole block. A day cell inside the table still overrides it.
+    day: int | None = day_hint
     for line in cells[header + 1 :]:
         for index, cell in enumerate(line):
             if not cell:
@@ -228,7 +273,11 @@ def _rows_from_lines(text: str, semester: str, tz: str) -> tuple[list[TimetableR
     rows: list[TimetableRow] = []
     unparsed: list[str] = []
     day: int | None = None
-    slot: tuple[time, time] | None = None
+    # The slot a bare unit code on the *next* line belongs to: the cell of a
+    # grid printed as lines ("13:00 - 16:00" / "COSC 434" / "SRP R403"). It is
+    # spent by the first class that uses it and cleared by a day header, so
+    # it can never be inherited by a class three days further down the page.
+    pending_slot: tuple[time, time] | None = None
     for raw in text.splitlines():
         line = raw.strip()
         if not line:
@@ -240,12 +289,14 @@ def _rows_from_lines(text: str, semester: str, tz: str) -> tuple[list[TimetableR
         codes = parse_cell(line)
         if line_day is not None:
             day = line_day
+            pending_slot = None
             if line_slot is None and not codes:
                 continue
-        if line_slot is not None:
-            slot = line_slot
-            if not codes:
-                continue
+        if line_slot is not None and not codes:
+            pending_slot = line_slot
+            continue
+        slot = line_slot or pending_slot
+        pending_slot = None
         if not codes:
             # A short line right after a bare unit code is its venue, and the
             # one after that its lecturer — the grid's cell, printed as lines.
@@ -258,6 +309,8 @@ def _rows_from_lines(text: str, semester: str, tz: str) -> tuple[list[TimetableR
                     last.lecturer = line[:255]
             continue
         if day is None or slot is None:
+            # A unit code with no time of its own is not a class at a guessed
+            # hour; it is something the owner should see.
             unparsed.append(line)
             continue
         for code, venue, lecturer in codes:
@@ -305,8 +358,11 @@ def parse_timetable_pdf(
                 tables: Any = page.find_tables()
             except Exception:  # pragma: no cover - PyMuPDF internals
                 continue
+            blocks: list[tuple[Any, ...]] = [tuple(b) for b in page.get_text("blocks")]
             for table in tables.tables:
-                result = _rows_from_grid(table.extract(), semester, tz)
+                x0, y0, x1, y1 = (float(v) for v in table.bbox)
+                hint = day_above(blocks, (x0, y0, x1, y1))
+                result = _rows_from_grid(table.extract(), semester, tz, day_hint=hint)
                 if result is None:
                     continue
                 rows, unparsed = result

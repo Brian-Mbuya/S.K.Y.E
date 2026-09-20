@@ -1,8 +1,15 @@
 """Jarvis FastAPI application.
 
 Routes: liveness (`/healthz`), readiness (`/readyz`), an authenticated identity
-echo, the chat endpoint, and the domain routers. The reminder scheduler runs in
-the app lifespan.
+echo, and the domain routers. The reminder scheduler runs in the app lifespan.
+
+v5 (docs/JARVIS_V5.md) mounts two sources of truth and nothing else:
+commitments (timetable, deadlines, reminders, tasks) and signals (the context
+bus and the rules over it). The study tower — chat, conversations, ingest,
+questions, retrieval, the planner, FSRS, the morning brief and the
+tool-approval loop — is not mounted. The modules stay
+in the tree, dormant, so the tables and their migrations keep their history;
+the routes are simply not served.
 
 Liveness answers "is the process up". Readiness answers "can it actually serve"
 — database, model config, and the configured model IDs. They are separate
@@ -20,30 +27,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.academics.api import router as academics_router
 from app.academics.setup import router as academics_setup_router
-from app.actions import router as actions_router
 from app.app_updates import router as app_updates_router
 from app.auth.jwt import get_current_user_id
-from app.briefing.api import router as brief_router
-from app.chat import router as chat_router
 from app.config import Settings, get_settings
 from app.console import router as console_router
 from app.context.api import router as context_router
-from app.conversations import router as conversations_router
 from app.db import get_session
 from app.devices import router as devices_router
-from app.execution.api import router as jobs_router
-from app.ingest.api import router as ingest_router
-from app.ingest.review import router as document_review_router
 from app.learning.api import router as learning_router
 from app.notifications.api import router as reminders_router
-from app.planner.api import router as planner_router
-from app.questions.api import router as questions_router
-from app.retrieval.api import router as retrieval_router
-from app.retrieval.qa import router as qa_router
 from app.scheduling.scheduler import start_scheduler, stop_scheduler
 from app.self_knowledge.api import router as self_router
 from app.self_knowledge.health import readiness
-from app.study.api import router as study_router
 from app.tasks_api import router as tasks_router
 
 # Surface app INFO logs (scheduler fires, brain cost/latency, extraction) to stdout.
@@ -63,26 +58,14 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Jarvis", version=get_settings().app_version, lifespan=lifespan)
 app.include_router(console_router)
-app.include_router(brief_router)
 app.include_router(academics_router)
 app.include_router(academics_setup_router)
-app.include_router(chat_router)
-app.include_router(conversations_router)
 app.include_router(devices_router)
 app.include_router(reminders_router)
-app.include_router(actions_router)
-app.include_router(ingest_router)
-app.include_router(document_review_router)
-app.include_router(questions_router)
 app.include_router(context_router)
 app.include_router(learning_router)
-app.include_router(planner_router)
 app.include_router(self_router)
-app.include_router(study_router)
-app.include_router(retrieval_router)
-app.include_router(qa_router)
 app.include_router(tasks_router)
-app.include_router(jobs_router)
 app.include_router(app_updates_router)
 
 

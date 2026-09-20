@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -88,7 +86,3 @@ async def test_recall_context_includes_memories(db_session: AsyncSession) -> Non
 @pytest.mark.asyncio
 async def test_recall_context_empty_when_nothing_saved(db_session: AsyncSession) -> None:
     assert await recall_context(db_session, "brian", "anything", embedder=_KeywordEmbedder()) == ""
-
-
-def test_search_requires_auth(client: Any) -> None:
-    assert client.get("/search?q=hi").status_code == 401

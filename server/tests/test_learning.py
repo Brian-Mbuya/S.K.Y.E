@@ -64,7 +64,7 @@ LOCAL = datetime(2026, 9, 9, 18, 0)  # 18:00 local — well inside waking hours
 NO_HOLDOUT = PolicyConfig(holdout_rate=0.0)
 
 
-def _input(action: str = "START_PLANNED_BLOCK", confidence: float = 0.9, **kwargs) -> GateInput:
+def _input(action: str = "CHARGE_NOW", confidence: float = 0.9, **kwargs) -> GateInput:
     base = {
         "action": action,
         "confidence": confidence,
@@ -100,7 +100,7 @@ def test_an_unconfident_suggestion_is_not_made() -> None:
 
 def test_money_and_relationships_need_more_confidence_than_study_nudges() -> None:
     """Being wrong about these costs more than being silent."""
-    ordinary = check(_input(action="START_PLANNED_BLOCK", confidence=0.7))
+    ordinary = check(_input(action="CHARGE_NOW", confidence=0.7))
     sensitive = check(_input(action="SURFACE_COMMITMENT", confidence=0.7))
     assert ordinary.allowed is True
     assert sensitive.allowed is False
@@ -138,7 +138,7 @@ def test_a_recent_nudge_of_any_kind_buys_quiet() -> None:
 
 
 def test_the_same_suggestion_is_not_repeated_for_much_longer() -> None:
-    history = [("START_PLANNED_BLOCK", NOW - timedelta(hours=2), None)]
+    history = [("CHARGE_NOW", NOW - timedelta(hours=2), None)]
     assert check(_input(history=history)).blocked_by == "repeat_cooldown"
 
 
@@ -147,25 +147,47 @@ def test_a_daily_ceiling_holds_whatever_the_policy_thinks() -> None:
     assert check(_input(history=history)).blocked_by == "daily_cap"
 
 
-def test_repeated_dismissals_back_the_suggestion_off() -> None:
+def test_three_dismissals_of_one_rule_disable_it() -> None:
+    """Two is a bad week; three is an answer (v5)."""
     history = [
-        ("START_PLANNED_BLOCK", NOW - timedelta(hours=10), "dismissed"),
-        ("START_PLANNED_BLOCK", NOW - timedelta(hours=20), "dismissed"),
+        ("CHARGE_NOW", NOW - timedelta(hours=10), "dismissed"),
+        ("CHARGE_NOW", NOW - timedelta(hours=20), "dismissed"),
     ]
+    assert check(_input(history=history)).allowed is True
+    history.append(("CHARGE_NOW", NOW - timedelta(days=6), "dismissed"))
     assert check(_input(history=history)).blocked_by == "dismissed_repeatedly"
+
+
+def test_asleep_is_inferred_from_the_charger_and_a_dark_screen() -> None:
+    """Charging, screen off, late: suppressed, and never asked (v5 3c)."""
+    from dataclasses import replace
+
+    # Quiet hours pushed later so the asleep gate is the one that answers.
+    config = replace(GateConfig(), quiet_from=time(23, 30))
+    late = datetime(2026, 9, 9, 23, 10)
+    asleep = {"_fresh": True, "charging": True, "screen_on": False}
+    assert check(_input(local_now=late, context=asleep), config=config).blocked_by == "asleep"
+    # Same hour, screen on: awake.
+    awake = {"_fresh": True, "charging": True, "screen_on": True}
+    assert check(_input(local_now=late, context=awake), config=config).allowed is True
+    # Plugged in and dark in the afternoon is a desk, not a bed.
+    assert check(_input(context=asleep), config=config).allowed is True
+    # A stale reading says nothing about tonight.
+    stale = {"_fresh": False, "charging": True, "screen_on": False}
+    assert check(_input(local_now=late, context=stale), config=config).allowed is True
 
 
 def test_stop_this_outranks_any_amount_of_confidence() -> None:
     """An instruction, not a signal. It lasts a month and nothing overrides it."""
-    history = [("START_PLANNED_BLOCK", NOW - timedelta(days=10), "stop_this")]
+    history = [("CHARGE_NOW", NOW - timedelta(days=10), "stop_this")]
     result = check(_input(confidence=0.99, history=history))
     assert result.blocked_by == "user_said_stop"
 
 
 def test_the_best_allowed_candidate_wins_and_the_rest_fall_through_to_silence() -> None:
-    history = [("START_PLANNED_BLOCK", NOW - timedelta(hours=1), None)]
+    history = [("CHARGE_NOW", NOW - timedelta(hours=1), None)]
     action, _ = first_allowed(
-        [("START_PLANNED_BLOCK", 0.95), ("REVIEW_BEFORE_CLASS", 0.80)],
+        [("CHARGE_NOW", 0.95), ("TAKE_A_BREAK", 0.80)],
         _input(history=history),
     )
     # The strongest candidate is on cooldown, so the next one is considered —
@@ -183,7 +205,7 @@ async def test_a_suppressed_decision_records_which_gate_stopped_it(
     decision = await decide(
         db_session,
         "brian",
-        candidates=[Candidate("START_PLANNED_BLOCK", 0.2, ["deadline tomorrow"])],
+        candidates=[Candidate("CHARGE_NOW", 0.2, ["deadline tomorrow"])],
         context={"place": "LIBRARY"},
         local_now=LOCAL,
         now=NOW,
@@ -199,7 +221,7 @@ async def test_a_suppressed_decision_records_which_gate_stopped_it(
     assert row.suppressed_by == "low_confidence"
     # The candidate that was considered is kept, so a later analysis can ask
     # what the policy nearly did.
-    assert row.candidates[0]["action"] == "START_PLANNED_BLOCK"
+    assert row.candidates[0]["action"] == "CHARGE_NOW"
 
 
 async def test_a_delivered_decision_carries_its_reasons_and_propensity(
@@ -208,7 +230,7 @@ async def test_a_delivered_decision_carries_its_reasons_and_propensity(
     decision = await decide(
         db_session,
         "brian",
-        candidates=[Candidate("START_PLANNED_BLOCK", 0.9, ["Algorithms due tomorrow"])],
+        candidates=[Candidate("CHARGE_NOW", 0.9, ["Algorithms due tomorrow"])],
         context={"place": "LIBRARY", "free_minutes": 60},
         local_now=LOCAL,
         now=NOW,
@@ -216,7 +238,7 @@ async def test_a_delivered_decision_carries_its_reasons_and_propensity(
     )
     await db_session.commit()
 
-    assert decision.action == "START_PLANNED_BLOCK"
+    assert decision.action == "CHARGE_NOW"
     assert decision.reasons == ["Algorithms due tomorrow"]
     row = (await db_session.execute(select(Recommendation))).scalars().one()
     assert row.delivered is True
@@ -233,7 +255,7 @@ async def test_the_history_the_gates_see_is_only_what_reached_the_user(
     await decide(
         db_session,
         "brian",
-        candidates=[Candidate("START_PLANNED_BLOCK", 0.1, [])],
+        candidates=[Candidate("CHARGE_NOW", 0.1, [])],
         context={},
         local_now=LOCAL,
         now=NOW - timedelta(minutes=5),
@@ -244,22 +266,20 @@ async def test_the_history_the_gates_see_is_only_what_reached_the_user(
     decision = await decide(
         db_session,
         "brian",
-        candidates=[Candidate("START_PLANNED_BLOCK", 0.9, ["now it matters"])],
+        candidates=[Candidate("CHARGE_NOW", 0.9, ["now it matters"])],
         context={},
         local_now=LOCAL,
         now=NOW,
         policy=NO_HOLDOUT,
     )
     await db_session.commit()
-    assert decision.action == "START_PLANNED_BLOCK"
+    assert decision.action == "CHARGE_NOW"
 
 
 # --- the holdout: silence with a control group -----------------------------------
 
 
-def _decide_holdout(
-    seed: int, *, rate: float = 0.5, action: str = "START_PLANNED_BLOCK"
-) -> dict[str, Any]:
+def _decide_holdout(seed: int, *, rate: float = 0.5, action: str = "CHARGE_NOW") -> dict[str, Any]:
     """Arguments for a decision with a seeded draw, so which arm it lands on is a fact."""
     return {
         "candidates": [Candidate(action, 0.9, ["due tomorrow"])],
@@ -289,7 +309,7 @@ async def test_a_withheld_nudge_is_logged_as_silence_that_says_what_it_withheld(
 
     assert decision.action == DO_NOTHING
     assert decision.speaks is False
-    assert decision.withheld_action == "START_PLANNED_BLOCK"
+    assert decision.withheld_action == "CHARGE_NOW"
     assert decision.suppressed_by == HOLDOUT
     # What would have been said travels with the row; a counterfactual without
     # its reasons is not a counterfactual.
@@ -298,7 +318,7 @@ async def test_a_withheld_nudge_is_logged_as_silence_that_says_what_it_withheld(
     row = (await db_session.execute(select(Recommendation))).scalars().one()
     assert row.delivered is False
     assert row.action == DO_NOTHING
-    assert row.withheld_action == "START_PLANNED_BLOCK"
+    assert row.withheld_action == "CHARGE_NOW"
     assert row.suppressed_by == HOLDOUT
     assert row.policy_version == POLICY_VERSION
 
@@ -326,7 +346,7 @@ async def test_rule_driven_silence_keeps_propensity_one(db_session: AsyncSession
     decision = await decide(
         db_session,
         "brian",
-        candidates=[Candidate("START_PLANNED_BLOCK", 0.2, [])],
+        candidates=[Candidate("CHARGE_NOW", 0.2, [])],
         context={},
         local_now=LOCAL,
         now=NOW,
@@ -349,7 +369,7 @@ async def test_a_withheld_nudge_occupies_the_slot_it_would_have_taken(
     """
     first = await decide(db_session, "brian", **_decide_holdout(_first_draw_below(0.5)))
     await db_session.commit()
-    assert first.withheld_action == "START_PLANNED_BLOCK"
+    assert first.withheld_action == "CHARGE_NOW"
 
     again = _decide_holdout(_first_draw_above(0.5))
     again["now"] = NOW + timedelta(minutes=10)
@@ -384,7 +404,7 @@ async def test_a_holdout_rate_of_one_is_the_policy_in_shadow_mode(
         db_session, "brian", **_decide_holdout(_first_draw_above(0.5), rate=1.0)
     )
     assert decision.speaks is False
-    assert decision.withheld_action == "START_PLANNED_BLOCK"
+    assert decision.withheld_action == "CHARGE_NOW"
 
 
 def test_the_holdout_rate_must_be_a_probability() -> None:
@@ -422,7 +442,7 @@ async def test_a_response_and_an_outcome_both_land_on_the_same_row(
     decision = await decide(
         db_session,
         "brian",
-        candidates=[Candidate("START_PLANNED_BLOCK", 0.9, ["due tomorrow"])],
+        candidates=[Candidate("CHARGE_NOW", 0.9, ["due tomorrow"])],
         context={},
         local_now=LOCAL,
         now=NOW,
@@ -448,7 +468,7 @@ async def test_an_unknown_response_is_refused(db_session: AsyncSession) -> None:
     decision = await decide(
         db_session,
         "brian",
-        candidates=[Candidate("START_PLANNED_BLOCK", 0.9, [])],
+        candidates=[Candidate("CHARGE_NOW", 0.9, [])],
         context={},
         local_now=LOCAL,
         now=NOW,
@@ -468,7 +488,7 @@ async def test_the_headline_statistic_is_how_often_jarvis_stayed_quiet(
         await decide(
             db_session,
             "brian",
-            candidates=[Candidate("START_PLANNED_BLOCK", 0.1, [])],
+            candidates=[Candidate("CHARGE_NOW", 0.1, [])],
             context={},
             local_now=LOCAL,
             now=NOW - timedelta(hours=i),
@@ -476,7 +496,7 @@ async def test_the_headline_statistic_is_how_often_jarvis_stayed_quiet(
     await decide(
         db_session,
         "brian",
-        candidates=[Candidate("REVIEW_BEFORE_CLASS", 0.95, ["class in 40 minutes"])],
+        candidates=[Candidate("TAKE_A_BREAK", 0.95, ["class in 40 minutes"])],
         context={},
         local_now=LOCAL,
         now=NOW,
@@ -754,13 +774,13 @@ def test_the_gate_config_holds_every_threshold_in_one_place() -> None:
     config = GateConfig()
     assert config.min_confidence_sensitive > config.min_confidence
     assert config.per_action_cooldown_minutes > config.global_cooldown_minutes
-    assert config.quiet_from == time(22, 30)
+    assert config.quiet_from == time(23, 0)
 
 
 def test_the_reason_reported_is_the_one_that_stopped_the_strongest_candidate() -> None:
     """Otherwise "why did you say nothing?" explains a suggestion nobody was near making."""
     action, result = first_allowed(
-        [("SURFACE_COMMITMENT", 0.75), ("START_PLANNED_BLOCK", 0.10)],
+        [("SURFACE_COMMITMENT", 0.75), ("CHARGE_NOW", 0.10)],
         _input(),
     )
     assert action == DO_NOTHING
