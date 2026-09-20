@@ -77,6 +77,10 @@ class GateConfig:
     # Interrupting someone in a vehicle is a safety question, not a UX one.
     allow_while_driving: frozenset[str] = frozenset({"LEAVE_FOR_CLASS"})
 
+    # An urgent candidate (a phone at 3 %) skips quiet hours, the cooldowns and
+    # the daily cap, but not this: saying it every ten minutes is a siren.
+    urgent_repeat_minutes: int = 45
+
 
 DEFAULT = GateConfig()
 
@@ -93,6 +97,8 @@ class GateInput:
     # Delivered recommendations, newest first: (action, when, response).
     history: list[tuple[str, datetime, str | None]] = field(default_factory=list)
     do_not_disturb: bool = False
+    # Set by the rule that raised the candidate, never inferred here.
+    urgent: bool = False
 
 
 @dataclass(frozen=True)
@@ -158,33 +164,11 @@ def check(payload: GateInput, *, config: GateConfig = DEFAULT) -> GateResult:
     if payload.do_not_disturb:
         return GateResult(False, "do_not_disturb", "the device is silenced")
 
-    if _within_quiet_hours(payload.local_now, config):
-        return GateResult(False, "quiet_hours", "it is the middle of the night")
-
-    if _asleep(payload.context, payload.local_now, config):
-        return GateResult(False, "asleep", "charging with the screen off, late")
-
     delivered = [(a, w, r) for a, w, r in payload.history]
-    today = [entry for entry in delivered if entry[1].astimezone(UTC).date() == payload.now.date()]
-    if len(today) >= config.max_per_day:
-        return GateResult(False, "daily_cap", f"{len(today)} already today")
-
-    if delivered:
-        last = max(delivered, key=lambda e: e[1])
-        since = payload.now - last[1]
-        if since < timedelta(minutes=config.global_cooldown_minutes):
-            return GateResult(
-                False, "cooldown", f"only {int(since.total_seconds() // 60)} minutes since the last"
-            )
-
     same = [entry for entry in delivered if entry[0] == payload.action]
-    if same:
-        since_same = payload.now - max(e[1] for e in same)
-        if since_same < timedelta(minutes=config.per_action_cooldown_minutes):
-            return GateResult(False, "repeat_cooldown", "the same suggestion was made recently")
 
     # "Stop doing this" is an instruction with a long memory, and outranks any
-    # amount of model confidence.
+    # amount of confidence — urgency included.
     stopped = [e for e in same if e[2] == "stop_this"]
     if stopped and payload.now - max(e[1] for e in stopped) < timedelta(days=config.stop_this_days):
         return GateResult(False, "user_said_stop", "the user asked for this to stop")
@@ -199,11 +183,44 @@ def check(payload: GateInput, *, config: GateConfig = DEFAULT) -> GateResult:
             False, "dismissed_repeatedly", f"dismissed {len(recent_dismissals)} times recently"
         )
 
+    if payload.urgent:
+        # A phone at 3 % does not wait for the cooldown a money warning set
+        # half an hour ago — that is how a 2 % battery went unmentioned. It
+        # still is not said twice in quick succession.
+        if same:
+            since_same = payload.now - max(e[1] for e in same)
+            if since_same < timedelta(minutes=config.urgent_repeat_minutes):
+                return GateResult(False, "repeat_cooldown", "the same urgent thing was just said")
+        return GateResult(True)
+
+    if _within_quiet_hours(payload.local_now, config):
+        return GateResult(False, "quiet_hours", "it is the middle of the night")
+
+    if _asleep(payload.context, payload.local_now, config):
+        return GateResult(False, "asleep", "charging with the screen off, late")
+
+    today = [entry for entry in delivered if entry[1].astimezone(UTC).date() == payload.now.date()]
+    if len(today) >= config.max_per_day:
+        return GateResult(False, "daily_cap", f"{len(today)} already today")
+
+    if delivered:
+        last = max(delivered, key=lambda e: e[1])
+        since = payload.now - last[1]
+        if since < timedelta(minutes=config.global_cooldown_minutes):
+            return GateResult(
+                False, "cooldown", f"only {int(since.total_seconds() // 60)} minutes since the last"
+            )
+
+    if same:
+        since_same = payload.now - max(e[1] for e in same)
+        if since_same < timedelta(minutes=config.per_action_cooldown_minutes):
+            return GateResult(False, "repeat_cooldown", "the same suggestion was made recently")
+
     return GateResult(True)
 
 
 def first_allowed(
-    candidates: list[tuple[str, float]],
+    candidates: list[tuple[str, float]] | list[tuple[str, float, bool]],
     payload: GateInput,
     *,
     config: GateConfig = DEFAULT,
@@ -217,7 +234,13 @@ def first_allowed(
     # the user would have seen. Reporting the last one checked would explain a
     # suggestion nobody was close to making.
     reason: GateResult | None = None
-    for action, confidence in sorted(candidates, key=lambda pair: pair[1], reverse=True):
+    # Urgent first, then by confidence: a dying phone outranks a strong hunch.
+    ordered = sorted(
+        candidates, key=lambda entry: (len(entry) > 2 and bool(entry[2]), entry[1]), reverse=True
+    )
+    for entry in ordered:
+        action, confidence = str(entry[0]), float(entry[1])
+        urgent = bool(entry[2]) if len(entry) > 2 else False
         if action == DO_NOTHING:
             continue
         result = check(
@@ -229,6 +252,7 @@ def first_allowed(
                 context=payload.context,
                 history=payload.history,
                 do_not_disturb=payload.do_not_disturb,
+                urgent=urgent,
             ),
             config=config,
         )

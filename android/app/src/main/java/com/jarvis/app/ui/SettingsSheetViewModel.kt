@@ -11,6 +11,9 @@ import com.jarvis.app.data.remote.JarvisApi
 import com.jarvis.app.di.AppContainer
 import com.jarvis.app.notifications.ReminderSyncWorker
 import com.jarvis.app.sensors.BatteryReading
+import com.jarvis.app.sensors.JarvisNotificationListener
+import com.jarvis.app.sensors.MpesaBackfill
+import com.jarvis.app.sensors.NamedSpot
 import com.jarvis.app.sensors.Sensor
 import com.jarvis.app.sensors.SensorWorker
 import com.jarvis.app.sensors.Sensors
@@ -31,6 +34,9 @@ data class SettingsSheetState(
     // places
     val places: Map<String, String> = emptyMap(),
     val currentSsid: String? = null,
+    val spots: List<NamedSpot> = emptyList(),
+    /** The last fix the OS holds, for "name this spot". */
+    val currentFix: Sensors.Fix? = null,
     // timetable
     val slots: List<CachedSlot> = emptyList(),
     val importing: Boolean = false,
@@ -75,6 +81,9 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
             container.sensors.places.collect { p -> _state.value = _state.value.copy(places = p) }
         }
         viewModelScope.launch {
+            container.sensors.spots.collect { p -> _state.value = _state.value.copy(spots = p) }
+        }
+        viewModelScope.launch {
             _state.value =
                 _state.value.copy(
                     baseUrl = container.settings.baseUrl.first(),
@@ -107,7 +116,7 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
     // --- signals -------------------------------------------------------------------
 
     fun refreshNetwork(context: Context) {
-        _state.value = _state.value.copy(currentSsid = Sensors.currentSsid(context))
+        _state.value = _state.value.copy(currentSsid = Sensors.currentSsid(context), currentFix = Sensors.lastLocation(context))
     }
 
     /**
@@ -120,7 +129,15 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
             val told =
                 runCatching {
                         val (api, auth) = api()
-                        api.putConsent(auth, ConsentIn(source = sensor.source, enabled = on, purpose = sensor.detail))
+                        api.putConsent(
+                            auth,
+                            ConsentIn(
+                                source = sensor.source,
+                                enabled = on,
+                                purpose = sensor.detail,
+                                packageAllowlist = if (sensor == Sensor.MESSAGES) JarvisNotificationListener.MESSAGING_PACKAGES.toList() else emptyList(),
+                            ),
+                        )
                         if (sensor == Sensor.SCREEN) {
                             api.putConsent(auth, ConsentIn(source = "app_usage", enabled = on, purpose = "minutes by category"))
                         }
@@ -129,14 +146,25 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
                     .getOrDefault(false)
             container.sensors.setEnabled(sensor, on)
             val app = context.applicationContext
+            var note = if (told) null else "Saved on the phone; the Dell will be told when it is reachable."
+            if (sensor == Sensor.MPESA && on) {
+                // Months of history sit in the inbox: read it now, not in a day.
+                val rows = runCatching { MpesaBackfill.run(app, container) }.getOrDefault(0)
+                container.sensors.setBackfillAt(System.currentTimeMillis())
+                note =
+                    when {
+                        rows > 0 -> "Read $rows M-Pesa messages from the inbox."
+                        !MpesaBackfill.canRead(app) -> "Grant SMS below and the inbox's M-Pesa history is read too."
+                        else -> note
+                    }
+            }
             if (container.sensors.anyEnabled()) {
                 SensorWorker.schedulePeriodic(app)
                 SensorWorker.enqueue(app)
             } else {
                 SensorWorker.cancel(app)
             }
-            _state.value =
-                _state.value.copy(note = if (told) null else "Saved on the phone; the Dell will be told when it is reachable.")
+            _state.value = _state.value.copy(note = note)
         }
     }
 
@@ -152,6 +180,20 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
 
     fun forgetPlace(ssid: String) {
         viewModelScope.launch { container.sensors.removePlace(ssid) }
+    }
+
+    /** Name the spot the phone is at now. 150 m is a building and its yard. */
+    fun nameSpot(context: Context, place: String) {
+        val fix = _state.value.currentFix ?: return
+        viewModelScope.launch {
+            val label = "${place.lowercase().replace('_', ' ')} · ${"%.4f".format(fix.lat)}, ${"%.4f".format(fix.lon)}"
+            container.sensors.addSpot(NamedSpot(label = label, lat = fix.lat, lon = fix.lon, radiusM = 150, place = place))
+            SensorWorker.enqueue(context.applicationContext)
+        }
+    }
+
+    fun forgetSpot(label: String) {
+        viewModelScope.launch { container.sensors.removeSpot(label) }
     }
 
     // --- timetable -----------------------------------------------------------------

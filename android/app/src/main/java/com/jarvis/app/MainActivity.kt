@@ -140,7 +140,14 @@ private fun Root() {
         // One field, fixed. Parsed on the phone as you type.
         bottomBar = { CaptureBar(capture) },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) { HomeScreen(onOpenSettings = { settingsOpen = true }) }
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            HomeScreen(
+                onOpenSettings = { settingsOpen = true },
+                // A message worth a deadline: one tap types it into the bar,
+                // the parser shows what it made of it, Enter saves.
+                onCapture = { text -> capture.onTextChange(text) },
+            )
+        }
     }
 
     if (settingsOpen) SettingsSheet(onDismiss = { settingsOpen = false })

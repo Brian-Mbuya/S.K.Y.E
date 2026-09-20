@@ -181,3 +181,75 @@ async def test_full_and_still_plugged_in_for_an_hour_says_unplug(
     out = await propose(db_session, "brian", context=long, now=NOW)
     assert [c.action for c in out] == ["UNPLUG"]
     assert out[0].reasons == ["at 100% and plugged in for 60 min"]
+
+
+async def test_a_dying_phone_is_not_silenced_by_a_cooldown(db_session: AsyncSession) -> None:
+    """3 % at 24 %/hr, half an hour after a money warning: said anyway.
+
+    This is the case that went unmentioned on 2026-09-20 — the global
+    cooldown a FINANCIAL_WARNING had set was applied to a phone with twelve
+    minutes left. Urgency is set by the rule, and the gates let it past
+    everything except an explicit stop.
+    """
+    from app.learning.policy import PolicyConfig, decide
+    from app.models import Recommendation
+
+    db_session.add(
+        Recommendation(
+            user_id="brian",
+            policy_version="rules-v2",
+            decided_at=NOW - timedelta(minutes=30),
+            context={},
+            candidates=[],
+            action="FINANCIAL_WARNING",
+            propensity=1.0,
+            reasons=["balance under the floor"],
+            delivered=True,
+        )
+    )
+    await db_session.flush()
+    proposals = await propose(
+        db_session,
+        "brian",
+        context=_device(battery_pct=3, charging=False, drain_pct_per_hour=24.0),
+        now=NOW,
+    )
+    assert [c.action for c in proposals] == ["CHARGE_NOW"]
+    assert proposals[0].urgent is True
+    assert proposals[0].reasons[0] == "3% and not charging — about 7 min left"
+
+    decision = await decide(
+        db_session,
+        "brian",
+        candidates=proposals,
+        context=_device(battery_pct=3, charging=False),
+        local_now=NOW.astimezone(NAIROBI).replace(tzinfo=None),
+        now=NOW,
+        policy=PolicyConfig(holdout_rate=0.0),
+    )
+    assert decision.action == "CHARGE_NOW"
+
+    # But not again ten minutes later: urgent is not a siren.
+    later = NOW + timedelta(minutes=10)
+    again = await decide(
+        db_session,
+        "brian",
+        candidates=await propose(
+            db_session, "brian", context=_device(battery_pct=2, charging=False), now=later
+        ),
+        context=_device(battery_pct=2, charging=False),
+        local_now=later.astimezone(NAIROBI).replace(tzinfo=None),
+        now=later,
+        policy=PolicyConfig(holdout_rate=0.0),
+    )
+    assert again.action == "DO_NOTHING"
+    assert again.suppressed_by == "repeat_cooldown"
+
+
+async def test_an_ordinary_low_battery_still_waits_its_turn(db_session: AsyncSession) -> None:
+    """18 % is worth a word, not an interruption of the cooldown."""
+    proposals = await propose(
+        db_session, "brian", context=_device(battery_pct=18, charging=False), now=NOW
+    )
+    assert [c.action for c in proposals] == ["CHARGE_NOW"]
+    assert proposals[0].urgent is False

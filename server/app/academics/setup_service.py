@@ -718,17 +718,21 @@ async def create_slots(
     for weekday in sorted(set(weekdays)):
         if not 0 <= weekday <= 6:
             raise Invalid("weekday must be 0 (Monday) to 6 (Sunday).")
+        # `.first()`, not `.one_or_none()`: two imports that raced once left
+        # duplicates behind, and a repeat must still be a no-op over them.
         existing = (
             await session.scalars(
-                select(TimetableEvent).where(
+                select(TimetableEvent)
+                .where(
                     TimetableEvent.user_id == user_id,
                     TimetableEvent.course_id == course.id,
                     TimetableEvent.weekday == weekday,
                     TimetableEvent.start_time == start_time,
                     TimetableEvent.deleted_at.is_(None),
                 )
+                .order_by(TimetableEvent.created_at.asc())
             )
-        ).one_or_none()
+        ).first()
         if existing is not None:
             created.append(existing)
             continue
@@ -742,6 +746,8 @@ async def create_slots(
             tz=zone,
         )
         session.add(row)
+        # Flushed at once so the next row of the same import sees this one.
+        await session.flush()
         created.append(row)
     await session.flush()
 

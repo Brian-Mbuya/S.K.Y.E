@@ -99,6 +99,20 @@ def test_time_ranges_in_every_print_style() -> None:
 
 def test_a_cell_yields_code_venue_and_lecturer() -> None:
     assert parse_cell("COSC 434\nSRP R403\nDr. Kim") == [("COSC 434", "SRP R403", "Dr. Kim")]
+    # The real report prints the lecturer above the room, and folds the page
+    # footer into the last cell of a block. Shape decides, not order.
+    assert parse_cell("COSC 472\nKelvin Gogo Otieno\nBSR401") == [
+        ("COSC 472", "BSR401", "Kelvin Gogo Otieno")
+    ]
+    assert parse_cell("COSC 472\nKelvin Gogo Otieno\nPage 2") == [
+        ("COSC 472", "", "Kelvin Gogo Otieno")
+    ]
+    assert parse_cell("COSC 451\nEdna Chebet Too\nBSL303\nTotal scheduled entries: 6") == [
+        ("COSC 451", "BSL303", "Edna Chebet Too")
+    ]
+    assert parse_cell("COSC 435\nSaif Kinyori\nSRP B01A") == [
+        ("COSC 435", "SRP B01A", "Saif Kinyori")
+    ]
     assert parse_cell("COSC472 BSR401") == [("COSC 472", "BSR401", "")]
     assert parse_cell("COSC 434\nSRP R403\nCOSC 435\nBSL303") == [
         ("COSC 434", "SRP R403", ""),

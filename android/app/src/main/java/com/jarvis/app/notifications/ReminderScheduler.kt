@@ -61,7 +61,11 @@ class ReminderScheduler(private val context: Context) {
         if (event.fireAt <= now) return
         val pending = intentFor(event) ?: return
         try {
-            if (event.exact && canScheduleExact()) {
+            if (event.kind == "reminder" && canScheduleExact()) {
+                // A reminder he typed is an alarm clock to the OS too: never
+                // deferred by Doze, and the clock icon shows in the status bar.
+                manager.setAlarmClock(AlarmManager.AlarmClockInfo(event.fireAt, pending), pending)
+            } else if (event.exact && canScheduleExact()) {
                 manager.setExactAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
                     event.fireAt,
@@ -131,6 +135,7 @@ class ReminderScheduler(private val context: Context) {
         const val TAG = "JarvisReminders"
         const val ACTION_FIRE = "com.jarvis.app.FIRE_REMINDER"
         const val ACTION_SNOOZE = "com.jarvis.app.SNOOZE_REMINDER"
+        const val ACTION_DISMISS = "com.jarvis.app.action.DISMISS"
         const val EXTRA_FIRE_AT = "fire_at"
         const val SNOOZE_MINUTES = 10L
         const val EXTRA_ID = "id"

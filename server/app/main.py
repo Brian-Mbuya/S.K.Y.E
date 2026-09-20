@@ -34,7 +34,9 @@ from app.console import router as console_router
 from app.context.api import router as context_router
 from app.db import get_session
 from app.devices import router as devices_router
+from app.finance.api import router as finance_router
 from app.learning.api import router as learning_router
+from app.messages.api import router as messages_router
 from app.notifications.api import router as reminders_router
 from app.scheduling.scheduler import start_scheduler, stop_scheduler
 from app.self_knowledge.api import router as self_router
@@ -64,6 +66,8 @@ app.include_router(devices_router)
 app.include_router(reminders_router)
 app.include_router(context_router)
 app.include_router(learning_router)
+app.include_router(finance_router)
+app.include_router(messages_router)
 app.include_router(self_router)
 app.include_router(tasks_router)
 app.include_router(app_updates_router)

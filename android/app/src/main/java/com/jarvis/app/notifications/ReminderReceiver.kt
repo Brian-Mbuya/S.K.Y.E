@@ -22,6 +22,10 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             ReminderScheduler.ACTION_SNOOZE -> return snooze(context, intent)
+            ReminderScheduler.ACTION_DISMISS -> {
+                intent.getStringExtra(ReminderScheduler.EXTRA_ID)?.let { NotificationManagerCompat.from(context).cancel(it.hashCode()) }
+                return
+            }
             ReminderScheduler.ACTION_FIRE -> Unit
             else -> return
         }
@@ -56,33 +60,75 @@ class ReminderReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
 
+        // A reminder the owner typed is an alarm (v5): the alarm channel, the
+        // alarm sound on loop, and a full-screen page over the lock screen
+        // with Dismiss and Snooze. Classes and deadlines stay notifications.
+        val alarm = kind == "reminder"
         val builder =
-            NotificationCompat.Builder(context, NotificationChannels.resolve(channel))
+            NotificationCompat.Builder(context, if (alarm) NotificationChannels.ALARMS else NotificationChannels.resolve(channel))
                 .setSmallIcon(R.drawable.ic_launcher)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setAutoCancel(true)
                 .setContentIntent(open)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
 
-        // Actions only where they mean something.
         when (kind) {
             "class_start" -> {
+                builder.setCategory(NotificationCompat.CATEGORY_EVENT)
                 builder.addAction(0, "Open timetable", open)
                 builder.addAction(0, "Snooze ${ReminderScheduler.SNOOZE_MINUTES} min",
                     snoozeIntent(context, intent, id))
             }
             "deadline" -> builder.addAction(0, "Open", open)
-            "reminder" ->
-                builder.addAction(0, "Snooze ${ReminderScheduler.SNOOZE_MINUTES} min",
-                    snoozeIntent(context, intent, id))
+            "reminder" -> {
+                val ring =
+                    PendingIntent.getActivity(
+                        context,
+                        ("alarm:$id").hashCode(),
+                        AlarmActivity.intent(context, intent),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                builder
+                    .setCategory(NotificationCompat.CATEGORY_ALARM)
+                    .setFullScreenIntent(ring, true)
+                    .setOngoing(true)
+                    .setContentIntent(ring)
+                    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                    .addAction(0, "Dismiss", dismissIntent(context, id))
+                    .addAction(0, "Snooze ${ReminderScheduler.SNOOZE_MINUTES} min", snoozeIntent(context, intent, id))
+            }
         }
 
+        val notification = builder.build()
+        if (alarm) notification.flags = notification.flags or android.app.Notification.FLAG_INSISTENT
         try {
-            NotificationManagerCompat.from(context).notify(id.hashCode(), builder.build())
+            NotificationManagerCompat.from(context).notify(id.hashCode(), notification)
         } catch (e: SecurityException) {
             Log.w(ReminderScheduler.TAG, "notify refused for $id", e)
         }
+        // Full-screen intents are only honoured by the OS when the screen is
+        // off; with it on, the page is opened here so the alarm still rings.
+        if (alarm) {
+            val power = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+            if (power?.isInteractive == true) runCatching { context.startActivity(AlarmActivity.intent(context, intent)) }
+        }
+    }
+
+    private fun dismissIntent(context: Context, id: String): PendingIntent {
+        val intent =
+            Intent(context, ReminderReceiver::class.java).apply {
+                action = ReminderScheduler.ACTION_DISMISS
+                data = android.net.Uri.parse("jarvis://dismiss/$id")
+                putExtra(ReminderScheduler.EXTRA_ID, id)
+            }
+        return PendingIntent.getBroadcast(
+            context,
+            ("dismiss:$id").hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     private fun snoozeIntent(context: Context, source: Intent, id: String): PendingIntent {

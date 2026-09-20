@@ -7,6 +7,7 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
@@ -21,10 +22,46 @@ import kotlinx.serialization.json.JsonPrimitive
  * unavailable — permission missing, radio off, nothing known — because
  * "unknown" is a real answer and zero is a lie.
  *
- * No coordinates, ever: the place is the category the owner gave a Wi-Fi
- * name, and the network name itself stays on the phone.
+ * The place is a category — the one the owner gave a Wi-Fi name or a spot on
+ * the map. Under Full Context Mode (ADR 0012) the coordinates go up too: it is
+ * the owner's phone reporting to the owner's server, and the map is how a
+ * place gets named from where he actually was.
  */
 object Sensors {
+    // --- Location -----------------------------------------------------------------
+    /** The last fix the OS holds, with its age. Null without the permission or a fix. */
+    @SuppressLint("MissingPermission")
+    fun lastLocation(context: Context): Fix? {
+        if (!has(context, Manifest.permission.ACCESS_FINE_LOCATION)) return null
+        val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+        val providers =
+            buildList {
+                if (Build.VERSION.SDK_INT >= 31) add(LocationManager.FUSED_PROVIDER)
+                add(LocationManager.GPS_PROVIDER)
+                add(LocationManager.NETWORK_PROVIDER)
+                add(LocationManager.PASSIVE_PROVIDER)
+            }
+        val best =
+            providers
+                .mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
+                .maxByOrNull { it.time } ?: return null
+        return Fix(best.latitude, best.longitude, best.accuracy.toInt(), best.time, best.provider ?: "unknown")
+    }
+
+    data class Fix(val lat: Double, val lon: Double, val accuracyM: Int, val atMillis: Long, val provider: String) {
+        fun features(nowMillis: Long): JsonObject =
+            JsonObject(
+                mapOf(
+                    "location_known" to JsonPrimitive(true),
+                    "lat" to JsonPrimitive(lat),
+                    "lon" to JsonPrimitive(lon),
+                    "accuracy_m" to JsonPrimitive(accuracyM),
+                    "fix_age_minutes" to JsonPrimitive(((nowMillis - atMillis) / 60_000L).toInt().coerceAtLeast(0)),
+                    "provider" to JsonPrimitive(provider),
+                )
+            )
+    }
+
     // --- Place --------------------------------------------------------------------
     /** The current network's name, or null when Android will not say. */
     @SuppressLint("MissingPermission")
