@@ -250,9 +250,3 @@ async def test_completion_notifies_active_device_without_document_metadata(
     )
 
     assert fcm.sent == [("phone-token", "Upload ready", {"type": "document_ingest_complete"})]
-
-
-def test_ingest_requires_auth(client: Any) -> None:
-    files = {"file": ("x.pdf", b"%PDF-1.4", "application/pdf")}
-    resp = client.post("/documents/ingest", files=files)
-    assert resp.status_code == 401

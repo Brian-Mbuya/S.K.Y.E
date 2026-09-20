@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
+from fastapi.routing import APIRoute
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,9 +39,19 @@ class DeploymentIn(BaseModel):
 
 
 @router.get("/state")
-async def state(user_id: UserId, session: Db, settings: Config) -> dict[str, Any]:
-    """What Jarvis is right now. Counted from rows, never from the model."""
-    return await self_state(session, app_version=settings.app_version)
+async def state(request: Request, user_id: UserId, session: Db, settings: Config) -> dict[str, Any]:
+    """What Jarvis is right now. Counted from rows, never from the model.
+
+    ``served_routes`` is what the phone checks itself against (v5): the tool
+    registry describes what a model could call, and nothing calls a model on
+    the phone's behalf any more, so the routes are the honest answer to "is
+    this Dell running a build the app can use?".
+    """
+    report = await self_state(session, app_version=settings.app_version)
+    report["served_routes"] = sorted(
+        {route.path for route in request.app.routes if isinstance(route, APIRoute)}
+    )
+    return report
 
 
 @router.post("/capabilities/sync")

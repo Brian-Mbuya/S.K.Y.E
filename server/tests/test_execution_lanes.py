@@ -339,49 +339,6 @@ async def test_6_the_acknowledgement_is_backed_by_a_row(session: AsyncSession) -
     assert [entry["label"] for entry in job.progress] == ["Queued"]
 
 
-def test_6b_escalation_returns_a_job_reference_not_a_timeout(
-    http: TestClient, headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """End to end: the user gets an acknowledgement and an id, never 'retry'."""
-
-    async def slow_then_never(*_a: Any, **kwargs: Any) -> Any:
-        message = SimpleNamespace(
-            content="",
-            tool_calls=[
-                SimpleNamespace(
-                    id="t1",
-                    type="function",
-                    function=SimpleNamespace(name="list_units", arguments="{}"),
-                )
-            ],
-        )
-        return SimpleNamespace(
-            choices=[SimpleNamespace(message=message)],
-            usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1, total_tokens=2),
-            model="fake",
-        )
-
-    monkeypatch.setattr("app.brain.provider.litellm.acompletion", slow_then_never)
-    # No usable budget: the second round cannot start, which is the escalation.
-    monkeypatch.setattr("app.execution.lanes.DEFAULT_BUDGET_SECONDS", 0.0, raising=False)
-    settings = get_settings()
-    monkeypatch.setattr(settings, "interactive_budget_seconds", 0.0, raising=False)
-
-    response = http.post("/chat", headers=headers, json={"message": "do a big multi-step analysis"})
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["job"] is not None
-    assert body["job"]["state"] == JobState.QUEUED.value
-    assert body["job"]["lane"] == Lane.DURABLE.value
-    assert "queued" in body["reply"].lower()
-    assert "retry" not in body["reply"].lower()
-
-    # And it is readable afterwards, owner-scoped.
-    job = http.get(f"/jobs/{body['job']['id']}", headers=headers)
-    assert job.status_code == 200
-    assert job.json()["state"] == JobState.QUEUED.value
-
-
 # --------------------------------------------------------------------------
 # 7-9. Restart and resume
 # --------------------------------------------------------------------------
@@ -846,19 +803,6 @@ def test_17_deterministic_answers_still_bypass_the_model() -> None:
     # A fast-lane turn hands the model exactly one schema, never fifty-eight,
     # and skips retrieval entirely — both are what make it deterministic.
     assert spec.openai_schema()["function"]["name"] == intent.tool
-
-
-def test_18_rag_rules_are_unchanged_by_the_lanes() -> None:
-    """N4/N5: the citation and untrusted-content rules live in the prompt and the
-    retrieval layer, and nothing here touches either."""
-    from pathlib import Path
-
-    prompt = (Path(__file__).parent.parent / "app" / "prompts" / "system.md").read_text()
-    lowered = prompt.lower()
-    assert "evidence" in lowered and "instructions" in lowered
-    # The retrieval tool the model uses is still READ, so a job cannot turn a
-    # search into a write.
-    assert REGISTRY["search_my_material"].policy.risk is Risk.READ
 
 
 def test_19_the_reminder_tick_is_independent_of_the_job_worker() -> None:

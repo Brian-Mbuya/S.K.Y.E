@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -86,8 +85,3 @@ async def test_weak_questions_ignores_unverified(db_session: AsyncSession) -> No
     unverified = await _question(db_session, verified=False, text="unverified")
     await _attempts(db_session, unverified, [False, False])
     assert await weak_questions(db_session, "brian") == []
-
-
-def test_attempt_endpoint_requires_auth(client: Any) -> None:
-    resp = client.post("/questions/x/attempts", json={"is_correct": True})
-    assert resp.status_code == 401

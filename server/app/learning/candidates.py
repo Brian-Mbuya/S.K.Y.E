@@ -1,30 +1,29 @@
-"""Turning the deterministic layers into things Jarvis could say.
+"""Turning commitments and signals into things Jarvis could say.
 
-This is the seam that makes Phase 7 one system rather than four modules. The
-planner knows what should be studied and when; the context bus knows where the
-user is and what the phone has been doing; the review queue knows what is due.
-None of them proposes anything on its own, and the policy has nothing to choose
-between until something does.
+v5 (docs/JARVIS_V5.md) has two sources of truth and nothing else. **Commitments**
+are what Brian told Jarvis once: the timetable, deadlines, reminders, tasks.
+**Signals** are what the phone observes on its own: time, battery, place,
+screen, and — behind a toggle — M-Pesa totals. Every candidate below is a
+deterministic rule over those two. Nothing here asks the user anything, and
+nothing here calls a model.
 
 Three rules shape it.
 
-**The planner owns the clock** (N6). Nothing here invents a time, a task or a
-deadline — every candidate points at a row the deterministic layer already
-produced. If the planner scheduled nothing, there is nothing to suggest, and
-that is the correct output rather than a gap to fill.
+**Every statement traces to a rule over a row.** A candidate points at a
+timetable slot, a battery reading, a screen session or a finance total that is
+already in the database. If nothing is there, there is nothing to say, and that
+is the correct output rather than a gap to fill.
 
 **Stale context is not context.** The reducer marks a situation ``_fresh``; when
-it is not, every feature-derived candidate is dropped rather than discounted. A
+it is not, every signal-derived candidate is dropped rather than discounted. A
 six-hour-old "at home" is not weak evidence about where Brian is standing, it is
 no evidence, and treating it as weak evidence is how an assistant ends up
 confidently wrong about the physical world.
 
 **Confidence is arithmetic, not vibes.** Each candidate's number is a stated
-formula over rows that are already in the database, so "why did you think that
-was worth saying?" has an answer that does not involve a model. The gates then
-decide whether it is worth *saying*, which is a different question.
-
-No LLM is called anywhere in this path.
+formula over rows anyone can query, so "why did you think that was worth
+saying?" has an answer that does not involve a model. The gates then decide
+whether it is worth *saying*, which is a different question.
 """
 
 from __future__ import annotations
@@ -40,13 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.learning.policy import Candidate, PolicyConfig, decide
 from app.memory.recall import user_timezone
 from app.models import ContextEvent
-from app.planner.service import classes_on, get_plan, reviews_due
-
-# A block is worth mentioning from this long before it starts until this long
-# after — before, and it is not yet relevant; after, the moment has passed and
-# saying so is nagging.
-BLOCK_LEAD = timedelta(minutes=20)
-BLOCK_GRACE = timedelta(minutes=25)
+from app.planner.service import classes_on
 
 # A class is worth a departure nudge only inside this window before it starts,
 # and only while the user is demonstrably not there yet.
@@ -57,14 +50,7 @@ CLASS_LEAD = timedelta(minutes=45)
 # means the phone does not know, which is not the same as "elsewhere".
 AWAY_PLACES = frozenset({"HOME", "HOSTEL", "TOWN", "GYM"})
 
-# Below this many due reviews, mentioning them is noise.
-REVIEW_FLOOR = 8
-
-# Sustained phone use inside a planned block, in minutes, before it is worth
-# noticing. Deliberately generous: a glance at a message is not a relapse.
-DISTRACTION_MINUTES = 25
-
-# Device care (ambient pivot 3a). The phone publishes, on the `device` source:
+# Device care (v5 3a). The phone publishes, on the `device` source:
 # `battery_pct` (0-100), `charging` (bool), `drain_pct_per_hour` (how fast it
 # is going down, 0 while charging) and `plugged_full_minutes` (how long it has
 # sat at 100 %). Every rule below is arithmetic over those gauges.
@@ -75,6 +61,23 @@ DRAIN_RATIO = 2.0
 DRAIN_BASELINE_READINGS = 5
 DRAIN_BASELINE_DAYS = 7
 UNPLUG_AFTER_MINUTES = 60
+# A place counts as having a socket once the phone has been seen charging
+# there — the only way to know a socket exists without asking.
+SOCKET_MEMORY_DAYS = 30
+
+# Screen (v5 3c). The phone publishes `screen_on_minutes` on the `screen`
+# source: how long the screen has been on continuously. Two hours is worth one
+# word; the per-action cooldown in the gates is what makes it *one*.
+SCREEN_BREAK_MINUTES = 120
+
+# Money (v5 3d). The phone publishes `amount_kes`, `direction` (in / out) and,
+# when the message carried one, `balance_kes` on the `finance` source — totals
+# only, never text. This week's spend is judged against the median of the
+# weeks before it, and the balance against a floor.
+SPEND_RATIO = 1.5
+SPEND_BASELINE_WEEKS = 8
+SPEND_BASELINE_MIN_WEEKS = 3
+BALANCE_FLOOR_KES = 200.0
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -93,6 +96,10 @@ def _fresh_features(context: dict[str, Any]) -> dict[str, Any]:
     empty answer on purpose.
     """
     return dict(context) if context.get("_fresh") is True else {}
+
+
+def _number(value: Any) -> float | None:
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
 
 
 async def propose(
@@ -116,46 +123,6 @@ async def propose(
     place = str(features.get("place", "")).upper()
 
     candidates: list[Candidate] = []
-    plan = await get_plan(session, user_id, day=local_today)
-    planned = [i for i in plan.items if i.status == "planned"]
-
-    for item in planned:
-        start = _as_utc(item.start_at)
-        until = start - moment
-        if not -BLOCK_GRACE <= until <= BLOCK_LEAD:
-            continue
-        # The planner already ranked this block; its priority is the confidence,
-        # raised a little when the block is imminent rather than twenty minutes
-        # off.
-        imminence = 1.0 - (abs(_minutes(until)) / 30.0)
-        confidence = min(0.98, max(0.0, item.priority_score) * 0.6 + imminence * 0.4)
-        reasons = list(item.reasons)
-        if until.total_seconds() > 0:
-            reasons.insert(0, f"starts in {_minutes(until)} min")
-        else:
-            reasons.insert(0, f"was due {abs(_minutes(until))} min ago")
-        if place:
-            reasons.append(f"currently at {place.lower()}")
-        candidates.append(
-            Candidate(action="START_PLANNED_BLOCK", confidence=confidence, reasons=reasons)
-        )
-
-    # Sustained phone use during a block the planner scheduled. Not a judgement:
-    # the planner said this was the hour, and the phone says the hour is going
-    # elsewhere.
-    social = features.get("social_screen_minutes_30m")
-    in_block = any(_as_utc(i.start_at) <= moment <= _as_utc(i.end_at) for i in planned)
-    if in_block and isinstance(social, int | float) and social >= DISTRACTION_MINUTES:
-        candidates.append(
-            Candidate(
-                action="TAKE_A_BREAK",
-                confidence=0.6,
-                reasons=[
-                    f"{int(social)} min on the phone during a planned block",
-                    "a deliberate break beats a drifting one",
-                ],
-            )
-        )
 
     # A class is starting and the phone says he is somewhere else. This is the
     # one candidate that needs the place to be known — without it there is
@@ -180,22 +147,9 @@ async def propose(
     candidates.extend(
         await _device_care(session, user_id, features, zone=zone, now=moment, place=place)
     )
-
-    due = await reviews_due(session, user_id, now=moment)
-    if due >= REVIEW_FLOOR and plan.free_minutes > 0:
-        candidates.append(
-            Candidate(
-                action="REVIEW_BEFORE_CLASS",
-                confidence=min(0.9, 0.4 + due / 40.0),
-                reasons=[f"{due} reviews are due", f"{plan.free_minutes} free minutes today"],
-            )
-        )
-
+    candidates.extend(_screen_care(features))
+    candidates.extend(await _money(session, user_id, features, now=moment))
     return candidates
-
-
-def _number(value: Any) -> float | None:
-    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
 
 
 async def _drain_baseline(session: AsyncSession, user_id: str, *, now: datetime) -> float | None:
@@ -229,6 +183,48 @@ async def _drain_baseline(session: AsyncSession, user_id: str, *, now: datetime)
     if len(rates) < DRAIN_BASELINE_READINGS:
         return None
     return float(median(rates))
+
+
+async def known_sockets(session: AsyncSession, user_id: str, *, now: datetime) -> list[str]:
+    """Places the phone has been seen charging at, most often first.
+
+    A charging reading is paired with the latest place reported in the half
+    hour before it. No coordinates are involved: this is "you have charged at
+    the library before", which is all a nudge needs.
+    """
+    since = now - timedelta(days=SOCKET_MEMORY_DAYS)
+    rows = (
+        (
+            await session.execute(
+                select(ContextEvent)
+                .where(
+                    ContextEvent.user_id == user_id,
+                    ContextEvent.source.in_(("device", "place")),
+                    ContextEvent.occurred_at >= since,
+                )
+                .order_by(ContextEvent.occurred_at.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    counts: dict[str, int] = {}
+    current_place: str | None = None
+    place_at: datetime | None = None
+    for row in rows:
+        features = row.features or {}
+        at = _as_utc(row.occurred_at)
+        if row.source == "place":
+            value = features.get("place")
+            current_place = str(value).upper() if isinstance(value, str) else None
+            place_at = at
+            continue
+        if features.get("charging") is not True or current_place is None or place_at is None:
+            continue
+        if at - place_at > timedelta(minutes=30) or current_place == "UNKNOWN":
+            continue
+        counts[current_place] = counts.get(current_place, 0) + 1
+    return [place for place, _ in sorted(counts.items(), key=lambda pair: -pair[1])]
 
 
 async def _device_care(
@@ -266,7 +262,16 @@ async def _device_care(
                     )
                     break
         if place and place != "HOSTEL":
-            reasons.append(f"at {place.lower()}, not the hostel")
+            # Away from the hostel: name the nearest socket he is known to
+            # have used — the place he is at if he has charged there, else
+            # the one he charges at most.
+            sockets = await known_sockets(session, user_id, now=now)
+            if place in sockets:
+                reasons.append(f"you have charged at {place.lower()} before")
+            elif sockets:
+                reasons.append(f"nearest socket you have used: {sockets[0].lower()}")
+            else:
+                reasons.append(f"at {place.lower()}, not the hostel")
         out.append(
             Candidate(action="CHARGE_NOW", confidence=min(0.98, confidence), reasons=reasons)
         )
@@ -292,6 +297,96 @@ async def _device_care(
                 reasons=[f"at 100% and plugged in for {int(full_for)} min"],
             )
         )
+    return out
+
+
+def _screen_care(features: dict[str, Any]) -> list[Candidate]:
+    """Two hours of continuous screen is worth suggesting a break, once."""
+    on_for = _number(features.get("screen_on_minutes"))
+    if on_for is None or features.get("screen_on") is False:
+        return []
+    if on_for < SCREEN_BREAK_MINUTES:
+        return []
+    hours = on_for / 60.0
+    return [
+        Candidate(
+            action="TAKE_A_BREAK",
+            confidence=min(0.9, 0.6 + (hours - 2.0) * 0.1),
+            reasons=[f"screen on for {hours:.1f} h without a break"],
+        )
+    ]
+
+
+async def _weekly_spend(
+    session: AsyncSession, user_id: str, *, now: datetime
+) -> tuple[float, list[float]]:
+    """This week's outgoing total and the totals of the weeks before it.
+
+    Weeks are rolling seven-day windows back from now, so "this week" is the
+    last seven days rather than since Monday — a Sunday-night check would
+    otherwise judge one day against a full week.
+    """
+    since = now - timedelta(weeks=SPEND_BASELINE_WEEKS + 1)
+    rows = (
+        (
+            await session.execute(
+                select(ContextEvent).where(
+                    ContextEvent.user_id == user_id,
+                    ContextEvent.source == "finance",
+                    ContextEvent.occurred_at >= since,
+                    ContextEvent.occurred_at <= now,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    buckets: dict[int, float] = {}
+    for row in rows:
+        features = row.features or {}
+        if features.get("direction") != "out":
+            continue
+        amount = _number(features.get("amount_kes"))
+        if amount is None or amount <= 0:
+            continue
+        age = now - _as_utc(row.occurred_at)
+        week = int(age.total_seconds() // (7 * 24 * 3600))
+        buckets[week] = buckets.get(week, 0.0) + amount
+    this_week = buckets.get(0, 0.0)
+    earlier = [buckets[w] for w in sorted(buckets) if w > 0 and buckets[w] > 0]
+    return this_week, earlier
+
+
+async def _money(
+    session: AsyncSession, user_id: str, features: dict[str, Any], *, now: datetime
+) -> list[Candidate]:
+    """Weekly spend against his own weeks; the balance against a floor."""
+    out: list[Candidate] = []
+    balance = _number(features.get("balance_kes"))
+    if balance is not None and balance < BALANCE_FLOOR_KES:
+        out.append(
+            Candidate(
+                action="FINANCIAL_WARNING",
+                confidence=0.85,
+                reasons=[
+                    f"M-Pesa balance is KSh {balance:,.0f}, under KSh {BALANCE_FLOOR_KES:,.0f}"
+                ],
+            )
+        )
+    this_week, earlier = await _weekly_spend(session, user_id, now=now)
+    if len(earlier) >= SPEND_BASELINE_MIN_WEEKS and this_week > 0:
+        usual = float(median(earlier))
+        if usual > 0 and this_week >= SPEND_RATIO * usual:
+            ratio = this_week / usual
+            out.append(
+                Candidate(
+                    action="FINANCIAL_WARNING",
+                    confidence=min(0.95, 0.8 + (ratio - SPEND_RATIO) * 0.1),
+                    reasons=[
+                        f"KSh {this_week:,.0f} out this week against your usual KSh {usual:,.0f}"
+                    ],
+                )
+            )
     return out
 
 

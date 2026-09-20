@@ -266,3 +266,118 @@ def test_a_non_pdf_is_refused(client: TestClient, headers: dict[str, str]) -> No
         files={"file": ("notes.txt", b"not a pdf", "text/plain")},
     )
     assert response.status_code == 422
+
+
+# --- the real report's shape (v5 phase 5) -------------------------------------
+
+
+def _sectioned_pdf(week: list[tuple[str, list[str]]] = WEEK) -> bytes:
+    """The day as a section header above each table block, no day column.
+
+    This is how the Chuka report actually prints: "MONDAY" as a line of text,
+    then a ruled block whose header row is the four teaching slots and whose
+    single row holds the classes. Every class once imported as 16:00–19:00
+    because the grid reader found no day in any column and the line reader
+    then carried one time range across the whole page.
+    """
+    document = pymupdf.open()
+    page = document.new_page(width=842, height=595)
+    page.insert_text((40, 40), "CHUKA UNIVERSITY - SCHEDULED TIMETABLE REPORT", fontsize=12)
+    left, slot_width, row_height = 40.0, 190.0, 56.0
+    columns = [left + slot_width * i for i in range(len(SLOTS) + 1)]
+    y = 70.0
+    for day, cells in week:
+        if not any(cells):
+            continue
+        page.insert_text((left, y), day, fontsize=10)
+        top = y + 8
+        rows = [top, top + 22, top + 22 + row_height]
+        for x in columns:
+            page.draw_line((x, rows[0]), (x, rows[-1]))
+        for ry in rows:
+            page.draw_line((columns[0], ry), (columns[-1], ry))
+        for index, slot in enumerate(SLOTS):
+            page.insert_text((columns[index] + 6, rows[0] + 15), slot, fontsize=9)
+        for slot_index, cell in enumerate(cells):
+            for line_index, line in enumerate(cell.split("\n")):
+                if line:
+                    page.insert_text(
+                        (columns[slot_index] + 6, rows[1] + 14 + 12 * line_index),
+                        line,
+                        fontsize=8,
+                    )
+        y = rows[-1] + 30
+    data = document.tobytes()
+    document.close()
+    return data
+
+
+def test_a_day_printed_above_the_block_names_the_whole_block() -> None:
+    week = [
+        ("MONDAY", ["", "", "COSC 434\nSRP R403\nDr. Kim", ""]),
+        ("TUESDAY", ["COSC 472\nBSR401\nMr. Kamau", "", "", ""]),
+        ("WEDNESDAY", ["", "COSC 428\nSRP B01C", "COSC 435\nBSL303", "COSC 464\nSRP B01A"]),
+        ("FRIDAY", ["COSC 451\nBSL303", "", "", ""]),
+    ]
+    parsed = parse_timetable_pdf(_sectioned_pdf(week), semester="2026.1")
+    assert parsed.reader == "grid"
+    got = {
+        (row.weekday, row.start_time, row.end_time, row.course_code, row.venue, row.lecturer)
+        for row in parsed.rows
+    }
+    assert got == {
+        (0, time(13, 0), time(16, 0), "COSC 434", "SRP R403", "Dr. Kim"),
+        (1, time(7, 0), time(10, 0), "COSC 472", "BSR401", "Mr. Kamau"),
+        (2, time(10, 0), time(13, 0), "COSC 428", "SRP B01C", ""),
+        (2, time(13, 0), time(16, 0), "COSC 435", "BSL303", ""),
+        (2, time(16, 0), time(19, 0), "COSC 464", "SRP B01A", ""),
+        (4, time(7, 0), time(10, 0), "COSC 451", "BSL303", ""),
+    }
+    assert parsed.unparsed == []
+
+
+def test_a_block_with_no_day_anywhere_is_reported_not_guessed() -> None:
+    document = pymupdf.open()
+    page = document.new_page(width=842, height=595)
+    left, slot_width = 40.0, 190.0
+    columns = [left + slot_width * i for i in range(len(SLOTS) + 1)]
+    rows = [80.0, 102.0, 160.0]
+    for x in columns:
+        page.draw_line((x, rows[0]), (x, rows[-1]))
+    for ry in rows:
+        page.draw_line((columns[0], ry), (columns[-1], ry))
+    for index, slot in enumerate(SLOTS):
+        page.insert_text((columns[index] + 6, rows[0] + 15), slot, fontsize=9)
+    page.insert_text((columns[2] + 6, rows[1] + 14), "COSC 434", fontsize=8)
+    data = document.tobytes()
+    document.close()
+    parsed = parse_timetable_pdf(data)
+    assert parsed.rows == []
+    assert any("COSC 434" in item for item in parsed.unparsed)
+
+
+def test_the_line_reader_never_inherits_a_stale_slot() -> None:
+    document = pymupdf.open()
+    page = document.new_page()
+    lines = [
+        "Monday",
+        "16:00 - 19:00",
+        "COSC 464",
+        "SRP B01A",
+        "Wednesday",
+        "COSC 428",  # no time of its own: must not become a 16:00 class
+        "SRP B01C",
+        "Friday",
+        "07:00 - 10:00 COSC 451 BSL303",
+    ]
+    for index, line in enumerate(lines):
+        page.insert_text((40, 60 + 16 * index), line, fontsize=10)
+    data = document.tobytes()
+    document.close()
+    parsed = parse_timetable_pdf(data)
+    assert parsed.reader == "lines"
+    assert {(row.weekday, row.start_time, row.course_code) for row in parsed.rows} == {
+        (0, time(16, 0), "COSC 464"),
+        (4, time(7, 0), "COSC 451"),
+    }
+    assert any("COSC 428" in item for item in parsed.unparsed)

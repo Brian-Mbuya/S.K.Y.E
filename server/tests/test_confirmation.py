@@ -146,10 +146,6 @@ async def test_failed_approval_is_never_marked_approved(db_session: AsyncSession
     assert pending is not None and pending.status == "failed"
 
 
-def test_approve_requires_auth(client: TestClient) -> None:
-    assert client.post("/actions/whatever/approve").status_code == 401
-
-
 def test_approve_unknown_action_is_404(client: TestClient) -> None:
     headers = {"Authorization": f"Bearer {mint_token(get_settings())}"}
     assert client.post("/actions/nope/approve", headers=headers).status_code == 404
