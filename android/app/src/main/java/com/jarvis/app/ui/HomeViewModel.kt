@@ -33,8 +33,10 @@ import kotlinx.coroutines.launch
 /** One line in a list: a task that ticks, or a commitment that does not. */
 data class Row(
     val id: String,
-    /** "11:00", "Mon", or "" when there is nothing to say. */
+    /** "11:00", or "" when there is nothing to say. */
     val time: String,
+    /** "MONDAY" on the first row of a new day in UPCOMING; "" otherwise. */
+    val dayHeader: String = "",
     val title: String,
     /** "SRP R403 · 13:00–16:00" */
     val meta: String,
@@ -247,23 +249,22 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private fun row(c: Commitment, now: ZonedDateTime, withDay: Boolean): Row {
-        val chip = Headlines.dayChip(c.start, now)
         return Row(
             id = "${c.kind}:${c.title}:${c.start.toEpochSecond()}",
-            time = if (withDay && chip.isNotEmpty()) chip else Headlines.clock(c.start, now),
+            time = Headlines.clock(c.start, now),
             title = c.title,
             meta =
                 when (c.kind) {
                     Commitment.Kind.CLASS ->
-                        listOfNotNull(c.venue, c.end?.let { "${Headlines.clock(c.start, now)}–${Headlines.clock(it, now)}" }).joinToString(" · ")
+                        listOfNotNull(c.venue, c.end?.let { "until ${Headlines.clock(it, now)}" }).joinToString(" · ")
                     Commitment.Kind.ROUTINE ->
                         listOfNotNull(
-                                if (withDay && chip.isNotEmpty()) Headlines.clock(c.start, now) else null,
-                                c.venue?.lowercase()?.replace('_', ' '),
                                 c.end?.let { "until ${Headlines.clock(it, now)}" },
+                                c.venue?.lowercase()?.replace('_', ' '),
+                                c.note,
                             )
                             .joinToString(" · ")
-                    else -> if (withDay && chip.isNotEmpty()) Headlines.clock(c.start, now) else ""
+                    else -> ""
                 },
             pill =
                 when (c.kind) {
@@ -277,14 +278,32 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         )
     }
 
-    /** The next six commitments after today, inside the week — what "upcoming" means. */
+    /**
+     * Tomorrow and the days after, grouped under a day header: tomorrow in
+     * full (classes, reminders, deadlines and the routine), the rest of the
+     * week's classes, reminders and deadlines. Routine repeats daily and would
+     * drown the week, so it is shown for tomorrow only.
+     */
     private fun upcomingRows(commitments: List<Commitment>, now: ZonedDateTime): List<Row> {
-        val endOfDay = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+        val tomorrow = now.toLocalDate().plusDays(1)
         val weekOut = now.plusDays(7)
-        return commitments
-            .filter { !it.start.isBefore(endOfDay) && it.start.isBefore(weekOut) && it.kind != Commitment.Kind.ROUTINE }
-            .take(6)
-            .map { row(it, now, withDay = true) }
+        val ahead =
+            commitments.filter { c ->
+                val day = c.start.withZoneSameInstant(now.zone).toLocalDate()
+                !day.isBefore(tomorrow) && c.start.isBefore(weekOut) && (c.kind != Commitment.Kind.ROUTINE || day == tomorrow)
+            }
+        val out = mutableListOf<Row>()
+        var lastDay: java.time.LocalDate? = null
+        for (c in ahead.take(14)) {
+            val day = c.start.withZoneSameInstant(now.zone).toLocalDate()
+            val header =
+                if (day != lastDay) {
+                    if (day == tomorrow) "TOMORROW" else day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH).uppercase()
+                } else ""
+            lastDay = day
+            out += row(c, now, withDay = true).copy(dayHeader = header)
+        }
+        return out
     }
 
     /** What is left of today: reminders, deadlines and classes still to come, then every pending task. */

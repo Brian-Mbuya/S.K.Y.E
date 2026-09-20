@@ -204,7 +204,7 @@ async def test_recurring_reminder_expands_to_instants(session: AsyncSession) -> 
     assert len(reminders) == 3
     assert reminders[0]["channel"] == CHANNEL_REMINDERS
     assert reminders[0]["exact"] is True
-    assert reminders[0]["body"] == "Submit the lab report"
+    assert reminders[0]["title"] == "Submit the lab report"  # his words are the title
     # Instants, not rules: consecutive fires are exactly a day apart.
     fires = [datetime.fromisoformat(event["fire_at"]) for event in reminders]
     assert fires[1] - fires[0] == timedelta(days=1)
@@ -230,15 +230,11 @@ async def test_an_inactive_reminder_is_not_scheduled(session: AsyncSession) -> N
 # --- daily brief -----------------------------------------------------------
 
 
-async def test_daily_brief_is_one_per_local_day(session: AsyncSession) -> None:
+async def test_there_is_no_daily_brief_in_the_window(session: AsyncSession) -> None:
+    """v5: no brief, so no 06:30 "Today" about nothing. The channel id stays for old phones."""
     window = await build_window(session, USER, days=5, now=MONDAY)
-    briefs = _by_kind(window, "daily_brief")
-
-    assert [event["channel"] for event in briefs] == [CHANNEL_DAILY_BRIEF] * len(briefs)
-    # 06:30 EAT has passed on day one (it is 08:00), so the first brief is
-    # tomorrow: five days of horizon, five remaining briefs.
-    assert len(briefs) == 5
-    assert len({event["fire_at"][:10] for event in briefs}) == len(briefs)
+    assert _by_kind(window, "daily_brief") == []
+    assert CHANNEL_DAILY_BRIEF == "daily_brief"
 
 
 # --- window contract -------------------------------------------------------
@@ -310,7 +306,7 @@ async def test_alarm_ids_are_positive_and_unique(session: AsyncSession) -> None:
     events = (await build_window(session, USER, days=21, now=MONDAY))["events"]
     alarm_ids = [event["alarm_id"] for event in events]
 
-    assert len(events) > 20
+    assert len(events) > 10  # classes, deadlines and reminders over three weeks
     assert len(set(alarm_ids)) == len(alarm_ids)
     assert all(0 < alarm_id <= 0x7FFFFFFF for alarm_id in alarm_ids)
 
