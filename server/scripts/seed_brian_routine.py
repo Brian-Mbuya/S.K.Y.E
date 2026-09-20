@@ -159,12 +159,32 @@ async def main() -> None:
         # Durable memories make the same information recallable even when a
         # caller asks in ordinary language rather than querying preferences.
         facts = [
-            "Brian trains at the gym Monday through Saturday, preferably in the early morning, adjusting around classes.",
-            "Brian's routine includes breakfast daily and supper daily; he starts preparing supper around 17:30 when classes allow.",
-            "Brian wants one revision opportunity each day, placed around his classes in the best available free window.",
-            "Brian's morning routine targets a 06:30 wake time but shifts earlier when an early class or gym session requires it.",
-            "Brian's nighttime routine starts around 21:30; bedtime and the needed sleep duration are adaptive to screen time and recent sleep.",
-            "Brian prefers task locations to match the task: classes at the lecture hall, revision at the library or home, gym at the gym, meals and sleep at the hostel, school administration on campus, and errands in town.",
+            (
+                "Brian trains at the gym Monday through Saturday, preferably in the "
+                "early morning, adjusting around classes."
+            ),
+            (
+                "Brian's routine includes breakfast daily and supper daily; he starts "
+                "preparing supper around 17:30 when classes allow."
+            ),
+            (
+                "Brian wants one revision opportunity each day, placed around his "
+                "classes in the best available free window."
+            ),
+            (
+                "Brian's morning routine targets a 06:30 wake time but shifts earlier "
+                "when an early class or gym session requires it."
+            ),
+            (
+                "Brian's nighttime routine starts around 21:30; bedtime and the "
+                "needed sleep duration are adaptive to screen time and recent sleep."
+            ),
+            (
+                "Brian prefers task locations to match the task: classes at the "
+                "lecture hall, revision at the library or home, gym at the gym, "
+                "meals and sleep at the hostel, school administration on campus, "
+                "and errands in town."
+            ),
         ]
         for fact in facts:
             held = (
