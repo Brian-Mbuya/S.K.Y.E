@@ -11,7 +11,6 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.routing import APIRoute
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,9 +47,10 @@ async def state(request: Request, user_id: UserId, session: Db, settings: Config
     this Dell running a build the app can use?".
     """
     report = await self_state(session, app_version=settings.app_version)
-    report["served_routes"] = sorted(
-        {route.path for route in request.app.routes if isinstance(route, APIRoute)}
-    )
+    # Read off the OpenAPI document rather than ``app.routes``: FastAPI keeps
+    # included routers as lazy wrappers whose shape changes between versions,
+    # and the schema is the one enumeration of mounted paths that does not.
+    report["served_routes"] = sorted(request.app.openapi().get("paths", {}))
     return report
 
 
