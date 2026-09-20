@@ -20,29 +20,26 @@ package com.jarvis.app.data.sync
  */
 object ServerFeatures {
 
-    /** Tools whose absence means the phone is talking to an older server. */
+    /**
+     * Routes whose absence means the phone is talking to an older server.
+     *
+     * Routes rather than tools since v5: the tool registry describes what a
+     * model could call, and nothing on the phone waits on a model any more.
+     */
     val REQUIRED: Set<String> =
         setOf(
-            // Phase 7 — the planner, which Today is now built around.
-            "get_study_plan",
-            "build_study_plan",
-            "record_study_session",
-            // 7A — conversation recall.
-            "recall_conversations",
-            // 7B — self-knowledge, which is what makes "what can you do?"
-            // answerable from rows instead of from the model's memory.
-            "get_self_state",
-            "get_capability",
-            // 7D/7E — context and the interruption policy.
-            "get_current_context",
-            "get_nudge_stats",
-            // Undo on Today. The checkbox reaches /tasks/{id}/reopen, which
-            // shipped with this tool — an older Dell 404s the undo, and that
-            // should be named here rather than surface as "couldn't restore".
-            "reopen_task",
+            "/reminders",
+            "/reminders/{reminder_id}",
+            "/tasks",
+            "/tasks/{task_id}/complete",
+            "/academics/timetable/import-pdf",
+            "/context/events:batch",
+            "/learning/log",
+            "/learning/stats",
+            "/learning/recommendations/{recommendation_id}/feedback",
         )
 
-    /** Which expected tools this server does not serve. Empty means current. */
+    /** Which expected routes this server does not serve. Empty means current. */
     fun missing(served: List<String>): List<String> =
         // An empty list means the server did not report at all — an old build
         // with no `served_tools` field. That is itself the answer, but it is not
@@ -60,7 +57,7 @@ object ServerFeatures {
         when {
             missing.isEmpty() -> ""
             missing.size == 1 ->
-                "Your server is missing ${missing.first()} — it needs a deploy."
+                "Your server does not serve ${missing.first()} — it needs a deploy."
             else ->
                 "Your server is behind this app: ${missing.size} expected features are " +
                     "missing, including ${missing.first()}. Run scripts/deploy-dell.sh " +

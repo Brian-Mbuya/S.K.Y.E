@@ -20,16 +20,17 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * Every sensor that is on, every fifteen minutes (ambient pivot, phase 3).
+ * Every signal that is on, every fifteen minutes (v5 phase 3).
  *
- * Reads what the OS already knows — the sticky battery broadcast, the last
- * known location, the current network, the last half hour of app usage,
- * whether the screen is on — queues one observation per source on the
- * outbox and drains it. The outbox is what makes a dead Dell harmless: the
- * readings wait, idempotent on their ids, until the link is back. A sensor
- * that is off is not read at all.
+ * Reads what the OS already knows — the sticky battery broadcast, the current
+ * network's name, the screen and the last half hour of app usage — queues one
+ * observation per source on the outbox and drains it. The outbox is what
+ * makes a dead Dell harmless: the readings wait, idempotent on their ids,
+ * until the link is back. A signal that is off is not read at all. Nothing
+ * here asks the user anything.
  */
 class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
@@ -47,36 +48,30 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 val fullSince =
                     if (reading.charging && reading.pct >= 100) store.fullSince() ?: reading.atMillis else null
                 store.remember(reading, fullSince, drain)
-                queue(container, Sensor.BATTERY, "battery", Battery.features(reading, drain, Battery.pluggedFullMinutes(fullSince, reading.atMillis)), now)
+                queue(
+                    container,
+                    "device",
+                    "battery",
+                    Battery.features(reading, drain, Battery.pluggedFullMinutes(fullSince, reading.atMillis)),
+                    now,
+                )
                 queued += 1
             }
         }
-        if (store.isEnabled(Sensor.WIFI)) {
-            val places = store.places.first()
-            Sensors.readWifi(applicationContext) { ssid -> places[ssid] }?.let {
-                queue(container, Sensor.WIFI, "wifi", it, now)
-                queued += 1
-                // The place, on its own source, is what LEAVE_FOR_CLASS reads.
-                val place = it["place"]
-                if (place != null) {
-                    queue(container, Sensor.WIFI, "place", JsonObject(mapOf("place" to place)), now, source = "place")
-                }
-            }
-        }
-        if (store.isEnabled(Sensor.LOCATION)) {
-            Sensors.readLocation(applicationContext)?.let {
-                queue(container, Sensor.LOCATION, "location", it, now)
-                queued += 1
-            }
-        }
-        if (store.isEnabled(Sensor.USAGE)) {
-            Sensors.readUsage(applicationContext)?.let {
-                queue(container, Sensor.USAGE, "usage", it, now)
+        if (store.isEnabled(Sensor.PLACE)) {
+            // The network name is looked up and forgotten; only the category
+            // the owner gave it leaves the phone.
+            val place = store.placeFor(Sensors.currentSsid(applicationContext))
+            if (place != null) {
+                store.rememberPlace(place, now.toEpochMilli())
+                queue(container, "place", "place", JsonObject(mapOf("place" to JsonPrimitive(place))), now)
                 queued += 1
             }
         }
         if (store.isEnabled(Sensor.SCREEN)) {
-            queue(container, Sensor.SCREEN, "screen", Sensors.readScreen(applicationContext), now)
+            val screen = Sensors.readScreen(applicationContext, now.toEpochMilli())
+            val usage = Sensors.readUsage(applicationContext) ?: JsonObject(emptyMap())
+            queue(container, "screen", "screen", JsonObject(screen + usage), now)
             queued += 1
         }
 
@@ -95,11 +90,10 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
     private suspend fun queue(
         container: AppContainer,
-        sensor: Sensor,
+        source: String,
         type: String,
         features: JsonObject,
         now: Instant,
-        source: String = sensor.source,
     ) {
         container.outbox.queueContext(
             ContextEventIn(

@@ -41,7 +41,7 @@ class AppContainer(context: Context) {
             featureProbe = {
                 val served = api(settings.baseUrl.first())
                     .selfState("Bearer " + settings.token.first())
-                    .servedTools
+                    .servedRoutes
                 ServerFeatures.missing(served)
             },
         )
@@ -62,9 +62,8 @@ class AppContainer(context: Context) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    // A chat turn runs the model plus up to three tool rounds server-side, so a
-    // reply can take well over OkHttp's 10s default read timeout — the cause of
-    // slow prompts silently "not going through". Give the socket room to wait.
+    // Nothing here waits on a model any more, but a timetable PDF upload over
+    // the tailnet can still take a while; give the socket room to wait.
     private val okHttp =
         OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)

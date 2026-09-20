@@ -1,0 +1,495 @@
+package com.jarvis.app.ui
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.OpenableColumns
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.jarvis.app.BuildConfig
+import com.jarvis.app.JarvisApp
+import com.jarvis.app.sensors.Sensor
+import com.jarvis.app.sensors.Sensors
+import com.jarvis.app.ui.theme.JarvisColors
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.launch
+
+/** The place categories the server's rules know. Closed list, by design. */
+private val PLACES = listOf("HOSTEL", "HOME", "CAMPUS", "LECTURE_HALL", "LIBRARY", "GYM", "TOWN")
+
+private val DAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+/**
+ * Everything behind the gear (v5): signals, places, the timetable, quiet
+ * hours, the connection. A sheet, not a tab — nobody visits settings daily.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsSheet(onDismiss: () -> Unit) {
+    val app = LocalContext.current.applicationContext as JarvisApp
+    val context = LocalContext.current
+    val vm: SettingsSheetViewModel =
+        viewModel(factory = viewModelFactory { initializer { SettingsSheetViewModel(app.container) } })
+    val state by vm.state.collectAsState()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var grantList by remember { mutableStateOf(grants(context)) }
+
+    // Re-read the grants and the network whenever the sheet comes back from a
+    // system dialog, and the slots after the worker has run an import.
+    val lifecycle = LocalLifecycleOwner.current
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                grantList = grants(context)
+                vm.refreshNetwork(context)
+                vm.rereadSlots()
+            }
+        }
+        lifecycle.lifecycle.addObserver(observer)
+        onDispose { lifecycle.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(Unit) { vm.refreshNetwork(context) }
+    LaunchedEffect(state.importing) { if (!state.importing) vm.rereadSlots() }
+
+    val backgroundLocation =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { grantList = grants(context) }
+    val runtime =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+            grantList = grants(context)
+            if (Build.VERSION.SDK_INT >= 29 && result[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
+                backgroundLocation.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            }
+        }
+    val pickPdf =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            val read = runCatching { readUri(context, uri) }.getOrNull()
+            if (read == null) vm.reportError("Could not read that file.") else vm.importTimetable(context, read.first, read.second)
+        }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = JarvisColors.Surface,
+        dragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 6.dp).width(34.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(JarvisColors.Surface3)) },
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp)) {
+            Text("Settings", fontFamily = FontFamily.Serif, fontSize = 22.sp, color = JarvisColors.Text, modifier = Modifier.padding(bottom = 14.dp))
+
+            // --- signals ---------------------------------------------------------------
+            GroupTitle("SIGNALS")
+            Sensor.entries.forEach { sensor ->
+                val detail =
+                    when (sensor) {
+                        Sensor.BATTERY ->
+                            state.lastReading?.let { r ->
+                                buildString {
+                                    append("${r.pct}% · ${if (r.charging) "charging" else "not charging"}")
+                                    state.lastDrain?.let { append(" · ${"%.0f".format(it)}%/hr") }
+                                    append(" · read ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(r.atMillis))}")
+                                }
+                            } ?: sensor.detail
+                        Sensor.PLACE -> state.currentSsid?.let { "Now on $it" } ?: sensor.detail
+                        else -> sensor.detail
+                    }
+                ToggleRow(sensor.title, detail, state.enabled[sensor] == true) {
+                    vm.setSensor(context, sensor, state.enabled[sensor] != true)
+                }
+            }
+            state.note?.let { Text(it, fontSize = 12.5.sp, color = JarvisColors.Warn, modifier = Modifier.padding(top = 6.dp)) }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Android's own grants. The dialogs are the OS's, not Jarvis's.",
+                fontSize = 12.5.sp,
+                color = JarvisColors.TextFaint,
+            )
+            Row(
+                Modifier.padding(top = 6.dp).clip(RoundedCornerShape(20.dp)).border(1.dp, JarvisColors.Hairline, RoundedCornerShape(20.dp))
+                    .clickable { runtime.launch(RUNTIME_PERMISSIONS.toTypedArray()) }
+                    .padding(horizontal = 12.dp, vertical = 5.dp)
+            ) {
+                Text("Allow everything", fontSize = 12.5.sp, color = JarvisColors.Accent, fontWeight = FontWeight.Medium)
+            }
+            grantList.forEach { grant ->
+                Row(
+                    Modifier.fillMaxWidth().then(if (grant.granted) Modifier else Modifier.clickable { grant.open(context) }).padding(vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(if (grant.granted) JarvisColors.Ok else JarvisColors.TextFaint))
+                    Spacer(Modifier.width(10.dp))
+                    Text(grant.name, Modifier.weight(1f), fontSize = 13.5.sp, color = JarvisColors.TextMuted)
+                    Text(
+                        if (grant.granted) "on" else "grant",
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = if (grant.granted) JarvisColors.Ok else JarvisColors.Accent,
+                    )
+                }
+                if (!grant.granted && grant.hint != null) {
+                    Text(grant.hint, Modifier.padding(start = 18.dp, bottom = 6.dp), fontSize = 11.5.sp, lineHeight = 15.sp, color = JarvisColors.TextFaint)
+                }
+            }
+
+            // --- places ----------------------------------------------------------------
+            GroupTitle("PLACES · BY WI-FI NAME")
+            state.places.forEach { (ssid, place) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(place.replace('_', ' '), Modifier.width(110.dp), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
+                    Text(ssid, Modifier.weight(1f), fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.TextFaint)
+                    Text("✕", Modifier.clickable { vm.forgetPlace(ssid) }.padding(4.dp), color = JarvisColors.TextFaint)
+                }
+                Hairline()
+            }
+            val ssid = state.currentSsid
+            when {
+                ssid != null && ssid !in state.places -> {
+                    Text("+ Add", fontSize = 13.5.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 8.dp))
+                    Text("This network ($ssid) is…", fontSize = 12.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 2.dp))
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PLACES.take(4).forEach { place -> Chip(place) { vm.namePlace(context, place) } }
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PLACES.drop(4).forEach { place -> Chip(place) { vm.namePlace(context, place) } }
+                    }
+                }
+                ssid == null ->
+                    Text(
+                        "Not on Wi-Fi, or location is off — Android hides the network name without it.",
+                        fontSize = 12.5.sp,
+                        color = JarvisColors.TextFaint,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+            }
+
+            // --- timetable -------------------------------------------------------------
+            GroupTitle("TIMETABLE")
+            if (state.slots.isEmpty()) {
+                Text("No classes yet. Import the portal's \"Scheduled Timetable Report\".", fontSize = 12.5.sp, color = JarvisColors.TextFaint)
+            }
+            state.slots.forEach { slot ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(DAYS.getOrElse(slot.weekday) { "?" }, Modifier.width(34.dp), fontSize = 12.sp, color = JarvisColors.TextFaint)
+                    Text(slot.courseCode, Modifier.width(76.dp), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
+                    Text(
+                        listOfNotNull("${slot.startTime}–${slot.endTime}", slot.venue).joinToString(" · "),
+                        Modifier.weight(1f),
+                        fontSize = 13.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = JarvisColors.TextFaint,
+                    )
+                    Text("✕", Modifier.clickable { vm.deleteSlot(context, slot.id) }.padding(4.dp), color = JarvisColors.TextFaint)
+                }
+                Hairline()
+            }
+            Box(
+                Modifier.fillMaxWidth().padding(top = 8.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (state.importing) JarvisColors.Surface3 else JarvisColors.Accent)
+                    .clickable(enabled = !state.importing) { pickPdf.launch(arrayOf("application/pdf")) }
+                    .padding(vertical = 11.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (state.importing) "Reading…" else "Import timetable PDF",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (state.importing) JarvisColors.TextFaint else JarvisColors.OnAccent,
+                )
+            }
+
+            // --- quiet hours -----------------------------------------------------------
+            GroupTitle("QUIET HOURS")
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("${state.quietFrom} – ${state.quietUntil}", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
+                    Text("Nothing fires unless it's an alarm. Asleep — charging, screen off — is quiet too.", fontSize = 12.5.sp, lineHeight = 17.sp, color = JarvisColors.TextFaint)
+                }
+            }
+
+            // --- connection ------------------------------------------------------------
+            GroupTitle("CONNECTION")
+            OutlinedTextField(
+                value = state.baseUrl,
+                onValueChange = vm::onBaseUrlChange,
+                label = { Text("Dell address") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                "Over Tailscale: https://<machine>.<tailnet>.ts.net — no port.",
+                fontSize = 12.sp,
+                color = JarvisColors.TextFaint,
+                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+            )
+            OutlinedTextField(
+                value = state.token,
+                onValueChange = vm::onTokenChange,
+                label = { Text("Access token") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmallButton(if (state.saved) "Saved" else "Save", accent = true) { vm.save() }
+                SmallButton(if (state.checking) "Checking…" else "Check", accent = false, enabled = !state.checking) { vm.checkConnection() }
+            }
+            state.report?.let { report ->
+                Text(report.headline, fontSize = 13.sp, color = if (report.ok) JarvisColors.Ok else JarvisColors.Danger, modifier = Modifier.padding(top = 8.dp))
+                report.detail?.let { Text(it, fontSize = 12.sp, color = JarvisColors.TextFaint) }
+            }
+
+            // --- the app ---------------------------------------------------------------
+            GroupTitle("APP")
+            val updateState by app.container.updates.state.collectAsState()
+            val scope = rememberCoroutineScope()
+            Text("Installed ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", fontSize = 13.sp, color = JarvisColors.TextMuted)
+            updateState.report?.let { report ->
+                Text(report.headline, fontSize = 12.5.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 2.dp))
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmallButton(
+                    if (updateState.checking) "Checking…" else "Check for updates",
+                    accent = false,
+                    enabled = !updateState.checking && !updateState.downloading,
+                ) {
+                    scope.launch { app.container.updates.check() }
+                }
+                updateState.available?.let { update ->
+                    SmallButton(
+                        if (updateState.downloading) "Downloading…" else "Update to ${update.versionName}",
+                        accent = true,
+                        enabled = !updateState.downloading,
+                    ) {
+                        scope.launch { app.container.updates.downloadAndInstall() }
+                    }
+                }
+            }
+            if (updateState.message.isNotEmpty()) {
+                Text(updateState.message, fontSize = 12.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 6.dp))
+            }
+            Spacer(Modifier.height(32.dp))
+        }
+    }
+}
+
+// --- pieces -----------------------------------------------------------------------
+
+@Composable
+private fun GroupTitle(text: String) {
+    Text(
+        text,
+        fontSize = 11.5.sp,
+        letterSpacing = 0.7.sp,
+        fontWeight = FontWeight.Medium,
+        color = JarvisColors.TextFaint,
+        modifier = Modifier.padding(top = 22.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun Hairline() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(JarvisColors.HairlineSoft))
+}
+
+@Composable
+private fun ToggleRow(name: String, detail: String, on: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onToggle() }.padding(vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(name, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
+            Text(detail, fontSize = 12.5.sp, color = JarvisColors.TextFaint)
+        }
+        Spacer(Modifier.width(12.dp))
+        Box(
+            Modifier.width(40.dp)
+                .height(23.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (on) JarvisColors.Ok.copy(alpha = 0.32f) else JarvisColors.Surface3),
+            contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            Box(Modifier.padding(3.dp).size(17.dp).clip(CircleShape).background(if (on) JarvisColors.Ok else JarvisColors.TextFaint))
+        }
+    }
+    Hairline()
+}
+
+@Composable
+private fun Chip(place: String, onClick: () -> Unit) {
+    Text(
+        place.lowercase().replace('_', ' '),
+        Modifier.clip(RoundedCornerShape(20.dp))
+            .border(1.dp, JarvisColors.Hairline, RoundedCornerShape(20.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        fontSize = 12.sp,
+        color = JarvisColors.TextMuted,
+    )
+}
+
+@Composable
+private fun SmallButton(label: String, accent: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(10.dp))
+            .background(if (accent && enabled) JarvisColors.Accent else JarvisColors.Surface3)
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 14.dp, vertical = 9.dp)
+    ) {
+        Text(
+            label,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (accent && enabled) JarvisColors.OnAccent else JarvisColors.TextMuted,
+        )
+    }
+}
+
+// --- the OS's grants ----------------------------------------------------------------
+
+/**
+ * Every grant the OS can give this app, and whether it has. [hint] is shown
+ * under a grant that is off and needs a step Android hides: on 13+ a
+ * sideloaded app's notification access is a "restricted setting" until the
+ * owner allows it from the app's own info page.
+ */
+private data class Grant(
+    val name: String,
+    val granted: Boolean,
+    val open: (Context) -> Unit,
+    val hint: String? = null,
+)
+
+private fun grants(context: Context): List<Grant> {
+    fun has(p: String) = Sensors.has(context, p)
+    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    val battery = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
+    val listener = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+    val appSettings = { c: Context ->
+        c.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.packageName))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+    return listOf(
+        Grant(
+            "Unrestricted battery (Tecno kills background work)",
+            battery,
+            open = { c ->
+                c.startActivity(
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + c.packageName))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            },
+        ),
+        Grant("Notifications", Build.VERSION.SDK_INT < 33 || has(Manifest.permission.POST_NOTIFICATIONS), appSettings),
+        Grant(
+            "Location (needed to read the Wi-Fi name; never sent)",
+            has(Manifest.permission.ACCESS_FINE_LOCATION),
+            appSettings,
+        ),
+        Grant(
+            "Location in the background (the place, every 15 min)",
+            Build.VERSION.SDK_INT < 29 || has(Manifest.permission.ACCESS_BACKGROUND_LOCATION),
+            appSettings,
+        ),
+        Grant(
+            "Usage access (screen time)",
+            Sensors.usageAccessGranted(context),
+            open = { c -> c.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
+        ),
+        Grant(
+            "Notification access (M-Pesa)",
+            listener,
+            open = { c -> c.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
+            hint =
+                if (Build.VERSION.SDK_INT >= 33)
+                    "Android 13 blocks this for apps installed outside the Play Store (\"Restricted " +
+                        "setting\"). Once: long-press the Jarvis icon → App info → ⋮ (top right) → " +
+                        "Allow restricted settings. Then tap here and switch Jarvis on."
+                else null,
+        ),
+    )
+}
+
+private val RUNTIME_PERMISSIONS =
+    buildList {
+        if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+        add(Manifest.permission.ACCESS_FINE_LOCATION)
+        add(Manifest.permission.ACCESS_COARSE_LOCATION)
+    }
+
+/** Read a picked document into memory, with its display name. */
+internal fun readUri(context: Context, uri: Uri): Pair<ByteArray, String>? {
+    val resolver = context.contentResolver
+    var name = "timetable.pdf"
+    resolver.query(uri, null, null, null, null)?.use { cursor ->
+        val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        if (index >= 0 && cursor.moveToFirst()) cursor.getString(index)?.let { name = it }
+    }
+    val bytes =
+        resolver.openInputStream(uri)?.use { stream ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var count = stream.read(buffer)
+            while (count != -1) {
+                require(output.size() + count <= 10 * 1024 * 1024) { "A timetable is a page or two; choose a file under 10 MB." }
+                output.write(buffer, 0, count)
+                count = stream.read(buffer)
+            }
+            output.toByteArray()
+        } ?: return null
+    return bytes to name
+}

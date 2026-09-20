@@ -39,6 +39,9 @@ object SyncDomain {
     const val SEMESTER = "semester"
     const val REMINDERS = "reminders"
     const val OUTBOX = "outbox"
+    // v5: the two reads the one screen makes.
+    const val TASKS = "tasks"
+    const val LEARNING = "learning"
 }
 
 @Dao

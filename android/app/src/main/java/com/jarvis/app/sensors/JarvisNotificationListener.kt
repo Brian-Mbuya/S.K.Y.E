@@ -16,63 +16,44 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * Notifications as they arrive (ambient pivot 3e, under Full Context Mode).
+ * M-Pesa, and only M-Pesa (v5 3d).
  *
- * Bound by the OS once the owner grants notification access. Every posted
- * notification becomes one row on the `notifications` source — package,
- * title, text — and an M-Pesa one becomes a `finance` row as well, with the
- * amount, the balance and the direction parsed out so the FINANCIAL_WARNING
- * rule has numbers to read. Nothing is decided here; it is queued on the
- * outbox and sent by the sensor worker like every other reading.
+ * Bound by the OS once the owner grants notification access and turns the
+ * M-Pesa signal on (off by default). A notification that parses as an M-Pesa
+ * message becomes one `finance` row — the amount, the direction and, when
+ * the message carried one, the balance. The message text is read here and
+ * goes no further; every other app's notification is ignored entirely.
+ * Nothing is decided here: the row is queued on the outbox and sent by the
+ * sensor worker like every other reading.
  */
 class JarvisNotificationListener : NotificationListenerService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val app = applicationContext as? JarvisApp ?: return
+        if (sbn.packageName == app.packageName) return
         val extras = sbn.notification.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text =
             (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))
                 ?.toString()
                 .orEmpty()
-        if (title.isBlank() && text.isBlank()) return
-        if (sbn.packageName == app.packageName) return
+        val money = Mpesa.parse(sbn.packageName, title, text) ?: return
         val now = Instant.ofEpochMilli(sbn.postTime).toString()
         scope.launch {
             val store = app.container.sensors
-            if (!store.isEnabled(Sensor.NOTIFICATIONS)) return@launch
+            if (!store.isEnabled(Sensor.MPESA)) return@launch
             app.container.outbox.queueContext(
                 ContextEventIn(
                     eventId = UUID.randomUUID().toString(),
-                    source = "notifications",
-                    type = "posted",
+                    source = "finance",
+                    type = "mpesa",
                     occurredAt = now,
-                    features =
-                        JsonObject(
-                            mapOf(
-                                "package" to JsonPrimitive(sbn.packageName),
-                                "title" to JsonPrimitive(title.take(200)),
-                                "text" to JsonPrimitive(text.take(1500)),
-                                "category" to JsonPrimitive(sbn.notification.category ?: ""),
-                            )
-                        ),
+                    privacyClass = "financial",
+                    features = money,
                     packageName = sbn.packageName,
                 )
             )
-            Mpesa.parse(sbn.packageName, title, text)?.let { money ->
-                app.container.outbox.queueContext(
-                    ContextEventIn(
-                        eventId = UUID.randomUUID().toString(),
-                        source = "finance",
-                        type = "mpesa",
-                        occurredAt = now,
-                        privacyClass = "financial",
-                        features = money,
-                        packageName = sbn.packageName,
-                    )
-                )
-            }
             SensorWorker.enqueue(app)
         }
     }
@@ -83,7 +64,7 @@ class JarvisNotificationListener : NotificationListenerService() {
     }
 }
 
-/** M-Pesa messages, parsed. Pure, so the shapes can be tested on the JVM. */
+/** M-Pesa messages, parsed to totals. Pure, so the shapes can be tested on the JVM. */
 object Mpesa {
     private val AMOUNT = Regex("""Ksh\s?([\d,]+(?:\.\d{1,2})?)""", RegexOption.IGNORE_CASE)
     private val BALANCE = Regex("""balance is Ksh\s?([\d,]+(?:\.\d{1,2})?)""", RegexOption.IGNORE_CASE)
@@ -94,6 +75,7 @@ object Mpesa {
         return MARKERS.any { hay.contains(it) } && AMOUNT.containsMatchIn(text)
     }
 
+    /** Amount, direction and balance — numbers only. The text never leaves this function. */
     fun parse(packageName: String, title: String, text: String): JsonObject? {
         if (!looksLikeMpesa(packageName, title, text)) return null
         val amount = AMOUNT.find(text)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull() ?: return null
@@ -110,7 +92,6 @@ object Mpesa {
             mutableMapOf<String, JsonPrimitive>(
                 "amount_kes" to JsonPrimitive(amount),
                 "direction" to JsonPrimitive(direction),
-                "text" to JsonPrimitive(text.take(500)),
             )
         if (balance != null) map["balance_kes"] = JsonPrimitive(balance)
         return JsonObject(map)

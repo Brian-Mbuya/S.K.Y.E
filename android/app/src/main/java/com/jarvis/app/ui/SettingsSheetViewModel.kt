@@ -1,0 +1,272 @@
+package com.jarvis.app.ui
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.jarvis.app.data.local.CachedSlot
+import com.jarvis.app.data.remote.ConnectionDiagnosis
+import com.jarvis.app.data.remote.ConnectionReport
+import com.jarvis.app.data.remote.ConsentIn
+import com.jarvis.app.data.remote.JarvisApi
+import com.jarvis.app.di.AppContainer
+import com.jarvis.app.notifications.ReminderSyncWorker
+import com.jarvis.app.sensors.BatteryReading
+import com.jarvis.app.sensors.Sensor
+import com.jarvis.app.sensors.SensorWorker
+import com.jarvis.app.sensors.Sensors
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
+
+data class SettingsSheetState(
+    // signals
+    val enabled: Map<Sensor, Boolean> = emptyMap(),
+    val lastReading: BatteryReading? = null,
+    val lastDrain: Double? = null,
+    // places
+    val places: Map<String, String> = emptyMap(),
+    val currentSsid: String? = null,
+    // timetable
+    val slots: List<CachedSlot> = emptyList(),
+    val importing: Boolean = false,
+    // quiet hours, as the Dell reports them
+    val quietFrom: String = "23:00",
+    val quietUntil: String = "07:00",
+    // connection
+    val baseUrl: String = "",
+    val token: String = "",
+    val report: ConnectionReport? = null,
+    val checking: Boolean = false,
+    val saved: Boolean = false,
+    /** One line of feedback for whatever was last done here. */
+    val note: String? = null,
+)
+
+/**
+ * The settings sheet's state (v5): signals, places, the timetable, quiet
+ * hours and the connection. Not a tab — nobody visits settings daily — and
+ * nothing in it is a form the day depends on. Each group reads local state
+ * first and tells the Dell when it can.
+ */
+class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() {
+    private val _state = MutableStateFlow(SettingsSheetState())
+    val state: StateFlow<SettingsSheetState> = _state
+
+    init {
+        Sensor.entries.forEach { sensor ->
+            viewModelScope.launch {
+                container.sensors.enabled(sensor).collect { on ->
+                    _state.value = _state.value.copy(enabled = _state.value.enabled + (sensor to on))
+                }
+            }
+        }
+        viewModelScope.launch {
+            container.sensors.lastReading.collect { r -> _state.value = _state.value.copy(lastReading = r) }
+        }
+        viewModelScope.launch {
+            container.sensors.lastDrainPctPerHour.collect { d -> _state.value = _state.value.copy(lastDrain = d) }
+        }
+        viewModelScope.launch {
+            container.sensors.places.collect { p -> _state.value = _state.value.copy(places = p) }
+        }
+        viewModelScope.launch {
+            _state.value =
+                _state.value.copy(
+                    baseUrl = container.settings.baseUrl.first(),
+                    token = container.settings.token.first(),
+                )
+            reloadSlots()
+            runCatching {
+                val (api, auth) = api()
+                val thresholds = api.learningStats(auth).thresholds
+                _state.value = _state.value.copy(quietFrom = thresholds.quietFrom, quietUntil = thresholds.quietUntil)
+            }
+        }
+    }
+
+    private suspend fun api(): Pair<JarvisApi, String> {
+        val token = container.settings.token.first()
+        require(token.isNotBlank()) { "Set the Dell's address and token first." }
+        return container.api(container.settings.baseUrl.first()) to "Bearer $token"
+    }
+
+    private fun describe(e: Exception): String =
+        when ((e as? retrofit2.HttpException)?.code()) {
+            401, 403 -> "Your token was rejected. Check it below."
+            404 -> "That is no longer there."
+            413 -> "That file is too big for a timetable."
+            422 -> "The Dell could not read that as a PDF."
+            else -> e.message ?: "Something went wrong."
+        }
+
+    // --- signals -------------------------------------------------------------------
+
+    fun refreshNetwork(context: Context) {
+        _state.value = _state.value.copy(currentSsid = Sensors.currentSsid(context))
+    }
+
+    /**
+     * Turn a signal on or off. The consent row on the Dell is a formality
+     * since ADR 0012, but it is still the row a revocation acts on; the phone
+     * keeps its own toggle so the worker runs the same with the Dell away.
+     */
+    fun setSensor(context: Context, sensor: Sensor, on: Boolean) {
+        viewModelScope.launch {
+            val told =
+                runCatching {
+                        val (api, auth) = api()
+                        api.putConsent(auth, ConsentIn(source = sensor.source, enabled = on, purpose = sensor.detail))
+                        if (sensor == Sensor.SCREEN) {
+                            api.putConsent(auth, ConsentIn(source = "app_usage", enabled = on, purpose = "minutes by category"))
+                        }
+                        true
+                    }
+                    .getOrDefault(false)
+            container.sensors.setEnabled(sensor, on)
+            val app = context.applicationContext
+            if (container.sensors.anyEnabled()) {
+                SensorWorker.schedulePeriodic(app)
+                SensorWorker.enqueue(app)
+            } else {
+                SensorWorker.cancel(app)
+            }
+            _state.value =
+                _state.value.copy(note = if (told) null else "Saved on the phone; the Dell will be told when it is reachable.")
+        }
+    }
+
+    // --- places --------------------------------------------------------------------
+
+    fun namePlace(context: Context, place: String) {
+        val ssid = _state.value.currentSsid ?: return
+        viewModelScope.launch {
+            container.sensors.setPlace(ssid, place)
+            SensorWorker.enqueue(context.applicationContext)
+        }
+    }
+
+    fun forgetPlace(ssid: String) {
+        viewModelScope.launch { container.sensors.removePlace(ssid) }
+    }
+
+    // --- timetable -----------------------------------------------------------------
+
+    private suspend fun reloadSlots() {
+        _state.value =
+            _state.value.copy(slots = runCatching { container.database.academicDao().slots() }.getOrDefault(emptyList()))
+    }
+
+    /** The university's PDF, read on the Dell by geometry — no model, no typing. */
+    fun importTimetable(context: Context, bytes: ByteArray, name: String) {
+        if (_state.value.importing) return
+        _state.value = _state.value.copy(importing = true, note = null)
+        viewModelScope.launch {
+            try {
+                val (api, auth) = api()
+                val part = MultipartBody.Part.createFormData("file", name, bytes.toRequestBody("application/pdf".toMediaTypeOrNull()))
+                val result = api.importTimetablePdf(auth, part)
+                val note =
+                    buildString {
+                        when {
+                            result.imported == 0 && result.alreadyThere == 0 ->
+                                append("No classes found in $name — is it the timetable report?")
+                            result.imported == 0 -> append("Nothing new: all ${result.alreadyThere} classes were already here.")
+                            else -> append("Imported ${result.imported} classes")
+                        }
+                        if (result.unitsCreated.isNotEmpty()) append(" · added ${result.unitsCreated.joinToString(", ")}")
+                        if (result.unparsed.isNotEmpty()) append(" · could not place: ${result.unparsed.take(3).joinToString("; ")}")
+                    }
+                // The worker refreshes the phone's copy; the list below reads it.
+                ReminderSyncWorker.enqueue(context.applicationContext)
+                _state.value = _state.value.copy(importing = false, note = note)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(importing = false, note = describe(e))
+            }
+        }
+    }
+
+    fun deleteSlot(context: Context, id: String) {
+        viewModelScope.launch {
+            try {
+                val (api, auth) = api()
+                api.deleteSlot(auth, id)
+                _state.value = _state.value.copy(slots = _state.value.slots.filterNot { it.id == id }, note = "Slot removed")
+                ReminderSyncWorker.enqueue(context.applicationContext)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(note = describe(e))
+            }
+        }
+    }
+
+    /** The worker may have rewritten the cache since the sheet opened. */
+    fun rereadSlots() {
+        viewModelScope.launch { reloadSlots() }
+    }
+
+    fun reportError(message: String) {
+        _state.value = _state.value.copy(note = message)
+    }
+
+    // --- connection ----------------------------------------------------------------
+
+    fun onBaseUrlChange(value: String) {
+        _state.value = _state.value.copy(baseUrl = value, saved = false)
+    }
+
+    fun onTokenChange(value: String) {
+        _state.value = _state.value.copy(token = value, saved = false)
+    }
+
+    fun save() {
+        viewModelScope.launch {
+            val url = ConnectionDiagnosis.normalise(_state.value.baseUrl)
+            container.settings.setBaseUrl(url)
+            container.settings.setToken(_state.value.token.trim())
+            _state.value = _state.value.copy(baseUrl = url, saved = true)
+        }
+    }
+
+    /** Reach the server, then prove the token — /healthz is public and proves nothing. */
+    fun checkConnection() {
+        viewModelScope.launch {
+            val url = ConnectionDiagnosis.normalise(_state.value.baseUrl)
+            container.settings.setBaseUrl(url)
+            _state.value = _state.value.copy(baseUrl = url, checking = true, report = null)
+            val token = _state.value.token.trim()
+            _state.value =
+                try {
+                    val api = container.api(url)
+                    val health = api.health()
+                    val tokenAccepted =
+                        if (token.isBlank()) {
+                            null
+                        } else {
+                            try {
+                                api.selfState("Bearer $token")
+                                true
+                            } catch (e: retrofit2.HttpException) {
+                                if (e.code() == 401 || e.code() == 403) false else null
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                null
+                            }
+                        }
+                    _state.value.copy(checking = false, report = ConnectionDiagnosis.success(health.version, tokenAccepted))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _state.value.copy(checking = false, report = ConnectionDiagnosis.failure(url, e))
+                }
+        }
+    }
+}
