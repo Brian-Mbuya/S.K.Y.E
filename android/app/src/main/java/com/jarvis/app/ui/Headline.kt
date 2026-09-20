@@ -5,6 +5,8 @@ import com.jarvis.app.data.local.CachedSlot
 import com.jarvis.app.data.local.DecisionRow
 import com.jarvis.app.data.local.ReminderEventEntity
 import com.jarvis.app.data.remote.LearningLogDto
+import com.jarvis.app.sensors.Routine
+import com.jarvis.app.sensors.RoutinePlanner
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -51,7 +53,14 @@ data class Commitment(
         CLASS,
         REMINDER,
         DEADLINE,
+        /** From the routine: gym, meals, revision, wind-down, sleep. */
+        ROUTINE,
     }
+
+    val note: String?
+        get() = _note
+
+    internal var _note: String? = null
 }
 
 object Headlines {
@@ -111,14 +120,25 @@ object Headlines {
             )
         }
 
+    /** The routine's items for today and the next two days, still to come. */
+    fun routine(routine: Routine, slots: List<CachedSlot>, now: ZonedDateTime): List<Commitment> =
+        (0L..2L).flatMap { offset ->
+            RoutinePlanner.day(routine, slots, now.toLocalDate().plusDays(offset), now.zone).map { item ->
+                Commitment(Commitment.Kind.ROUTINE, item.title, item.start, item.end, item.place).also { it._note = item.note }
+            }
+        }
+            .filter { it.end?.isAfter(now) ?: it.start.isAfter(now) }
+
     /** Every commitment from now on, soonest first. */
     fun upcoming(
         slots: List<CachedSlot>,
         reminders: List<ReminderEventEntity>,
         deadlines: List<CachedAssessment>,
         now: ZonedDateTime,
+        routine: Routine? = null,
     ): List<Commitment> =
-        (classes(slots, now) + reminders(reminders, now) + deadlines(deadlines, now)).sortedBy { it.start }
+        (classes(slots, now) + reminders(reminders, now) + deadlines(deadlines, now) + (routine?.let { routine(it, slots, now) } ?: emptyList()))
+            .sortedBy { it.start }
 
     /**
      * The headline for this moment.
@@ -179,6 +199,8 @@ object Headlines {
             // with nothing else on the line, and read as a broken sentence.
             Commitment.Kind.REMINDER -> "Reminder at ${next.start.withZoneSameInstant(now.zone).format(CLOCK)} — “${next.title}”."
             Commitment.Kind.DEADLINE -> "${next.title} due ${whenLabel(next.start, now)}."
+            Commitment.Kind.ROUTINE ->
+                listOfNotNull(next.title, next.venue?.let { "at the ${it.lowercase().replace('_', ' ')}" }, next.note).joinToString(" — ") + "."
         }
 
     /** "SUNDAY · 10:26 · HOSTEL" — the kicker above the headline. */

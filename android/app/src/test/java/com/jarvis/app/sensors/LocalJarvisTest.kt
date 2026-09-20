@@ -50,19 +50,25 @@ class LocalJarvisTest {
     }
 
     @Test
-    fun `an ordinary low battery waits for the cooldown`() {
-        val s = situation(battery = BatteryReading(noon.toInstant().toEpochMilli(), 18, false))
+    fun `with nags off an ordinary low battery waits for the cooldown`() {
+        val s = situation(battery = BatteryReading(noon.toInstant().toEpochMilli(), 18, false)).copy(nagsEnabled = false)
         val d = LocalJarvis.decide(s, listOf(spoke("FINANCIAL_WARNING", noon.minusMinutes(30))))
         assertEquals("DO_NOTHING", d.action)
         assertEquals("cooldown", d.suppressedBy)
         assertEquals("CHARGE_NOW", LocalJarvis.decide(s, emptyList()).action)
+        // With nags on it is a nag: said, and said again in half an hour.
+        assertEquals("CHARGE_NOW", LocalJarvis.decide(s.copy(nagsEnabled = true), listOf(spoke("FINANCIAL_WARNING", noon.minusMinutes(30)))).action)
     }
 
     @Test
-    fun `three dismissals stop a rule even when urgent`() {
+    fun `dismissals do not stop a nag but stop_this does`() {
         val s = situation(battery = BatteryReading(noon.toInstant().toEpochMilli(), 4, false))
-        val history = (1..3).map { spoke("CHARGE_NOW", noon.minusDays(it.toLong()), response = "dismissed") }
-        assertEquals("dismissed_repeatedly", LocalJarvis.decide(s, history).suppressedBy)
+        val dismissed = (1..3).map { spoke("CHARGE_NOW", noon.minusDays(it.toLong()), response = "dismissed") }
+        assertEquals("CHARGE_NOW", LocalJarvis.decide(s, dismissed).action)
+        val stopped = listOf(spoke("CHARGE_NOW", noon.minusDays(2), response = "stop_this"))
+        assertEquals("user_said_stop", LocalJarvis.decide(s, stopped).suppressedBy)
+        // With nags off, three dismissals back an ordinary rule off.
+        assertEquals("dismissed_repeatedly", LocalJarvis.decide(s.copy(nagsEnabled = false), dismissed).suppressedBy)
     }
 
     @Test

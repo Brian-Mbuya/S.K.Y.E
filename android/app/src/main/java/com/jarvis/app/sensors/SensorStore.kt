@@ -60,6 +60,8 @@ class SensorStore(private val context: Context) {
     private val dailyBudgetKey = doublePreferencesKey("budget_daily_kes")
     private val weeklyBudgetKey = doublePreferencesKey("budget_weekly_kes")
     private val ringtoneKey = stringPreferencesKey("alarm_ringtone")
+    private val routineKey = stringPreferencesKey("routine_json")
+    private val nagsKey = booleanPreferencesKey("nags_enabled")
 
     private fun enabledKey(sensor: Sensor) = booleanPreferencesKey("${sensor.key}_enabled")
 
@@ -216,6 +218,21 @@ class SensorStore(private val context: Context) {
 
     suspend fun setAlarmRingtone(uri: String?) {
         context.sensorStore.edit { p -> if (uri == null) p.remove(ringtoneKey) else p[ringtoneKey] = uri }
+    }
+
+    // --- the routine, and whether to nag ------------------------------------------------
+
+    /** The routine as the Dell last served it; the built-in one until then. */
+    val routine: Flow<Routine> = context.sensorStore.data.map { p -> p[routineKey]?.let { Routine.fromJson(it) } ?: Routine() }
+
+    suspend fun setRoutineJson(json: String) {
+        context.sensorStore.edit { it[routineKey] = json }
+    }
+
+    val nagsEnabled: Flow<Boolean> = context.sensorStore.data.map { it[nagsKey] ?: true }
+
+    suspend fun setNagsEnabled(on: Boolean) {
+        context.sensorStore.edit { it[nagsKey] = on }
     }
 
     // --- onboarding -------------------------------------------------------------

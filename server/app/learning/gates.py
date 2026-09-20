@@ -38,6 +38,11 @@ ACTIONS = (
     "UNPLUG",
     "TAKE_A_BREAK",
     "FINANCIAL_WARNING",
+    # The routine's nags (2026-09-20): decided on the phone, recorded here.
+    "SLEEP_NOW",
+    "WAKE_UP",
+    "WIND_DOWN",
+    "CHARGE_OVERNIGHT",
 )
 
 # Topics where being wrong costs more than being silent, so the bar is higher.

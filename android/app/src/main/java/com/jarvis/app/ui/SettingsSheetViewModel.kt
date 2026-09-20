@@ -15,6 +15,7 @@ import com.jarvis.app.sensors.Budgets
 import com.jarvis.app.sensors.JarvisNotificationListener
 import com.jarvis.app.sensors.MpesaBackfill
 import com.jarvis.app.sensors.NamedSpot
+import com.jarvis.app.sensors.Routine
 import com.jarvis.app.sensors.Sensor
 import com.jarvis.app.sensors.SensorWorker
 import com.jarvis.app.sensors.Sensors
@@ -48,6 +49,9 @@ data class SettingsSheetState(
     val budgets: Budgets = Budgets(),
     // alarms
     val ringtone: String? = null,
+    // the routine, and whether to nag
+    val routine: Routine = Routine(),
+    val nagsEnabled: Boolean = true,
     // connection
     val baseUrl: String = "",
     val token: String = "",
@@ -93,6 +97,12 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
         }
         viewModelScope.launch {
             container.sensors.alarmRingtone.collect { r -> _state.value = _state.value.copy(ringtone = r) }
+        }
+        viewModelScope.launch {
+            container.sensors.routine.collect { r -> _state.value = _state.value.copy(routine = r) }
+        }
+        viewModelScope.launch {
+            container.sensors.nagsEnabled.collect { on -> _state.value = _state.value.copy(nagsEnabled = on) }
         }
         viewModelScope.launch {
             _state.value =
@@ -277,6 +287,10 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
 
     fun setRingtone(uri: String?) {
         viewModelScope.launch { container.sensors.setAlarmRingtone(uri) }
+    }
+
+    fun setNags(on: Boolean) {
+        viewModelScope.launch { container.sensors.setNagsEnabled(on) }
     }
 
     // --- connection ----------------------------------------------------------------

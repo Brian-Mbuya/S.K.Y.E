@@ -295,6 +295,31 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 )
             }
 
+            // --- the routine -----------------------------------------------------------
+            GroupTitle("ROUTINE")
+            val r = state.routine
+            Text(
+                "Up ${r.wakeTarget} (earlier for a 07:00 class or the gym) · gym ${r.gymDays.size} mornings a week from ${r.gymStart} · " +
+                    "supper from ${r.supperPrep} · wind down ${r.windDown} · asleep by ${r.bedtimeLatest}, earlier when tomorrow starts early.",
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                color = JarvisColors.TextFaint,
+            )
+            Text(
+                "Stated once, in server/profile/brian-routine-seed.json; the Dell serves it back. Classes are facts and the routine bends around them.",
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = JarvisColors.TextFaint,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            ToggleRow(
+                "Nag me",
+                "Charge when low, every half hour until you do. Sleep when the screen is still on past bedtime. Up when the phone is untouched past the wake time.",
+                state.nagsEnabled,
+            ) {
+                vm.setNags(!state.nagsEnabled)
+            }
+
             // --- money -----------------------------------------------------------------
             GroupTitle("MONEY · BUDGETS")
             Text(

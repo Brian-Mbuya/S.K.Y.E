@@ -50,6 +50,10 @@ HEADLINES: dict[str, str] = {
     "UNPLUG": "Unplug",
     "TAKE_A_BREAK": "Two hours on the screen",
     "FINANCIAL_WARNING": "Money",
+    "SLEEP_NOW": "Sleep",
+    "WAKE_UP": "Up",
+    "WIND_DOWN": "Wind down",
+    "CHARGE_OVERNIGHT": "Charger, for the night",
 }
 
 

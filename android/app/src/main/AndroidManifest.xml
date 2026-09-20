@@ -77,6 +77,11 @@
             android:name=".notifications.NudgeReceiver"
             android:exported="false" />
 
+        <!-- Bedtime, the wake check, a nag's next repeat: an exact alarm runs the worker. -->
+        <receiver
+            android:name=".sensors.RoutineReceiver"
+            android:exported="false" />
+
         <!-- AlarmManager forgets everything on reboot; this re-arms from Room. -->
         <receiver
             android:name=".notifications.BootReceiver"

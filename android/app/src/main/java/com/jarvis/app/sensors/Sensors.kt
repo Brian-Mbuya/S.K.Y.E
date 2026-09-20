@@ -163,6 +163,26 @@ object Sensors {
         return JsonObject(map)
     }
 
+    /**
+     * When the screen was last interactive — now if it is on, else the last
+     * time it went dark. Null without usage access. What "untouched since
+     * the night" and "still lit after bedtime" are measured from.
+     */
+    fun lastInteractiveAt(context: Context, nowMillis: Long = System.currentTimeMillis()): Long? {
+        val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (power?.isInteractive == true) return nowMillis
+        if (Build.VERSION.SDK_INT < 28 || !usageAccessGranted(context)) return null
+        val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
+        val events = runCatching { manager.queryEvents(nowMillis - 24 * 60 * 60 * 1000L, nowMillis) }.getOrNull() ?: return null
+        val event = UsageEvents.Event()
+        var lastOff: Long? = null
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            if (event.eventType == UsageEvents.Event.SCREEN_NON_INTERACTIVE) lastOff = event.timeStamp
+        }
+        return lastOff
+    }
+
     /** When the current screen-on session began, from the usage event log. */
     private fun screenOnSince(context: Context, nowMillis: Long): Long? {
         if (Build.VERSION.SDK_INT < 28 || !usageAccessGranted(context)) return null

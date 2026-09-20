@@ -66,3 +66,15 @@ def test_self_state_reports_the_served_routes() -> None:
     assert response.status_code == 200, response.text
     served = set(response.json()["served_routes"])
     assert PHONE_NEEDS <= served
+
+
+def test_the_routine_is_served_back_in_the_seed_files_shape() -> None:
+    """Nothing seeded: an empty object, and the phone uses its built-in routine."""
+    from app.auth.jwt import mint_token
+    from app.config import get_settings
+
+    client = TestClient(app)
+    token = mint_token(get_settings(), subject="brian")
+    response = client.get("/academics/routine", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 200, response.text
+    assert response.json() == {}

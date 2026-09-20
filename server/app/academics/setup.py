@@ -9,10 +9,11 @@ identical code with identical rules.
 from __future__ import annotations
 
 from datetime import date, datetime, time
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.academics import setup_service as svc
@@ -52,6 +53,34 @@ class ProfileOut(BaseModel):
     user_id: str
     tz: str | None = None
     display_name: str | None = None
+
+
+ROUTINE_KEYS = ("gym", "meals", "revision", "morning", "night", "location_rules")
+
+
+@router.get("/routine")
+async def routine(user_id: UserId, session: Db) -> dict[str, Any]:
+    """Brian's stated routine, as `scripts/seed_brian_routine.py` stored it.
+
+    One object, the seed file's shape: the phone keeps it whole and lays the
+    day out from it. Empty when nothing has been seeded, and the phone then
+    uses its built-in copy of the same routine.
+    """
+    from app.models import Preference
+
+    rows = (
+        await session.execute(
+            select(Preference).where(
+                Preference.user_id == user_id, Preference.key.like("routine.%")
+            )
+        )
+    ).scalars()
+    out: dict[str, Any] = {}
+    for row in rows:
+        key = row.key.removeprefix("routine.")
+        if key in ROUTINE_KEYS:
+            out[key] = row.value
+    return out
 
 
 @router.get("/profile", response_model=ProfileOut)

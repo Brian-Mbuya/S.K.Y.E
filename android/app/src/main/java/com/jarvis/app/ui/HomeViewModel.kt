@@ -43,6 +43,8 @@ data class Row(
     /** A commitment renders with a diamond and cannot be ticked. */
     val fixed: Boolean,
     val at: ZonedDateTime?,
+    /** From the routine — a hollow diamond. */
+    val routine: Boolean = false,
 )
 
 /** A signal-derived alert Jarvis chose to say today. Dismissible. */
@@ -219,7 +221,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private suspend fun render(now: ZonedDateTime) {
-        val commitments = Headlines.upcoming(slots, reminders, deadlines, now)
+        val routine = container.sensors.routine.first()
+        val commitments = Headlines.upcoming(slots, reminders, deadlines, now, routine)
         val statusRows = runCatching { container.database.syncStateDao().all() }.getOrDefault(emptyList())
         val pending = runCatching { container.outbox.pendingCount() }.getOrDefault(0)
         _state.value =
@@ -253,16 +256,24 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 when (c.kind) {
                     Commitment.Kind.CLASS ->
                         listOfNotNull(c.venue, c.end?.let { "${Headlines.clock(c.start, now)}–${Headlines.clock(it, now)}" }).joinToString(" · ")
+                    Commitment.Kind.ROUTINE ->
+                        listOfNotNull(
+                                if (withDay && chip.isNotEmpty()) Headlines.clock(c.start, now) else null,
+                                c.venue?.lowercase()?.replace('_', ' '),
+                                c.end?.let { "until ${Headlines.clock(it, now)}" },
+                            )
+                            .joinToString(" · ")
                     else -> if (withDay && chip.isNotEmpty()) Headlines.clock(c.start, now) else ""
                 },
             pill =
                 when (c.kind) {
                     Commitment.Kind.REMINDER -> "reminder"
                     Commitment.Kind.DEADLINE -> "due"
-                    Commitment.Kind.CLASS -> ""
+                    Commitment.Kind.CLASS, Commitment.Kind.ROUTINE -> ""
                 },
             fixed = true,
             at = c.start,
+            routine = c.kind == Commitment.Kind.ROUTINE,
         )
     }
 
@@ -270,7 +281,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private fun upcomingRows(commitments: List<Commitment>, now: ZonedDateTime): List<Row> {
         val endOfDay = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
         val weekOut = now.plusDays(7)
-        return commitments.filter { !it.start.isBefore(endOfDay) && it.start.isBefore(weekOut) }.take(6).map { row(it, now, withDay = true) }
+        return commitments
+            .filter { !it.start.isBefore(endOfDay) && it.start.isBefore(weekOut) && it.kind != Commitment.Kind.ROUTINE }
+            .take(6)
+            .map { row(it, now, withDay = true) }
     }
 
     /** What is left of today: reminders, deadlines and classes still to come, then every pending task. */
@@ -303,7 +317,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         _state.value = _state.value.copy(alerts = _state.value.alerts.filterNot { it.id == alert.id })
         viewModelScope.launch {
             val count = container.sensors.recordDismissal(alert.action)
-            val response = if (count >= DISMISSALS_TO_STOP) "stop_this" else "dismissed"
+            val nag = alert.action in com.jarvis.app.sensors.LocalJarvis.NAG_ACTIONS
+            val response = if (count >= DISMISSALS_TO_STOP && !nag) "stop_this" else "dismissed"
             runCatching { container.database.decisionDao().respond(alert.id, response) }
             runCatching {
                 val api = api()
@@ -314,8 +329,11 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             _state.value =
                 _state.value.copy(
                     toast =
-                        if (response == "stop_this") "Stopped. Jarvis won't say that again for a month."
-                        else "Dismissed. ${words(DISMISSALS_TO_STOP - count)} more and it stops."
+                        when {
+                            response == "stop_this" -> "Stopped. Jarvis won't say that again for a month."
+                            nag -> "Not now. It comes back while it still holds — turn nags off behind the gear."
+                            else -> "Dismissed. ${words(DISMISSALS_TO_STOP - count)} more and it stops."
+                        }
                 )
         }
     }

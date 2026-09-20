@@ -65,6 +65,10 @@ interface JarvisApi {
         @Body body: ProfileUpdate,
     ): ProfileDto
 
+    /** Brian's stated routine, as the Dell holds it — a JSON object, kept whole on the phone. */
+    @GET("academics/routine")
+    suspend fun routine(@Header("Authorization") auth: String): kotlinx.serialization.json.JsonObject
+
     @GET("academics/semesters")
     suspend fun semesters(@Header("Authorization") auth: String): List<SemesterDto>
 

@@ -41,6 +41,10 @@ object NudgeNotifier {
             "UNPLUG" to "Unplug",
             "TAKE_A_BREAK" to "Two hours on the screen",
             "FINANCIAL_WARNING" to "Money",
+            "SLEEP_NOW" to "Sleep",
+            "WAKE_UP" to "Up",
+            "WIND_DOWN" to "Wind down",
+            "CHARGE_OVERNIGHT" to "Charger, for the night",
         )
 
     fun show(context: Context, id: String, action: String, reasons: List<String>, urgent: Boolean) {
@@ -85,21 +89,24 @@ object NudgeNotifier {
                 .setContentIntent(open)
                 .setDeleteIntent(dismiss)
                 .addAction(0, "Dismiss", dismiss)
-        if (urgent) {
-            // A dying phone takes the screen, over whatever is on it.
-            val page =
-                PendingIntent.getActivity(
-                    context,
-                    ("nudge-page:$id").hashCode(),
-                    AlarmActivity.nudgeIntent(context, id, title, body),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
-            builder.setFullScreenIntent(page, true)
+        // WAKE_UP rings like the alarm clock it is; any other urgent thing
+        // takes the screen with the chime.
+        val page =
+            when {
+                action == "WAKE_UP" -> AlarmActivity.wakeIntent(context, id, title, body)
+                urgent -> AlarmActivity.nudgeIntent(context, id, title, body)
+                else -> null
+            }
+        if (page != null) {
+            builder.setFullScreenIntent(
+                PendingIntent.getActivity(context, ("nudge-page:$id").hashCode(), page, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+                true,
+            )
         }
         runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_BASE + (id.hashCode() and 0xFFFF), builder.build()) }
-        if (urgent) {
+        if (page != null) {
             val power = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
-            if (power?.isInteractive == true) runCatching { context.startActivity(AlarmActivity.nudgeIntent(context, id, title, body)) }
+            if (power?.isInteractive == true || action == "WAKE_UP") runCatching { context.startActivity(page) }
         }
     }
 }
@@ -115,7 +122,8 @@ class NudgeReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val count = app.container.sensors.recordDismissal(action)
-                val response = if (count >= 3) "stop_this" else "dismissed"
+                // A nag is asked for; dismissing it is "not now", never "never".
+                val response = if (count >= 3 && action !in com.jarvis.app.sensors.LocalJarvis.NAG_ACTIONS) "stop_this" else "dismissed"
                 // The phone's own log first — the gates read it — then the Dell.
                 app.container.database.decisionDao().respond(id, response)
                 val token = app.container.settings.token.first()
