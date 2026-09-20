@@ -15,7 +15,10 @@ Two readers, tried in order:
    Merged day cells (one label spanning several rows) are carried forward.
    The real report prints the day as a **section header above each table
    block** rather than as a left-hand cell, so a table with no day column
-   takes its day from the nearest text block above it on the page.
+   takes its day from the nearest text block above it on the page; and its
+   first column is the **venue**, one room per row, with the cell holding
+   the unit code and the lecturer — so a venue column, when the header names
+   one, is the venue of every class in that row.
 2. **The lines.** A timetable exported without rules, or one line per class,
    is read from the text: a day name sets the day, and a line is a class only
    when it carries its own time range, or directly follows one. A slot never
@@ -71,6 +74,8 @@ _TIME_RANGE = re.compile(
 # reader that took those for units would file every class in a room.
 _UNIT = re.compile(r"\b([A-Z]{4})\s?-?\s?(\d{3}[A-Z]?)\b")
 _TITLE_NOISE = re.compile(r"^(unit|course|code|venue|lecturer|room|day|time)s?\b", re.IGNORECASE)
+# The header of a venue column: "Venue", "Room", "Hall".
+_VENUE_HEADER = re.compile(r"^\s*(venue|room|hall|location)s?\s*$", re.IGNORECASE)
 # Page furniture that PyMuPDF folds into the last cell of a block.
 _FOOTER_NOISE = re.compile(
     r"^(page\s+\d+|total scheduled entries.*|printed.*|generated.*|\d{1,2}/\d{1,2}/\d{2,4}.*)$",
@@ -252,10 +257,13 @@ def _rows_from_grid(
         cells = flipped
 
     slots: dict[int, tuple[time, time]] = {}
+    venue_column: int | None = None
     for index, label in enumerate(cells[header]):
         rng = parse_time_range(label)
         if rng:
             slots[index] = rng
+        elif _VENUE_HEADER.match(label):
+            venue_column = index
 
     rows: list[TimetableRow] = []
     unparsed: list[str] = []
@@ -263,8 +271,11 @@ def _rows_from_grid(
     # whole block. A day cell inside the table still overrides it.
     day: int | None = day_hint
     for line in cells[header + 1 :]:
+        row_venue = line[venue_column].strip() if venue_column is not None else ""
         for index, cell in enumerate(line):
             if not cell:
+                continue
+            if index == venue_column:
                 continue
             if index not in slots:
                 found_day = parse_day(cell)
@@ -289,6 +300,12 @@ def _rows_from_grid(
                 continue
             start, end = slots[index]
             for code, venue, lecturer in classes:
+                # The row's venue column wins; a room printed in the cell is
+                # the fallback for reports that have no such column.
+                if row_venue and not _FOOTER_NOISE.match(row_venue):
+                    if venue and not looks_like_room(venue):
+                        lecturer = " ".join(part for part in (venue, lecturer) if part)
+                    venue = row_venue
                 rows.append(
                     TimetableRow(
                         course_code=code,

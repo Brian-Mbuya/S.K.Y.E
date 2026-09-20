@@ -9,6 +9,7 @@ reading lines when there is no grid at all.
 
 from collections.abc import AsyncIterator, Iterator
 from datetime import time
+from pathlib import Path
 
 import pymupdf
 import pytest
@@ -395,3 +396,33 @@ def test_the_line_reader_never_inherits_a_stale_slot() -> None:
         (4, time(7, 0), "COSC 451"),
     }
     assert any("COSC 428" in item for item in parsed.unparsed)
+
+
+# --- the real thing ----------------------------------------------------------------
+
+
+REAL_PDF = Path(__file__).parent / "fixtures" / "chuka_timetable_2026s1.pdf"
+
+
+def test_the_real_chuka_report_reads_exactly() -> None:
+    """The Directorate's own PDF (31 Aug 2026), as Brian dropped it in.
+
+    Two pages, a day name above each ruled block, the venue in the first
+    column and "CODE / Lecturer" in the cell. Six classes, every venue a
+    room, every lecturer a name, nothing unparsed.
+    """
+    parsed = parse_timetable_pdf(REAL_PDF.read_bytes(), semester="2026.1")
+    assert parsed.reader == "grid"
+    got = sorted(
+        (row.weekday, row.start_time, row.end_time, row.course_code, row.venue, row.lecturer)
+        for row in parsed.rows
+    )
+    assert got == [
+        (0, time(13, 0), time(16, 0), "COSC 434", "SRP R403", "Anthony Mbugua Ngereki"),
+        (1, time(7, 0), time(10, 0), "COSC 472", "BSR401", "Kelvin Gogo Otieno"),
+        (2, time(10, 0), time(13, 0), "COSC 428", "SRP B01C", "Bernard Ong'Era Osero"),
+        (2, time(13, 0), time(16, 0), "COSC 435", "BSL303", "Saif Kinyori"),
+        (2, time(16, 0), time(19, 0), "COSC 464", "SRP B01A", "David Gitonga Mwathi"),
+        (4, time(7, 0), time(10, 0), "COSC 451", "BSL303", "Edna Chebet Too"),
+    ]
+    assert parsed.unparsed == []

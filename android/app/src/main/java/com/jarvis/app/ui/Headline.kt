@@ -48,6 +48,12 @@ data class Commitment(
     val start: ZonedDateTime,
     val end: ZonedDateTime?,
     val venue: String?,
+    /** A routine item's aside — "after COSC 472", "phone down, tomorrow ready". */
+    val note: String? = null,
+    /** The gym's exercises for the day, in order; the checklist on the screen. */
+    val exercises: List<String> = emptyList(),
+    /** The routine item's key — "gym", "revision" — so a day can pick which to show. */
+    val key: String? = null,
 ) {
     enum class Kind {
         CLASS,
@@ -57,11 +63,29 @@ data class Commitment(
         ROUTINE,
     }
 
-    val note: String?
-        get() = _note
-
-    internal var _note: String? = null
+    /** Happening at this moment: started, and not yet over. */
+    fun isLive(now: ZonedDateTime): Boolean = end != null && !start.isAfter(now) && end.isAfter(now)
 }
+
+/**
+ * The card at the top of the screen: the next thing, as fields rather than
+ * one sentence, so the time can sit apart from the title and the place under it.
+ */
+data class NextUp(
+    /** "NOW" while it is happening; "NEXT UP" otherwise. */
+    val label: String,
+    /** "COSC 434", "Gym — Push", a reminder in his own words. */
+    val title: String,
+    /** "until 16:00" / "in 34 min" / "at 13:00" / "tomorrow 13:00" / "Monday 13:00". */
+    val whenText: String,
+    /** "SRP R403 · 13:00–16:00" */
+    val meta: String,
+    /** "Leave by 12:40. Then supper at 17:30." */
+    val consequence: String,
+    /** True only while it is happening — the one coral case. */
+    val live: Boolean,
+    val kind: Commitment.Kind?,
+)
 
 object Headlines {
     /** Minutes before a class by which he should have left. */
@@ -129,7 +153,7 @@ object Headlines {
     fun routine(routine: Routine, slots: List<CachedSlot>, now: ZonedDateTime): List<Commitment> =
         (0L..2L).flatMap { offset ->
             RoutinePlanner.day(routine, slots, now.toLocalDate().plusDays(offset), now.zone).map { item ->
-                Commitment(Commitment.Kind.ROUTINE, item.title, item.start, item.end, item.place).also { it._note = item.note }
+                Commitment(Commitment.Kind.ROUTINE, item.title, item.start, item.end, item.place, item.note, item.exercises, item.key)
             }
         }
             .filter { it.end?.isAfter(now) ?: it.start.isAfter(now) }
@@ -192,6 +216,136 @@ object Headlines {
         )
     }
 
+    /**
+     * The card at the top: what is happening, or what is next, in fields.
+     *
+     * Anything timed and in progress — a class, the gym, revision — is live
+     * and coral; otherwise the next commitment with a countdown that reads
+     * "in 34 min" inside the hour and "at 13:00" beyond it. The consequence
+     * is the same line [compose] writes: where, when to leave, what follows.
+     */
+    fun nextUp(commitments: List<Commitment>, now: ZonedDateTime, place: String?): NextUp {
+        val live = commitments.firstOrNull { it.isLive(now) }
+        if (live != null) {
+            val day = live.start.withZoneSameInstant(now.zone).toLocalDate()
+            val rest = commitments.filter { it.start.isAfter(now) }
+            return NextUp(
+                label = "NOW",
+                title = live.title,
+                whenText = "until ${clock(live.end!!, now)}",
+                meta = meta(live, now),
+                consequence =
+                    listOf(if (live.kind == Commitment.Kind.ROUTINE) exerciseLine(live.exercises) else "", thenLine(rest, day, now))
+                        .filter { it.isNotBlank() }
+                        .joinToString(" "),
+                live = true,
+                kind = live.kind,
+            )
+        }
+        val ahead = commitments.filter { it.start.isAfter(now) }
+        val next = ahead.firstOrNull()
+            ?: return NextUp(
+                label = "NEXT UP",
+                title = "Nothing planned",
+                whenText = "",
+                meta = "",
+                consequence = "Tell Jarvis anything below — a class, a deadline, a reminder.",
+                live = false,
+                kind = null,
+            )
+        return NextUp(
+            label = "NEXT UP",
+            title = if (next.kind == Commitment.Kind.REMINDER) "“${next.title}”" else next.title,
+            whenText = countdown(next.start, now),
+            meta = meta(next, now),
+            consequence = consequence(next, ahead.drop(1), now, place),
+            live = false,
+            kind = next.kind,
+        )
+    }
+
+    /** "SRP R403 · 13:00–16:00", "06:00–07:00 · gym", "Reminder", "Due Wednesday 23:59". */
+    private fun meta(c: Commitment, now: ZonedDateTime): String {
+        val span = c.end?.let { "${clock(c.start, now)}–${clock(it, now)}" }
+        return when (c.kind) {
+            Commitment.Kind.CLASS -> listOfNotNull(c.venue, span).joinToString(" · ")
+            Commitment.Kind.ROUTINE -> listOfNotNull(span, c.venue?.lowercase()?.replace('_', ' '), c.note).joinToString(" · ")
+            Commitment.Kind.REMINDER -> "Reminder"
+            Commitment.Kind.DEADLINE -> "Due ${whenLabel(c.start, now)}"
+        }
+    }
+
+    /** "Bench press, incline dumbbell press and 3 more." */
+    private fun exerciseLine(exercises: List<String>): String {
+        if (exercises.isEmpty()) return ""
+        val named = exercises.take(2).mapIndexed { i, e -> if (i == 0) e else e.replaceFirstChar { it.lowercase() } }
+        val more = exercises.size - named.size
+        return named.joinToString(", ") + (if (more > 0) " and $more more" else "") + "."
+    }
+
+    /**
+     * "in 34 min" inside the hour, "at 13:00" later today, "tomorrow 13:00",
+     * then the day name, then the date.
+     */
+    fun countdown(at: ZonedDateTime, now: ZonedDateTime): String {
+        val local = at.withZoneSameInstant(now.zone)
+        val minutes = java.time.temporal.ChronoUnit.MINUTES.between(now, local)
+        val days = java.time.temporal.ChronoUnit.DAYS.between(now.toLocalDate(), local.toLocalDate())
+        return when {
+            days == 0L && minutes < 1 -> "now"
+            days == 0L && minutes < 60 -> "in $minutes min"
+            days == 0L -> "at ${local.format(CLOCK)}"
+            days == 1L -> "tomorrow ${local.format(CLOCK)}"
+            else -> whenLabel(local, now)
+        }
+    }
+
+    /** "in 3 days" for the list of what is ahead; "tomorrow" and "today" when it is that close. */
+    fun inDays(at: ZonedDateTime, now: ZonedDateTime): String {
+        val days = java.time.temporal.ChronoUnit.DAYS.between(now.toLocalDate(), at.withZoneSameInstant(now.zone).toLocalDate())
+        return when (days) {
+            0L -> "today"
+            1L -> "tomorrow"
+            else -> "in $days days"
+        }
+    }
+
+    // --- what each section of the screen shows ------------------------------------------
+
+    /** Still to come today, with anything in progress: the day's timeline. */
+    fun today(commitments: List<Commitment>, now: ZonedDateTime): List<Commitment> {
+        val endOfDay = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+        return commitments.filter { it.start.isBefore(endOfDay) }
+    }
+
+    /** The routine items worth seeing a day early: the workout, and the revision window. */
+    private val TOMORROW_ROUTINE = setOf("gym", "revision")
+
+    /**
+     * Tomorrow: its classes, reminders and deadlines, and from the routine
+     * only the gym and the revision — breakfast and bedtime happen every day
+     * and are said when they come, not the night before.
+     */
+    fun tomorrow(commitments: List<Commitment>, now: ZonedDateTime): List<Commitment> {
+        val day = now.toLocalDate().plusDays(1)
+        return commitments.filter {
+            it.start.withZoneSameInstant(now.zone).toLocalDate() == day && (it.kind != Commitment.Kind.ROUTINE || it.key in TOMORROW_ROUTINE)
+        }
+    }
+
+    /**
+     * Beyond tomorrow, inside [days]: deadlines and the reminders he set. A
+     * class on Friday is the timetable, not news, and does not belong here.
+     */
+    fun ahead(commitments: List<Commitment>, now: ZonedDateTime, days: Long = 14L): List<Commitment> {
+        val from = now.toLocalDate().plusDays(2)
+        val until = now.toLocalDate().plusDays(days + 1)
+        return commitments.filter {
+            val day = it.start.withZoneSameInstant(now.zone).toLocalDate()
+            !day.isBefore(from) && day.isBefore(until) && (it.kind == Commitment.Kind.DEADLINE || it.kind == Commitment.Kind.REMINDER)
+        }
+    }
+
     /** How a commitment reads in a sentence: "COSC 434", "Gym — Push", a reminder in his own words. */
     private fun phrase(c: Commitment): String =
         when (c.kind) {
@@ -222,17 +376,21 @@ object Headlines {
                     val leaveBy = next.start.minusMinutes(LEAVE_LEAD_MINUTES).withZoneSameInstant(now.zone)
                     if (onCampus || !leaveBy.isAfter(now)) where else "$where Leave by ${leaveBy.format(CLOCK)}.".trim()
                 }
-                Commitment.Kind.ROUTINE -> next.note?.let { it.replaceFirstChar { c -> c.uppercase() } + "." } ?: ""
+                Commitment.Kind.ROUTINE ->
+                    if (next.exercises.isNotEmpty()) exerciseLine(next.exercises)
+                    else next.note?.let { it.replaceFirstChar { c -> c.uppercase() } + "." } ?: ""
                 Commitment.Kind.DEADLINE -> "Due ${whenLabel(next.start, now)}."
                 Commitment.Kind.REMINDER -> ""
             }
-        // Then: the next two things on the same day, so the day has a shape.
         val day = next.start.withZoneSameInstant(now.zone).toLocalDate()
+        return listOf(first, thenLine(rest, day, now)).filter { it.isNotBlank() }.joinToString(" ")
+    }
+
+    /** "Then supper at 17:30, wind down at 21:30." — the next two things on the same day, so it has a shape. */
+    private fun thenLine(rest: List<Commitment>, day: LocalDate, now: ZonedDateTime): String {
         val sameDay = rest.filter { it.start.withZoneSameInstant(now.zone).toLocalDate() == day }.take(2)
-        val then =
-            if (sameDay.isEmpty()) ""
-            else "Then " + sameDay.joinToString(", ") { "${phrase(it).replaceFirstChar { c -> c.lowercase() }} at ${it.start.withZoneSameInstant(now.zone).format(CLOCK)}" } + "."
-        return listOf(first, then).filter { it.isNotBlank() }.joinToString(" ")
+        if (sameDay.isEmpty()) return ""
+        return "Then " + sameDay.joinToString(", ") { "${phrase(it).replaceFirstChar { c -> c.lowercase() }} at ${it.start.withZoneSameInstant(now.zone).format(CLOCK)}" } + "."
     }
 
     /** "SUNDAY · 10:26 · HOSTEL" — the kicker above the headline. */
