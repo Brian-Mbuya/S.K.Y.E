@@ -47,16 +47,17 @@ Android app targets the Dell's LAN IP via a **runtime-configurable** base URL
 (app setting, not a build constant). Render and Supabase are **not used**.
 See `docs/architecture.md`.
 
-**Jarvis School:** the product brief is `docs/JARVIS_SCHOOL_SPEC.md`. The order
-of operations is **`docs/AMBIENT_PIVOT.md`** (2026-09-19): no chat, every model
-call a background job, every screen reads local data. `ROADMAP_V4.md` and
-`ROADMAP.md` are the history of what was built and what each phase's bugs
-taught, not the plan. Decisions with
-consequences live in `docs/adr/` (ADR 0001), not in the decisions log below.
-
-**Jarvis is not a school app.** Academic is the first mature domain, not the
-product boundary. Shared infrastructure — tasks, reminders, Today, memory,
-timeline, the tool registry — must stay domain-neutral; see ROADMAP_V4 P4.
+**Jarvis v5 — life assistant.** The plan is **`docs/JARVIS_V5.md`** (2026-09-20):
+two sources of truth — commitments (timetable, deadlines, reminders, tasks) and
+signals (time, battery, place, screen, M-Pesa totals) — and a deterministic rule
+over each. No chat, no study features, no LLM on any path a human waits on, one
+screen plus a settings sheet, and Jarvis never asks the user to report on
+himself. The study tower (chat, ingest, questions, retrieval, planner, FSRS,
+the brief) is **unmounted, not deleted**: modules and migrations stay dormant.
+`docs/AMBIENT_PIVOT.md`, `docs/JARVIS_SCHOOL_SPEC.md`, `ROADMAP_V4.md` and
+`ROADMAP.md` are history — what was built and what each phase's bugs taught,
+not the plan. Decisions with consequences live in `docs/adr/` (ADR 0001), not
+in the decisions log below.
 
 ## Permission tiers
 READ (auto) | WRITE (auto + audit) | SENSITIVE (requires confirmation)

@@ -3,10 +3,10 @@ package com.jarvis.app.sensors
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AppOpsManager
+import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.pm.PackageManager
-import android.location.LocationManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
@@ -16,62 +16,27 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * Readers for the sensors beyond the battery (ambient pivot 3b–3c, under
- * Full Context Mode). Each returns the feature map for one context-bus
- * event, or null when the reading is unavailable — permission missing, radio
- * off, nothing known — because "unknown" is a real answer and zero is a lie.
+ * Readers for the signals beyond the battery (v5 phase 3). Each returns the
+ * feature map for one context-bus event, or null when the reading is
+ * unavailable — permission missing, radio off, nothing known — because
+ * "unknown" is a real answer and zero is a lie.
  *
- * Location and the network name go up raw now (ADR 0012, accepted): this is
- * the owner's own phone reporting to the owner's own server.
+ * No coordinates, ever: the place is the category the owner gave a Wi-Fi
+ * name, and the network name itself stays on the phone.
  */
 object Sensors {
-    // --- Wi-Fi ----------------------------------------------------------------------
+    // --- Place --------------------------------------------------------------------
+    /** The current network's name, or null when Android will not say. */
     @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")
-    fun readWifi(context: Context, placeFor: (String) -> String?): JsonObject? {
+    fun currentSsid(context: Context): String? {
         if (!has(context, Manifest.permission.ACCESS_FINE_LOCATION)) return null
         val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return null
-        if (!wifi.isWifiEnabled) return JsonObject(mapOf("wifi_on" to JsonPrimitive(false)))
-        val ssid = wifi.connectionInfo?.ssid?.trim('"')?.takeUnless { it.isBlank() || it == "<unknown ssid>" }
-        val map = mutableMapOf<String, JsonPrimitive>("wifi_on" to JsonPrimitive(true))
-        if (ssid != null) {
-            map["ssid"] = JsonPrimitive(ssid)
-            placeFor(ssid)?.let { map["place"] = JsonPrimitive(it) }
-        }
-        return JsonObject(map)
+        if (!wifi.isWifiEnabled) return null
+        return wifi.connectionInfo?.ssid?.trim('"')?.takeUnless { it.isBlank() || it == "<unknown ssid>" }
     }
 
-    // --- Location -------------------------------------------------------------------
-    @SuppressLint("MissingPermission")
-    fun readLocation(context: Context): JsonObject? {
-        if (!has(context, Manifest.permission.ACCESS_FINE_LOCATION)) return null
-        val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
-        val providers =
-            buildList {
-                if (Build.VERSION.SDK_INT >= 31) add(LocationManager.FUSED_PROVIDER)
-                add(LocationManager.GPS_PROVIDER)
-                add(LocationManager.NETWORK_PROVIDER)
-                add(LocationManager.PASSIVE_PROVIDER)
-            }
-        val best =
-            providers
-                .mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
-                .maxByOrNull { it.time }
-                ?: return JsonObject(mapOf("location_known" to JsonPrimitive(false)))
-        val ageMinutes = ((System.currentTimeMillis() - best.time) / 60_000L).toInt()
-        return JsonObject(
-            mapOf(
-                "location_known" to JsonPrimitive(true),
-                "lat" to JsonPrimitive(best.latitude),
-                "lon" to JsonPrimitive(best.longitude),
-                "accuracy_m" to JsonPrimitive(best.accuracy.toInt()),
-                "fix_age_minutes" to JsonPrimitive(ageMinutes),
-                "provider" to JsonPrimitive(best.provider ?: "unknown"),
-            )
-        )
-    }
-
-    // --- Usage -------------------------------------------------------------------------
+    // --- Usage --------------------------------------------------------------------
     /** The special-access grant, checked the way the OS checks it. */
     fun usageAccessGranted(context: Context): Boolean {
         val ops = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
@@ -87,8 +52,7 @@ object Sensors {
 
     /**
      * Minutes per category in the last [windowMinutes], plus the foreground
-     * app. `social_screen_minutes_30m` is the name the server's distraction
-     * rule already reads (DISTRACTION_MINUTES in candidates.py).
+     * app. Published on the `screen` source next to the on/off reading.
      */
     fun readUsage(context: Context, windowMinutes: Int = 30): JsonObject? {
         if (!usageAccessGranted(context)) return null
@@ -140,10 +104,43 @@ object Sensors {
         return "other"
     }
 
-    // --- Screen ----------------------------------------------------------------------
-    fun readScreen(context: Context): JsonObject {
+    // --- Screen -------------------------------------------------------------------
+    /** How far back to look for the last time the screen went dark. */
+    private const val SCREEN_LOOKBACK_MILLIS = 12 * 60 * 60 * 1000L
+
+    /**
+     * Whether the screen is on and, when the OS will say, for how long
+     * without a break. `screen_on_minutes` is what the server's break rule
+     * reads (v5 3c); it is left out rather than guessed when usage access is
+     * not granted or no on/off event is on record.
+     */
+    fun readScreen(context: Context, nowMillis: Long = System.currentTimeMillis()): JsonObject {
         val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        return JsonObject(mapOf("screen_on" to JsonPrimitive(power?.isInteractive ?: true)))
+        val on = power?.isInteractive ?: true
+        val map = mutableMapOf<String, JsonPrimitive>("screen_on" to JsonPrimitive(on))
+        if (on) {
+            screenOnSince(context, nowMillis)?.let { since ->
+                map["screen_on_minutes"] = JsonPrimitive(((nowMillis - since) / 60_000L).toInt().coerceAtLeast(0))
+            }
+        }
+        return JsonObject(map)
+    }
+
+    /** When the current screen-on session began, from the usage event log. */
+    private fun screenOnSince(context: Context, nowMillis: Long): Long? {
+        if (Build.VERSION.SDK_INT < 28 || !usageAccessGranted(context)) return null
+        val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
+        val events = runCatching { manager.queryEvents(nowMillis - SCREEN_LOOKBACK_MILLIS, nowMillis) }.getOrNull() ?: return null
+        val event = UsageEvents.Event()
+        var onSince: Long? = null
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            when (event.eventType) {
+                UsageEvents.Event.SCREEN_INTERACTIVE -> if (onSince == null) onSince = event.timeStamp
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE -> onSince = null
+            }
+        }
+        return onSince
     }
 
     fun has(context: Context, permission: String): Boolean =

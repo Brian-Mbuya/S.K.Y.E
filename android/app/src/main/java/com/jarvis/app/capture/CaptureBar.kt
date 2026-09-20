@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,7 +40,8 @@ import com.jarvis.app.ui.theme.JarvisColors
 import kotlinx.coroutines.delay
 
 /**
- * "Tell Jarvis anything…" — the one field, above the tab bar on every screen.
+ * "Tell Jarvis anything…" — the one field, fixed at the bottom of the one
+ * screen (v5). The only way data gets in.
  *
  * The parse renders as chips under the field before anything is saved, so
  * what Enter will do is visible first. Coral is reserved for the live save
@@ -56,7 +59,13 @@ fun CaptureBar(vm: CaptureViewModel) {
         }
     }
 
-    Column(Modifier.fillMaxWidth().background(JarvisColors.Background).padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(
+        Modifier.fillMaxWidth()
+            .background(JarvisColors.Background)
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
         Row(
             Modifier.fillMaxWidth().height(20.dp).padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),

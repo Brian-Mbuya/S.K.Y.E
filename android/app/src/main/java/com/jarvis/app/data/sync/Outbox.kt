@@ -7,9 +7,7 @@ import com.jarvis.app.data.remote.AssessmentCreate
 import com.jarvis.app.data.remote.ContextBatchIn
 import com.jarvis.app.data.remote.ContextEventIn
 import com.jarvis.app.data.remote.ReminderCreate
-import com.jarvis.app.data.remote.SessionFeedbackDto
 import com.jarvis.app.data.remote.TaskCreate
-import com.jarvis.app.data.remote.VerifyBatchIn
 import java.util.UUID
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -17,10 +15,10 @@ import kotlinx.serialization.json.Json
 /**
  * Writes the phone made while it could not reach the server.
  *
- * Offline visibility is only half of surviving a dead Dell. If tapping "Did it"
- * on a lecture-hall wifi drop silently does nothing, the planner never learns
- * from that hour and the user learns not to trust the button — so the outbox
- * preserves *continuity*, not just the ability to read.
+ * Offline visibility is only half of surviving a dead Dell. If a reminder
+ * typed on a lecture-hall wifi drop silently does nothing, the user learns not
+ * to trust the field — so the outbox preserves *continuity*, not just the
+ * ability to read.
  *
  * Every event carries a client-generated id and is replayed against an endpoint
  * that is idempotent on it (non-negotiable 6). That is what makes a retry safe:
@@ -30,29 +28,6 @@ import kotlinx.serialization.json.Json
 class Outbox(private val dao: OutboxDao) {
 
     private val json = Json { ignoreUnknownKeys = true }
-
-    @Serializable
-    private data class BlockFeedback(
-        val planItemId: String,
-        val outcome: String,
-        val actualMinutes: Int,
-    )
-
-    /** Queue what happened in a block. Safe to call whether or not the server is up. */
-    suspend fun queueBlockFeedback(planItemId: String, outcome: String, actualMinutes: Int) {
-        dao.enqueue(
-            OutboxEvent(
-                eventId = UUID.randomUUID().toString(),
-                type = TYPE_BLOCK_FEEDBACK,
-                payload =
-                    json.encodeToString(
-                        BlockFeedback.serializer(),
-                        BlockFeedback(planItemId, outcome, actualMinutes),
-                    ),
-                createdAt = System.currentTimeMillis(),
-            )
-        )
-    }
 
     /**
      * Queue a capture-bar reminder. The outbox event id travels as the
@@ -96,17 +71,13 @@ class Outbox(private val dao: OutboxDao) {
         )
     }
 
-    /**
-     * A question swiped right on the deck. Verification is idempotent on the
-     * server, so a swipe made on a dead link is safe to replay later — and it
-     * must be queued, because the planner's next block depends on the count.
-     */
-    suspend fun queueVerify(questionId: String) {
+    /** A task ticked off. Completing twice is the same completion server-side. */
+    suspend fun queueTaskComplete(taskId: String) {
         dao.enqueue(
             OutboxEvent(
                 eventId = UUID.randomUUID().toString(),
-                type = TYPE_QUESTION_VERIFY,
-                payload = json.encodeToString(VerifyBatchIn.serializer(), VerifyBatchIn(listOf(questionId))),
+                type = TYPE_TASK_COMPLETE,
+                payload = taskId,
                 createdAt = System.currentTimeMillis(),
             )
         )
@@ -163,19 +134,6 @@ class Outbox(private val dao: OutboxDao) {
     private suspend fun deliver(api: JarvisApi, auth: String, event: OutboxEvent): Delivery =
         try {
             when (event.type) {
-                TYPE_BLOCK_FEEDBACK -> {
-                    val body =
-                        json.decodeFromString(BlockFeedback.serializer(), event.payload)
-                    api.recordBlock(
-                        auth,
-                        body.planItemId,
-                        SessionFeedbackDto(
-                            outcome = body.outcome,
-                            actualMinutes = body.actualMinutes,
-                        ),
-                    )
-                    Delivery.ACCEPTED
-                }
                 TYPE_REMINDER_CREATE -> {
                     val body = json.decodeFromString(ReminderCreate.serializer(), event.payload)
                     api.createReminder(auth, body)
@@ -196,9 +154,8 @@ class Outbox(private val dao: OutboxDao) {
                     api.publishContext(auth, ContextBatchIn(events = listOf(body)))
                     Delivery.ACCEPTED
                 }
-                TYPE_QUESTION_VERIFY -> {
-                    val body = json.decodeFromString(VerifyBatchIn.serializer(), event.payload)
-                    api.verifyQuestions(auth, body)
+                TYPE_TASK_COMPLETE -> {
+                    api.completeTask(auth, event.payload)
                     Delivery.ACCEPTED
                 }
                 // A type this build does not understand was queued by a newer
@@ -216,11 +173,10 @@ class Outbox(private val dao: OutboxDao) {
         }
 
     private companion object {
-        const val TYPE_BLOCK_FEEDBACK = "block_feedback"
         const val TYPE_REMINDER_CREATE = "reminder_create"
         const val TYPE_TASK_CREATE = "task_create"
+        const val TYPE_TASK_COMPLETE = "task_complete"
         const val TYPE_ASSESSMENT_CREATE = "assessment_create"
         const val TYPE_CONTEXT_EVENT = "context_event"
-        const val TYPE_QUESTION_VERIFY = "question_verify"
     }
 }

@@ -1,0 +1,159 @@
+package com.jarvis.app.ui
+
+import com.jarvis.app.data.local.CachedAssessment
+import com.jarvis.app.data.local.CachedSlot
+import com.jarvis.app.data.local.ReminderEventEntity
+import com.jarvis.app.data.remote.LearningLogDto
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The sentence at the top of the screen is arithmetic over the commitments.
+ * These pin the wording: it is what Brian reads every day, and it must be
+ * right with the Dell switched off.
+ */
+class HeadlineTest {
+    private val nairobi = ZoneId.of("Africa/Nairobi")
+
+    // Sunday 20 September 2026, 10:26.
+    private val sunday = ZonedDateTime.of(2026, 9, 20, 10, 26, 0, 0, nairobi)
+
+    private fun slot(weekday: Int, start: String, end: String, code: String, venue: String?) =
+        CachedSlot(
+            id = "$code-$weekday",
+            courseId = code,
+            courseCode = code,
+            courseTitle = code,
+            weekday = weekday,
+            startTime = start,
+            endTime = end,
+            venue = venue,
+            tz = "Africa/Nairobi",
+        )
+
+    private val week =
+        listOf(
+            slot(0, "13:00", "16:00", "COSC 434", "SRP R403"),
+            slot(1, "07:00", "10:00", "COSC 472", "BSR401"),
+            slot(4, "07:00", "10:00", "COSC 451", "BSL303"),
+        )
+
+    private fun reminder(at: ZonedDateTime, title: String) =
+        ReminderEventEntity(
+            id = title,
+            alarmId = 1,
+            kind = "reminder",
+            channel = "reminders",
+            fireAt = at.toInstant().toEpochMilli(),
+            title = title,
+            body = "",
+            exact = false,
+            deepLink = "",
+        )
+
+    @Test
+    fun `a sunday reads as nothing until monday`() {
+        val h = Headlines.compose(Headlines.upcoming(week, emptyList(), emptyList(), sunday), sunday, "HOSTEL")
+        assertEquals("Nothing until Monday 13:00.", h.sentence)
+        assertEquals("COSC 434 at SRP R403. Leave by 12:40.", h.consequence)
+        assertFalse(h.live)
+    }
+
+    @Test
+    fun `on campus there is no trip to make`() {
+        val monday = sunday.plusDays(1).withHour(11)
+        val h = Headlines.compose(Headlines.upcoming(week, emptyList(), emptyList(), monday), monday, "LIBRARY")
+        assertEquals("Nothing until 13:00.", h.sentence)
+        assertEquals("COSC 434 at SRP R403.", h.consequence)
+    }
+
+    @Test
+    fun `a class in progress is the one live state`() {
+        val monday = sunday.plusDays(1).withHour(14)
+        val h = Headlines.compose(Headlines.upcoming(week, emptyList(), emptyList(), monday), monday, "LECTURE_HALL")
+        assertEquals("COSC 434 now, until 16:00.", h.sentence)
+        assertTrue(h.live)
+    }
+
+    @Test
+    fun `a reminder sooner than the class wins`() {
+        val call = reminder(sunday.withHour(19).withMinute(0), "Call mum")
+        val h = Headlines.compose(Headlines.upcoming(week, listOf(call), emptyList(), sunday), sunday, null)
+        assertEquals("Nothing until 19:00.", h.sentence)
+        assertEquals("Reminder: Call mum.", h.consequence)
+    }
+
+    @Test
+    fun `a deadline with no time is due at the end of its day`() {
+        val cat = CachedAssessment(
+            id = "cat",
+            courseCode = "COSC 451",
+            kind = "CAT",
+            title = null,
+            assessmentDate = "2026-09-20",
+            dueTime = null,
+            weight = null,
+        )
+        val h = Headlines.compose(Headlines.upcoming(emptyList(), emptyList(), listOf(cat), sunday), sunday, null)
+        assertEquals("Nothing until 23:59.", h.sentence)
+        assertEquals("COSC 451 CAT due.", h.consequence)
+    }
+
+    @Test
+    fun `an empty calendar is a calm sentence not an error`() {
+        val h = Headlines.compose(emptyList(), sunday, null)
+        assertEquals("Nothing planned.", h.sentence)
+    }
+
+    @Test
+    fun `the kicker is the day the time and the place`() {
+        assertEquals("SUNDAY · 10:26 · HOSTEL", Headlines.kicker(sunday, "HOSTEL"))
+        assertEquals("SUNDAY · 10:26", Headlines.kicker(sunday, null))
+        assertEquals("SUNDAY · 10:26 · LECTURE HALL", Headlines.kicker(sunday, "LECTURE_HALL"))
+    }
+
+    @Test
+    fun `days inside the week are named and a far date is dated`() {
+        assertEquals("Tuesday 07:00", Headlines.whenLabel(sunday.plusDays(2).withHour(7).withMinute(0), sunday))
+        assertEquals("3 Oct 09:00", Headlines.whenLabel(ZonedDateTime.of(2026, 10, 3, 9, 0, 0, 0, nairobi), sunday))
+    }
+
+    private fun spoke(at: ZonedDateTime, action: String = "CHARGE_NOW") =
+        LearningLogDto(id = "$action-${at.toEpochSecond()}", at = at.toOffsetDateTime().toString(), action = action, spoke = true)
+
+    private fun silent(at: ZonedDateTime) =
+        LearningLogDto(id = "s-${at.toEpochSecond()}", at = at.toOffsetDateTime().toString(), action = "DO_NOTHING", spoke = false)
+
+    @Test
+    fun `the jarvis line counts what was said not what was checked`() {
+        val log = listOf(silent(sunday.minusMinutes(5)), spoke(sunday.withHour(9).withMinute(59)), silent(sunday.minusHours(2)))
+        assertEquals("Quiet so far — one thing said today, at 09:59.", Headlines.jarvisLine(log, sunday, null))
+        val two = log + spoke(sunday.withHour(10).withMinute(5), "UNPLUG")
+        assertEquals("Two things said today, the last at 10:05.", Headlines.jarvisLine(two, sunday, null))
+        assertEquals("Quiet so far — nothing has needed you today.", Headlines.jarvisLine(listOf(silent(sunday)), sunday, null))
+    }
+
+    @Test
+    fun `yesterday's nudge is not today's`() {
+        val log = listOf(spoke(sunday.minusDays(1)))
+        assertEquals("Quiet so far — nothing has needed you today.", Headlines.jarvisLine(log, sunday, null))
+    }
+
+    @Test
+    fun `an unreachable dell is said plainly`() {
+        assertEquals("Jarvis hasn't checked in yet.", Headlines.jarvisLine(null, sunday, null))
+        val heard = sunday.minusHours(1).toInstant().toEpochMilli()
+        assertEquals("Can't reach Jarvis — last heard at 09:26.", Headlines.jarvisLine(null, sunday, heard))
+    }
+
+    @Test
+    fun `a class that ended today is next week's`() {
+        val mondayEvening = sunday.plusDays(1).withHour(17)
+        val next = Headlines.classes(listOf(week[0]), mondayEvening).single()
+        assertEquals(mondayEvening.plusWeeks(1).toLocalDate(), next.start.toLocalDate())
+    }
+}
