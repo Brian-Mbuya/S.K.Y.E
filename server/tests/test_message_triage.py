@@ -77,3 +77,9 @@ def test_safaricom_is_not_a_person_to_reply_to() -> None:
         "New M-PESA balance is Ksh315.40. Transaction cost, Ksh5.00.",
     )
     assert not result.important
+    bank = triage(
+        sms,
+        "Equity Bank",
+        "Confirmed. Payment of KES 230.00 to Account 0740833156 on 20/09/26 at 2:04 PM. Available balance KES 12.50",
+    )
+    assert not bank.important
