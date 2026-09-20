@@ -84,7 +84,7 @@ class HeadlineTest {
         val call = reminder(sunday.withHour(19).withMinute(0), "Call mum")
         val h = Headlines.compose(Headlines.upcoming(week, listOf(call), emptyList(), sunday), sunday, null)
         assertEquals("Nothing until 19:00.", h.sentence)
-        assertEquals("Reminder: Call mum.", h.consequence)
+        assertEquals("Reminder at 19:00 — “Call mum”.", h.consequence)
     }
 
     @Test
@@ -100,7 +100,7 @@ class HeadlineTest {
         )
         val h = Headlines.compose(Headlines.upcoming(emptyList(), emptyList(), listOf(cat), sunday), sunday, null)
         assertEquals("Nothing until 23:59.", h.sentence)
-        assertEquals("COSC 451 CAT due.", h.consequence)
+        assertEquals("COSC 451 CAT due 23:59.", h.consequence)
     }
 
     @Test

@@ -88,6 +88,14 @@ class MpesaTest {
         assertEquals("fuliza_repay", t.kind)
         assertEquals(0.0, t.fulizaOutstandingKes!!, 0.001)
         assertEquals(10.0, t.balanceKes!!, 0.001)
+        // The real one, 20 Sep 18:17: the balance printed without "Ksh".
+        val real =
+            parse(
+                "UIK8971J9E Confirmed. Ksh 36.97 from your M-PESA has been used to fully pay your outstanding Fuliza M-PESA. " +
+                    "Available Fuliza M-PESA limit is Ksh 300.00. Your M-PESA balance is 463.03."
+            )
+        assertEquals(463.03, real.balanceKes!!, 0.001)
+        assertEquals(0.0, real.fulizaOutstandingKes!!, 0.001)
     }
 
     @Test

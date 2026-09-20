@@ -45,6 +45,7 @@ class JarvisNotificationListener : NotificationListenerService() {
         scope.launch {
             val store = app.container.sensors
             if (money != null && store.isEnabled(Sensor.MPESA)) {
+                app.container.database.ledgerDao().put(listOf(Money.row(money, sbn.postTime)))
                 app.container.outbox.queueContext(
                     ContextEventIn(
                         eventId = "mpesa-${money.code}",

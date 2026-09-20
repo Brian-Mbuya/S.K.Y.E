@@ -38,8 +38,11 @@ import androidx.room.RoomDatabase
             CachedConversation::class,
             CachedCapability::class,
             CachedTask::class,
+            LedgerRow::class,
+            ReadingRow::class,
+            DecisionRow::class,
         ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class JarvisDatabase : RoomDatabase() {
@@ -56,4 +59,10 @@ abstract class JarvisDatabase : RoomDatabase() {
     abstract fun survivalDao(): SurvivalDao
 
     abstract fun taskDao(): TaskDao
+
+    abstract fun ledgerDao(): LedgerDao
+
+    abstract fun readingDao(): ReadingDao
+
+    abstract fun decisionDao(): DecisionDao
 }

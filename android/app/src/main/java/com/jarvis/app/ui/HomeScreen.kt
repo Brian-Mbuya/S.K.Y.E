@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -34,7 +36,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,19 +45,24 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.JarvisApp
+import com.jarvis.app.data.remote.ImportantMessageDto
 import com.jarvis.app.data.sync.ServerFeatures
+import com.jarvis.app.sensors.Money
+import com.jarvis.app.sensors.MoneySummary
+import com.jarvis.app.sensors.Pace
 import com.jarvis.app.ui.theme.JarvisColors
 import java.time.ZonedDateTime
 import kotlinx.coroutines.delay
 
 /**
- * The one screen (v5 phase 4), top to bottom: the headline, the alerts, the
- * day's one list, and one line about what Jarvis did. The capture bar sits
- * under it, fixed, owned by the activity.
+ * The one screen (v5), top to bottom: the headline, the alerts, what is
+ * coming, what is left of today, the money, the messages, and one line about
+ * what Jarvis did. The capture bar sits under it, fixed, owned by the activity.
  *
- * Everything here is read from the phone; nothing waits on the Dell. Serif is
- * the only display type and appears once. Coral is reserved for live state —
- * a class happening right now — and the save button on the bar.
+ * One type system: serif once, for the headline; sans for everything else at
+ * three sizes (14.5 body, 12.5 meta, 11.5 kickers); monospace only for
+ * numbers that line up. One accent — coral — for the mark, a live class, and
+ * the save button. Green, amber and red say only good, watch, over.
  */
 @Composable
 fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit) {
@@ -71,8 +77,6 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit) {
             vm.tick(ZonedDateTime.now())
         }
     }
-    // Coming back from the settings sheet or the launcher: the timetable may
-    // have been imported or a place named, so read the phone again.
     val lifecycle = LocalLifecycleOwner.current
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) vm.load() }
@@ -92,64 +96,34 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit) {
             HeadlineBlock(state)
             state.alerts.forEach { alert -> AlertCard(alert) { vm.dismiss(alert) } }
 
-            SectionHeader("TODAY")
-            if (state.rows.isEmpty()) {
-                Text(
-                    "Nothing on the list.",
-                    fontSize = 13.sp,
-                    color = JarvisColors.TextFaint,
-                    modifier = Modifier.padding(vertical = 10.dp),
-                )
-            }
-            state.rows.forEachIndexed { index, row ->
-                ListRow(row, last = index == state.rows.lastIndex) { vm.completeTask(row.id) }
+            if (state.upcoming.isNotEmpty()) {
+                SectionHeader("UPCOMING")
+                state.upcoming.forEachIndexed { index, row -> ListRow(row, last = index == state.upcoming.lastIndex) {} }
             }
 
-            state.money?.let { money -> MoneyBlock(money) }
+            SectionHeader("TODAY")
+            if (state.today.isEmpty()) {
+                Muted("Nothing more today.")
+            }
+            state.today.forEachIndexed { index, row -> ListRow(row, last = index == state.today.lastIndex) { vm.completeTask(row.id) } }
+
+            state.money?.let { MoneyBlock(it) }
 
             if (state.messages.isNotEmpty()) {
                 SectionHeader("MESSAGES")
                 state.messages.forEachIndexed { index, message ->
-                    MessageRow(message, last = index == state.messages.lastIndex) {
-                        message.suggestedCapture?.let(onCapture)
-                    }
+                    MessageRow(message, last = index == state.messages.lastIndex) { message.suggestedCapture?.let(onCapture) }
                 }
             }
 
             SectionHeader("JARVIS")
-            Text(
-                state.jarvisLine,
-                fontSize = 13.sp,
-                lineHeight = 20.sp,
-                color = JarvisColors.TextFaint,
-                modifier = Modifier.padding(top = 10.dp),
-            )
+            Text(state.jarvisLine, fontSize = 13.sp, lineHeight = 20.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 10.dp))
             when {
-                state.needsToken ->
-                    Text(
-                        "Not connected to the Dell yet — set its address and token behind the gear.",
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        color = JarvisColors.Warn,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                state.serverMissing.isNotEmpty() ->
-                    Text(
-                        ServerFeatures.describe(state.serverMissing),
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        color = JarvisColors.Warn,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                state.status.pendingWrites > 0 ->
-                    Text(
-                        "${state.status.pendingWrites} thing(s) typed here still to reach the Dell.",
-                        fontSize = 12.5.sp,
-                        color = JarvisColors.TextFaint,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
+                state.needsToken -> Note("Not connected to the Dell yet — set its address and token behind the gear. Jarvis still runs here.", JarvisColors.Warn)
+                state.serverMissing.isNotEmpty() -> Note(ServerFeatures.describe(state.serverMissing), JarvisColors.Warn)
+                state.status.pendingWrites > 0 -> Note("${state.status.pendingWrites} thing(s) waiting to reach the Dell — they will, when it is back.", JarvisColors.TextFaint)
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(28.dp))
         }
 
         state.toast?.let { message ->
@@ -169,29 +143,16 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit) {
     }
 }
 
+// --- pieces ---------------------------------------------------------------------------
+
 @Composable
 private fun TopMark(onOpenSettings: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(JarvisColors.Accent))
         Spacer(Modifier.width(9.dp))
-        Text(
-            "JARVIS",
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 12.sp,
-            letterSpacing = 3.sp,
-            color = JarvisColors.TextMuted,
-            modifier = Modifier.weight(1f),
-        )
+        Text("JARVIS", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 3.sp, color = JarvisColors.TextMuted, modifier = Modifier.weight(1f))
         Box(Modifier.size(32.dp).clip(CircleShape).clickable { onOpenSettings() }, contentAlignment = Alignment.Center) {
-            androidx.compose.material3.Icon(
-                JarvisIcons.Settings,
-                contentDescription = "Settings",
-                tint = JarvisColors.TextFaint,
-                modifier = Modifier.size(20.dp),
-            )
+            Icon(JarvisIcons.Settings, contentDescription = "Settings", tint = JarvisColors.TextFaint, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -200,15 +161,24 @@ private fun TopMark(onOpenSettings: () -> Unit) {
 private fun HeadlineBlock(state: HomeUiState) {
     val headline = state.headline
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 18.dp)) {
-        Text(state.kicker, fontSize = 12.sp, letterSpacing = 0.7.sp, color = JarvisColors.TextFaint)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(state.kicker, fontSize = 12.sp, letterSpacing = 0.7.sp, color = JarvisColors.TextFaint, modifier = Modifier.weight(1f))
+            state.battery?.let { b ->
+                val tint = if (b.charging) JarvisColors.Ok else if (b.pct <= 20) JarvisColors.Danger else JarvisColors.TextFaint
+                Text(
+                    "${b.pct}%" + if (b.charging) " ⚡" else "",
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = tint,
+                )
+            }
+        }
         Spacer(Modifier.height(7.dp))
         if (headline != null) {
             Text(
                 buildAnnotatedString {
                     append(headline.lead)
-                    withStyle(SpanStyle(color = if (headline.live) JarvisColors.Accent else JarvisColors.Text)) {
-                        append(headline.highlight)
-                    }
+                    withStyle(SpanStyle(color = if (headline.live) JarvisColors.Accent else JarvisColors.Text)) { append(headline.highlight) }
                     append(headline.tail)
                 },
                 fontFamily = FontFamily.Serif,
@@ -242,42 +212,104 @@ private fun AlertCard(alert: Alert, onDismiss: () -> Unit) {
                 Text(alert.detail, fontSize = 12.5.sp, lineHeight = 17.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 2.dp))
             }
         }
-        Text(
-            "✕",
-            fontSize = 15.sp,
-            color = JarvisColors.TextFaint,
-            modifier = Modifier.clickable { onDismiss() }.padding(start = 10.dp, end = 2.dp),
-        )
+        Text("✕", fontSize = 15.sp, color = JarvisColors.TextFaint, modifier = Modifier.clickable { onDismiss() }.padding(start = 10.dp, end = 2.dp))
     }
 }
 
+@Composable
+private fun SectionHeader(title: String) {
+    Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, fontSize = 11.5.sp, letterSpacing = 0.7.sp, color = JarvisColors.TextFaint)
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f).height(1.dp).background(JarvisColors.HairlineSoft))
+    }
+}
+
+@Composable
+private fun Muted(text: String) {
+    Text(text, fontSize = 13.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(vertical = 10.dp))
+}
+
+@Composable
+private fun Note(text: String, tint: Color) {
+    Text(text, fontSize = 12.5.sp, lineHeight = 18.sp, color = tint, modifier = Modifier.padding(top = 6.dp))
+}
+
+@Composable
+private fun Hairline() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(JarvisColors.HairlineSoft))
+}
+
+@Composable
+private fun ListRow(row: Row, last: Boolean, onTick: () -> Unit) {
+    Column {
+        Row(
+            Modifier.fillMaxWidth().then(if (row.fixed) Modifier else Modifier.clickable { onTick() }).padding(vertical = 11.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Text(row.time, fontSize = 13.sp, color = JarvisColors.TextFaint, fontFamily = FontFamily.Monospace, modifier = Modifier.width(44.dp).padding(top = 1.dp))
+            if (row.fixed) {
+                // A commitment is a fact, not a chore: a diamond, not a box.
+                Text("◆", fontSize = 12.sp, color = JarvisColors.TextFaint, modifier = Modifier.width(19.dp).padding(top = 2.dp))
+            } else {
+                Box(Modifier.size(19.dp).clip(RoundedCornerShape(6.dp)).border(1.5.dp, JarvisColors.Hairline, RoundedCornerShape(6.dp)))
+            }
+            Spacer(Modifier.width(11.dp))
+            Column(Modifier.weight(1f)) {
+                Text(row.title, fontSize = 14.5.sp, color = JarvisColors.Text)
+                if (row.meta.isNotBlank() || row.pill.isNotBlank()) {
+                    Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (row.meta.isNotBlank()) Text(row.meta, fontSize = 12.5.sp, color = JarvisColors.TextFaint)
+                        if (row.pill.isNotBlank()) Pill(row.pill, if (row.pill == "due") JarvisColors.Danger else JarvisColors.Warn)
+                    }
+                }
+            }
+        }
+        if (!last) Hairline()
+    }
+}
+
+@Composable
+private fun Pill(text: String, tint: Color) {
+    Text(
+        text,
+        fontSize = 11.sp,
+        color = tint,
+        modifier = Modifier.border(1.dp, tint.copy(alpha = 0.4f), RoundedCornerShape(20.dp)).padding(horizontal = 7.dp, vertical = 1.dp),
+    )
+}
+
 /**
- * The position, said plainly: what he has after Fuliza, what went out this
- * week against his usual. Facts from the ledger, not advice.
+ * Money, as two budget lines and the position. The bar is the pace: green
+ * inside the budget, amber when on course to overstep it, red once over.
+ * Large one-offs — fees, a Sacco withdrawal — are named and kept out of the
+ * bars, because a KSh 19,000 paybill is not "today's spending".
  */
 @Composable
-private fun MoneyBlock(money: com.jarvis.app.data.remote.FinanceSummaryDto) {
+private fun MoneyBlock(money: MoneySummary) {
     SectionHeader("MONEY")
-    val have = money.effectiveKes
-    val line1 =
+    val have = money.position.effectiveKes
+    val fuliza = money.position.fulizaOutstandingKes
+    val positionLine =
         when {
             have == null -> "No M-Pesa message read yet."
-            money.fulizaOutstandingKes > 0 ->
-                "KSh ${"%,.0f".format(money.balanceKes ?: 0.0)} · Fuliza KSh ${"%,.0f".format(money.fulizaOutstandingKes)} owed" +
-                    (money.fulizaDue?.let { " by $it" } ?: "")
-            else -> "KSh ${"%,.0f".format(have)} on M-Pesa"
-        }
-    val usual = money.usualWeekOutKes
-    val line2 =
-        buildString {
-            append("KSh ${"%,.0f".format(money.week.outKes)} out this week")
-            if (usual != null) append(" · usual KSh ${"%,.0f".format(usual)}")
-            else if (money.weeksKnown > 0) append(" · ${money.weeksKnown} week(s) known, no usual yet")
+            fuliza > 0 -> "${Money.format(maxOf(money.position.balanceKes ?: 0.0, 0.0))} · Fuliza ${Money.format(fuliza)} owed" + (money.position.fulizaDue?.let { " by $it" } ?: "")
+            else -> "${Money.format(have)} on M-Pesa"
         }
     val low = have != null && have < 200
-    Text(line1, fontSize = 14.5.sp, color = if (low) JarvisColors.Warn else JarvisColors.Text, modifier = Modifier.padding(top = 10.dp))
-    Text(line2, fontSize = 12.5.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 2.dp))
-    val top = money.week.byKind.entries.take(3)
+    Text(positionLine, fontSize = 14.5.sp, color = if (low) JarvisColors.Warn else JarvisColors.Text, modifier = Modifier.padding(top = 10.dp))
+    BudgetLine("Today", money.today)
+    BudgetLine("This week", money.week)
+    if (money.oneOffs.isNotEmpty()) {
+        Text(
+            "One-offs, not counted: " + money.oneOffs.take(2).joinToString(" · ") { (kind, who, amount) -> "${Money.format(amount)} ${who ?: kind}" },
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            color = JarvisColors.TextFaint,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
+    val top = money.byKindThisWeek.entries.take(3)
     if (top.isNotEmpty()) {
         Text(
             top.joinToString(" · ") { "${it.key} ${"%,.0f".format(it.value)}" },
@@ -289,9 +321,37 @@ private fun MoneyBlock(money: com.jarvis.app.data.remote.FinanceSummaryDto) {
     }
 }
 
+@Composable
+private fun BudgetLine(label: String, pace: Pace) {
+    val tint =
+        when {
+            pace.over -> JarvisColors.Danger
+            pace.onCourseToOverstep -> JarvisColors.Warn
+            else -> JarvisColors.Ok
+        }
+    val fill = pace.ratio.coerceIn(0.0, 1.0).toFloat()
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, fontSize = 12.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.weight(1f))
+            Text(
+                "${Money.format(pace.spentKes)} of ${Money.format(pace.budgetKes)}",
+                fontSize = 12.5.sp,
+                fontFamily = FontFamily.Monospace,
+                color = if (pace.over) JarvisColors.Danger else JarvisColors.TextMuted,
+            )
+        }
+        Box(Modifier.fillMaxWidth().padding(top = 5.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(JarvisColors.Surface3)) {
+            if (fill > 0f) Box(Modifier.fillMaxHeight().fillMaxWidth(fill).background(tint))
+        }
+        if (pace.onCourseToOverstep && !pace.over) {
+            Text("At this rate: ${Money.format(pace.projectedKes)}", fontSize = 11.5.sp, color = JarvisColors.Warn, modifier = Modifier.padding(top = 3.dp))
+        }
+    }
+}
+
 /** A message worth a line; a tap types its deadline into the capture bar. */
 @Composable
-private fun MessageRow(message: com.jarvis.app.data.remote.ImportantMessageDto, last: Boolean, onTap: () -> Unit) {
+private fun MessageRow(message: ImportantMessageDto, last: Boolean, onTap: () -> Unit) {
     Column {
         Row(
             Modifier.fillMaxWidth().clickable(enabled = message.suggestedCapture != null) { onTap() }.padding(vertical = 10.dp),
@@ -304,73 +364,9 @@ private fun MessageRow(message: com.jarvis.app.data.remote.ImportantMessageDto, 
                     color = JarvisColors.TextFaint,
                 )
                 Text(message.text.take(140), fontSize = 14.sp, lineHeight = 19.sp, color = JarvisColors.Text, modifier = Modifier.padding(top = 2.dp))
-                message.suggestedCapture?.let {
-                    Text("＋ $it", fontSize = 12.5.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 4.dp))
-                }
+                message.suggestedCapture?.let { Text("＋ $it", fontSize = 12.5.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 4.dp)) }
             }
         }
-        if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(JarvisColors.HairlineSoft))
+        if (!last) Hairline()
     }
-}
-
-@Composable
-private fun SectionHeader(title: String) {
-    Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, fontSize = 11.5.sp, letterSpacing = 0.7.sp, color = JarvisColors.TextFaint)
-        Spacer(Modifier.width(10.dp))
-        Box(Modifier.weight(1f).height(1.dp).background(JarvisColors.HairlineSoft))
-    }
-}
-
-@Composable
-private fun ListRow(row: Row, last: Boolean, onTick: () -> Unit) {
-    Column {
-        Row(
-            Modifier.fillMaxWidth()
-                .then(if (row.fixed) Modifier else Modifier.clickable { onTick() })
-                .padding(vertical = 11.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Text(
-                row.time,
-                fontSize = 13.sp,
-                color = JarvisColors.TextFaint,
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier.width(44.dp).padding(top = 1.dp),
-            )
-            if (row.fixed) {
-                // A commitment is a fact, not a chore: a diamond, not a box.
-                Text("◆", fontSize = 12.sp, color = JarvisColors.TextFaint, modifier = Modifier.width(19.dp).padding(top = 2.dp))
-            } else {
-                Box(
-                    Modifier.size(19.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .border(1.5.dp, JarvisColors.Hairline, RoundedCornerShape(6.dp))
-                )
-            }
-            Spacer(Modifier.width(11.dp))
-            Column(Modifier.weight(1f)) {
-                Text(row.title, fontSize = 14.5.sp, color = JarvisColors.Text, textDecoration = TextDecoration.None)
-                if (row.meta.isNotBlank() || row.pill.isNotBlank()) {
-                    Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (row.meta.isNotBlank()) Text(row.meta, fontSize = 12.5.sp, color = JarvisColors.TextFaint)
-                        if (row.pill.isNotBlank()) Pill(row.pill, if (row.pill == "due") JarvisColors.Danger else JarvisColors.Warn)
-                    }
-                }
-            }
-        }
-        if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(JarvisColors.HairlineSoft))
-    }
-}
-
-@Composable
-private fun Pill(text: String, tint: Color) {
-    Text(
-        text,
-        fontSize = 11.sp,
-        color = tint,
-        modifier =
-            Modifier.border(1.dp, tint.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
-                .padding(horizontal = 7.dp, vertical = 1.dp),
-    )
 }
