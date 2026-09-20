@@ -26,8 +26,13 @@ import kotlinx.serialization.json.jsonPrimitive
  *
  * Pure Kotlin so a week can be laid out on the JVM and argued with.
  */
+/** One session of the split: its name and the exercises, in order. */
+data class Workout(val name: String, val exercises: List<String>)
+
 data class Routine(
     val gymDays: Set<DayOfWeek> = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY, DayOfWeek.SATURDAY),
+    /** Push / Pull / Legs + Core, twice a week each; Sunday rest. */
+    val gymSplit: Map<DayOfWeek, Workout> = DEFAULT_SPLIT,
     val gymStart: LocalTime = LocalTime.of(6, 0),
     val gymMinutes: Int = 60,
     val wakeTarget: LocalTime = LocalTime.of(6, 30),
@@ -42,6 +47,27 @@ data class Routine(
         mapOf("gym" to "GYM", "breakfast" to "HOSTEL", "supper" to "HOSTEL", "sleep" to "HOSTEL", "revision" to "LIBRARY"),
 ) {
     companion object {
+        val PUSH =
+            Workout(
+                "Push",
+                listOf("Bench press", "Incline dumbbell press", "Seated dumbbell shoulder press", "Lateral raises", "Low-cable overhead triceps extension"),
+            )
+        val PULL =
+            Workout(
+                "Pull",
+                listOf("Lat pulldown / assisted pull-ups", "Seated cable row", "Chest-supported dumbbell row", "Face pulls / reverse fly", "Dumbbell curls", "Hammer curls"),
+            )
+        val LEGS_CORE =
+            Workout(
+                "Legs + Core",
+                listOf("Squats / leg press", "Romanian deadlift", "Walking lunges", "Leg curl", "Leg extension", "Calf raises", "Hanging knee raises", "Plank"),
+            )
+        val DEFAULT_SPLIT: Map<DayOfWeek, Workout> =
+            mapOf(
+                DayOfWeek.MONDAY to PUSH, DayOfWeek.TUESDAY to PULL, DayOfWeek.WEDNESDAY to LEGS_CORE,
+                DayOfWeek.THURSDAY to PUSH, DayOfWeek.FRIDAY to PULL, DayOfWeek.SATURDAY to LEGS_CORE,
+            )
+
         /** The seed file's shape, as the Dell serves it back; anything missing keeps the default. */
         fun fromJson(raw: String): Routine {
             val json = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return Routine()
@@ -52,12 +78,27 @@ data class Routine(
             val gym = obj(json, "gym")
             val days =
                 arr(gym, "days")?.mapNotNull { DAY_CODES[it.jsonPrimitive.content.uppercase().take(3)] }?.toSet()?.takeIf { it.isNotEmpty() } ?: base.gymDays
+            val workouts =
+                obj(gym, "workouts")?.mapNotNull { (key, value) ->
+                    val w = value as? JsonObject ?: return@mapNotNull null
+                    val name = str(w, "name") ?: key
+                    val exercises = arr(w, "exercises")?.map { it.jsonPrimitive.content } ?: emptyList()
+                    key to Workout(name, exercises)
+                }?.toMap() ?: emptyMap()
+            val split =
+                obj(gym, "split")?.mapNotNull { (day, value) ->
+                    val code = DAY_CODES[day.uppercase().take(3)] ?: return@mapNotNull null
+                    val id = (value as? JsonPrimitive)?.content ?: return@mapNotNull null
+                    val workout = workouts[id] ?: return@mapNotNull null
+                    code to workout
+                }?.toMap()?.takeIf { it.isNotEmpty() } ?: base.gymSplit
             val morning = obj(json, "morning")
             val night = obj(json, "night")
             val meals = obj(json, "meals")
             val rules = obj(json, "location_rules")
             return Routine(
                 gymDays = days,
+                gymSplit = split,
                 wakeTarget = str(morning, "wake_target")?.let { clock(it) } ?: base.wakeTarget,
                 supperPrep = str(obj(meals, "supper"), "prep_start")?.let { clock(it) } ?: base.supperPrep,
                 windDown = str(night, "wind_down_start")?.let { clock(it) } ?: base.windDown,
@@ -163,9 +204,22 @@ object RoutinePlanner {
         val busy = classes(slots, day, zone)
         val wake = wakeTime(routine, slots, day, zone)
         val gym = gymWindow(routine, slots, day, zone)
-        gym?.let { items += RoutineItem("gym", "Gym", at(it.first), at(it.second), routine.places["gym"]) }
+        val workout = routine.gymSplit[day.dayOfWeek]
+        val gymTitle = workout?.let { "Gym — ${it.name}" } ?: "Gym"
+        gym?.let {
+            val afterClass = busy.firstOrNull()?.takeIf { c -> it.first > c.start }
+            items +=
+                RoutineItem(
+                    "gym",
+                    gymTitle,
+                    at(it.first),
+                    at(it.second),
+                    routine.places["gym"],
+                    listOfNotNull(afterClass?.let { c -> "after ${c.code}" }, workout?.exercises?.joinToString(" · ")).joinToString(" — ").ifBlank { null },
+                )
+        }
         if (day.dayOfWeek in routine.gymDays && gym == null) {
-            items += RoutineItem("gym", "Gym — skipped", at(busy.first().start), null, null, "${busy.first().code} at ${busy.first().start} leaves no window")
+            items += RoutineItem("gym", "$gymTitle — skipped", at(busy.first().start), null, null, "${busy.first().code} at ${busy.first().start} leaves no window")
         }
         // Breakfast: after an early gym, else after waking; always before the
         // first class, and never before he is up.

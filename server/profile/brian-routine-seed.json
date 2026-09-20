@@ -14,7 +14,52 @@
       ],
       "preferred_window": "early_morning",
       "adjust_for_classes": true,
-      "note": "Keep the early gym routine, but move or shorten it when the first class makes the normal window impractical."
+      "note": "Push / Pull / Legs+Core, twice a week each, Sunday rest. Keep the early window; move or shorten it when the first class makes the normal window impractical.",
+      "split": {
+        "MON": "push",
+        "TUE": "pull",
+        "WED": "legs_core",
+        "THU": "push",
+        "FRI": "pull",
+        "SAT": "legs_core",
+        "SUN": "rest"
+      },
+      "workouts": {
+        "push": {
+          "name": "Push",
+          "exercises": [
+            "Bench press",
+            "Incline dumbbell press",
+            "Seated dumbbell shoulder press",
+            "Lateral raises",
+            "Low-cable overhead triceps extension"
+          ]
+        },
+        "pull": {
+          "name": "Pull",
+          "exercises": [
+            "Lat pulldown / assisted pull-ups",
+            "Seated cable row",
+            "Chest-supported dumbbell row",
+            "Face pulls / reverse fly",
+            "Dumbbell curls",
+            "Hammer curls"
+          ]
+        },
+        "legs_core": {
+          "name": "Legs + Core",
+          "exercises": [
+            "Squats / leg press",
+            "Romanian deadlift",
+            "Walking lunges",
+            "Leg curl",
+            "Leg extension",
+            "Calf raises",
+            "Hanging knee raises",
+            "Plank"
+          ]
+        }
+      }
     },
     "meals": {
       "breakfast": {

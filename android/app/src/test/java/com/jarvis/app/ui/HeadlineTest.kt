@@ -56,10 +56,10 @@ class HeadlineTest {
         )
 
     @Test
-    fun `a sunday reads as nothing until monday`() {
+    fun `a sunday says what tomorrow is`() {
         val h = Headlines.compose(Headlines.upcoming(week, emptyList(), emptyList(), sunday), sunday, "HOSTEL")
-        assertEquals("Nothing until Monday 13:00.", h.sentence)
-        assertEquals("COSC 434 at SRP R403. Leave by 12:40.", h.consequence)
+        assertEquals("Tomorrow: COSC 434 at 13:00.", h.sentence)
+        assertEquals("At SRP R403. Leave by 12:40.", h.consequence)
         assertFalse(h.live)
     }
 
@@ -67,8 +67,28 @@ class HeadlineTest {
     fun `on campus there is no trip to make`() {
         val monday = sunday.plusDays(1).withHour(11)
         val h = Headlines.compose(Headlines.upcoming(week, emptyList(), emptyList(), monday), monday, "LIBRARY")
-        assertEquals("Nothing until 13:00.", h.sentence)
-        assertEquals("COSC 434 at SRP R403.", h.consequence)
+        assertEquals("COSC 434 at 13:00.", h.sentence)
+        assertEquals("At SRP R403.", h.consequence)
+    }
+
+    @Test
+    fun `with the routine the evening has a shape and never says nothing`() {
+        val evening = sunday.withHour(20).withMinute(33)
+        val h = Headlines.compose(Headlines.upcoming(week, emptyList(), emptyList(), evening, com.jarvis.app.sensors.Routine()), evening, "HOME")
+        assertEquals("Wind down at 21:30.", h.sentence)
+        assertEquals("Phone down, tomorrow ready. Then sleep at 22:10.", h.consequence)
+    }
+
+    @Test
+    fun `the class alarms the dell arms are not rows`() {
+        val classAlarm =
+            ReminderEventEntity(
+                id = "class", alarmId = 2, kind = "class_start", channel = "classes",
+                fireAt = sunday.plusDays(1).withHour(12).withMinute(0).toInstant().toEpochMilli(),
+                title = "COSC 434 at 13:00", body = "", exact = true, deepLink = "",
+            )
+        assertTrue(Headlines.reminders(listOf(classAlarm), sunday).isEmpty())
+        assertEquals(1, Headlines.reminders(listOf(reminder(sunday.withHour(19).withMinute(0), "Call mum")), sunday).size)
     }
 
     @Test
@@ -83,8 +103,8 @@ class HeadlineTest {
     fun `a reminder sooner than the class wins`() {
         val call = reminder(sunday.withHour(19).withMinute(0), "Call mum")
         val h = Headlines.compose(Headlines.upcoming(week, listOf(call), emptyList(), sunday), sunday, null)
-        assertEquals("Nothing until 19:00.", h.sentence)
-        assertEquals("Reminder at 19:00 — “Call mum”.", h.consequence)
+        assertEquals("“Call mum” at 19:00.", h.sentence)
+        assertEquals("", h.consequence)
     }
 
     @Test
@@ -99,8 +119,8 @@ class HeadlineTest {
             weight = null,
         )
         val h = Headlines.compose(Headlines.upcoming(emptyList(), emptyList(), listOf(cat), sunday), sunday, null)
-        assertEquals("Nothing until 23:59.", h.sentence)
-        assertEquals("COSC 451 CAT due 23:59.", h.consequence)
+        assertEquals("COSC 451 CAT due at 23:59.", h.sentence)
+        assertEquals("Due 23:59.", h.consequence)
     }
 
     @Test

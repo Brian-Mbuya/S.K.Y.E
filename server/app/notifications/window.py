@@ -35,8 +35,9 @@ CHANNEL_DEADLINES = "deadlines"
 CHANNEL_REMINDERS = "reminders"
 CHANNEL_DAILY_BRIEF = "daily_brief"
 
-# How long before a class starts the reminder fires.
-CLASS_LEAD_MINUTES = 10
+# How long before a class starts the reminder fires. An hour: ten minutes was
+# a reminder nobody can act on (Brian, 2026-09-20).
+CLASS_LEAD_MINUTES = 60
 # Days before an assessment that a countdown fires, and the local time it fires.
 DEADLINE_OFFSET_DAYS = (7, 3, 1, 0)
 DEADLINE_LOCAL_TIME = time(8, 0)
@@ -179,10 +180,8 @@ async def _class_events(
                     kind="class_start",
                     channel=CHANNEL_CLASSES,
                     fire_at=fire_at,
-                    title=f"{course.code} in {CLASS_LEAD_MINUTES} min",
-                    body=(
-                        f"{course.title} · {entry.start_time.isoformat(timespec='minutes')}{venue}"
-                    ),
+                    title=f"{course.code} at {entry.start_time.isoformat(timespec='minutes')}",
+                    body=f"In an hour · {course.title}{venue}",
                     exact=True,
                     source_type="timetable_event",
                     source_id=entry.id,
@@ -282,8 +281,9 @@ async def _reminder_events(
                     kind="reminder",
                     channel=CHANNEL_REMINDERS,
                     fire_at=fire_at,
-                    title="Reminder",
-                    body=reminder.text,
+                    # His own words are the title: "Reminder" told him nothing.
+                    title=reminder.text[:80],
+                    body=reminder.text if len(reminder.text) > 80 else "Reminder",
                     exact=True,
                     source_type="reminder",
                     source_id=reminder.id,
@@ -338,11 +338,12 @@ async def build_window(
     end = start + timedelta(days=days)
     tz = await _profile_zone(session, user_id)
 
+    # No daily brief since v5: there is no brief, and a 06:30 "Today" with
+    # nothing behind it was a reminder about nothing.
     events = [
         *await _class_events(session, user_id, start, end),
         *await _deadline_events(session, user_id, start, end, tz),
         *await _reminder_events(session, user_id, start, end, tz),
-        *_daily_brief_events(start, end, tz),
     ]
     # Deduplicate defensively: two sources must never claim one alarm slot.
     unique = {event.id: event for event in events}

@@ -96,16 +96,20 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit) {
             HeadlineBlock(state)
             state.alerts.forEach { alert -> AlertCard(alert) { vm.dismiss(alert) } }
 
-            if (state.upcoming.isNotEmpty()) {
-                SectionHeader("UPCOMING")
-                state.upcoming.forEachIndexed { index, row -> ListRow(row, last = index == state.upcoming.lastIndex) {} }
-            }
-
             SectionHeader("TODAY")
             if (state.today.isEmpty()) {
                 Muted("Nothing more today.")
             }
             state.today.forEachIndexed { index, row -> ListRow(row, last = index == state.today.lastIndex) { vm.completeTask(row.id) } }
+
+            if (state.upcoming.isNotEmpty()) {
+                SectionHeader("UPCOMING")
+                state.upcoming.forEachIndexed { index, row ->
+                    if (row.dayHeader.isNotEmpty()) DayHeader(row.dayHeader, first = index == 0)
+                    val lastOfDay = index == state.upcoming.lastIndex || state.upcoming[index + 1].dayHeader.isNotEmpty()
+                    ListRow(row, last = lastOfDay) {}
+                }
+            }
 
             state.money?.let { MoneyBlock(it) }
 
@@ -223,6 +227,19 @@ private fun SectionHeader(title: String) {
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f).height(1.dp).background(JarvisColors.HairlineSoft))
     }
+}
+
+/** "TOMORROW", "WEDNESDAY": a quiet label above a day's rows in UPCOMING. */
+@Composable
+private fun DayHeader(text: String, first: Boolean) {
+    Text(
+        text,
+        fontSize = 11.sp,
+        letterSpacing = 1.2.sp,
+        fontWeight = FontWeight.Medium,
+        color = JarvisColors.TextMuted,
+        modifier = Modifier.padding(top = if (first) 6.dp else 16.dp, bottom = 2.dp),
+    )
 }
 
 @Composable
