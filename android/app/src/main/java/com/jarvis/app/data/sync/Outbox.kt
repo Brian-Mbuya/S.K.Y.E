@@ -9,6 +9,7 @@ import com.jarvis.app.data.remote.ContextEventIn
 import com.jarvis.app.data.remote.ReminderCreate
 import com.jarvis.app.data.remote.SessionFeedbackDto
 import com.jarvis.app.data.remote.TaskCreate
+import com.jarvis.app.data.remote.VerifyBatchIn
 import java.util.UUID
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -90,6 +91,22 @@ class Outbox(private val dao: OutboxDao) {
                 eventId = UUID.randomUUID().toString(),
                 type = TYPE_ASSESSMENT_CREATE,
                 payload = json.encodeToString(AssessmentCreate.serializer(), body),
+                createdAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    /**
+     * A question swiped right on the deck. Verification is idempotent on the
+     * server, so a swipe made on a dead link is safe to replay later — and it
+     * must be queued, because the planner's next block depends on the count.
+     */
+    suspend fun queueVerify(questionId: String) {
+        dao.enqueue(
+            OutboxEvent(
+                eventId = UUID.randomUUID().toString(),
+                type = TYPE_QUESTION_VERIFY,
+                payload = json.encodeToString(VerifyBatchIn.serializer(), VerifyBatchIn(listOf(questionId))),
                 createdAt = System.currentTimeMillis(),
             )
         )
@@ -179,6 +196,11 @@ class Outbox(private val dao: OutboxDao) {
                     api.publishContext(auth, ContextBatchIn(events = listOf(body)))
                     Delivery.ACCEPTED
                 }
+                TYPE_QUESTION_VERIFY -> {
+                    val body = json.decodeFromString(VerifyBatchIn.serializer(), event.payload)
+                    api.verifyQuestions(auth, body)
+                    Delivery.ACCEPTED
+                }
                 // A type this build does not understand was queued by a newer
                 // one. Dropping it is better than blocking the queue behind
                 // something this version can never send.
@@ -199,5 +221,6 @@ class Outbox(private val dao: OutboxDao) {
         const val TYPE_TASK_CREATE = "task_create"
         const val TYPE_ASSESSMENT_CREATE = "assessment_create"
         const val TYPE_CONTEXT_EVENT = "context_event"
+        const val TYPE_QUESTION_VERIFY = "question_verify"
     }
 }

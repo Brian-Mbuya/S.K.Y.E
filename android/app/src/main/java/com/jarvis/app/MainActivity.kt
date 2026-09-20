@@ -49,16 +49,14 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.foundation.shape.CircleShape
 import com.jarvis.app.ui.JarvisIcons
-import com.jarvis.app.ui.LibraryScreen
 import com.jarvis.app.ui.SettingsScreen
 import com.jarvis.app.ui.SetupScreen
-import com.jarvis.app.ui.StudyScreen
+import com.jarvis.app.ui.VerifyScreen
 import com.jarvis.app.capture.CaptureBar
 import com.jarvis.app.capture.CaptureViewModel
 import com.jarvis.app.sensors.SensorWorker
 import com.jarvis.app.ui.SignalsScreen
 import com.jarvis.app.ui.TodayScreen
-import com.jarvis.app.ui.jarvis.JarvisOverlayViewModel
 import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.theme.JarvisTheme
 import kotlinx.coroutines.flow.first
@@ -70,9 +68,10 @@ import kotlinx.coroutines.flow.first
  * something that runs. Every screen here reads local data, so it is instant
  * whatever the model is doing. The one text field — the capture bar — sits
  * above the tabs on every screen and is parsed on the phone; nothing typed
- * into it waits on a network. Study is reached from Setup, as the
- * verification work it now is, until the question backlog is cleared.
- * ChatScreen and the overlay stay in the tree, dormant, not deleted.
+ * into it waits on a network. Verification is a deck reached from Setup
+ * and from the wake meter — one question per card, swipe to keep or fix.
+ * Study, Library, ChatScreen and the overlay stay in the tree, dormant and
+ * unreachable, not deleted (ambient pivot: "stuff I said I didn't need").
  */
 private enum class Tab {
     Today,
@@ -83,8 +82,7 @@ private enum class Tab {
 /** Destinations reached from a tab rather than from the bar. */
 private enum class Detail {
     Settings,
-    Library,
-    Study,
+    Verify,
 }
 
 class MainActivity : ComponentActivity() {
@@ -155,13 +153,6 @@ private fun RootScaffold() {
         )
     }
 
-    // Study still publishes a screen context to the overlay view model it was
-    // built around; the sheet itself is no longer shown anywhere.
-    val overlay: JarvisOverlayViewModel =
-        viewModel(
-            factory = viewModelFactory { initializer { JarvisOverlayViewModel(app.container) } }
-        )
-
     // Back walks up the app rather than out of it. Screens with a stack of
     // their own — Study, inside a unit — register their own handler further
     // down the tree, and the last one composed wins, so this only sees what
@@ -192,8 +183,7 @@ private fun RootScaffold() {
                         Text(
                             when (detail) {
                                 Detail.Settings -> "Settings"
-                                Detail.Library -> "Library"
-                                Detail.Study -> "Study"
+                                Detail.Verify -> "Verify"
                                 null -> ""
                             },
                             fontWeight = FontWeight.SemiBold,
@@ -247,24 +237,19 @@ private fun RootScaffold() {
                             tab = Tab.Setup
                         }
                     )
-                Detail.Library -> LibraryScreen()
-                Detail.Study -> StudyScreen(overlay = overlay)
+                Detail.Verify -> VerifyScreen(onDone = closeDetail)
                 null ->
                     when (tab) {
                         Tab.Today ->
                             TodayScreen(
-                                onOpenStudy = { openDetail(Detail.Study) },
+                                onOpenVerify = { openDetail(Detail.Verify) },
                                 onOpenSettings = { openDetail(Detail.Settings) },
                                 onOpenSetup = { step ->
                                     tab = if (step == "signals") Tab.Signals else Tab.Setup
                                 },
                             )
                         Tab.Signals -> SignalsScreen()
-                        Tab.Setup ->
-                            SetupScreen(
-                                onOpenStudy = { openDetail(Detail.Study) },
-                                onOpenLibrary = { openDetail(Detail.Library) },
-                            )
+                        Tab.Setup -> SetupScreen(onOpenVerify = { openDetail(Detail.Verify) })
                     }
             }
         }

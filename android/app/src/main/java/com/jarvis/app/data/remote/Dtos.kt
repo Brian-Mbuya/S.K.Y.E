@@ -214,6 +214,24 @@ data class AttemptDto(
     @SerialName("is_correct") val isCorrect: Boolean,
 )
 
+/** One card in the verification deck: the question plus where it came from. */
+@Serializable
+data class DeckQuestionDto(
+    val id: String,
+    @SerialName("document_id") val documentId: String? = null,
+    val number: String,
+    val text: String,
+    val marks: Int? = null,
+    @SerialName("page_no") val pageNo: Int? = null,
+    @SerialName("verified_by_user") val verifiedByUser: Boolean = false,
+    @SerialName("course_code") val courseCode: String? = null,
+    @SerialName("document_name") val documentName: String? = null,
+)
+
+@Serializable data class VerifyBatchIn(val ids: List<String>)
+
+@Serializable data class VerifyBatchOut(val verified: Int, val remaining: Int)
+
 @Serializable
 data class QuestionCorrection(
     val number: String? = null,
@@ -409,6 +427,17 @@ data class CoursePatch(
     val code: String? = null,
     val title: String? = null,
     val lecturer: String? = null,
+)
+
+/** What a timetable PDF did once read on the Dell. */
+@Serializable
+data class TimetableImportDto(
+    val imported: Int,
+    @SerialName("already_there") val alreadyThere: Int,
+    @SerialName("units_created") val unitsCreated: List<String> = emptyList(),
+    val reader: String = "",
+    val unparsed: List<String> = emptyList(),
+    val slots: List<TimetableSlotDto> = emptyList(),
 )
 
 @Serializable

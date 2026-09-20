@@ -87,3 +87,38 @@ class CaptureParserTest {
         assertNull(c.date)
     }
 }
+
+class CaptureDatesTest {
+    // Wednesday 2026-09-09.
+    private val today = LocalDate.of(2026, 9, 9)
+
+    private fun dateOf(text: String) = CaptureParser.parse(text, today)!!.date
+
+    @Test
+    fun `dates come in the shapes people type`() {
+        assertEquals(LocalDate.of(2026, 10, 3), dateOf("assignment 3 oct"))
+        assertEquals(LocalDate.of(2026, 10, 3), dateOf("assignment 3rd october"))
+        assertEquals(LocalDate.of(2026, 10, 3), dateOf("assignment oct 3"))
+        assertEquals(LocalDate.of(2026, 10, 3), dateOf("assignment October 3rd, 2026"))
+        assertEquals(LocalDate.of(2026, 10, 3), dateOf("assignment 3/10"))
+        assertEquals(LocalDate.of(2026, 10, 3), dateOf("assignment 3/10/2026"))
+        assertEquals(LocalDate.of(2026, 10, 3), dateOf("assignment 3-10-26"))
+        // Already gone this year: it means next year.
+        assertEquals(LocalDate.of(2027, 3, 1), dateOf("exam 1 march"))
+        assertEquals(LocalDate.of(2026, 9, 12), dateOf("submit in 3 days"))
+        assertEquals(LocalDate.of(2026, 9, 23), dateOf("submit in 2 weeks"))
+        assertEquals(LocalDate.of(2026, 9, 16), dateOf("submit next week"))
+        assertEquals(LocalDate.of(2026, 9, 11), dateOf("cat friday"))
+        assertEquals(LocalDate.of(2026, 9, 18), dateOf("cat next friday"))
+        assertEquals(LocalDate.of(2026, 9, 9), dateOf("cat this wednesday"))
+    }
+
+    @Test
+    fun `a date leaves a clean title and a time is not read twice`() {
+        val c = CaptureParser.parse("assignment 3 oct 2.30pm distributed systems", today)!!
+        assertEquals(LocalDate.of(2026, 10, 3), c.date)
+        assertEquals(LocalTime.of(14, 30), c.time)
+        assertEquals("distributed systems", c.title)
+        assertEquals("3 Oct", c.dayLabel)
+    }
+}

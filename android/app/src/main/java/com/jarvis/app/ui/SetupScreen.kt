@@ -22,6 +22,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.border
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -54,12 +56,12 @@ private val ASSESSMENT_KINDS = listOf("cat", "assignment", "exam", "project")
  * here is polished, and everything here remembers the last thing you typed.
  */
 /**
- * @param onOpenStudy the verification work — Study, reached from here now
- *   that the tab bar is Today · Signals · Setup (ambient pivot, phase 1).
- * @param onOpenLibrary the material behind the units.
+ * @param onOpenVerify the verification deck — one question per card, swipe
+ *   right to keep, left to fix (ambient pivot, phase 4). Study and Library
+ *   are no longer reachable from here: the pivot removed them from the UI.
  */
 @Composable
-fun SetupScreen(onOpenStudy: () -> Unit = {}, onOpenLibrary: () -> Unit = {}) {
+fun SetupScreen(onOpenVerify: () -> Unit = {}) {
     val app = LocalContext.current.applicationContext as JarvisApp
     val vm: SetupViewModel =
         viewModel(factory = viewModelFactory { initializer { SetupViewModel(app.container) } })
@@ -77,8 +79,7 @@ fun SetupScreen(onOpenStudy: () -> Unit = {}, onOpenLibrary: () -> Unit = {}) {
                 known = state.questionsKnown,
                 unverified = state.unverifiedQuestions,
                 verified = state.verifiedQuestions,
-                onOpenStudy = onOpenStudy,
-                onOpenLibrary = onOpenLibrary,
+                onOpenVerify = onOpenVerify,
             )
         }
         item {
@@ -347,10 +348,34 @@ private fun TimetableSection(state: SetupUiState, vm: SetupViewModel) {
     val draft = state.slotDraft
     var editing by remember { mutableStateOf<TimetableSlotDto?>(null) }
 
+    val context = LocalContext.current
+    val pickPdf =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            val read = runCatching { readUri(context, uri) }.getOrNull()
+            if (read == null) vm.reportError("Could not read that file.")
+            else vm.importTimetable(read.first, read.second)
+        }
+
     Section(
         "4 · Timetable (${state.slots.size})",
-        "Pick every day the class meets — one save covers Mon/Wed/Fri.",
+        "Import the university's timetable PDF, or pick the days by hand.",
     ) {
+        // The PDF is read on the Dell by geometry — no model, no typing.
+        // Units it names that are not here yet are created in the semester.
+        Button(
+            onClick = { pickPdf.launch(arrayOf("application/pdf")) },
+            enabled = !state.saving,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Import timetable PDF")
+        }
+        Text(
+            "The \"Scheduled Timetable Report\" from the portal. Importing a newer version " +
+                "adds only what changed; nothing already here is touched.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         UnitPicker(
             courses = state.courses,
             selectedId = draft.courseId,
@@ -609,8 +634,7 @@ private fun VerificationCard(
     known: Boolean,
     unverified: Int,
     verified: Int,
-    onOpenStudy: () -> Unit,
-    onOpenLibrary: () -> Unit,
+    onOpenVerify: () -> Unit,
 ) {
     val debt = known && unverified > 0
     Column(
@@ -636,17 +660,16 @@ private fun VerificationCard(
             when {
                 !known -> "Connect to the Dell once and this fills in."
                 debt ->
-                    "Until some are checked he can't tell which topics you're weak at. " +
-                        "Twenty takes a couple of minutes."
+                    "Read off your past papers, no model involved. Until you swipe through " +
+                        "them he can't tell which topics you're weak at. Twenty takes two minutes."
                 else -> "Analytics and the planner run on every one of these."
             },
             style = MaterialTheme.typography.bodySmall,
             color = JarvisColors.TextFaint,
         )
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onOpenStudy) { Text(if (debt) "Verify now" else "Open Study") }
-            TextButton(onClick = onOpenLibrary) { Text("Library", color = JarvisColors.TextMuted) }
+        if (known) {
+            Button(onClick = onOpenVerify) { Text(if (debt) "Verify now" else "Review the deck") }
         }
     }
 }

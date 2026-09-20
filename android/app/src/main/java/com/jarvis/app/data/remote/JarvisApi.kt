@@ -116,6 +116,27 @@ interface JarvisApi {
         @Path("id") id: String,
     ): QuestionDto
 
+    /** A row the reader took for a question and was not. Rare; the deck's third button. */
+    @DELETE("questions/{id}")
+    suspend fun deleteQuestion(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+    ): Map<String, String>
+
+    /** The verification deck: every question still waiting for a human, with its unit and file. */
+    @GET("questions/unverified")
+    suspend fun unverifiedQuestions(
+        @Header("Authorization") auth: String,
+        @Query("limit") limit: Int = 60,
+    ): List<DeckQuestionDto>
+
+    /** Confirm what was swiped right, in one call. Repeating the same ids changes nothing. */
+    @POST("questions/verify:batch")
+    suspend fun verifyQuestions(
+        @Header("Authorization") auth: String,
+        @Body body: VerifyBatchIn,
+    ): VerifyBatchOut
+
     @GET("analytics/topic-ratings")
     suspend fun topicRatings(@Header("Authorization") auth: String): TopicRatingsDto
 
@@ -285,6 +306,14 @@ interface JarvisApi {
 
     @GET("academics/timetable")
     suspend fun timetable(@Header("Authorization") auth: String): List<TimetableSlotDto>
+
+    /** The university's timetable PDF, read on the Dell by geometry — no model, no typing. */
+    @Multipart
+    @POST("academics/timetable/import-pdf")
+    suspend fun importTimetablePdf(
+        @Header("Authorization") auth: String,
+        @Part file: MultipartBody.Part,
+    ): TimetableImportDto
 
     @POST("academics/timetable")
     suspend fun createSlots(

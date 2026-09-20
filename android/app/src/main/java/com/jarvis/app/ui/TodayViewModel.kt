@@ -175,13 +175,17 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
      * log on screen, and the wake meter is computed from what the phone has.
      */
     private suspend fun loadAmbient(now: ZonedDateTime) {
+        // Still to fire, from now through the week: a reminder set for Tuesday
+        // is worth a line on Sunday, and a count that says "2 reminders" with
+        // nothing under it is exactly the kind of thing that erodes trust.
         val dao = container.database.reminderDao()
-        val startOfDay = now.toLocalDate().atStartOfDay(now.zone)
-        val endOfDay = startOfDay.plusDays(1)
+        val horizon = now.plusDays(7).toInstant().toEpochMilli()
         val reminders =
-            runCatching { dao.upcoming(startOfDay.toInstant().toEpochMilli()) }
+            runCatching { dao.upcoming(now.toInstant().toEpochMilli()) }
                 .getOrDefault(emptyList())
-                .filter { it.fireAt < endOfDay.toInstant().toEpochMilli() }
+                .filter { it.fireAt < horizon }
+                .distinctBy { it.title to it.fireAt }
+                .take(6)
         _state.value = _state.value.copy(remindersToday = reminders)
 
         runCatching {
