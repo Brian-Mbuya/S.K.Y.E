@@ -73,6 +73,8 @@ _CLASS_GROUP = re.compile(
     r"comp sci|computer science)\b",
     re.I,
 )
+_NOT_PEOPLE = frozenset({"MPESA", "M-PESA", "SAFARICOM", "FULIZA", "EQUITY", "KCB", "AIRTEL"})
+_MONEY_MESSAGE = re.compile(r"m-pesa balance|fuliza m-pesa|transaction cost", re.I)
 _KIND_WORDS = {
     "cat": "CAT",
     "cats": "CAT",
@@ -126,6 +128,9 @@ def triage(package: str, title: str, text: str, *, known_units: set[str] | None 
     sender, group, body = split_sender(title, text)
     result.sender, result.group = sender, group
     if not body or _NOISE.match(body):
+        return result
+    # Safaricom's money messages are the ledger's business, not a chat.
+    if sender.upper() in _NOT_PEOPLE or _MONEY_MESSAGE.search(body):
         return result
 
     unit = _UNIT.search(body.upper()) or _UNIT.search((group or "").upper())
