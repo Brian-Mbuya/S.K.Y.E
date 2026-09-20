@@ -40,9 +40,7 @@ async def main() -> None:
     async with SessionLocal() as session:
         # Profile / timezone.
         profile = (
-            await session.execute(
-                select(Profile).where(Profile.user_id == user_id)
-            )
+            await session.execute(select(Profile).where(Profile.user_id == user_id))
         ).scalar_one_or_none()
         if profile is None:
             session.add(Profile(user_id=user_id, display_name="Brian", tz=data["timezone"]))
