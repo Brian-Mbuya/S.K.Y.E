@@ -9,9 +9,26 @@
 | 2 — write path | `POST/PATCH/DELETE /reminders`, idempotent on `event_id` (2026-09-19) | `JarvisApi` writes, outbox kinds, capture bar with the regex parser (7 tests) (2026-09-20) |
 | 3a — battery | `CHARGE_NOW` / `UNUSUAL_DRAIN` / `UNPLUG` rules on the `device` source (2026-09-19) | Signals toggle → consent → 15-min worker publishes `device` features (2026-09-20) |
 | 3b–3e | `LEAVE_FOR_CLASS` and `DISTRACTION_MINUTES` read what the phone now sends; 3d is quiet hours; `FINANCIAL_WARNING` is an action with **no rule yet** (weekly spend vs average, balance floor) | Wi-Fi → place table, location, usage by category, screen, notification listener with M-Pesa parsing (2026-09-20) |
-| 4 — UI | `GET /learning/log` for "What Jarvis did", silences included (2026-09-19) | Today: wake meter, brief, alerts, Did it / Not now with the why, reminders, the log (2026-09-20). Swipe-verify: **not started** |
+| 4 — UI | `GET /learning/log` for "What Jarvis did", silences included (2026-09-19); `GET /questions/unverified` + `POST /questions/verify:batch` for the deck (2026-09-20) | Today: wake meter, brief, alerts, Did it / Not now with the why, reminders this week, the log with silences folded into one line per run (2026-09-20). Swipe-verify: the deck — swipe right keeps, left fixes, queued through the outbox; Study and Library unreachable (2026-09-20) |
 | 5 — the one LLM job | `daily_briefs` + tick after 05:00 + `GET /brief/today` (2026-09-19); an empty day is written plainly, the model is not asked — the 1.7B invented deadlines from nothing on its first run | Today card: **not started** |
 | learns / adapts / predicts | every approved nudge gets a shadow prediction; the response scores it; calibration gate unchanged (2026-09-19) | — |
+
+**The day is never "fully open" while there is work (2026-09-20).** The planner
+seeds its own tasks before it plans (`app/planner/seed.py`): one `verify` task per
+unit with unconfirmed questions, sized to the backlog and retired when it is
+cleared; one `revision` task per deadline inside 21 days, minutes by weight,
+retired when the date passes. `ensure_plan` re-plans an empty day only when
+seeding produced something. Brian's own tasks are never touched.
+
+**The timetable is a file, not a form (2026-09-20).** `POST
+/academics/timetable/import-pdf` reads the university's "Scheduled Timetable
+Report" by geometry — PyMuPDF finds the ruled grid, the time header and the
+day labels place every unit code — with a line reader as fallback. No model.
+Units it names are created; a repeat import is a no-op; what it could not
+place comes back as `unparsed`. Setup has the button. Built against a drawn
+replica of the report (`tests/test_timetable_pdf.py`); the real PDF has not
+been through it yet — when it fails on the real thing, that is a parser fix,
+not a reason to type.
 
 **Full Context Mode (ADR 0012) accepted 2026-09-20** — Brian: "stop limiting him". Every source permitted unless turned off, raw keys accepted, `location`/`wifi`/`wearable`/`calendar` added; the manifest declares every grant and Signals has "Allow everything". The strict boundary is the same code with `FULL_CONTEXT_MODE=0`.
 

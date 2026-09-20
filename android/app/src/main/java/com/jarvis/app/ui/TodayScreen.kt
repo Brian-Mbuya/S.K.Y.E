@@ -83,7 +83,7 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun TodayScreen(
-    onOpenStudy: () -> Unit,
+    onOpenVerify: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSetup: (String) -> Unit = {},
 ) {
@@ -135,7 +135,7 @@ fun TodayScreen(
                     Spacer(Modifier.height(JarvisSpacing.Gap))
                     WakeMeter(state.wake) { step ->
                         when (step.key) {
-                            "verify" -> onOpenStudy()
+                            "verify" -> onOpenVerify()
                             else -> onOpenSetup(step.key)
                         }
                     }
@@ -262,15 +262,27 @@ fun TodayScreen(
             }
 
             if (state.remindersToday.isNotEmpty()) {
-                item { SectionLabel("Reminders today") }
+                val today = now.toLocalDate()
+                item {
+                    SectionLabel(
+                        if (state.remindersToday.all {
+                                java.time.Instant.ofEpochMilli(it.fireAt).atZone(now.zone).toLocalDate() == today
+                            }
+                        ) "Reminders today"
+                        else "Reminders this week"
+                    )
+                }
                 items(state.remindersToday, key = { "rem-" + it.id }) { reminder ->
+                    val at = java.time.Instant.ofEpochMilli(reminder.fireAt).atZone(now.zone)
                     CompactRow(
                         label = reminder.title,
                         meta = reminder.body,
                         trailing =
-                            java.time.Instant.ofEpochMilli(reminder.fireAt)
-                                .atZone(now.zone)
-                                .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")),
+                            at.format(
+                                java.time.format.DateTimeFormatter.ofPattern(
+                                    if (at.toLocalDate() == today) "HH:mm" else "EEE HH:mm"
+                                )
+                            ),
                     )
                     Spacer(Modifier.height(6.dp))
                 }
@@ -317,7 +329,14 @@ fun TodayScreen(
                     )
                 }
             } else {
-                items(state.log.take(12), key = { "log-" + it.id }) { row -> LogRow(row) }
+                // Runs of silence fold into one line: "checked 14 times, nothing
+                // worth saying" is a decision; fourteen identical rows is noise.
+                items(digestLog(state.log).take(12), key = { it.key }) { entry ->
+                    when (entry) {
+                        is LogEntry.One -> LogRow(entry.row)
+                        is LogEntry.Quiet -> QuietRow(entry)
+                    }
+                }
                 item {
                     Text(
                         "Silence is logged too. A quiet day is a decision, not a crash.",
@@ -336,8 +355,8 @@ fun TodayScreen(
                     Modifier.fillMaxWidth().padding(top = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(JarvisSpacing.Gap),
                 ) {
-                    OutlinedButton(onClick = onOpenStudy, modifier = Modifier.weight(1f)) {
-                        Text("Study")
+                    OutlinedButton(onClick = onOpenVerify, modifier = Modifier.weight(1f)) {
+                        Text("Verify questions")
                     }
                     OutlinedButton(onClick = onOpenSettings, modifier = Modifier.weight(1f)) {
                         Text("Settings")

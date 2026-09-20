@@ -236,6 +236,24 @@ fun NowActions(title: String, reasons: List<String>, live: Boolean, onDone: () -
     }
 }
 
+/** A folded run of silences: one line, the count and the span. */
+@Composable
+fun QuietRow(entry: LogEntry.Quiet) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Box(Modifier.width(2.dp).height(34.dp).background(JarvisColors.Hairline))
+        Spacer(Modifier.width(13.dp))
+        Column {
+            Text(
+                logTime(entry.lastAt),
+                fontSize = 11.5.sp,
+                fontFamily = FontFamily.Monospace,
+                color = JarvisColors.TextFaint,
+            )
+            Text(quietLine(entry), fontSize = 13.5.sp, color = JarvisColors.TextMuted)
+        }
+    }
+}
+
 @Composable
 fun LogRow(row: LearningLogDto) {
     Column(

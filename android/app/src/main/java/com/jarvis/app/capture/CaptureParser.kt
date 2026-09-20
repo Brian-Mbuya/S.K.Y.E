@@ -3,6 +3,7 @@ package com.jarvis.app.capture
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
@@ -41,7 +42,21 @@ object CaptureParser {
     private val BARE_UNIT = Regex("""\b(\d{3})\b""")
     private val TIME_12 = Regex("""\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b""")
     private val TIME_24 = Regex("""\b([01]?\d|2[0-3]):([0-5]\d)\b""")
-    private val DATE_DM = Regex("""\b(\d{1,2})/(\d{1,2})\b""")
+    // 3/10, 3/10/2026, 3-10-26, 3.10.2026 — day first, as Kenya writes it.
+    private val DATE_DM = Regex("""\b(\d{1,2})[/.\-](\d{1,2})(?:[/.\-](\d{2}|\d{4}))?\b""")
+    private val MONTHS =
+        listOf(
+            "january", "february", "march", "april", "may", "june", "july", "august",
+            "september", "october", "november", "december",
+        )
+    private val MONTH_ALT = MONTHS.joinToString("|") { "${it.take(3)}(?:${it.drop(3)})?" }
+    // "3 oct", "3rd october", "oct 3", "october 3rd", with an optional year.
+    private val DATE_DAY_MONTH =
+        Regex("""\b(\d{1,2})(?:st|nd|rd|th)?\s+($MONTH_ALT)\.?(?:\s+(\d{4}))?\b""")
+    private val DATE_MONTH_DAY =
+        Regex("""\b($MONTH_ALT)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?""")
+    private val IN_DAYS = Regex("""\bin\s+(\d{1,2})\s+(day|days|week|weeks)\b""")
+    private val NEXT_WEEK = Regex("""\bnext\s+week\b""")
     private val DEADLINE_WORDS =
         Regex("""\b(cat|exam|assignment|due|submit|submission|deadline|quiz|test)\b""")
     private val REMIND = Regex("""\bremind(?:er)?\b""")
@@ -65,7 +80,28 @@ object CaptureParser {
             "sunday" to DayOfWeek.SUNDAY,
             "sun" to DayOfWeek.SUNDAY,
         )
-    private val DAY_WORD = Regex("""\b(today|tonight|tomorrow|${DAYS.keys.joinToString("|")})\b""")
+    private val DAY_WORD =
+        Regex("""\b(?:(next|this)\s+)?(today|tonight|tomorrow|${DAYS.keys.joinToString("|")})\b""")
+
+    private fun monthOf(word: String): Int = MONTHS.indexOfFirst { it.startsWith(word.take(3)) } + 1
+
+    private fun yearOf(raw: String): Int? =
+        when (raw.length) {
+            0 -> null
+            2 -> 2000 + raw.toInt()
+            else -> raw.toInt()
+        }
+
+    /** A day/month with no year means the next time it comes round. */
+    private fun upcoming(today: LocalDate, month: Int, day: Int, year: Int?): LocalDate? =
+        runCatching {
+                if (year != null) LocalDate.of(year, month, day)
+                else {
+                    val candidate = LocalDate.of(today.year, month, day)
+                    if (candidate.isBefore(today)) candidate.plusYears(1) else candidate
+                }
+            }
+            .getOrNull()
 
     /**
      * @param knownUnits unit codes the phone has cached ("COSC 451"), so a bare
@@ -116,21 +152,59 @@ object CaptureParser {
 
         var date: LocalDate? = null
         var dayLabel: String? = null
-        DATE_DM.find(low)?.let { m ->
-            val day = m.groupValues[1].toInt()
-            val month = m.groupValues[2].toInt()
-            runCatching { LocalDate.of(today.year, month, day) }
-                .getOrNull()
-                ?.let { candidate ->
-                    // A day/month already gone this year means next year.
-                    date = if (candidate.isBefore(today)) candidate.plusYears(1) else candidate
-                    dayLabel = "${m.groupValues[1]}/${m.groupValues[2]}"
+        val shortDate = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+        // A date, in any of the ways people write one, before the day words
+        // — "3 oct" must not be read as a task called "3 oct".
+        DATE_DAY_MONTH.find(low)?.let { m ->
+            val month = monthOf(m.groupValues[2])
+            upcoming(today, month, m.groupValues[1].toInt(), yearOf(m.groupValues[3]))?.let {
+                date = it
+                dayLabel = it.format(shortDate)
+                strip += m.range
+            }
+        }
+        if (date == null) {
+            DATE_MONTH_DAY.find(low)?.let { m ->
+                val month = monthOf(m.groupValues[1])
+                upcoming(today, month, m.groupValues[2].toInt(), yearOf(m.groupValues[3]))?.let {
+                    date = it
+                    dayLabel = it.format(shortDate)
                     strip += m.range
                 }
+            }
+        }
+        if (date == null) {
+            DATE_DM.find(low)?.let { m ->
+                // "2.30pm" was already taken as a time; do not read it again as a date.
+                if (strip.any { it.first <= m.range.first && m.range.first <= it.last }) return@let
+                val day = m.groupValues[1].toInt()
+                val month = m.groupValues[2].toInt()
+                upcoming(today, month, day, yearOf(m.groupValues[3]))?.let {
+                    date = it
+                    dayLabel = it.format(shortDate)
+                    strip += m.range
+                }
+            }
+        }
+        if (date == null) {
+            IN_DAYS.find(low)?.let { m ->
+                val n = m.groupValues[1].toLong()
+                date = if (m.groupValues[2].startsWith("week")) today.plusWeeks(n) else today.plusDays(n)
+                dayLabel = date!!.format(shortDate)
+                strip += m.range
+            }
+        }
+        if (date == null) {
+            NEXT_WEEK.find(low)?.let { m ->
+                date = today.plusWeeks(1)
+                dayLabel = date!!.format(shortDate)
+                strip += m.range
+            }
         }
         if (date == null) {
             DAY_WORD.find(low)?.let { m ->
-                when (val word = m.groupValues[1]) {
+                val qualifier = m.groupValues[1]
+                when (val word = m.groupValues[2]) {
                     "today",
                     "tonight" -> {
                         date = today
@@ -142,7 +216,10 @@ object CaptureParser {
                     }
                     else -> {
                         val dow = DAYS.getValue(word)
-                        date = today.with(TemporalAdjusters.nextOrSame(dow))
+                        // "friday" is the coming one, today included; "next
+                        // friday" is the one after that.
+                        val coming = today.with(TemporalAdjusters.nextOrSame(dow))
+                        date = if (qualifier == "next") coming.plusWeeks(1) else coming
                         dayLabel =
                             dow.name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() }.take(3)
                     }

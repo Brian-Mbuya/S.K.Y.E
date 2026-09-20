@@ -22,6 +22,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.MultipartBody
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 
 /** The last slot entered, so the next one is a two-tap variation of it. */
 data class SlotDraft(
@@ -207,6 +210,54 @@ class SetupViewModel(private val container: AppContainer) : ViewModel() {
                         venue = slot.venue.orEmpty(),
                     )
             )
+    }
+
+    /**
+     * The university's timetable PDF. Read on the Dell by geometry — the
+     * grid's time header and day labels place every unit code — so nothing
+     * is typed and no model runs. A repeat of the same file changes nothing.
+     */
+    fun importTimetable(bytes: ByteArray, name: String) {
+        if (_state.value.saving) return
+        _state.value = _state.value.copy(saving = true, error = null, notice = null)
+        viewModelScope.launch {
+            try {
+                val (api, auth) = api()
+                val part =
+                    MultipartBody.Part.createFormData(
+                        "file",
+                        name,
+                        bytes.toRequestBody("application/pdf".toMediaTypeOrNull()),
+                    )
+                val result = api.importTimetablePdf(auth, part)
+                reload(api, auth)
+                val notice =
+                    buildString {
+                        when {
+                            result.imported == 0 && result.alreadyThere == 0 ->
+                                append("No classes found in $name — is it the timetable report?")
+                            result.imported == 0 ->
+                                append("Nothing new: all ${result.alreadyThere} classes were already here.")
+                            else -> append("Imported ${result.imported} classes")
+                        }
+                        if (result.unitsCreated.isNotEmpty()) {
+                            append(" · added ${result.unitsCreated.joinToString(", ")}")
+                        }
+                        if (result.unparsed.isNotEmpty()) {
+                            append(" · could not place: ${result.unparsed.take(3).joinToString("; ")}")
+                        }
+                    }
+                _state.value = _state.value.copy(saving = false, notice = notice)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(saving = false, error = describe(e))
+            }
+        }
+    }
+
+    fun reportError(message: String) {
+        _state.value = _state.value.copy(error = message)
     }
 
     fun addSlots() {

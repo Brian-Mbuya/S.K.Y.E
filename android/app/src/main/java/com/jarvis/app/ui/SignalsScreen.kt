@@ -171,8 +171,18 @@ class SignalsViewModel(private val container: AppContainer) : ViewModel() {
     }
 }
 
-/** Every grant the OS can give this app, and whether it has. */
-private data class Grant(val name: String, val granted: Boolean, val open: (Context) -> Unit)
+/**
+ * Every grant the OS can give this app, and whether it has. [hint] is shown
+ * under a grant that is off and needs a step Android hides: on 13+ a
+ * sideloaded app's notification access is a "restricted setting" until the
+ * owner allows it from the app's own info page.
+ */
+private data class Grant(
+    val name: String,
+    val granted: Boolean,
+    val open: (Context) -> Unit,
+    val hint: String? = null,
+)
 
 private fun grants(context: Context): List<Grant> {
     fun has(p: String) = Sensors.has(context, p)
@@ -197,18 +207,38 @@ private fun grants(context: Context): List<Grant> {
         Grant("Calendar", has(Manifest.permission.READ_CALENDAR), appSettings),
         Grant("SMS (M-Pesa messages)", has(Manifest.permission.READ_SMS), appSettings),
         Grant("Bluetooth (wearable)", Build.VERSION.SDK_INT < 31 || has(Manifest.permission.BLUETOOTH_CONNECT), appSettings),
-        Grant("Usage access (screen time)", Sensors.usageAccessGranted(context)) { c ->
-            c.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        },
-        Grant("Notification access (read them)", listener) { c ->
-            c.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        },
-        Grant("Unrestricted battery (Tecno kills background work)", battery) { c ->
-            c.startActivity(
-                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + c.packageName))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        },
+        Grant(
+            "Usage access (screen time)",
+            Sensors.usageAccessGranted(context),
+            open = { c ->
+                c.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            },
+        ),
+        Grant(
+            "Notification access (read them)",
+            listener,
+            open = { c ->
+                c.startActivity(
+                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            },
+            hint =
+                if (Build.VERSION.SDK_INT >= 33)
+                    "Android 13 blocks this for apps installed outside the Play Store (\"Restricted " +
+                        "setting\"). Once: long-press the Jarvis icon → App info → ⋮ (top right) → " +
+                        "Allow restricted settings. Then tap here and switch Jarvis on."
+                else null,
+        ),
+        Grant(
+            "Unrestricted battery (Tecno kills background work)",
+            battery,
+            open = { c ->
+                c.startActivity(
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + c.packageName))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            },
+        ),
     )
 }
 
@@ -297,6 +327,15 @@ fun SignalsScreen() {
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
                         color = if (grant.granted) JarvisColors.Ok else JarvisColors.Accent,
+                    )
+                }
+                if (!grant.granted && grant.hint != null) {
+                    Text(
+                        grant.hint,
+                        Modifier.padding(start = 18.dp, bottom = 6.dp),
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.sp,
+                        color = JarvisColors.TextFaint,
                     )
                 }
             }
