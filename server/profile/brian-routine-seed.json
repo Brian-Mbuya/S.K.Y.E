@@ -1,0 +1,171 @@
+{
+  "source": "Brian stated routine seed",
+  "date": "2026-09-20",
+  "timezone": "Africa/Nairobi",
+  "routine": {
+    "gym": {
+      "days": [
+        "MON",
+        "TUE",
+        "WED",
+        "THU",
+        "FRI",
+        "SAT"
+      ],
+      "preferred_window": "early_morning",
+      "adjust_for_classes": true,
+      "note": "Keep the early gym routine, but move or shorten it when the first class makes the normal window impractical."
+    },
+    "meals": {
+      "breakfast": {
+        "frequency": "daily",
+        "adjust_for_first_commitment": true
+      },
+      "lunch": {
+        "planned": false
+      },
+      "supper": {
+        "frequency": "daily",
+        "prep_start": "17:30",
+        "adjust_for_classes": true,
+        "location": "HOSTEL"
+      }
+    },
+    "revision": {
+      "frequency": "daily",
+      "placement": "best_free_window_for_the_day",
+      "adjust_for_classes": true,
+      "preferred_locations": [
+        "LIBRARY",
+        "HOME"
+      ]
+    },
+    "morning": {
+      "wake_target": "06:30",
+      "adapt_to_early_classes_or_gym": true,
+      "routine": [
+        "wake",
+        "hygiene",
+        "breakfast",
+        "prepare_for_first_commitment"
+      ]
+    },
+    "night": {
+      "wind_down_start": "21:30",
+      "bedtime": "adaptive",
+      "screen_time_affects_bedtime": true,
+      "previous_sleep_duration_affects_next_sleep": true,
+      "routine": [
+        "reduce_screen_use",
+        "prepare_for_tomorrow",
+        "sleep"
+      ]
+    },
+    "location_rules": {
+      "class": "LECTURE_HALL",
+      "revision": [
+        "LIBRARY",
+        "HOME"
+      ],
+      "gym": "GYM",
+      "breakfast": "HOSTEL",
+      "supper": "HOSTEL",
+      "sleep": "HOSTEL",
+      "school_admin": "CAMPUS",
+      "errands": "TOWN"
+    }
+  },
+  "semester": {
+    "label": "2026/2027 Semester 1",
+    "courses": [
+      {
+        "code": "COSC 434",
+        "title": "Component Based Architectures"
+      },
+      {
+        "code": "COSC 435",
+        "title": "User Interface Design"
+      },
+      {
+        "code": "COSC 451",
+        "title": "Advanced Database Systems"
+      },
+      {
+        "code": "COSC 464",
+        "title": "Cryptography and Computer Security"
+      },
+      {
+        "code": "COSC 472",
+        "title": "Strategic Information Systems"
+      },
+      {
+        "code": "COSC 473",
+        "title": "E-commerce"
+      },
+      {
+        "code": "COSC 482",
+        "title": "Computer System Project I"
+      },
+      {
+        "code": "COSC 428",
+        "title": "COSC 428"
+      }
+    ],
+    "timetable": [
+      {
+        "id": "2026s1-mon-cosc434",
+        "course": "COSC 434",
+        "weekday": 0,
+        "start": "13:00",
+        "end": "16:00",
+        "venue": "SRP R403",
+        "lecturer": "Anthony Mbugua Ngereki"
+      },
+      {
+        "id": "2026s1-tue-cosc472",
+        "course": "COSC 472",
+        "weekday": 1,
+        "start": "07:00",
+        "end": "10:00",
+        "venue": "BSR401",
+        "lecturer": "Kelvin Gogo Otieno"
+      },
+      {
+        "id": "2026s1-wed-cosc435",
+        "course": "COSC 435",
+        "weekday": 2,
+        "start": "10:00",
+        "end": "13:00",
+        "venue": "BSL303",
+        "lecturer": "Saif Kinyori"
+      },
+      {
+        "id": "2026s1-wed-cosc464",
+        "course": "COSC 464",
+        "weekday": 2,
+        "start": "13:00",
+        "end": "16:00",
+        "venue": "SRP B01A",
+        "lecturer": "David Gitonga Mwathi"
+      },
+      {
+        "id": "2026s1-wed-cosc428",
+        "course": "COSC 428",
+        "weekday": 2,
+        "start": "16:00",
+        "end": "19:00",
+        "venue": "SRP B01C",
+        "lecturer": "Bernard Ong'Era Osero"
+      },
+      {
+        "id": "2026s1-fri-cosc451",
+        "course": "COSC 451",
+        "weekday": 4,
+        "start": "07:00",
+        "end": "10:00",
+        "venue": "BSL303",
+        "lecturer": "Edna Chebet Too"
+      }
+    ]
+  }
+}
