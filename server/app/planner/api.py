@@ -24,6 +24,7 @@ from app.planner.schemas import (
     StudyTaskOut,
     TodayFocus,
 )
+from app.planner.seed import seed_tasks
 from app.planner.service import (
     ensure_plan,
     generate_plan,
@@ -71,6 +72,7 @@ async def list_tasks(
 @router.post("/plan", response_model=PlanOut)
 async def build(user_id: UserId, session: Db, day: date_cls | None = None) -> PlanOut:
     """Generate or regenerate a day's plan. Locked blocks survive."""
+    await seed_tasks(session, user_id)
     plan = await generate_plan(session, user_id, day=day)
     await session.commit()
     return plan

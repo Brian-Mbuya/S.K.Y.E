@@ -21,6 +21,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.academics.schemas import TimetableRow
 from app.models import Assessment, ChangeLog, Course, Profile, Semester, TimetableEvent
 from app.retrieval.scope import course_filter
 
@@ -757,6 +758,98 @@ async def create_slots(
         source=source,
     )
     return created
+
+
+@dataclass
+class TimetableImportResult:
+    """What a timetable file did once read: every slot it named, and what it
+    could not place. ``created`` counts new rows only — re-importing the same
+    file is a no-op, and a changed file adds only what is new."""
+
+    created: list[TimetableEvent]
+    existing: list[TimetableEvent]
+    courses_created: list[Course]
+    unparsed: list[str]
+    reader: str
+
+
+async def import_timetable_rows(
+    session: AsyncSession,
+    user_id: str,
+    rows: list[TimetableRow],
+    *,
+    unparsed: list[str] | None = None,
+    reader: str = "grid",
+    source: str = "import",
+) -> TimetableImportResult:
+    """Write the slots a deterministic reader found.
+
+    Units are matched by code across every semester the owner has, preferring
+    the current one, so a timetable never spawns a second "COSC 434"; a code
+    the owner has not typed in yet is created in the current semester. Slots
+    go through :func:`create_slots`, which already treats a repeat as a no-op.
+    """
+    active = await current_semester(session, user_id)
+    courses = await list_courses(session, user_id)
+    by_code: dict[str, Course] = {}
+    for known in courses:
+        known_code = normalize_code(known.code)
+        held = by_code.get(known_code)
+        if held is None or (active is not None and known.semester == active.label):
+            by_code[known_code] = known
+
+    created: list[TimetableEvent] = []
+    existing: list[TimetableEvent] = []
+    courses_created: list[Course] = []
+    for row in rows:
+        code = normalize_code(row.course_code)
+        held_course = by_code.get(code)
+        if held_course is not None:
+            course = held_course
+            if row.lecturer and not course.lecturer:
+                course.lecturer = row.lecturer[:255]
+        else:
+            course = await create_course(
+                session,
+                user_id,
+                code=code,
+                title=row.course_title or code,
+                semester=active.label if active is not None else row.semester,
+                lecturer=row.lecturer or None,
+                source=source,
+            )
+            by_code[code] = course
+            courses_created.append(course)
+        before = {
+            event.id
+            for event in await session.scalars(
+                select(TimetableEvent).where(
+                    TimetableEvent.user_id == user_id,
+                    TimetableEvent.course_id == course.id,
+                    TimetableEvent.deleted_at.is_(None),
+                )
+            )
+        }
+        slots = await create_slots(
+            session,
+            user_id,
+            course_id=course.id,
+            weekdays=[row.weekday],
+            start_time=row.start_time,
+            end_time=row.end_time,
+            venue=row.venue or None,
+            tz=row.tz,
+            source=source,
+        )
+        for slot in slots:
+            (existing if slot.id in before else created).append(slot)
+    return TimetableImportResult(
+        created=created,
+        existing=existing,
+        courses_created=courses_created,
+        unparsed=list(unparsed or []),
+        reader=reader,
+    )
 
 
 async def resolve_slot(
