@@ -95,6 +95,17 @@
   AlarmManager wake-ups (`RoutineAlarms`) hit bedtime and the repeats to the
   minute; WorkManager's 15 min is the floor.
 
+**Round 4 (2026-09-20, 20:34): "you are being vague again".** The headline
+states the next commitment as a fact — "Wind down at 21:30." / "Tomorrow:
+COSC 434 at 13:00." — and the consequence names where, when to leave, and
+the next two things that day. TODAY first; UPCOMING grouped under TOMORROW /
+WEDNESDAY, tomorrow in full. The class/deadline alarms the Dell arms are
+notifications, never rows; a reminder's title is his own words; the class
+alarm fires an hour before (was ten minutes); the 06:30 "Today" brief
+reminder is gone. The gym is the split — Push Mon/Thu, Pull Tue/Fri, Legs +
+Core Wed/Sat, Sunday rest — with the exercises on the row, still moving
+after a 07:00 class. Deployed `384e2d2`; APK 0.1.184.
+
 ---
 
 # Jarvis v5 — life assistant
