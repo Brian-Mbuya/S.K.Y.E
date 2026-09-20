@@ -63,6 +63,79 @@ class FeedbackIn(BaseModel):
     objective_outcome: dict[str, Any] = Field(default_factory=dict)
 
 
+class DecisionIn(BaseModel):
+    id: str = Field(min_length=8, max_length=36)
+    at: datetime
+    action: str
+    reasons: list[str] = Field(default_factory=list)
+    spoke: bool = False
+    suppressed_by: str | None = None
+    urgent: bool = False
+    response: str | None = None
+
+
+class DecisionsBatchIn(BaseModel):
+    decisions: list[DecisionIn] = Field(max_length=500)
+
+
+# The phone's rules are this policy; the Dell's own tick is "rules-v2".
+PHONE_POLICY = "phone-v1"
+
+
+@router.post("/decisions:batch")
+async def import_decisions(
+    payload: DecisionsBatchIn, user_id: UserId, session: Db
+) -> dict[str, int]:
+    """The phone's own decisions, silence included, into the log (v5).
+
+    Since 2026-09-20 the phone decides — it has the readings, the timetable
+    and the ledger, and no rule needs a GPU — and the Dell is the record. A
+    row is idempotent on the phone's id; a response on a known row is
+    recorded the same way a tap on a Dell-made nudge is, so the reward and
+    the shadow prediction see it.
+    """
+    from app.models import Recommendation
+
+    accepted = 0
+    updated = 0
+    for item in payload.decisions:
+        row = await session.get(Recommendation, item.id)
+        if row is None:
+            action = item.action if item.action in ACTIONS else "DO_NOTHING"
+            row = Recommendation(
+                id=item.id,
+                user_id=user_id,
+                policy_version=PHONE_POLICY,
+                decided_at=item.at.astimezone(UTC)
+                if item.at.tzinfo
+                else item.at.replace(tzinfo=UTC),
+                context={"urgent": item.urgent, "decided_on": "phone"},
+                candidates=[{"action": action, "confidence": None}]
+                if action != "DO_NOTHING"
+                else [],
+                action=action,
+                propensity=1.0,
+                reasons=list(item.reasons),
+                suppressed_by=None if item.spoke else (item.suppressed_by or "no_candidates"),
+                delivered=item.spoke,
+            )
+            session.add(row)
+            await session.flush()
+            accepted += 1
+        elif row.user_id != user_id:
+            continue
+        if item.response and row.response != item.response and row.delivered:
+            try:
+                await record_response(
+                    session, user_id, recommendation_id=row.id, response=item.response
+                )
+                updated += 1
+            except ValueError:
+                pass
+    await session.commit()
+    return {"accepted": accepted, "updated": updated}
+
+
 @router.post("/recommendations/{recommendation_id}/feedback")
 async def feedback(
     recommendation_id: str, payload: FeedbackIn, user_id: UserId, session: Db

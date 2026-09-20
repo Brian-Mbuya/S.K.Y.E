@@ -46,6 +46,29 @@
   import is a no-op even over old duplicates. The real PDF is still owed as a
   fixture.
 
+**Brian's second round (2026-09-20, 18:47), after the first evening on it:**
+
+- **Jarvis runs on the phone.** No rule needs a GPU, so the phone decides:
+  `sensors/LocalJarvis.kt` is the same candidates and gates as
+  `app/learning` — battery (urgent under 10 %), unusual drain against the
+  phone's own week of readings, leave-for-class, screen, money — over Room
+  (readings, ledger, decision log). Decisions are raised there and synced to
+  the Dell (`POST /learning/decisions:batch`, `policy_version = phone-v1`),
+  which is the record; its own tick is off (`PROACTIVE_ENABLED=0`).
+- **Budgets.** KSh 150 a day, KSh 1,000 a week, editable in the sheet. The
+  MONEY section is two budget bars (green / amber "at this rate" / red over)
+  plus the position after Fuliza; a large one-off (≥ 10 days' budget — fees,
+  a Sacco withdrawal) is named, not counted. The balance regex now reads
+  "Your M-PESA balance is 463.03." — the Fuliza repayment shape.
+- **Sounds.** Jarvis's notifications use a synthesised chime
+  (`res/raw/jarvis_chime.wav`); an urgent one takes the screen with it. A
+  reminder rings with the ringtone chosen in the sheet, on loop, over the
+  lock screen. Channel ids are `_v2` because a channel's sound is fixed at birth.
+- **The headline says what.** "Reminder at 06:30 — “wake up”." rather than
+  "Reminder: Today."; UPCOMING lists the next six commitments across the
+  week; TODAY is what is left of today plus the tasks; the kicker carries
+  the battery.
+
 ---
 
 # Jarvis v5 — life assistant

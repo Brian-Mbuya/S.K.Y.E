@@ -346,3 +346,22 @@ data class ImportantMessageDto(
     val `when`: String? = null,
     @SerialName("suggested_capture") val suggestedCapture: String? = null,
 )
+
+/** One of the phone's own decisions, for the Dell's log. */
+@Serializable
+data class DecisionIn(
+    val id: String,
+    val at: String,
+    val action: String,
+    val reasons: List<String> = emptyList(),
+    val spoke: Boolean = false,
+    @SerialName("suppressed_by") val suppressedBy: String? = null,
+    val urgent: Boolean = false,
+    val response: String? = null,
+)
+
+@Serializable
+data class DecisionsBatchIn(val decisions: List<DecisionIn>)
+
+@Serializable
+data class DecisionsBatchOut(val accepted: Int = 0, val updated: Int = 0)

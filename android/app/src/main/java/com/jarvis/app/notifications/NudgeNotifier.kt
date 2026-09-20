@@ -71,20 +71,36 @@ object NudgeNotifier {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         val body = reasons.take(2).joinToString("; ").replaceFirstChar { it.uppercase() }
-        val notification =
+        val title = TITLES[action] ?: action.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+        val builder =
             NotificationCompat.Builder(context, if (urgent) NotificationChannels.URGENT else NotificationChannels.JARVIS)
                 .setSmallIcon(R.drawable.ic_launcher)
-                .setContentTitle(TITLES[action] ?: action.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() })
+                .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                .setPriority(if (urgent) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(if (urgent) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
                 .setContentIntent(open)
                 .setDeleteIntent(dismiss)
                 .addAction(0, "Dismiss", dismiss)
-                .build()
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_BASE + (id.hashCode() and 0xFFFF), notification) }
+        if (urgent) {
+            // A dying phone takes the screen, over whatever is on it.
+            val page =
+                PendingIntent.getActivity(
+                    context,
+                    ("nudge-page:$id").hashCode(),
+                    AlarmActivity.nudgeIntent(context, id, title, body),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            builder.setFullScreenIntent(page, true)
+        }
+        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_BASE + (id.hashCode() and 0xFFFF), builder.build()) }
+        if (urgent) {
+            val power = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+            if (power?.isInteractive == true) runCatching { context.startActivity(AlarmActivity.nudgeIntent(context, id, title, body)) }
+        }
     }
 }
 
@@ -95,17 +111,20 @@ class NudgeReceiver : BroadcastReceiver() {
         val id = intent.getStringExtra(EXTRA_ID) ?: return
         val action = intent.getStringExtra(EXTRA_ACTION) ?: return
         val app = context.applicationContext as? JarvisApp ?: return
-        // A local (server-unreachable) warning has nothing to report.
-        if (id.startsWith("local:")) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val count = app.container.sensors.recordDismissal(action)
                 val response = if (count >= 3) "stop_this" else "dismissed"
+                // The phone's own log first — the gates read it — then the Dell.
+                app.container.database.decisionDao().respond(id, response)
                 val token = app.container.settings.token.first()
                 if (token.isNotBlank()) {
                     val api = app.container.api(app.container.settings.baseUrl.first())
-                    runCatching { api.nudgeFeedback("Bearer $token", id, NudgeFeedbackIn(response)) }
+                    val auth = "Bearer $token"
+                    runCatching { com.jarvis.app.sensors.SensorWorker.syncDecisions(app.container, api, auth) }
+                    // Decisions the Dell made itself (before the phone did) still take feedback there.
+                    runCatching { api.nudgeFeedback(auth, id, NudgeFeedbackIn(response)) }
                 }
             } finally {
                 pending.finish()

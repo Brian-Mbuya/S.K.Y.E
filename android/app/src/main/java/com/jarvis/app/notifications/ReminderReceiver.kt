@@ -102,7 +102,6 @@ class ReminderReceiver : BroadcastReceiver() {
         }
 
         val notification = builder.build()
-        if (alarm) notification.flags = notification.flags or android.app.Notification.FLAG_INSISTENT
         try {
             NotificationManagerCompat.from(context).notify(id.hashCode(), notification)
         } catch (e: SecurityException) {

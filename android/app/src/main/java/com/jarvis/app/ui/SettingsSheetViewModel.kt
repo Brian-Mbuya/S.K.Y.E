@@ -11,6 +11,7 @@ import com.jarvis.app.data.remote.JarvisApi
 import com.jarvis.app.di.AppContainer
 import com.jarvis.app.notifications.ReminderSyncWorker
 import com.jarvis.app.sensors.BatteryReading
+import com.jarvis.app.sensors.Budgets
 import com.jarvis.app.sensors.JarvisNotificationListener
 import com.jarvis.app.sensors.MpesaBackfill
 import com.jarvis.app.sensors.NamedSpot
@@ -43,6 +44,10 @@ data class SettingsSheetState(
     // quiet hours, as the Dell reports them
     val quietFrom: String = "23:00",
     val quietUntil: String = "07:00",
+    // money
+    val budgets: Budgets = Budgets(),
+    // alarms
+    val ringtone: String? = null,
     // connection
     val baseUrl: String = "",
     val token: String = "",
@@ -82,6 +87,12 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
         }
         viewModelScope.launch {
             container.sensors.spots.collect { p -> _state.value = _state.value.copy(spots = p) }
+        }
+        viewModelScope.launch {
+            container.sensors.budgets.collect { b -> _state.value = _state.value.copy(budgets = b) }
+        }
+        viewModelScope.launch {
+            container.sensors.alarmRingtone.collect { r -> _state.value = _state.value.copy(ringtone = r) }
         }
         viewModelScope.launch {
             _state.value =
@@ -256,6 +267,16 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
 
     fun reportError(message: String) {
         _state.value = _state.value.copy(note = message)
+    }
+
+    // --- money and alarms ----------------------------------------------------------
+
+    fun setBudgets(dailyKes: Double, weeklyKes: Double) {
+        viewModelScope.launch { container.sensors.setBudgets(Budgets(dailyKes.coerceAtLeast(0.0), weeklyKes.coerceAtLeast(0.0))) }
+    }
+
+    fun setRingtone(uri: String?) {
+        viewModelScope.launch { container.sensors.setAlarmRingtone(uri) }
     }
 
     // --- connection ----------------------------------------------------------------

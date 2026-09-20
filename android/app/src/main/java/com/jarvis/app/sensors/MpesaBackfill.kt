@@ -44,6 +44,7 @@ object MpesaBackfill {
                 val body = it.getString(bodyIndex) ?: continue
                 val date = it.getLong(dateIndex)
                 val money = Mpesa.parse("sms", SENDER, body) ?: continue
+                container.database.ledgerDao().put(listOf(Money.row(money, date)))
                 container.outbox.queueContext(
                     ContextEventIn(
                         eventId = "mpesa-${money.code}",

@@ -2,6 +2,7 @@ package com.jarvis.app.sensors
 
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -49,7 +50,6 @@ class SensorStore(private val context: Context) {
     private val lastChargingKey = booleanPreferencesKey("battery_last_charging")
     private val fullSinceKey = longPreferencesKey("battery_full_since")
     private val lastDrainTenthsKey = intPreferencesKey("battery_last_drain_tenths")
-    private val chargeWarnedPctKey = intPreferencesKey("battery_charge_warned_pct")
     private val placesKey = stringPreferencesKey("wifi_places")
     private val spotsKey = stringPreferencesKey("map_places")
     private val lastPlaceKey = stringPreferencesKey("last_place")
@@ -57,6 +57,9 @@ class SensorStore(private val context: Context) {
     private val whitelistAskedKey = booleanPreferencesKey("battery_whitelist_asked")
     private val shownNudgesKey = stringPreferencesKey("shown_nudges")
     private val backfillAtKey = longPreferencesKey("mpesa_backfill_at")
+    private val dailyBudgetKey = doublePreferencesKey("budget_daily_kes")
+    private val weeklyBudgetKey = doublePreferencesKey("budget_weekly_kes")
+    private val ringtoneKey = stringPreferencesKey("alarm_ringtone")
 
     private fun enabledKey(sensor: Sensor) = booleanPreferencesKey("${sensor.key}_enabled")
 
@@ -99,13 +102,6 @@ class SensorStore(private val context: Context) {
                 p[lastDrainTenthsKey] = (drainPctPerHour * 10).toInt()
             }
         }
-    }
-
-    /** The level the phone last warned about on its own, so it warns once per step down. */
-    suspend fun chargeWarnedPct(): Int? = context.sensorStore.data.map { it[chargeWarnedPctKey] }.first()
-
-    suspend fun setChargeWarnedPct(pct: Int?) {
-        context.sensorStore.edit { p -> if (pct == null) p.remove(chargeWarnedPctKey) else p[chargeWarnedPctKey] = pct }
     }
 
     // --- places: a Wi-Fi name → one of the server's closed place categories -----
@@ -197,6 +193,29 @@ class SensorStore(private val context: Context) {
 
     suspend fun setBackfillAt(millis: Long) {
         context.sensorStore.edit { it[backfillAtKey] = millis }
+    }
+
+    // --- money: his budgets ---------------------------------------------------------
+
+    val budgets: Flow<Budgets> =
+        context.sensorStore.data.map { p ->
+            Budgets(dailyKes = p[dailyBudgetKey] ?: 150.0, weeklyKes = p[weeklyBudgetKey] ?: 1000.0)
+        }
+
+    suspend fun setBudgets(budgets: Budgets) {
+        context.sensorStore.edit { p ->
+            p[dailyBudgetKey] = budgets.dailyKes
+            p[weeklyBudgetKey] = budgets.weeklyKes
+        }
+    }
+
+    // --- alarms: the ringtone he chose ------------------------------------------------
+
+    /** A content URI, or null for the system's default alarm sound. */
+    val alarmRingtone: Flow<String?> = context.sensorStore.data.map { it[ringtoneKey] }
+
+    suspend fun setAlarmRingtone(uri: String?) {
+        context.sensorStore.edit { p -> if (uri == null) p.remove(ringtoneKey) else p[ringtoneKey] = uri }
     }
 
     // --- onboarding -------------------------------------------------------------

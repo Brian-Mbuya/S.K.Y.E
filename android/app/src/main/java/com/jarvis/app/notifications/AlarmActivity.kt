@@ -6,6 +6,7 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
@@ -24,8 +25,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,29 +40,35 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import com.jarvis.app.JarvisApp
+import com.jarvis.app.R
 import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.theme.JarvisTheme
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 /**
- * A reminder, ringing (v5, 2026-09-20).
+ * The page that takes the screen (v5, 2026-09-20).
  *
- * A reminder the owner typed is an alarm: it turns the screen on over the
- * lock screen, plays the alarm sound on loop, vibrates, and stops only when
- * he says so. Snooze is ten minutes. Nothing here reads the network.
+ * Two things earn it. A **reminder** he typed rings like an alarm clock —
+ * over the lock screen, the ringtone he chose on loop, vibration, until he
+ * says Dismiss or Snooze. An **urgent nudge** — a phone about to die — takes
+ * the screen with the chime and one button. Nothing here reads the network.
  */
 class AlarmActivity : ComponentActivity() {
     private var player: MediaPlayer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val mode = intent.getStringExtra(EXTRA_MODE) ?: MODE_ALARM
         val id = intent.getStringExtra(ReminderScheduler.EXTRA_ID).orEmpty()
         val title = intent.getStringExtra(ReminderScheduler.EXTRA_TITLE).orEmpty().ifBlank { "Reminder" }
         val body = intent.getStringExtra(ReminderScheduler.EXTRA_BODY).orEmpty()
+        val alarm = mode == MODE_ALARM
 
         // Over the lock screen, screen on, like the clock app.
         if (Build.VERSION.SDK_INT >= 27) {
@@ -74,19 +84,22 @@ class AlarmActivity : ComponentActivity() {
             )
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        ring()
+        if (alarm) ring() else chime()
 
         setContent {
             JarvisTheme {
                 Box(Modifier.fillMaxSize().background(JarvisColors.Background), contentAlignment = Alignment.Center) {
                     Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(JarvisColors.Accent))
+                        Spacer(Modifier.height(14.dp))
                         Text(
-                            LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")),
+                            (if (alarm) "REMINDER · " else "JARVIS · ") + LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")),
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 18.sp,
+                            fontSize = 13.sp,
+                            letterSpacing = 2.sp,
                             color = JarvisColors.TextFaint,
                         )
-                        Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(22.dp))
                         Text(
                             title,
                             fontFamily = FontFamily.Serif,
@@ -96,16 +109,20 @@ class AlarmActivity : ComponentActivity() {
                             textAlign = TextAlign.Center,
                         )
                         if (body.isNotBlank()) {
-                            Spacer(Modifier.height(10.dp))
-                            Text(body, fontSize = 15.sp, color = JarvisColors.TextMuted, textAlign = TextAlign.Center)
+                            Spacer(Modifier.height(12.dp))
+                            Text(body, fontSize = 15.sp, lineHeight = 21.sp, color = JarvisColors.TextMuted, textAlign = TextAlign.Center)
                         }
                         Spacer(Modifier.height(48.dp))
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            BigButton("Dismiss", accent = true) { stop(id); finish() }
-                            BigButton("Snooze ${ReminderScheduler.SNOOZE_MINUTES} min", accent = false) {
-                                stop(id)
-                                snooze(id)
-                                finish()
+                            if (alarm) {
+                                BigButton("Dismiss", accent = true) { stop(id); finish() }
+                                BigButton("Snooze ${ReminderScheduler.SNOOZE_MINUTES} min", accent = false) {
+                                    stop(id)
+                                    snooze(id)
+                                    finish()
+                                }
+                            } else {
+                                BigButton("OK", accent = true) { stop(null); finish() }
                             }
                         }
                     }
@@ -114,38 +131,52 @@ class AlarmActivity : ComponentActivity() {
         }
     }
 
+    private fun audio(): AudioAttributes =
+        AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+
+    /** The ringtone he chose in Settings, else the phone's alarm sound, on loop. */
     private fun ring() {
+        val app = applicationContext as? JarvisApp
+        val chosen = app?.let { runBlocking { runCatching { it.container.sensors.alarmRingtone.first() }.getOrNull() } }
+        val uri = chosen?.let { Uri.parse(it) } ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         runCatching {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             player =
                 MediaPlayer().apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
-                    )
+                    setAudioAttributes(audio())
                     setDataSource(this@AlarmActivity, uri)
                     isLooping = true
                     prepare()
                     start()
                 }
         }
-        runCatching {
-            val vibrator =
-                if (Build.VERSION.SDK_INT >= 31) (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
-                else @Suppress("DEPRECATION") getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 700, 500), 0))
-        }
+        vibrate(longArrayOf(0, 700, 500), repeat = 0)
     }
 
-    private fun stop(id: String) {
+    /** The chime, once. */
+    private fun chime() {
+        runCatching {
+            player =
+                MediaPlayer.create(this, R.raw.jarvis_chime).apply {
+                    setAudioAttributes(audio())
+                    start()
+                }
+        }
+        vibrate(longArrayOf(0, 120, 80, 120), repeat = -1)
+    }
+
+    private fun vibrate(pattern: LongArray, repeat: Int) {
+        runCatching { vibrator()?.vibrate(VibrationEffect.createWaveform(pattern, repeat)) }
+    }
+
+    private fun vibrator(): Vibrator? =
+        if (Build.VERSION.SDK_INT >= 31) (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+        else @Suppress("DEPRECATION") getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+
+    private fun stop(reminderId: String?) {
         runCatching { player?.stop(); player?.release() }
         player = null
-        runCatching {
-            val vibrator =
-                if (Build.VERSION.SDK_INT >= 31) (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
-                else @Suppress("DEPRECATION") getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            vibrator?.cancel()
-        }
-        if (id.isNotBlank()) NotificationManagerCompat.from(this).cancel(id.hashCode())
+        runCatching { vibrator()?.cancel() }
+        if (!reminderId.isNullOrBlank()) NotificationManagerCompat.from(this).cancel(reminderId.hashCode())
     }
 
     private fun snooze(id: String) {
@@ -164,17 +195,31 @@ class AlarmActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val EXTRA_MODE = "mode"
+        private const val MODE_ALARM = "alarm"
+        private const val MODE_NUDGE = "nudge"
+
         fun intent(context: Context, source: Intent): Intent =
             Intent(context, AlarmActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_USER_ACTION
+                putExtra(EXTRA_MODE, MODE_ALARM)
                 putExtra(ReminderScheduler.EXTRA_ID, source.getStringExtra(ReminderScheduler.EXTRA_ID))
                 putExtra(ReminderScheduler.EXTRA_TITLE, source.getStringExtra(ReminderScheduler.EXTRA_TITLE))
                 putExtra(ReminderScheduler.EXTRA_BODY, source.getStringExtra(ReminderScheduler.EXTRA_BODY))
             }
+
+        fun nudgeIntent(context: Context, id: String, title: String, body: String): Intent =
+            Intent(context, AlarmActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_USER_ACTION
+                data = Uri.parse("jarvis://nudge-page/$id")
+                putExtra(EXTRA_MODE, MODE_NUDGE)
+                putExtra(ReminderScheduler.EXTRA_TITLE, title)
+                putExtra(ReminderScheduler.EXTRA_BODY, body)
+            }
     }
 }
 
-@androidx.compose.runtime.Composable
+@Composable
 private fun BigButton(label: String, accent: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.fillMaxWidth()

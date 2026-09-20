@@ -59,7 +59,10 @@ object Mpesa {
     private const val KSH = """Ksh\.?\s?([\d,]+(?:\.\d{1,2})?)"""
     private val CODE = Regex("""^\s*([A-Z0-9]{6,12})\s+confirmed""", RegexOption.IGNORE_CASE)
     private val AMOUNT = Regex(KSH, RegexOption.IGNORE_CASE)
-    private val BALANCE = Regex("""M-PESA balance (?:is|was) $KSH""", RegexOption.IGNORE_CASE)
+    // "New M-PESA balance is Ksh500.00", and the Fuliza repayment's "Your
+    // M-PESA balance is 463.03." — the same number, once without the Ksh.
+    private val BALANCE =
+        Regex("""M-PESA balance (?:is|was) (?:Ksh\.?\s?)?([\d,]+(?:\.\d{1,2})?)""", RegexOption.IGNORE_CASE)
     private val COST = Regex("""Transaction cost,?\s*$KSH""", RegexOption.IGNORE_CASE)
     private val ACCESS_FEE = Regex("""Access Fee charged $KSH""", RegexOption.IGNORE_CASE)
     private val FULIZA_AMOUNT = Regex("""Fuliza M-PESA amount is $KSH""", RegexOption.IGNORE_CASE)

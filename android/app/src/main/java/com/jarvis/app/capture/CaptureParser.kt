@@ -83,6 +83,8 @@ object CaptureParser {
     private val DAY_WORD =
         Regex("""\b(?:(next|this)\s+)?(today|tonight|tomorrow|${DAYS.keys.joinToString("|")})\b""")
 
+    private val STOPWORDS = setOf("at", "on", "in", "by", "for", "the", "today", "tonight", "tomorrow", "me", "remind me", "remind me to")
+
     private fun monthOf(word: String): Int = MONTHS.indexOfFirst { it.startsWith(word.take(3)) } + 1
 
     private fun yearOf(raw: String): Int? =
@@ -259,7 +261,11 @@ object CaptureParser {
                 }
                 .replace(Regex("""\s+"""), " ")
                 .trim(' ', ',', '-', '—')
-                .ifEmpty { deadlineKind ?: text }
+                .let { left ->
+                    // "at", "on", "today" on their own are what is left of a line
+                    // that was all date and time — the line itself is the title.
+                    if (left.isEmpty() || left.lowercase(Locale.ROOT) in STOPWORDS) deadlineKind ?: text else left
+                }
 
         return Capture(
             kind = kind,

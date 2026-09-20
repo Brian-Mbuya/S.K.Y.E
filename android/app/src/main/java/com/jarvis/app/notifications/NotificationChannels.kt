@@ -4,7 +4,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.RingtoneManager
 import androidx.core.content.getSystemService
 
 /**
@@ -22,39 +21,55 @@ object NotificationChannels {
     const val CLASSES = "classes"
     const val DEADLINES = "deadlines"
     const val REMINDERS = "reminders"
-    const val ALARMS = "alarms"
-    const val JARVIS = "jarvis"
-    const val URGENT = "urgent"
+    // Suffixed: a channel's sound is fixed the day it is created, so a new
+    // sound is a new channel. The old ones are deleted below.
+    const val ALARMS = "alarms_v2"
+    const val JARVIS = "jarvis_v2"
+    const val URGENT = "urgent_v2"
+    private val RETIRED = listOf("alarms", "jarvis", "urgent", "study_plan", "daily_brief", "reviews")
 
-    private data class Def(val id: String, val name: String, val importance: Int, val alarmSound: Boolean = false)
+    private enum class Sound { NONE, CHIME, SILENT }
+
+    private data class Def(val id: String, val name: String, val importance: Int, val sound: Sound = Sound.NONE)
 
     private val definitions =
         listOf(
-            Def(ALARMS, "Alarms", NotificationManager.IMPORTANCE_HIGH, alarmSound = true),
-            Def(URGENT, "Urgent — phone about to die", NotificationManager.IMPORTANCE_HIGH, alarmSound = true),
+            // The alarm page rings with the ringtone he chose; the channel stays
+            // silent so the two never sound together.
+            Def(ALARMS, "Alarms", NotificationManager.IMPORTANCE_HIGH, Sound.SILENT),
+            Def(URGENT, "Urgent — phone about to die", NotificationManager.IMPORTANCE_HIGH, Sound.CHIME),
+            Def(JARVIS, "Jarvis says", NotificationManager.IMPORTANCE_HIGH, Sound.CHIME),
             Def(CLASSES, "Classes", NotificationManager.IMPORTANCE_HIGH),
             Def(REMINDERS, "Reminders", NotificationManager.IMPORTANCE_HIGH),
-            Def(JARVIS, "Jarvis says", NotificationManager.IMPORTANCE_HIGH),
             Def(DEADLINES, "Deadlines", NotificationManager.IMPORTANCE_DEFAULT),
         )
 
     /** Idempotent: creating an existing channel does not reset the user's choices. */
     fun ensure(context: Context) {
         val manager = context.getSystemService<NotificationManager>() ?: return
+        RETIRED.forEach { runCatching { manager.deleteNotificationChannel(it) } }
         definitions.forEach { def ->
             val channel = NotificationChannel(def.id, def.name, def.importance)
-            if (def.alarmSound) {
-                channel.setSound(
-                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build(),
-                )
-                channel.enableVibration(true)
-                channel.vibrationPattern = longArrayOf(0, 600, 400, 600, 400, 600)
-                channel.lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
-                channel.setBypassDnd(true)
+            channel.lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            when (def.sound) {
+                Sound.CHIME -> {
+                    channel.setSound(
+                        android.net.Uri.parse("android.resource://${context.packageName}/${com.jarvis.app.R.raw.jarvis_chime}"),
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build(),
+                    )
+                    channel.enableVibration(true)
+                    channel.vibrationPattern = longArrayOf(0, 120, 80, 120)
+                    if (def.id == URGENT) channel.setBypassDnd(true)
+                }
+                Sound.SILENT -> {
+                    channel.setSound(null, null)
+                    channel.enableVibration(false)
+                    channel.setBypassDnd(true)
+                }
+                Sound.NONE -> Unit
             }
             manager.createNotificationChannel(channel)
         }

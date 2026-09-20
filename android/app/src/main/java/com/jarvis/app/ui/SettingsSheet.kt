@@ -3,6 +3,7 @@ package com.jarvis.app.ui
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -111,6 +112,13 @@ fun SettingsSheet(onDismiss: () -> Unit) {
             if (Build.VERSION.SDK_INT >= 29 && result[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
                 backgroundLocation.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
             }
+        }
+    val pickRingtone =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode != android.app.Activity.RESULT_OK) return@rememberLauncherForActivityResult
+            @Suppress("DEPRECATION")
+            val uri = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            vm.setRingtone(uri?.toString())
         }
     val pickPdf =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -286,6 +294,69 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                     color = if (state.importing) JarvisColors.TextFaint else JarvisColors.OnAccent,
                 )
             }
+
+            // --- money -----------------------------------------------------------------
+            GroupTitle("MONEY · BUDGETS")
+            Text(
+                "What a normal day and a normal week should cost. Jarvis warns when the pace is set to overstep them; anything over ten days' budget in one go is a one-off and is named, not counted.",
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                color = JarvisColors.TextFaint,
+            )
+            var daily by remember(state.budgets) { mutableStateOf(state.budgets.dailyKes.toInt().toString()) }
+            var weekly by remember(state.budgets) { mutableStateOf(state.budgets.weeklyKes.toInt().toString()) }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = daily,
+                    onValueChange = { daily = it.filter { c -> c.isDigit() } },
+                    label = { Text("Per day, KSh") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = weekly,
+                    onValueChange = { weekly = it.filter { c -> c.isDigit() } },
+                    label = { Text("Per week, KSh") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                SmallButton("Save budgets", accent = true) {
+                    vm.setBudgets(daily.toDoubleOrNull() ?: 150.0, weekly.toDoubleOrNull() ?: 1000.0)
+                }
+            }
+
+            // --- alarms ----------------------------------------------------------------
+            GroupTitle("ALARMS")
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Reminder sound", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
+                    Text(
+                        state.ringtone?.let { uri -> runCatching { RingtoneManager.getRingtone(context, Uri.parse(uri))?.getTitle(context) }.getOrNull() ?: "Chosen" }
+                            ?: "The phone's alarm sound",
+                        fontSize = 12.5.sp,
+                        color = JarvisColors.TextFaint,
+                    )
+                }
+                SmallButton("Choose", accent = false) {
+                    val intent =
+                        Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+                            .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM or RingtoneManager.TYPE_RINGTONE)
+                            .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Reminder sound")
+                            .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                            .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                            .putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
+                            .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, state.ringtone?.let { Uri.parse(it) })
+                    pickRingtone.launch(intent)
+                }
+            }
+            Text(
+                "A reminder rings over the lock screen until you dismiss or snooze it. Jarvis's own notifications use a short chime.",
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                color = JarvisColors.TextFaint,
+            )
 
             // --- quiet hours -----------------------------------------------------------
             GroupTitle("QUIET HOURS")

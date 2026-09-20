@@ -160,6 +160,16 @@ interface JarvisApi {
     @POST("learning/evaluate")
     suspend fun evaluate(@Header("Authorization") auth: String): EvaluateDto
 
+    /**
+     * The phone's own decisions, silence included, into the Dell's log.
+     * Idempotent on the decision id; a response on a known id updates it.
+     */
+    @POST("learning/decisions:batch")
+    suspend fun importDecisions(
+        @Header("Authorization") auth: String,
+        @Body body: DecisionsBatchIn,
+    ): DecisionsBatchOut
+
     /** What he has and what went out this week, from the parsed M-Pesa ledger. */
     @GET("finance/summary")
     suspend fun financeSummary(@Header("Authorization") auth: String): FinanceSummaryDto

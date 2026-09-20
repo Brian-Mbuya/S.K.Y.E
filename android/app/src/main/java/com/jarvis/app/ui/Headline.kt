@@ -2,6 +2,7 @@ package com.jarvis.app.ui
 
 import com.jarvis.app.data.local.CachedAssessment
 import com.jarvis.app.data.local.CachedSlot
+import com.jarvis.app.data.local.DecisionRow
 import com.jarvis.app.data.local.ReminderEventEntity
 import com.jarvis.app.data.remote.LearningLogDto
 import java.time.Instant
@@ -174,8 +175,10 @@ object Headlines {
                 val leaveBy = next.start.minusMinutes(LEAVE_LEAD_MINUTES).withZoneSameInstant(now.zone)
                 if (onCampus || !leaveBy.isAfter(now)) where else "$where Leave by ${leaveBy.format(CLOCK)}."
             }
-            Commitment.Kind.REMINDER -> "Reminder: ${next.title}."
-            Commitment.Kind.DEADLINE -> "${next.title} due."
+            // Said in full: "Reminder: Today." was a reminder called "Today"
+            // with nothing else on the line, and read as a broken sentence.
+            Commitment.Kind.REMINDER -> "Reminder at ${next.start.withZoneSameInstant(now.zone).format(CLOCK)} — “${next.title}”."
+            Commitment.Kind.DEADLINE -> "${next.title} due ${whenLabel(next.start, now)}."
         }
 
     /** "SUNDAY · 10:26 · HOSTEL" — the kicker above the headline. */
@@ -211,6 +214,27 @@ object Headlines {
         return when (spoken.size) {
             0 -> if (evening) "Quiet all day — nothing needed you." else "Quiet so far — nothing has needed you today."
             1 -> "Quiet so far — one thing said today, at ${spoken.first().format(CLOCK)}."
+            else -> "${words(spoken.size).replaceFirstChar { it.uppercase() }} things said today, the last at ${spoken.first().format(CLOCK)}."
+        }
+    }
+
+    /**
+     * The same line, from the phone's own decision log — which is the log
+     * now: Jarvis decides here, and the Dell is told afterwards.
+     */
+    fun jarvisLineLocal(decisions: List<DecisionRow>, now: ZonedDateTime): String {
+        val spoken =
+            decisions
+                .filter { it.spoke }
+                .map { Instant.ofEpochMilli(it.at).atZone(now.zone) }
+                .filter { it.toLocalDate() == now.toLocalDate() }
+                .sortedDescending()
+        val checks = decisions.count { Instant.ofEpochMilli(it.at).atZone(now.zone).toLocalDate() == now.toLocalDate() }
+        val evening = now.hour >= 21
+        return when {
+            checks == 0 -> "Jarvis runs on this phone. No check yet today — the next is within 15 minutes."
+            spoken.isEmpty() -> if (evening) "Quiet all day — nothing needed you." else "Quiet so far — nothing has needed you today."
+            spoken.size == 1 -> "Quiet so far — one thing said today, at ${spoken.first().format(CLOCK)}."
             else -> "${words(spoken.size).replaceFirstChar { it.uppercase() }} things said today, the last at ${spoken.first().format(CLOCK)}."
         }
     }
