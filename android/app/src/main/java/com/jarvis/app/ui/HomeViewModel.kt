@@ -7,6 +7,8 @@ import com.jarvis.app.data.local.CachedSlot
 import com.jarvis.app.data.local.CachedTask
 import com.jarvis.app.data.local.ReminderEventEntity
 import com.jarvis.app.data.local.SyncDomain
+import com.jarvis.app.data.remote.FinanceSummaryDto
+import com.jarvis.app.data.remote.ImportantMessageDto
 import com.jarvis.app.data.remote.LearningLogDto
 import com.jarvis.app.data.remote.NudgeFeedbackIn
 import com.jarvis.app.data.remote.ProfileUpdate
@@ -15,6 +17,7 @@ import com.jarvis.app.data.sync.Reachability
 import com.jarvis.app.data.sync.ServerFeatures
 import com.jarvis.app.di.AppContainer
 import com.jarvis.app.notifications.ReminderSyncWorker
+import com.jarvis.app.sensors.Sensor
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.CancellationException
@@ -53,6 +56,10 @@ data class HomeUiState(
     val alerts: List<Alert> = emptyList(),
     val rows: List<Row> = emptyList(),
     val jarvisLine: String = "",
+    /** The M-Pesa position, when that signal is on and the Dell has answered. */
+    val money: FinanceSummaryDto? = null,
+    /** Today's messages a rule found worth a line. */
+    val messages: List<ImportantMessageDto> = emptyList(),
     /** What Jarvis can currently do, and how stale what it is showing is. */
     val status: ConnectionStatus =
         ConnectionStatus(Reachability.OFFLINE, staleForMillis = null, pendingWrites = 0),
@@ -83,6 +90,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private var reminders: List<ReminderEventEntity> = emptyList()
     private var tasks: List<CachedTask> = emptyList()
     private var log: List<LearningLogDto>? = null
+    private var money: FinanceSummaryDto? = null
+    private var messages: List<ImportantMessageDto> = emptyList()
     private var logHeardAt: Long? = null
     private var dismissed: Set<String> = emptySet()
     private var place: String? = null
@@ -136,6 +145,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         drainOutbox()
         syncTasks()
         syncLog()
+        syncMoneyAndMessages()
         runCatching { container.survival.refresh(api(), auth()) }
         runCatching { container.recovery.write(container.database) }
         checkServer()
@@ -186,6 +196,16 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /** Both best-effort, both only when their signal is on. */
+    private suspend fun syncMoneyAndMessages() {
+        money =
+            if (container.sensors.isEnabled(Sensor.MPESA)) runCatching { api().financeSummary(auth()) }.getOrNull() ?: money
+            else null
+        messages =
+            if (container.sensors.isEnabled(Sensor.MESSAGES)) runCatching { api().importantMessages(auth()) }.getOrDefault(messages)
+            else emptyList()
+    }
+
     private suspend fun drainOutbox() {
         val sync = container.database.syncStateDao()
         val at = System.currentTimeMillis()
@@ -219,6 +239,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 alerts = alerts,
                 rows = rows,
                 jarvisLine = Headlines.jarvisLine(log, now, logHeardAt),
+                money = money,
+                messages = messages,
                 status =
                     ConnectionStatus.from(
                         rows = statusRows,

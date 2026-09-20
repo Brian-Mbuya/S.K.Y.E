@@ -10,30 +10,38 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
 import org.json.JSONObject
 
 private val Context.sensorStore by preferencesDataStore(name = "sensors")
 
 /**
- * The signals the phone can observe (v5 phase 3). Each maps to a source on
- * the context bus. Four, and nothing that needs a coordinate: the place is a
- * category the owner named a Wi-Fi network with, never where the phone is.
+ * The signals the phone can observe (v5 phase 3, widened 2026-09-20). Each
+ * maps to a source on the context bus. The place is a category the owner
+ * named — a Wi-Fi network or a spot on the map — and, under Full Context
+ * Mode, the coordinates go up too so the map can be named from history.
  *
  * [key] is the DataStore key and is kept across renames so a toggle set under
  * an earlier build stays set.
  */
 enum class Sensor(val key: String, val source: String, val title: String, val detail: String) {
     BATTERY("battery", "device", "Battery", "Level, charging, drain rate"),
-    PLACE("wifi", "place", "Place", "Wi-Fi name only"),
+    PLACE("wifi", "place", "Place", "Wi-Fi name or a named spot on the map"),
+    LOCATION("location", "location", "Location", "Actual coordinates, from the OS"),
     SCREEN("screen", "screen", "Screen", "On/off and how long"),
-    MPESA("notifications", "finance", "M-Pesa", "Amounts from notifications, never the message"),
+    MPESA("notifications", "finance", "M-Pesa", "Every transaction, parsed; the message stays here"),
+    MESSAGES("messages", "notifications", "Messages", "WhatsApp, SMS, Telegram — for what matters"),
 }
+
+/** A spot on the map the owner named. Within [radiusM] of it, he is there. */
+data class NamedSpot(val label: String, val lat: Double, val lon: Double, val radiusM: Int, val place: String)
 
 /**
  * What the sensors remember between runs: which are on, the last battery
- * reading a rate is computed against, the Wi-Fi → place table, the last place
- * seen, and how often each alert has been dismissed. Small on purpose — the
- * server holds the history; the phone holds enough to publish the next number.
+ * reading a rate is computed against, the place tables, the last place seen,
+ * which nudges have already been shown, and how often each alert has been
+ * dismissed. Small on purpose — the server holds the history; the phone holds
+ * enough to publish the next number.
  */
 class SensorStore(private val context: Context) {
     private val lastAtKey = longPreferencesKey("battery_last_at")
@@ -41,10 +49,14 @@ class SensorStore(private val context: Context) {
     private val lastChargingKey = booleanPreferencesKey("battery_last_charging")
     private val fullSinceKey = longPreferencesKey("battery_full_since")
     private val lastDrainTenthsKey = intPreferencesKey("battery_last_drain_tenths")
+    private val chargeWarnedPctKey = intPreferencesKey("battery_charge_warned_pct")
     private val placesKey = stringPreferencesKey("wifi_places")
+    private val spotsKey = stringPreferencesKey("map_places")
     private val lastPlaceKey = stringPreferencesKey("last_place")
     private val lastPlaceAtKey = longPreferencesKey("last_place_at")
     private val whitelistAskedKey = booleanPreferencesKey("battery_whitelist_asked")
+    private val shownNudgesKey = stringPreferencesKey("shown_nudges")
+    private val backfillAtKey = longPreferencesKey("mpesa_backfill_at")
 
     private fun enabledKey(sensor: Sensor) = booleanPreferencesKey("${sensor.key}_enabled")
 
@@ -89,6 +101,13 @@ class SensorStore(private val context: Context) {
         }
     }
 
+    /** The level the phone last warned about on its own, so it warns once per step down. */
+    suspend fun chargeWarnedPct(): Int? = context.sensorStore.data.map { it[chargeWarnedPctKey] }.first()
+
+    suspend fun setChargeWarnedPct(pct: Int?) {
+        context.sensorStore.edit { p -> if (pct == null) p.remove(chargeWarnedPctKey) else p[chargeWarnedPctKey] = pct }
+    }
+
     // --- places: a Wi-Fi name → one of the server's closed place categories -----
 
     /** SSID → place category (HOSTEL, CAMPUS, LIBRARY …). Edited in Settings. */
@@ -112,6 +131,25 @@ class SensorStore(private val context: Context) {
             p[placesKey] = encodePlaces(current)
         }
     }
+
+    // --- spots: a point on the map → a place category ------------------------------
+
+    val spots: Flow<List<NamedSpot>> = context.sensorStore.data.map { p -> decodeSpots(p[spotsKey]) }
+
+    suspend fun addSpot(spot: NamedSpot) {
+        context.sensorStore.edit { p ->
+            val current = decodeSpots(p[spotsKey]).filterNot { it.label == spot.label }
+            p[spotsKey] = encodeSpots(current + spot)
+        }
+    }
+
+    suspend fun removeSpot(label: String) {
+        context.sensorStore.edit { p -> p[spotsKey] = encodeSpots(decodeSpots(p[spotsKey]).filterNot { it.label == label }) }
+    }
+
+    /** The named spot these coordinates fall inside, nearest first, or null. */
+    suspend fun spotFor(lat: Double, lon: Double): NamedSpot? =
+        spots.first().map { it to Geo.distanceM(lat, lon, it.lat, it.lon) }.filter { it.second <= it.first.radiusM }.minByOrNull { it.second }?.first
 
     /** The place last published, with when — the kicker on the screen reads it. */
     val lastPlace: Flow<Pair<String, Long>?> =
@@ -142,6 +180,25 @@ class SensorStore(private val context: Context) {
         return total
     }
 
+    /** Whether a nudge has already been raised as a notification; remembers the last 60. */
+    suspend fun markNudgeShown(id: String): Boolean {
+        var fresh = false
+        context.sensorStore.edit { p ->
+            val shown = (p[shownNudgesKey] ?: "").split('\n').filter { it.isNotBlank() }
+            fresh = id !in shown
+            if (fresh) p[shownNudgesKey] = (shown + id).takeLast(60).joinToString("\n")
+        }
+        return fresh
+    }
+
+    // --- M-Pesa backfill --------------------------------------------------------
+
+    suspend fun backfillAt(): Long? = context.sensorStore.data.map { it[backfillAtKey] }.first()
+
+    suspend fun setBackfillAt(millis: Long) {
+        context.sensorStore.edit { it[backfillAtKey] = millis }
+    }
+
     // --- onboarding -------------------------------------------------------------
 
     /** Whether the battery-optimisation whitelist has been asked for once. */
@@ -163,4 +220,37 @@ class SensorStore(private val context: Context) {
 
     private fun encodePlaces(map: Map<String, String>): String =
         JSONObject().apply { map.forEach { (k, v) -> put(k, v) } }.toString()
+
+    private fun decodeSpots(raw: String?): List<NamedSpot> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+                val array = JSONArray(raw)
+                (0 until array.length()).map { i ->
+                    val o = array.getJSONObject(i)
+                    NamedSpot(o.getString("label"), o.getDouble("lat"), o.getDouble("lon"), o.optInt("radius", 150), o.getString("place"))
+                }
+            }
+            .getOrDefault(emptyList())
+    }
+
+    private fun encodeSpots(spots: List<NamedSpot>): String =
+        JSONArray().apply {
+                spots.forEach { s ->
+                    put(JSONObject().apply { put("label", s.label); put("lat", s.lat); put("lon", s.lon); put("radius", s.radiusM); put("place", s.place) })
+                }
+            }
+            .toString()
+}
+
+/** Great-circle distance, enough for "am I within 150 m of the spot I named". */
+object Geo {
+    fun distanceM(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val r = 6_371_000.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a =
+            Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2)
+        return 2 * r * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+    }
 }

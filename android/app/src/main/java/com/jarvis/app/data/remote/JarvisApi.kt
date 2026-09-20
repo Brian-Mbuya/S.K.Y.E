@@ -152,6 +152,25 @@ interface JarvisApi {
     @GET("learning/stats")
     suspend fun learningStats(@Header("Authorization") auth: String): LearningStatsDto
 
+    /**
+     * Ask whether there is anything worth saying now, over what the phone
+     * just published. Takes no body — the phone can ask Jarvis to think,
+     * never what to think. The answer is raised here, not pushed.
+     */
+    @POST("learning/evaluate")
+    suspend fun evaluate(@Header("Authorization") auth: String): EvaluateDto
+
+    /** What he has and what went out this week, from the parsed M-Pesa ledger. */
+    @GET("finance/summary")
+    suspend fun financeSummary(@Header("Authorization") auth: String): FinanceSummaryDto
+
+    /** Today's messages a rule found worth a line, with the capture each suggests. */
+    @GET("messages/important")
+    suspend fun importantMessages(
+        @Header("Authorization") auth: String,
+        @Query("limit") limit: Int = 8,
+    ): List<ImportantMessageDto>
+
     /** What the user did about a nudge. A dismissal is a signal; `stop_this` is an instruction. */
     @POST("learning/recommendations/{id}/feedback")
     suspend fun nudgeFeedback(

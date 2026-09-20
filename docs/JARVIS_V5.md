@@ -11,8 +11,40 @@
 | 3 — signals | `asleep` gate (charging + screen off + past 23:00); `TAKE_A_BREAK` from `screen_on_minutes` ≥ 120; `FINANCIAL_WARNING` from weekly `out` totals vs the median of earlier weeks and a KSh 200 balance floor; `CHARGE_NOW` names the nearest socket the phone has charged at; three dismissals disable a rule (2026-09-20). §10 of the school spec was revised 2026-09-19 | Four signals — Battery, Place, Screen, M-Pesa — each a toggle; `screen_on_minutes` from the usage event log; the listener is M-Pesa-only and publishes totals, never text; **no location sensor** (the place is the category, never a coordinate); the battery-optimisation whitelist is asked for once on first open (2026-09-20) |
 | 4 — the screen | `/self/state.served_routes` for the phone's server check; `/learning/stats` carries quiet hours (2026-09-20) | `HomeScreen`: headline (`Headlines`, pure Kotlin, 12 tests) → alerts (dismiss ×3 = `stop_this`) → one list (tasks tick through the outbox; reminders, deadlines and the next class render with a diamond) → one Jarvis line; `SettingsSheet`: signals + grants, places, timetable + PDF import, quiet hours, connection, app (2026-09-20) |
 | 5 — timetable import | day section-headers above each table block are read; the line reader never inherits a stale slot; replica fixtures for both (2026-09-20). **The real Chuka PDF is not on this machine** — drop it in `server/tests/fixtures/` and it becomes the fixture | Setup's import button moves into the settings sheet |
-| 6 — patterns | not started (needs two weeks of data) | — |
+| 6 — patterns | not started; `scripts/seed_v5_history.py` writes 14 days of marked, purgeable history so the "usual" baselines exist today (2026-09-20) | — |
 | 7 — watch | not started (needs two weeks of v5) | — |
+
+**Brian's revisions of 2026-09-20 (evening), after the first day on v5:**
+
+- **Coordinates are back.** "Use actual coordinates." The `Location` signal
+  publishes the OS's last fix (ADR 0012 already permits it); a place can be
+  named from a spot on the map (150 m) as well as from a Wi-Fi name. §3's
+  "categories not coordinates" is withdrawn by the owner.
+- **Delivery never waits on Firebase.** No device ever registered an FCM
+  token, so every decision was "delivered" to nobody. The sensor worker now
+  asks `POST /learning/evaluate` right after publishing and raises the answer
+  on the phone; with the Dell unreachable, a battery under 20/10/5 % is warned
+  about by the phone itself.
+- **A dying phone is urgent.** CHARGE_NOW at ≤10 % skips quiet hours, the
+  cooldowns and the daily cap (not an explicit stop) — the 90-minute cooldown a
+  money warning set is how a 2 % battery went unmentioned.
+- **Reminders ring.** A reminder he typed is an alarm: `setAlarmClock`, the
+  alarm sound on loop, a full-screen page over the lock screen, Dismiss / Snooze.
+- **M-Pesa is the ledger.** Every message shape — send, receive, pay bill, buy
+  goods, withdraw, deposit, airtime, M-Shwari, reversal, **Fuliza** — parsed to
+  a transaction idempotent on its code; the SMS inbox is read back six months
+  on first enable and daily. `GET /finance/summary`; the balance rule uses
+  balance − Fuliza outstanding; a MONEY section on the screen.
+- **Messages are read.** WhatsApp/SMS/Telegram notifications go up behind the
+  `Messages` signal; `app/messages/triage.py` scores them by rule (deadline
+  words, class groups, unit codes, times); `GET /messages/important`; a
+  MESSAGES section where one tap types the deadline into the capture bar. No
+  GPU: rules only. A model pass over the ambiguous remainder is a later
+  background job for the P4.
+- **Timetable:** the real cell prints the lecturer above the room; venue and
+  lecturer are now told apart by shape, footer text is dropped, and a repeat
+  import is a no-op even over old duplicates. The real PDF is still owed as a
+  fixture.
 
 ---
 

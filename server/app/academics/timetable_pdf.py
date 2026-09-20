@@ -71,6 +71,20 @@ _TIME_RANGE = re.compile(
 # reader that took those for units would file every class in a room.
 _UNIT = re.compile(r"\b([A-Z]{4})\s?-?\s?(\d{3}[A-Z]?)\b")
 _TITLE_NOISE = re.compile(r"^(unit|course|code|venue|lecturer|room|day|time)s?\b", re.IGNORECASE)
+# Page furniture that PyMuPDF folds into the last cell of a block.
+_FOOTER_NOISE = re.compile(
+    r"^(page\s+\d+|total scheduled entries.*|printed.*|generated.*|\d{1,2}/\d{1,2}/\d{2,4}.*)$",
+    re.IGNORECASE,
+)
+# A room reads as a short code: "BSR401", "SRP R403", "SRP B01A", "LT3", "Lab 2".
+_ROOM = re.compile(
+    r"^(?:[A-Z]{2,5}\s?)?(?:[A-Z]{1,3}\s?)?\d{1,4}[A-Z]?$|^(?:lt|lab|room|hall|theatre|theater)\s*\w*$",
+    re.IGNORECASE,
+)
+# A person reads as two or more capitalised words, perhaps with a title.
+_PERSON = re.compile(
+    r"^(?:(?:dr|mr|mrs|ms|prof|eng)\.?\s+)?[A-Z][a-z'\-]+(?:\s+[A-Z][A-Za-z'\-]+)+\.?$"
+)
 # A day name anywhere in a section header ("MONDAY", "Day: Monday", "MONDAY (Wk 1-13)").
 _DAY_ANYWHERE = re.compile(
     r"\b(" + "|".join(sorted(WEEKDAYS, key=len, reverse=True)) + r")\b", re.IGNORECASE
@@ -137,24 +151,52 @@ def parse_cell(text: str) -> list[tuple[str, str, str]]:
     return found
 
 
+def looks_like_room(text: str) -> bool:
+    return bool(_ROOM.match(text.strip()))
+
+
+def looks_like_person(text: str) -> bool:
+    return bool(_PERSON.match(text.strip()))
+
+
 def _split_venue(remainder: str, lines: list[str]) -> tuple[str, str]:
+    """The venue and the lecturer, told apart by shape rather than by order.
+
+    The real report prints the lecturer *above* the room, and a reader that
+    took "the first line after the code" for the venue filed every class
+    under a person's name. A room is a short code; a person is two or more
+    capitalised words; page furniture is neither and is dropped.
+    """
     if not remainder:
         return "", ""
-    # The original line breaks are the best guide: the venue is the first
-    # fragment after the code, the lecturer the rest.
     fragments = [line for line in lines if line and line in remainder]
-    if len(fragments) >= 2:
-        venue = fragments[0]
-        lecturer = " ".join(fragments[1:])
+    if not fragments:
+        fragments = [remainder]
+    fragments = [f.strip(" -–—:;,|") for f in fragments]
+    fragments = [
+        f for f in fragments if f and not _FOOTER_NOISE.match(f) and not _TITLE_NOISE.match(f)
+    ]
+    rooms = [f for f in fragments if looks_like_room(f)]
+    people = [f for f in fragments if looks_like_person(f) and not looks_like_room(f)]
+    if rooms or people:
+        venue = rooms[0] if rooms else ""
+        lecturer = " ".join(people)
+        # Whatever is neither a room nor a person goes with the venue if there
+        # is none, else with the lecturer — it is more likely an annex line.
+        rest = [f for f in fragments if f not in rooms and f not in people]
+        if rest and not venue:
+            venue = rest[0]
+        elif rest:
+            lecturer = " ".join([lecturer, *rest]).strip()
         return venue[:255], lecturer[:255]
-    if fragments:
-        return fragments[0][:255], remainder.replace(fragments[0], "", 1).strip()[:255]
-    words = remainder.split()
+    if len(fragments) >= 2:
+        return fragments[0][:255], " ".join(fragments[1:])[:255]
+    words = " ".join(fragments).split()
     # No line structure survived: a venue is short ("SRP R403", "BSL303");
     # more than three words means a name followed it.
     if len(words) > 3:
         return " ".join(words[:2])[:255], " ".join(words[2:])[:255]
-    return remainder[:255], ""
+    return " ".join(words)[:255], ""
 
 
 def day_in_text(text: str) -> int | None:

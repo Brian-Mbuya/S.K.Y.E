@@ -59,7 +59,7 @@ import kotlinx.coroutines.delay
  * a class happening right now — and the save button on the bar.
  */
 @Composable
-fun HomeScreen(onOpenSettings: () -> Unit) {
+fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit) {
     val app = LocalContext.current.applicationContext as JarvisApp
     val vm: HomeViewModel = viewModel(factory = viewModelFactory { initializer { HomeViewModel(app.container) } })
     val state by vm.state.collectAsState()
@@ -103,6 +103,17 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
             }
             state.rows.forEachIndexed { index, row ->
                 ListRow(row, last = index == state.rows.lastIndex) { vm.completeTask(row.id) }
+            }
+
+            state.money?.let { money -> MoneyBlock(money) }
+
+            if (state.messages.isNotEmpty()) {
+                SectionHeader("MESSAGES")
+                state.messages.forEachIndexed { index, message ->
+                    MessageRow(message, last = index == state.messages.lastIndex) {
+                        message.suggestedCapture?.let(onCapture)
+                    }
+                }
             }
 
             SectionHeader("JARVIS")
@@ -237,6 +248,68 @@ private fun AlertCard(alert: Alert, onDismiss: () -> Unit) {
             color = JarvisColors.TextFaint,
             modifier = Modifier.clickable { onDismiss() }.padding(start = 10.dp, end = 2.dp),
         )
+    }
+}
+
+/**
+ * The position, said plainly: what he has after Fuliza, what went out this
+ * week against his usual. Facts from the ledger, not advice.
+ */
+@Composable
+private fun MoneyBlock(money: com.jarvis.app.data.remote.FinanceSummaryDto) {
+    SectionHeader("MONEY")
+    val have = money.effectiveKes
+    val line1 =
+        when {
+            have == null -> "No M-Pesa message read yet."
+            money.fulizaOutstandingKes > 0 ->
+                "KSh ${"%,.0f".format(money.balanceKes ?: 0.0)} · Fuliza KSh ${"%,.0f".format(money.fulizaOutstandingKes)} owed" +
+                    (money.fulizaDue?.let { " by $it" } ?: "")
+            else -> "KSh ${"%,.0f".format(have)} on M-Pesa"
+        }
+    val usual = money.usualWeekOutKes
+    val line2 =
+        buildString {
+            append("KSh ${"%,.0f".format(money.week.outKes)} out this week")
+            if (usual != null) append(" · usual KSh ${"%,.0f".format(usual)}")
+            else if (money.weeksKnown > 0) append(" · ${money.weeksKnown} week(s) known, no usual yet")
+        }
+    val low = have != null && have < 200
+    Text(line1, fontSize = 14.5.sp, color = if (low) JarvisColors.Warn else JarvisColors.Text, modifier = Modifier.padding(top = 10.dp))
+    Text(line2, fontSize = 12.5.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 2.dp))
+    val top = money.week.byKind.entries.take(3)
+    if (top.isNotEmpty()) {
+        Text(
+            top.joinToString(" · ") { "${it.key} ${"%,.0f".format(it.value)}" },
+            fontSize = 12.sp,
+            fontFamily = FontFamily.Monospace,
+            color = JarvisColors.TextFaint,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
+
+/** A message worth a line; a tap types its deadline into the capture bar. */
+@Composable
+private fun MessageRow(message: com.jarvis.app.data.remote.ImportantMessageDto, last: Boolean, onTap: () -> Unit) {
+    Column {
+        Row(
+            Modifier.fillMaxWidth().clickable(enabled = message.suggestedCapture != null) { onTap() }.padding(vertical = 10.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    listOfNotNull(message.group, message.sender.takeIf { it.isNotBlank() && it != message.group }).joinToString(" · "),
+                    fontSize = 12.5.sp,
+                    color = JarvisColors.TextFaint,
+                )
+                Text(message.text.take(140), fontSize = 14.sp, lineHeight = 19.sp, color = JarvisColors.Text, modifier = Modifier.padding(top = 2.dp))
+                message.suggestedCapture?.let {
+                    Text("＋ $it", fontSize = 12.5.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+        if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(JarvisColors.HairlineSoft))
     }
 }
 

@@ -1,0 +1,121 @@
+package com.jarvis.app.notifications
+
+import android.Manifest
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.jarvis.app.JarvisApp
+import com.jarvis.app.MainActivity
+import com.jarvis.app.R
+import com.jarvis.app.data.remote.NudgeFeedbackIn
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/**
+ * What Jarvis decided, raised on the phone by the phone (v5, 2026-09-20).
+ *
+ * The Dell decides; nothing about delivery depends on Firebase. The sensor
+ * worker publishes its readings, asks for the decision in the same breath,
+ * and if Jarvis spoke this raises it here — so a charge warning arrives
+ * whether or not a push service ever does. A dying phone uses the urgent
+ * channel, which sounds. Dismissing from the notification is the same
+ * dismissal as on the screen, and counts towards "three and it stops".
+ */
+object NudgeNotifier {
+    private const val NOTIFICATION_ID_BASE = 0x4A00
+
+    /** One fixed line per action — the same wording as the server and the screen. */
+    val TITLES =
+        mapOf(
+            "LEAVE_FOR_CLASS" to "Time to leave",
+            "SURFACE_COMMITMENT" to "You said you'd do this",
+            "CHARGE_NOW" to "Charge your phone",
+            "UNUSUAL_DRAIN" to "Battery draining faster than usual",
+            "UNPLUG" to "Unplug",
+            "TAKE_A_BREAK" to "Two hours on the screen",
+            "FINANCIAL_WARNING" to "Money",
+        )
+
+    fun show(context: Context, id: String, action: String, reasons: List<String>, urgent: Boolean) {
+        if (
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        NotificationChannels.ensure(context)
+        val open =
+            PendingIntent.getActivity(
+                context,
+                id.hashCode(),
+                Intent(context, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        val dismiss =
+            PendingIntent.getBroadcast(
+                context,
+                ("nudge-dismiss:$id").hashCode(),
+                Intent(context, NudgeReceiver::class.java).apply {
+                    this.action = NudgeReceiver.ACTION_DISMISS
+                    data = android.net.Uri.parse("jarvis://nudge/$id")
+                    putExtra(NudgeReceiver.EXTRA_ID, id)
+                    putExtra(NudgeReceiver.EXTRA_ACTION, action)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        val body = reasons.take(2).joinToString("; ").replaceFirstChar { it.uppercase() }
+        val notification =
+            NotificationCompat.Builder(context, if (urgent) NotificationChannels.URGENT else NotificationChannels.JARVIS)
+                .setSmallIcon(R.drawable.ic_launcher)
+                .setContentTitle(TITLES[action] ?: action.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() })
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setPriority(if (urgent) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
+                .setCategory(if (urgent) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
+                .setAutoCancel(true)
+                .setContentIntent(open)
+                .setDeleteIntent(dismiss)
+                .addAction(0, "Dismiss", dismiss)
+                .build()
+        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_BASE + (id.hashCode() and 0xFFFF), notification) }
+    }
+}
+
+/** A swipe or a Dismiss on a nudge notification: the same signal as on the screen. */
+class NudgeReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION_DISMISS) return
+        val id = intent.getStringExtra(EXTRA_ID) ?: return
+        val action = intent.getStringExtra(EXTRA_ACTION) ?: return
+        val app = context.applicationContext as? JarvisApp ?: return
+        // A local (server-unreachable) warning has nothing to report.
+        if (id.startsWith("local:")) return
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val count = app.container.sensors.recordDismissal(action)
+                val response = if (count >= 3) "stop_this" else "dismissed"
+                val token = app.container.settings.token.first()
+                if (token.isNotBlank()) {
+                    val api = app.container.api(app.container.settings.baseUrl.first())
+                    runCatching { api.nudgeFeedback("Bearer $token", id, NudgeFeedbackIn(response)) }
+                }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_DISMISS = "com.jarvis.app.action.NUDGE_DISMISS"
+        const val EXTRA_ID = "nudge_id"
+        const val EXTRA_ACTION = "nudge_action"
+    }
+}

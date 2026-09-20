@@ -104,6 +104,10 @@ class Candidate:
     action: str
     confidence: float
     reasons: list[str]
+    # A phone about to die is the one case where the cooldowns are wrong: the
+    # rule that raised the candidate says so, and the gates let it through
+    # everything except an explicit "stop".
+    urgent: bool = False
 
 
 @dataclass
@@ -187,7 +191,7 @@ async def decide(
     policy = policy or DEFAULT_POLICY
     history = await _history(session, user_id, now=moment)
 
-    scored = [(c.action, c.confidence) for c in candidates]
+    scored = [(c.action, c.confidence, c.urgent) for c in candidates]
     by_action = {c.action: c for c in candidates}
     chosen, result = first_allowed(
         scored,

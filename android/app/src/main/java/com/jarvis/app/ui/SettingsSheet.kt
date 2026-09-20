@@ -183,7 +183,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
             }
 
             // --- places ----------------------------------------------------------------
-            GroupTitle("PLACES · BY WI-FI NAME")
+            GroupTitle("PLACES · BY WI-FI NAME OR SPOT")
             state.places.forEach { (ssid, place) ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(place.replace('_', ' '), Modifier.width(110.dp), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
@@ -211,6 +211,44 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                         color = JarvisColors.TextFaint,
                         modifier = Modifier.padding(top = 6.dp),
                     )
+            }
+            // Spots on the map: where he actually is, named once, 150 m round.
+            state.spots.forEach { spot ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(spot.place.replace('_', ' '), Modifier.width(110.dp), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
+                    Text(
+                        "${"%.4f".format(spot.lat)}, ${"%.4f".format(spot.lon)} · ${spot.radiusM} m",
+                        Modifier.weight(1f),
+                        fontSize = 12.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = JarvisColors.TextFaint,
+                    )
+                    Text("✕", Modifier.clickable { vm.forgetSpot(spot.label) }.padding(4.dp), color = JarvisColors.TextFaint)
+                }
+                Hairline()
+            }
+            val fix = state.currentFix
+            if (fix != null) {
+                val ageMin = ((System.currentTimeMillis() - fix.atMillis) / 60_000L).toInt()
+                Text(
+                    "This spot (${"%.4f".format(fix.lat)}, ${"%.4f".format(fix.lon)}, ±${fix.accuracyM} m, $ageMin min ago) is…",
+                    fontSize = 12.5.sp,
+                    color = JarvisColors.TextMuted,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PLACES.take(4).forEach { place -> Chip(place) { vm.nameSpot(context, place) } }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PLACES.drop(4).forEach { place -> Chip(place) { vm.nameSpot(context, place) } }
+                }
+            } else {
+                Text(
+                    "No location fix yet — open Maps once, or grant location below.",
+                    fontSize = 12.5.sp,
+                    color = JarvisColors.TextFaint,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             }
 
             // --- timetable -------------------------------------------------------------
@@ -436,13 +474,18 @@ private fun grants(context: Context): List<Grant> {
         ),
         Grant("Notifications", Build.VERSION.SDK_INT < 33 || has(Manifest.permission.POST_NOTIFICATIONS), appSettings),
         Grant(
-            "Location (needed to read the Wi-Fi name; never sent)",
+            "Location (the Wi-Fi name, and the coordinates when Location is on)",
             has(Manifest.permission.ACCESS_FINE_LOCATION),
             appSettings,
         ),
         Grant(
             "Location in the background (the place, every 15 min)",
             Build.VERSION.SDK_INT < 29 || has(Manifest.permission.ACCESS_BACKGROUND_LOCATION),
+            appSettings,
+        ),
+        Grant(
+            "SMS (M-Pesa history from the inbox; never sent)",
+            has(Manifest.permission.READ_SMS),
             appSettings,
         ),
         Grant(
@@ -469,6 +512,7 @@ private val RUNTIME_PERMISSIONS =
         if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
         add(Manifest.permission.ACCESS_FINE_LOCATION)
         add(Manifest.permission.ACCESS_COARSE_LOCATION)
+        add(Manifest.permission.READ_SMS)
     }
 
 /** Read a picked document into memory, with its display name. */

@@ -26,6 +26,10 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- A reminder rings over the lock screen like an alarm clock (v5). -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission
@@ -55,6 +59,22 @@
              No network on either path. -->
         <receiver
             android:name=".notifications.ReminderReceiver"
+            android:exported="false" />
+
+        <!-- A reminder, ringing: over the lock screen, alarm sound on loop. -->
+        <activity
+            android:name=".notifications.AlarmActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:showOnLockScreen="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Jarvis"
+            android:turnScreenOn="true" />
+
+        <!-- A dismissed nudge: the same signal as a dismissal on the screen. -->
+        <receiver
+            android:name=".notifications.NudgeReceiver"
             android:exported="false" />
 
         <!-- AlarmManager forgets everything on reboot; this re-arms from Room. -->

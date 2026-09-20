@@ -16,15 +16,15 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * M-Pesa, and only M-Pesa (v5 3d).
+ * Two kinds of notification are read (v5, widened 2026-09-20); the rest are
+ * ignored entirely.
  *
- * Bound by the OS once the owner grants notification access and turns the
- * M-Pesa signal on (off by default). A notification that parses as an M-Pesa
- * message becomes one `finance` row — the amount, the direction and, when
- * the message carried one, the balance. The message text is read here and
- * goes no further; every other app's notification is ignored entirely.
- * Nothing is decided here: the row is queued on the outbox and sent by the
- * sensor worker like every other reading.
+ * An M-Pesa message becomes one `finance` row — the parsed transaction,
+ * idempotent on its code, never the text. A message from a messaging app
+ * (WhatsApp, SMS, Telegram) becomes one `notifications` row with the sender
+ * and the text, so the Dell's triage rules can say which ones matter; that
+ * is behind the Messages signal. Nothing is decided here: rows are queued on
+ * the outbox and sent by the sensor worker like every other reading.
  */
 class JarvisNotificationListener : NotificationListenerService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -38,62 +38,73 @@ class JarvisNotificationListener : NotificationListenerService() {
             (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))
                 ?.toString()
                 .orEmpty()
-        val money = Mpesa.parse(sbn.packageName, title, text) ?: return
-        val now = Instant.ofEpochMilli(sbn.postTime).toString()
+        if (title.isBlank() && text.isBlank()) return
+        val money = Mpesa.parse(sbn.packageName, title, text)
+        val messaging = sbn.packageName in MESSAGING_PACKAGES
+        if (money == null && !messaging) return
         scope.launch {
             val store = app.container.sensors
-            if (!store.isEnabled(Sensor.MPESA)) return@launch
-            app.container.outbox.queueContext(
-                ContextEventIn(
-                    eventId = UUID.randomUUID().toString(),
-                    source = "finance",
-                    type = "mpesa",
-                    occurredAt = now,
-                    privacyClass = "financial",
-                    features = money,
-                    packageName = sbn.packageName,
+            if (money != null && store.isEnabled(Sensor.MPESA)) {
+                app.container.outbox.queueContext(
+                    ContextEventIn(
+                        eventId = "mpesa-${money.code}",
+                        source = "finance",
+                        type = "mpesa",
+                        occurredAt = Mpesa.occurredAt(money, sbn.postTime).toString(),
+                        privacyClass = "financial",
+                        features = money.features(),
+                        packageName = sbn.packageName,
+                    )
                 )
-            )
+            } else if (messaging && store.isEnabled(Sensor.MESSAGES) && !isSummary(sbn, title, text)) {
+                app.container.outbox.queueContext(
+                    ContextEventIn(
+                        eventId = UUID.randomUUID().toString(),
+                        source = "notifications",
+                        type = "message",
+                        occurredAt = Instant.ofEpochMilli(sbn.postTime).toString(),
+                        privacyClass = "personal",
+                        features =
+                            JsonObject(
+                                mapOf(
+                                    "package" to JsonPrimitive(sbn.packageName),
+                                    "title" to JsonPrimitive(title.take(120)),
+                                    "text" to JsonPrimitive(text.take(1000)),
+                                )
+                            ),
+                        packageName = sbn.packageName,
+                    )
+                )
+            } else {
+                return@launch
+            }
             SensorWorker.enqueue(app)
         }
+    }
+
+    /** WhatsApp's "5 new messages" roll-ups and group summaries carry nothing to read. */
+    private fun isSummary(sbn: StatusBarNotification, title: String, text: String): Boolean {
+        if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return true
+        val low = text.lowercase()
+        return low.matches(Regex("""\d+ new messages( from \d+ chats)?""")) || low.startsWith("checking for new messages")
     }
 
     override fun onDestroy() {
         scope.cancel()
         super.onDestroy()
     }
-}
 
-/** M-Pesa messages, parsed to totals. Pure, so the shapes can be tested on the JVM. */
-object Mpesa {
-    private val AMOUNT = Regex("""Ksh\s?([\d,]+(?:\.\d{1,2})?)""", RegexOption.IGNORE_CASE)
-    private val BALANCE = Regex("""balance is Ksh\s?([\d,]+(?:\.\d{1,2})?)""", RegexOption.IGNORE_CASE)
-    private val MARKERS = listOf("m-pesa", "mpesa")
-
-    fun looksLikeMpesa(packageName: String, title: String, text: String): Boolean {
-        val hay = "$packageName $title $text".lowercase()
-        return MARKERS.any { hay.contains(it) } && AMOUNT.containsMatchIn(text)
-    }
-
-    /** Amount, direction and balance — numbers only. The text never leaves this function. */
-    fun parse(packageName: String, title: String, text: String): JsonObject? {
-        if (!looksLikeMpesa(packageName, title, text)) return null
-        val amount = AMOUNT.find(text)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull() ?: return null
-        val balance = BALANCE.find(text)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()
-        val low = text.lowercase()
-        val direction =
-            when {
-                low.contains("received") || low.contains("you have received") -> "in"
-                low.contains("sent to") || low.contains("paid to") || low.contains("withdraw") ||
-                    low.contains("bought") || low.contains("airtime") -> "out"
-                else -> "unknown"
-            }
-        val map =
-            mutableMapOf<String, JsonPrimitive>(
-                "amount_kes" to JsonPrimitive(amount),
-                "direction" to JsonPrimitive(direction),
+    companion object {
+        /** The same list the Dell's triage reads. */
+        val MESSAGING_PACKAGES =
+            setOf(
+                "com.whatsapp",
+                "com.whatsapp.w4b",
+                "org.telegram.messenger",
+                "com.google.android.apps.messaging",
+                "com.android.mms",
+                "com.samsung.android.messaging",
+                "com.transsion.smsmms",
             )
-        if (balance != null) map["balance_kes"] = JsonPrimitive(balance)
-        return JsonObject(map)
     }
 }

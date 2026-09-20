@@ -36,6 +36,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.finance.service import position_from, weekly_totals
 from app.learning.policy import Candidate, PolicyConfig, decide
 from app.memory.recall import user_timezone
 from app.models import ContextEvent
@@ -55,6 +56,8 @@ AWAY_PLACES = frozenset({"HOME", "HOSTEL", "TOWN", "GYM"})
 # is going down, 0 while charging) and `plugged_full_minutes` (how long it has
 # sat at 100 %). Every rule below is arithmetic over those gauges.
 CHARGE_BELOW_PCT = 20
+# Below this the phone is about to die and the cooldowns no longer apply.
+URGENT_BELOW_PCT = 10
 # Today's drain against the week's median: twice the usual is worth a word.
 DRAIN_RATIO = 2.0
 # Fewer readings than this and there is no "usual" to compare against.
@@ -70,12 +73,12 @@ SOCKET_MEMORY_DAYS = 30
 # word; the per-action cooldown in the gates is what makes it *one*.
 SCREEN_BREAK_MINUTES = 120
 
-# Money (v5 3d). The phone publishes `amount_kes`, `direction` (in / out) and,
-# when the message carried one, `balance_kes` on the `finance` source — totals
-# only, never text. This week's spend is judged against the median of the
-# weeks before it, and the balance against a floor.
+# Money (v5 3d). The phone publishes one `finance` event per M-Pesa message —
+# amount, direction, kind, balance, Fuliza outstanding — see
+# `app/finance/service.py`. This week's spend is judged against the median of
+# the weeks before it, and what he actually has (balance minus Fuliza) against
+# a floor.
 SPEND_RATIO = 1.5
-SPEND_BASELINE_WEEKS = 8
 SPEND_BASELINE_MIN_WEEKS = 3
 BALANCE_FLOOR_KES = 200.0
 
@@ -246,7 +249,10 @@ async def _device_care(
 
     if pct <= CHARGE_BELOW_PCT and not charging:
         confidence = 0.6 + (CHARGE_BELOW_PCT - pct) / CHARGE_BELOW_PCT * 0.3
+        urgent = pct <= URGENT_BELOW_PCT
         reasons = [f"{int(pct)}% and not charging"]
+        if urgent and drain and drain > 0:
+            reasons[0] = f"{int(pct)}% and not charging — about {int(pct / drain * 60)} min left"
         # Escalate when a class runs past the projected empty: the phone dying
         # in a lecture hall is the case the rule exists for.
         if drain and drain > 0:
@@ -273,7 +279,12 @@ async def _device_care(
             else:
                 reasons.append(f"at {place.lower()}, not the hostel")
         out.append(
-            Candidate(action="CHARGE_NOW", confidence=min(0.98, confidence), reasons=reasons)
+            Candidate(
+                action="CHARGE_NOW",
+                confidence=min(0.98, max(confidence, 0.85 if urgent else 0.0)),
+                reasons=reasons,
+                urgent=urgent,
+            )
         )
 
     if drain and drain > 0 and not charging:
@@ -317,63 +328,49 @@ def _screen_care(features: dict[str, Any]) -> list[Candidate]:
     ]
 
 
-async def _weekly_spend(
-    session: AsyncSession, user_id: str, *, now: datetime
-) -> tuple[float, list[float]]:
-    """This week's outgoing total and the totals of the weeks before it.
+async def _money(
+    session: AsyncSession, user_id: str, features: dict[str, Any], *, now: datetime
+) -> list[Candidate]:
+    """What he has against a floor; this week's spend against his own weeks.
 
-    Weeks are rolling seven-day windows back from now, so "this week" is the
-    last seven days rather than since Monday — a Sunday-night check would
-    otherwise judge one day against a full week.
+    The position is read from the ledger, not from the reduced context: a
+    Fuliza message carries no balance line, so the freshest gauge would be an
+    older balance that the overdraft has since exhausted.
     """
-    since = now - timedelta(weeks=SPEND_BASELINE_WEEKS + 1)
+    out: list[Candidate] = []
     rows = (
         (
             await session.execute(
-                select(ContextEvent).where(
+                select(ContextEvent)
+                .where(
                     ContextEvent.user_id == user_id,
                     ContextEvent.source == "finance",
-                    ContextEvent.occurred_at >= since,
+                    ContextEvent.occurred_at >= now - timedelta(days=60),
                     ContextEvent.occurred_at <= now,
                 )
+                .order_by(ContextEvent.occurred_at.asc())
             )
         )
         .scalars()
         .all()
     )
-    buckets: dict[int, float] = {}
-    for row in rows:
-        features = row.features or {}
-        if features.get("direction") != "out":
-            continue
-        amount = _number(features.get("amount_kes"))
-        if amount is None or amount <= 0:
-            continue
-        age = now - _as_utc(row.occurred_at)
-        week = int(age.total_seconds() // (7 * 24 * 3600))
-        buckets[week] = buckets.get(week, 0.0) + amount
-    this_week = buckets.get(0, 0.0)
-    earlier = [buckets[w] for w in sorted(buckets) if w > 0 and buckets[w] > 0]
-    return this_week, earlier
-
-
-async def _money(
-    session: AsyncSession, user_id: str, features: dict[str, Any], *, now: datetime
-) -> list[Candidate]:
-    """Weekly spend against his own weeks; the balance against a floor."""
-    out: list[Candidate] = []
-    balance = _number(features.get("balance_kes"))
-    if balance is not None and balance < BALANCE_FLOOR_KES:
-        out.append(
-            Candidate(
-                action="FINANCIAL_WARNING",
-                confidence=0.85,
-                reasons=[
-                    f"M-Pesa balance is KSh {balance:,.0f}, under KSh {BALANCE_FLOOR_KES:,.0f}"
-                ],
+    position = position_from(rows)
+    have = position.effective_kes
+    if have is None:
+        balance = _number(features.get("balance_kes"))
+        have = balance
+    if have is not None and have < BALANCE_FLOOR_KES:
+        if position.fuliza_outstanding_kes > 0:
+            due = f", due {position.fuliza_due}" if position.fuliza_due else ""
+            reason = (
+                f"M-Pesa KSh {max(position.balance_kes or 0.0, 0.0):,.0f} with Fuliza "
+                f"KSh {position.fuliza_outstanding_kes:,.0f} outstanding{due}"
             )
-        )
-    this_week, earlier = await _weekly_spend(session, user_id, now=now)
+        else:
+            reason = f"M-Pesa balance is KSh {have:,.0f}, under KSh {BALANCE_FLOOR_KES:,.0f}"
+        out.append(Candidate(action="FINANCIAL_WARNING", confidence=0.85, reasons=[reason]))
+
+    this_week, earlier = await weekly_totals(session, user_id, now=now)
     if len(earlier) >= SPEND_BASELINE_MIN_WEEKS and this_week > 0:
         usual = float(median(earlier))
         if usual > 0 and this_week >= SPEND_RATIO * usual:

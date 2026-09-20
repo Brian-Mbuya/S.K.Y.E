@@ -75,7 +75,7 @@ async def _spent(session: AsyncSession, weeks_ago: int, amounts: list[float]) ->
                 f"mpesa-{weeks_ago}-{index}",
                 "finance",
                 NOW - timedelta(weeks=weeks_ago, days=1, hours=index),
-                {"amount_kes": amount, "direction": "out"},
+                {"amount_kes": amount, "direction": "out", "kind": "send"},
             )
         )
     await session.flush()
@@ -172,12 +172,64 @@ async def test_an_ordinary_session_is_nobodys_business(db_session: AsyncSession)
 
 
 async def test_a_balance_under_the_floor_is_worth_a_word(db_session: AsyncSession) -> None:
-    context = FRESH | {"balance_kes": BALANCE_FLOOR_KES - 50}
+    db_session.add(
+        _event(
+            "m1",
+            "finance",
+            NOW - timedelta(hours=2),
+            {
+                "amount_kes": 90.0,
+                "direction": "out",
+                "kind": "send",
+                "balance_kes": BALANCE_FLOOR_KES - 50,
+            },
+        )
+    )
+    await db_session.flush()
 
-    proposals = await propose(db_session, "brian", context=context, now=NOW)
+    proposals = await propose(db_session, "brian", context=FRESH, now=NOW)
 
     assert [c.action for c in proposals] == ["FINANCIAL_WARNING"]
-    assert "under" in proposals[0].reasons[0]
+    assert proposals[0].reasons == ["M-Pesa balance is KSh 150, under KSh 200"]
+
+
+async def test_fuliza_means_the_balance_is_gone_whatever_it_said_before(
+    db_session: AsyncSession,
+) -> None:
+    """The real 2026-09-20 case: KSh 195 at 14:10, then a Fuliza draw at 16:28.
+
+    A Fuliza message carries no balance line. Read naively, the freshest
+    balance is still 195; in fact it is zero and KSh 36.97 is owed.
+    """
+    db_session.add_all(
+        [
+            _event(
+                "m1",
+                "finance",
+                NOW - timedelta(hours=3),
+                {"amount_kes": 30.0, "direction": "out", "kind": "airtime", "balance_kes": 195.4},
+            ),
+            _event(
+                "m2",
+                "finance",
+                NOW - timedelta(hours=1),
+                {
+                    "amount_kes": 36.6,
+                    "direction": "out",
+                    "kind": "fuliza",
+                    "fee_kes": 0.37,
+                    "fuliza_outstanding_kes": 36.97,
+                    "fuliza_due": "2026-10-20",
+                },
+            ),
+        ]
+    )
+    await db_session.flush()
+
+    proposals = await propose(db_session, "brian", context=FRESH | {"balance_kes": 195.4}, now=NOW)
+
+    assert [c.action for c in proposals] == ["FINANCIAL_WARNING"]
+    assert proposals[0].reasons == ["M-Pesa KSh 0 with Fuliza KSh 37 outstanding, due 2026-10-20"]
 
 
 async def test_spend_is_judged_against_his_own_weeks_not_a_number_someone_chose(
@@ -209,12 +261,48 @@ async def test_money_coming_in_is_not_spend(db_session: AsyncSession) -> None:
         await _spent(db_session, weeks_ago, [1000.0])
     db_session.add(
         _event(
-            "salary", "finance", NOW - timedelta(hours=1), {"amount_kes": 9000.0, "direction": "in"}
+            "salary",
+            "finance",
+            NOW - timedelta(hours=1),
+            {"amount_kes": 9000.0, "direction": "in", "kind": "receive", "balance_kes": 9000.0},
         )
     )
     await db_session.flush()
 
     assert await propose(db_session, "brian", context=FRESH, now=NOW) == []
+
+
+async def test_a_fuliza_draw_is_not_counted_as_spend_twice(db_session: AsyncSession) -> None:
+    """The payment it covered is reported on its own; the draw is the same shilling."""
+    for weeks_ago in range(1, SPEND_BASELINE_MIN_WEEKS + 1):
+        await _spent(db_session, weeks_ago, [1000.0])
+    db_session.add_all(
+        [
+            _event(
+                "pay",
+                "finance",
+                NOW - timedelta(hours=2),
+                {"amount_kes": 1400.0, "direction": "out", "kind": "paybill", "balance_kes": 500.0},
+            ),
+            _event(
+                "draw",
+                "finance",
+                NOW - timedelta(hours=1, minutes=59),
+                {
+                    "amount_kes": 1400.0,
+                    "direction": "out",
+                    "kind": "fuliza",
+                    "fuliza_outstanding_kes": 1400.0,
+                },
+            ),
+        ]
+    )
+    await db_session.flush()
+
+    proposals = await propose(db_session, "brian", context=FRESH, now=NOW)
+    # 1,400 against a usual 1,000 is under the 1.5x line; counted twice it
+    # would be 2,800 and a warning. The Fuliza position, though, is real.
+    assert [c.reasons[0] for c in proposals] == ["M-Pesa KSh 0 with Fuliza KSh 1,400 outstanding"]
 
 
 # --- sockets ----------------------------------------------------------------------
