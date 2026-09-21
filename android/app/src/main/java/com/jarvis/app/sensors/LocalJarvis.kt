@@ -128,6 +128,7 @@ object LocalJarvis {
     }
 
     private fun routineNags(s: Situation): List<Candidate> {
+        if (!s.routine.enabled) return emptyList()
         val out = mutableListOf<Candidate>()
         val t = s.now.toLocalTime()
         val bedtime = s.bedtime
