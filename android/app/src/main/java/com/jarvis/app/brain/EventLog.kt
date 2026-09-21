@@ -1,0 +1,93 @@
+package com.jarvis.app.brain
+
+import android.util.Log
+import com.jarvis.app.data.local.EventRow
+import com.jarvis.app.data.local.JarvisDatabase
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+/** The vocabulary of the event store. A string, not an enum, so a newer build's events still read. */
+object EventType {
+    const val LOCATION_CHANGED = "LocationChanged"
+    const val WIFI_CHANGED = "WifiChanged"
+    const val PLACE_CHANGED = "PlaceChanged"
+    const val SCREEN_ON = "ScreenOn"
+    const val SCREEN_OFF = "ScreenOff"
+    const val APP_OPENED = "AppOpened"
+    const val NOTIFICATION_RECEIVED = "NotificationReceived"
+    const val NOTIFICATION_OPENED = "NotificationOpened"
+    const val NOTIFICATION_DISMISSED = "NotificationDismissed"
+    const val REMINDER_SHOWN = "ReminderShown"
+    const val REMINDER_SNOOZED = "ReminderSnoozed"
+    const val REMINDER_DISMISSED = "ReminderDismissed"
+    const val REMINDER_COMPLETED = "ReminderCompleted"
+    const val REMINDER_MISSED = "ReminderMissed"
+    const val REMINDER_CREATED = "ReminderCreated"
+    const val REMINDER_CANCELLED = "ReminderCancelled"
+    const val TASK_CREATED = "TaskCreated"
+    const val TASK_COMPLETED = "TaskCompleted"
+    const val TASK_SKIPPED = "TaskSkipped"
+    const val TASK_MISSED = "TaskMissed"
+    const val CLASS_STATE = "ClassState"
+    const val CLASS_APPROACHING = "ClassApproaching"
+    const val LEFT_PLACE = "LeftPlace"
+    const val ARRIVED_PLACE = "ArrivedPlace"
+    const val BATTERY_LOW = "BatteryLow"
+    const val CHARGING_STARTED = "ChargingStarted"
+    const val CHARGING_STOPPED = "ChargingStopped"
+    const val MONEY_TRANSACTION = "MoneyTransaction"
+    const val BUDGET_BAND = "BudgetBand"
+    const val GYM_STARTED = "GymStarted"
+    const val GYM_EXERCISE = "GymExercise"
+    const val GYM_COMPLETED = "GymCompleted"
+    const val WATCH_CONNECTED = "WatchConnected"
+    const val WATCH_DATA = "WatchDataReceived"
+    const val INTERVENTION_SHOWN = "InterventionShown"
+    const val INTERVENTION_RESPONSE = "UserInterventionResponse"
+    const val JARVIS_SPOKE = "JarvisSpoke"
+    const val PLACE_CANDIDATE = "PlaceCandidate"
+    const val PLACE_NAMED = "PlaceNamed"
+}
+
+/**
+ * The central event store (pre-LLM upgrade §8). Every thing that happens
+ * — to the phone, to a reminder, to a task, to him — is one row with a
+ * timestamp, a type, what it was about, a small context snapshot and, once
+ * known, an outcome. The engines learn from it; a model, later, reads it.
+ *
+ * Writes never throw: a failed log line must not stop the alarm it was
+ * describing.
+ */
+object EventLog {
+    private const val TAG = "jarvis.events"
+    private const val KEEP_DAYS = 120L
+
+    suspend fun record(
+        db: JarvisDatabase,
+        type: String,
+        refId: String? = null,
+        context: Map<String, Any?> = emptyMap(),
+        outcome: String? = null,
+        at: Long = System.currentTimeMillis(),
+    ) {
+        runCatching {
+            db.eventDao().put(EventRow(at = at, type = type, refId = refId, context = json(context).takeIf { context.isNotEmpty() }, outcome = outcome))
+        }.onFailure { Log.w(TAG, "could not record $type", it) }
+    }
+
+    suspend fun prune(db: JarvisDatabase, now: Long = System.currentTimeMillis()) {
+        runCatching { db.eventDao().prune(now - KEEP_DAYS * 86_400_000L) }
+    }
+
+    /** A flat map as a JSON object; nulls are dropped. */
+    fun json(values: Map<String, Any?>): String =
+        JsonObject(
+            values.filterValues { it != null }.mapValues { (_, v) ->
+                when (v) {
+                    is Number -> JsonPrimitive(v)
+                    is Boolean -> JsonPrimitive(v)
+                    else -> JsonPrimitive(v.toString())
+                }
+            }
+        ).toString()
+}

@@ -1,0 +1,158 @@
+package com.jarvis.app.brain
+
+import com.jarvis.app.data.local.CachedAssessment
+import com.jarvis.app.data.local.CachedSlot
+import com.jarvis.app.data.local.CachedTask
+import com.jarvis.app.data.local.ReminderEventEntity
+import com.jarvis.app.data.local.TravelRow
+import com.jarvis.app.data.local.WorkoutRow
+import com.jarvis.app.sensors.BatteryReading
+import com.jarvis.app.sensors.Budgets
+import com.jarvis.app.sensors.MoneySummary
+import com.jarvis.app.sensors.Routine
+import com.jarvis.app.sensors.RoutineItem
+import com.jarvis.app.sensors.Sensors
+import com.jarvis.app.sensors.Situation
+import com.jarvis.app.sensors.Workout
+import com.jarvis.app.watch.WatchState
+import java.time.LocalTime
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+/**
+ * Everything Jarvis knows right now, in one value (§1). Built once per
+ * tick by [ContextEngine] from Room, the sensor store and the OS, and then
+ * read by everyone: the screen, the rules, the interventions, the alarms,
+ * the watch, and — later — a model, through [toJson]. Nobody works out
+ * their own version of what is happening.
+ */
+data class JarvisContext(
+    val now: ZonedDateTime,
+    // --- signals --------------------------------------------------------------------
+    /** The named place category, or null when the phone cannot tell. */
+    val place: String?,
+    /** Epoch millis when [place] was last confirmed. */
+    val placeAt: Long?,
+    /** The Wi-Fi name; stays on the phone. */
+    val wifi: String?,
+    val fix: Sensors.Fix?,
+    val battery: BatteryReading?,
+    val drainPctPerHour: Double?,
+    val drainHistory: List<Double>,
+    val knownSockets: List<String>,
+    val screenOn: Boolean?,
+    val screenOnMinutes: Int?,
+    val lastInteractiveAt: Long?,
+    // --- commitments ----------------------------------------------------------------
+    val slots: List<CachedSlot>,
+    val deadlines: List<CachedAssessment>,
+    val reminders: List<ReminderEventEntity>,
+    val tasks: List<CachedTask>,
+    // --- routine --------------------------------------------------------------------
+    val routine: Routine,
+    val wake: LocalTime?,
+    val bedtime: LocalTime?,
+    val routineToday: List<RoutineItem>,
+    val workout: Workout?,
+    val gymTicks: Set<Int>,
+    val gymSkips: Set<Int>,
+    val gymSession: WorkoutRow?,
+    // --- money ----------------------------------------------------------------------
+    val money: MoneySummary?,
+    val budgets: Budgets,
+    // --- derived --------------------------------------------------------------------
+    val travelHistory: List<TravelRow>,
+    val nextClass: ClassEvent?,
+    val interventions: List<Intervention>,
+    val watch: WatchState,
+    val nagsEnabled: Boolean,
+) {
+    val gymLive: Boolean
+        get() = routineToday.any { it.key == "gym" && it.end != null && !it.start.isAfter(now) && it.end.isAfter(now) }
+
+    val revisionLive: Boolean
+        get() = routineToday.any { it.key == "revision" && it.end != null && !it.start.isAfter(now) && it.end.isAfter(now) }
+
+    /** What he is doing, by rule. */
+    val state: RoutineState
+        get() = RoutineEngine.state(this)
+
+    val classIntervention: Intervention?
+        get() = interventions.firstOrNull { it.type == Intervention.TYPE_CLASS }
+
+    /** The rules' view of the same facts — [com.jarvis.app.sensors.LocalJarvis] reads this. */
+    fun situation(): Situation =
+        Situation(
+            now = now,
+            battery = battery,
+            drainPctPerHour = drainPctPerHour,
+            drainHistory = drainHistory,
+            knownSockets = knownSockets,
+            place = place,
+            screenOn = screenOn,
+            screenOnMinutes = screenOnMinutes,
+            slots = slots,
+            money = money,
+            routine = routine,
+            bedtime = bedtime,
+            wake = wake,
+            lastInteractiveAt = lastInteractiveAt,
+            nagsEnabled = nagsEnabled,
+        )
+
+    /**
+     * The boundary a model would read (§22): prepared, structured, no raw
+     * phone data — no Wi-Fi name, no coordinates, no message text. The
+     * same shape the Dell's `context_snapshots` accept.
+     */
+    fun toJson(): JsonObject {
+        val clock = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
+        fun s(v: String?): JsonElement = v?.let { JsonPrimitive(it) } ?: JsonNull
+        fun n(v: Number?): JsonElement = v?.let { JsonPrimitive(it) } ?: JsonNull
+        val cls = nextClass
+        return JsonObject(
+            mapOf(
+                "now" to JsonPrimitive(now.toOffsetDateTime().toString()),
+                "currentState" to JsonPrimitive(state.name),
+                "currentPlace" to s(place),
+                "battery" to n(battery?.pct),
+                "charging" to (battery?.let { JsonPrimitive(it.charging) } ?: JsonNull),
+                "screenOn" to (screenOn?.let { JsonPrimitive(it) } ?: JsonNull),
+                "screenOnMinutes" to n(screenOnMinutes),
+                "nextEvent" to s(cls?.code),
+                "eventState" to s(cls?.state?.name),
+                "startsAt" to s(cls?.start?.format(clock)),
+                "leaveAt" to s(cls?.leaveAt?.format(clock)),
+                "destination" to s(cls?.venue ?: cls?.destination),
+                "travelEstimate" to n(cls?.travel?.minutes),
+                "travelBasis" to s(cls?.travel?.basis),
+                "activeTasks" to JsonArray(tasks.map { JsonPrimitive(it.title) }),
+                "remindersToday" to JsonPrimitive(reminders.count { it.kind == "reminder" && it.fireAt >= now.toInstant().toEpochMilli() && it.fireAt < now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant().toEpochMilli() }),
+                "workout" to s(workout?.name),
+                "workoutProgress" to s(workout?.let { "${gymTicks.size}/${it.exercises.size}" }),
+                "budgetState" to
+                    (money?.let { m ->
+                        JsonObject(
+                            mapOf(
+                                "todaySpent" to JsonPrimitive(m.today.spentKes),
+                                "todayBudget" to JsonPrimitive(m.today.budgetKes),
+                                "todayBand" to JsonPrimitive(InterventionEngine.band(m.today).name),
+                                "weekSpent" to JsonPrimitive(m.week.spentKes),
+                                "weekBudget" to JsonPrimitive(m.week.budgetKes),
+                                "weekBand" to JsonPrimitive(InterventionEngine.band(m.week).name),
+                                "balance" to n(m.position.effectiveKes),
+                            )
+                        )
+                    } ?: JsonNull),
+                "interventions" to JsonArray(interventions.map { JsonPrimitive("${it.type}:${it.status}:L${it.level}") }),
+                "watch" to JsonObject(mapOf("connected" to JsonPrimitive(watch.connected), "battery" to n(watch.batteryPct))),
+            )
+        )
+    }
+}

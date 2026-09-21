@@ -1,0 +1,82 @@
+package com.jarvis.app.brain
+
+import com.jarvis.app.data.local.CachedSlot
+import com.jarvis.app.data.local.TravelRow
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * A 13:00 class produces a calculated prepare / leave time, and the state
+ * follows the clock and the place (acceptance 5, 6, 8).
+ */
+class ScheduleEngineTest {
+    private val nairobi = ZoneId.of("Africa/Nairobi")
+
+    // Monday 21 September 2026.
+    private fun at(h: Int, m: Int) = ZonedDateTime.of(2026, 9, 21, h, m, 0, 0, nairobi)
+
+    private val monday = listOf(CachedSlot("s", "c", "COSC 434", "DS", 0, "13:00", "16:00", "SRP R403", "Africa/Nairobi"))
+
+    private fun trip(minutes: Int, daysAgo: Long, hour: Int = 12) =
+        TravelRow(fromPlace = "HOME", toPlace = "CAMPUS", minutes = minutes, departedAt = at(hour, 0).minusDays(daysAgo).toInstant().toEpochMilli(), dayOfWeek = at(hour, 0).minusDays(daysAgo).dayOfWeek.value, hour = hour)
+
+    private fun current(now: ZonedDateTime, place: String?, placeAt: Long? = now.toInstant().toEpochMilli(), history: List<TravelRow> = emptyList(), responses: Map<String, String> = emptyMap()) =
+        ScheduleEngine.current(monday, now, place, placeAt, history, responses, departurePlaceOf = { "HOME" })
+
+    @Test
+    fun `the leave time is the start less travel less margin, and prepare comes before it`() {
+        val e = current(at(9, 0), "HOME")!!
+        // Default home → campus is 25 min; margin 10; prepare 20.
+        assertEquals("12:25", e.leaveAt.toLocalTime().toString())
+        assertEquals("12:05", e.prepareAt.toLocalTime().toString())
+        assertEquals("12:50", e.expectedArrival.toLocalTime().toString())
+        assertEquals(ClassState.UPCOMING, e.state)
+        assertEquals("class:COSC 434:2026-09-21", e.id)
+    }
+
+    @Test
+    fun `his own trips replace the default once there are enough of them`() {
+        val history = listOf(trip(18, 7), trip(22, 14), trip(20, 21))
+        val e = current(at(9, 0), "HOME", history = history)!!
+        assertEquals(20, e.travel.minutes)
+        assertTrue(e.travel.learned)
+        assertEquals("12:30", e.leaveAt.toLocalTime().toString())
+    }
+
+    @Test
+    fun `the state walks prepare, leave now, running late while he stays at home`() {
+        assertEquals(ClassState.PREPARE, current(at(12, 10), "HOME")!!.state)
+        assertEquals(ClassState.LEAVE_NOW, current(at(12, 30), "HOME")!!.state)
+        assertEquals(ClassState.RUNNING_LATE, current(at(12, 40), "HOME")!!.state)
+        assertEquals(ClassState.RUNNING_LATE, current(at(13, 5), "HOME")!!.state)
+        assertEquals(ClassState.MISSED, current(at(13, 30), "HOME")!!.state)
+    }
+
+    @Test
+    fun `leaving home is travelling, campus is arrived, the hour is in class, after it is done`() {
+        assertEquals(ClassState.TRAVELLING, current(at(12, 40), "TOWN")!!.state)
+        // The phone lost its place after the leave time: that is what walking looks like.
+        assertEquals(ClassState.TRAVELLING, current(at(12, 40), null, placeAt = at(12, 27).toInstant().toEpochMilli())!!.state)
+        assertEquals(ClassState.ARRIVED, current(at(12, 40), "CAMPUS")!!.state)
+        assertEquals(ClassState.IN_CLASS, current(at(14, 0), "LECTURE_HALL")!!.state)
+        assertNull(current(at(16, 30), "CAMPUS"))
+    }
+
+    @Test
+    fun `what he says outranks the sensors`() {
+        val id = "class:COSC 434:2026-09-21"
+        assertEquals(ClassState.TRAVELLING, current(at(12, 30), "HOME", responses = mapOf(id to "going"))!!.state)
+        // Skipped: the day moves on to the next class, of which there is none.
+        assertNull(current(at(12, 30), "HOME", responses = mapOf(id to "skipped")))
+    }
+
+    @Test
+    fun `the ticks are the moments the state can change on its own`() {
+        val e = current(at(9, 0), "HOME")!!
+        assertEquals(listOf("12:05", "12:25", "12:35", "12:50", "13:00", "13:20", "16:00"), ScheduleEngine.ticks(e, at(9, 0)).map { it.toLocalTime().toString() })
+    }
+}

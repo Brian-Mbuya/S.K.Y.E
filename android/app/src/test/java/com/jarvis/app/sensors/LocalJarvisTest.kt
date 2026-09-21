@@ -81,17 +81,6 @@ class LocalJarvisTest {
     }
 
     @Test
-    fun `leaving for class needs the place and the timetable`() {
-        val slot = CachedSlot("s", "c", "COSC 434", "DS", 0, "13:00", "16:00", "SRP R403", "Africa/Nairobi")
-        val away = situation(now = noon.withMinute(30), place = "HOSTEL", slots = listOf(slot))
-        val d = LocalJarvis.decide(away, emptyList())
-        assertEquals("LEAVE_FOR_CLASS", d.action)
-        assertEquals("COSC 434 starts in 30 min", d.reasons[0])
-        assertEquals("DO_NOTHING", LocalJarvis.decide(away.copy(place = "CAMPUS"), emptyList()).action)
-        assertEquals("DO_NOTHING", LocalJarvis.decide(away.copy(place = null), emptyList()).action)
-    }
-
-    @Test
     fun `unusual drain needs a week to compare against`() {
         val b = BatteryReading(noon.toInstant().toEpochMilli(), 60, false)
         val thin = situation(battery = b, drain = 12.0, drainHistory = listOf(5.0, 5.0))
@@ -103,25 +92,13 @@ class LocalJarvisTest {
     }
 
     @Test
-    fun `spending on course to overstep the day is warned about early`() {
-        // 100 of 150 by 10:00 — 42 % of the day gone, on course for 240.
-        val ten = noon.withHour(10)
-        val rows = ledger(Triple(ten.minusHours(1), 60.0, "buygoods"), Triple(ten.minusMinutes(20), 40.0, "send"))
-        val money = Money.summary(rows, ten, Budgets())
-        assertTrue(money.today.onCourseToOverstep)
-        val d = LocalJarvis.decide(situation(now = ten, money = money), emptyList())
-        assertEquals("FINANCIAL_WARNING", d.action)
-        assertTrue(d.reasons[0], d.reasons[0].startsWith("KSh 100 out by 10:00 — at this rate KSh 240 today"))
-    }
-
-    @Test
-    fun `over the day says so and a quiet day says nothing`() {
+    fun `money he does not have is a warning — the budget pace is an intervention, not a nudge`() {
         val evening = noon.withHour(20)
+        val broke = Money.summary(listOf(LedgerRow("T0", evening.minusHours(1).toInstant().toEpochMilli(), "send", "out", 50.0, null, 120.0, null, null, null)), evening, Budgets())
+        assertEquals("FINANCIAL_WARNING", LocalJarvis.decide(situation(now = evening, money = broke), emptyList()).action)
         val over = Money.summary(ledger(Triple(evening.minusHours(2), 180.0, "send")), evening, Budgets())
         assertTrue(over.today.over)
-        assertEquals("KSh 180 out today — over the KSh 150 a day", LocalJarvis.decide(situation(now = evening, money = over), emptyList()).reasons[0])
-        val fine = Money.summary(ledger(Triple(evening.minusHours(2), 60.0, "send")), evening, Budgets())
-        assertEquals("DO_NOTHING", LocalJarvis.decide(situation(now = evening, money = fine), emptyList()).action)
+        assertEquals("DO_NOTHING", LocalJarvis.decide(situation(now = evening, money = over), emptyList()).action)
     }
 
     @Test

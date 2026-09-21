@@ -1,0 +1,260 @@
+package com.jarvis.app.brain
+
+import com.jarvis.app.data.local.InterventionRow
+import com.jarvis.app.sensors.Money
+import com.jarvis.app.sensors.Pace
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+enum class Urgency {
+    NONE,
+    LOW,
+    NORMAL,
+    HIGH,
+    URGENT,
+}
+
+/** What he can say back to an intervention, from the screen, the notification or the watch. */
+enum class InterventionAction(val label: String, val response: String) {
+    GOING("I'm going", "going"),
+    SKIP("Skip", "skipped"),
+    DONE("Done", "done"),
+    SNOOZE("Snooze 10 min", "snoozed"),
+    DISMISS("Dismiss", "dismissed"),
+}
+
+/**
+ * One thing Jarvis is doing about one event (§5, §7): the class at 13:00,
+ * today's budget. The screen, the notification, the alarm and the watch all
+ * render *this* — none of them works out its own text — so the app cannot
+ * say "time to leave" while the notification says "class in 44 min".
+ *
+ * [level] is how loud it has had to be: 1 a notification, 2 a prominent
+ * one, 3 urgent, 4 a repeat because nothing changed, 5 the outcome.
+ */
+data class Intervention(
+    val id: String,
+    val type: String,
+    val eventId: String,
+    /** The event's state: a [ClassState] name, or a [BudgetBand] name. */
+    val status: String,
+    val level: Int,
+    val urgency: Urgency,
+    /** "Time to leave" — the one headline. */
+    val title: String,
+    /** "COSC 434 at 13:00, SRP R403 · 25 min from home." — the one line under it. */
+    val body: String,
+    val startsAt: ZonedDateTime?,
+    val leaveAt: ZonedDateTime?,
+    val destination: String?,
+    val currentPlace: String?,
+    val actions: List<InterventionAction>,
+    /** Over: an outcome is known and nothing more will be said. */
+    val outcome: String?,
+) {
+    val resolved: Boolean
+        get() = outcome != null
+
+    /** Worth a notification at all: something he should act on. */
+    val speaks: Boolean
+        get() = level in 1..4 && urgency != Urgency.NONE && outcome == null
+
+    fun toRow(existing: InterventionRow?, now: Long): InterventionRow =
+        InterventionRow(
+            id = id,
+            type = type,
+            eventId = eventId,
+            status = status,
+            level = maxOf(level, existing?.level ?: 0),
+            startsAt = startsAt?.toInstant()?.toEpochMilli(),
+            leaveAt = leaveAt?.toInstant()?.toEpochMilli(),
+            destination = destination,
+            currentPlace = currentPlace,
+            response = existing?.response,
+            respondedAt = existing?.respondedAt,
+            createdAt = existing?.createdAt ?: now,
+            updatedAt = now,
+            outcome = outcome,
+        )
+
+    companion object {
+        const val TYPE_CLASS = "CLASS"
+        const val TYPE_BUDGET = "BUDGET"
+        const val TYPE_REMINDER = "REMINDER"
+        const val TYPE_TASK = "TASK"
+    }
+}
+
+/** What to do with a computed intervention against what is on record. */
+data class Reconciled(val intervention: Intervention, val row: InterventionRow, val notify: Boolean, val cancel: Boolean)
+
+/**
+ * From the context to the interventions (§5–§7, §13). Deterministic: the
+ * same context always yields the same title, body and level.
+ */
+object InterventionEngine {
+    private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
+
+    /** Level 4: how often an unanswered "leave now" / "running late" is said again. */
+    const val NAG_MINUTES = 10L
+
+    // --- classes ------------------------------------------------------------------------
+
+    /** The class intervention, or null while there is nothing to do about it yet. */
+    fun forClass(event: ClassEvent, place: String?, now: ZonedDateTime): Intervention? {
+        val where = event.venue ?: "campus"
+        val at = event.start.format(CLOCK)
+        val from = event.departurePlace?.lowercase()?.replace('_', ' ') ?: "here"
+        val trip = "${event.travel.minutes} min from $from"
+        val here = place?.lowercase()?.replace('_', ' ')
+        fun make(status: ClassState, level: Int, urgency: Urgency, title: String, body: String, actions: List<InterventionAction>, outcome: String? = null) =
+            Intervention(
+                id = event.id,
+                type = Intervention.TYPE_CLASS,
+                eventId = event.code,
+                status = status.name,
+                level = level,
+                urgency = urgency,
+                title = title,
+                body = body,
+                startsAt = event.start,
+                leaveAt = event.leaveAt,
+                destination = event.venue ?: event.destination,
+                currentPlace = place,
+                actions = actions,
+                outcome = outcome,
+            )
+        val going = listOf(InterventionAction.GOING, InterventionAction.SKIP)
+        return when (event.state) {
+            ClassState.UPCOMING -> null
+            ClassState.PREPARE ->
+                make(event.state, 1, Urgency.NORMAL, "Get ready for ${event.code}", "Leave by ${event.leaveAt.format(CLOCK)} — $trip, $where at $at.", going)
+            ClassState.LEAVE_NOW ->
+                make(event.state, 2, Urgency.HIGH, "Time to leave", "${event.code} at $at, $where · $trip.", going)
+            ClassState.RUNNING_LATE ->
+                make(
+                    event.state,
+                    3,
+                    Urgency.URGENT,
+                    "Running late",
+                    if (event.start.isAfter(now)) "${event.code} at $at, $where — ${here?.let { "still at $it" } ?: "not there yet"}, $trip."
+                    else "${event.code} started at $at, $where — ${here?.let { "still at $it" } ?: "not there yet"}.",
+                    going,
+                )
+            ClassState.TRAVELLING ->
+                make(event.state, 5, Urgency.NONE, "On the way", "${event.code} at $at, $where.", listOf(InterventionAction.SKIP))
+            ClassState.ARRIVED ->
+                make(event.state, 5, Urgency.NONE, "At destination", "${event.code} at $at, $where.", emptyList())
+            ClassState.IN_CLASS ->
+                make(event.state, 5, Urgency.NONE, "In ${event.code}", "Until ${event.end.format(CLOCK)}, $where.", emptyList(), outcome = "in_class")
+            ClassState.MISSED ->
+                make(event.state, 5, Urgency.LOW, "Missed ${event.code}", "It started at $at at $where.", emptyList(), outcome = "missed")
+            ClassState.SKIPPED ->
+                make(event.state, 5, Urgency.NONE, "Skipped ${event.code}", "You said so.", emptyList(), outcome = "skipped")
+            ClassState.DONE ->
+                make(event.state, 5, Urgency.NONE, "${event.code} done", "Ended ${event.end.format(CLOCK)}.", emptyList(), outcome = "completed")
+        }
+    }
+
+    // --- budgets --------------------------------------------------------------------------
+
+    /** In order of alarm: each band is louder than the one before, and a period only moves up. */
+    enum class BudgetBand {
+        NONE,
+        /** Under the line, but spending at a rate that ends the period over it. */
+        ON_COURSE,
+        APPROACHING,
+        EXHAUSTED,
+        OVER,
+    }
+
+    const val APPROACHING_AT = 0.8
+
+    fun band(pace: Pace): BudgetBand =
+        when {
+            pace.spentKes > pace.budgetKes + 0.5 -> BudgetBand.OVER
+            pace.spentKes >= pace.budgetKes -> BudgetBand.EXHAUSTED
+            pace.ratio >= APPROACHING_AT -> BudgetBand.APPROACHING
+            pace.onCourseToOverstep -> BudgetBand.ON_COURSE
+            else -> BudgetBand.NONE
+        }
+
+    /** The budget line the screen shows under the bar; the same words the notification uses. */
+    fun budgetLine(period: String, pace: Pace): String {
+        val word = periodWord(period)
+        return when (band(pace)) {
+            BudgetBand.NONE -> ""
+            BudgetBand.ON_COURSE -> "At this rate: ${Money.format(pace.projectedKes)} by the end of $word."
+            BudgetBand.APPROACHING -> "Approaching $word's limit — ${Money.format(pace.budgetKes - pace.spentKes)} left."
+            BudgetBand.EXHAUSTED -> "${word.replaceFirstChar { it.uppercase() }}'s normal budget is used up."
+            BudgetBand.OVER -> "Over $word's normal budget by ${Money.format(pace.spentKes - pace.budgetKes)}."
+        }
+    }
+
+    /** "day" → "today", "week" → "this week", as a sentence starts. */
+    private fun periodWord(period: String) = if (period == "day") "today" else "this week"
+
+    fun forBudget(period: String, pace: Pace, periodKey: String): Intervention? {
+        val band = band(pace)
+        if (band == BudgetBand.NONE) return null
+        val word = periodWord(period)
+        val pct = (pace.ratio * 100).toInt()
+        val (level, urgency, title) =
+            when (band) {
+                BudgetBand.ON_COURSE -> Triple(1, Urgency.NORMAL, "On course to overspend $word")
+                BudgetBand.APPROACHING -> Triple(1, Urgency.NORMAL, "Approaching $word's budget")
+                BudgetBand.EXHAUSTED -> Triple(2, Urgency.HIGH, "${word.replaceFirstChar { it.uppercase() }}'s budget is used up")
+                BudgetBand.OVER -> Triple(3, Urgency.HIGH, "Over $word's budget by ${Money.format(pace.spentKes - pace.budgetKes)}")
+                BudgetBand.NONE -> return null
+            }
+        val body =
+            "${Money.format(pace.spentKes)} of ${Money.format(pace.budgetKes)} · $pct% used" +
+                (if (band == BudgetBand.APPROACHING) " · ${Money.format(pace.budgetKes - pace.spentKes)} left" else "") +
+                (if (pace.elapsed < 0.85 && band != BudgetBand.OVER && pace.projectedKes > pace.budgetKes) " · at this rate ${Money.format(pace.projectedKes)}" else "") + "."
+        return Intervention(
+            id = "budget:$period:$periodKey",
+            type = Intervention.TYPE_BUDGET,
+            eventId = "budget:$period",
+            status = band.name,
+            level = level,
+            urgency = urgency,
+            title = title,
+            body = body,
+            startsAt = null,
+            leaveAt = null,
+            destination = null,
+            currentPlace = null,
+            actions = listOf(InterventionAction.DISMISS),
+            outcome = null,
+        )
+    }
+
+    // --- reconciling with the record ------------------------------------------------------
+
+    /**
+     * Whether to say it: the first time a level is reached, and again every
+     * [NAG_MINUTES] at level 2+ while nothing has changed and he has not
+     * answered. A resolved intervention cancels its notification.
+     */
+    fun reconcile(intervention: Intervention, existing: InterventionRow?, now: ZonedDateTime): Reconciled {
+        val nowMs = now.toInstant().toEpochMilli()
+        val row = intervention.toRow(existing, nowMs)
+        if (intervention.resolved || !intervention.speaks) {
+            return Reconciled(intervention, row, notify = false, cancel = existing != null && existing.outcome == null)
+        }
+        val answered = existing?.response != null && existing.status == intervention.status
+        val louder = intervention.level > (existing?.level ?: 0)
+        val changed = existing == null || existing.status != intervention.status
+        // Only a class nags: "leave now" unanswered is a class missed; a budget
+        // band said once is said.
+        val nag =
+            !answered && intervention.type == Intervention.TYPE_CLASS && intervention.level >= 2 && existing != null &&
+                existing.status == intervention.status && nowMs - existing.updatedAt >= NAG_MINUTES * 60_000L
+        val notify = (changed && !answered) || louder || nag
+        val leveled = if (nag) row.copy(level = maxOf(row.level, 4)) else row
+        // A nag or a fresh word resets the clock; a silent tick must not, or
+        // the next tick would never be "ten minutes later".
+        return Reconciled(intervention.copy(level = leveled.level), if (notify) leveled else leveled.copy(updatedAt = existing?.updatedAt ?: nowMs), notify, cancel = false)
+    }
+}

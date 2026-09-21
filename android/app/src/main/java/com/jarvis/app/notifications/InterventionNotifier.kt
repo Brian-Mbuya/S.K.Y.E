@@ -1,0 +1,126 @@
+package com.jarvis.app.notifications
+
+import android.Manifest
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.jarvis.app.JarvisApp
+import com.jarvis.app.MainActivity
+import com.jarvis.app.R
+import com.jarvis.app.brain.EventLog
+import com.jarvis.app.brain.EventType
+import com.jarvis.app.brain.Intervention
+import com.jarvis.app.brain.InterventionAction
+import com.jarvis.app.brain.Urgency
+import com.jarvis.app.sensors.SensorWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+/**
+ * Renders an [Intervention] as a notification (§5, §7) — the same title
+ * and body the screen shows, because both come from the one object. The
+ * urgency picks the channel: ordinary things chime once; a "leave now" or
+ * "running late" goes through the urgent channel and heads up. No
+ * full-screen page here: that is for alarms, and a class is not an alarm.
+ */
+object InterventionNotifier {
+    private const val TAG = "jarvis.interventions"
+    private const val ID_BASE = 0x4900
+
+    fun notificationId(id: String): Int = ID_BASE + (id.hashCode() and 0xFFFF)
+
+    fun show(context: Context, intervention: Intervention) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        NotificationChannels.ensure(context)
+        val open =
+            PendingIntent.getActivity(
+                context,
+                intervention.id.hashCode(),
+                Intent(context, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        val loud = intervention.urgency == Urgency.HIGH || intervention.urgency == Urgency.URGENT
+        val builder =
+            NotificationCompat.Builder(context, if (loud) NotificationChannels.URGENT else NotificationChannels.JARVIS)
+                .setSmallIcon(R.drawable.ic_launcher)
+                .setContentTitle(intervention.title)
+                .setContentText(intervention.body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(intervention.body))
+                .setPriority(if (loud) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
+                .setCategory(if (loud) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOnlyAlertOnce(false)
+                .setAutoCancel(true)
+                .setOngoing(intervention.urgency == Urgency.URGENT)
+                .setContentIntent(open)
+                .setDeleteIntent(respond(context, intervention.id, InterventionAction.DISMISS))
+        intervention.actions.take(3).forEach { action -> builder.addAction(0, action.label, respond(context, intervention.id, action)) }
+        runCatching { NotificationManagerCompat.from(context).notify(notificationId(intervention.id), builder.build()) }
+            .onFailure { Log.w(TAG, "notify refused for ${intervention.id}", it) }
+    }
+
+    fun cancel(context: Context, id: String) {
+        runCatching { NotificationManagerCompat.from(context).cancel(notificationId(id)) }
+    }
+
+    private fun respond(context: Context, id: String, action: InterventionAction): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            ("intervention:$id:${action.response}").hashCode(),
+            Intent(context, InterventionReceiver::class.java).apply {
+                this.action = InterventionReceiver.ACTION_RESPOND
+                data = Uri.parse("jarvis://intervention/$id/${action.response}")
+                putExtra(InterventionReceiver.EXTRA_ID, id)
+                putExtra(InterventionReceiver.EXTRA_RESPONSE, action.response)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+}
+
+/**
+ * "I'm going", "Skip", "Done", a swipe: his answer, recorded on the
+ * intervention and in the event store, and the state recomputed at once so
+ * the screen and the notification agree the moment he says it.
+ */
+class InterventionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION_RESPOND) return
+        val id = intent.getStringExtra(EXTRA_ID) ?: return
+        val response = intent.getStringExtra(EXTRA_RESPONSE) ?: return
+        InterventionNotifier.cancel(context, id)
+        val pending = goAsync()
+        val app = context.applicationContext as JarvisApp
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                respond(app, id, response)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_RESPOND = "com.jarvis.app.action.INTERVENTION_RESPOND"
+        const val EXTRA_ID = "id"
+        const val EXTRA_RESPONSE = "response"
+
+        /** The one place an answer is written, from the notification or the screen. */
+        suspend fun respond(app: JarvisApp, id: String, response: String) {
+            val db = app.container.database
+            val now = System.currentTimeMillis()
+            runCatching { db.interventionDao().respond(id, response, now) }
+            EventLog.record(db, EventType.INTERVENTION_RESPONSE, id, mapOf("response" to response), outcome = response, at = now)
+            InterventionNotifier.cancel(app, id)
+            // A swipe is not a decision about the class; anything else changes its state now.
+            if (response != InterventionAction.DISMISS.response) SensorWorker.enqueue(app)
+        }
+    }
+}

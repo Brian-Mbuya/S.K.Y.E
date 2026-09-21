@@ -1,0 +1,61 @@
+package com.jarvis.app.brain
+
+import java.time.LocalTime
+
+/** What he is doing, as far as the phone can tell (§14). */
+enum class RoutineState {
+    SLEEP_WINDOW,
+    AWAKE,
+    AT_HOME,
+    PREPARING,
+    TRAVELLING,
+    AT_CAMPUS,
+    IN_CLASS,
+    STUDYING,
+    AT_GYM,
+    RESTING,
+    FREE,
+    WINDING_DOWN,
+}
+
+/**
+ * The state, by rule, from the clock, the timetable, the place and what is
+ * live in the routine. Order matters: a class in progress outranks the
+ * place; the place outranks the hour.
+ */
+object RoutineEngine {
+    fun state(ctx: JarvisContext): RoutineState {
+        val t = ctx.now.toLocalTime()
+        val place = ctx.place?.uppercase()
+        val cls = ctx.nextClass
+        if (cls != null) {
+            when (cls.state) {
+                ClassState.IN_CLASS -> return RoutineState.IN_CLASS
+                ClassState.PREPARE, ClassState.LEAVE_NOW, ClassState.RUNNING_LATE -> return RoutineState.PREPARING
+                ClassState.TRAVELLING -> return RoutineState.TRAVELLING
+                else -> Unit
+            }
+        }
+        if (place == "GYM" || (ctx.gymLive && ctx.gymTicks.isNotEmpty())) return RoutineState.AT_GYM
+        val bedtime = ctx.bedtime
+        val wake = ctx.wake
+        if (bedtime != null && wake != null && inNight(t, bedtime, wake)) return RoutineState.SLEEP_WINDOW
+        if (t >= ctx.routine.windDown) return RoutineState.WINDING_DOWN
+        if (ctx.revisionLive && (place == "LIBRARY" || place == null || place in ScheduleEngine.ON_CAMPUS)) return RoutineState.STUDYING
+        if (place != null && place in ScheduleEngine.ON_CAMPUS) return RoutineState.AT_CAMPUS
+        if (place == "HOME" || place == "HOSTEL") {
+            if (t >= ctx.routine.supperPrep) return RoutineState.RESTING
+            if (wake != null && t < wake.plusMinutes(60)) return RoutineState.AWAKE
+            return RoutineState.AT_HOME
+        }
+        if (wake != null && t < wake.plusMinutes(60) && t >= wake) return RoutineState.AWAKE
+        return RoutineState.FREE
+    }
+
+    /** Between bedtime and the wake time, across midnight. */
+    fun inNight(t: LocalTime, bedtime: LocalTime, wake: LocalTime): Boolean =
+        if (bedtime > wake) t >= bedtime || t < wake else t >= bedtime && t < wake
+
+    /** "PREPARING" → "Preparing", for the kicker. */
+    fun label(state: RoutineState): String = state.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+}

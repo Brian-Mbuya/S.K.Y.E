@@ -1,0 +1,183 @@
+package com.jarvis.app.data.local
+
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+
+/**
+ * What the phone remembers of its own day (pre-LLM upgrade, 2026-09-21) —
+ * the dataset a future model reasons over, and what the deterministic
+ * engines learn from now. Five tables:
+ *
+ * - [EventRow]: one thing that happened — a place change, a reminder shown,
+ *   a task done, a workout finished — with the context it happened in and,
+ *   when there is one, its outcome.
+ * - [TravelRow]: one trip between two named places, as the place log saw
+ *   it, so "leave by" is his own history and not a guess.
+ * - [InterventionRow]: one thing Jarvis is doing about one event — the
+ *   class at 13:00, today's budget — with its state and how loud it has
+ *   had to be. The screen, the notification and the alarm all read this row.
+ * - [PlaceCandidateRow]: a Wi-Fi network seen somewhere for long enough to
+ *   be worth a name, waiting for one tap.
+ * - [WorkoutRow]: one gym session: what was done, what was skipped, how long.
+ */
+@Entity(tableName = "events")
+data class EventRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** Epoch millis. */
+    val at: Long,
+    /** One of [com.jarvis.app.brain.EventType]. */
+    val type: String,
+    /** The reminder, class, task, place or intervention this is about. */
+    val refId: String?,
+    /** A small JSON snapshot of the context — place, battery, state. */
+    val context: String?,
+    /** completed / snoozed / missed / skipped … once it is known. */
+    val outcome: String?,
+)
+
+@Dao
+interface EventDao {
+    @Insert suspend fun put(row: EventRow): Long
+
+    @Query("SELECT * FROM events WHERE at >= :sinceMillis ORDER BY at ASC")
+    suspend fun since(sinceMillis: Long): List<EventRow>
+
+    @Query("SELECT * FROM events WHERE type = :type AND at >= :sinceMillis ORDER BY at ASC")
+    suspend fun ofType(type: String, sinceMillis: Long): List<EventRow>
+
+    @Query("SELECT * FROM events WHERE refId = :refId ORDER BY at ASC")
+    suspend fun about(refId: String): List<EventRow>
+
+    @Query("SELECT COUNT(*) FROM events") suspend fun count(): Int
+
+    @Query("DELETE FROM events WHERE at < :beforeMillis") suspend fun prune(beforeMillis: Long)
+}
+
+@Entity(tableName = "travel_history")
+data class TravelRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val fromPlace: String,
+    val toPlace: String,
+    val minutes: Int,
+    /** Epoch millis, when the last reading at [fromPlace] was taken. */
+    val departedAt: Long,
+    /** 1 = Monday … 7 = Sunday, in the phone's zone. */
+    val dayOfWeek: Int,
+    val hour: Int,
+)
+
+@Dao
+interface TravelDao {
+    @Insert suspend fun put(row: TravelRow)
+
+    @Query("SELECT * FROM travel_history WHERE fromPlace = :from AND toPlace = :to ORDER BY departedAt DESC LIMIT 60")
+    suspend fun between(from: String, to: String): List<TravelRow>
+
+    @Query("SELECT * FROM travel_history ORDER BY departedAt DESC LIMIT 400")
+    suspend fun recent(): List<TravelRow>
+
+    @Query("SELECT MAX(departedAt) FROM travel_history") suspend fun lastDepartedAt(): Long?
+}
+
+@Entity(tableName = "interventions")
+data class InterventionRow(
+    /** "class:COSC 434:2026-09-21", "budget:day:2026-09-21". */
+    @PrimaryKey val id: String,
+    /** CLASS / BUDGET / REMINDER / TASK. */
+    val type: String,
+    /** The class code, the reminder id, the budget period. */
+    val eventId: String,
+    /** The event's state as last computed — UPCOMING, PREPARE, LEAVE_NOW …; or the budget band. */
+    val status: String,
+    /** How loud Jarvis has had to be so far: 0 = nothing yet, 1..5. */
+    val level: Int,
+    /** Epoch millis; null when the event has no clock. */
+    val startsAt: Long?,
+    val leaveAt: Long?,
+    val destination: String?,
+    val currentPlace: String?,
+    /** What he said, if anything: going / skipped / done / snoozed. */
+    val response: String?,
+    /** Epoch millis of the response. */
+    val respondedAt: Long?,
+    val createdAt: Long,
+    val updatedAt: Long,
+    /** The final word once the event is over: completed / missed / skipped / resolved. */
+    val outcome: String?,
+)
+
+@Dao
+interface InterventionDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(row: InterventionRow)
+
+    @Query("SELECT * FROM interventions WHERE id = :id") suspend fun byId(id: String): InterventionRow?
+
+    /** Live ones: not yet given an outcome. */
+    @Query("SELECT * FROM interventions WHERE outcome IS NULL ORDER BY createdAt ASC")
+    suspend fun open(): List<InterventionRow>
+
+    @Query("SELECT * FROM interventions WHERE updatedAt >= :sinceMillis ORDER BY updatedAt DESC")
+    suspend fun since(sinceMillis: Long): List<InterventionRow>
+
+    @Query("UPDATE interventions SET response = :response, respondedAt = :at, updatedAt = :at WHERE id = :id")
+    suspend fun respond(id: String, response: String, at: Long)
+
+    @Query("DELETE FROM interventions WHERE updatedAt < :beforeMillis AND outcome IS NOT NULL")
+    suspend fun prune(beforeMillis: Long)
+}
+
+@Entity(tableName = "place_candidates")
+data class PlaceCandidateRow(
+    /** The Wi-Fi name; the phone never sends it anywhere. */
+    @PrimaryKey val ssid: String,
+    val lat: Double?,
+    val lon: Double?,
+    val firstSeenAt: Long,
+    val lastSeenAt: Long,
+    /** Readings taken while on it, spread over at least [com.jarvis.app.brain.PlaceResolver.DWELL_MINUTES]. */
+    val samples: Int,
+    /** He said "not a place" — never ask again. */
+    val declined: Boolean,
+)
+
+@Dao
+interface PlaceCandidateDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(row: PlaceCandidateRow)
+
+    @Query("SELECT * FROM place_candidates WHERE ssid = :ssid") suspend fun byName(ssid: String): PlaceCandidateRow?
+
+    @Query("SELECT * FROM place_candidates WHERE declined = 0 ORDER BY lastSeenAt DESC")
+    suspend fun pending(): List<PlaceCandidateRow>
+
+    @Query("DELETE FROM place_candidates WHERE ssid = :ssid") suspend fun delete(ssid: String)
+}
+
+@Entity(tableName = "workouts")
+data class WorkoutRow(
+    /** The date, "2026-09-21": one session a day. */
+    @PrimaryKey val date: String,
+    /** "Push", "Pull", "Legs + Core". */
+    val name: String,
+    val exerciseCount: Int,
+    /** Comma-joined indices into the day's exercise list. */
+    val completed: String,
+    val skipped: String,
+    /** Epoch millis; null until the first tick / the last one. */
+    val startedAt: Long?,
+    val endedAt: Long?,
+)
+
+@Dao
+interface WorkoutDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(row: WorkoutRow)
+
+    @Query("SELECT * FROM workouts WHERE date = :date") suspend fun byDate(date: String): WorkoutRow?
+
+    @Query("SELECT * FROM workouts ORDER BY date DESC LIMIT :limit") suspend fun recent(limit: Int = 30): List<WorkoutRow>
+
+    @Query("DELETE FROM workouts WHERE date < :beforeDate") suspend fun prune(beforeDate: String)
+}

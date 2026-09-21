@@ -41,8 +41,13 @@ import androidx.room.RoomDatabase
             LedgerRow::class,
             ReadingRow::class,
             DecisionRow::class,
+            EventRow::class,
+            TravelRow::class,
+            InterventionRow::class,
+            PlaceCandidateRow::class,
+            WorkoutRow::class,
         ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class JarvisDatabase : RoomDatabase() {
@@ -65,4 +70,14 @@ abstract class JarvisDatabase : RoomDatabase() {
     abstract fun readingDao(): ReadingDao
 
     abstract fun decisionDao(): DecisionDao
+
+    abstract fun eventDao(): EventDao
+
+    abstract fun travelDao(): TravelDao
+
+    abstract fun interventionDao(): InterventionDao
+
+    abstract fun placeCandidateDao(): PlaceCandidateDao
+
+    abstract fun workoutDao(): WorkoutDao
 }
