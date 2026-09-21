@@ -34,7 +34,7 @@ object RoutineAlarms {
         val candidates = mutableListOf<ZonedDateTime>()
         // The timetable's moments: prepare, leave, expected arrival, the start.
         candidates += ticks
-        candidates += today(s.routine.windDown)
+        if (s.routine.enabled) candidates += today(s.routine.windDown)
         s.bedtime?.let { candidates += today(it) }
         s.wake?.let { candidates += today(it.plusMinutes(LocalJarvis.WAKE_GRACE_MIN)) }
         // A nag that just fired, or was held by its own interval, comes back
