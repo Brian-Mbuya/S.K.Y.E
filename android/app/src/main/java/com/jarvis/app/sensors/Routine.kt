@@ -26,20 +26,19 @@ data class Routine(
     val enabled: Boolean = false,
     val gymDays: Set<DayOfWeek> = emptySet(),
     val gymSplit: Map<DayOfWeek, Workout> = emptyMap(),
-    val gymStart: LocalTime = LocalTime.of(6, 0),
-    val gymMinutes: Int = 60,
-    val wakeTarget: LocalTime = LocalTime.of(6, 30),
-    val breakfastAfterWakeMinutes: Int = 45,
-    val supperPrep: LocalTime = LocalTime.of(17, 30),
-    val revisionMinutes: Int = 0,
-    val windDown: LocalTime = LocalTime.of(21, 30),
-    /** The latest he should be asleep; earlier when tomorrow starts early. */
-    val bedtimeLatest: LocalTime = LocalTime.of(23, 0),
-    val sleepHours: Double = 7.5,
+    val gymStart: LocalTime? = null,
+    val gymMinutes: Int? = null,
+    val wakeTarget: LocalTime? = null,
+    val breakfastAfterWakeMinutes: Int? = null,
+    val supperPrep: LocalTime? = null,
+    val revisionMinutes: Int? = null,
+    val windDown: LocalTime? = null,
+    val bedtimeLatest: LocalTime? = null,
+    val sleepHours: Double? = null,
     val places: Map<String, String> = emptyMap(),
 ) {
     companion object {
-        /** The seed file's shape, as the Dell serves it back; anything missing keeps the default. */
+        /** Parse only values explicitly supplied by the owner. */
         fun fromJson(raw: String): Routine {
             val json = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return Routine()
             val base = Routine()
@@ -88,11 +87,13 @@ data class Routine(
                 enabled = true,
                 gymDays = days,
                 gymSplit = split,
-                wakeTarget = str(morning, "wake_target")?.let { clock(it) } ?: base.wakeTarget,
-                supperPrep = str(obj(meals, "supper"), "prep_start")?.let { clock(it) } ?: base.supperPrep,
-                windDown = str(night, "wind_down_start")?.let { clock(it) } ?: base.windDown,
-                bedtimeLatest = str(night, "bedtime")?.let { clock(it) } ?: base.bedtimeLatest,
-                revisionMinutes = if (revision != null) 120 else 0,
+                wakeTarget = str(morning, "wake_target")?.let { clock(it) },
+                breakfastAfterWakeMinutes = str(obj(meals, "breakfast"), "after_wake_minutes")?.toIntOrNull(),
+                supperPrep = str(obj(meals, "supper"), "prep_start")?.let { clock(it) },
+                windDown = str(night, "wind_down_start")?.let { clock(it) },
+                bedtimeLatest = str(night, "bedtime")?.let { clock(it) },
+                revisionMinutes = if (revision != null) str(revision, "minutes")?.toIntOrNull() ?: 120 else null,
+                sleepHours = str(night, "sleep_hours")?.toDoubleOrNull(),
                 places =
                     base.places +
                         listOfNotNull(
@@ -142,11 +143,13 @@ object RoutinePlanner {
     /** When he needs to be up: the wake target, or earlier for a 07:00 class or the gym. */
     fun wakeTime(routine: Routine, slots: List<CachedSlot>, day: LocalDate, zone: ZoneId): LocalTime? {
         if (!routine.enabled) return null
+        val baseWake = routine.wakeTarget ?: return null
         val first = classes(slots, day, zone).firstOrNull()?.start
-        var wake = routine.wakeTarget
+        var wake = baseWake
         if (first != null && first.minusMinutes(75) < wake) wake = first.minusMinutes(75)
-        if (day.dayOfWeek in routine.gymDays && gymWindow(routine, slots, day, zone)?.first == routine.gymStart) {
-            wake = minOf(wake, routine.gymStart.minusMinutes(20))
+        val gymStart = routine.gymStart
+        if (gymStart != null && day.dayOfWeek in routine.gymDays && gymWindow(routine, slots, day, zone)?.first == gymStart) {
+            wake = minOf(wake, gymStart.minusMinutes(20))
         }
         return maxOf(wake, LocalTime.of(5, 0))
     }
@@ -154,14 +157,16 @@ object RoutinePlanner {
     /** The gym window: the early one unless a class makes it impractical, then after that class, else none. */
     fun gymWindow(routine: Routine, slots: List<CachedSlot>, day: LocalDate, zone: ZoneId): Pair<LocalTime, LocalTime>? {
         if (!routine.enabled || day.dayOfWeek !in routine.gymDays) return null
-        val early = routine.gymStart to routine.gymStart.plusMinutes(routine.gymMinutes.toLong())
+        val start = routine.gymStart ?: return null
+        val minutes = routine.gymMinutes ?: return null
+        val early = start to start.plusMinutes(minutes.toLong())
         val busy = classes(slots, day, zone)
         val first = busy.firstOrNull() ?: return early
         // Early gym needs the first class to start at least 90 minutes after it ends.
         if (first.start >= early.second.plusMinutes(90)) return early
         // Otherwise after that class, if the next one leaves room.
         val after = first.end.plusMinutes(15)
-        val end = after.plusMinutes(routine.gymMinutes.toLong())
+        val end = after.plusMinutes(minutes.toLong())
         val next = busy.getOrNull(1)
         if ((next == null || next.start >= end.plusMinutes(30)) && end <= LocalTime.of(12, 0)) return after to end
         return null
@@ -184,7 +189,7 @@ object RoutinePlanner {
         }
         val window = best ?: return null
         if (java.time.Duration.between(window.first, window.second).toMinutes() < 60) return null
-        return window.first to minOf(window.second, window.first.plusMinutes(routine.revisionMinutes.toLong()))
+        return window.first to minOf(window.second, window.first.plusMinutes(revisionMinutes.toLong()))
     }
 
     /** Bedtime tonight: the latest, or earlier so that tomorrow's wake leaves the sleep he needs. */
@@ -244,7 +249,7 @@ object RoutinePlanner {
         // Revision: the longest free window left.
         val taken = listOfNotNull(gym, breakfast to breakfast.plusMinutes(30), lunch to lunch.plusMinutes(40), supper to supper.plusMinutes(60))
         revisionWindow(routine, slots, day, zone, taken)?.let { items += RoutineItem("revision", "Revision", at(it.first), at(it.second), routine.places["revision"]) }
-        items += RoutineItem("wind_down", "Wind down", at(routine.windDown), null, null, "phone down, tomorrow ready")
+        routine.windDown?.let { items += RoutineItem("wind_down", "Wind down", at(it), null, null, "phone down, tomorrow ready") }
         val bed = bedtime(routine, slots, day, zone)
         items += RoutineItem("sleep", "Sleep", at(bed), null, routine.places["sleep"], "up at ${wakeTime(routine, slots, day.plusDays(1), zone)}")
         return items.sortedBy { it.start }
