@@ -60,7 +60,9 @@ class SensorStore(private val context: Context) {
     private val dailyBudgetKey = doublePreferencesKey("budget_daily_kes")
     private val weeklyBudgetKey = doublePreferencesKey("budget_weekly_kes")
     private val ringtoneKey = stringPreferencesKey("alarm_ringtone")
-    private val routineKey = stringPreferencesKey("routine_json")
+    // New key deliberately ignores the old seeded routine stored by earlier builds.
+    // Future routine input is opt-in and must be written through setRoutineJson().
+    private val routineKey = stringPreferencesKey("user_routine_json")
     private val nagsKey = booleanPreferencesKey("nags_enabled")
 
     private fun enabledKey(sensor: Sensor) = booleanPreferencesKey("${sensor.key}_enabled")
@@ -222,7 +224,7 @@ class SensorStore(private val context: Context) {
 
     // --- the routine, and whether to nag ------------------------------------------------
 
-    /** The routine as the Dell last served it; the built-in one until then. */
+    /** No personal routine is assumed. Only an explicit user-supplied JSON value enables it. */
     val routine: Flow<Routine> = context.sensorStore.data.map { p -> p[routineKey]?.let { Routine.fromJson(it) } ?: Routine() }
 
     suspend fun setRoutineJson(json: String) {
