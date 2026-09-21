@@ -1,5 +1,7 @@
 # Pre-LLM upgrade — the deterministic assistant (2026-09-21)
 
+> Personal lifestyle seeds were removed after review. Jarvis no longer ships Brian-specific assumptions about gym, waking, meals, revision, bedtime, cleaning, laundry, gaming, AI experiments, movies/shows, or similar activities. Those become data only when explicitly entered or observed.
+
 The brief: make the Android app behave like a proactive personal assistant
 *before* any model is added, with rules, Android APIs, local storage, an event
 history and context. This page records where each responsibility lives now,
@@ -24,7 +26,7 @@ grew a spine.
 | Tasks (§11) | `ui/HomeViewModel.kt` `completeTask` / `skipTask` | Tap = done; hold = skip with a one-tap reason (forgot / busy / too tired / already done / couldn't / didn't want to), kept as `TaskSkipped` with the reason, place and state. Skipped tasks stay skipped through the Dell's sync for 7 days. |
 | Gym (§12) | `brain/Gym.kt` — `GymSession`, `workouts` table, `sensors/Routine.kt` `Workout.targets` | The day's list with sets × reps (seed or inferred by kind), done / skipped / current, Done and Skip on the current one, a session row with start, end, completed, skipped. |
 | Money (§13) | `brain/Interventions.kt` budget half, `sensors/Money.kt` | Bands ON_COURSE → APPROACHING (80 %) → EXHAUSTED → OVER (by KSh X) as interventions, said when the band rises; the same line under the bar. One-offs stay excluded and visible. |
-| Routine state (§14) | `brain/RoutineState.kt` — `RoutineEngine` | SLEEP_WINDOW, AWAKE, AT_HOME, PREPARING, TRAVELLING, AT_CAMPUS, IN_CLASS, STUDYING, AT_GYM, RESTING, FREE, WINDING_DOWN; in the kicker. |
+| Routine state (§14) | `brain/RoutineState.kt` — `RoutineEngine` | Optional only. The default `Routine` is empty/disabled; no lifestyle state is inferred from a seed. |
 | Phone as sensor (§15) | `sensors/SensorWorker.kt`, `Sensors.kt`, `SensorStore.kt` | Unchanged toggles; the worker now resolves the place by rule, records candidates and trips, logs events, builds the context, decides, reconciles interventions, arms the next exact tick (`RoutineAlarms` + `ScheduleEngine.ticks`). |
 | Watch (§16–17) | `watch/WatchProvider.kt` | `WatchProvider` (state, supports(action), show, vibrate), `WatchAction` list, `NoWatch`, `OraimoWatch` (mirrored notifications, nothing back). `AppContainer.watch`. |
 | Storage (§19) | Room v8 | `events`, `travel_history`, `interventions`, `place_candidates`, `workouts` added. Destructive migration still (see `JarvisDatabase`). |
@@ -49,7 +51,7 @@ a second text — so the notification can never disagree with the screen.
 | 7 | Alarm with the app closed | `AlarmService` + `setAlarmClock` (previous round). |
 | 8 | Urgent intervention escalates | `InterventionEngineTest` (1→2→3→4 nag). |
 | 9 | Dismiss / snooze / complete change real state | `interventions.response`, task status + events. |
-| 10 | Gym shows the real list | `GymSession.lines`, the timeline row. |
+| 10 | Gym shows the real list when configured | `GymSession.lines`, the timeline row. |
 | 11–13 | 80 % warning, 100 % intervention, over-by message | `InterventionEngineTest`. |
 | 14–15 | Events with timestamps/outcomes; travel + task history persisted | `events`, `travel_history`, `workouts`. |
 | 16 | Works with no LLM | Nothing here calls one. |
@@ -90,6 +92,7 @@ a second text — so the notification can never disagree with the screen.
 - Task patterns by time of day (needs created-at hours, which the Dell's
   task API does not send yet).
 - A BLE `WatchProvider` for the Oraimo — the seam exists; the protocol does not.
+- A user-facing routine editor — routine support is now intentionally empty until the owner supplies one.
 - Uploading `JarvisContext.toJson()` to the Dell's `context_snapshots` — the
   boundary exists; the decisions carry their reasons meanwhile.
 - Real Room migrations (still destructive, as before).
