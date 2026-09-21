@@ -181,7 +181,13 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
          */
         fun fireAt(capture: Capture, now: ZonedDateTime, routine: Routine = Routine(), slots: List<CachedSlot> = emptyList()): ZonedDateTime {
             fun on(date: LocalDate): ZonedDateTime {
-                val wake = RoutinePlanner.wakeTime(routine, slots, date, now.zone)
+                // A stated routine's wake time; else the one fact there is — the
+                // first class that day, 75 minutes before it; else a plain 07:00,
+                // which the saved label shows so it can be corrected.
+                val wake =
+                    RoutinePlanner.wakeTime(routine, slots, date, now.zone)
+                        ?: ScheduleEngine.today(slots, date.atStartOfDay(now.zone).plusHours(12)).firstOrNull()?.start?.toLocalTime()?.minusMinutes(75)
+                        ?: DEFAULT_WAKE
                 val time =
                     capture.time
                         ?: when {
@@ -198,6 +204,9 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             if (capture.date == null && !at.isAfter(now)) at = on(date.plusDays(1))
             return at
         }
+
+        /** With no routine and no class that day, an alarm with no time is this. */
+        val DEFAULT_WAKE: LocalTime = LocalTime.of(7, 0)
 
         /** [time], or five minutes after the class that would be running then. */
         private fun clearOfClasses(time: LocalTime, date: LocalDate, slots: List<CachedSlot>, zone: java.time.ZoneId): LocalTime {

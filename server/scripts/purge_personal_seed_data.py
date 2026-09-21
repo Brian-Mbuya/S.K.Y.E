@@ -46,7 +46,9 @@ async def main() -> None:
                         MemorySource.source_id == ROUTINE_SOURCE_ID,
                     )
                 )
-            ).scalars().all()
+            )
+            .scalars()
+            .all()
         )
 
         source_result = await session.execute(
