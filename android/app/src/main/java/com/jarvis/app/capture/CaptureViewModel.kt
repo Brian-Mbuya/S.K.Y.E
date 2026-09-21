@@ -3,7 +3,11 @@ package com.jarvis.app.capture
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.jarvis.app.brain.ScheduleEngine
+import com.jarvis.app.data.local.CachedSlot
 import com.jarvis.app.data.remote.AssessmentCreate
+import com.jarvis.app.sensors.Routine
+import com.jarvis.app.sensors.RoutinePlanner
 import com.jarvis.app.di.AppContainer
 import com.jarvis.app.notifications.LocalReminders
 import com.jarvis.app.notifications.ReminderSyncWorker
@@ -89,7 +93,9 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 }
                 capture.kind == CaptureKind.REMINDER -> {
                     val now = ZonedDateTime.now(zone)
-                    val fireAt = fireAt(capture, now)
+                    val routine = container.sensors.routine.first()
+                    val slots = runCatching { container.database.academicDao().slots() }.getOrDefault(emptyList())
+                    val fireAt = fireAt(capture, now, routine, slots)
                     // Armed on the phone first: the alarm clock does not wait for the Dell.
                     LocalReminders.add(container, context, capture.title, fireAt)
                     (if (capture.title == "Wake up") "Alarm set — " else "Reminder set — ") + whenLabel(fireAt, now)
@@ -159,13 +165,46 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             }
         }
 
-        /** A reminder with no time is a morning one; one already past today is tomorrow's. */
-        fun fireAt(capture: Capture, now: ZonedDateTime): ZonedDateTime {
+        /**
+         * When a reminder with no clock time fires — from what Jarvis knows,
+         * not a fixed hour (2026-09-21: "wake me up tomorrow" landed at 09:00,
+         * in the middle of a class).
+         *
+         *  - "Wake up": the routine's wake time for that day — earlier for a
+         *    07:00 class or the gym.
+         *  - "this evening" / "tonight" / "afternoon" / "morning": the part of
+         *    the day, the morning being half an hour after he is up.
+         *  - otherwise 09:00 — unless a class is running then, in which case
+         *    five minutes after it ends.
+         *
+         * A time already past today, with no date said, is tomorrow's.
+         */
+        fun fireAt(capture: Capture, now: ZonedDateTime, routine: Routine = Routine(), slots: List<CachedSlot> = emptyList()): ZonedDateTime {
+            fun on(date: LocalDate): ZonedDateTime {
+                val wake = RoutinePlanner.wakeTime(routine, slots, date, now.zone)
+                val time =
+                    capture.time
+                        ?: when {
+                            capture.title == "Wake up" -> wake
+                            capture.daypart == "morning" -> wake.plusMinutes(30)
+                            capture.daypart == "afternoon" -> LocalTime.of(14, 0)
+                            capture.daypart == "evening" || capture.daypart == "night" -> LocalTime.of(20, 0)
+                            else -> clearOfClasses(LocalTime.of(9, 0), date, slots, now.zone)
+                        }
+                return LocalDateTime.of(date, time).atZone(now.zone)
+            }
             val date = capture.date ?: now.toLocalDate()
-            val time = capture.time ?: LocalTime.of(9, 0)
-            var at = LocalDateTime.of(date, time).atZone(now.zone)
-            if (capture.date == null && !at.isAfter(now)) at = at.plusDays(1)
+            var at = on(date)
+            if (capture.date == null && !at.isAfter(now)) at = on(date.plusDays(1))
             return at
+        }
+
+        /** [time], or five minutes after the class that would be running then. */
+        private fun clearOfClasses(time: LocalTime, date: LocalDate, slots: List<CachedSlot>, zone: java.time.ZoneId): LocalTime {
+            val busy =
+                ScheduleEngine.today(slots, date.atTime(time).atZone(zone)).firstOrNull { !it.start.toLocalTime().isAfter(time) && it.end.toLocalTime().isAfter(time) }
+                    ?: return time
+            return busy.end.toLocalTime().plusMinutes(5)
         }
     }
 }

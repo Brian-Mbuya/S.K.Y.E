@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -39,12 +40,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
@@ -138,364 +141,354 @@ fun SettingsSheet(onDismiss: () -> Unit) {
         dragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 6.dp).width(34.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(JarvisColors.Surface3)) },
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp)) {
-            Text("Settings", fontFamily = FontFamily.Serif, fontSize = 22.sp, color = JarvisColors.Text, modifier = Modifier.padding(bottom = 14.dp))
+            Text("Settings", fontFamily = FontFamily.Serif, fontSize = 22.sp, color = JarvisColors.Text, modifier = Modifier.padding(bottom = 6.dp))
+            // Folded by default, one line each; signals stay open because they are the one thing set here.
+            val open = remember { mutableStateMapOf("SIGNALS" to true) }
 
             // --- signals ---------------------------------------------------------------
-            GroupTitle("SIGNALS")
-            Sensor.entries.forEach { sensor ->
-                val detail =
-                    when (sensor) {
-                        Sensor.BATTERY ->
-                            state.lastReading?.let { r ->
-                                buildString {
-                                    append("${r.pct}% · ${if (r.charging) "charging" else "not charging"}")
-                                    state.lastDrain?.let { append(" · ${"%.0f".format(it)}%/hr") }
-                                    append(" · read ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(r.atMillis))}")
-                                }
-                            } ?: sensor.detail
-                        Sensor.PLACE -> state.currentSsid?.let { "Now on $it" } ?: sensor.detail
-                        else -> sensor.detail
+            Group("SIGNALS", "${Sensor.entries.count { state.enabled[it] == true }} of ${Sensor.entries.size} on", open = open["SIGNALS"] == true, onToggle = { open["SIGNALS"] = open["SIGNALS"] != true }) {
+                Sensor.entries.forEach { sensor ->
+                    val detail =
+                        when (sensor) {
+                            Sensor.BATTERY ->
+                                state.lastReading?.let { r ->
+                                    buildString {
+                                        append("${r.pct}% · ${if (r.charging) "charging" else "not charging"}")
+                                        state.lastDrain?.let { append(" · ${"%.0f".format(it)}%/hr") }
+                                        append(" · read ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(r.atMillis))}")
+                                    }
+                                } ?: sensor.detail
+                            Sensor.PLACE -> state.currentSsid?.let { "Now on $it" } ?: sensor.detail
+                            else -> sensor.detail
+                        }
+                    ToggleRow(sensor.title, detail, state.enabled[sensor] == true) {
+                        vm.setSensor(context, sensor, state.enabled[sensor] != true)
                     }
-                ToggleRow(sensor.title, detail, state.enabled[sensor] == true) {
-                    vm.setSensor(context, sensor, state.enabled[sensor] != true)
                 }
-            }
-            state.note?.let { Text(it, fontSize = 12.5.sp, color = JarvisColors.Warn, modifier = Modifier.padding(top = 6.dp)) }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Android's own grants. The dialogs are the OS's, not Jarvis's.",
-                fontSize = 12.5.sp,
-                color = JarvisColors.TextFaint,
-            )
-            Row(
-                Modifier.padding(top = 6.dp).clip(RoundedCornerShape(20.dp)).border(1.dp, JarvisColors.Hairline, RoundedCornerShape(20.dp))
-                    .clickable {
-                        // Only what is missing: a granted permission is never asked for again.
-                        val missing = RUNTIME_PERMISSIONS.filterNot { Sensors.has(context, it) }
-                        if (missing.isNotEmpty()) runtime.launch(missing.toTypedArray())
-                        else grantList.firstOrNull { !it.granted }?.open?.invoke(context)
-                    }
-                    .padding(horizontal = 12.dp, vertical = 5.dp)
-            ) {
-                Text("Allow everything", fontSize = 12.5.sp, color = JarvisColors.Accent, fontWeight = FontWeight.Medium)
-            }
-            grantList.forEach { grant ->
-                Row(
-                    Modifier.fillMaxWidth().then(if (grant.granted) Modifier else Modifier.clickable { grant.open(context) }).padding(vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                state.note?.let { Text(it, fontSize = 12.5.sp, color = JarvisColors.Warn, modifier = Modifier.padding(top = 6.dp)) }
+                Spacer(Modifier.height(8.dp))
+                // Android's grants: the ones missing are listed; the ones given are one line.
+                val missingGrants = grantList.filter { !it.granted }
+                Text(
+                    if (missingGrants.isEmpty()) "All ${grantList.size} Android grants given." else "${grantList.size - missingGrants.size} of ${grantList.size} Android grants given.",
+                    fontSize = 12.5.sp,
+                    color = if (missingGrants.isEmpty()) JarvisColors.Ok else JarvisColors.TextFaint,
+                )
+                if (missingGrants.isNotEmpty()) Row(
+                    Modifier.padding(top = 6.dp).clip(RoundedCornerShape(20.dp)).border(1.dp, JarvisColors.Hairline, RoundedCornerShape(20.dp))
+                        .clickable {
+                            // Only what is missing: a granted permission is never asked for again.
+                            val missing = RUNTIME_PERMISSIONS.filterNot { Sensors.has(context, it) }
+                            if (missing.isNotEmpty()) runtime.launch(missing.toTypedArray())
+                            else grantList.firstOrNull { !it.granted }?.open?.invoke(context)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
                 ) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(if (grant.granted) JarvisColors.Ok else JarvisColors.TextFaint))
-                    Spacer(Modifier.width(10.dp))
-                    Text(grant.name, Modifier.weight(1f), fontSize = 13.5.sp, color = JarvisColors.TextMuted)
-                    Text(
-                        if (grant.granted) "on" else "grant",
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = if (grant.granted) JarvisColors.Ok else JarvisColors.Accent,
-                    )
+                    Text("Allow everything", fontSize = 12.5.sp, color = JarvisColors.Accent, fontWeight = FontWeight.Medium)
                 }
-                if (!grant.granted && grant.hint != null) {
-                    Text(grant.hint, Modifier.padding(start = 18.dp, bottom = 6.dp), fontSize = 11.5.sp, lineHeight = 15.sp, color = JarvisColors.TextFaint)
+                missingGrants.forEach { grant ->
+                    Row(
+                        Modifier.fillMaxWidth().then(if (grant.granted) Modifier else Modifier.clickable { grant.open(context) }).padding(vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(if (grant.granted) JarvisColors.Ok else JarvisColors.TextFaint))
+                        Spacer(Modifier.width(10.dp))
+                        Text(grant.name, Modifier.weight(1f), fontSize = 13.5.sp, color = JarvisColors.TextMuted)
+                        Text(
+                            if (grant.granted) "on" else "grant",
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = if (grant.granted) JarvisColors.Ok else JarvisColors.Accent,
+                        )
+                    }
+                    if (!grant.granted && grant.hint != null) {
+                        Text(grant.hint, Modifier.padding(start = 18.dp, bottom = 6.dp), fontSize = 11.5.sp, lineHeight = 15.sp, color = JarvisColors.TextFaint)
+                    }
                 }
             }
 
             // --- places ----------------------------------------------------------------
-            GroupTitle("PLACES · BY WI-FI NAME OR SPOT")
-            state.places.forEach { (ssid, place) ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(place.replace('_', ' '), Modifier.width(110.dp), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
-                    Text(ssid, Modifier.weight(1f), fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.TextFaint)
-                    Text("✕", Modifier.clickable { vm.forgetPlace(ssid) }.padding(4.dp), color = JarvisColors.TextFaint)
-                }
-                Hairline()
-            }
-            val ssid = state.currentSsid
-            when {
-                ssid != null && ssid !in state.places -> {
-                    Text("+ Add", fontSize = 13.5.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 8.dp))
-                    Text("This network ($ssid) is…", fontSize = 12.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 2.dp))
-                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        PLACES.take(4).forEach { place -> Chip(place) { vm.namePlace(context, place) } }
+            Group("PLACES", "${state.places.size} Wi-Fi · ${state.spots.size} spot${if (state.spots.size == 1) "" else "s"}", open = open["PLACES"] == true, onToggle = { open["PLACES"] = open["PLACES"] != true }) {
+                state.places.forEach { (ssid, place) ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(place.replace('_', ' '), Modifier.width(110.dp), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
+                        Text(ssid, Modifier.weight(1f), fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.TextFaint)
+                        Text("✕", Modifier.clickable { vm.forgetPlace(ssid) }.padding(4.dp), color = JarvisColors.TextFaint)
                     }
-                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        PLACES.drop(4).forEach { place -> Chip(place) { vm.namePlace(context, place) } }
-                    }
+                    Hairline()
                 }
-                ssid == null ->
+                val ssid = state.currentSsid
+                when {
+                    ssid != null && ssid !in state.places -> {
+                        Text("+ Add", fontSize = 13.5.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 8.dp))
+                        Text("This network ($ssid) is…", fontSize = 12.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 2.dp))
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PLACES.take(4).forEach { place -> Chip(place) { vm.namePlace(context, place) } }
+                        }
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PLACES.drop(4).forEach { place -> Chip(place) { vm.namePlace(context, place) } }
+                        }
+                    }
+                    ssid == null ->
+                        Text(
+                            "Not on Wi-Fi, or location is off — Android hides the network name without it.",
+                            fontSize = 12.5.sp,
+                            color = JarvisColors.TextFaint,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                }
+                // Spots on the map: where he actually is, named once, 150 m round.
+                state.spots.forEach { spot ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(spot.place.replace('_', ' '), Modifier.width(110.dp), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
+                        Text(
+                            "${"%.4f".format(spot.lat)}, ${"%.4f".format(spot.lon)} · ${spot.radiusM} m",
+                            Modifier.weight(1f),
+                            fontSize = 12.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = JarvisColors.TextFaint,
+                        )
+                        Text("✕", Modifier.clickable { vm.forgetSpot(spot.label) }.padding(4.dp), color = JarvisColors.TextFaint)
+                    }
+                    Hairline()
+                }
+                val fix = state.currentFix
+                if (fix != null) {
+                    val ageMin = ((System.currentTimeMillis() - fix.atMillis) / 60_000L).toInt()
                     Text(
-                        "Not on Wi-Fi, or location is off — Android hides the network name without it.",
+                        "This spot (${"%.4f".format(fix.lat)}, ${"%.4f".format(fix.lon)}, ±${fix.accuracyM} m, $ageMin min ago) is…",
+                        fontSize = 12.5.sp,
+                        color = JarvisColors.TextMuted,
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PLACES.take(4).forEach { place -> Chip(place) { vm.nameSpot(context, place) } }
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PLACES.drop(4).forEach { place -> Chip(place) { vm.nameSpot(context, place) } }
+                    }
+                } else {
+                    Text(
+                        "No location fix yet — open Maps once, or grant location below.",
                         fontSize = 12.5.sp,
                         color = JarvisColors.TextFaint,
                         modifier = Modifier.padding(top = 6.dp),
                     )
-            }
-            // Spots on the map: where he actually is, named once, 150 m round.
-            state.spots.forEach { spot ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(spot.place.replace('_', ' '), Modifier.width(110.dp), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
-                    Text(
-                        "${"%.4f".format(spot.lat)}, ${"%.4f".format(spot.lon)} · ${spot.radiusM} m",
-                        Modifier.weight(1f),
-                        fontSize = 12.5.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = JarvisColors.TextFaint,
-                    )
-                    Text("✕", Modifier.clickable { vm.forgetSpot(spot.label) }.padding(4.dp), color = JarvisColors.TextFaint)
                 }
-                Hairline()
-            }
-            val fix = state.currentFix
-            if (fix != null) {
-                val ageMin = ((System.currentTimeMillis() - fix.atMillis) / 60_000L).toInt()
-                Text(
-                    "This spot (${"%.4f".format(fix.lat)}, ${"%.4f".format(fix.lon)}, ±${fix.accuracyM} m, $ageMin min ago) is…",
-                    fontSize = 12.5.sp,
-                    color = JarvisColors.TextMuted,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PLACES.take(4).forEach { place -> Chip(place) { vm.nameSpot(context, place) } }
-                }
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PLACES.drop(4).forEach { place -> Chip(place) { vm.nameSpot(context, place) } }
-                }
-            } else {
-                Text(
-                    "No location fix yet — open Maps once, or grant location below.",
-                    fontSize = 12.5.sp,
-                    color = JarvisColors.TextFaint,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
             }
 
             // --- timetable -------------------------------------------------------------
-            GroupTitle("TIMETABLE")
-            if (state.slots.isEmpty()) {
-                Text("No classes yet. Import the portal's \"Scheduled Timetable Report\".", fontSize = 12.5.sp, color = JarvisColors.TextFaint)
-            }
-            state.slots.forEach { slot ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(DAYS.getOrElse(slot.weekday) { "?" }, Modifier.width(34.dp), fontSize = 12.sp, color = JarvisColors.TextFaint)
-                    Text(slot.courseCode, Modifier.width(76.dp), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
-                    Text(
-                        listOfNotNull("${slot.startTime}–${slot.endTime}", slot.venue).joinToString(" · "),
-                        Modifier.weight(1f),
-                        fontSize = 13.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = JarvisColors.TextFaint,
-                    )
-                    Text("✕", Modifier.clickable { vm.deleteSlot(context, slot.id) }.padding(4.dp), color = JarvisColors.TextFaint)
+            Group("TIMETABLE", "${state.slots.size} classes a week", open = open["TIMETABLE"] == true, onToggle = { open["TIMETABLE"] = open["TIMETABLE"] != true }) {
+                if (state.slots.isEmpty()) {
+                    Text("No classes yet. Import the portal's \"Scheduled Timetable Report\".", fontSize = 12.5.sp, color = JarvisColors.TextFaint)
                 }
-                Hairline()
-            }
-            Box(
-                Modifier.fillMaxWidth().padding(top = 8.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (state.importing) JarvisColors.Surface3 else JarvisColors.Accent)
-                    .clickable(enabled = !state.importing) { pickPdf.launch(arrayOf("application/pdf")) }
-                    .padding(vertical = 11.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    if (state.importing) "Reading…" else "Import timetable PDF",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (state.importing) JarvisColors.TextFaint else JarvisColors.OnAccent,
-                )
+                state.slots.forEach { slot ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(DAYS.getOrElse(slot.weekday) { "?" }, Modifier.width(34.dp), fontSize = 12.sp, color = JarvisColors.TextFaint)
+                        Text(slot.courseCode, Modifier.width(76.dp), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
+                        Text(
+                            listOfNotNull("${slot.startTime}–${slot.endTime}", slot.venue).joinToString(" · "),
+                            Modifier.weight(1f),
+                            fontSize = 13.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = JarvisColors.TextFaint,
+                        )
+                        Text("✕", Modifier.clickable { vm.deleteSlot(context, slot.id) }.padding(4.dp), color = JarvisColors.TextFaint)
+                    }
+                    Hairline()
+                }
+                Box(
+                    Modifier.fillMaxWidth().padding(top = 8.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (state.importing) JarvisColors.Surface3 else JarvisColors.Accent)
+                        .clickable(enabled = !state.importing) { pickPdf.launch(arrayOf("application/pdf")) }
+                        .padding(vertical = 11.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (state.importing) "Reading…" else "Import timetable PDF",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (state.importing) JarvisColors.TextFaint else JarvisColors.OnAccent,
+                    )
+                }
             }
 
             // --- the routine -----------------------------------------------------------
-            GroupTitle("ROUTINE")
-            val r = state.routine
-            Text(
-                "Up ${r.wakeTarget} (earlier for a 07:00 class or the gym) · gym ${r.gymDays.size} mornings a week from ${r.gymStart} · " +
-                    "supper from ${r.supperPrep} · wind down ${r.windDown} · asleep by ${r.bedtimeLatest}, earlier when tomorrow starts early.",
-                fontSize = 12.5.sp,
-                lineHeight = 17.sp,
-                color = JarvisColors.TextFaint,
-            )
-            Text(
-                "Stated once, in server/profile/brian-routine-seed.json; the Dell serves it back. Classes are facts and the routine bends around them.",
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                color = JarvisColors.TextFaint,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            ToggleRow(
-                "Nag me",
-                "Charge when low, every half hour until you do. Sleep when the screen is still on past bedtime. Up when the phone is untouched past the wake time.",
-                state.nagsEnabled,
-            ) {
-                vm.setNags(!state.nagsEnabled)
+            Group("ROUTINE", "up ${state.routine.wakeTarget} · bed ${state.routine.bedtimeLatest}", open = open["ROUTINE"] == true, onToggle = { open["ROUTINE"] = open["ROUTINE"] != true }) {
+                val r = state.routine
+                Text(
+                    "Up ${r.wakeTarget} · gym ${r.gymDays.size} mornings from ${r.gymStart} · supper ${r.supperPrep} · wind down ${r.windDown} · asleep by ${r.bedtimeLatest}. Classes come first; the routine bends.",
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                    color = JarvisColors.TextFaint,
+                )
+                ToggleRow("Nag me", "Charge, sleep, get up — repeated until done.", state.nagsEnabled) { vm.setNags(!state.nagsEnabled) }
             }
 
             // --- money -----------------------------------------------------------------
-            GroupTitle("MONEY · BUDGETS")
-            Text(
-                "What a normal day and a normal week should cost. Jarvis warns when the pace is set to overstep them; anything over ten days' budget in one go is a one-off and is named, not counted.",
-                fontSize = 12.5.sp,
-                lineHeight = 17.sp,
-                color = JarvisColors.TextFaint,
-            )
-            var daily by remember(state.budgets) { mutableStateOf(state.budgets.dailyKes.toInt().toString()) }
-            var weekly by remember(state.budgets) { mutableStateOf(state.budgets.weeklyKes.toInt().toString()) }
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = daily,
-                    onValueChange = { daily = it.filter { c -> c.isDigit() } },
-                    label = { Text("Per day, KSh") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedTextField(
-                    value = weekly,
-                    onValueChange = { weekly = it.filter { c -> c.isDigit() } },
-                    label = { Text("Per week, KSh") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                SmallButton("Save budgets", accent = true) {
-                    vm.setBudgets(daily.toDoubleOrNull() ?: 150.0, weekly.toDoubleOrNull() ?: 1000.0)
+            Group("MONEY", "KSh ${state.budgets.dailyKes.toInt()} a day · ${state.budgets.weeklyKes.toInt()} a week", open = open["MONEY"] == true, onToggle = { open["MONEY"] = open["MONEY"] != true }) {
+                var daily by remember(state.budgets) { mutableStateOf(state.budgets.dailyKes.toInt().toString()) }
+                var weekly by remember(state.budgets) { mutableStateOf(state.budgets.weeklyKes.toInt().toString()) }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = daily,
+                        onValueChange = { daily = it.filter { c -> c.isDigit() } },
+                        label = { Text("Per day, KSh") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = weekly,
+                        onValueChange = { weekly = it.filter { c -> c.isDigit() } },
+                        label = { Text("Per week, KSh") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SmallButton("Save", accent = true) {
+                        vm.setBudgets(daily.toDoubleOrNull() ?: 150.0, weekly.toDoubleOrNull() ?: 1000.0)
+                    }
+                    Text("Anything over ten days' budget at once is a one-off: named, not counted.", fontSize = 11.5.sp, lineHeight = 15.sp, color = JarvisColors.TextFaint)
                 }
             }
 
             // --- alarms ----------------------------------------------------------------
-            GroupTitle("ALARMS")
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Reminder sound", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
-                    Text(
-                        state.ringtone?.let { uri -> runCatching { RingtoneManager.getRingtone(context, Uri.parse(uri))?.getTitle(context) }.getOrNull() ?: "Chosen" }
-                            ?: "The phone's alarm sound",
-                        fontSize = 12.5.sp,
-                        color = JarvisColors.TextFaint,
-                    )
+            Group("ALARMS", (state.ringtone?.let { uri -> runCatching { RingtoneManager.getRingtone(context, Uri.parse(uri))?.getTitle(context) }.getOrNull() } ?: "the phone's alarm sound"), open = open["ALARMS"] == true, onToggle = { open["ALARMS"] = open["ALARMS"] != true }) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Reminder sound", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
+                        Text(
+                            state.ringtone?.let { uri -> runCatching { RingtoneManager.getRingtone(context, Uri.parse(uri))?.getTitle(context) }.getOrNull() ?: "Chosen" }
+                                ?: "The phone's alarm sound",
+                            fontSize = 12.5.sp,
+                            color = JarvisColors.TextFaint,
+                        )
+                    }
+                    SmallButton("Choose", accent = false) {
+                        val intent =
+                            Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+                                .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM or RingtoneManager.TYPE_RINGTONE)
+                                .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Reminder sound")
+                                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                .putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
+                                .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, state.ringtone?.let { Uri.parse(it) })
+                        pickRingtone.launch(intent)
+                    }
                 }
-                SmallButton("Choose", accent = false) {
-                    val intent =
-                        Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
-                            .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM or RingtoneManager.TYPE_RINGTONE)
-                            .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Reminder sound")
-                            .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                            .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                            .putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
-                            .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, state.ringtone?.let { Uri.parse(it) })
-                    pickRingtone.launch(intent)
-                }
+                Text(
+                    "Rings over the lock screen at ¾ volume for 10 min, then snoozes itself, three times. Hold a reminder on the screen to remove it.",
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                    color = JarvisColors.TextFaint,
+                )
             }
-            Text(
-                "A reminder is an alarm clock: it rings over the lock screen at this sound and at least three-quarters volume, " +
-                    "for ten minutes, then snoozes itself — three times, then it stops. \"Wake me up at 5:30\" sets one. " +
-                    "It is armed on this phone the moment you type it, Dell or no Dell. Hold a reminder on the screen to remove it, " +
-                    "or type \"remove the 16:40 reminder\". Jarvis's own notifications use a short chime.",
-                fontSize = 12.5.sp,
-                lineHeight = 17.sp,
-                color = JarvisColors.TextFaint,
-            )
 
             // --- quiet hours -----------------------------------------------------------
-            GroupTitle("QUIET HOURS")
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("${state.quietFrom} – ${state.quietUntil}", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
-                    Text("Nothing fires unless it's an alarm. Asleep — charging, screen off — is quiet too.", fontSize = 12.5.sp, lineHeight = 17.sp, color = JarvisColors.TextFaint)
-                }
+            Group("QUIET HOURS", "${state.quietFrom} – ${state.quietUntil}", open = open["QUIET HOURS"] == true, onToggle = { open["QUIET HOURS"] = open["QUIET HOURS"] != true }) {
+                Text("${state.quietFrom} – ${state.quietUntil} · alarms still ring; asleep (charging, screen off) is quiet too.", fontSize = 13.sp, lineHeight = 18.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 6.dp))
             }
 
             // --- what Jarvis has learned -------------------------------------------------
-            GroupTitle("LEARNED · ${state.eventCount} EVENTS ON RECORD")
-            state.learned.forEach { line ->
-                Text(line, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 3.dp))
+            Group("LEARNED", "${state.eventCount} events", open = open["LEARNED"] == true, onToggle = { open["LEARNED"] = open["LEARNED"] != true }) {
+                state.learned.forEach { line ->
+                    Text(line, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 3.dp))
+                }
             }
-            Text(
-                "Medians over the phone's own history — trips between places, getting-ready time, reminders answered, workouts finished. No model.",
-                fontSize = 12.5.sp,
-                lineHeight = 17.sp,
-                color = JarvisColors.TextFaint,
-                modifier = Modifier.padding(top = 6.dp),
-            )
 
             // --- the watch ---------------------------------------------------------------
-            GroupTitle("WATCH")
-            Text(state.watchLabel, fontSize = 13.5.sp, color = JarvisColors.TextMuted)
-            Text(
-                "Jarvis is built around a watch as a control surface — acknowledge, snooze, mark done, start the gym — and a sensor. " +
-                    "The Oraimo reaches this far through Android's own notification mirroring; a BLE link plugs in behind the same seam when it exists.",
-                fontSize = 12.5.sp,
-                lineHeight = 17.sp,
-                color = JarvisColors.TextFaint,
-                modifier = Modifier.padding(top = 4.dp),
-            )
+            Group("WATCH", "Oraimo", open = open["WATCH"] == true, onToggle = { open["WATCH"] = open["WATCH"] != true }) {
+                Text(state.watchLabel, fontSize = 13.sp, lineHeight = 18.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 6.dp))
+            }
 
             // --- connection ------------------------------------------------------------
-            GroupTitle("CONNECTION")
-            OutlinedTextField(
-                value = state.baseUrl,
-                onValueChange = vm::onBaseUrlChange,
-                label = { Text("Dell address") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(
-                "Over Tailscale: https://<machine>.<tailnet>.ts.net — no port.",
-                fontSize = 12.sp,
-                color = JarvisColors.TextFaint,
-                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
-            )
-            OutlinedTextField(
-                value = state.token,
-                onValueChange = vm::onTokenChange,
-                label = { Text("Access token") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SmallButton(if (state.saved) "Saved" else "Save", accent = true) { vm.save() }
-                SmallButton(if (state.checking) "Checking…" else "Check", accent = false, enabled = !state.checking) { vm.checkConnection() }
-            }
-            state.report?.let { report ->
-                Text(report.headline, fontSize = 13.sp, color = if (report.ok) JarvisColors.Ok else JarvisColors.Danger, modifier = Modifier.padding(top = 8.dp))
-                report.detail?.let { Text(it, fontSize = 12.sp, color = JarvisColors.TextFaint) }
+            Group("CONNECTION", (state.report?.let { if (it.ok) "connected" else "not reachable" } ?: if (state.token.isBlank()) "no token" else "set"), open = open["CONNECTION"] == true, onToggle = { open["CONNECTION"] = open["CONNECTION"] != true }) {
+                OutlinedTextField(
+                    value = state.baseUrl,
+                    onValueChange = vm::onBaseUrlChange,
+                    label = { Text("Dell address") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = state.token,
+                    onValueChange = vm::onTokenChange,
+                    label = { Text("Access token") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallButton(if (state.saved) "Saved" else "Save", accent = true) { vm.save() }
+                    SmallButton(if (state.checking) "Checking…" else "Check", accent = false, enabled = !state.checking) { vm.checkConnection() }
+                }
+                state.report?.let { report ->
+                    Text(report.headline, fontSize = 13.sp, color = if (report.ok) JarvisColors.Ok else JarvisColors.Danger, modifier = Modifier.padding(top = 8.dp))
+                    report.detail?.let { Text(it, fontSize = 12.sp, color = JarvisColors.TextFaint) }
+                }
             }
 
             // --- the app ---------------------------------------------------------------
-            GroupTitle("APP")
-            val updateState by app.container.updates.state.collectAsState()
-            val scope = rememberCoroutineScope()
-            Text("Installed ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", fontSize = 13.sp, color = JarvisColors.TextMuted)
-            updateState.report?.let { report ->
-                Text(report.headline, fontSize = 12.5.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 2.dp))
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SmallButton(
-                    if (updateState.checking) "Checking…" else "Check for updates",
-                    accent = false,
-                    enabled = !updateState.checking && !updateState.downloading,
-                ) {
-                    scope.launch { app.container.updates.check() }
+            Group("APP", "${BuildConfig.VERSION_NAME}", open = open["APP"] == true, onToggle = { open["APP"] = open["APP"] != true }) {
+                val updateState by app.container.updates.state.collectAsState()
+                val scope = rememberCoroutineScope()
+                Text("Installed ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", fontSize = 13.sp, color = JarvisColors.TextMuted)
+                updateState.report?.let { report ->
+                    Text(report.headline, fontSize = 12.5.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 2.dp))
                 }
-                updateState.available?.let { update ->
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SmallButton(
-                        if (updateState.downloading) "Downloading…" else "Update to ${update.versionName}",
-                        accent = true,
-                        enabled = !updateState.downloading,
+                        if (updateState.checking) "Checking…" else "Check for updates",
+                        accent = false,
+                        enabled = !updateState.checking && !updateState.downloading,
                     ) {
-                        scope.launch { app.container.updates.downloadAndInstall() }
+                        scope.launch { app.container.updates.check() }
+                    }
+                    updateState.available?.let { update ->
+                        SmallButton(
+                            if (updateState.downloading) "Downloading…" else "Update to ${update.versionName}",
+                            accent = true,
+                            enabled = !updateState.downloading,
+                        ) {
+                            scope.launch { app.container.updates.downloadAndInstall() }
+                        }
                     }
                 }
+                if (updateState.message.isNotEmpty()) {
+                    Text(updateState.message, fontSize = 12.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 6.dp))
+                }
             }
-            if (updateState.message.isNotEmpty()) {
-                Text(updateState.message, fontSize = 12.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 6.dp))
-            }
+
             Spacer(Modifier.height(32.dp))
         }
     }
 }
 
 // --- pieces -----------------------------------------------------------------------
+
+/** A folded section: the title, one line of what it holds, a chevron; open on a tap. */
+@Composable
+private fun Group(title: String, summary: String, open: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onToggle() }.padding(top = 16.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, fontSize = 11.5.sp, letterSpacing = 0.7.sp, fontWeight = FontWeight.Medium, color = JarvisColors.TextFaint)
+        Spacer(Modifier.width(10.dp))
+        Text(summary, Modifier.weight(1f), fontSize = 12.5.sp, color = JarvisColors.TextMuted, maxLines = 1)
+        Icon(
+            com.jarvis.app.ui.JarvisIcons.ChevronRight,
+            contentDescription = if (open) "Fold" else "Unfold",
+            tint = JarvisColors.TextFaint,
+            modifier = Modifier.size(16.dp).rotate(if (open) 90f else 0f),
+        )
+    }
+    if (open) content()
+    Hairline()
+}
 
 @Composable
 private fun GroupTitle(text: String) {

@@ -56,6 +56,33 @@ a second text — so the notification can never disagree with the screen.
 | 17 | No major redesign | Same type and colour; cards and buttons added. |
 | 18 | No regressions | 97 JVM tests green; **device run still owed** — the screen, the candidate card, the gym buttons and the class notification have not been seen on the phone this round. |
 
+## Round 7 (2026-09-21, evening) — what the phone showed, and what changed
+
+- **Signals "closing" on every restart** was a stale-copy race in
+  `SettingsSheetViewModel`: the init block read the state, waited on DataStore
+  for the base URL and token, and wrote the old copy back over the toggle
+  flows' emissions. Every write is now `_state.update { }`; the toggles never
+  moved in DataStore.
+- **"Wake me up tomorrow" at 09:00, mid-class:** a reminder with no clock
+  time now fires from what Jarvis knows — the routine's wake time for "Wake
+  up" (05:45 before a 07:00 class), the part of the day for "tonight" /
+  "this afternoon" / "morning", and 09:00 otherwise unless a class is
+  running then, in which case five minutes after it ends
+  (`CaptureViewModel.fireAt`, `CaptureTimingTest`).
+- **Guidance from the data** (`brain/Guidance.kt`): the card for Sleep /
+  Wind down says why the wake time is what it is, how much sleep that
+  leaves, and whether the phone will last the night; the gym card says the
+  day and the usual duration; breakfast says when to leave. The JARVIS line
+  is the day's tally (classes made / missed, gym done, spend against budget,
+  what was said) or, until anything has happened, the plan.
+- **Settings folded**: one line per group with a summary in the header,
+  signals open by default, the paragraphs cut to a sentence, only the
+  *missing* grants listed.
+- **A typical student's term** on the Dell: `scripts/seed_student_term.py`
+  (assignment 1 / CAT 1 / CAT 2 / exam per unit, the project's three
+  documents, six tasks, four reminders; `--purge` removes them) — so AHEAD
+  and TODAY have more than the timetable. Lunch joined the routine.
+
 ## Not done, deliberately
 
 - Snooze 5/30, Skip and "Can't do it" on the alarm notification (three

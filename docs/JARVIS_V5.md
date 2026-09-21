@@ -106,6 +106,14 @@ reminder is gone. The gym is the split — Push Mon/Thu, Pull Tue/Fri, Legs +
 Core Wed/Sat, Sunday rest — with the exercises on the row, still moving
 after a 07:00 class. Deployed `384e2d2`; APK 0.1.184.
 
+**Round 7 (2026-09-21, evening): the phone's verdict.** Toggles that
+"closed" on restart (a stale-copy race in the settings view model, fixed),
+"wake me up tomorrow" landing at 09:00 in a class (no-time reminders now
+fire from the routine and the timetable), guidance from the data on the
+card and a day tally under JARVIS, the settings sheet folded to a line per
+group, lunch in the routine, and a typical student's term seeded on the
+Dell (`scripts/seed_student_term.py`). 102 JVM tests; APK 0.1.192.
+
 **Round 6 (2026-09-21): the alarm clock, then the deterministic spine.**
 A reminder rings from a foreground service (wake lock, volume floor, ten
 minutes, auto-snooze ×3), is armed on the phone the moment it is typed, and

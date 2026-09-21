@@ -23,6 +23,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
@@ -81,45 +82,43 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
         Sensor.entries.forEach { sensor ->
             viewModelScope.launch {
                 container.sensors.enabled(sensor).collect { on ->
-                    _state.value = _state.value.copy(enabled = _state.value.enabled + (sensor to on))
+                    _state.update { it.copy(enabled = it.enabled + (sensor to on)) }
                 }
             }
         }
         viewModelScope.launch {
-            container.sensors.lastReading.collect { r -> _state.value = _state.value.copy(lastReading = r) }
+            container.sensors.lastReading.collect { r -> _state.update { it.copy(lastReading = r) } }
         }
         viewModelScope.launch {
-            container.sensors.lastDrainPctPerHour.collect { d -> _state.value = _state.value.copy(lastDrain = d) }
+            container.sensors.lastDrainPctPerHour.collect { d -> _state.update { it.copy(lastDrain = d) } }
         }
         viewModelScope.launch {
-            container.sensors.places.collect { p -> _state.value = _state.value.copy(places = p) }
+            container.sensors.places.collect { p -> _state.update { it.copy(places = p) } }
         }
         viewModelScope.launch {
-            container.sensors.spots.collect { p -> _state.value = _state.value.copy(spots = p) }
+            container.sensors.spots.collect { p -> _state.update { it.copy(spots = p) } }
         }
         viewModelScope.launch {
-            container.sensors.budgets.collect { b -> _state.value = _state.value.copy(budgets = b) }
+            container.sensors.budgets.collect { b -> _state.update { it.copy(budgets = b) } }
         }
         viewModelScope.launch {
-            container.sensors.alarmRingtone.collect { r -> _state.value = _state.value.copy(ringtone = r) }
+            container.sensors.alarmRingtone.collect { r -> _state.update { it.copy(ringtone = r) } }
         }
         viewModelScope.launch {
-            container.sensors.routine.collect { r -> _state.value = _state.value.copy(routine = r) }
+            container.sensors.routine.collect { r -> _state.update { it.copy(routine = r) } }
         }
         viewModelScope.launch {
-            container.sensors.nagsEnabled.collect { on -> _state.value = _state.value.copy(nagsEnabled = on) }
+            container.sensors.nagsEnabled.collect { on -> _state.update { it.copy(nagsEnabled = on) } }
         }
         viewModelScope.launch {
-            _state.value =
-                _state.value.copy(
-                    baseUrl = container.settings.baseUrl.first(),
-                    token = container.settings.token.first(),
-                )
+            val baseUrl = container.settings.baseUrl.first()
+            val token = container.settings.token.first()
+            _state.update { it.copy(baseUrl = baseUrl, token = token) }
             reloadSlots()
             runCatching {
                 val (api, auth) = api()
                 val thresholds = api.learningStats(auth).thresholds
-                _state.value = _state.value.copy(quietFrom = thresholds.quietFrom, quietUntil = thresholds.quietUntil)
+                _state.update { it.copy(quietFrom = thresholds.quietFrom, quietUntil = thresholds.quietUntil) }
             }
         }
     }
@@ -142,7 +141,7 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
     // --- signals -------------------------------------------------------------------
 
     fun refreshNetwork(context: Context) {
-        _state.value = _state.value.copy(currentSsid = Sensors.currentSsid(context), currentFix = Sensors.lastLocation(context))
+        _state.update { it.copy(currentSsid = Sensors.currentSsid(context), currentFix = Sensors.lastLocation(context)) }
     }
 
     /**
@@ -190,7 +189,7 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
             } else {
                 SensorWorker.cancel(app)
             }
-            _state.value = _state.value.copy(note = note)
+            _state.update { it.copy(note = note) }
         }
     }
 
@@ -225,14 +224,14 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
     // --- timetable -----------------------------------------------------------------
 
     private suspend fun reloadSlots() {
-        _state.value =
-            _state.value.copy(slots = runCatching { container.database.academicDao().slots() }.getOrDefault(emptyList()))
+        val slots = runCatching { container.database.academicDao().slots() }.getOrDefault(emptyList())
+        _state.update { it.copy(slots = slots) }
     }
 
     /** The university's PDF, read on the Dell by geometry — no model, no typing. */
     fun importTimetable(context: Context, bytes: ByteArray, name: String) {
         if (_state.value.importing) return
-        _state.value = _state.value.copy(importing = true, note = null)
+        _state.update { it.copy(importing = true, note = null) }
         viewModelScope.launch {
             try {
                 val (api, auth) = api()
@@ -251,11 +250,11 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
                     }
                 // The worker refreshes the phone's copy; the list below reads it.
                 ReminderSyncWorker.enqueue(context.applicationContext)
-                _state.value = _state.value.copy(importing = false, note = note)
+                _state.update { it.copy(importing = false, note = note) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(importing = false, note = describe(e))
+                _state.update { it.copy(importing = false, note = describe(e)) }
             }
         }
     }
@@ -265,12 +264,12 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
             try {
                 val (api, auth) = api()
                 api.deleteSlot(auth, id)
-                _state.value = _state.value.copy(slots = _state.value.slots.filterNot { it.id == id }, note = "Slot removed")
+                _state.update { it.copy(slots = it.slots.filterNot { it.id == id }, note = "Slot removed") }
                 ReminderSyncWorker.enqueue(context.applicationContext)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(note = describe(e))
+                _state.update { it.copy(note = describe(e)) }
             }
         }
     }
@@ -288,17 +287,14 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
             val events = runCatching { db.eventDao().since(now - 90L * 86_400_000L) }.getOrDefault(emptyList())
             val travel = runCatching { db.travelDao().recent() }.getOrDefault(emptyList())
             val workouts = runCatching { db.workoutDao().recent(60) }.getOrDefault(emptyList())
-            _state.value =
-                _state.value.copy(
-                    learned = com.jarvis.app.brain.BehaviorAnalytics.summary(events, travel, workouts, java.time.ZoneId.systemDefault()),
-                    eventCount = runCatching { db.eventDao().count() }.getOrDefault(0),
-                    watchLabel = container.watch.label,
-                )
+            val learned = com.jarvis.app.brain.BehaviorAnalytics.summary(events, travel, workouts, java.time.ZoneId.systemDefault())
+            val count = runCatching { db.eventDao().count() }.getOrDefault(0)
+            _state.update { it.copy(learned = learned, eventCount = count, watchLabel = container.watch.label) }
         }
     }
 
     fun reportError(message: String) {
-        _state.value = _state.value.copy(note = message)
+        _state.update { it.copy(note = message) }
     }
 
     // --- money and alarms ----------------------------------------------------------
@@ -318,11 +314,11 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
     // --- connection ----------------------------------------------------------------
 
     fun onBaseUrlChange(value: String) {
-        _state.value = _state.value.copy(baseUrl = value, saved = false)
+        _state.update { it.copy(baseUrl = value, saved = false) }
     }
 
     fun onTokenChange(value: String) {
-        _state.value = _state.value.copy(token = value, saved = false)
+        _state.update { it.copy(token = value, saved = false) }
     }
 
     fun save() {
@@ -330,7 +326,7 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
             val url = ConnectionDiagnosis.normalise(_state.value.baseUrl)
             container.settings.setBaseUrl(url)
             container.settings.setToken(_state.value.token.trim())
-            _state.value = _state.value.copy(baseUrl = url, saved = true)
+            _state.update { it.copy(baseUrl = url, saved = true) }
         }
     }
 
@@ -339,9 +335,9 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
         viewModelScope.launch {
             val url = ConnectionDiagnosis.normalise(_state.value.baseUrl)
             container.settings.setBaseUrl(url)
-            _state.value = _state.value.copy(baseUrl = url, checking = true, report = null)
+            _state.update { it.copy(baseUrl = url, checking = true, report = null) }
             val token = _state.value.token.trim()
-            _state.value =
+            val report =
                 try {
                     val api = container.api(url)
                     val health = api.health()
@@ -360,12 +356,13 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
                                 null
                             }
                         }
-                    _state.value.copy(checking = false, report = ConnectionDiagnosis.success(health.version, tokenAccepted))
+                    ConnectionDiagnosis.success(health.version, tokenAccepted)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    _state.value.copy(checking = false, report = ConnectionDiagnosis.failure(url, e))
+                    ConnectionDiagnosis.failure(url, e)
                 }
+            _state.update { it.copy(checking = false, report = report) }
         }
     }
 }
