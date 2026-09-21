@@ -60,11 +60,10 @@ ROUTINE_KEYS = ("gym", "meals", "revision", "morning", "night", "location_rules"
 
 @router.get("/routine")
 async def routine(user_id: UserId, session: Db) -> dict[str, Any]:
-    """Brian's stated routine, as `scripts/seed_brian_routine.py` stored it.
+    """Return explicitly stored routine preferences.
 
-    One object, the seed file's shape: the phone keeps it whole and lays the
-    day out from it. Empty when nothing has been seeded, and the phone then
-    uses its built-in copy of the same routine.
+    Empty is the normal state. The server no longer ships or seeds a lifestyle
+    routine; the phone must not invent one when this response is empty.
     """
     from app.models import Preference
 
