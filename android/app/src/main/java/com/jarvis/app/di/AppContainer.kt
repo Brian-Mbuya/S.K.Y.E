@@ -69,6 +69,9 @@ class AppContainer(context: Context) {
     /** One read of everything Jarvis knows; every consumer renders from it (§1). */
     val context: ContextEngine = ContextEngine(this, context.applicationContext)
 
+    /** The moment the worker last decided, so an open screen re-renders at once. */
+    val ticks = kotlinx.coroutines.flow.MutableStateFlow(0L)
+
     private val json = Json { ignoreUnknownKeys = true }
 
     // Nothing here waits on a model any more, but a timetable PDF upload over

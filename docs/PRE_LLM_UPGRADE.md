@@ -85,6 +85,32 @@ a second text — so the notification can never disagree with the screen.
   documents, six tasks, four reminders; `--purge` removes them) — so AHEAD
   and TODAY have more than the timetable. Lunch joined the routine.
 
+## Simulating the phone (2026-09-21, late)
+
+`scripts/sim.sh` runs Jarvis on a headless Android emulator on the Dell —
+a Pixel 6 image, hardware-accelerated, ~60 s to boot — connected to the
+Dell's own server over the host port, so it syncs the real timetable,
+tasks and reminders. The debug build carries a back door (`SimReceiver`,
+`src/debug` only) that a line of adb drives; the release build has none.
+
+    bash scripts/sim.sh boot; bash scripts/sim.sh install; bash scripts/sim.sh connect
+    bash scripts/sim.sh place HOME; bash scripts/sim.sh battery 19 off
+    bash scripts/sim.sh time 2026-09-22 06:06; bash scripts/sim.sh tick; bash scripts/sim.sh shot
+
+`tick` runs the sensor worker and prints its verdict ("PREPARING ·
+CLASS:LEAVE_NOW"); `shot` writes a PNG to `.sim/`; the notification shade
+is readable with `adb shell dumpsys notification`. The clock, the place
+(the emulator's Wi-Fi is "AndroidWifi"; name it), the battery, the screen
+and a location fix are all one line each. What it cannot fake: a Tecno
+killing background work, a real trip, the Oraimo.
+
+First session's catch, all fixed the same hour: two identical charge
+cards (a nag's repeats each drew one; now one per rule), "leave by 06:40"
+on the card for tomorrow's class against the engine's 06:25 (the flat lead
+is gone; `ScheduleEngine.leaveAt` serves any class), a screen that waited
+up to 30 s to notice the worker's verdict (`AppContainer.ticks`), and a
+leave time printed twice on the card.
+
 ## Not done, deliberately
 
 - Snooze 5/30, Skip and "Can't do it" on the alarm notification (three

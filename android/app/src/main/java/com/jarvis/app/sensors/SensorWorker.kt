@@ -209,6 +209,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
         // The next moment the routine or the timetable cares about, to the minute.
         RoutineAlarms.schedule(applicationContext, RoutineAlarms.next(situation, decision, ScheduleEngine.ticks(ctx.nextClass, zoned)))
+        container.ticks.value = nowMs
+        Log.i(TAG, "tick done: ${decision.action} · ${ctx.state} · ${ctx.interventions.joinToString { "${it.type}:${it.status}" }.ifBlank { "no interventions" }}")
 
         // --- and tell the Dell, if it is there --------------------------------------
         try {

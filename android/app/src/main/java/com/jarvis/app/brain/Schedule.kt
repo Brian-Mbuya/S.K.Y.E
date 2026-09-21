@@ -197,6 +197,13 @@ object ScheduleEngine {
         return place.uppercase() != from.uppercase()
     }
 
+    /** When to be out of the door for a class at [start], from [place] (or home), by his travel history. */
+    fun leaveAt(start: ZonedDateTime, place: String?, travelHistory: List<TravelRow>): ZonedDateTime {
+        val from = place?.uppercase()?.takeIf { it in AWAY } ?: "HOME"
+        val travel = TravelTimeEstimator.estimate(travelHistory, from, CLASS_DESTINATION, start)
+        return start.minusMinutes((travel.minutes + MARGIN_MINUTES).toLong())
+    }
+
     /** The instants today at which the state can change on its own, for exact alarms. */
     fun ticks(event: ClassEvent?, now: ZonedDateTime): List<ZonedDateTime> {
         if (event == null) return emptyList()
