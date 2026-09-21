@@ -19,10 +19,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * Jarvis ships with no assumed lifestyle routine. A routine becomes active
  * only after explicit user/server input.
  */
-/**
- * One session of the split: its name, the exercises in order, and any
- * sets × reps the seed states by name (the rest are inferred by kind).
- */
+/** One configured workout session. */
 data class Workout(val name: String, val exercises: List<String>, val targets: Map<String, String> = emptyMap())
 
 data class Routine(
@@ -85,6 +82,7 @@ data class Routine(
             val morning = obj(json, "morning")
             val night = obj(json, "night")
             val meals = obj(json, "meals")
+            val revision = obj(json, "revision")
             val rules = obj(json, "location_rules")
             return Routine(
                 enabled = true,
@@ -94,6 +92,7 @@ data class Routine(
                 supperPrep = str(obj(meals, "supper"), "prep_start")?.let { clock(it) } ?: base.supperPrep,
                 windDown = str(night, "wind_down_start")?.let { clock(it) } ?: base.windDown,
                 bedtimeLatest = str(night, "bedtime")?.let { clock(it) } ?: base.bedtimeLatest,
+                revisionMinutes = if (revision != null) 120 else 0,
                 places =
                     base.places +
                         listOfNotNull(
