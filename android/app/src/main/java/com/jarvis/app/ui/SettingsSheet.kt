@@ -96,12 +96,16 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 grantList = grants(context)
                 vm.refreshNetwork(context)
                 vm.rereadSlots()
+                vm.rereadLearned()
             }
         }
         lifecycle.lifecycle.addObserver(observer)
         onDispose { lifecycle.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(Unit) { vm.refreshNetwork(context) }
+    LaunchedEffect(Unit) {
+        vm.refreshNetwork(context)
+        vm.rereadLearned()
+    }
     LaunchedEffect(state.importing) { if (!state.importing) vm.rereadSlots() }
 
     val backgroundLocation =
@@ -165,7 +169,12 @@ fun SettingsSheet(onDismiss: () -> Unit) {
             )
             Row(
                 Modifier.padding(top = 6.dp).clip(RoundedCornerShape(20.dp)).border(1.dp, JarvisColors.Hairline, RoundedCornerShape(20.dp))
-                    .clickable { runtime.launch(RUNTIME_PERMISSIONS.toTypedArray()) }
+                    .clickable {
+                        // Only what is missing: a granted permission is never asked for again.
+                        val missing = RUNTIME_PERMISSIONS.filterNot { Sensors.has(context, it) }
+                        if (missing.isNotEmpty()) runtime.launch(missing.toTypedArray())
+                        else grantList.firstOrNull { !it.granted }?.open?.invoke(context)
+                    }
                     .padding(horizontal = 12.dp, vertical = 5.dp)
             ) {
                 Text("Allow everything", fontSize = 12.5.sp, color = JarvisColors.Accent, fontWeight = FontWeight.Medium)
@@ -394,6 +403,31 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                     Text("Nothing fires unless it's an alarm. Asleep — charging, screen off — is quiet too.", fontSize = 12.5.sp, lineHeight = 17.sp, color = JarvisColors.TextFaint)
                 }
             }
+
+            // --- what Jarvis has learned -------------------------------------------------
+            GroupTitle("LEARNED · ${state.eventCount} EVENTS ON RECORD")
+            state.learned.forEach { line ->
+                Text(line, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 3.dp))
+            }
+            Text(
+                "Medians over the phone's own history — trips between places, getting-ready time, reminders answered, workouts finished. No model.",
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                color = JarvisColors.TextFaint,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+
+            // --- the watch ---------------------------------------------------------------
+            GroupTitle("WATCH")
+            Text(state.watchLabel, fontSize = 13.5.sp, color = JarvisColors.TextMuted)
+            Text(
+                "Jarvis is built around a watch as a control surface — acknowledge, snooze, mark done, start the gym — and a sensor. " +
+                    "The Oraimo reaches this far through Android's own notification mirroring; a BLE link plugs in behind the same seam when it exists.",
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                color = JarvisColors.TextFaint,
+                modifier = Modifier.padding(top = 4.dp),
+            )
 
             // --- connection ------------------------------------------------------------
             GroupTitle("CONNECTION")

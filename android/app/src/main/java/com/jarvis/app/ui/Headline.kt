@@ -85,6 +85,8 @@ data class NextUp(
     /** True only while it is happening — the one coral case. */
     val live: Boolean,
     val kind: Commitment.Kind?,
+    /** The class intervention's answers, when the card is one: I'm going / Skip. */
+    val actions: List<com.jarvis.app.brain.InterventionAction> = emptyList(),
 )
 
 object Headlines {
@@ -225,7 +227,7 @@ object Headlines {
      * "in 34 min" inside the hour and "at 13:00" beyond it. The consequence
      * is the same line [compose] writes: where, when to leave, what follows.
      */
-    fun nextUp(commitments: List<Commitment>, now: ZonedDateTime, place: String?): NextUp {
+    fun nextUp(commitments: List<Commitment>, now: ZonedDateTime, place: String?, leaveAt: ZonedDateTime? = null): NextUp {
         val live = commitments.firstOrNull { it.isLive(now) }
         if (live != null) {
             val day = live.start.withZoneSameInstant(now.zone).toLocalDate()
@@ -259,7 +261,7 @@ object Headlines {
             title = if (next.kind == Commitment.Kind.REMINDER) "“${next.title}”" else next.title,
             whenText = countdown(next.start, now),
             meta = meta(next, now),
-            consequence = consequence(next, ahead.drop(1), now, place),
+            consequence = consequence(next, ahead.drop(1), now, place, leaveAt),
             live = false,
             kind = next.kind,
         )
@@ -367,14 +369,18 @@ object Headlines {
         }
     }
 
-    /** The line under the headline: where, when to leave, and what comes after. */
-    private fun consequence(next: Commitment, rest: List<Commitment>, now: ZonedDateTime, place: String?): String {
+    /**
+     * The line under the headline: where, when to leave, and what comes after.
+     * [leaveAt] is the schedule engine's leave time for the class, from his
+     * own travel history; without one the flat lead stands in.
+     */
+    private fun consequence(next: Commitment, rest: List<Commitment>, now: ZonedDateTime, place: String?, leaveAt: ZonedDateTime? = null): String {
         val first =
             when (next.kind) {
                 Commitment.Kind.CLASS -> {
                     val where = next.venue?.let { "At $it." } ?: ""
                     val onCampus = place != null && place.uppercase(Locale.ROOT) in ON_CAMPUS
-                    val leaveBy = next.start.minusMinutes(LEAVE_LEAD_MINUTES).withZoneSameInstant(now.zone)
+                    val leaveBy = (leaveAt ?: next.start.minusMinutes(LEAVE_LEAD_MINUTES)).withZoneSameInstant(now.zone)
                     if (onCampus || !leaveBy.isAfter(now)) where else "$where Leave by ${leaveBy.format(CLOCK)}.".trim()
                 }
                 Commitment.Kind.ROUTINE ->

@@ -57,6 +57,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.JarvisApp
+import com.jarvis.app.brain.ExerciseLine
+import com.jarvis.app.brain.InterventionAction
 import com.jarvis.app.data.remote.ImportantMessageDto
 import com.jarvis.app.data.sync.ServerFeatures
 import com.jarvis.app.sensors.Money
@@ -123,26 +125,54 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit) {
         )
     }
 
+    // A long press on a task asks why, in one tap, and keeps the answer.
+    var skipping by remember { mutableStateOf<Row?>(null) }
+    skipping?.let { row ->
+        AlertDialog(
+            onDismissRequest = { skipping = null },
+            containerColor = JarvisColors.Surface2,
+            titleContentColor = JarvisColors.Text,
+            textContentColor = JarvisColors.TextMuted,
+            title = { Text("Not doing “${row.title}”?", fontFamily = FontFamily.Serif, fontSize = 20.sp) },
+            text = {
+                Column {
+                    Text("Say why — it is kept, not judged.", fontSize = 13.sp, color = JarvisColors.TextMuted)
+                    Spacer(Modifier.height(10.dp))
+                    SKIP_REASONS.chunked(2).forEach { pair ->
+                        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            pair.forEach { reason -> ReasonChip(reason) { vm.skipTask(row.taskId ?: row.id, reason); skipping = null } }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { skipping = null }) { Text("Keep it", color = JarvisColors.TextMuted) } },
+        )
+    }
+
+    val gym = GymActions(onDone = { vm.gymMark(it, done = true) }, onSkip = { vm.gymMark(it, done = false) }, onUndo = vm::gymUndo)
+
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             TopMark(onOpenSettings)
             Kicker(state)
-            state.nextUp?.let { HeroCard(it) }
-            state.alerts.forEach { alert -> AlertCard(alert) { vm.dismiss(alert) } }
+            state.nextUp?.let { HeroCard(it, onAnswer = vm::answerClass) }
+            state.newPlace?.let { NewPlaceCard(it, onName = { place -> vm.namePlace(it.ssid, place) }, onDecline = { vm.declinePlace(it.ssid) }) }
+            state.alerts.forEach { alert -> AlertCard(alert, onAnswer = { vm.answer(alert, it) }) { vm.dismiss(alert) } }
 
             SectionHeader("TODAY")
             if (state.today.isEmpty()) Muted("That's today. Tomorrow is below.")
-            Timeline(state.today, onTick = vm::completeTask, onToggle = vm::toggleExercise, onHold = { removing = it })
+            Timeline(state.today, onTick = vm::completeTask, gym = gym, onHold = { row -> if (row.reminderId != null) removing = row else if (row.taskId != null) skipping = row })
 
             SectionHeader("TOMORROW", trailing = state.tomorrowNote)
             if (state.tomorrow.isEmpty()) Muted("A free day.")
-            Timeline(state.tomorrow, onTick = {}, onToggle = { _, _ -> }, onHold = { removing = it })
+            Timeline(state.tomorrow, onTick = {}, gym = gym, onHold = { removing = it })
 
             SectionHeader("AHEAD")
             if (state.ahead.isEmpty()) Muted("No deadlines in the next two weeks — tell Jarvis one below.")
-            Timeline(state.ahead, onTick = {}, onToggle = { _, _ -> }, onHold = { removing = it })
+            Timeline(state.ahead, onTick = {}, gym = gym, onHold = { removing = it })
 
-            state.money?.let { MoneyBlock(it) }
+            state.money?.let { MoneyBlock(it, state.moneyDayLine, state.moneyWeekLine) }
 
             if (state.messages.isNotEmpty()) {
                 SectionHeader("MESSAGES")
@@ -210,7 +240,7 @@ private fun Kicker(state: HomeUiState) {
  * it is live.
  */
 @Composable
-private fun HeroCard(next: NextUp) {
+private fun HeroCard(next: NextUp, onAnswer: (InterventionAction) -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     val edge = if (next.live) JarvisColors.Accent.copy(alpha = 0.45f) else JarvisColors.Hairline
     Column(
@@ -247,28 +277,105 @@ private fun HeroCard(next: NextUp) {
             Spacer(Modifier.height(10.dp))
             Text(next.consequence, fontSize = 13.5.sp, lineHeight = 19.sp, color = JarvisColors.TextMuted)
         }
+        if (next.actions.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                next.actions.forEach { action -> ActionButton(action.label, accent = action == InterventionAction.GOING) { onAnswer(action) } }
+            }
+        }
+    }
+}
+
+/** One of the answers: "I'm going" in coral, the rest quiet. */
+@Composable
+private fun ActionButton(label: String, accent: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
+        color = if (accent) JarvisColors.OnAccent else JarvisColors.Text,
+        modifier =
+            Modifier.clip(RoundedCornerShape(20.dp))
+                .background(if (accent) JarvisColors.Accent else JarvisColors.Surface3)
+                .clickable { onClick() }
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+    )
+}
+
+/**
+ * A Wi-Fi the phone has been on for a while and cannot name (§2): one tap
+ * makes it a place — and the spot it was seen at, when there was a fix.
+ */
+@Composable
+private fun NewPlaceCard(place: NewPlace, onName: (String) -> Unit, onDecline: () -> Unit) {
+    val shape = RoundedCornerShape(13.dp)
+    Column(
+        Modifier.fillMaxWidth()
+            .padding(top = 4.dp, bottom = 6.dp)
+            .clip(shape)
+            .background(JarvisColors.Surface2)
+            .border(1.dp, JarvisColors.Hairline, shape)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Text("New place", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
+        Text(
+            "On “${place.ssid}” for ${place.minutes} min" + (if (place.hasFix) ", and Jarvis knows where." else ".") + " This is…",
+            fontSize = 12.5.sp,
+            lineHeight = 17.sp,
+            color = JarvisColors.TextMuted,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        PLACE_NAMES.chunked(4).forEach { rowNames ->
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                rowNames.forEach { name -> ReasonChip(name.replace('_', ' ').lowercase()) { onName(name) } }
+            }
+        }
+        Text("Not a place", fontSize = 12.5.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 10.dp).clickable { onDecline() })
     }
 }
 
 @Composable
-private fun AlertCard(alert: Alert, onDismiss: () -> Unit) {
-    val tint = if (alert.warn) JarvisColors.Warn else JarvisColors.Danger
-    Row(
+private fun ReasonChip(text: String, onClick: () -> Unit) {
+    Text(
+        text,
+        fontSize = 12.5.sp,
+        color = JarvisColors.Text,
+        modifier =
+            Modifier.clip(RoundedCornerShape(20.dp))
+                .border(1.dp, JarvisColors.Hairline, RoundedCornerShape(20.dp))
+                .clickable { onClick() }
+                .padding(horizontal = 11.dp, vertical = 5.dp),
+    )
+}
+
+private val PLACE_NAMES = listOf("HOME", "HOSTEL", "CAMPUS", "LIBRARY", "GYM", "TOWN", "LECTURE_HALL")
+private val SKIP_REASONS = listOf("forgot", "busy", "too tired", "already done", "couldn't", "didn't want to")
+
+@Composable
+private fun AlertCard(alert: Alert, onAnswer: (InterventionAction) -> Unit = {}, onDismiss: () -> Unit) {
+    val tint = if (alert.warn) JarvisColors.Warn else if (alert.intervention) JarvisColors.TextMuted else JarvisColors.Danger
+    Column(
         Modifier.fillMaxWidth()
             .padding(top = 4.dp, bottom = 6.dp)
             .clip(RoundedCornerShape(13.dp))
             .background(tint.copy(alpha = 0.07f))
             .border(1.dp, tint.copy(alpha = 0.38f), RoundedCornerShape(13.dp))
             .padding(horizontal = 14.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.Top,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(alert.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
-            if (alert.detail.isNotBlank()) {
-                Text(alert.detail, fontSize = 12.5.sp, lineHeight = 17.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 2.dp))
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Text(alert.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
+                if (alert.detail.isNotBlank()) {
+                    Text(alert.detail, fontSize = 12.5.sp, lineHeight = 17.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 2.dp))
+                }
+            }
+            Text("✕", fontSize = 15.sp, color = JarvisColors.TextFaint, modifier = Modifier.clickable { onDismiss() }.padding(start = 10.dp, end = 2.dp))
+        }
+        if (alert.actions.isNotEmpty()) {
+            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                alert.actions.forEach { action -> ActionButton(action.label, accent = action == InterventionAction.GOING) { onAnswer(action) } }
             }
         }
-        Text("✕", fontSize = 15.sp, color = JarvisColors.TextFaint, modifier = Modifier.clickable { onDismiss() }.padding(start = 10.dp, end = 2.dp))
     }
 }
 
@@ -314,18 +421,21 @@ private val DOT_Y = 21.dp
  * A filled dot is a commitment, a hollow one the routine, coral one live;
  * a task has a box instead, because it is his to tick.
  */
+/** What the gym rows can do: Done / Skip on an exercise, and untick. */
+data class GymActions(val onDone: (Int) -> Unit, val onSkip: (Int) -> Unit, val onUndo: (Int) -> Unit)
+
 @Composable
-private fun Timeline(rows: List<Row>, onTick: (String) -> Unit, onToggle: (Row, Int) -> Unit, onHold: (Row) -> Unit) {
+private fun Timeline(rows: List<Row>, onTick: (String) -> Unit, gym: GymActions, onHold: (Row) -> Unit) {
     rows.forEachIndexed { index, row ->
-        TimelineRow(row, first = index == 0, last = index == rows.lastIndex, onTick = onTick, onToggle = onToggle, onHold = onHold)
+        TimelineRow(row, first = index == 0, last = index == rows.lastIndex, onTick = onTick, gym = gym, onHold = onHold)
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TimelineRow(row: Row, first: Boolean, last: Boolean, onTick: (String) -> Unit, onToggle: (Row, Int) -> Unit, onHold: (Row) -> Unit) {
-    val hasChecklist = row.checklist.isNotEmpty()
-    val allDone = hasChecklist && row.ticked.size >= row.checklist.size
+private fun TimelineRow(row: Row, first: Boolean, last: Boolean, onTick: (String) -> Unit, gym: GymActions, onHold: (Row) -> Unit) {
+    val hasChecklist = row.exercises.isNotEmpty()
+    val allDone = hasChecklist && row.exercises.all { it.done || it.skipped }
     // The gym opens itself while he is there; otherwise it opens on a tap.
     var expanded by remember(row.id) { mutableStateOf(row.live && hasChecklist && !allDone) }
     val dotTint =
@@ -338,7 +448,8 @@ private fun TimelineRow(row: Row, first: Boolean, last: Boolean, onTick: (String
     val tap =
         when {
             hasChecklist -> Modifier.clickable { expanded = !expanded }
-            !row.fixed -> Modifier.clickable { onTick(row.id) }
+            // A task ticks on a tap; a hold asks why not.
+            !row.fixed -> Modifier.combinedClickable(onClick = { onTick(row.id) }, onLongClick = { onHold(row) })
             // A reminder is his to take back: hold it.
             row.reminderId != null -> Modifier.combinedClickable(onClick = {}, onLongClick = { onHold(row) })
             else -> Modifier
@@ -362,7 +473,7 @@ private fun TimelineRow(row: Row, first: Boolean, last: Boolean, onTick: (String
                 )
                 if (hasChecklist) {
                     Text(
-                        "${row.ticked.size}/${row.checklist.size}",
+                        row.progress,
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
                         color = if (allDone) JarvisColors.Ok else JarvisColors.TextFaint,
@@ -383,11 +494,58 @@ private fun TimelineRow(row: Row, first: Boolean, last: Boolean, onTick: (String
             }
             if (hasChecklist && expanded) {
                 Spacer(Modifier.height(6.dp))
-                row.checklist.forEachIndexed { index, exercise ->
-                    ChecklistItem(exercise, done = index in row.ticked) { onToggle(row, index) }
+                row.exercises.forEach { line -> ExerciseRow(line, onTap = { if (line.done) gym.onUndo(line.index) else gym.onDone(line.index) }) }
+                val current = row.exercises.firstOrNull { it.current }
+                if (current != null) {
+                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ActionButton("Done", accent = true) { gym.onDone(current.index) }
+                        ActionButton("Skip", accent = false) { gym.onSkip(current.index) }
+                        Text(current.name, fontSize = 12.5.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(start = 4.dp))
+                    }
+                } else if (allDone) {
+                    Text("Workout done.", fontSize = 12.5.sp, color = JarvisColors.Ok, modifier = Modifier.padding(top = 8.dp))
                 }
             }
         }
+    }
+}
+
+/** One exercise: the box fills green when done, greys when skipped; the current one is named in coral. */
+@Composable
+private fun ExerciseRow(line: ExerciseLine, onTap: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onTap() }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(18.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .then(
+                    when {
+                        line.done -> Modifier.background(JarvisColors.Ok)
+                        line.skipped -> Modifier.background(JarvisColors.Surface3)
+                        else -> Modifier.border(1.5.dp, if (line.current) JarvisColors.Accent else JarvisColors.Hairline, RoundedCornerShape(5.dp))
+                    }
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (line.done) Icon(JarvisIcons.Check, contentDescription = "Done", tint = JarvisColors.Background, modifier = Modifier.size(12.dp))
+        }
+        Spacer(Modifier.width(11.dp))
+        Text(
+            "${line.index + 1}. ${line.name}",
+            fontSize = 13.5.sp,
+            color = when {
+                line.done || line.skipped -> JarvisColors.TextFaint
+                line.current -> JarvisColors.Text
+                else -> JarvisColors.TextMuted
+            },
+            textDecoration = if (line.done || line.skipped) TextDecoration.LineThrough else null,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            if (line.skipped) "skipped" else line.target,
+            fontSize = 12.sp,
+            fontFamily = FontFamily.Monospace,
+            color = if (line.current) JarvisColors.Accent else JarvisColors.TextFaint,
+        )
     }
 }
 
@@ -428,28 +586,6 @@ private fun Spine(first: Boolean, last: Boolean, tint: Color, hollow: Boolean, b
     }
 }
 
-/** One exercise: a box that fills green when it is done, the name struck through. */
-@Composable
-private fun ChecklistItem(text: String, done: Boolean, onToggle: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onToggle() }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(18.dp)
-                .clip(RoundedCornerShape(5.dp))
-                .then(if (done) Modifier.background(JarvisColors.Ok) else Modifier.border(1.5.dp, JarvisColors.Hairline, RoundedCornerShape(5.dp))),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (done) Icon(JarvisIcons.Check, contentDescription = "Done", tint = JarvisColors.Background, modifier = Modifier.size(12.dp))
-        }
-        Spacer(Modifier.width(11.dp))
-        Text(
-            text,
-            fontSize = 13.5.sp,
-            color = if (done) JarvisColors.TextFaint else JarvisColors.Text,
-            textDecoration = if (done) TextDecoration.LineThrough else null,
-        )
-    }
-}
-
 @Composable
 private fun Pill(text: String, tint: Color) {
     Text(
@@ -469,7 +605,7 @@ private fun Pill(text: String, tint: Color) {
  * bars, because a KSh 19,000 paybill is not "today's spending".
  */
 @Composable
-private fun MoneyBlock(money: MoneySummary) {
+private fun MoneyBlock(money: MoneySummary, dayLine: String, weekLine: String) {
     SectionHeader("MONEY")
     val have = money.position.effectiveKes
     val fuliza = money.position.fulizaOutstandingKes
@@ -481,8 +617,8 @@ private fun MoneyBlock(money: MoneySummary) {
         }
     val low = have != null && have < 200
     Text(positionLine, fontSize = 14.5.sp, color = if (low) JarvisColors.Warn else JarvisColors.Text, modifier = Modifier.padding(top = 10.dp))
-    BudgetLine("Today", money.today)
-    BudgetLine("This week", money.week)
+    BudgetLine("Today", money.today, dayLine)
+    BudgetLine("This week", money.week, weekLine)
     if (money.oneOffs.isNotEmpty()) {
         Text(
             "One-offs, not counted: " + money.oneOffs.take(2).joinToString(" · ") { (kind, who, amount) -> "${Money.format(amount)} ${who ?: kind}" },
@@ -505,7 +641,7 @@ private fun MoneyBlock(money: MoneySummary) {
 }
 
 @Composable
-private fun BudgetLine(label: String, pace: Pace) {
+private fun BudgetLine(label: String, pace: Pace, band: String) {
     val tint =
         when {
             pace.over -> JarvisColors.Danger
@@ -517,7 +653,7 @@ private fun BudgetLine(label: String, pace: Pace) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(label, fontSize = 12.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.weight(1f))
             Text(
-                "${Money.format(pace.spentKes)} of ${Money.format(pace.budgetKes)}",
+                "${Money.format(pace.spentKes)} / ${Money.format(pace.budgetKes)} · ${(pace.ratio * 100).toInt()}% used",
                 fontSize = 12.5.sp,
                 fontFamily = FontFamily.Monospace,
                 color = if (pace.over) JarvisColors.Danger else JarvisColors.TextMuted,
@@ -526,8 +662,8 @@ private fun BudgetLine(label: String, pace: Pace) {
         Box(Modifier.fillMaxWidth().padding(top = 5.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(JarvisColors.Surface3)) {
             if (fill > 0f) Box(Modifier.fillMaxHeight().fillMaxWidth(fill).background(tint))
         }
-        if (pace.onCourseToOverstep && !pace.over) {
-            Text("At this rate: ${Money.format(pace.projectedKes)}", fontSize = 11.5.sp, color = JarvisColors.Warn, modifier = Modifier.padding(top = 3.dp))
+        if (band.isNotBlank()) {
+            Text(band, fontSize = 11.5.sp, color = if (pace.over) JarvisColors.Danger else JarvisColors.Warn, modifier = Modifier.padding(top = 3.dp))
         }
     }
 }

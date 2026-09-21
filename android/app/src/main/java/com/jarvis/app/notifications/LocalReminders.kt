@@ -2,6 +2,8 @@ package com.jarvis.app.notifications
 
 import android.content.Context
 import android.util.Log
+import com.jarvis.app.brain.EventLog
+import com.jarvis.app.brain.EventType
 import com.jarvis.app.data.local.ReminderDao
 import com.jarvis.app.data.local.ReminderEventEntity
 import com.jarvis.app.di.AppContainer
@@ -44,6 +46,7 @@ object LocalReminders {
         container.database.reminderDao().upsert(listOf(row))
         ReminderScheduler(context).schedule(row)
         container.outbox.queueReminder(title, fireAt.toOffsetDateTime().toString(), fireAt.zone.id, eventId)
+        EventLog.record(container.database, EventType.REMINDER_CREATED, id, mapOf("title" to row.title, "fireAt" to row.fireAt))
         Log.i(TAG, "armed $id for $fireAt")
         return row
     }
@@ -69,6 +72,7 @@ object LocalReminders {
             dao.delete(r.id)
         }
         if (serverId != null || eventId != null) container.outbox.queueReminderDelete(serverId, eventId)
+        EventLog.record(container.database, EventType.REMINDER_CANCELLED, row.id, mapOf("title" to row.title), outcome = "cancelled")
         Log.i(TAG, "removed ${row.id} (${rows.size} row(s))")
     }
 }

@@ -98,6 +98,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 else -> {
                     // A deadline with no unit or no date is still worth keeping.
                     outbox.queueTask(capture.title.ifBlank { capture.text })
+                    com.jarvis.app.brain.EventLog.record(container.database, com.jarvis.app.brain.EventType.TASK_CREATED, null, mapOf("title" to capture.title.ifBlank { capture.text }))
                     "Task saved"
                 }
             }

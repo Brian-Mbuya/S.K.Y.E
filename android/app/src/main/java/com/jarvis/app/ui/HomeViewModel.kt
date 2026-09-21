@@ -2,11 +2,21 @@ package com.jarvis.app.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.jarvis.app.data.local.CachedAssessment
-import com.jarvis.app.data.local.CachedSlot
+import com.jarvis.app.brain.ClassState
+import com.jarvis.app.brain.EventLog
+import com.jarvis.app.brain.EventType
+import com.jarvis.app.brain.ExerciseLine
+import com.jarvis.app.brain.GymSession
+import com.jarvis.app.brain.Intervention
+import com.jarvis.app.brain.InterventionAction
+import com.jarvis.app.brain.InterventionEngine
+import com.jarvis.app.brain.JarvisContext
+import com.jarvis.app.brain.PlaceResolver
+import com.jarvis.app.brain.RoutineEngine
+import com.jarvis.app.brain.Urgency
 import com.jarvis.app.data.local.CachedTask
 import com.jarvis.app.data.local.DecisionRow
-import com.jarvis.app.data.local.ReminderEventEntity
+import com.jarvis.app.data.local.PlaceCandidateRow
 import com.jarvis.app.data.local.SyncDomain
 import com.jarvis.app.data.remote.ImportantMessageDto
 import com.jarvis.app.data.remote.NudgeFeedbackIn
@@ -15,17 +25,19 @@ import com.jarvis.app.data.sync.ConnectionStatus
 import com.jarvis.app.data.sync.Reachability
 import com.jarvis.app.data.sync.ServerFeatures
 import com.jarvis.app.di.AppContainer
+import com.jarvis.app.notifications.InterventionReceiver
 import com.jarvis.app.notifications.LocalReminders
 import com.jarvis.app.notifications.NudgeNotifier
 import com.jarvis.app.notifications.ReminderSyncWorker
 import com.jarvis.app.sensors.BatteryReading
-import com.jarvis.app.sensors.Money
 import com.jarvis.app.sensors.MoneySummary
+import com.jarvis.app.sensors.NamedSpot
 import com.jarvis.app.sensors.RoutinePlanner
 import com.jarvis.app.sensors.Sensor
 import com.jarvis.app.sensors.SensorWorker
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,7 +52,7 @@ data class Row(
     val title: String,
     /** "SRP R403 · until 16:00" */
     val meta: String,
-    /** "reminder" / "due" / "", the pill after the title. */
+    /** "reminder" / "due" / "leave by 12:25" / "", the pill after the title. */
     val pill: String,
     /** A commitment renders with a dot and cannot be ticked; a task gets a box. */
     val fixed: Boolean,
@@ -49,21 +61,30 @@ data class Row(
     val routine: Boolean = false,
     /** Happening now — the coral dot. */
     val live: Boolean = false,
-    /** The gym row carries the day's exercises; [ticked] are the ones done. */
-    val checklist: List<String> = emptyList(),
-    val ticked: Set<Int> = emptySet(),
+    /** The gym row carries the day's workout; the lines are the checklist. */
+    val exercises: List<ExerciseLine> = emptyList(),
+    /** "3/6" for the gym row. */
+    val progress: String = "",
     /** A reminder's row id in Room — the one thing on the screen he can take back. */
     val reminderId: String? = null,
+    /** A task's id — the thing he can tick, or skip with a reason. */
+    val taskId: String? = null,
 )
 
-/** A signal-derived alert Jarvis chose to say today. Dismissible. */
+/** A card above the lists: a signal-derived nudge, or an intervention with its answers. */
 data class Alert(
     val id: String,
     val action: String,
     val title: String,
     val detail: String,
     val warn: Boolean,
+    /** Set on an intervention: the buttons under the card. */
+    val actions: List<InterventionAction> = emptyList(),
+    val intervention: Boolean = false,
 )
+
+/** A Wi-Fi the phone has dwelt on, waiting for one tap to be a place. */
+data class NewPlace(val ssid: String, val minutes: Long, val hasFix: Boolean)
 
 data class HomeUiState(
     val kicker: String = "",
@@ -71,6 +92,7 @@ data class HomeUiState(
     /** The card at the top: what is happening or what is next. */
     val nextUp: NextUp? = null,
     val alerts: List<Alert> = emptyList(),
+    val newPlace: NewPlace? = null,
     /** What is left of today, in order, then every pending task. */
     val today: List<Row> = emptyList(),
     /** Tomorrow's classes, reminders, deadlines, gym and revision. */
@@ -82,6 +104,9 @@ data class HomeUiState(
     val jarvisLine: String = "",
     /** The position and the pace, from the ledger on the phone. */
     val money: MoneySummary? = null,
+    /** The band line under each budget bar — the same words the notification used. */
+    val moneyDayLine: String = "",
+    val moneyWeekLine: String = "",
     /** Today's messages a rule found worth a line. */
     val messages: List<ImportantMessageDto> = emptyList(),
     /** What Jarvis can currently do, and how stale what it is showing is. */
@@ -95,29 +120,24 @@ data class HomeUiState(
 )
 
 /**
- * The one screen, served from the phone first and the Dell second (v5).
+ * The one screen, rendered from [JarvisContext] (pre-LLM upgrade §1, §7).
  *
- * Everything on it — the headline, the lists, the alerts, the money, the
- * one line about Jarvis — is read from Room and the phone's own decision
- * log, so it is complete with the Dell switched off. The network is a
- * refresh source: tasks, the timetable and the reminder window are pulled
- * when it is there, and the messages section needs it. No model anywhere.
+ * The view model reads the same context the worker decides from, so the
+ * card at the top, the class row's pill and the notification in the shade
+ * all say the same thing. The network is a refresh source: tasks, the
+ * timetable and the reminder window are pulled when it is there, and the
+ * messages section needs it. No model anywhere.
  */
 class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = _state
 
-    private var slots: List<CachedSlot> = emptyList()
-    private var deadlines: List<CachedAssessment> = emptyList()
-    private var reminders: List<ReminderEventEntity> = emptyList()
-    private var tasks: List<CachedTask> = emptyList()
+    private var ctx: JarvisContext? = null
     private var decisions: List<DecisionRow> = emptyList()
-    private var money: MoneySummary? = null
     private var messages: List<ImportantMessageDto> = emptyList()
     private var dismissed: Set<String> = emptySet()
-    private var place: String? = null
-    private var battery: BatteryReading? = null
-    private var gymTicks: Set<Int> = emptySet()
+    private var candidates: List<PlaceCandidateRow> = emptyList()
+    private var answered: Map<String, String> = emptyMap()
 
     private suspend fun auth() = "Bearer ${container.settings.token.first()}"
 
@@ -126,38 +146,25 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     /** Render from what is on the phone, then go and refresh it. */
     fun load(now: ZonedDateTime = ZonedDateTime.now()) {
         viewModelScope.launch {
-            readCache(now)
-            render(now)
+            readAndRender(now)
             refresh(now)
         }
     }
 
-    /** The clock moved: recompute the sentences from what is already here. */
+    /** The clock moved: recompute from what is already here. */
     fun tick(now: ZonedDateTime = ZonedDateTime.now()) {
-        viewModelScope.launch {
-            readCache(now)
-            render(now)
-        }
+        viewModelScope.launch { readAndRender(now) }
     }
 
-    private suspend fun readCache(now: ZonedDateTime) {
+    private suspend fun readAndRender(now: ZonedDateTime) {
         val db = container.database
         val nowMs = now.toInstant().toEpochMilli()
-        slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
-        deadlines = runCatching { db.academicDao().assessments() }.getOrDefault(emptyList())
-        reminders =
-            runCatching { db.reminderDao().upcoming(nowMs) }.getOrDefault(emptyList()).distinctBy { it.title to it.fireAt }
-        tasks = runCatching { db.taskDao().pending() }.getOrDefault(emptyList())
+        val built = container.context.build(now)
+        ctx = built
         decisions = runCatching { db.decisionDao().since(now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()) }.getOrDefault(emptyList())
-        val seen = runCatching { container.sensors.lastPlace.first() }.getOrNull()
-        place = seen?.takeIf { nowMs - it.second < 45 * 60_000L }?.first
-        battery = runCatching { container.sensors.lastReading.first() }.getOrNull()?.takeIf { nowMs - it.atMillis < 60 * 60_000L }
-        gymTicks = runCatching { container.sensors.gymDone(now.toLocalDate()).first() }.getOrDefault(emptySet())
-        money =
-            if (runCatching { container.sensors.isEnabled(Sensor.MPESA) }.getOrDefault(false)) {
-                val ledger = runCatching { db.ledgerDao().since(nowMs - 60L * 24 * 60 * 60_000L) }.getOrDefault(emptyList())
-                if (ledger.isEmpty()) null else Money.summary(ledger, now, container.sensors.budgets.first())
-            } else null
+        candidates = runCatching { db.placeCandidateDao().pending() }.getOrDefault(emptyList()).filter { PlaceResolver.worthAsking(it, nowMs) }
+        answered = runCatching { db.interventionDao().open() }.getOrDefault(emptyList()).mapNotNull { r -> r.response?.let { r.id to it } }.toMap()
+        render(built)
     }
 
     private suspend fun refresh(now: ZonedDateTime) {
@@ -175,8 +182,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         runCatching { container.survival.refresh(api(), auth()) }
         runCatching { container.recovery.write(container.database) }
         checkServer()
-        readCache(now)
-        render(now)
+        readAndRender(now)
     }
 
     /** The profile's timezone is the phone's, set once and never asked about. */
@@ -236,42 +242,87 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         _state.value = _state.value.copy(serverMissing = missing)
     }
 
-    private suspend fun render(now: ZonedDateTime) {
-        val routine = container.sensors.routine.first()
-        val commitments = Headlines.upcoming(slots, reminders, deadlines, now, routine)
+    // --- rendering, from the context only ---------------------------------------------
+
+    private suspend fun render(ctx: JarvisContext) {
+        val now = ctx.now
+        val commitments = Headlines.upcoming(ctx.slots, ctx.reminders, ctx.deadlines, now, ctx.routine)
         val statusRows = runCatching { container.database.syncStateDao().all() }.getOrDefault(emptyList())
         val pending = runCatching { container.outbox.pendingCount() }.getOrDefault(0)
-        val wake = RoutinePlanner.wakeTime(routine, slots, now.toLocalDate().plusDays(1), now.zone)
+        val wake = RoutinePlanner.wakeTime(ctx.routine, ctx.slots, now.toLocalDate().plusDays(1), now.zone)
+        val candidate = candidates.firstOrNull()
         _state.value =
             _state.value.copy(
-                kicker = Headlines.kicker(now, place),
-                battery = battery,
-                nextUp = Headlines.nextUp(commitments, now, place),
-                alerts = buildAlerts(),
-                today = todayRows(commitments, now),
-                tomorrow = Headlines.tomorrow(commitments, now).map { row(it, now) },
-                tomorrowNote = "up at ${wake.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))}",
-                ahead = Headlines.ahead(commitments, now).map { row(it, now, dated = true) },
+                kicker = Headlines.kicker(now, ctx.place) + " · " + RoutineEngine.label(ctx.state).uppercase(),
+                battery = ctx.battery,
+                nextUp = hero(ctx, commitments),
+                alerts = buildAlerts(ctx),
+                newPlace = candidate?.let { NewPlace(it.ssid, (it.lastSeenAt - it.firstSeenAt) / 60_000L, it.lat != null) },
+                today = todayRows(ctx, commitments),
+                tomorrow = Headlines.tomorrow(commitments, now).map { row(ctx, it) },
+                tomorrowNote = "up at ${wake.format(DateTimeFormatter.ofPattern("HH:mm"))}",
+                ahead = Headlines.ahead(commitments, now).map { row(ctx, it, dated = true) },
                 jarvisLine = Headlines.jarvisLineLocal(decisions, now),
-                money = money,
+                money = ctx.money,
+                moneyDayLine = ctx.money?.let { InterventionEngine.budgetLine("day", it.today) } ?: "",
+                moneyWeekLine = ctx.money?.let { InterventionEngine.budgetLine("week", it.week) } ?: "",
                 messages = messages,
                 status =
                     ConnectionStatus.from(
                         rows = statusRows,
                         domains = listOf(SyncDomain.TASKS, SyncDomain.OUTBOX),
-                        hasLocalData = slots.isNotEmpty() || tasks.isNotEmpty() || reminders.isNotEmpty(),
+                        hasLocalData = ctx.slots.isNotEmpty() || ctx.tasks.isNotEmpty() || ctx.reminders.isNotEmpty(),
                         pendingWrites = pending,
                     ),
             )
     }
 
     /**
+     * The card: while a class is live in the schedule engine's sense — get
+     * ready, leave, on the way, arrived, in it — it is that, in the
+     * intervention's words. Otherwise the next commitment, with the leave
+     * time from the same engine, so nothing is computed twice.
+     */
+    private fun hero(ctx: JarvisContext, commitments: List<Commitment>): NextUp {
+        val cls = ctx.nextClass
+        val iv = ctx.classIntervention
+        val clock = DateTimeFormatter.ofPattern("HH:mm")
+        if (cls != null && iv != null && cls.state in HERO_STATES) {
+            val label =
+                when (cls.state) {
+                    ClassState.PREPARE -> "GET READY"
+                    ClassState.LEAVE_NOW -> "TIME TO LEAVE"
+                    ClassState.RUNNING_LATE -> "RUNNING LATE"
+                    ClassState.TRAVELLING -> "ON THE WAY"
+                    ClassState.ARRIVED -> "AT DESTINATION"
+                    ClassState.IN_CLASS -> "NOW"
+                    else -> "NEXT UP"
+                }
+            val live = cls.state == ClassState.IN_CLASS || cls.state == ClassState.LEAVE_NOW || cls.state == ClassState.RUNNING_LATE
+            val whenText = if (cls.state == ClassState.IN_CLASS) "until ${cls.end.format(clock)}" else Headlines.countdown(cls.start, ctx.now)
+            val meta =
+                listOfNotNull(
+                        cls.venue,
+                        "${cls.start.format(clock)}–${cls.end.format(clock)}",
+                        if (cls.state == ClassState.PREPARE || cls.state == ClassState.LEAVE_NOW) "leave by ${cls.leaveAt.format(clock)}" else null,
+                    )
+                    .joinToString(" · ")
+            return NextUp(label, cls.code, whenText, meta, iv.body, live, Commitment.Kind.CLASS, iv.actions.filter { it != InterventionAction.DISMISS })
+        }
+        val next = commitments.firstOrNull { it.start.isAfter(ctx.now) }
+        val leaveAt = if (next != null && next.kind == Commitment.Kind.CLASS && cls != null && next.title == cls.code && next.start.toLocalDate() == cls.start.toLocalDate()) cls.leaveAt else null
+        return Headlines.nextUp(commitments, ctx.now, ctx.place, leaveAt)
+    }
+
+    /**
      * One commitment as a row. Today and tomorrow carry the clock; a dated
      * row ("Wed") is one of the things ahead and says how far off it is.
      */
-    private fun row(c: Commitment, now: ZonedDateTime, dated: Boolean = false, today: Boolean = false): Row {
+    private fun row(ctx: JarvisContext, c: Commitment, dated: Boolean = false, today: Boolean = false): Row {
+        val now = ctx.now
         val local = c.start.withZoneSameInstant(now.zone)
         val when_ = "${local.dayOfMonth} ${local.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)} ${Headlines.clock(c.start, now)}"
+        val cls = ctx.nextClass?.takeIf { today && c.kind == Commitment.Kind.CLASS && it.code == c.title && it.start.toLocalDate() == local.toLocalDate() }
         val meta =
             if (dated) "$when_ · ${Headlines.inDays(c.start, now)}"
             else
@@ -288,88 +339,111 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                             .joinToString(" · ")
                     else -> ""
                 }
+        val gym = today && c.key == "gym" && ctx.workout != null
+        val lines = if (gym) GymSession.lines(ctx.workout!!, ctx.gymTicks, ctx.gymSkips) else emptyList()
         return Row(
             id = "${c.kind}:${c.key ?: c.title}:${c.start.toEpochSecond()}",
             time = if (dated) local.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) else Headlines.clock(c.start, now),
             title = c.title,
             meta = meta,
             pill =
-                when (c.kind) {
-                    Commitment.Kind.REMINDER -> "reminder"
-                    Commitment.Kind.DEADLINE -> "due"
-                    Commitment.Kind.CLASS, Commitment.Kind.ROUTINE -> ""
+                when {
+                    cls != null && cls.state in setOf(ClassState.UPCOMING, ClassState.PREPARE, ClassState.LEAVE_NOW) -> "leave by ${cls.leaveAt.format(DateTimeFormatter.ofPattern("HH:mm"))}"
+                    cls != null && cls.state == ClassState.RUNNING_LATE -> "running late"
+                    cls != null && cls.state == ClassState.TRAVELLING -> "on the way"
+                    c.kind == Commitment.Kind.REMINDER -> "reminder"
+                    c.kind == Commitment.Kind.DEADLINE -> "due"
+                    else -> ""
                 },
             fixed = true,
             at = c.start,
             routine = c.kind == Commitment.Kind.ROUTINE,
             live = c.isLive(now),
-            checklist = if (today) c.exercises else emptyList(),
-            ticked = if (today && c.exercises.isNotEmpty()) gymTicks else emptySet(),
+            exercises = lines,
+            progress = if (gym) GymSession.progress(ctx.workout!!, ctx.gymTicks) else "",
             reminderId = if (c.kind == Commitment.Kind.REMINDER) c.key else null,
         )
     }
 
-    /** Take a reminder back: silenced here now, the Dell told when it can be. */
-    fun removeReminder(row: Row) {
-        val id = row.reminderId ?: return
-        reminders = reminders.filterNot { it.id == id }
-        _state.value =
-            _state.value.copy(
-                today = _state.value.today.filterNot { it.id == row.id },
-                tomorrow = _state.value.tomorrow.filterNot { it.id == row.id },
-                ahead = _state.value.ahead.filterNot { it.id == row.id },
-                toast = "Removed “${row.title}”.",
-            )
-        viewModelScope.launch {
-            val entity = runCatching { container.database.reminderDao().byId(id) }.getOrNull()
-            if (entity != null) runCatching { LocalReminders.remove(container, container.appContext, entity) }
-            drainOutbox()
-            val now = ZonedDateTime.now()
-            readCache(now)
-            render(now)
-        }
-    }
-
-    /** What is left of today, in order — the gym row with its checklist — then every pending task. */
-    private fun todayRows(commitments: List<Commitment>, now: ZonedDateTime): List<Row> {
-        val rows = Headlines.today(commitments, now).map { row(it, now, today = true) }.toMutableList()
-        for (t in tasks) rows += Row(id = t.id, time = "", title = t.title, meta = t.detail.orEmpty(), pill = "", fixed = false, at = null)
+    /** What is left of today, in order — the gym row with its workout — then every pending task. */
+    private fun todayRows(ctx: JarvisContext, commitments: List<Commitment>): List<Row> {
+        val rows = Headlines.today(commitments, ctx.now).map { row(ctx, it, today = true) }.toMutableList()
+        for (t in ctx.tasks) rows += Row(id = t.id, time = "", title = t.title, meta = t.detail.orEmpty(), pill = "", fixed = false, at = null, taskId = t.id)
         return rows.sortedWith(compareBy<Row> { it.at == null }.thenBy { it.at })
     }
 
-    /** Tick one of today's exercises. Kept on the phone, per day; nobody is told. */
-    fun toggleExercise(row: Row, index: Int) {
-        val next = if (index in gymTicks) gymTicks - index else gymTicks + index
-        gymTicks = next
-        _state.value = _state.value.copy(today = _state.value.today.map { if (it.id == row.id) it.copy(ticked = next) else it })
-        viewModelScope.launch { runCatching { container.sensors.setGymDone(ZonedDateTime.now().toLocalDate(), next) } }
+    /** The interventions that speak, then the nudges from the phone's own rules. */
+    private fun buildAlerts(ctx: JarvisContext): List<Alert> {
+        val interventions =
+            ctx.interventions
+                .filter { it.speaks && it.id !in dismissed && answered[it.id] == null && !(it.type == Intervention.TYPE_CLASS && it.status in HERO_STATES.map { s -> s.name }) }
+                .map {
+                    Alert(
+                        id = it.id,
+                        action = it.type,
+                        title = it.title,
+                        detail = it.body,
+                        warn = it.urgency == Urgency.HIGH || it.urgency == Urgency.URGENT,
+                        actions = it.actions.filter { a -> a != InterventionAction.DISMISS },
+                        intervention = true,
+                    )
+                }
+        val nudges =
+            decisions
+                .filter { it.spoke && it.response == null && it.id !in dismissed }
+                .map { d ->
+                    Alert(
+                        id = d.id,
+                        action = d.action,
+                        title = NudgeNotifier.TITLES[d.action] ?: d.action.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() },
+                        detail = d.reasons.split('\n').filter { it.isNotBlank() }.joinToString("; ").replaceFirstChar { it.uppercase() },
+                        warn = d.action in WARN_ACTIONS || d.urgent,
+                    )
+                }
+        return interventions + nudges
     }
 
-    private fun buildAlerts(): List<Alert> =
-        decisions
-            .filter { it.spoke && it.response == null && it.id !in dismissed }
-            .map { d ->
-                Alert(
-                    id = d.id,
-                    action = d.action,
-                    title = NudgeNotifier.TITLES[d.action] ?: d.action.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() },
-                    detail = d.reasons.split('\n').filter { it.isNotBlank() }.joinToString("; ").replaceFirstChar { it.uppercase() },
-                    warn = d.action in WARN_ACTIONS || d.urgent,
-                )
-            }
+    // --- his answers ------------------------------------------------------------------
+
+    /** The class card's buttons: I'm going / Skip, written where the notification writes them. */
+    fun answer(alert: Alert, action: InterventionAction) {
+        dismissed = dismissed + alert.id
+        answered = answered + (alert.id to action.response)
+        _state.value = _state.value.copy(alerts = _state.value.alerts.filterNot { it.id == alert.id }, toast = when (action) {
+            InterventionAction.GOING -> "On your way. Jarvis will stop nagging."
+            InterventionAction.SKIP -> "Skipped."
+            else -> null
+        })
+        viewModelScope.launch {
+            runCatching { InterventionReceiver.respond(container.appContext as com.jarvis.app.JarvisApp, alert.id, action.response) }
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /** The hero's own answer buttons — the same path as the card and the notification. */
+    fun answerClass(action: InterventionAction) {
+        val iv = ctx?.classIntervention ?: return
+        answer(Alert(iv.id, iv.type, iv.title, iv.body, false, iv.actions, true), action)
+    }
 
     /**
      * Dismiss an alert. Three dismissals of the same rule disable it: the
      * third is recorded as `stop_this`, which the gates honour for a month.
+     * An intervention's dismissal is just that: it is over for this event.
      */
     fun dismiss(alert: Alert) {
         dismissed = dismissed + alert.id
         _state.value = _state.value.copy(alerts = _state.value.alerts.filterNot { it.id == alert.id })
+        if (alert.intervention) {
+            viewModelScope.launch { runCatching { InterventionReceiver.respond(container.appContext as com.jarvis.app.JarvisApp, alert.id, InterventionAction.DISMISS.response) } }
+            return
+        }
         viewModelScope.launch {
             val count = container.sensors.recordDismissal(alert.action)
             val nag = alert.action in com.jarvis.app.sensors.LocalJarvis.NAG_ACTIONS
             val response = if (count >= DISMISSALS_TO_STOP && !nag) "stop_this" else "dismissed"
             runCatching { container.database.decisionDao().respond(alert.id, response) }
+            EventLog.record(container.database, EventType.NOTIFICATION_DISMISSED, alert.id, mapOf("action" to alert.action), outcome = response)
             runCatching {
                 val api = api()
                 val auth = auth()
@@ -390,13 +464,112 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Tick a task off. Written to Room first, sent through the outbox second. */
     fun completeTask(id: String) {
-        tasks = tasks.filterNot { it.id == id }
         _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id == id })
         viewModelScope.launch {
             runCatching { container.database.taskDao().setStatus(id, "done") }
+            EventLog.record(container.database, EventType.TASK_COMPLETED, id, mapOf("place" to ctx?.place, "state" to ctx?.state?.name), outcome = "completed")
             container.outbox.queueTaskComplete(id)
             drainOutbox()
-            render(ZonedDateTime.now())
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /** A task he is not doing, and why — structured, for the record. */
+    fun skipTask(id: String, reason: String) {
+        _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id == id }, toast = "Skipped — $reason.")
+        viewModelScope.launch {
+            runCatching { container.database.taskDao().setStatus(id, "skipped") }
+            EventLog.record(container.database, EventType.TASK_SKIPPED, id, mapOf("reason" to reason, "place" to ctx?.place, "state" to ctx?.state?.name), outcome = reason)
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /** Take a reminder back: silenced here now, the Dell told when it can be. */
+    fun removeReminder(row: Row) {
+        val id = row.reminderId ?: return
+        _state.value =
+            _state.value.copy(
+                today = _state.value.today.filterNot { it.id == row.id },
+                tomorrow = _state.value.tomorrow.filterNot { it.id == row.id },
+                ahead = _state.value.ahead.filterNot { it.id == row.id },
+                toast = "Removed “${row.title}”.",
+            )
+        viewModelScope.launch {
+            val entity = runCatching { container.database.reminderDao().byId(id) }.getOrNull()
+            if (entity != null) runCatching { LocalReminders.remove(container, container.appContext, entity) }
+            drainOutbox()
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    // --- the gym ----------------------------------------------------------------------
+
+    /** Done / Skip on one exercise; Next is Done on the current one. Recorded per day, nobody told. */
+    fun gymMark(index: Int, done: Boolean) {
+        val c = ctx ?: return
+        val workout = c.workout ?: return
+        val ticks = if (done) c.gymTicks + index else c.gymTicks - index
+        val skips = if (done) c.gymSkips - index else c.gymSkips + index
+        viewModelScope.launch {
+            val db = container.database
+            val now = System.currentTimeMillis()
+            val date = c.now.toLocalDate()
+            val before = c.gymSession
+            val row = GymSession.record(before, date, workout, ticks, skips, now)
+            runCatching { db.workoutDao().put(row) }
+            if (before?.startedAt == null) EventLog.record(db, EventType.GYM_STARTED, row.date, mapOf("workout" to workout.name), at = now)
+            EventLog.record(db, EventType.GYM_EXERCISE, row.date, mapOf("exercise" to workout.exercises.getOrNull(index), "done" to done), outcome = if (done) "done" else "skipped", at = now)
+            if (row.endedAt != null && before?.endedAt == null) {
+                EventLog.record(
+                    db,
+                    EventType.GYM_COMPLETED,
+                    row.date,
+                    mapOf("workout" to workout.name, "completed" to ticks.size, "skipped" to skips.size, "minutes" to ((row.endedAt - (row.startedAt ?: row.endedAt)) / 60_000L)),
+                    outcome = if (skips.isEmpty()) "completed" else "partial",
+                    at = now,
+                )
+            }
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /** Untick: he tapped a done exercise again. */
+    fun gymUndo(index: Int) {
+        val c = ctx ?: return
+        val workout = c.workout ?: return
+        viewModelScope.launch {
+            val row = GymSession.record(c.gymSession, c.now.toLocalDate(), workout, c.gymTicks - index, c.gymSkips - index, System.currentTimeMillis()).copy(endedAt = null)
+            runCatching { container.database.workoutDao().put(row) }
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    // --- places -----------------------------------------------------------------------
+
+    /** One tap: this Wi-Fi (and the spot it was seen at) is HOME / CAMPUS / …. */
+    fun namePlace(ssid: String, place: String) {
+        _state.value = _state.value.copy(newPlace = null, toast = "$ssid is ${place.lowercase().replace('_', ' ')} now.")
+        viewModelScope.launch {
+            val db = container.database
+            val row = runCatching { db.placeCandidateDao().byName(ssid) }.getOrNull()
+            container.sensors.setPlace(ssid, place)
+            if (row?.lat != null && row.lon != null) {
+                runCatching { container.sensors.addSpot(NamedSpot(label = "$place @ $ssid", lat = row.lat, lon = row.lon, radiusM = 150, place = place)) }
+            }
+            runCatching { db.placeCandidateDao().delete(ssid) }
+            EventLog.record(db, EventType.PLACE_NAMED, place, mapOf("wifi" to true, "spot" to (row?.lat != null)))
+            SensorWorker.enqueue(container.appContext)
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /** "Not a place": never ask about this network again. */
+    fun declinePlace(ssid: String) {
+        _state.value = _state.value.copy(newPlace = null)
+        viewModelScope.launch {
+            val db = container.database
+            runCatching { db.placeCandidateDao().byName(ssid)?.let { db.placeCandidateDao().put(it.copy(declined = true)) } }
+            readAndRender(ZonedDateTime.now())
         }
     }
 
@@ -408,6 +581,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     private companion object {
         const val DISMISSALS_TO_STOP = 3
-        val WARN_ACTIONS = setOf("CHARGE_NOW", "UNUSUAL_DRAIN", "FINANCIAL_WARNING", "LEAVE_FOR_CLASS")
+        val WARN_ACTIONS = setOf("CHARGE_NOW", "UNUSUAL_DRAIN", "FINANCIAL_WARNING")
+        val HERO_STATES = setOf(ClassState.PREPARE, ClassState.LEAVE_NOW, ClassState.RUNNING_LATE, ClassState.TRAVELLING, ClassState.ARRIVED, ClassState.IN_CLASS)
     }
 }
