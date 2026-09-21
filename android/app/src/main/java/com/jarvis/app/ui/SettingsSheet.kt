@@ -314,16 +314,27 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 }
             }
 
-            // --- the routine -----------------------------------------------------------
-            Group("ROUTINE", "up ${state.routine.wakeTarget} · bed ${state.routine.bedtimeLatest}", open = open["ROUTINE"] == true, onToggle = { open["ROUTINE"] = open["ROUTINE"] != true }) {
-                val r = state.routine
+            // --- the optional personal routine -----------------------------------
+            Group(
+                "ROUTINE",
+                if (state.routine.enabled) "Personal routine configured" else "No personal routine",
+                open = open["ROUTINE"] == true,
+                onToggle = { open["ROUTINE"] = open["ROUTINE"] != true },
+            ) {
                 Text(
-                    "Up ${r.wakeTarget} · gym ${r.gymDays.size} mornings from ${r.gymStart} · supper ${r.supperPrep} · wind down ${r.windDown} · asleep by ${r.bedtimeLatest}. Classes come first; the routine bends.",
+                    if (state.routine.enabled)
+                        "This routine was supplied explicitly. Jarvis does not add lifestyle assumptions on its own."
+                    else
+                        "No personal routine is configured. Jarvis will not assume when you wake, eat, revise, clean, train, relax, or sleep.",
                     fontSize = 12.5.sp,
                     lineHeight = 17.sp,
                     color = JarvisColors.TextFaint,
                 )
-                ToggleRow("Nag me", "Charge, sleep, get up — repeated until done.", state.nagsEnabled) { vm.setNags(!state.nagsEnabled) }
+                ToggleRow(
+                    "Nag me",
+                    "Repeated alerts use only explicitly configured routine rules.",
+                    state.nagsEnabled,
+                ) { vm.setNags(!state.nagsEnabled) }
             }
 
             // --- money -----------------------------------------------------------------
