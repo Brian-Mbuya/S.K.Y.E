@@ -15,6 +15,7 @@ import com.jarvis.app.data.sync.ConnectionStatus
 import com.jarvis.app.data.sync.Reachability
 import com.jarvis.app.data.sync.ServerFeatures
 import com.jarvis.app.di.AppContainer
+import com.jarvis.app.notifications.LocalReminders
 import com.jarvis.app.notifications.NudgeNotifier
 import com.jarvis.app.notifications.ReminderSyncWorker
 import com.jarvis.app.sensors.BatteryReading
@@ -51,6 +52,8 @@ data class Row(
     /** The gym row carries the day's exercises; [ticked] are the ones done. */
     val checklist: List<String> = emptyList(),
     val ticked: Set<Int> = emptySet(),
+    /** A reminder's row id in Room — the one thing on the screen he can take back. */
+    val reminderId: String? = null,
 )
 
 /** A signal-derived alert Jarvis chose to say today. Dismissible. */
@@ -302,7 +305,29 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             live = c.isLive(now),
             checklist = if (today) c.exercises else emptyList(),
             ticked = if (today && c.exercises.isNotEmpty()) gymTicks else emptySet(),
+            reminderId = if (c.kind == Commitment.Kind.REMINDER) c.key else null,
         )
+    }
+
+    /** Take a reminder back: silenced here now, the Dell told when it can be. */
+    fun removeReminder(row: Row) {
+        val id = row.reminderId ?: return
+        reminders = reminders.filterNot { it.id == id }
+        _state.value =
+            _state.value.copy(
+                today = _state.value.today.filterNot { it.id == row.id },
+                tomorrow = _state.value.tomorrow.filterNot { it.id == row.id },
+                ahead = _state.value.ahead.filterNot { it.id == row.id },
+                toast = "Removed “${row.title}”.",
+            )
+        viewModelScope.launch {
+            val entity = runCatching { container.database.reminderDao().byId(id) }.getOrNull()
+            if (entity != null) runCatching { LocalReminders.remove(container, container.appContext, entity) }
+            drainOutbox()
+            val now = ZonedDateTime.now()
+            readCache(now)
+            render(now)
+        }
     }
 
     /** What is left of today, in order — the gym row with its checklist — then every pending task. */

@@ -82,6 +82,7 @@ fun CaptureBar(vm: CaptureViewModel) {
                             CaptureKind.DEADLINE -> "Deadline"
                             CaptureKind.REMINDER -> "Reminder"
                             CaptureKind.TASK -> "Task"
+                            CaptureKind.REMOVE -> "Remove"
                         },
                         color = JarvisColors.Accent,
                         fontSize = 12.sp,
@@ -90,7 +91,8 @@ fun CaptureBar(vm: CaptureViewModel) {
                     parse.unitCode?.let { Chip(it) }
                     parse.dayLabel?.let { Chip(it) }
                     parse.time?.let { Chip(String.format(java.util.Locale.ROOT, "%02d:%02d", it.hour, it.minute)) }
-                    if (parse.dayLabel == null && parse.time == null) Chip("no date")
+                    if (parse.kind == CaptureKind.REMOVE && parse.title.isNotBlank()) Chip("“${parse.title}”")
+                    if (parse.dayLabel == null && parse.time == null && parse.kind != CaptureKind.REMOVE) Chip("no date")
                     if (parse.kind == CaptureKind.DEADLINE && parse.unitCode == null) Chip("no unit → task")
                 }
             }

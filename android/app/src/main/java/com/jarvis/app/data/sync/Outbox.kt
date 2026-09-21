@@ -7,6 +7,7 @@ import com.jarvis.app.data.remote.AssessmentCreate
 import com.jarvis.app.data.remote.ContextBatchIn
 import com.jarvis.app.data.remote.ContextEventIn
 import com.jarvis.app.data.remote.ReminderCreate
+import com.jarvis.app.data.remote.ReminderDelete
 import com.jarvis.app.data.remote.TaskCreate
 import java.util.UUID
 import kotlinx.serialization.Serializable
@@ -33,8 +34,7 @@ class Outbox(private val dao: OutboxDao) {
      * Queue a capture-bar reminder. The outbox event id travels as the
      * server's `event_id`, so a retry of this row is the same reminder.
      */
-    suspend fun queueReminder(text: String, fireAtIso: String, tz: String) {
-        val eventId = UUID.randomUUID().toString()
+    suspend fun queueReminder(text: String, fireAtIso: String, tz: String, eventId: String = UUID.randomUUID().toString()) {
         dao.enqueue(
             OutboxEvent(
                 eventId = eventId,
@@ -44,6 +44,28 @@ class Outbox(private val dao: OutboxDao) {
                         ReminderCreate.serializer(),
                         ReminderCreate(text = text, fireAt = fireAtIso, tz = tz, eventId = eventId),
                     ),
+                createdAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    /**
+     * Delete a reminder on the Dell: by its id when the window gave us one,
+     * else by the capture's event id — the server keeps it as
+     * `client_event_id`, so a reminder the phone created can be found again
+     * even before its window row arrived. A create still waiting in this
+     * queue is simply withdrawn; nothing to undo on the server then.
+     */
+    suspend fun queueReminderDelete(serverId: String?, clientEventId: String?) {
+        if (clientEventId != null && dao.pending().any { it.eventId == clientEventId && it.type == TYPE_REMINDER_CREATE }) {
+            dao.delete(clientEventId)
+            return
+        }
+        dao.enqueue(
+            OutboxEvent(
+                eventId = UUID.randomUUID().toString(),
+                type = TYPE_REMINDER_DELETE,
+                payload = json.encodeToString(ReminderDelete.serializer(), ReminderDelete(id = serverId, eventId = clientEventId)),
                 createdAt = System.currentTimeMillis(),
             )
         )
@@ -158,6 +180,13 @@ class Outbox(private val dao: OutboxDao) {
                     api.completeTask(auth, event.payload)
                     Delivery.ACCEPTED
                 }
+                TYPE_REMINDER_DELETE -> {
+                    val body = json.decodeFromString(ReminderDelete.serializer(), event.payload)
+                    val id = body.id ?: api.reminders(auth).firstOrNull { it.clientEventId == body.eventId }?.id
+                    // Nothing on the Dell by that name: already gone, or never arrived. Done either way.
+                    if (id != null) api.deleteReminder(auth, id)
+                    Delivery.ACCEPTED
+                }
                 // A type this build does not understand was queued by a newer
                 // one. Dropping it is better than blocking the queue behind
                 // something this version can never send.
@@ -174,6 +203,7 @@ class Outbox(private val dao: OutboxDao) {
 
     private companion object {
         const val TYPE_REMINDER_CREATE = "reminder_create"
+        const val TYPE_REMINDER_DELETE = "reminder_delete"
         const val TYPE_TASK_CREATE = "task_create"
         const val TYPE_TASK_COMPLETE = "task_complete"
         const val TYPE_ASSESSMENT_CREATE = "assessment_create"

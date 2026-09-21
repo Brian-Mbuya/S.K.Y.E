@@ -1,9 +1,11 @@
 package com.jarvis.app.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,8 +23,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -104,6 +108,21 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit) {
         }
     }
 
+    // A long press on a reminder asks once, then takes it back.
+    var removing by remember { mutableStateOf<Row?>(null) }
+    removing?.let { row ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            containerColor = JarvisColors.Surface2,
+            titleContentColor = JarvisColors.Text,
+            textContentColor = JarvisColors.TextMuted,
+            title = { Text("Remove this reminder?", fontFamily = FontFamily.Serif, fontSize = 20.sp) },
+            text = { Text("“${row.title}” at ${row.time} won't ring.", fontSize = 14.sp, lineHeight = 20.sp) },
+            confirmButton = { TextButton(onClick = { vm.removeReminder(row); removing = null }) { Text("Remove", color = JarvisColors.Accent) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Keep", color = JarvisColors.TextMuted) } },
+        )
+    }
+
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             TopMark(onOpenSettings)
@@ -113,15 +132,15 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit) {
 
             SectionHeader("TODAY")
             if (state.today.isEmpty()) Muted("That's today. Tomorrow is below.")
-            Timeline(state.today, onTick = vm::completeTask, onToggle = vm::toggleExercise)
+            Timeline(state.today, onTick = vm::completeTask, onToggle = vm::toggleExercise, onHold = { removing = it })
 
             SectionHeader("TOMORROW", trailing = state.tomorrowNote)
             if (state.tomorrow.isEmpty()) Muted("A free day.")
-            Timeline(state.tomorrow, onTick = {}, onToggle = { _, _ -> })
+            Timeline(state.tomorrow, onTick = {}, onToggle = { _, _ -> }, onHold = { removing = it })
 
             SectionHeader("AHEAD")
             if (state.ahead.isEmpty()) Muted("No deadlines in the next two weeks — tell Jarvis one below.")
-            Timeline(state.ahead, onTick = {}, onToggle = { _, _ -> })
+            Timeline(state.ahead, onTick = {}, onToggle = { _, _ -> }, onHold = { removing = it })
 
             state.money?.let { MoneyBlock(it) }
 
@@ -296,14 +315,15 @@ private val DOT_Y = 21.dp
  * a task has a box instead, because it is his to tick.
  */
 @Composable
-private fun Timeline(rows: List<Row>, onTick: (String) -> Unit, onToggle: (Row, Int) -> Unit) {
+private fun Timeline(rows: List<Row>, onTick: (String) -> Unit, onToggle: (Row, Int) -> Unit, onHold: (Row) -> Unit) {
     rows.forEachIndexed { index, row ->
-        TimelineRow(row, first = index == 0, last = index == rows.lastIndex, onTick = onTick, onToggle = onToggle)
+        TimelineRow(row, first = index == 0, last = index == rows.lastIndex, onTick = onTick, onToggle = onToggle, onHold = onHold)
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TimelineRow(row: Row, first: Boolean, last: Boolean, onTick: (String) -> Unit, onToggle: (Row, Int) -> Unit) {
+private fun TimelineRow(row: Row, first: Boolean, last: Boolean, onTick: (String) -> Unit, onToggle: (Row, Int) -> Unit, onHold: (Row) -> Unit) {
     val hasChecklist = row.checklist.isNotEmpty()
     val allDone = hasChecklist && row.ticked.size >= row.checklist.size
     // The gym opens itself while he is there; otherwise it opens on a tap.
@@ -319,6 +339,8 @@ private fun TimelineRow(row: Row, first: Boolean, last: Boolean, onTick: (String
         when {
             hasChecklist -> Modifier.clickable { expanded = !expanded }
             !row.fixed -> Modifier.clickable { onTick(row.id) }
+            // A reminder is his to take back: hold it.
+            row.reminderId != null -> Modifier.combinedClickable(onClick = {}, onLongClick = { onHold(row) })
             else -> Modifier
         }
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).then(tap)) {

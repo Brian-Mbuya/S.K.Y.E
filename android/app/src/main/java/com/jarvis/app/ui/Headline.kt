@@ -52,7 +52,7 @@ data class Commitment(
     val note: String? = null,
     /** The gym's exercises for the day, in order; the checklist on the screen. */
     val exercises: List<String> = emptyList(),
-    /** The routine item's key — "gym", "revision" — so a day can pick which to show. */
+    /** The routine item's key — "gym", "revision" — so a day can pick which to show; a reminder's row id. */
     val key: String? = null,
 ) {
     enum class Kind {
@@ -131,6 +131,7 @@ object Headlines {
                     start = Instant.ofEpochMilli(it.fireAt).atZone(now.zone),
                     end = null,
                     venue = null,
+                    key = it.id,
                 )
             }
 
@@ -269,7 +270,7 @@ object Headlines {
         val span = c.end?.let { "${clock(c.start, now)}–${clock(it, now)}" }
         return when (c.kind) {
             Commitment.Kind.CLASS -> listOfNotNull(c.venue, span).joinToString(" · ")
-            Commitment.Kind.ROUTINE -> listOfNotNull(span, c.venue?.lowercase()?.replace('_', ' '), c.note).joinToString(" · ")
+            Commitment.Kind.ROUTINE -> listOfNotNull(span, c.venue?.lowercase()?.replace('_', ' ')).joinToString(" · ")
             Commitment.Kind.REMINDER -> "Reminder"
             Commitment.Kind.DEADLINE -> "Due ${whenLabel(c.start, now)}"
         }

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jarvis.app.data.remote.AssessmentCreate
 import com.jarvis.app.di.AppContainer
+import com.jarvis.app.notifications.LocalReminders
 import com.jarvis.app.notifications.ReminderSyncWorker
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -87,10 +88,13 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                     "Deadline saved — ${capture.unitCode}, ${capture.dayLabel ?: capture.date}"
                 }
                 capture.kind == CaptureKind.REMINDER -> {
-                    val fireAt = fireAt(capture, ZonedDateTime.now(zone))
-                    outbox.queueReminder(capture.title, fireAt.toOffsetDateTime().toString(), zone.id)
-                    "Reminder set — " + fireAt.toLocalTime().let { String.format(Locale.ROOT, "%02d:%02d", it.hour, it.minute) }
+                    val now = ZonedDateTime.now(zone)
+                    val fireAt = fireAt(capture, now)
+                    // Armed on the phone first: the alarm clock does not wait for the Dell.
+                    LocalReminders.add(container, context, capture.title, fireAt)
+                    (if (capture.title == "Wake up") "Alarm set — " else "Reminder set — ") + whenLabel(fireAt, now)
                 }
+                capture.kind == CaptureKind.REMOVE -> return remove(capture, context)
                 else -> {
                     // A deadline with no unit or no date is still worth keeping.
                     outbox.queueTask(capture.title.ifBlank { capture.text })
@@ -110,7 +114,50 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         return label
     }
 
+    /**
+     * "remove the 16:40 reminder", "cancel wake up": the soonest reminder at
+     * that time, or whose words contain his. Every cached instance of the
+     * same rule goes with it, and the Dell is told once.
+     */
+    private suspend fun remove(capture: Capture, context: Context): String {
+        val now = ZonedDateTime.now(zone)
+        val rows =
+            container.database.reminderDao().upcoming(now.toInstant().toEpochMilli()).filter { it.kind == "reminder" }
+        val needle = capture.title.trim().lowercase(Locale.ROOT)
+        val match =
+            rows.firstOrNull { row ->
+                val at = java.time.Instant.ofEpochMilli(row.fireAt).atZone(zone)
+                val timeOk = capture.time == null || at.toLocalTime().withSecond(0).withNano(0) == capture.time
+                val dateOk = capture.date == null || at.toLocalDate() == capture.date
+                val wordsOk = needle.isEmpty() || row.title.lowercase(Locale.ROOT).contains(needle)
+                timeOk && dateOk && wordsOk && (capture.time != null || needle.isNotEmpty())
+            }
+                ?: return when {
+                    capture.time == null && needle.isEmpty() -> "Say which — a time, or its words."
+                    capture.time != null -> "Nothing set for ${String.format(Locale.ROOT, "%02d:%02d", capture.time.hour, capture.time.minute)}."
+                    else -> "No reminder says “${capture.title}”."
+                }
+        LocalReminders.remove(container, context, match)
+        runCatching {
+            val token = container.settings.token.first()
+            if (token.isNotBlank()) container.outbox.drain(container.api(container.settings.baseUrl.first()), "Bearer $token")
+        }
+        return "Removed “${match.title}” — ${whenLabel(java.time.Instant.ofEpochMilli(match.fireAt).atZone(zone), now)}"
+    }
+
     companion object {
+        /** "05:30" today, "tomorrow 05:30", "Friday 07:00" — the label after a save. */
+        fun whenLabel(at: ZonedDateTime, now: ZonedDateTime): String {
+            val clock = String.format(Locale.ROOT, "%02d:%02d", at.hour, at.minute)
+            val days = java.time.temporal.ChronoUnit.DAYS.between(now.toLocalDate(), at.toLocalDate())
+            return when {
+                days == 0L -> clock
+                days == 1L -> "tomorrow $clock"
+                days < 7L -> "${at.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)} $clock"
+                else -> "${at.dayOfMonth} ${at.month.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH)} $clock"
+            }
+        }
+
         /** A reminder with no time is a morning one; one already past today is tomorrow's. */
         fun fireAt(capture: Capture, now: ZonedDateTime): ZonedDateTime {
             val date = capture.date ?: now.toLocalDate()
