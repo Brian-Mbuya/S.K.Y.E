@@ -48,6 +48,38 @@ object Sensors {
         return Fix(best.latitude, best.longitude, best.accuracy.toInt(), best.time, best.provider ?: "unknown")
     }
 
+    /**
+     * One fresh fix, asked for now, when a class is close enough that a
+     * stale one would mislead — never a continuous stream. Waits at most
+     * [timeoutMs]; falls back to the last known fix.
+     */
+    @SuppressLint("MissingPermission")
+    suspend fun freshLocation(context: Context, timeoutMs: Long = 12_000L): Fix? {
+        if (!has(context, Manifest.permission.ACCESS_FINE_LOCATION)) return null
+        val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return lastLocation(context)
+        if (Build.VERSION.SDK_INT < 30) return lastLocation(context)
+        val provider =
+            when {
+                Build.VERSION.SDK_INT >= 31 && manager.isProviderEnabled(LocationManager.FUSED_PROVIDER) -> LocationManager.FUSED_PROVIDER
+                manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+                manager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+                else -> return lastLocation(context)
+            }
+        val fresh =
+            kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+                kotlinx.coroutines.suspendCancellableCoroutine<android.location.Location?> { cont ->
+                    val signal = android.os.CancellationSignal()
+                    cont.invokeOnCancellation { signal.cancel() }
+                    runCatching {
+                        manager.getCurrentLocation(provider, signal, ContextCompat.getMainExecutor(context)) { location ->
+                            if (cont.isActive) cont.resume(location) {}
+                        }
+                    }.onFailure { if (cont.isActive) cont.resume(null) {} }
+                }
+            }
+        return fresh?.let { Fix(it.latitude, it.longitude, it.accuracy.toInt(), it.time, it.provider ?: provider) } ?: lastLocation(context)
+    }
+
     data class Fix(val lat: Double, val lon: Double, val accuracyM: Int, val atMillis: Long, val provider: String) {
         fun features(nowMillis: Long): JsonObject =
             JsonObject(

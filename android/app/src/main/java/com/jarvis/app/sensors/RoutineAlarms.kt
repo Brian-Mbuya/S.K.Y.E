@@ -15,22 +15,25 @@ import java.time.ZonedDateTime
  * WorkManager runs the sensor worker every fifteen minutes, give or take,
  * which is fine for a battery reading and useless for "it is bedtime". So
  * after every run the worker asks this for the next moment that matters —
- * wind-down, bedtime, the wake check, or the next repeat of a nag that is
- * live — and sets one exact alarm that runs the worker again. One alarm,
- * replaced each time; nothing accumulates.
+ * wind-down, bedtime, the wake check, the next repeat of a nag that is
+ * live, or a class's prepare / leave / start — and sets one exact alarm
+ * that runs the worker again. One alarm, replaced each time; nothing
+ * accumulates.
  */
 object RoutineAlarms {
     private const val TAG = "jarvis.routine"
     private const val REQUEST = 0x52
 
     /** The next instant the worker should run for the routine's sake, or null. */
-    fun next(s: Situation, decision: Decision): ZonedDateTime? {
+    fun next(s: Situation, decision: Decision, ticks: List<ZonedDateTime> = emptyList()): ZonedDateTime? {
         val now = s.now
         fun today(t: LocalTime): ZonedDateTime {
             val at = now.toLocalDate().atTime(t).atZone(now.zone)
             return if (at.isAfter(now)) at else at.plusDays(1)
         }
         val candidates = mutableListOf<ZonedDateTime>()
+        // The timetable's moments: prepare, leave, expected arrival, the start.
+        candidates += ticks
         candidates += today(s.routine.windDown)
         s.bedtime?.let { candidates += today(it) }
         s.wake?.let { candidates += today(it.plusMinutes(LocalJarvis.WAKE_GRACE_MIN)) }

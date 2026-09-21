@@ -7,10 +7,13 @@ import com.jarvis.app.data.remote.JarvisApi
 import com.jarvis.app.data.sync.Outbox
 import com.jarvis.app.data.sync.RecoverySnapshot
 import com.jarvis.app.data.sync.ServerFeatures
+import com.jarvis.app.brain.ContextEngine
 import com.jarvis.app.data.sync.SurvivalSync
 import com.jarvis.app.sensors.SensorStore
 import com.jarvis.app.settings.SettingsStore
 import com.jarvis.app.updates.UpdateManager
+import com.jarvis.app.watch.OraimoWatch
+import com.jarvis.app.watch.WatchProvider
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
@@ -59,6 +62,12 @@ class AppContainer(context: Context) {
 
     /** The encrypted seed that survives the Dell's disk, not just its downtime. */
     val recovery: RecoverySnapshot = RecoverySnapshot(context.applicationContext)
+
+    /** The watch, behind its seam: the Oraimo today, which mirrors notifications and says nothing back. */
+    val watch: WatchProvider = OraimoWatch
+
+    /** One read of everything Jarvis knows; every consumer renders from it (§1). */
+    val context: ContextEngine = ContextEngine(this, context.applicationContext)
 
     private val json = Json { ignoreUnknownKeys = true }
 

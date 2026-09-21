@@ -75,9 +75,7 @@ object LocalJarvis {
     const val DRAIN_RATIO = 2.0
     const val DRAIN_BASELINE_READINGS = 5
     const val SCREEN_BREAK_MINUTES = 120
-    const val CLASS_LEAD_MINUTES = 45L
     const val BALANCE_FLOOR_KES = 200.0
-    private val AWAY_PLACES = setOf("HOME", "HOSTEL", "TOWN", "GYM")
 
     // Gates — the same thresholds as gates.py.
     const val MIN_CONFIDENCE = 0.55
@@ -107,8 +105,10 @@ object LocalJarvis {
         val out = mutableListOf<Candidate>()
         s.battery?.let { out += battery(s, it) }
         out += screen(s)
-        out += leaveForClass(s)
-        s.money?.let { out += money(it) }
+        // Classes and budgets are interventions now (brain/Interventions.kt):
+        // one state and one text for the screen, the notification and the
+        // watch. What stays here is the balance floor — money he does not have.
+        s.money?.let { out += balanceFloor(it) }
         if (s.nagsEnabled) out += routineNags(s)
         return out
     }
@@ -232,58 +232,16 @@ object LocalJarvis {
             ClassToday(slot.courseCode, day.atTime(start).atZone(zone), day.atTime(end).atZone(zone))
         }
 
-    private fun leaveForClass(s: Situation): List<Candidate> {
-        val place = s.place?.uppercase() ?: return emptyList()
-        if (place !in AWAY_PLACES) return emptyList()
-        for (c in classesToday(s).sortedBy { it.start }) {
-            val until = java.time.Duration.between(s.now, c.start).toMinutes()
-            if (until in 1..CLASS_LEAD_MINUTES) {
-                return listOf(
-                    Candidate(
-                        "LEAVE_FOR_CLASS",
-                        minOf(0.95, 0.55 + (CLASS_LEAD_MINUTES - until) / CLASS_LEAD_MINUTES.toDouble() * 0.4),
-                        listOf("${c.code} starts in $until min", "currently at ${place.lowercase()}, not on campus"),
-                    )
-                )
-            }
-        }
-        return emptyList()
-    }
-
-    /**
-     * Money, against his own budgets: what he has after Fuliza against a
-     * floor; today's and the week's pace against KSh 150 and KSh 1,000.
-     */
-    private fun money(m: MoneySummary): List<Candidate> {
-        val out = mutableListOf<Candidate>()
-        val have = m.position.effectiveKes
-        if (have != null && have < BALANCE_FLOOR_KES) {
-            val reason =
-                if (m.position.fulizaOutstandingKes > 0)
-                    "M-Pesa ${Money.format(maxOf(m.position.balanceKes ?: 0.0, 0.0))} with Fuliza ${Money.format(m.position.fulizaOutstandingKes)} owed" +
-                        (m.position.fulizaDue?.let { " by $it" } ?: "")
-                else "M-Pesa balance is ${Money.format(have)}, under ${Money.format(BALANCE_FLOOR_KES)}"
-            out += Candidate("FINANCIAL_WARNING", 0.85, listOf(reason))
-        }
-        val today = m.today
-        val week = m.week
-        when {
-            today.over ->
-                out += Candidate("FINANCIAL_WARNING", 0.9, listOf("${Money.format(today.spentKes)} out today — over the ${Money.format(today.budgetKes)} a day"))
-            today.onCourseToOverstep ->
-                out += Candidate(
-                    "FINANCIAL_WARNING",
-                    0.82,
-                    listOf("${Money.format(today.spentKes)} out by ${"%02d:00".format((today.elapsed * 24).toInt())} — at this rate ${Money.format(today.projectedKes)} today, budget ${Money.format(today.budgetKes)}"),
-                )
-        }
-        when {
-            week.over ->
-                out += Candidate("FINANCIAL_WARNING", 0.88, listOf("${Money.format(week.spentKes)} out this week — over the ${Money.format(week.budgetKes)} a week"))
-            week.onCourseToOverstep && !today.over && !today.onCourseToOverstep ->
-                out += Candidate("FINANCIAL_WARNING", 0.81, listOf("${Money.format(week.spentKes)} out this week — on course for ${Money.format(week.projectedKes)}, budget ${Money.format(week.budgetKes)}"))
-        }
-        return out
+    /** What he has after Fuliza, against a floor: money he does not have is said once. */
+    private fun balanceFloor(m: MoneySummary): List<Candidate> {
+        val have = m.position.effectiveKes ?: return emptyList()
+        if (have >= BALANCE_FLOOR_KES) return emptyList()
+        val reason =
+            if (m.position.fulizaOutstandingKes > 0)
+                "M-Pesa ${Money.format(maxOf(m.position.balanceKes ?: 0.0, 0.0))} with Fuliza ${Money.format(m.position.fulizaOutstandingKes)} owed" +
+                    (m.position.fulizaDue?.let { " by $it" } ?: "")
+            else "M-Pesa balance is ${Money.format(have)}, under ${Money.format(BALANCE_FLOOR_KES)}"
+        return listOf(Candidate("FINANCIAL_WARNING", 0.85, listOf(reason)))
     }
 
     // --- the gates ------------------------------------------------------------------

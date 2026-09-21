@@ -13,22 +13,28 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.jarvis.app.JarvisApp
+import com.jarvis.app.brain.EventLog
+import com.jarvis.app.brain.EventType
+import com.jarvis.app.brain.FreshSignals
+import com.jarvis.app.brain.InterventionEngine
+import com.jarvis.app.brain.PlaceResolver
+import com.jarvis.app.brain.ScheduleEngine
+import com.jarvis.app.brain.TravelTimeEstimator
 import com.jarvis.app.data.local.DecisionRow
 import com.jarvis.app.data.local.ReadingRow
 import com.jarvis.app.data.remote.ContextEventIn
 import com.jarvis.app.data.remote.DecisionIn
 import com.jarvis.app.data.remote.DecisionsBatchIn
 import com.jarvis.app.di.AppContainer
+import com.jarvis.app.notifications.InterventionNotifier
 import com.jarvis.app.notifications.NudgeNotifier
 import java.time.Instant
-import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
@@ -61,35 +67,75 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 drain = Battery.drainPctPerHour(previous, current)
                 val fullSince =
                     if (current.charging && current.pct >= 100) store.fullSince() ?: current.atMillis else null
+                if (previous != null && previous.charging != current.charging) {
+                    EventLog.record(db, if (current.charging) EventType.CHARGING_STARTED else EventType.CHARGING_STOPPED, null, mapOf("pct" to current.pct), at = nowMs)
+                }
+                if (previous != null && current.pct <= LocalJarvis.CHARGE_BELOW_PCT && previous.pct > LocalJarvis.CHARGE_BELOW_PCT && !current.charging) {
+                    EventLog.record(db, EventType.BATTERY_LOW, null, mapOf("pct" to current.pct), at = nowMs)
+                }
                 store.remember(current, fullSince, drain)
                 val features = Battery.features(current, drain, Battery.pluggedFullMinutes(fullSince, current.atMillis))
                 db.readingDao().put(ReadingRow(source = "device", at = nowMs, json = features.toString()))
                 queue(container, "device", "battery", features, now)
             }
         }
-        val fix = if (store.isEnabled(Sensor.LOCATION) || store.isEnabled(Sensor.PLACE)) Sensors.lastLocation(applicationContext) else null
+        val previousPlace = store.lastPlace.first()
+        // A class close enough to matter gets one fresh fix; otherwise the
+        // OS's last known one is enough and costs nothing.
+        val wantFresh = store.isEnabled(Sensor.PLACE) && classNear(db, ZonedDateTime.now())
+        val fix =
+            if (store.isEnabled(Sensor.LOCATION) || store.isEnabled(Sensor.PLACE)) {
+                if (wantFresh) Sensors.freshLocation(applicationContext) else Sensors.lastLocation(applicationContext)
+            } else null
         if (store.isEnabled(Sensor.LOCATION) && fix != null) {
             queue(container, "location", "location", fix.features(nowMs), now)
         }
         var place: String? = null
         if (store.isEnabled(Sensor.PLACE)) {
-            // The Wi-Fi name first, then a spot he named on the map. The name
-            // is looked up and forgotten; the category is what is published.
-            place =
-                store.placeFor(Sensors.currentSsid(applicationContext))
-                    ?: fix?.takeIf { nowMs - it.atMillis < 30 * 60_000L }?.let { store.spotFor(it.lat, it.lon)?.place }
-            if (place != null) {
+            // The Wi-Fi name he named, then a spot he named, then recent history.
+            // The name is looked up and forgotten; the category is what is published.
+            val wifi = Sensors.currentSsid(applicationContext)
+            val wifiPlaces = store.places.first()
+            val resolved = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, store.spots.first(), previousPlace)
+            place = resolved?.place
+            if (place != null && resolved.basis != "history") {
                 store.rememberPlace(place, nowMs)
                 val features = JsonObject(mapOf("place" to JsonPrimitive(place)))
                 db.readingDao().put(ReadingRow(source = "place", at = nowMs, json = features.toString()))
                 queue(container, "place", "place", features, now)
             }
+            if (previousPlace?.first != place && place != null) {
+                EventLog.record(db, EventType.PLACE_CHANGED, place, mapOf("from" to previousPlace?.first, "basis" to resolved?.basis), at = nowMs)
+                previousPlace?.first?.let { EventLog.record(db, EventType.LEFT_PLACE, it, mapOf("to" to place), at = nowMs) }
+                EventLog.record(db, EventType.ARRIVED_PLACE, place, mapOf("from" to previousPlace?.first), at = nowMs)
+            }
+            // A network he has not named: worth asking about once he has dwelt on it.
+            if (wifi != null && wifi !in wifiPlaces) {
+                val existing = db.placeCandidateDao().byName(wifi)
+                val row = PlaceResolver.candidate(existing, wifi, fix, nowMs)
+                db.placeCandidateDao().put(row)
+                if (PlaceResolver.worthAsking(row, nowMs) && (existing == null || !PlaceResolver.worthAsking(existing, nowMs))) {
+                    EventLog.record(db, EventType.PLACE_CANDIDATE, wifi, mapOf("samples" to row.samples), at = nowMs)
+                }
+            }
+            // Trips, from the place log, for "leave by".
+            val after = db.travelDao().lastDepartedAt() ?: 0L
+            val log = db.readingDao().since("place", maxOf(after - 4 * 60 * 60_000L, nowMs - 7L * 24 * 60 * 60_000L)).mapNotNull { row ->
+                runCatching { kotlinx.serialization.json.Json.parseToJsonElement(row.json) as JsonObject }.getOrNull()?.get("place")?.jsonPrimitive?.content?.let { row.at to it }
+            }
+            for (trip in TravelTimeEstimator.transitions(log, ZonedDateTime.now().zone, after)) db.travelDao().put(trip)
         }
         var screenOn: Boolean? = null
         var screenOnMinutes: Int? = null
         if (store.isEnabled(Sensor.SCREEN)) {
             val screen = Sensors.readScreen(applicationContext, nowMs)
             screenOn = (screen["screen_on"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull()
+            val wasOn = db.readingDao().since("screen", nowMs - 60 * 60_000L).lastOrNull()?.let { row ->
+                runCatching { kotlinx.serialization.json.Json.parseToJsonElement(row.json) as JsonObject }.getOrNull()?.get("screen_on")?.jsonPrimitive?.content?.toBooleanStrictOrNull()
+            }
+            if (screenOn != null && wasOn != null && wasOn != screenOn) {
+                EventLog.record(db, if (screenOn) EventType.SCREEN_ON else EventType.SCREEN_OFF, null, emptyMap(), at = nowMs)
+            }
             screenOnMinutes = (screen["screen_on_minutes"] as? JsonPrimitive)?.content?.toIntOrNull()
             val usage = Sensors.readUsage(applicationContext) ?: JsonObject(emptyMap())
             val features = JsonObject(screen + usage)
@@ -108,35 +154,10 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
         db.readingDao().prune(nowMs - 14L * 24 * 60 * 60_000L)
 
-        // --- decide, here ---------------------------------------------------------
+        // --- decide, here, from the one context ------------------------------------
         val zoned = ZonedDateTime.now()
-        val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
-        val routine = store.routine.first()
-        // Tonight's bedtime belongs to the day that started this morning; after
-        // midnight it is still "last night's" until the wake time.
-        val night = if (zoned.toLocalTime() < LocalTime.of(4, 0)) zoned.toLocalDate().minusDays(1) else zoned.toLocalDate()
-        val situation =
-            Situation(
-                now = zoned,
-                battery = reading,
-                drainPctPerHour = drain,
-                drainHistory = drainHistory(db, nowMs),
-                knownSockets = knownSockets(db, nowMs),
-                place = place ?: store.lastPlace.first()?.takeIf { nowMs - it.second < 45 * 60_000L }?.first,
-                screenOn = screenOn ?: Sensors.readScreen(applicationContext, nowMs)["screen_on"]?.let { (it as? JsonPrimitive)?.content?.toBooleanStrictOrNull() },
-                screenOnMinutes = screenOnMinutes,
-                slots = slots,
-                money =
-                    if (store.isEnabled(Sensor.MPESA)) {
-                        val ledger = db.ledgerDao().since(nowMs - 60L * 24 * 60 * 60_000L)
-                        if (ledger.isEmpty()) null else Money.summary(ledger, zoned, store.budgets.first())
-                    } else null,
-                routine = routine,
-                bedtime = RoutinePlanner.bedtime(routine, slots, night, zoned.zone),
-                wake = RoutinePlanner.wakeTime(routine, slots, zoned.toLocalDate(), zoned.zone),
-                lastInteractiveAt = Sensors.lastInteractiveAt(applicationContext, nowMs),
-                nagsEnabled = store.nagsEnabled.first(),
-            )
+        val ctx = container.context.build(zoned, FreshSignals(battery = reading, drainPctPerHour = drain, place = place, screenOn = screenOn, screenOnMinutes = screenOnMinutes))
+        val situation = ctx.situation()
         val history = db.decisionDao().spokenSince(nowMs - 31L * 24 * 60 * 60_000L)
         val decision = LocalJarvis.decide(situation, history)
         db.decisionDao().put(
@@ -154,10 +175,40 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         )
         if (decision.speaks) {
             NudgeNotifier.show(applicationContext, decision.id, decision.action, decision.reasons, decision.urgent)
+            EventLog.record(db, EventType.JARVIS_SPOKE, decision.id, mapOf("action" to decision.action, "urgent" to decision.urgent), at = nowMs)
         }
         db.decisionDao().prune(nowMs - 45L * 24 * 60 * 60_000L)
-        // The next moment the routine cares about, to the minute.
-        RoutineAlarms.schedule(applicationContext, RoutineAlarms.next(situation, decision))
+
+        // --- the interventions: one state, one text, everywhere ---------------------
+        val interventionDao = db.interventionDao()
+        val liveIds = ctx.interventions.map { it.id }.toSet()
+        for (intervention in ctx.interventions) {
+            val existing = interventionDao.byId(intervention.id)
+            val result = InterventionEngine.reconcile(intervention, existing, zoned)
+            if (existing?.status != intervention.status) {
+                val type = if (intervention.type == com.jarvis.app.brain.Intervention.TYPE_BUDGET) EventType.BUDGET_BAND else EventType.CLASS_STATE
+                EventLog.record(db, type, intervention.id, mapOf("state" to intervention.status, "place" to ctx.place, "level" to result.row.level), outcome = intervention.outcome, at = nowMs)
+            }
+            interventionDao.put(result.row)
+            if (result.notify) {
+                InterventionNotifier.show(applicationContext, result.intervention)
+                EventLog.record(db, EventType.INTERVENTION_SHOWN, intervention.id, mapOf("level" to result.row.level, "status" to intervention.status), at = nowMs)
+                runCatching { container.watch.show(result.intervention) }
+            }
+            if (result.cancel) InterventionNotifier.cancel(applicationContext, intervention.id)
+        }
+        // Anything open that the context no longer produces is over: resolved without a word.
+        for (row in interventionDao.open()) {
+            if (row.id !in liveIds && row.type == com.jarvis.app.brain.Intervention.TYPE_CLASS) {
+                interventionDao.put(row.copy(outcome = row.outcome ?: "resolved", updatedAt = nowMs))
+                InterventionNotifier.cancel(applicationContext, row.id)
+            }
+        }
+        interventionDao.prune(nowMs - 30L * 24 * 60 * 60_000L)
+        EventLog.prune(db, nowMs)
+
+        // The next moment the routine or the timetable cares about, to the minute.
+        RoutineAlarms.schedule(applicationContext, RoutineAlarms.next(situation, decision, ScheduleEngine.ticks(ctx.nextClass, zoned)))
 
         // --- and tell the Dell, if it is there --------------------------------------
         try {
@@ -175,37 +226,10 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         return Result.success()
     }
 
-    /** Drain readings from the last week, today's excluded — a baseline that includes today judges nothing. */
-    private suspend fun drainHistory(db: com.jarvis.app.data.local.JarvisDatabase, nowMs: Long): List<Double> =
-        db.readingDao()
-            .since("device", nowMs - 7L * 24 * 60 * 60_000L)
-            .filter { it.at < nowMs - 24L * 60 * 60_000L }
-            .mapNotNull { row ->
-                runCatching { kotlinx.serialization.json.Json.parseToJsonElement(row.json) as JsonObject }.getOrNull()
-                    ?.get("drain_pct_per_hour")?.jsonPrimitive?.doubleOrNull
-            }
-            .filter { it > 0 }
-
-    /** Places the phone was charging at, by a place reading in the half hour before. */
-    private suspend fun knownSockets(db: com.jarvis.app.data.local.JarvisDatabase, nowMs: Long): List<String> {
-        val since = nowMs - 30L * 24 * 60 * 60_000L
-        val places = db.readingDao().since("place", since)
-        val devices = db.readingDao().since("device", since)
-        val counts = mutableMapOf<String, Int>()
-        for (d in devices) {
-            val charging =
-                runCatching { kotlinx.serialization.json.Json.parseToJsonElement(d.json) as JsonObject }.getOrNull()
-                    ?.get("charging")?.jsonPrimitive?.content == "true"
-            if (!charging) continue
-            val place =
-                places.lastOrNull { it.at <= d.at && d.at - it.at <= 30 * 60_000L }?.let { p ->
-                    runCatching { kotlinx.serialization.json.Json.parseToJsonElement(p.json) as JsonObject }.getOrNull()
-                        ?.get("place")?.jsonPrimitive?.content
-                } ?: continue
-            if (place == "UNKNOWN") continue
-            counts[place] = (counts[place] ?: 0) + 1
-        }
-        return counts.entries.sortedByDescending { it.value }.map { it.key }
+    /** A class within ninety minutes, or in progress: worth a fresh fix. */
+    private suspend fun classNear(db: com.jarvis.app.data.local.JarvisDatabase, now: ZonedDateTime): Boolean {
+        val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+        return ScheduleEngine.today(slots, now).any { it.end.isAfter(now) && it.start.isBefore(now.plusMinutes(90)) }
     }
 
     private suspend fun queue(

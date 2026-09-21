@@ -1,0 +1,187 @@
+package com.jarvis.app.brain
+
+import android.content.Context
+import com.jarvis.app.data.local.ReadingRow
+import com.jarvis.app.di.AppContainer
+import com.jarvis.app.sensors.BatteryReading
+import com.jarvis.app.sensors.Money
+import com.jarvis.app.sensors.RoutinePlanner
+import com.jarvis.app.sensors.Sensor
+import com.jarvis.app.sensors.Sensors
+import java.time.LocalTime
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.temporal.IsoFields
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * What a caller already read this tick, so the engine does not read it twice.
+ * The sensor worker fills this in; the screen leaves it empty and the engine
+ * reads what the store and the OS have.
+ */
+data class FreshSignals(
+    val battery: BatteryReading? = null,
+    val drainPctPerHour: Double? = null,
+    val place: String? = null,
+    val screenOn: Boolean? = null,
+    val screenOnMinutes: Int? = null,
+)
+
+/**
+ * Builds [JarvisContext] (§1): one read of Room, the sensor store and the
+ * OS, then the derived facts — the place by [PlaceResolver], the class by
+ * [ScheduleEngine], the interventions by [InterventionEngine]. Cheap enough
+ * to run on every screen refresh and every worker tick.
+ */
+class ContextEngine(private val container: AppContainer, private val appContext: Context) {
+
+    suspend fun build(now: ZonedDateTime = ZonedDateTime.now(), fresh: FreshSignals = FreshSignals()): JarvisContext {
+        val db = container.database
+        val store = container.sensors
+        val nowMs = now.toInstant().toEpochMilli()
+
+        // --- signals ---------------------------------------------------------------------
+        val battery = fresh.battery ?: runCatching { store.lastReading.first() }.getOrNull()?.takeIf { nowMs - it.atMillis < 60 * 60_000L }
+        val drain = fresh.drainPctPerHour ?: runCatching { store.lastDrainPctPerHour.first() }.getOrNull()
+        val placeOn = store.isEnabled(Sensor.PLACE)
+        val wifi = if (placeOn) runCatching { Sensors.currentSsid(appContext) }.getOrNull() else null
+        val fix = if (placeOn || store.isEnabled(Sensor.LOCATION)) runCatching { Sensors.lastLocation(appContext) }.getOrNull() else null
+        val lastPlace = runCatching { store.lastPlace.first() }.getOrNull()
+        val resolved =
+            fresh.place?.let { ResolvedPlace(it, "fresh", nowMs) }
+                ?: if (placeOn) PlaceResolver.resolve(nowMs, wifi, store.places.first(), fix, store.spots.first(), lastPlace) else null
+        val screen = if (fresh.screenOn == null) Sensors.readScreen(appContext, nowMs) else null
+        val screenOn = fresh.screenOn ?: (screen?.get("screen_on") as? JsonPrimitive)?.content?.toBooleanStrictOrNull()
+        val screenOnMinutes = fresh.screenOnMinutes ?: (screen?.get("screen_on_minutes") as? JsonPrimitive)?.content?.toIntOrNull()
+        val lastInteractive = if (store.isEnabled(Sensor.SCREEN)) Sensors.lastInteractiveAt(appContext, nowMs) else null
+
+        // --- commitments -----------------------------------------------------------------
+        val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+        val deadlines = runCatching { db.academicDao().assessments() }.getOrDefault(emptyList())
+        val reminders = runCatching { db.reminderDao().upcoming(nowMs) }.getOrDefault(emptyList()).distinctBy { it.title to it.fireAt }
+        val tasks = runCatching { db.taskDao().pending() }.getOrDefault(emptyList())
+
+        // --- routine ---------------------------------------------------------------------
+        val routine = store.routine.first()
+        val night = if (now.toLocalTime() < LocalTime.of(4, 0)) now.toLocalDate().minusDays(1) else now.toLocalDate()
+        val routineToday = RoutinePlanner.day(routine, slots, now.toLocalDate(), now.zone)
+        val workout = routine.gymSplit[now.dayOfWeek]
+        val session = runCatching { db.workoutDao().byDate(now.toLocalDate().toString()) }.getOrNull()
+        val ticks = session?.let { csv(it.completed) } ?: runCatching { store.gymDone(now.toLocalDate()).first() }.getOrDefault(emptySet())
+        val skips = session?.let { csv(it.skipped) } ?: emptySet()
+
+        // --- money -----------------------------------------------------------------------
+        val budgets = store.budgets.first()
+        val money =
+            if (store.isEnabled(Sensor.MPESA)) {
+                val ledger = runCatching { db.ledgerDao().since(nowMs - 60L * 24 * 60 * 60_000L) }.getOrDefault(emptyList())
+                if (ledger.isEmpty()) null else Money.summary(ledger, now, budgets)
+            } else null
+
+        // --- derived ---------------------------------------------------------------------
+        val travel = runCatching { db.travelDao().recent() }.getOrDefault(emptyList())
+        val placeLog = placeLog(db, nowMs)
+        val responses =
+            runCatching { db.interventionDao().open() }.getOrDefault(emptyList()).mapNotNull { row -> row.response?.let { row.id to it } }.toMap()
+        val nextClass =
+            ScheduleEngine.current(
+                slots = slots,
+                now = now,
+                place = resolved?.place,
+                placeAt = resolved?.at,
+                travelHistory = travel,
+                responses = responses,
+                departurePlaceOf = { slot -> placeAround(placeLog, slot.start.minusMinutes(60).toInstant().toEpochMilli()) },
+                prepareMinutes = BehaviorAnalytics.prepareMinutes(runCatching { db.eventDao().ofType(EventType.CLASS_STATE, nowMs - 60L * 86_400_000L) }.getOrDefault(emptyList())),
+            )
+        val interventions =
+            listOfNotNull(
+                nextClass?.let { InterventionEngine.forClass(it, resolved?.place, now) },
+                money?.let { InterventionEngine.forBudget("day", it.today, now.toLocalDate().toString()) },
+                money?.let { InterventionEngine.forBudget("week", it.week, "${now.get(IsoFields.WEEK_BASED_YEAR)}-W${now.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}") },
+            )
+
+        return JarvisContext(
+            now = now,
+            place = resolved?.place,
+            placeAt = resolved?.at,
+            wifi = wifi,
+            fix = fix,
+            battery = battery,
+            drainPctPerHour = drain,
+            drainHistory = drainHistory(db, nowMs),
+            knownSockets = knownSockets(db, nowMs),
+            screenOn = screenOn,
+            screenOnMinutes = screenOnMinutes,
+            lastInteractiveAt = lastInteractive,
+            slots = slots,
+            deadlines = deadlines,
+            reminders = reminders,
+            tasks = tasks,
+            routine = routine,
+            wake = RoutinePlanner.wakeTime(routine, slots, now.toLocalDate(), now.zone),
+            bedtime = RoutinePlanner.bedtime(routine, slots, night, now.zone),
+            routineToday = routineToday,
+            workout = workout,
+            gymTicks = ticks,
+            gymSkips = skips,
+            gymSession = session,
+            money = money,
+            budgets = budgets,
+            travelHistory = travel,
+            nextClass = nextClass,
+            interventions = interventions,
+            watch = runCatching { container.watch.state() }.getOrDefault(com.jarvis.app.watch.WatchState()),
+            nagsEnabled = store.nagsEnabled.first(),
+        )
+    }
+
+    /** Today's place readings as (at, place), oldest first. */
+    private suspend fun placeLog(db: com.jarvis.app.data.local.JarvisDatabase, nowMs: Long): List<Pair<Long, String>> =
+        runCatching { db.readingDao().since("place", nowMs - 24L * 60 * 60_000L) }
+            .getOrDefault(emptyList())
+            .mapNotNull { row -> placeOf(row)?.let { row.at to it } }
+
+    /** The place on record nearest [atMs], within an hour either side. */
+    private fun placeAround(log: List<Pair<Long, String>>, atMs: Long): String? =
+        log.filter { kotlin.math.abs(it.first - atMs) <= 60 * 60_000L }.minByOrNull { kotlin.math.abs(it.first - atMs) }?.second
+
+    private fun placeOf(row: ReadingRow): String? =
+        runCatching { Json.parseToJsonElement(row.json) as JsonObject }.getOrNull()?.get("place")?.jsonPrimitive?.content?.takeIf { it != "UNKNOWN" }
+
+    private fun csv(raw: String): Set<Int> = raw.split(',').mapNotNull { it.trim().toIntOrNull() }.toSet()
+
+    /** Drain readings from the last week, today excluded — a baseline that includes today judges nothing. */
+    private suspend fun drainHistory(db: com.jarvis.app.data.local.JarvisDatabase, nowMs: Long): List<Double> =
+        runCatching { db.readingDao().since("device", nowMs - 7L * 24 * 60 * 60_000L) }
+            .getOrDefault(emptyList())
+            .filter { it.at < nowMs - 24L * 60 * 60_000L }
+            .mapNotNull { row ->
+                runCatching { Json.parseToJsonElement(row.json) as JsonObject }.getOrNull()?.get("drain_pct_per_hour")?.jsonPrimitive?.doubleOrNull
+            }
+            .filter { it > 0 }
+
+    /** Places the phone was charging at, by a place reading in the half hour before. */
+    private suspend fun knownSockets(db: com.jarvis.app.data.local.JarvisDatabase, nowMs: Long): List<String> {
+        val since = nowMs - 30L * 24 * 60 * 60_000L
+        val places = runCatching { db.readingDao().since("place", since) }.getOrDefault(emptyList())
+        val devices = runCatching { db.readingDao().since("device", since) }.getOrDefault(emptyList())
+        val counts = mutableMapOf<String, Int>()
+        for (d in devices) {
+            val charging = runCatching { Json.parseToJsonElement(d.json) as JsonObject }.getOrNull()?.get("charging")?.jsonPrimitive?.content == "true"
+            if (!charging) continue
+            val place = places.lastOrNull { it.at <= d.at && d.at - it.at <= 30 * 60_000L }?.let { placeOf(it) } ?: continue
+            counts[place] = (counts[place] ?: 0) + 1
+        }
+        return counts.entries.sortedByDescending { it.value }.map { it.key }
+    }
+
+    companion object {
+        val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+    }
+}
