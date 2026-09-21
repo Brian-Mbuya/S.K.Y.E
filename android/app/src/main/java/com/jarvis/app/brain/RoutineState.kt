@@ -40,11 +40,11 @@ object RoutineEngine {
         val bedtime = ctx.bedtime
         val wake = ctx.wake
         if (bedtime != null && wake != null && inNight(t, bedtime, wake)) return RoutineState.SLEEP_WINDOW
-        if (ctx.routine.enabled && t >= ctx.routine.windDown) return RoutineState.WINDING_DOWN
+        ctx.routine.windDown?.let { if (ctx.routine.enabled && t >= it) return RoutineState.WINDING_DOWN }
         if (ctx.revisionLive && (place == "LIBRARY" || place == null || place in ScheduleEngine.ON_CAMPUS)) return RoutineState.STUDYING
         if (place != null && place in ScheduleEngine.ON_CAMPUS) return RoutineState.AT_CAMPUS
         if (place == "HOME" || place == "HOSTEL") {
-            if (ctx.routine.enabled && t >= ctx.routine.supperPrep) return RoutineState.RESTING
+            ctx.routine.supperPrep?.let { if (ctx.routine.enabled && t >= it) return RoutineState.RESTING }
             if (wake != null && t < wake.plusMinutes(60)) return RoutineState.AWAKE
             return RoutineState.AT_HOME
         }
