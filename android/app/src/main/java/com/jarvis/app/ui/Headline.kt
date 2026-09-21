@@ -152,11 +152,16 @@ object Headlines {
             )
         }
 
-    /** The routine's items for today and the next two days, still to come. */
-    fun routine(routine: Routine, slots: List<CachedSlot>, now: ZonedDateTime): List<Commitment> =
+    /**
+     * The routine's items for today and the next two days, still to come.
+     * The routine says "hostel" for meals and sleep; when the phone says he
+     * is at home, that is where they are.
+     */
+    fun routine(routine: Routine, slots: List<CachedSlot>, now: ZonedDateTime, home: String? = null): List<Commitment> =
         (0L..2L).flatMap { offset ->
             RoutinePlanner.day(routine, slots, now.toLocalDate().plusDays(offset), now.zone).map { item ->
-                Commitment(Commitment.Kind.ROUTINE, item.title, item.start, item.end, item.place, item.note, item.exercises, item.key)
+                val place = if (item.place == "HOSTEL" && home == "HOME") "HOME" else item.place
+                Commitment(Commitment.Kind.ROUTINE, item.title, item.start, item.end, place, item.note, item.exercises, item.key)
             }
         }
             .filter { it.end?.isAfter(now) ?: it.start.isAfter(now) }
@@ -168,8 +173,9 @@ object Headlines {
         deadlines: List<CachedAssessment>,
         now: ZonedDateTime,
         routine: Routine? = null,
+        home: String? = null,
     ): List<Commitment> =
-        (classes(slots, now) + reminders(reminders, now) + deadlines(deadlines, now) + (routine?.let { routine(it, slots, now) } ?: emptyList()))
+        (classes(slots, now) + reminders(reminders, now) + deadlines(deadlines, now) + (routine?.let { routine(it, slots, now, home) } ?: emptyList()))
             .sortedBy { it.start }
 
     /**

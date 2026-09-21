@@ -6,6 +6,7 @@ import com.jarvis.app.brain.ClassState
 import com.jarvis.app.brain.EventLog
 import com.jarvis.app.brain.EventType
 import com.jarvis.app.brain.ExerciseLine
+import com.jarvis.app.brain.Guidance
 import com.jarvis.app.brain.GymSession
 import com.jarvis.app.brain.Intervention
 import com.jarvis.app.brain.InterventionAction
@@ -140,6 +141,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private var dismissed: Set<String> = emptySet()
     private var candidates: List<PlaceCandidateRow> = emptyList()
     private var answered: Map<String, String> = emptyMap()
+    private var eventsToday: List<com.jarvis.app.data.local.EventRow> = emptyList()
+    private var workouts: List<com.jarvis.app.data.local.WorkoutRow> = emptyList()
 
     private suspend fun auth() = "Bearer ${container.settings.token.first()}"
 
@@ -166,6 +169,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         decisions = runCatching { db.decisionDao().since(now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()) }.getOrDefault(emptyList())
         candidates = runCatching { db.placeCandidateDao().pending() }.getOrDefault(emptyList()).filter { PlaceResolver.worthAsking(it, nowMs) }
         answered = runCatching { db.interventionDao().open() }.getOrDefault(emptyList()).mapNotNull { r -> r.response?.let { r.id to it } }.toMap()
+        eventsToday = runCatching { db.eventDao().since(now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()) }.getOrDefault(emptyList())
+        workouts = runCatching { db.workoutDao().recent(30) }.getOrDefault(emptyList())
         render(built)
     }
 
@@ -248,7 +253,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     private suspend fun render(ctx: JarvisContext) {
         val now = ctx.now
-        val commitments = Headlines.upcoming(ctx.slots, ctx.reminders, ctx.deadlines, now, ctx.routine)
+        val commitments = Headlines.upcoming(ctx.slots, ctx.reminders, ctx.deadlines, now, ctx.routine, ctx.place)
         val statusRows = runCatching { container.database.syncStateDao().all() }.getOrDefault(emptyList())
         val pending = runCatching { container.outbox.pendingCount() }.getOrDefault(0)
         val wake = RoutinePlanner.wakeTime(ctx.routine, ctx.slots, now.toLocalDate().plusDays(1), now.zone)
@@ -265,7 +270,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 tomorrow = Headlines.tomorrow(commitments, now).map { row(ctx, it) },
                 tomorrowNote = "up at ${wake.format(DateTimeFormatter.ofPattern("HH:mm"))}",
                 ahead = Headlines.ahead(commitments, now).map { row(ctx, it, dated = true) },
-                jarvisLine = Headlines.jarvisLineLocal(decisions, now),
+                jarvisLine = Guidance.dayLine(ctx, eventsToday, decisions),
                 money = ctx.money,
                 moneyDayLine = ctx.money?.let { InterventionEngine.budgetLine("day", it.today) } ?: "",
                 moneyWeekLine = ctx.money?.let { InterventionEngine.budgetLine("week", it.week) } ?: "",
@@ -314,7 +319,13 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
         val next = commitments.firstOrNull { it.start.isAfter(ctx.now) }
         val leaveAt = if (next != null && next.kind == Commitment.Kind.CLASS && cls != null && next.title == cls.code && next.start.toLocalDate() == cls.start.toLocalDate()) cls.leaveAt else null
-        return Headlines.nextUp(commitments, ctx.now, ctx.place, leaveAt)
+        val card = Headlines.nextUp(commitments, ctx.now, ctx.place, leaveAt)
+        // A routine item's note ("up at 05:45") gives way to what the data says
+        // about it: why that wake, how much sleep, whether the phone lasts.
+        val guidance = if (next?.kind == Commitment.Kind.ROUTINE) Guidance.forRoutine(ctx, next.key, workouts) else null
+        if (guidance == null) return card
+        val then = card.consequence.let { c -> if (c.startsWith("Then ")) c else c.substringAfter(". Then ", "").let { if (it.isBlank()) "" else "Then $it" } }
+        return card.copy(consequence = listOf(guidance, then).filter { it.isNotBlank() }.joinToString(" "))
     }
 
     /**

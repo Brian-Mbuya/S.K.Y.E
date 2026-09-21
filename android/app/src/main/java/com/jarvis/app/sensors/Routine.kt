@@ -256,12 +256,19 @@ object RoutinePlanner {
             else wake.plusMinutes(routine.breakfastAfterWakeMinutes.toLong())
         busy.firstOrNull()?.start?.let { first -> if (breakfast.plusMinutes(20) > first) breakfast = maxOf(first.minusMinutes(30), wake.plusMinutes(15)) }
         items += RoutineItem("breakfast", "Breakfast", at(breakfast), null, routine.places["breakfast"])
+        // Lunch: one o'clock, or around the class that sits on it — before a
+        // class that starts then, after one that ends by three.
+        var lunch = LocalTime.of(13, 0)
+        busy.firstOrNull { it.start <= lunch && it.end > lunch }?.let { c ->
+            lunch = if (c.start >= LocalTime.of(12, 30)) c.start.minusMinutes(40) else if (c.end <= LocalTime.of(15, 0)) c.end.plusMinutes(15) else c.start.minusMinutes(40)
+        }
+        items += RoutineItem("lunch", "Lunch", at(lunch), null, null)
         // Supper: the prep time, or after a class that runs past it.
         var supper = routine.supperPrep
         busy.firstOrNull { it.start <= supper && it.end > supper }?.let { supper = it.end.plusMinutes(15) }
         items += RoutineItem("supper", "Supper", at(supper), null, routine.places["supper"])
         // Revision: the longest free window left.
-        val taken = listOfNotNull(gym, breakfast to breakfast.plusMinutes(30), supper to supper.plusMinutes(60))
+        val taken = listOfNotNull(gym, breakfast to breakfast.plusMinutes(30), lunch to lunch.plusMinutes(40), supper to supper.plusMinutes(60))
         revisionWindow(routine, slots, day, zone, taken)?.let { items += RoutineItem("revision", "Revision", at(it.first), at(it.second), routine.places["revision"]) }
         items += RoutineItem("wind_down", "Wind down", at(routine.windDown), null, null, "phone down, tomorrow ready")
         val bed = bedtime(routine, slots, day, zone)

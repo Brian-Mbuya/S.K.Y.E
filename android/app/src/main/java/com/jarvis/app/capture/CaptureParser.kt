@@ -37,6 +37,8 @@ data class Capture(
     val time: LocalTime?,
     /** Short label for the chip: "Fri", "Tomorrow", "17/10". */
     val dayLabel: String?,
+    /** "morning" / "afternoon" / "evening" / "night", when he said one and no clock time. */
+    val daypart: String? = null,
 )
 
 object CaptureParser {
@@ -95,6 +97,8 @@ object CaptureParser {
         Regex("""\b(?:(next|this)\s+)?(today|tonight|tomorrow|${DAYS.keys.joinToString("|")})\b""")
 
     private val STOPWORDS = setOf("at", "on", "in", "by", "for", "the", "today", "tonight", "tomorrow", "me", "remind me", "remind me to")
+    // "this evening", "in the morning", "tonight": a part of the day, when no clock time is given.
+    private val DAYPART = Regex("""\b(?:(?:this|in the|the)\s+)?(morning|afternoon|evening|tonight|night)\b""")
 
     private fun monthOf(word: String): Int = MONTHS.indexOfFirst { it.startsWith(word.take(3)) } + 1
 
@@ -243,6 +247,14 @@ object CaptureParser {
             }
         }
 
+        var daypart: String? = null
+        if (time == null) {
+            DAYPART.find(low)?.let { m ->
+                daypart = if (m.groupValues[1] == "tonight") "night" else m.groupValues[1]
+                strip += m.range
+            }
+        }
+
         var deadlineKind: String? = null
         DEADLINE_WORDS.find(low)?.let { m ->
             deadlineKind =
@@ -261,7 +273,7 @@ object CaptureParser {
             when {
                 remove != null -> CaptureKind.REMOVE
                 deadlineKind != null -> CaptureKind.DEADLINE
-                time != null || wake || REMIND.containsMatchIn(low) -> CaptureKind.REMINDER
+                time != null || wake || daypart != null || REMIND.containsMatchIn(low) -> CaptureKind.REMINDER
                 else -> CaptureKind.TASK
             }
 
@@ -300,6 +312,7 @@ object CaptureParser {
             date = date,
             time = time,
             dayLabel = dayLabel,
+            daypart = daypart,
         )
     }
 }
