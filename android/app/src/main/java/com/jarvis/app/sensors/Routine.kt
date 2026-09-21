@@ -14,17 +14,10 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Brian's stated routine (2026-09-20, `server/profile/brian-routine-seed.json`),
- * turned into the day's commitments by rule.
+ * Optional personal routine configuration.
  *
- * The routine is a prior he typed once: gym six mornings a week, breakfast
- * and supper daily, one revision window a day, a wake target and a wind-down.
- * Classes are facts and win; everything here bends around them the way the
- * seed says it should — gym moves when a 07:00 class makes the early window
- * impractical, breakfast comes before the first commitment, supper waits for
- * a class that runs past 17:30, revision takes the longest free window.
- *
- * Pure Kotlin so a week can be laid out on the JVM and argued with.
+ * Jarvis ships with no assumed lifestyle routine. A routine becomes active
+ * only after explicit user/server input.
  */
 /**
  * One session of the split: its name, the exercises in order, and any
@@ -33,44 +26,22 @@ import kotlinx.serialization.json.jsonPrimitive
 data class Workout(val name: String, val exercises: List<String>, val targets: Map<String, String> = emptyMap())
 
 data class Routine(
-    val gymDays: Set<DayOfWeek> = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY, DayOfWeek.SATURDAY),
-    /** Push / Pull / Legs + Core, twice a week each; Sunday rest. */
-    val gymSplit: Map<DayOfWeek, Workout> = DEFAULT_SPLIT,
+    val enabled: Boolean = false,
+    val gymDays: Set<DayOfWeek> = emptySet(),
+    val gymSplit: Map<DayOfWeek, Workout> = emptyMap(),
     val gymStart: LocalTime = LocalTime.of(6, 0),
     val gymMinutes: Int = 60,
     val wakeTarget: LocalTime = LocalTime.of(6, 30),
     val breakfastAfterWakeMinutes: Int = 45,
     val supperPrep: LocalTime = LocalTime.of(17, 30),
-    val revisionMinutes: Int = 120,
+    val revisionMinutes: Int = 0,
     val windDown: LocalTime = LocalTime.of(21, 30),
     /** The latest he should be asleep; earlier when tomorrow starts early. */
     val bedtimeLatest: LocalTime = LocalTime.of(23, 0),
     val sleepHours: Double = 7.5,
-    val places: Map<String, String> =
-        mapOf("gym" to "GYM", "breakfast" to "HOSTEL", "supper" to "HOSTEL", "sleep" to "HOSTEL", "revision" to "LIBRARY"),
+    val places: Map<String, String> = emptyMap(),
 ) {
     companion object {
-        val PUSH =
-            Workout(
-                "Push",
-                listOf("Bench press", "Incline dumbbell press", "Seated dumbbell shoulder press", "Lateral raises", "Low-cable overhead triceps extension"),
-            )
-        val PULL =
-            Workout(
-                "Pull",
-                listOf("Lat pulldown / assisted pull-ups", "Seated cable row", "Chest-supported dumbbell row", "Face pulls / reverse fly", "Dumbbell curls", "Hammer curls"),
-            )
-        val LEGS_CORE =
-            Workout(
-                "Legs + Core",
-                listOf("Squats / leg press", "Romanian deadlift", "Walking lunges", "Leg curl", "Leg extension", "Calf raises", "Hanging knee raises", "Plank"),
-            )
-        val DEFAULT_SPLIT: Map<DayOfWeek, Workout> =
-            mapOf(
-                DayOfWeek.MONDAY to PUSH, DayOfWeek.TUESDAY to PULL, DayOfWeek.WEDNESDAY to LEGS_CORE,
-                DayOfWeek.THURSDAY to PUSH, DayOfWeek.FRIDAY to PULL, DayOfWeek.SATURDAY to LEGS_CORE,
-            )
-
         /** The seed file's shape, as the Dell serves it back; anything missing keeps the default. */
         fun fromJson(raw: String): Routine {
             val json = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return Routine()
@@ -116,6 +87,7 @@ data class Routine(
             val meals = obj(json, "meals")
             val rules = obj(json, "location_rules")
             return Routine(
+                enabled = true,
                 gymDays = days,
                 gymSplit = split,
                 wakeTarget = str(morning, "wake_target")?.let { clock(it) } ?: base.wakeTarget,
@@ -169,7 +141,8 @@ object RoutinePlanner {
             .sortedBy { it.start }
 
     /** When he needs to be up: the wake target, or earlier for a 07:00 class or the gym. */
-    fun wakeTime(routine: Routine, slots: List<CachedSlot>, day: LocalDate, zone: ZoneId): LocalTime {
+    fun wakeTime(routine: Routine, slots: List<CachedSlot>, day: LocalDate, zone: ZoneId): LocalTime? {
+        if (!routine.enabled) return null
         val first = classes(slots, day, zone).firstOrNull()?.start
         var wake = routine.wakeTarget
         if (first != null && first.minusMinutes(75) < wake) wake = first.minusMinutes(75)
@@ -181,7 +154,7 @@ object RoutinePlanner {
 
     /** The gym window: the early one unless a class makes it impractical, then after that class, else none. */
     fun gymWindow(routine: Routine, slots: List<CachedSlot>, day: LocalDate, zone: ZoneId): Pair<LocalTime, LocalTime>? {
-        if (day.dayOfWeek !in routine.gymDays) return null
+        if (!routine.enabled || day.dayOfWeek !in routine.gymDays) return null
         val early = routine.gymStart to routine.gymStart.plusMinutes(routine.gymMinutes.toLong())
         val busy = classes(slots, day, zone)
         val first = busy.firstOrNull() ?: return early
@@ -216,8 +189,9 @@ object RoutinePlanner {
     }
 
     /** Bedtime tonight: the latest, or earlier so that tomorrow's wake leaves the sleep he needs. */
-    fun bedtime(routine: Routine, slots: List<CachedSlot>, tonight: LocalDate, zone: ZoneId): LocalTime {
-        val wake = wakeTime(routine, slots, tonight.plusDays(1), zone)
+    fun bedtime(routine: Routine, slots: List<CachedSlot>, tonight: LocalDate, zone: ZoneId): LocalTime? {
+        if (!routine.enabled) return null
+        val wake = wakeTime(routine, slots, tonight.plusDays(1), zone) ?: return routine.bedtimeLatest
         val needed = wake.minusMinutes((routine.sleepHours * 60).toLong())
         // wake 05:45 − 7.5 h = 22:15 the night before; a wake after 07:30 would
         // "need" a bedtime after midnight, which the latest caps.
@@ -226,6 +200,7 @@ object RoutinePlanner {
 
     /** The routine's commitments for one day, in order. */
     fun day(routine: Routine, slots: List<CachedSlot>, day: LocalDate, zone: ZoneId): List<RoutineItem> {
+        if (!routine.enabled) return emptyList()
         fun at(t: LocalTime) = day.atTime(t).atZone(zone)
         val items = mutableListOf<RoutineItem>()
         val busy = classes(slots, day, zone)
