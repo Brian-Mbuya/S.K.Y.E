@@ -184,7 +184,7 @@ class HeadlineTest {
         val cat = CachedAssessment(id = "cat", courseCode = "COSC 451", kind = "CAT", title = null, assessmentDate = "2026-09-24", dueTime = "14:00", weight = null)
         val far = CachedAssessment(id = "exam", courseCode = "COSC 434", kind = "Exam", title = null, assessmentDate = "2026-11-20", dueTime = null, weight = null)
         val call = reminder(sunday.plusDays(4).withHour(19).withMinute(0), "Call mum")
-        val all = Headlines.upcoming(week, listOf(call), listOf(cat, far), sunday, routine)
+        val all = Headlines.upcoming(week, listOf(call), listOf(cat, far), sunday, com.jarvis.app.sensors.Routine())
         val ahead = Headlines.ahead(all, sunday)
         assertEquals(listOf("COSC 451 CAT", "Call mum"), ahead.map { it.title })
         assertEquals("in 4 days", Headlines.inDays(ahead.last().start, sunday))
