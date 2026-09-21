@@ -268,7 +268,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 today = todayRows(ctx, commitments),
                 todayNote = ctx.classIntervention?.takeIf { it.outcome == "missed" || it.outcome == "skipped" }?.let { "${it.title} — ${it.body.replaceFirstChar { c -> c.lowercase() }}" } ?: "",
                 tomorrow = Headlines.tomorrow(commitments, now).map { row(ctx, it) },
-                tomorrowNote = "up at ${wake.format(DateTimeFormatter.ofPattern("HH:mm"))}",
+                tomorrowNote = wake?.let { "up at ${it.format(DateTimeFormatter.ofPattern("HH:mm"))}" } ?: "",
                 ahead = Headlines.ahead(commitments, now).map { row(ctx, it, dated = true) },
                 jarvisLine = Guidance.dayLine(ctx, eventsToday, decisions),
                 money = ctx.money,
