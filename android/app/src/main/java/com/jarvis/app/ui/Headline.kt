@@ -3,8 +3,11 @@ package com.jarvis.app.ui
 import com.jarvis.app.data.local.CachedAssessment
 import com.jarvis.app.data.local.CachedSlot
 import com.jarvis.app.data.local.DecisionRow
+import com.jarvis.app.brain.ClassChanges
 import com.jarvis.app.data.local.ReminderEventEntity
+import com.jarvis.app.data.local.ScheduleChangeRow
 import com.jarvis.app.data.remote.LearningLogDto
+import com.jarvis.app.sensors.PlanInputs
 import com.jarvis.app.sensors.Routine
 import com.jarvis.app.sensors.RoutinePlanner
 import java.time.Instant
@@ -98,25 +101,31 @@ object Headlines {
 
     private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
 
-    /** The next occurrence of every timetable slot, each in its own zone. */
-    fun classes(slots: List<CachedSlot>, now: ZonedDateTime): List<Commitment> =
-        slots.mapNotNull { slot ->
-            val zone = runCatching { ZoneId.of(slot.tz) }.getOrNull() ?: now.zone
-            val start = runCatching { LocalTime.parse(slot.startTime) }.getOrNull() ?: return@mapNotNull null
-            val end = runCatching { LocalTime.parse(slot.endTime) }.getOrNull() ?: start.plusHours(1)
-            val local = now.withZoneSameInstant(zone)
-            val daysAhead = Math.floorMod(slot.weekday - (local.dayOfWeek.value - 1), 7)
-            var day = local.toLocalDate().plusDays(daysAhead.toLong())
-            // A class that ended earlier today is next week's; one running now is now.
-            if (daysAhead == 0 && !day.atTime(end).atZone(zone).isAfter(local)) day = day.plusWeeks(1)
-            Commitment(
-                kind = Commitment.Kind.CLASS,
-                title = slot.courseCode,
-                start = day.atTime(start).atZone(zone),
-                end = day.atTime(end).atZone(zone),
-                venue = slot.venue,
-            )
+    /**
+     * The next occurrence of every timetable slot, each in its own zone,
+     * with the changes he accepted applied day by day: a cancelled class
+     * is next week's, a moved one starts when the message said, an extra
+     * one appears on its day.
+     */
+    fun classes(slots: List<CachedSlot>, now: ZonedDateTime, changes: List<ScheduleChangeRow> = emptyList()): List<Commitment> {
+        val seen = mutableSetOf<String>()
+        val out = mutableListOf<Commitment>()
+        for (offset in 0L..7L) {
+            val day = now.toLocalDate().plusDays(offset)
+            for (slot in ClassChanges.apply(slots, day, changes)) {
+                if (slot.weekday != day.dayOfWeek.value - 1 || slot.id in seen) continue
+                val zone = runCatching { ZoneId.of(slot.tz) }.getOrNull() ?: now.zone
+                val start = runCatching { LocalTime.parse(slot.startTime) }.getOrNull() ?: continue
+                val end = runCatching { LocalTime.parse(slot.endTime) }.getOrNull() ?: start.plusHours(1)
+                val endsAt = day.atTime(end).atZone(zone)
+                // A class that ended earlier today is next week's; one running now is now.
+                if (!endsAt.isAfter(now)) continue
+                seen += slot.id
+                out += Commitment(kind = Commitment.Kind.CLASS, title = slot.courseCode, start = day.atTime(start).atZone(zone), end = endsAt, venue = slot.venue)
+            }
         }
+        return out
+    }
 
     /**
      * Only the reminders he set. The window also holds the class and deadline
@@ -157,9 +166,10 @@ object Headlines {
      * The routine says "hostel" for meals and sleep; when the phone says he
      * is at home, that is where they are.
      */
-    fun routine(routine: Routine, slots: List<CachedSlot>, now: ZonedDateTime, home: String? = null): List<Commitment> =
+    fun routine(routine: Routine, slots: List<CachedSlot>, now: ZonedDateTime, home: String? = null, plan: PlanInputs = PlanInputs(), changes: List<ScheduleChangeRow> = emptyList()): List<Commitment> =
         (0L..2L).flatMap { offset ->
-            RoutinePlanner.day(routine, slots, now.toLocalDate().plusDays(offset), now.zone).map { item ->
+            val date = now.toLocalDate().plusDays(offset)
+            RoutinePlanner.day(routine, ClassChanges.apply(slots, date, changes), date, now.zone, plan.focus, plan.choreDoneOn).map { item ->
                 val place = if (item.place == "HOSTEL" && home == "HOME") "HOME" else item.place
                 Commitment(Commitment.Kind.ROUTINE, item.title, item.start, item.end, place, item.note, item.exercises, item.key)
             }
@@ -174,8 +184,10 @@ object Headlines {
         now: ZonedDateTime,
         routine: Routine? = null,
         home: String? = null,
+        changes: List<ScheduleChangeRow> = emptyList(),
+        plan: PlanInputs = PlanInputs(),
     ): List<Commitment> =
-        (classes(slots, now) + reminders(reminders, now) + deadlines(deadlines, now) + (routine?.let { routine(it, slots, now, home) } ?: emptyList()))
+        (classes(slots, now, changes) + reminders(reminders, now) + deadlines(deadlines, now) + (routine?.let { routine(it, slots, now, home, plan, changes) } ?: emptyList()))
             .sortedBy { it.start }
 
     /**

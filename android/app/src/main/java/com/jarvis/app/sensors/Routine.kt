@@ -8,6 +8,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -25,6 +26,9 @@ data class Workout(
     val targets: Map<String, String> = emptyMap(),
 )
 
+/** A recurring chore he stated: laundry every 7 days, Saturdays, about 90 minutes. */
+data class Chore(val name: String, val everyDays: Int = 7, val day: DayOfWeek? = null, val minutes: Int = 60)
+
 data class Routine(
     val enabled: Boolean = false,
     val gymDays: Set<DayOfWeek> = emptySet(),
@@ -39,7 +43,80 @@ data class Routine(
     val bedtimeLatest: LocalTime? = null,
     val sleepHours: Double? = null,
     val places: Map<String, String> = emptyMap(),
+    val chores: List<Chore> = emptyList(),
 ) {
+    /**
+     * The same shape [fromJson] reads, so the settings editor round-trips
+     * what he typed and nothing else; a null field is left out, not defaulted.
+     */
+    fun toJson(): String {
+        val root = mutableMapOf<String, JsonElement>()
+        if (gymDays.isNotEmpty() || gymStart != null) {
+            val gym = mutableMapOf<String, JsonElement>()
+            gym["days"] = JsonArray(gymDays.sortedBy { it.value }.map { JsonPrimitive(it.name.take(3)) })
+            gymStart?.let { gym["start"] = JsonPrimitive(it.toString()) }
+            gymMinutes?.let { gym["minutes"] = JsonPrimitive(it.toString()) }
+            if (gymSplit.isNotEmpty()) {
+                val workouts = gymSplit.values.distinctBy { it.name }
+                gym["workouts"] =
+                    JsonObject(
+                        workouts.associate { w ->
+                            w.name.lowercase().replace(Regex("[^a-z0-9]+"), "_") to
+                                JsonObject(
+                                    mapOf(
+                                        "name" to JsonPrimitive(w.name),
+                                        "exercises" to
+                                            JsonArray(
+                                                w.exercises.map { e ->
+                                                    val target = w.targets[e]
+                                                    if (target == null) JsonPrimitive(e)
+                                                    else {
+                                                        val (sets, reps) = target.split("×").map { it.trim() }.let { (it.getOrNull(0) ?: "") to (it.getOrNull(1) ?: "") }
+                                                        JsonObject(mapOf("name" to JsonPrimitive(e), "sets" to JsonPrimitive(sets), "reps" to JsonPrimitive(reps)))
+                                                    }
+                                                }
+                                            ),
+                                    )
+                                )
+                        }
+                    )
+                gym["split"] = JsonObject(gymSplit.entries.associate { (d, w) -> d.name.take(3) to JsonPrimitive(w.name.lowercase().replace(Regex("[^a-z0-9]+"), "_")) })
+            }
+            root["gym"] = JsonObject(gym)
+        }
+        wakeTarget?.let { root["morning"] = JsonObject(mapOf("wake_target" to JsonPrimitive(it.toString()))) }
+        val meals = mutableMapOf<String, JsonElement>()
+        breakfastAfterWakeMinutes?.let { meals["breakfast"] = JsonObject(mapOf("after_wake_minutes" to JsonPrimitive(it.toString()))) }
+        supperPrep?.let { meals["supper"] = JsonObject(mapOf("prep_start" to JsonPrimitive(it.toString()))) }
+        if (meals.isNotEmpty()) root["meals"] = JsonObject(meals)
+        revisionMinutes?.let { root["revision"] = JsonObject(mapOf("minutes" to JsonPrimitive(it.toString()))) }
+        val night = mutableMapOf<String, JsonElement>()
+        windDown?.let { night["wind_down_start"] = JsonPrimitive(it.toString()) }
+        bedtimeLatest?.let { night["bedtime"] = JsonPrimitive(it.toString()) }
+        sleepHours?.let { night["sleep_hours"] = JsonPrimitive(it.toString()) }
+        if (night.isNotEmpty()) root["night"] = JsonObject(night)
+        if (places.isNotEmpty()) {
+            root["location_rules"] =
+                JsonObject(places.mapValues { (k, v) -> if (k == "revision") JsonArray(listOf(JsonPrimitive(v))) else JsonPrimitive(v) })
+        }
+        if (chores.isNotEmpty()) {
+            root["chores"] =
+                JsonArray(
+                    chores.map { c ->
+                        JsonObject(
+                            listOfNotNull(
+                                "name" to JsonPrimitive(c.name),
+                                "every_days" to JsonPrimitive(c.everyDays.toString()),
+                                c.day?.let { "day" to JsonPrimitive(it.name.take(3)) },
+                                "minutes" to JsonPrimitive(c.minutes.toString()),
+                            ).toMap()
+                        )
+                    }
+                )
+        }
+        return JsonObject(root).toString()
+    }
+
     companion object {
         /** Parse only values explicitly supplied by the owner/server. */
         fun fromJson(raw: String): Routine {
@@ -53,6 +130,7 @@ data class Routine(
                 "morning",
                 "night",
                 "location_rules",
+                "chores",
             ).any(json::containsKey)
             if (!configured) return Routine()
 
@@ -121,6 +199,17 @@ data class Routine(
             val revision = obj(json, "revision")
             val night = obj(json, "night")
             val rules = obj(json, "location_rules")
+            val chores =
+                arr(json, "chores")?.mapNotNull { entry ->
+                    val c = entry as? JsonObject ?: return@mapNotNull null
+                    val name = str(c, "name") ?: return@mapNotNull null
+                    Chore(
+                        name = name,
+                        everyDays = str(c, "every_days")?.toIntOrNull()?.coerceIn(1, 60) ?: 7,
+                        day = str(c, "day")?.let { DAY_CODES[it.uppercase().take(3)] },
+                        minutes = str(c, "minutes")?.toIntOrNull()?.coerceIn(10, 480) ?: 60,
+                    )
+                } ?: emptyList()
 
             return Routine(
                 enabled = true,
@@ -153,6 +242,7 @@ data class Routine(
                             ?.takeIf { it.isNotBlank() }
                             ?.let { "revision" to it },
                     ).toMap(),
+                chores = chores,
             )
         }
 
@@ -171,6 +261,9 @@ data class Routine(
             runCatching { LocalTime.parse(value.trim().take(5)) }.getOrNull()
     }
 }
+
+/** What the day's plan reads besides the routine: what revision is for, and when each chore was last done. */
+data class PlanInputs(val focus: String? = null, val choreDoneOn: Map<String, LocalDate> = emptyMap())
 
 data class RoutineItem(
     val key: String,
@@ -329,11 +422,19 @@ object RoutinePlanner {
         }
     }
 
+    /**
+     * The day, laid out around the classes. [focus] names what revision is
+     * for ("COSC 451 — CAT 1 in 12 days"); [choreDoneOn] is when each chore
+     * was last done, so one due every seven days and done on Thursday is
+     * not planned again on Saturday.
+     */
     fun day(
         routine: Routine,
         slots: List<CachedSlot>,
         day: LocalDate,
         zone: ZoneId,
+        focus: String? = null,
+        choreDoneOn: Map<String, LocalDate> = emptyMap(),
     ): List<RoutineItem> {
         if (!routine.enabled) return emptyList()
 
@@ -404,13 +505,34 @@ object RoutinePlanner {
                 supper?.let { it to it.plusMinutes(60) },
             )
 
-        revisionWindow(routine, slots, day, zone, taken)?.let {
+        val revision = revisionWindow(routine, slots, day, zone, taken)
+        revision?.let {
             items += RoutineItem(
                 key = "revision",
-                title = "Revision",
+                title = if (focus == null) "Revision" else "Revision — $focus",
                 start = at(it.first),
                 end = at(it.second),
                 place = routine.places["revision"],
+            )
+        }
+
+        // Chores: on the day he named (else Saturday), in the first free hour
+        // after nine, unless it was done recently enough.
+        val busyBlocks = (classes(slots, day, zone).map { it.start to it.end } + taken + listOfNotNull(revision)).toMutableList()
+        for (chore in routine.chores) {
+            val wanted = chore.day ?: DayOfWeek.SATURDAY
+            if (day.dayOfWeek != wanted) continue
+            val lastDone = choreDoneOn[chore.name]
+            if (lastDone != null && !lastDone.plusDays((chore.everyDays - 1).toLong()).isBefore(day)) continue
+            val window = freeWindow(busyBlocks, LocalTime.of(9, 0), LocalTime.of(20, 0), chore.minutes) ?: continue
+            busyBlocks += window
+            items += RoutineItem(
+                key = "chore:" + chore.name,
+                title = chore.name,
+                start = at(window.first),
+                end = at(window.second),
+                place = null,
+                note = "every ${chore.everyDays} days",
             )
         }
 
@@ -438,5 +560,15 @@ object RoutinePlanner {
         }
 
         return items.sortedBy { it.start }
+    }
+
+    /** The first gap of at least [minutes] between [from] and [until] that [blocks] leave. */
+    fun freeWindow(blocks: List<Pair<LocalTime, LocalTime>>, from: LocalTime, until: LocalTime, minutes: Int): Pair<LocalTime, LocalTime>? {
+        var cursor = from
+        for (block in blocks.filter { it.second > from && it.first < until }.sortedBy { it.first } + listOf(until to until)) {
+            if (java.time.Duration.between(cursor, block.first).toMinutes() >= minutes) return cursor to cursor.plusMinutes(minutes.toLong())
+            if (block.second > cursor) cursor = block.second
+        }
+        return null
     }
 }

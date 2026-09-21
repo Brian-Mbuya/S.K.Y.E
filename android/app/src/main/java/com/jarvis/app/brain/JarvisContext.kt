@@ -4,11 +4,13 @@ import com.jarvis.app.data.local.CachedAssessment
 import com.jarvis.app.data.local.CachedSlot
 import com.jarvis.app.data.local.CachedTask
 import com.jarvis.app.data.local.ReminderEventEntity
+import com.jarvis.app.data.local.ScheduleChangeRow
 import com.jarvis.app.data.local.TravelRow
 import com.jarvis.app.data.local.WorkoutRow
 import com.jarvis.app.sensors.BatteryReading
 import com.jarvis.app.sensors.Budgets
 import com.jarvis.app.sensors.MoneySummary
+import com.jarvis.app.sensors.PlanInputs
 import com.jarvis.app.sensors.Routine
 import com.jarvis.app.sensors.RoutineItem
 import com.jarvis.app.sensors.Sensors
@@ -56,6 +58,8 @@ data class JarvisContext(
     val tasks: List<CachedTask>,
     // --- routine --------------------------------------------------------------------
     val routine: Routine,
+    /** What revision is for and when chores were last done — the planner's other inputs. */
+    val plan: PlanInputs,
     val wake: LocalTime?,
     val bedtime: LocalTime?,
     val routineToday: List<RoutineItem>,
@@ -66,6 +70,8 @@ data class JarvisContext(
     // --- money ----------------------------------------------------------------------
     val money: MoneySummary?,
     val budgets: Budgets,
+    /** Timetable changes he accepted (from today on) — applied wherever the timetable is read. */
+    val changes: List<ScheduleChangeRow>,
     // --- derived --------------------------------------------------------------------
     val travelHistory: List<TravelRow>,
     val nextClass: ClassEvent?,

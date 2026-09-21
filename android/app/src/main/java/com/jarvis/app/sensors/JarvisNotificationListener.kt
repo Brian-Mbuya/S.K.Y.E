@@ -64,6 +64,9 @@ class JarvisNotificationListener : NotificationListenerService() {
                     )
                 )
             } else if (messaging && store.isEnabled(Sensor.MESSAGES) && !isSummary(sbn, title, text)) {
+                // "COSC 434 cancelled today", "moved to 2pm", "CAT on Friday": a
+                // proposal for the timetable, one tap to accept.
+                runCatching { com.jarvis.app.brain.ClassChangeIntake.handle(app, title, text) }
                 com.jarvis.app.brain.EventLog.record(
                     app.container.database,
                     com.jarvis.app.brain.EventType.NOTIFICATION_RECEIVED,

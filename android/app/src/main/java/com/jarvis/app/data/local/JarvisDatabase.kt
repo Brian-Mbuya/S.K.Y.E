@@ -46,8 +46,9 @@ import androidx.room.RoomDatabase
             InterventionRow::class,
             PlaceCandidateRow::class,
             WorkoutRow::class,
+            ScheduleChangeRow::class,
         ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 abstract class JarvisDatabase : RoomDatabase() {
@@ -80,4 +81,6 @@ abstract class JarvisDatabase : RoomDatabase() {
     abstract fun placeCandidateDao(): PlaceCandidateDao
 
     abstract fun workoutDao(): WorkoutDao
+
+    abstract fun scheduleChangeDao(): ScheduleChangeDao
 }

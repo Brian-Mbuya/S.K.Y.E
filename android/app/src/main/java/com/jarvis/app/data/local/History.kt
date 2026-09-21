@@ -156,6 +156,55 @@ interface PlaceCandidateDao {
     @Query("DELETE FROM place_candidates WHERE ssid = :ssid") suspend fun delete(ssid: String)
 }
 
+/** A change to the timetable a message announced; proposed until he taps. */
+@Entity(tableName = "schedule_changes")
+data class ScheduleChangeRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** "COSC 434" */
+    val unit: String,
+    /** A [com.jarvis.app.brain.ScheduleChange.Kind] name. */
+    val kind: String,
+    /** "2026-09-21" — the day it applies to. */
+    val date: String,
+    /** "14:00", for MOVED / EXTRA / ASSESSMENT. */
+    val time: String?,
+    val venue: String?,
+    val source: String,
+    val excerpt: String,
+    val confidence: Double,
+    /** proposed / accepted / ignored. */
+    val status: String,
+    val createdAt: Long,
+    val decidedAt: Long?,
+) {
+    companion object {
+        const val PROPOSED = "proposed"
+        const val ACCEPTED = "accepted"
+        const val IGNORED = "ignored"
+    }
+}
+
+@Dao
+interface ScheduleChangeDao {
+    @Insert suspend fun put(row: ScheduleChangeRow): Long
+
+    @Query("SELECT * FROM schedule_changes WHERE status = 'proposed' ORDER BY createdAt DESC")
+    suspend fun proposed(): List<ScheduleChangeRow>
+
+    @Query("SELECT * FROM schedule_changes WHERE status = 'accepted' AND date >= :fromDate ORDER BY date")
+    suspend fun accepted(fromDate: String): List<ScheduleChangeRow>
+
+    @Query("SELECT * FROM schedule_changes WHERE unit = :unit AND kind = :kind AND date = :date AND status != 'ignored' LIMIT 1")
+    suspend fun same(unit: String, kind: String, date: String): ScheduleChangeRow?
+
+    @Query("SELECT * FROM schedule_changes WHERE id = :id") suspend fun byId(id: Long): ScheduleChangeRow?
+
+    @Query("UPDATE schedule_changes SET status = :status, decidedAt = :at WHERE id = :id")
+    suspend fun decide(id: Long, status: String, at: Long)
+
+    @Query("DELETE FROM schedule_changes WHERE createdAt < :beforeMillis") suspend fun prune(beforeMillis: Long)
+}
+
 @Entity(tableName = "workouts")
 data class WorkoutRow(
     /** The date, "2026-09-21": one session a day. */

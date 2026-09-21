@@ -52,6 +52,16 @@ class SimReceiver : BroadcastReceiver() {
                         SensorWorker.enqueue(app)
                         Log.i(TAG, "worker enqueued")
                     }
+                    "message" -> {
+                        val title = intent.getStringExtra("title") ?: "Group"
+                        val text = intent.getStringExtra("text") ?: return@launch
+                        val change = com.jarvis.app.brain.ClassChangeIntake.handle(app, title, text)
+                        Log.i(TAG, "message: " + (change?.headline ?: "no change detected"))
+                    }
+                    "routine" -> {
+                        intent.getStringExtra("json")?.let { app.container.sensors.setRoutineJson(it) }
+                        Log.i(TAG, "routine set")
+                    }
                     else -> Log.w(TAG, "unknown op $op")
                 }
             } finally {
