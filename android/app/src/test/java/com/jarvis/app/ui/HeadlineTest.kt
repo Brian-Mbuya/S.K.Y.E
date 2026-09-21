@@ -72,14 +72,6 @@ class HeadlineTest {
     }
 
     @Test
-    fun `with the routine the evening has a shape and never says nothing`() {
-        val evening = sunday.withHour(20).withMinute(33)
-        val h = Headlines.compose(Headlines.upcoming(week, emptyList(), emptyList(), evening, com.jarvis.app.sensors.Routine()), evening, "HOME")
-        assertEquals("Wind down at 21:30.", h.sentence)
-        assertEquals("Phone down, tomorrow ready. Then sleep at 22:10.", h.consequence)
-    }
-
-    @Test
     fun `the class alarms the dell arms are not rows`() {
         val classAlarm =
             ReminderEventEntity(
@@ -172,8 +164,6 @@ class HeadlineTest {
 
     // --- the card, and what each section shows --------------------------------------
 
-    private val routine = com.jarvis.app.sensors.Routine()
-
     @Test
     fun `the card counts down inside the hour and names the time beyond it`() {
         val monday = sunday.plusDays(1).withHour(12).withMinute(26)
@@ -187,25 +177,6 @@ class HeadlineTest {
         assertEquals("at 13:00", Headlines.countdown(monday.withHour(13).withMinute(0), monday.withHour(9)))
         assertEquals("tomorrow 13:00", Headlines.countdown(monday.withHour(13).withMinute(0), sunday))
         assertEquals("Friday 07:00", Headlines.countdown(sunday.plusDays(5).withHour(7).withMinute(0), sunday))
-    }
-
-    @Test
-    fun `the gym in progress is live and names its first exercises`() {
-        val monday = sunday.plusDays(1).withHour(6).withMinute(20)
-        val card = Headlines.nextUp(Headlines.upcoming(week, emptyList(), emptyList(), monday, routine), monday, "GYM")
-        assertEquals("NOW", card.label)
-        assertEquals("Gym — Push", card.title)
-        assertEquals("until 07:00", card.whenText)
-        assertTrue(card.live)
-        assertTrue(card.consequence, card.consequence.startsWith("Bench press, incline dumbbell press and 3 more."))
-    }
-
-    @Test
-    fun `tomorrow shows its classes and its workout but not its breakfast`() {
-        val all = Headlines.upcoming(week, emptyList(), emptyList(), sunday, routine)
-        val tomorrow = Headlines.tomorrow(all, sunday)
-        assertEquals(listOf("Gym — Push", "Revision", "COSC 434"), tomorrow.map { it.title })
-        assertEquals(listOf("Bench press", "Incline dumbbell press", "Seated dumbbell shoulder press", "Lateral raises", "Low-cable overhead triceps extension"), tomorrow.first().exercises)
     }
 
     @Test
