@@ -57,6 +57,14 @@ class ReminderReceiver : BroadcastReceiver() {
             AlarmService.ring(context, id, title, body, AlarmService.MODE_ALARM)
             return
         }
+        // The Dell arms a class alarm an hour before; the phone's schedule
+        // engine already says get ready / leave / late from the place and his
+        // own travel times, so this is a tick to re-evaluate, never a second
+        // text that could disagree with the screen.
+        if (kind == "class_start") {
+            com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
+            return
+        }
 
         val open =
             PendingIntent.getActivity(

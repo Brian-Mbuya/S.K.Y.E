@@ -64,6 +64,13 @@ class JarvisNotificationListener : NotificationListenerService() {
                     )
                 )
             } else if (messaging && store.isEnabled(Sensor.MESSAGES) && !isSummary(sbn, title, text)) {
+                com.jarvis.app.brain.EventLog.record(
+                    app.container.database,
+                    com.jarvis.app.brain.EventType.NOTIFICATION_RECEIVED,
+                    sbn.packageName,
+                    mapOf("package" to sbn.packageName),
+                    at = sbn.postTime,
+                )
                 app.container.outbox.queueContext(
                     ContextEventIn(
                         eventId = UUID.randomUUID().toString(),
