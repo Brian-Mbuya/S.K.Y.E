@@ -114,6 +114,8 @@ card and a day tally under JARVIS, the settings sheet folded to a line per
 group, lunch in the routine, and a typical student's term seeded on the
 Dell (`scripts/seed_student_term.py`). 102 JVM tests; APK 0.1.192.
 
+**Round 7 (2026-09-21): remove speculative lifestyle data.** The Brian-specific routine seed and synthetic v5 history seed are removed. The phone no longer imports the old routine automatically, the empty routine has no wake/gym/meals/revision/bedtime defaults, and routine behaviour is opt-in rather than inferred from old stated habits. Existing synthetic server rows can be purged once with `scripts/purge_personal_seed_data.py`. The timetable remains an explicit commitment/fact.
+
 **Round 6 (2026-09-21): the alarm clock, then the deterministic spine.**
 A reminder rings from a foreground service (wake lock, volume floor, ten
 minutes, auto-snooze ×3), is armed on the phone the moment it is typed, and
