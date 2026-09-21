@@ -54,6 +54,10 @@ over each. No chat, no study features, no LLM on any path a human waits on, one
 screen plus a settings sheet, and Jarvis never asks the user to report on
 himself. The study tower (chat, ingest, questions, retrieval, planner, FSRS,
 the brief) is **unmounted, not deleted**: modules and migrations stay dormant.
+The phone's deterministic spine — context engine, event store, class states,
+interventions, travel medians, place candidates, the watch seam — is mapped in
+**`docs/PRE_LLM_UPGRADE.md`** (2026-09-21); new phone logic goes through
+`brain/JarvisContext`, never a second calculation of "what is happening".
 `docs/AMBIENT_PIVOT.md`, `docs/JARVIS_SCHOOL_SPEC.md`, `ROADMAP_V4.md` and
 `ROADMAP.md` are history — what was built and what each phase's bugs taught,
 not the plan. Decisions with consequences live in `docs/adr/` (ADR 0001), not

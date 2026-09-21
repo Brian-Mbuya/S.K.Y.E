@@ -106,6 +106,17 @@ reminder is gone. The gym is the split — Push Mon/Thu, Pull Tue/Fri, Legs +
 Core Wed/Sat, Sunday rest — with the exercises on the row, still moving
 after a 07:00 class. Deployed `384e2d2`; APK 0.1.184.
 
+**Round 6 (2026-09-21): the alarm clock, then the deterministic spine.**
+A reminder rings from a foreground service (wake lock, volume floor, ten
+minutes, auto-snooze ×3), is armed on the phone the moment it is typed, and
+can be taken back by holding it or typing "remove the 16:40 reminder". Then
+the pre-LLM upgrade — `docs/PRE_LLM_UPGRADE.md` is the map: one
+`JarvisContext` everything renders from, an event store, class states with
+prepare / leave times from his own travel medians, interventions that
+escalate and stop, budget bands, the workout with sets × reps and a session
+record, place candidates named in one tap, task skip reasons, a routine
+state, the watch seam. 97 JVM tests; APK 0.1.188.
+
 **Round 5 (2026-09-20, evening): the real PDF, COSC 473, and a friendlier
 screen.** The Directorate's own timetable report is now the parser fixture
 and reads exactly (six classes, venue column, lecturer in the cell). Brian

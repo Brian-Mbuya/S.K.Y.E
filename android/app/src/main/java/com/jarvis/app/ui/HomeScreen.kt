@@ -161,7 +161,8 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit) {
             state.alerts.forEach { alert -> AlertCard(alert, onAnswer = { vm.answer(alert, it) }) { vm.dismiss(alert) } }
 
             SectionHeader("TODAY")
-            if (state.today.isEmpty()) Muted("That's today. Tomorrow is below.")
+            if (state.todayNote.isNotBlank()) Muted(state.todayNote)
+            if (state.today.isEmpty() && state.todayNote.isBlank()) Muted("That's today. Tomorrow is below.")
             Timeline(state.today, onTick = vm::completeTask, gym = gym, onHold = { row -> if (row.reminderId != null) removing = row else if (row.taskId != null) skipping = row })
 
             SectionHeader("TOMORROW", trailing = state.tomorrowNote)

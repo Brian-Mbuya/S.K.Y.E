@@ -85,6 +85,9 @@ class AlarmActivity : ComponentActivity() {
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (!alarm) chime()
+        (applicationContext as? com.jarvis.app.JarvisApp)?.let { app ->
+            lifecycleScope.launch { com.jarvis.app.brain.EventLog.record(app.container.database, com.jarvis.app.brain.EventType.NOTIFICATION_OPENED, id, mapOf("mode" to mode)) }
+        }
 
         setContent {
             JarvisTheme {

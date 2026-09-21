@@ -95,6 +95,8 @@ data class HomeUiState(
     val newPlace: NewPlace? = null,
     /** What is left of today, in order, then every pending task. */
     val today: List<Row> = emptyList(),
+    /** "Missed COSC 434 — it started at 13:00." The outcome, once there is one. */
+    val todayNote: String = "",
     /** Tomorrow's classes, reminders, deadlines, gym and revision. */
     val tomorrow: List<Row> = emptyList(),
     /** "up at 05:45" — what tomorrow's first thing asks of tonight. */
@@ -259,6 +261,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 alerts = buildAlerts(ctx),
                 newPlace = candidate?.let { NewPlace(it.ssid, (it.lastSeenAt - it.firstSeenAt) / 60_000L, it.lat != null) },
                 today = todayRows(ctx, commitments),
+                todayNote = ctx.classIntervention?.takeIf { it.outcome == "missed" || it.outcome == "skipped" }?.let { "${it.title} — ${it.body.replaceFirstChar { c -> c.lowercase() }}" } ?: "",
                 tomorrow = Headlines.tomorrow(commitments, now).map { row(ctx, it) },
                 tomorrowNote = "up at ${wake.format(DateTimeFormatter.ofPattern("HH:mm"))}",
                 ahead = Headlines.ahead(commitments, now).map { row(ctx, it, dated = true) },

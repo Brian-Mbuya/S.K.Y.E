@@ -64,6 +64,7 @@ private fun Root() {
 
     LaunchedEffect(Unit) {
         app.container.updates.check()
+        com.jarvis.app.brain.EventLog.record(app.container.database, com.jarvis.app.brain.EventType.APP_OPENED)
         // One round of readings on open; each signal checks its own toggle.
         SensorWorker.enqueue(app)
         // Tecno kills background work and receivers die silently without the
