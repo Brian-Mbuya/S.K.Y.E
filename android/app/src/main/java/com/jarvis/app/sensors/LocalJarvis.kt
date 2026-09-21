@@ -143,8 +143,9 @@ object LocalJarvis {
                 out += Candidate("SLEEP_NOW", 0.9, listOf("$label Phone down.$charger"), urgent = sinceBed >= 45, repeatMinutes = SLEEP_NAG_MIN)
             }
         }
-        // Overnight charge: from wind-down, not charging and under 70 % — once an evening.
-        if (t >= s.routine.windDown) {
+        // Overnight charge and wind-down are opt-in routine rules.
+        val windDown = s.routine.windDown
+        if (windDown != null && t >= windDown) {
             s.battery?.let { b ->
                 if (!b.charging && b.pct < OVERNIGHT_CHARGE_BELOW_PCT) {
                     out += Candidate("CHARGE_OVERNIGHT", 0.7, listOf("${b.pct}% and not on the charger for the night"))
@@ -161,10 +162,12 @@ object LocalJarvis {
                 out += Candidate("WAKE_UP", 0.95, listOf("Up. It is ${t.withSecond(0).withNano(0)}; you meant $wake."), urgent = true, repeatMinutes = WAKE_NAG_MIN)
             }
         }
-        // Wind down: at the hour, screen on — once, gently.
-        val sinceWind = minutesSince(s.routine.windDown, s.now)
-        if (sinceWind in 0..20 && screenLit(s)) {
-            out += Candidate("WIND_DOWN", 0.6, listOf("${s.routine.windDown} — phone down, tomorrow ready"))
+        // Wind down: only when the user explicitly configured a time.
+        windDown?.let {
+            val sinceWind = minutesSince(it, s.now)
+            if (sinceWind in 0..20 && screenLit(s)) {
+                out += Candidate("WIND_DOWN", 0.6, listOf("${it} — phone down, tomorrow ready"))
+            }
         }
         return out
     }
