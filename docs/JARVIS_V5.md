@@ -115,7 +115,7 @@ the pre-LLM upgrade — `docs/PRE_LLM_UPGRADE.md` is the map: one
 prepare / leave times from his own travel medians, interventions that
 escalate and stop, budget bands, the workout with sets × reps and a session
 record, place candidates named in one tap, task skip reasons, a routine
-state, the watch seam. 97 JVM tests; APK 0.1.188.
+state, the watch seam. 97 JVM tests; APK 0.1.190.
 
 **Round 5 (2026-09-20, evening): the real PDF, COSC 473, and a friendlier
 screen.** The Directorate's own timetable report is now the parser fixture
