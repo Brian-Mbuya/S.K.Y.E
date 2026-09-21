@@ -90,7 +90,7 @@ data class Routine(
                                     val sets = (entry["sets"] as? JsonPrimitive)?.content
                                     val reps = (entry["reps"] as? JsonPrimitive)?.content
                                     if (sets != null && reps != null) {
-                                        targets[exercise] = "$" + "{sets} × $" + "{reps}"
+                                        targets[exercise] = "$sets × $reps"
                                     }
                                 }
                                 else -> Unit
@@ -344,7 +344,7 @@ object RoutinePlanner {
         val wake = wakeTime(routine, slots, day, zone)
         val gym = gymWindow(routine, slots, day, zone)
         val workout = routine.gymSplit[day.dayOfWeek]
-        val gymTitle = workout?.let { "Gym — $" + "{it.name}" } ?: "Gym"
+        val gymTitle = workout?.let { "Gym — " + it.name } ?: "Gym"
 
         gym?.let { window ->
             val afterClass = busy.firstOrNull()?.takeIf { window.first > it.start }
@@ -355,7 +355,7 @@ object RoutinePlanner {
                     start = at(window.first),
                     end = at(window.second),
                     place = routine.places["gym"],
-                    note = afterClass?.let { "after $" + "{it.code}" },
+                    note = afterClass?.let { "after " + it.code },
                     exercises = workout?.exercises ?: emptyList(),
                 )
         }
@@ -433,7 +433,7 @@ object RoutinePlanner {
                 start = at(bedtime),
                 end = null,
                 place = routine.places["sleep"],
-                note = nextWake?.let { w -> "up at $" + "{w}" },
+                note = nextWake?.let { w -> "up at " + w },
             )
         }
 
