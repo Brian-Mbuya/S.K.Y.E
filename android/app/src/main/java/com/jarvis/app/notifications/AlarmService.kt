@@ -24,6 +24,8 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.jarvis.app.JarvisApp
 import com.jarvis.app.R
+import com.jarvis.app.brain.EventLog
+import com.jarvis.app.brain.EventType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,11 +70,11 @@ class AlarmService : Service() {
             ACTION_RING -> ring(intent)
             // He answered: the unanswered count starts over.
             ACTION_SNOOZE -> {
-                current?.getStringExtra(ReminderScheduler.EXTRA_ID)?.let(::answered)
+                current?.getStringExtra(ReminderScheduler.EXTRA_ID)?.let { answered(it); log(EventType.REMINDER_SNOOZED, it, emptyMap(), "snoozed") }
                 snooze()
             }
             ACTION_STOP -> {
-                current?.getStringExtra(ReminderScheduler.EXTRA_ID)?.let(::answered)
+                current?.getStringExtra(ReminderScheduler.EXTRA_ID)?.let { answered(it); log(EventType.REMINDER_DISMISSED, it, emptyMap(), "dismissed") }
                 stop()
             }
             else -> stopSelf()
@@ -116,6 +118,12 @@ class AlarmService : Service() {
         handler.removeCallbacksAndMessages(null)
         handler.postDelayed({ timeout(id, mode) }, RING_MINUTES * 60_000L)
         Log.i(TAG, "ringing $id ($mode)")
+        log(EventType.REMINDER_SHOWN, id, mapOf("mode" to mode, "title" to title))
+    }
+
+    private fun log(type: String, id: String, context: Map<String, Any?>, outcome: String? = null) {
+        val app = applicationContext as? JarvisApp ?: return
+        CoroutineScope(Dispatchers.IO).launch { EventLog.record(app.container.database, type, id, context, outcome) }
     }
 
     /** Ten minutes is enough: snooze an alarm and ring again, up to three times; then stop. */
@@ -127,6 +135,7 @@ class AlarmService : Service() {
             snooze()
         } else {
             Log.i(TAG, "$id unanswered; giving up")
+            log(EventType.REMINDER_MISSED, id, mapOf("autoSnoozes" to count - 1), "missed")
             stop()
         }
     }

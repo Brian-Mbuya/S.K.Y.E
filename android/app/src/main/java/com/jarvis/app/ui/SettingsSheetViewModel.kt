@@ -52,6 +52,11 @@ data class SettingsSheetState(
     // the routine, and whether to nag
     val routine: Routine = Routine(),
     val nagsEnabled: Boolean = true,
+    // what Jarvis has learned, and from how much
+    val learned: List<String> = emptyList(),
+    val eventCount: Int = 0,
+    // the watch, behind its seam
+    val watchLabel: String = "",
     // connection
     val baseUrl: String = "",
     val token: String = "",
@@ -273,6 +278,23 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
     /** The worker may have rewritten the cache since the sheet opened. */
     fun rereadSlots() {
         viewModelScope.launch { reloadSlots() }
+    }
+
+    /** The behaviour statistics, from the event store, the travel log and the workouts. */
+    fun rereadLearned() {
+        viewModelScope.launch {
+            val db = container.database
+            val now = System.currentTimeMillis()
+            val events = runCatching { db.eventDao().since(now - 90L * 86_400_000L) }.getOrDefault(emptyList())
+            val travel = runCatching { db.travelDao().recent() }.getOrDefault(emptyList())
+            val workouts = runCatching { db.workoutDao().recent(60) }.getOrDefault(emptyList())
+            _state.value =
+                _state.value.copy(
+                    learned = com.jarvis.app.brain.BehaviorAnalytics.summary(events, travel, workouts, java.time.ZoneId.systemDefault()),
+                    eventCount = runCatching { db.eventDao().count() }.getOrDefault(0),
+                    watchLabel = container.watch.label,
+                )
+        }
     }
 
     fun reportError(message: String) {

@@ -129,6 +129,7 @@ class NudgeReceiver : BroadcastReceiver() {
                 val response = if (count >= 3 && action !in com.jarvis.app.sensors.LocalJarvis.NAG_ACTIONS) "stop_this" else "dismissed"
                 // The phone's own log first — the gates read it — then the Dell.
                 app.container.database.decisionDao().respond(id, response)
+                com.jarvis.app.brain.EventLog.record(app.container.database, com.jarvis.app.brain.EventType.NOTIFICATION_DISMISSED, id, mapOf("action" to action), outcome = response)
                 val token = app.container.settings.token.first()
                 if (token.isNotBlank()) {
                     val api = app.container.api(app.container.settings.baseUrl.first())

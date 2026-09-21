@@ -64,7 +64,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
         val deadlines = runCatching { db.academicDao().assessments() }.getOrDefault(emptyList())
         val reminders = runCatching { db.reminderDao().upcoming(nowMs) }.getOrDefault(emptyList()).distinctBy { it.title to it.fireAt }
-        val tasks = runCatching { db.taskDao().pending() }.getOrDefault(emptyList())
+        // A task he skipped with a reason stays skipped even after the Dell's list comes back.
+        val skippedTasks = runCatching { db.eventDao().ofType(EventType.TASK_SKIPPED, nowMs - 7L * 86_400_000L) }.getOrDefault(emptyList()).mapNotNull { it.refId }.toSet()
+        val tasks = runCatching { db.taskDao().pending() }.getOrDefault(emptyList()).filterNot { it.id in skippedTasks }
 
         // --- routine ---------------------------------------------------------------------
         val routine = store.routine.first()

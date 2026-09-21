@@ -26,8 +26,11 @@ import kotlinx.serialization.json.jsonPrimitive
  *
  * Pure Kotlin so a week can be laid out on the JVM and argued with.
  */
-/** One session of the split: its name and the exercises, in order. */
-data class Workout(val name: String, val exercises: List<String>)
+/**
+ * One session of the split: its name, the exercises in order, and any
+ * sets × reps the seed states by name (the rest are inferred by kind).
+ */
+data class Workout(val name: String, val exercises: List<String>, val targets: Map<String, String> = emptyMap())
 
 data class Routine(
     val gymDays: Set<DayOfWeek> = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY, DayOfWeek.SATURDAY),
@@ -82,8 +85,24 @@ data class Routine(
                 obj(gym, "workouts")?.mapNotNull { (key, value) ->
                     val w = value as? JsonObject ?: return@mapNotNull null
                     val name = str(w, "name") ?: key
-                    val exercises = arr(w, "exercises")?.map { it.jsonPrimitive.content } ?: emptyList()
-                    key to Workout(name, exercises)
+                    // An exercise is a string, or an object with sets and reps.
+                    val entries = arr(w, "exercises") ?: JsonArray(emptyList())
+                    val exercises = mutableListOf<String>()
+                    val targets = mutableMapOf<String, String>()
+                    for (e in entries) {
+                        when (e) {
+                            is JsonPrimitive -> exercises += e.content
+                            is JsonObject -> {
+                                val n = str(e, "name") ?: continue
+                                exercises += n
+                                val sets = (e["sets"] as? JsonPrimitive)?.content
+                                val reps = (e["reps"] as? JsonPrimitive)?.content
+                                if (sets != null && reps != null) targets[n] = "$sets × $reps"
+                            }
+                            else -> Unit
+                        }
+                    }
+                    key to Workout(name, exercises, targets)
                 }?.toMap() ?: emptyMap()
             val split =
                 obj(gym, "split")?.mapNotNull { (day, value) ->
