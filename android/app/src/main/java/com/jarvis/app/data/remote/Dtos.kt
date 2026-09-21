@@ -174,6 +174,10 @@ data class SelfStateDto(
     @SerialName("served_routes") val servedRoutes: List<String> = emptyList(),
 )
 
+/** An outbox payload: which reminder to delete on the Dell, by id or by the capture's event id. */
+@Serializable
+data class ReminderDelete(val id: String? = null, @SerialName("event_id") val eventId: String? = null)
+
 @Serializable
 data class ReminderCreate(
     val text: String,

@@ -31,6 +31,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
@@ -61,7 +63,15 @@
             android:name=".notifications.ReminderReceiver"
             android:exported="false" />
 
-        <!-- A reminder, ringing: over the lock screen, alarm sound on loop. -->
+        <!-- The alarm clock: rings a reminder or the wake nag with a wake lock,
+             the chosen ringtone on loop and a floor on the volume, page or no
+             page, for ten minutes, then snoozes itself. -->
+        <service
+            android:name=".notifications.AlarmService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <!-- A reminder, ringing: the buttons over the lock screen. -->
         <activity
             android:name=".notifications.AlarmActivity"
             android:excludeFromRecents="true"

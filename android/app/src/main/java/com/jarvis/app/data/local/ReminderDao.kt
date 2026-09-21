@@ -44,6 +44,9 @@ interface ReminderDao {
     @Query("DELETE FROM reminder_events WHERE fireAt < :beforeMillis")
     suspend fun deleteFired(beforeMillis: Long)
 
+    @Query("DELETE FROM reminder_events WHERE id = :id")
+    suspend fun delete(id: String)
+
     /**
      * Replace the whole window in one transaction, returning the rows that
      * disappeared so their alarms can be cancelled.
@@ -56,9 +59,26 @@ interface ReminderDao {
     @Transaction
     suspend fun replaceWindow(events: List<ReminderEventEntity>): List<ReminderEventEntity> {
         val incoming = events.associateBy { it.id }
-        val removed = all().filterNot { it.id in incoming }
-        if (events.isEmpty()) clear() else deleteMissing(events.map { it.id })
+        val current = all()
+        // A reminder typed on the phone is armed here first (v5: the alarm
+        // clock cannot wait for the Dell). It stays until the window carries
+        // the server's copy of it — same words, same minute — and only then
+        // does the local row give way, so there is never a moment with no
+        // alarm and never two.
+        val kept =
+            current.filter { row ->
+                row.id.startsWith(LOCAL_PREFIX) &&
+                    events.none { it.kind == "reminder" && it.title == row.title.take(80) && kotlin.math.abs(it.fireAt - row.fireAt) < 60_000L }
+            }
+        val keepIds = events.map { it.id } + kept.map { it.id }
+        val removed = current.filterNot { it.id in incoming || it in kept }
+        if (keepIds.isEmpty()) clear() else deleteMissing(keepIds)
         upsert(events)
         return removed
+    }
+
+    companion object {
+        /** The id prefix of a reminder armed on the phone before the Dell has it. */
+        const val LOCAL_PREFIX = "local:"
     }
 }

@@ -19,6 +19,8 @@ enum class CaptureKind {
     DEADLINE,
     REMINDER,
     TASK,
+    /** "remove the 16:40 reminder", "cancel wake up": take one back. */
+    REMOVE,
 }
 
 data class Capture(
@@ -60,6 +62,15 @@ object CaptureParser {
     private val DEADLINE_WORDS =
         Regex("""\b(cat|exam|assignment|due|submit|submission|deadline|quiz|test)\b""")
     private val REMIND = Regex("""\bremind(?:er)?\b""")
+    // "remove", "delete", "cancel" at the start of the line: an undo, not a thing to save.
+    private val REMOVE = Regex("""^\s*(remove|delete|cancel|clear|forget)\b""")
+    private val REMOVE_NOISE = Regex("""\b(the|that|my|reminder|reminders|alarm|alarms)\b""")
+    // "wake me up", "wake up", "alarm": the alarm clock, whatever he called it.
+    private val WAKE = Regex("""\b(wake\s+(?:me\s+)?up|alarm)\b""")
+    // "remind me to", "reminder:" — the instruction, not the reminder.
+    private val LEAD_IN = Regex("""^(remind\s+me\s+(?:to|of|about)?|reminder:?|set\s+(?:an?\s+)?(?:alarm|reminder)\s*(?:for|to|at)?)\s+""", RegexOption.IGNORE_CASE)
+    // A preposition left dangling once its date or time was taken out: "wake me up at".
+    private val DANGLING = Regex("""\s+(at|on|in|by|for|to|the|a|an|and|of)$""", RegexOption.IGNORE_CASE)
     private val DAYS =
         mapOf(
             "monday" to DayOfWeek.MONDAY,
@@ -114,6 +125,8 @@ object CaptureParser {
         if (text.isEmpty()) return null
         val low = text.lowercase(Locale.ROOT)
         val strip = mutableListOf<IntRange>()
+        val remove = REMOVE.find(low)?.also { strip += it.range }
+        if (remove != null) REMOVE_NOISE.findAll(low).forEach { strip += it.range }
 
         var unit: String? = null
         UNIT.find(low)?.let { m ->
@@ -243,10 +256,12 @@ object CaptureParser {
             // The word becomes the deadline's kind; what is left is its title.
             strip += m.range
         }
+        val wake = WAKE.containsMatchIn(low)
         val kind =
             when {
+                remove != null -> CaptureKind.REMOVE
                 deadlineKind != null -> CaptureKind.DEADLINE
-                time != null || REMIND.containsMatchIn(low) -> CaptureKind.REMINDER
+                time != null || wake || REMIND.containsMatchIn(low) -> CaptureKind.REMINDER
                 else -> CaptureKind.TASK
             }
 
@@ -261,10 +276,19 @@ object CaptureParser {
                 }
                 .replace(Regex("""\s+"""), " ")
                 .trim(' ', ',', '-', '—')
+                .replace(LEAD_IN, "")
+                .replace(DANGLING, "")
+                .trim(' ', ',', '-', '—', ':')
                 .let { left ->
-                    // "at", "on", "today" on their own are what is left of a line
-                    // that was all date and time — the line itself is the title.
-                    if (left.isEmpty() || left.lowercase(Locale.ROOT) in STOPWORDS) deadlineKind ?: text else left
+                    when {
+                        // The alarm clock is called what it is, not "wake me up at".
+                        wake -> "Wake up"
+                        // "at", "on", "today" on their own are what is left of a line
+                        // that was all date and time — the line itself is the title;
+                        // for a removal it means "whatever is at that time".
+                        left.isEmpty() || left.lowercase(Locale.ROOT) in STOPWORDS -> if (remove != null) "" else deadlineKind ?: text
+                        else -> left
+                    }
                 }
 
         return Capture(

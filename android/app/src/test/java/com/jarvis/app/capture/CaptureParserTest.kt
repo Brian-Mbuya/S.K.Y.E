@@ -121,4 +121,41 @@ class CaptureDatesTest {
         assertEquals("distributed systems", c.title)
         assertEquals("3 Oct", c.dayLabel)
     }
+
+    // --- the alarm clock, and taking one back ------------------------------------------
+
+    @Test
+    fun `wake me up at 5 30 tomorrow is an alarm called Wake up`() {
+        val c = CaptureParser.parse("wake me up at 5:30am tomorrow", today)!!
+        assertEquals(CaptureKind.REMINDER, c.kind)
+        assertEquals("Wake up", c.title)
+        assertEquals(LocalTime.of(5, 30), c.time)
+        assertEquals(today.plusDays(1), c.date)
+        assertEquals("Wake up", CaptureParser.parse("alarm 6am", today)!!.title)
+        assertEquals("Wake up", CaptureParser.parse("set an alarm for 05:40", today)!!.title)
+    }
+
+    @Test
+    fun `a preposition left dangling by the time is not part of the title`() {
+        assertEquals("check on Jarvis", CaptureParser.parse("check on Jarvis at 16:40", today)!!.title)
+        assertEquals("call mum", CaptureParser.parse("remind me to call mum at 7pm tomorrow", today)!!.title)
+        assertEquals("print the logbook", CaptureParser.parse("reminder: print the logbook on friday", today)!!.title)
+    }
+
+    @Test
+    fun `remove delete or cancel take a reminder back by its time or its words`() {
+        val byTime = CaptureParser.parse("remove the 16:40 reminder", today)!!
+        assertEquals(CaptureKind.REMOVE, byTime.kind)
+        assertEquals(LocalTime.of(16, 40), byTime.time)
+        assertEquals("", byTime.title)
+
+        val byWords = CaptureParser.parse("cancel check on jarvis", today)!!
+        assertEquals(CaptureKind.REMOVE, byWords.kind)
+        assertEquals("check on jarvis", byWords.title)
+        assertNull(byWords.time)
+
+        val wake = CaptureParser.parse("delete the alarm", today)!!
+        assertEquals(CaptureKind.REMOVE, wake.kind)
+        assertEquals("Wake up", wake.title)
+    }
 }

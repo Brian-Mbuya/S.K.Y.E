@@ -377,7 +377,10 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 }
             }
             Text(
-                "A reminder rings over the lock screen until you dismiss or snooze it. Jarvis's own notifications use a short chime.",
+                "A reminder is an alarm clock: it rings over the lock screen at this sound and at least three-quarters volume, " +
+                    "for ten minutes, then snoozes itself — three times, then it stops. \"Wake me up at 5:30\" sets one. " +
+                    "It is armed on this phone the moment you type it, Dell or no Dell. Hold a reminder on the screen to remove it, " +
+                    "or type \"remove the 16:40 reminder\". Jarvis's own notifications use a short chime.",
                 fontSize = 12.5.sp,
                 lineHeight = 17.sp,
                 color = JarvisColors.TextFaint,
@@ -569,6 +572,25 @@ private fun grants(context: Context): List<Grant> {
             },
         ),
         Grant("Notifications", Build.VERSION.SDK_INT < 33 || has(Manifest.permission.POST_NOTIFICATIONS), appSettings),
+        Grant(
+            "Exact alarms (a reminder rings on the minute)",
+            Build.VERSION.SDK_INT < 31 || (context.getSystemService(Context.ALARM_SERVICE) as? android.app.AlarmManager)?.canScheduleExactAlarms() == true,
+            open = { c ->
+                if (Build.VERSION.SDK_INT >= 31) {
+                    c.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + c.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            },
+        ),
+        Grant(
+            "Alarms over the lock screen (the full-screen page)",
+            Build.VERSION.SDK_INT < 34 ||
+                (context.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager)?.canUseFullScreenIntent() == true,
+            open = { c ->
+                if (Build.VERSION.SDK_INT >= 34) {
+                    c.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + c.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            },
+        ),
         Grant(
             "Location (the Wi-Fi name, and the coordinates when Location is on)",
             has(Manifest.permission.ACCESS_FINE_LOCATION),

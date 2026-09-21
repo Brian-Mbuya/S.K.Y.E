@@ -31,6 +31,8 @@ import kotlinx.coroutines.launch
 object NudgeNotifier {
     private const val NOTIFICATION_ID_BASE = 0x4A00
 
+    fun notificationId(id: String): Int = NOTIFICATION_ID_BASE + (id.hashCode() and 0xFFFF)
+
     /** One fixed line per action — the same wording as the server and the screen. */
     val TITLES =
         mapOf(
@@ -55,6 +57,13 @@ object NudgeNotifier {
             return
         }
         NotificationChannels.ensure(context)
+        // The wake nag is the alarm clock it claims to be: the service rings
+        // the chosen ringtone until he says he is up, page or no page.
+        if (action == "WAKE_UP") {
+            val body = reasons.take(2).joinToString("; ").replaceFirstChar { it.uppercase() }
+            AlarmService.ring(context, id, TITLES.getValue(action), body, AlarmService.MODE_WAKE)
+            return
+        }
         val open =
             PendingIntent.getActivity(
                 context,
@@ -89,24 +98,18 @@ object NudgeNotifier {
                 .setContentIntent(open)
                 .setDeleteIntent(dismiss)
                 .addAction(0, "Dismiss", dismiss)
-        // WAKE_UP rings like the alarm clock it is; any other urgent thing
-        // takes the screen with the chime.
-        val page =
-            when {
-                action == "WAKE_UP" -> AlarmActivity.wakeIntent(context, id, title, body)
-                urgent -> AlarmActivity.nudgeIntent(context, id, title, body)
-                else -> null
-            }
+        // An urgent thing takes the screen with the chime.
+        val page = if (urgent) AlarmActivity.nudgeIntent(context, id, title, body) else null
         if (page != null) {
             builder.setFullScreenIntent(
                 PendingIntent.getActivity(context, ("nudge-page:$id").hashCode(), page, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
                 true,
             )
         }
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_BASE + (id.hashCode() and 0xFFFF), builder.build()) }
+        runCatching { NotificationManagerCompat.from(context).notify(notificationId(id), builder.build()) }
         if (page != null) {
             val power = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
-            if (power?.isInteractive == true || action == "WAKE_UP") runCatching { context.startActivity(page) }
+            if (power?.isInteractive == true) runCatching { context.startActivity(page) }
         }
     }
 }
