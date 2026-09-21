@@ -14,6 +14,7 @@ import com.jarvis.app.brain.InterventionEngine
 import com.jarvis.app.brain.JarvisContext
 import com.jarvis.app.brain.PlaceResolver
 import com.jarvis.app.brain.RoutineEngine
+import com.jarvis.app.brain.ScheduleEngine
 import com.jarvis.app.brain.Urgency
 import com.jarvis.app.data.local.CachedTask
 import com.jarvis.app.data.local.DecisionRow
@@ -159,6 +160,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     /** The clock moved: recompute from what is already here. */
     fun tick(now: ZonedDateTime = ZonedDateTime.now()) {
         viewModelScope.launch { readAndRender(now) }
+    }
+
+    init {
+        // The worker decided something while the screen is open: re-render now,
+        // not at the next half-minute.
+        viewModelScope.launch { container.ticks.collect { at -> if (at > 0) readAndRender(ZonedDateTime.now()) } }
     }
 
     private suspend fun readAndRender(now: ZonedDateTime) {
@@ -308,17 +315,18 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 }
             val live = cls.state == ClassState.IN_CLASS || cls.state == ClassState.LEAVE_NOW || cls.state == ClassState.RUNNING_LATE
             val whenText = if (cls.state == ClassState.IN_CLASS) "until ${cls.end.format(clock)}" else Headlines.countdown(cls.start, ctx.now)
-            val meta =
-                listOfNotNull(
-                        cls.venue,
-                        "${cls.start.format(clock)}–${cls.end.format(clock)}",
-                        if (cls.state == ClassState.PREPARE || cls.state == ClassState.LEAVE_NOW) "leave by ${cls.leaveAt.format(clock)}" else null,
-                    )
-                    .joinToString(" · ")
+            val meta = listOfNotNull(cls.venue, "${cls.start.format(clock)}–${cls.end.format(clock)}").joinToString(" · ")
             return NextUp(label, cls.code, whenText, meta, iv.body, live, Commitment.Kind.CLASS, iv.actions.filter { it != InterventionAction.DISMISS })
         }
         val next = commitments.firstOrNull { it.start.isAfter(ctx.now) }
-        val leaveAt = if (next != null && next.kind == Commitment.Kind.CLASS && cls != null && next.title == cls.code && next.start.toLocalDate() == cls.start.toLocalDate()) cls.leaveAt else null
+        // The leave time is the schedule engine's — his travel medians and the
+        // margin — for any class, today's or tomorrow's; never a flat lead.
+        val leaveAt =
+            when {
+                next == null || next.kind != Commitment.Kind.CLASS -> null
+                cls != null && next.title == cls.code && next.start.toLocalDate() == cls.start.toLocalDate() -> cls.leaveAt
+                else -> ScheduleEngine.leaveAt(next.start, ctx.place, ctx.travelHistory)
+            }
         val card = Headlines.nextUp(commitments, ctx.now, ctx.place, leaveAt)
         // A routine item's note ("up at 05:45") gives way to what the data says
         // about it: why that wake, how much sleep, whether the phone lasts.
@@ -402,9 +410,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                         intervention = true,
                     )
                 }
+        // A nag repeats every half hour; the screen shows it once, the latest.
         val nudges =
             decisions
                 .filter { it.spoke && it.response == null && it.id !in dismissed }
+                .sortedByDescending { it.at }
+                .distinctBy { it.action }
                 .map { d ->
                     Alert(
                         id = d.id,

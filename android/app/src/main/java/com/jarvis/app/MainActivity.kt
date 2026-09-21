@@ -63,7 +63,9 @@ private fun Root() {
     var askWhitelist by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        app.container.updates.check()
+        // A debug build is never updated over the air (own package, own key):
+        // the simulator must not be covered by a dialog about the release.
+        if (!BuildConfig.DEBUG) app.container.updates.check()
         com.jarvis.app.brain.EventLog.record(app.container.database, com.jarvis.app.brain.EventType.APP_OPENED)
         // One round of readings on open; each signal checks its own toggle.
         SensorWorker.enqueue(app)

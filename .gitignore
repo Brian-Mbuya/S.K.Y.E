@@ -50,3 +50,4 @@ android/release-key.properties
 
 # Host-run server log (scripts/run-jarvis-server.ps1)
 server/logs/
+.sim/

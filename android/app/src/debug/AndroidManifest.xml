@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Debug builds may talk plain http to the host's published port
+         (10.0.2.2:8000 from the emulator); the release build never does. -->
+    <application android:usesCleartextTraffic="true">
+        <!-- The simulator's back door: debug builds only. Driven by scripts/sim.sh over adb. -->
+        <receiver
+            android:name=".SimReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.jarvis.app.debug.SIM" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
