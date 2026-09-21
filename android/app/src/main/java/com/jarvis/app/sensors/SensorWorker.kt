@@ -218,7 +218,6 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 val auth = "Bearer $token"
                 container.outbox.drain(api, auth)
                 syncDecisions(container, api, auth)
-                runCatching { api.routine(auth) }.getOrNull()?.let { store.setRoutineJson(it.toString()) }
             }
         } catch (e: Exception) {
             Log.i(TAG, "readings queued, server unreachable: ${e.message}")
