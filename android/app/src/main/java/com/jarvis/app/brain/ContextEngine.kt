@@ -5,6 +5,7 @@ import com.jarvis.app.data.local.ReadingRow
 import com.jarvis.app.di.AppContainer
 import com.jarvis.app.sensors.BatteryReading
 import com.jarvis.app.sensors.Money
+import com.jarvis.app.sensors.PlanInputs
 import com.jarvis.app.sensors.RoutinePlanner
 import com.jarvis.app.sensors.Sensor
 import com.jarvis.app.sensors.Sensors
@@ -68,10 +69,31 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val skippedTasks = runCatching { db.eventDao().ofType(EventType.TASK_SKIPPED, nowMs - 7L * 86_400_000L) }.getOrDefault(emptyList()).mapNotNull { it.refId }.toSet()
         val tasks = runCatching { db.taskDao().pending() }.getOrDefault(emptyList()).filterNot { it.id in skippedTasks }
 
+        // --- derived, first: the changes he accepted bend the timetable everywhere ---------
+        val changes = runCatching { db.scheduleChangeDao().accepted(now.toLocalDate().toString()) }.getOrDefault(emptyList())
+        val proposed = runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList())
+        val todaySlots = ClassChanges.apply(slots, now.toLocalDate(), changes)
+
         // --- routine ---------------------------------------------------------------------
         val routine = store.routine.first()
         val night = if (now.toLocalTime() < LocalTime.of(4, 0)) now.toLocalDate().minusDays(1) else now.toLocalDate()
-        val routineToday = RoutinePlanner.day(routine, slots, now.toLocalDate(), now.zone)
+        // Revision is for the nearest assessment; a chore done lately is not planned again.
+        val focus =
+            deadlines
+                .mapNotNull { d -> runCatching { java.time.LocalDate.parse(d.assessmentDate) }.getOrNull()?.let { it to d } }
+                .filter { (date, _) -> !date.isBefore(now.toLocalDate()) && date.isBefore(now.toLocalDate().plusDays(22)) }
+                .minByOrNull { it.first }
+                ?.let { (date, d) ->
+                    val days = java.time.temporal.ChronoUnit.DAYS.between(now.toLocalDate(), date)
+                    "${d.courseCode} (${d.kind} ${if (days == 0L) "today" else if (days == 1L) "tomorrow" else "in $days days"})"
+                }
+        val choreDoneOn =
+            runCatching { db.eventDao().ofType(EventType.CHORE_DONE, nowMs - 60L * 86_400_000L) }
+                .getOrDefault(emptyList())
+                .mapNotNull { e -> e.refId?.let { it to java.time.Instant.ofEpochMilli(e.at).atZone(now.zone).toLocalDate() } }
+                .toMap()
+        val plan = PlanInputs(focus, choreDoneOn)
+        val routineToday = RoutinePlanner.day(routine, todaySlots, now.toLocalDate(), now.zone, focus, choreDoneOn)
         val workout = routine.gymSplit[now.dayOfWeek]
         val session = runCatching { db.workoutDao().byDate(now.toLocalDate().toString()) }.getOrNull()
         val ticks = session?.let { csv(it.completed) } ?: runCatching { store.gymDone(now.toLocalDate()).first() }.getOrDefault(emptySet())
@@ -92,7 +114,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             runCatching { db.interventionDao().open() }.getOrDefault(emptyList()).mapNotNull { row -> row.response?.let { row.id to it } }.toMap()
         val nextClass =
             ScheduleEngine.current(
-                slots = slots,
+                slots = todaySlots,
                 now = now,
                 place = resolved?.place,
                 placeAt = resolved?.at,
@@ -101,8 +123,19 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 departurePlaceOf = { slot -> placeAround(placeLog, slot.start.minusMinutes(60).toInstant().toEpochMilli()) },
                 prepareMinutes = BehaviorAnalytics.prepareMinutes(runCatching { db.eventDao().ofType(EventType.CLASS_STATE, nowMs - 60L * 86_400_000L) }.getOrDefault(emptyList())),
             )
+        val partial =
+            JarvisContext(
+                now = now, place = resolved?.place, placeAt = resolved?.at, wifi = wifi, fix = fix, battery = battery, drainPctPerHour = drain,
+                drainHistory = emptyList(), knownSockets = emptyList(), screenOn = screenOn, screenOnMinutes = screenOnMinutes, lastInteractiveAt = lastInteractive,
+                slots = slots, deadlines = deadlines, reminders = reminders, tasks = tasks, routine = routine, plan = plan,
+                wake = RoutinePlanner.wakeTime(routine, todaySlots, now.toLocalDate(), now.zone), bedtime = RoutinePlanner.bedtime(routine, slots, night, now.zone),
+                routineToday = routineToday, workout = workout, gymTicks = ticks, gymSkips = skips, gymSession = session, money = money, budgets = budgets,
+                changes = changes, travelHistory = travel, nextClass = nextClass, interventions = emptyList(), watch = com.jarvis.app.watch.WatchState(), nagsEnabled = true,
+            )
         val interventions =
+            proposed.map { InterventionEngine.forChange(it) } +
             listOfNotNull(
+                InterventionEngine.forBrief(partial),
                 nextClass?.let { InterventionEngine.forClass(it, resolved?.place, now) },
                 money?.let { InterventionEngine.forBudget("day", it.today, now.toLocalDate().toString()) },
                 money?.let { InterventionEngine.forBudget("week", it.week, "${now.get(IsoFields.WEEK_BASED_YEAR)}-W${now.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}") },
@@ -126,7 +159,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             reminders = reminders,
             tasks = tasks,
             routine = routine,
-            wake = RoutinePlanner.wakeTime(routine, slots, now.toLocalDate(), now.zone),
+            plan = plan,
+            wake = RoutinePlanner.wakeTime(routine, todaySlots, now.toLocalDate(), now.zone),
             bedtime = RoutinePlanner.bedtime(routine, slots, night, now.zone),
             routineToday = routineToday,
             workout = workout,
@@ -135,6 +169,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             gymSession = session,
             money = money,
             budgets = budgets,
+            changes = changes,
             travelHistory = travel,
             nextClass = nextClass,
             interventions = interventions,

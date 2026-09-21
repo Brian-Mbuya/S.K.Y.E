@@ -311,6 +311,15 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
         viewModelScope.launch { container.sensors.setNagsEnabled(on) }
     }
 
+    /** The routine as he stated it, kept on the phone; an empty one forgets it all. */
+    fun saveRoutine(routine: Routine) {
+        viewModelScope.launch {
+            container.sensors.setRoutineJson(if (routine.enabled) routine.toJson() else "{}")
+            _state.update { it.copy(note = if (routine.enabled) "Saved. The day is planned around your classes from what you stated." else "Forgotten. Nothing is assumed.") }
+            com.jarvis.app.sensors.SensorWorker.enqueue(container.appContext)
+        }
+    }
+
     // --- connection ----------------------------------------------------------------
 
     fun onBaseUrlChange(value: String) {

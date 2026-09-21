@@ -21,6 +21,35 @@ object Guidance {
     fun forRoutine(ctx: JarvisContext, key: String?, workouts: List<WorkoutRow> = emptyList()): String? = null
 
     /**
+     * The morning brief: the day laid out around the classes — leave times
+     * from his own trips, the routine he stated (gym, revision for the
+     * nearest CAT, a chore), the reminders, the budget. Null on a day with
+     * nothing in it.
+     */
+    fun brief(ctx: JarvisContext): String? {
+        val now = ctx.now
+        val parts = mutableListOf<String>()
+        val classes = ScheduleEngine.today(ClassChanges.apply(ctx.slots, now.toLocalDate(), ctx.changes), now).filter { it.end.isAfter(now) }
+        for (c in classes) {
+            val leave = ScheduleEngine.leaveAt(c.start, ctx.place, ctx.travelHistory)
+            parts += "${c.code} at ${c.start.format(CLOCK)}${c.venue?.let { " in $it" } ?: ""} — leave by ${leave.format(CLOCK)}"
+        }
+        for (item in ctx.routineToday.filter { it.end?.isAfter(now) ?: it.start.isAfter(now) }) {
+            when {
+                item.key == "gym" || item.key == "revision" -> parts += "${item.title} ${item.start.format(CLOCK)}${item.end?.let { "–${it.format(CLOCK)}" } ?: ""}"
+                item.key.startsWith("chore:") -> parts += "${item.title} ${item.start.format(CLOCK)}"
+            }
+        }
+        val dayEnd = now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant().toEpochMilli()
+        for (r in ctx.reminders.filter { it.kind == "reminder" && it.fireAt >= now.toInstant().toEpochMilli() && it.fireAt < dayEnd }.take(3)) {
+            parts += "\u201c${r.title}\u201d at ${Instant.ofEpochMilli(r.fireAt).atZone(now.zone).format(CLOCK)}"
+        }
+        ctx.money?.let { parts += "KSh ${it.today.budgetKes.toInt()} for the day" }
+        if (parts.isEmpty()) return null
+        return parts.joinToString(" · ") + "."
+    }
+
+    /**
      * Summarise what actually happened today. Future lifestyle activities are
      * not invented here; only explicit commitments and observed events count.
      */

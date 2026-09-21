@@ -116,6 +116,18 @@ class InterventionReceiver : BroadcastReceiver() {
         suspend fun respond(app: JarvisApp, id: String, response: String) {
             val db = app.container.database
             val now = System.currentTimeMillis()
+            // A timetable change: Accept bends the timetable for that day; Ignore forgets it.
+            if (id.startsWith("change:")) {
+                val rowId = id.removePrefix("change:").toLongOrNull()
+                if (rowId != null) {
+                    val status = if (response == InterventionAction.ACCEPT.response) com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED else com.jarvis.app.data.local.ScheduleChangeRow.IGNORED
+                    runCatching { db.scheduleChangeDao().decide(rowId, status, now) }
+                    EventLog.record(db, EventType.SCHEDULE_CHANGE, id, mapOf("status" to status), outcome = status, at = now)
+                }
+                InterventionNotifier.cancel(app, id)
+                SensorWorker.enqueue(app)
+                return
+            }
             runCatching { db.interventionDao().respond(id, response, now) }
             EventLog.record(db, EventType.INTERVENTION_RESPONSE, id, mapOf("response" to response), outcome = response, at = now)
             InterventionNotifier.cancel(app, id)

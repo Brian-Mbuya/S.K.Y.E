@@ -71,7 +71,7 @@ object NoWatch : WatchProvider {
  * object and nothing else.
  */
 object OraimoWatch : WatchProvider {
-    override val label: String = "Oraimo (notifications mirrored by Android; no data back yet)"
+    override val label: String = "Oraimo Watch Max 5 — notifications mirrored by Android; no data back yet"
 
-    override suspend fun state(): WatchState = WatchState(connected = false, name = "Oraimo")
+    override suspend fun state(): WatchState = WatchState(connected = false, name = "Oraimo Watch Max 5")
 }

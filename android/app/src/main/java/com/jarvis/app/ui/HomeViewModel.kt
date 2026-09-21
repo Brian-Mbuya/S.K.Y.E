@@ -260,7 +260,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     private suspend fun render(ctx: JarvisContext) {
         val now = ctx.now
-        val commitments = Headlines.upcoming(ctx.slots, ctx.reminders, ctx.deadlines, now, ctx.routine, ctx.place)
+        val commitments = Headlines.upcoming(ctx.slots, ctx.reminders, ctx.deadlines, now, ctx.routine, ctx.place, ctx.changes, ctx.plan)
         val statusRows = runCatching { container.database.syncStateDao().all() }.getOrDefault(emptyList())
         val pending = runCatching { container.outbox.pendingCount() }.getOrDefault(0)
         val wake = RoutinePlanner.wakeTime(ctx.routine, ctx.slots, now.toLocalDate().plusDays(1), now.zone)
@@ -377,7 +377,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     c.kind == Commitment.Kind.DEADLINE -> "due"
                     else -> ""
                 },
-            fixed = true,
+            // A chore is his to tick, like a task; everything else is a fact.
+            fixed = !(today && c.kind == Commitment.Kind.ROUTINE && c.key?.startsWith("chore:") == true),
             at = c.start,
             routine = c.kind == Commitment.Kind.ROUTINE,
             live = c.isLive(now),
@@ -398,7 +399,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private fun buildAlerts(ctx: JarvisContext): List<Alert> {
         val interventions =
             ctx.interventions
-                .filter { it.speaks && it.id !in dismissed && answered[it.id] == null && !(it.type == Intervention.TYPE_CLASS && it.status in HERO_STATES.map { s -> s.name }) }
+                .filter { it.speaks && it.type != Intervention.TYPE_BRIEF && it.id !in dismissed && answered[it.id] == null && !(it.type == Intervention.TYPE_CLASS && it.status in HERO_STATES.map { s -> s.name }) }
                 .map {
                     Alert(
                         id = it.id,
@@ -410,6 +411,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                         intervention = true,
                     )
                 }
+                .sortedBy { if (it.action == Intervention.TYPE_CHANGE) 0 else 1 }
         // A nag repeats every half hour; the screen shows it once, the latest.
         val nudges =
             decisions
@@ -437,6 +439,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         _state.value = _state.value.copy(alerts = _state.value.alerts.filterNot { it.id == alert.id }, toast = when (action) {
             InterventionAction.GOING -> "On your way. Jarvis will stop nagging."
             InterventionAction.SKIP -> "Skipped."
+            InterventionAction.ACCEPT -> "Timetable changed for that day."
+            InterventionAction.IGNORE -> "Ignored."
             else -> null
         })
         viewModelScope.launch {
@@ -487,8 +491,18 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /** A chore ticked: recorded as done today, so the planner leaves it out until it is due again. */
+    fun choreDone(name: String) {
+        _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id.contains(":chore:$name:") }, toast = "$name — done.")
+        viewModelScope.launch {
+            EventLog.record(container.database, EventType.CHORE_DONE, name, mapOf("place" to ctx?.place), outcome = "done")
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
     /** Tick a task off. Written to Room first, sent through the outbox second. */
     fun completeTask(id: String) {
+        if (":chore:" in id) return choreDone(id.substringAfter(":chore:").substringBeforeLast(":"))
         _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id == id })
         viewModelScope.launch {
             runCatching { container.database.taskDao().setStatus(id, "done") }

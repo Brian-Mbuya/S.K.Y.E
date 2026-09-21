@@ -374,7 +374,7 @@ private fun AlertCard(alert: Alert, onAnswer: (InterventionAction) -> Unit = {},
         }
         if (alert.actions.isNotEmpty()) {
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                alert.actions.forEach { action -> ActionButton(action.label, accent = action == InterventionAction.GOING) { onAnswer(action) } }
+                alert.actions.forEach { action -> ActionButton(action.label, accent = action == InterventionAction.GOING || action == InterventionAction.ACCEPT) { onAnswer(action) } }
             }
         }
     }

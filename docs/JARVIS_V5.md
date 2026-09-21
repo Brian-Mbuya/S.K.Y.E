@@ -106,6 +106,13 @@ reminder is gone. The gym is the split — Push Mon/Thu, Pull Tue/Fri, Legs +
 Core Wed/Sat, Sunday rest — with the exercises on the row, still moving
 after a 07:00 class. Deployed `384e2d2`; APK 0.1.184.
 
+**Round 8 (2026-09-22): the body.** Nothing assumed, everything he states
+planned around the classes: a HOW I LIVE form (sleep, gym + split,
+revision, meals, chores), revision named for the nearest CAT, chores in
+free hours, a morning brief, and WhatsApp/SMS messages that change the
+timetable ("435 moved to 10am") read into Accept/Ignore proposals that bend
+that day. Verified on the emulator (`scripts/sim.sh`). 92 JVM tests.
+
 **Round 7 (2026-09-21, evening): the phone's verdict.** Toggles that
 "closed" on restart (a stale-copy race in the settings view model, fixed),
 "wake me up tomorrow" landing at 09:00 in a class (no-time reminders now

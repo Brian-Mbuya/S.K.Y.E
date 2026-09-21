@@ -47,6 +47,9 @@ object EventType {
     const val JARVIS_SPOKE = "JarvisSpoke"
     const val PLACE_CANDIDATE = "PlaceCandidate"
     const val PLACE_NAMED = "PlaceNamed"
+    const val SCHEDULE_CHANGE = "ScheduleChange"
+    const val CHORE_DONE = "ChoreDone"
+    const val BRIEF_SHOWN = "BriefShown"
 }
 
 /**

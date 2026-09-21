@@ -111,6 +111,49 @@ is gone; `ScheduleEngine.leaveAt` serves any class), a screen that waited
 up to 30 s to notice the worker's verdict (`AppContainer.ticks`), and a
 leave time printed twice on the card.
 
+## The body (2026-09-22) — a day planned around the classes, from what he states
+
+Brian's ask: "make Jarvis from Iron Man before the P4 comes in — the body";
+help in every aspect of a student's life, planned around the classes.
+Built on the rule from the night before (nothing assumed; observe →
+record → learn), so the body plans only from three sources: the timetable
+(fact), what he **states** once, and what the phone **observes**.
+
+- **HOW I LIVE** (Settings): the routine as he states it — up at, sleep
+  hours, bed by, wind-down; gym days, start, minutes, and the split as
+  plain lines ("Push: bench press 4x8, …" / "Mon push, Thu push"); revision
+  minutes a day; meals if he wants them planned; chores one per line
+  ("Laundry, every 7 days, Sat, 90 min"). A blank field is unknown.
+  `RoutineForm` parses and formats; `Routine.toJson()` round-trips; "Forget
+  it all" empties it. Nothing is planned until something is saved.
+- **The planner** (`RoutinePlanner.day`): classes first; the gym in its
+  stated window or after the first class; revision in the longest free
+  window, **named for the nearest assessment** ("Revision — COSC 451 (CAT 1
+  in 12 days)"); chores on their day in the first free hour after nine,
+  skipped while recently done (`ChoreDone` events); wind-down and sleep
+  from the stated hours and tomorrow's first class.
+- **Messages that change the timetable** (`brain/ClassChanges.kt`): a
+  WhatsApp/SMS/Telegram notification naming a unit the phone knows with
+  "no class / cancelled / moved to 2pm / in SRP B01A / make-up on Saturday
+  / CAT on Wednesday" becomes a *proposal* — a card and a notification
+  with Accept / Ignore. Accepted, it bends that day only
+  (`ClassChanges.apply`): the class disappears, moves, changes room, or an
+  extra one appears, and the plan re-lays itself around it. Only the one
+  sentence that said so is kept. `schedule_changes` table (Room v9).
+- **The morning brief** (`InterventionEngine.forBrief`, `Guidance.brief`):
+  one notification when he is up — at the stated wake, else 45 minutes
+  before the first leave, else seven — with the classes and their leave
+  times, the stated routine around them, today's reminders, the budget.
+- **Simulated end to end** (`scripts/sim.sh`): a stated routine → the day
+  laid out (gym after COSC 472, revision for the assignment due in six
+  days); a message "COSC 435 tomorrow moved to 10am" → card → Accept →
+  TOMORROW shows 435 at 10:00 with revision re-planned.
+
+Not in the body yet: a stated routine synced to the Dell (it lives on the
+phone); the watch as a control surface (the seam names the Max 5, the BLE
+side is empty); cleaning/laundry beyond chores as blocks; sleep from
+observed screen-off times rather than stated hours.
+
 ## Not done, deliberately
 
 - Snooze 5/30, Skip and "Can't do it" on the alarm notification (three

@@ -63,6 +63,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.BuildConfig
 import com.jarvis.app.JarvisApp
+import com.jarvis.app.sensors.Routine
+import com.jarvis.app.sensors.RoutineForm
 import com.jarvis.app.sensors.Sensor
 import com.jarvis.app.sensors.Sensors
 import com.jarvis.app.ui.theme.JarvisColors
@@ -316,25 +318,12 @@ fun SettingsSheet(onDismiss: () -> Unit) {
 
             // --- the optional personal routine -----------------------------------
             Group(
-                "ROUTINE",
-                if (state.routine.enabled) "Personal routine configured" else "No personal routine",
-                open = open["ROUTINE"] == true,
-                onToggle = { open["ROUTINE"] = open["ROUTINE"] != true },
+                "HOW I LIVE",
+                if (state.routine.enabled) "as you stated it" else "nothing stated — Jarvis assumes nothing",
+                open = open["HOW I LIVE"] == true,
+                onToggle = { open["HOW I LIVE"] = open["HOW I LIVE"] != true },
             ) {
-                Text(
-                    if (state.routine.enabled)
-                        "This routine was supplied explicitly. Jarvis does not add lifestyle assumptions on its own."
-                    else
-                        "No personal routine is configured. Jarvis will not assume when you wake, eat, revise, clean, train, relax, or sleep.",
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.sp,
-                    color = JarvisColors.TextFaint,
-                )
-                ToggleRow(
-                    "Nag me",
-                    "Repeated alerts use only explicitly configured routine rules.",
-                    state.nagsEnabled,
-                ) { vm.setNags(!state.nagsEnabled) }
+                HowILive(state.routine, state.nagsEnabled, onSave = vm::saveRoutine, onNags = vm::setNags)
             }
 
             // --- money -----------------------------------------------------------------
@@ -476,6 +465,118 @@ fun SettingsSheet(onDismiss: () -> Unit) {
             Spacer(Modifier.height(32.dp))
         }
     }
+}
+
+// --- how I live --------------------------------------------------------------------
+
+/**
+ * The routine, as he states it — never as Jarvis guesses it. Every field
+ * is optional; blank means unknown, and the planner plans nothing for it.
+ * Classes are facts and always come first; everything here is placed
+ * around them.
+ */
+@Composable
+private fun HowILive(routine: Routine, nags: Boolean, onSave: (Routine) -> Unit, onNags: (Boolean) -> Unit) {
+    var wake by remember(routine) { mutableStateOf(routine.wakeTarget?.toString() ?: "") }
+    var sleepHours by remember(routine) { mutableStateOf(routine.sleepHours?.let { "%.1f".format(it).removeSuffix(".0") } ?: "") }
+    var bedtime by remember(routine) { mutableStateOf(routine.bedtimeLatest?.toString() ?: "") }
+    var windDown by remember(routine) { mutableStateOf(routine.windDown?.toString() ?: "") }
+    var gymDays by remember(routine) { mutableStateOf(routine.gymDays) }
+    var gymStart by remember(routine) { mutableStateOf(routine.gymStart?.toString() ?: "") }
+    var gymMinutes by remember(routine) { mutableStateOf(routine.gymMinutes?.toString() ?: "") }
+    var split by remember(routine) { mutableStateOf(RoutineForm.formatSplit(routine)) }
+    var revision by remember(routine) { mutableStateOf(routine.revisionMinutes?.toString() ?: "") }
+    var breakfast by remember(routine) { mutableStateOf(routine.breakfastAfterWakeMinutes?.toString() ?: "") }
+    var supper by remember(routine) { mutableStateOf(routine.supperPrep?.toString() ?: "") }
+    var chores by remember(routine) { mutableStateOf(RoutineForm.formatChores(routine)) }
+
+    Text(
+        "Only what you write here is planned; a blank field is unknown, not assumed. Classes always come first.",
+        fontSize = 12.5.sp,
+        lineHeight = 17.sp,
+        color = JarvisColors.TextFaint,
+    )
+    FormLabel("SLEEP")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Field("Up at", wake, Modifier.weight(1f)) { wake = it }
+        Field("Hours", sleepHours, Modifier.weight(1f)) { sleepHours = it }
+        Field("Bed by", bedtime, Modifier.weight(1f)) { bedtime = it }
+        Field("Wind down", windDown, Modifier.weight(1f)) { windDown = it }
+    }
+    FormLabel("GYM")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        java.time.DayOfWeek.entries.forEach { day ->
+            val on = day in gymDays
+            Text(
+                day.name.take(2).lowercase().replaceFirstChar { it.uppercase() },
+                fontSize = 12.sp,
+                color = if (on) JarvisColors.OnAccent else JarvisColors.TextMuted,
+                modifier =
+                    Modifier.clip(RoundedCornerShape(20.dp))
+                        .background(if (on) JarvisColors.Accent else JarvisColors.Surface3)
+                        .clickable { gymDays = if (on) gymDays - day else gymDays + day }
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+            )
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Field("Start", gymStart, Modifier.weight(1f)) { gymStart = it }
+        Field("Minutes", gymMinutes, Modifier.weight(1f)) { gymMinutes = it }
+        Spacer(Modifier.weight(2f))
+    }
+    Field("Split — “Push: bench press 4x8, …” then “Mon push, Thu push”", split, Modifier.fillMaxWidth().padding(top = 6.dp), single = false) { split = it }
+    FormLabel("REVISION · MEALS")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Field("Revision min/day", revision, Modifier.weight(1f)) { revision = it }
+        Field("Breakfast, min after up", breakfast, Modifier.weight(1f)) { breakfast = it }
+        Field("Supper from", supper, Modifier.weight(1f)) { supper = it }
+    }
+    FormLabel("CHORES")
+    Field("One per line — “Laundry, every 7 days, Sat, 90 min”", chores, Modifier.fillMaxWidth(), single = false) { chores = it }
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        SmallButton("Save", accent = true) {
+            val parsedSplit = RoutineForm.parseSplit(split)
+            val days = if (gymDays.isEmpty() && parsedSplit.isNotEmpty()) parsedSplit.keys else gymDays
+            onSave(
+                Routine(
+                    enabled = true,
+                    gymDays = days,
+                    gymSplit = parsedSplit,
+                    gymStart = RoutineForm.clock(gymStart),
+                    gymMinutes = gymMinutes.trim().toIntOrNull(),
+                    wakeTarget = RoutineForm.clock(wake),
+                    breakfastAfterWakeMinutes = breakfast.trim().toIntOrNull(),
+                    supperPrep = RoutineForm.clock(supper),
+                    revisionMinutes = revision.trim().toIntOrNull(),
+                    windDown = RoutineForm.clock(windDown),
+                    bedtimeLatest = RoutineForm.clock(bedtime),
+                    sleepHours = sleepHours.trim().toDoubleOrNull(),
+                    places = routine.places,
+                    chores = RoutineForm.parseChores(chores),
+                )
+            )
+        }
+        SmallButton("Forget it all", accent = false) { onSave(Routine()) }
+    }
+    ToggleRow("Nag me", "Charge, sleep, get up — repeated until done, only for what is stated above.", nags) { onNags(!nags) }
+}
+
+@Composable
+private fun FormLabel(text: String) {
+    Text(text, fontSize = 11.sp, letterSpacing = 1.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+}
+
+@Composable
+private fun Field(label: String, value: String, modifier: Modifier, single: Boolean = true, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label, fontSize = 11.sp, maxLines = 1) },
+        singleLine = single,
+        minLines = if (single) 1 else 3,
+        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
+        modifier = modifier,
+    )
 }
 
 // --- pieces -----------------------------------------------------------------------
