@@ -93,6 +93,9 @@ data class Intervention(
         const val TYPE_BRIEF = "BRIEF"
         /** Jarvis noticed a rhythm drift and offers to adjust the plan. */
         const val TYPE_ADJUST = "ADJUST"
+
+        /** A block he put in his own routine — gym today — that is due and not started. */
+        const val TYPE_ROUTINE = "ROUTINE"
     }
 }
 
@@ -164,6 +167,81 @@ object InterventionEngine {
                 make(event.state, 5, Urgency.NONE, "Skipped ${event.code}", "You said so.", emptyList(), outcome = "skipped")
             ClassState.DONE ->
                 make(event.state, 5, Urgency.NONE, "${event.code} done", "Ended ${event.end.format(CLOCK)}.", emptyList(), outcome = "completed")
+        }
+    }
+
+    // --- routine blocks he committed to (gym) --------------------------------------------
+
+    /** Before the gym block, this is the heads-up window; classes use their travel lead. */
+    const val ROUTINE_LEAD_MINUTES = 15L
+
+    /**
+     * The gym block he put in his own routine, as an intervention — the thing
+     * that was missing when "gym in 8 min" showed on the card but the phone
+     * said nothing. It nudges once as the block nears, then, if he hasn't
+     * started it (no exercise ticked) and is still somewhere else, it presses
+     * — because a plan that never speaks up is just a wallpaper.
+     *
+     * [started] is the fusion point: an exercise ticked, OR (caller's choice)
+     * the watch/phone seeing him already moving. [place] is where he is now, so
+     * "still at the hostel, and it began at 10:15" is honest, not nagging blind.
+     * Only the gym nudges for now; the softer blocks (meals, wind-down) stay
+     * quiet on the timeline.
+     */
+    fun forRoutine(item: com.jarvis.app.sensors.RoutineItem, place: String?, now: ZonedDateTime, started: Boolean): Intervention? {
+        if (item.key != "gym") return null
+        val start = item.start
+        val end = item.end ?: start.plusMinutes(60)
+        if (now.isBefore(start.minusMinutes(ROUTINE_LEAD_MINUTES))) return null
+        val at = start.format(CLOCK)
+        val here = place?.lowercase()?.replace('_', ' ')
+        val name = item.title
+        val opener = item.exercises.take(2).joinToString(", ")
+        fun make(status: String, level: Int, urgency: Urgency, title: String, body: String, actions: List<InterventionAction>, outcome: String? = null) =
+            Intervention(
+                id = "routine:${item.key}:${start.toLocalDate()}",
+                type = Intervention.TYPE_ROUTINE,
+                eventId = item.key,
+                status = status,
+                level = level,
+                urgency = urgency,
+                title = title,
+                body = body,
+                startsAt = start,
+                leaveAt = null,
+                destination = item.place,
+                currentPlace = place,
+                actions = actions,
+                outcome = outcome,
+            )
+        val onit = listOf(InterventionAction.GOING, InterventionAction.SKIP)
+        return when {
+            started -> make("STARTED", 5, Urgency.NONE, "$name underway", "Until ${end.format(CLOCK)}.", emptyList(), outcome = "in_progress")
+            now.isAfter(end) -> make("MISSED", 5, Urgency.LOW, "Missed $name", "It was at $at — it carries to your next gym day.", emptyList(), outcome = "missed")
+            now.isBefore(start) -> {
+                val mins = java.time.Duration.between(now, start).toMinutes().coerceAtLeast(0)
+                make(
+                    "DUE", 2, Urgency.HIGH, "$name in $mins min",
+                    buildString {
+                        append("At $at")
+                        if (here != null) append(" · still at $here")
+                        append(".")
+                        if (opener.isNotBlank()) append(" $opener to open.")
+                    },
+                    onit,
+                )
+            }
+            else -> {
+                val over = java.time.Duration.between(start, now).toMinutes()
+                make(
+                    "DUE", if (over >= NAG_MINUTES) 4 else 3, Urgency.URGENT, "$name — not started",
+                    buildString {
+                        if (here != null) append("Still at $here. ")
+                        append("It began at $at.")
+                    },
+                    onit,
+                )
+            }
         }
     }
 
@@ -347,12 +425,15 @@ object InterventionEngine {
             return Reconciled(intervention, row, notify = false, cancel = existing != null && existing.outcome == null)
         }
         val answered = existing?.response != null && existing.status == intervention.status
-        val louder = intervention.level > (existing?.level ?: 0)
+        // An answered gym ("I'm going") must not re-fire just because it grew louder.
+        val louder = intervention.level > (existing?.level ?: 0) && !(intervention.type == Intervention.TYPE_ROUTINE && answered)
         val changed = existing == null || existing.status != intervention.status
-        // Only a class nags: "leave now" unanswered is a class missed; a budget
-        // band said once is said.
+        // A class or the gym block nags: "leave now" / "not started" unanswered
+        // is said again. A budget band said once is said.
         val nag =
-            !answered && intervention.type == Intervention.TYPE_CLASS && intervention.level >= 2 && existing != null &&
+            !answered &&
+                (intervention.type == Intervention.TYPE_CLASS || intervention.type == Intervention.TYPE_ROUTINE) &&
+                intervention.level >= 2 && existing != null &&
                 existing.status == intervention.status && nowMs - existing.updatedAt >= NAG_MINUTES * 60_000L
         val notify = (changed && !answered) || louder || nag
         val leveled = if (nag) row.copy(level = maxOf(row.level, 4)) else row

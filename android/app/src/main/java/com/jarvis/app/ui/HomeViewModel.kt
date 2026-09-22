@@ -402,7 +402,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private fun buildAlerts(ctx: JarvisContext): List<Alert> {
         val interventions =
             ctx.interventions
-                .filter { it.speaks && it.type != Intervention.TYPE_BRIEF && it.id !in dismissed && answered[it.id] == null && !(it.type == Intervention.TYPE_CLASS && it.status in HERO_STATES.map { s -> s.name }) }
+                .filter { it.speaks && it.type != Intervention.TYPE_BRIEF && it.id !in dismissed && answered[it.id] == null && !(it.type == Intervention.TYPE_CLASS && it.status in HERO_STATES.map { s -> s.name }) && !(it.type == Intervention.TYPE_ROUTINE && it.level < 3) }
                 .map {
                     Alert(
                         id = it.id,

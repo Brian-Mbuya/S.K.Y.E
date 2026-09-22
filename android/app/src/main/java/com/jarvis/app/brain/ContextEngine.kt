@@ -159,6 +159,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             listOfNotNull(
                 InterventionEngine.forBrief(partial),
                 nextClass?.let { InterventionEngine.forClass(it, resolved?.place, now) },
+                routineToday.firstOrNull { it.key == "gym" }?.let {
+                    InterventionEngine.forRoutine(it, resolved?.place, now, started = ticks.isNotEmpty() || skips.isNotEmpty())
+                },
                 money?.let { InterventionEngine.forBudget("day", it.today, now.toLocalDate().toString()) },
                 money?.let { InterventionEngine.forBudget("week", it.week, "${now.get(IsoFields.WEEK_BASED_YEAR)}-W${now.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}") },
             )
