@@ -4,6 +4,41 @@ Brian asked: can we replace the watch's OS with Jarvis? This is the honest
 engineering answer and the plan that gets us as close as physics allows
 before (and after) the P4.
 
+## BREAKTHROUGH (2026-09-22 pm): the BLE protocol is cracked
+
+Brian paired the watch to the Dell over Bluetooth. From the desktop, via
+Python `bleak`, Jarvis connected to it (`E3:02:87:C9:76:1B`) and read the whole
+GATT profile. The watch is a **MoYoung V2** device (manufacturer string
+`MOYOUNG-V2`, service `0xFEEA`) — the exact family **Gadgetbridge has already
+reverse-engineered**. So L1–L3 are no longer "reverse-engineer the protocol";
+the protocol is *known*. Verified live from the Dell:
+
+- **Read now, standard BLE:** battery `0x2A19` = **36 %**; Heart Rate service
+  `0x180D`; device info (fw `JLQFNLMD1.2`, hw `804-8EV4-1.0.8`, sn `121215AB`).
+- **Two-way control, proven:** wrote MoYoung packets to `0xFEE2` and the watch
+  replied on `0xFEE3`. `Trigger heart rate (0x6D)` → reply `fe ea 20 06 6d ff`
+  (`0xFF` = not worn; a real BPM when on the wrist). `Find my watch (0x61)` sent.
+
+**MoYoung V2 protocol (from Gadgetbridge, confirmed against this watch):**
+- Service `0xFEEA`. Write commands to **`0xFEE2`** (DATA_OUT); replies notify on
+  **`0xFEE3`** (DATA_IN); steps characteristic **`0xFEE1`**.
+- Packet: `FE EA (0x20|size_hi) size_lo CMD payload…`, `size` = whole length,
+  min 5 (no payload). No checksum on V2. Find-watch is literally `FE EA 20 05 61`.
+- Commands: find-my-watch `0x61`, find-my-phone `0x62`, trigger HR `0x6D`,
+  timed HR `0x2F`, blood-oxygen `0x6B`, set time `0x31`, sync past sleep+steps
+  `0x33`, last dynamic HR `0x34`, movement HR `0x37`, send notification `0x41`.
+- Watch-face upload is **not** in Gadgetbridge (L3 dial stays research).
+
+**What this changes:** the Dell can talk to the watch, but for daily use the
+*phone* must be the BLE client (it is always in range; the Dell is not). So the
+next build is an Android `BleWatchProvider` (BluetoothGatt) that ports these
+exact bytes: read HR/steps/sleep, and push notifications / alarms / find-device
+to the wrist (L2). Health Connect stays as the complement for when the phone is
+not connected. The probe scripts and byte log live in the session scratchpad;
+the protocol facts are here and in memory so they are not lost.
+
+---
+
 ## What the watch actually is
 
 The Oraimo Watch 5 Max (firmware V1.0.8, BLE address E3:02:87:C9:76:1B —

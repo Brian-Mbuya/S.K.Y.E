@@ -101,11 +101,12 @@ object RhythmAnalytics {
      * What Jarvis would offer to adjust, given the last two weeks. Only when a
      * routine is stated, the target exists, and the drift is real over enough days.
      *
-     * The watch is the better witness: if [watchSleep] has enough real nights
-     * within the window, its wake and bedtime replace the screen proxy, and the
-     * proposal says so ("your watch has you rising…"). Otherwise Jarvis falls
-     * back to when the screen first lit and last went dark. Same thresholds either
-     * way, so the source changes the evidence, never the bar.
+     * Fused, per night: the watch is the better witness, but he won't always
+     * wear it — so for each night Jarvis takes the watch when it has that
+     * night and the phone's screen proxy otherwise, never all-or-nothing. The
+     * proposal names where the evidence came from ("your watch", "your phone",
+     * or both), so a mixed fortnight still reads honestly. Same drift threshold
+     * either way — the source changes the evidence, never the bar.
      */
     fun proposals(
         routine: Routine,
@@ -118,58 +119,75 @@ object RhythmAnalytics {
         val since = now.toInstant().toEpochMilli() - LOOKBACK_DAYS * 86_400_000L
         val cutoff = now.toLocalDate().minusDays(LOOKBACK_DAYS)
         val nights = watchSleep.filter { !it.date.isBefore(cutoff) }
-        val fromWatch = nights.size >= MIN_SAMPLES
         val recent = screen.filter { it.first >= since }
         val out = mutableListOf<Proposal>()
 
+        // Wake is filed under the morning; the watch wins that date, the screen fills the rest.
+        val wake = merge(nights.associate { it.date to it.wake }, wakePerDay(recent, zone))
+        // Bedtime belongs to the evening before the wake, so the watch night keys back a day.
+        val bed = merge(nights.associate { it.date.minusDays(1) to it.bed }, sleepPerDay(recent, zone))
+
         val wakeTarget = routine.wakeTarget
-        val wakes = if (fromWatch) nights.map { it.wake } else wakePerDay(recent, zone).values.toList()
-        val observedWake = medianWake(wakes)
+        val observedWake = medianWake(wake.times)
         if (wakeTarget != null && observedWake != null) {
-            val drift = Math.abs(minutesBetween(wakeTarget, observedWake))
-            if (drift >= WAKE_DRIFT_MINUTES) {
+            if (Math.abs(minutesBetween(wakeTarget, observedWake)) >= WAKE_DRIFT_MINUTES) {
                 val to = round5(observedWake)
                 if (to != wakeTarget) {
-                    val evidence =
-                        if (fromWatch) {
-                            "Your watch has you rising around $to the last ${wakes.size} mornings, not $wakeTarget."
-                        } else {
-                            "You've woken around $to the last ${wakes.size} days, not $wakeTarget."
-                        }
                     out += Proposal(
                         "wake", to.toString(),
                         "Move your wake to $to?",
-                        "$evidence Everything that starts your day would shift with it.",
-                        wakes.size,
+                        "${witness(wake)} has you rising around $to the last ${wake.times.size} mornings, not $wakeTarget. Everything that starts your day would shift with it.",
+                        wake.times.size,
                     )
                 }
             }
         }
 
         val bedtime = routine.bedtimeLatest
-        val sleeps = if (fromWatch) nights.map { it.bed } else sleepPerDay(recent, zone).values.toList()
-        val observedSleep = medianSleep(sleeps)
+        val observedSleep = medianSleep(bed.times)
         if (bedtime != null && observedSleep != null) {
-            val drift = Math.abs(minutesBetween(bedtime, observedSleep))
-            if (drift >= BEDTIME_DRIFT_MINUTES) {
+            if (Math.abs(minutesBetween(bedtime, observedSleep)) >= BEDTIME_DRIFT_MINUTES) {
                 val to = round5(observedSleep)
                 if (to != bedtime) {
-                    val evidence =
-                        if (fromWatch) {
-                            "Your watch has you asleep nearer $to the last ${sleeps.size} nights, not $bedtime."
-                        } else {
-                            "The screen's been going dark around $to the last ${sleeps.size} nights, not $bedtime."
-                        }
                     out += Proposal(
                         "bedtime", to.toString(),
                         "Your nights end nearer $to",
-                        "$evidence Match the plan to that, or keep the target as a nudge?",
-                        sleeps.size,
+                        "${witness(bed)} has you asleep nearer $to the last ${bed.times.size} nights, not $bedtime. Match the plan to that, or keep the target as a nudge?",
+                        bed.times.size,
                     )
                 }
             }
         }
         return out
+    }
+
+    /** The merged nightly times, and how many came from the watch. */
+    private data class Fused(val times: List<LocalTime>, val watchNights: Int)
+
+    /** Prefer the watch for a date; fall back to the phone's screen proxy for the rest. */
+    private fun merge(watch: Map<LocalDate, LocalTime>, phone: Map<LocalDate, LocalTime>): Fused {
+        val times = mutableListOf<LocalTime>()
+        var fromWatch = 0
+        for (date in (watch.keys + phone.keys)) {
+            val w = watch[date]
+            if (w != null) {
+                times += w
+                fromWatch++
+            } else {
+                phone[date]?.let { times += it }
+            }
+        }
+        return Fused(times, fromWatch)
+    }
+
+    /** Who saw it: the watch, the phone, or both — so the reason is never dishonest about its source. */
+    private fun witness(f: Fused): String {
+        val total = f.times.size
+        return when {
+            f.watchNights == 0 -> "Your phone"
+            f.watchNights >= total -> "Your watch"
+            else -> "Your watch (and your phone on the nights it was off)"
+        }
     }
 
     /** Signed minutes from a to b, wrapped to ±12h so 23:50→00:10 is +20, not −1420. */
