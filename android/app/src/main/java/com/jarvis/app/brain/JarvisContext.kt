@@ -78,6 +78,8 @@ data class JarvisContext(
     val interventions: List<Intervention>,
     val watch: WatchState,
     val nagsEnabled: Boolean,
+    /** The fused read on what is happening — movement/sleep/activity with confidence + provenance. */
+    val assessment: Assessment = Assessment.unknown(),
 ) {
     val gymLive: Boolean
         get() = routineToday.any { it.key == "gym" && it.end != null && !it.start.isAfter(now) && it.end.isAfter(now) }
@@ -157,8 +159,36 @@ data class JarvisContext(
                         )
                     } ?: JsonNull),
                 "interventions" to JsonArray(interventions.map { JsonPrimitive("${it.type}:${it.status}:L${it.level}") }),
-                "watch" to JsonObject(mapOf("connected" to JsonPrimitive(watch.connected), "battery" to n(watch.batteryPct))),
+                "watch" to
+                    JsonObject(
+                        mapOf(
+                            "connected" to JsonPrimitive(watch.connected),
+                            "battery" to n(watch.batteryPct),
+                            "heartRate" to n(watch.heartRate),
+                            "steps" to n(watch.stepsToday),
+                        ),
+                    ),
+                // The fused read — a model reasons over this, never re-derives it. Each carries confidence + provenance.
+                "assessment" to
+                    JsonObject(
+                        mapOf(
+                            "activity" to assessed(assessment.activity.value.name, assessment.activity),
+                            "movement" to assessed(assessment.movement.value.name, assessment.movement),
+                            "sleep" to assessed(assessment.sleep.value.name, assessment.sleep),
+                            "availability" to assessed(assessment.availability.value.name, assessment.availability),
+                        ),
+                    ),
             )
         )
     }
+
+    private fun assessed(value: String, a: Assessed<*>): JsonObject =
+        JsonObject(
+            mapOf(
+                "value" to JsonPrimitive(value),
+                "confidence" to JsonPrimitive((a.confidence * 100).toInt() / 100.0),
+                "basis" to JsonPrimitive(a.basis.name),
+                "why" to JsonArray(a.why.map { JsonPrimitive(it) }),
+            ),
+        )
 }

@@ -2,6 +2,8 @@ package com.jarvis.app.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.jarvis.app.brain.Activity
+import com.jarvis.app.brain.Assessment
 import com.jarvis.app.brain.ClassState
 import com.jarvis.app.brain.EventLog
 import com.jarvis.app.brain.EventType
@@ -108,6 +110,8 @@ data class HomeUiState(
     /** How many more there are past the few shown, so AHEAD never becomes a wall. */
     val aheadMore: Int = 0,
     val jarvisLine: String = "",
+    /** What Jarvis reads you as doing right now — an inference, shown only when it is worth saying. */
+    val readLine: String = "",
     /** The position and the pace, from the ledger on the phone. */
     val money: MoneySummary? = null,
     /** The band line under each budget bar — the same words the notification used. */
@@ -281,6 +285,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 ahead = Headlines.ahead(commitments, now).take(AHEAD_SHOWN).map { row(ctx, it, dated = true) },
                 aheadMore = (Headlines.ahead(commitments, now).size - AHEAD_SHOWN).coerceAtLeast(0),
                 jarvisLine = Guidance.dayLine(ctx, eventsToday, decisions),
+                readLine = readLine(ctx.assessment),
                 money = ctx.money,
                 moneyDayLine = ctx.money?.let { InterventionEngine.budgetLine("day", it.today) } ?: "",
                 moneyWeekLine = ctx.money?.let { InterventionEngine.budgetLine("week", it.week) } ?: "",
@@ -396,6 +401,24 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val rows = Headlines.today(commitments, ctx.now).map { row(ctx, it, today = true) }.toMutableList()
         for (t in ctx.tasks) rows += Row(id = t.id, time = "", title = t.title, meta = t.detail.orEmpty(), pill = "", fixed = false, at = null, taskId = t.id)
         return rows.sortedWith(compareBy<Row> { it.at == null }.thenBy { it.at })
+    }
+
+    /**
+     * What Jarvis reads you as doing — shown only for a confident *inference*,
+     * never for what the kicker already states plainly (in class, at gym), and
+     * never as fact. Its own honesty about provenance keeps the home from
+     * narrating the obvious.
+     */
+    private fun readLine(a: Assessment): String {
+        val pct = (a.activity.confidence * 100).toInt()
+        return when {
+            a.sleep.value == com.jarvis.app.brain.SleepState.ASLEEP -> "You look asleep — holding everything but alarms."
+            a.sleep.value == com.jarvis.app.brain.SleepState.SLEEP_CANDIDATE -> "Looks like you're winding down."
+            a.activity.value == Activity.UNKNOWN -> ""
+            a.activity.basis == com.jarvis.app.brain.Provenance.OBSERVED -> "" // the kicker already says it
+            a.activity.confidence < 0.55 -> ""
+            else -> "Reading you as ${a.activity.value.name.lowercase().replace('_', ' ')} · $pct%"
+        }
     }
 
     /** The interventions that speak, then the nudges from the phone's own rules. */

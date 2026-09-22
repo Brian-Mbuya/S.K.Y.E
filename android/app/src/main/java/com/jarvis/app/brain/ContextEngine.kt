@@ -100,7 +100,12 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 .mapNotNull { runCatching { java.time.LocalDate.parse(it.date) }.getOrNull() }
                 .toSet()
         val plan = PlanInputs(focus, choreDoneOn, gymDoneDates)
-        val routineToday = RoutinePlanner.day(routine, todaySlots, now.toLocalDate(), now.zone, focus, choreDoneOn, gymDoneDates, now.toLocalDate())
+        val plannedToday = RoutinePlanner.day(routine, todaySlots, now.toLocalDate(), now.zone, focus, choreDoneOn, gymDoneDates, now.toLocalDate())
+        // Recovery (§8): a flexible block that slipped past reschedules around the
+        // fixed classes, and the move explains itself. Gym keeps its own cycle.
+        val classesToday = runCatching { ScheduleEngine.today(todaySlots, now).map { it.start to it.end } }.getOrDefault(emptyList())
+        val choreDoneKeys = choreDoneOn.filterValues { it == now.toLocalDate() }.keys.map { "chore:$it" }.toSet()
+        val routineToday = AdaptivePlan.replan(plannedToday, classesToday, now, choreDoneKeys, routine.bedtimeLatest ?: java.time.LocalTime.of(22, 0)).first
         val workout = RoutinePlanner.workoutOn(routine, now.toLocalDate(), gymDoneDates, now.toLocalDate())?.first
         val session = runCatching { db.workoutDao().byDate(now.toLocalDate().toString()) }.getOrNull()
         val ticks = session?.let { csv(it.completed) } ?: runCatching { store.gymDone(now.toLocalDate()).first() }.getOrDefault(emptySet())
@@ -179,6 +184,37 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 money?.let { InterventionEngine.forBudget("week", it.week, "${now.get(IsoFields.WEEK_BASED_YEAR)}-W${now.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}") },
             )
 
+        val watchState = runCatching { container.watch.state() }.getOrDefault(com.jarvis.app.watch.WatchState())
+        val wake = RoutinePlanner.wakeTime(routine, todaySlots, now.toLocalDate(), now.zone)
+        val bedtime = RoutinePlanner.bedtime(routine, slots, night, now.zone)
+        val observedMotion = runCatching { store.motion.first() }.getOrNull()
+        val observedMovement = observedMotion?.let { m -> runCatching { Movement.valueOf(m.first) }.getOrNull() }
+        // The "understand" step: fuse the signals into one read, with confidence and provenance.
+        val assessment =
+            Assessor.assess(
+                Perception(
+                    now = now,
+                    place = resolved?.place,
+                    placeAt = resolved?.at,
+                    screenOn = screenOn,
+                    lastInteractiveAt = lastInteractive,
+                    screenOnMinutes = screenOnMinutes,
+                    charging = battery?.charging,
+                    watchConnected = watchState.connected,
+                    heartRate = watchState.heartRate,
+                    watchSeenAt = watchState.lastSeenAt,
+                    classState = nextClass?.state,
+                    gymActive = partial.gymLive,
+                    gymConfirmed = gymStarted,
+                    revisionLive = partial.revisionLive,
+                    wake = wake,
+                    bedtime = bedtime,
+                    windDown = routine.windDown,
+                    observedMotion = observedMovement,
+                    observedMotionAt = observedMotion?.second,
+                ),
+            )
+
         return JarvisContext(
             now = now,
             place = resolved?.place,
@@ -198,8 +234,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             tasks = tasks,
             routine = routine,
             plan = plan,
-            wake = RoutinePlanner.wakeTime(routine, todaySlots, now.toLocalDate(), now.zone),
-            bedtime = RoutinePlanner.bedtime(routine, slots, night, now.zone),
+            wake = wake,
+            bedtime = bedtime,
             routineToday = routineToday,
             workout = workout,
             gymTicks = ticks,
@@ -211,8 +247,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             travelHistory = travel,
             nextClass = nextClass,
             interventions = interventions,
-            watch = runCatching { container.watch.state() }.getOrDefault(com.jarvis.app.watch.WatchState()),
+            watch = watchState,
             nagsEnabled = store.nagsEnabled.first(),
+            assessment = assessment,
         )
     }
 

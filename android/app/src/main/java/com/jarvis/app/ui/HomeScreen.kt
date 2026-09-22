@@ -188,7 +188,10 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit) {
             }
 
             SectionHeader("JARVIS")
-            Text(state.jarvisLine, fontSize = 13.sp, lineHeight = 20.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 10.dp))
+            if (state.readLine.isNotBlank()) {
+                Text(state.readLine, fontSize = 12.5.sp, lineHeight = 18.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 10.dp))
+            }
+            Text(state.jarvisLine, fontSize = 13.sp, lineHeight = 20.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = if (state.readLine.isNotBlank()) 4.dp else 10.dp))
             when {
                 state.needsToken -> Note("Not connected to the Dell yet — set its address and token behind the gear. Jarvis still runs here.", JarvisColors.Warn)
                 state.serverMissing.isNotEmpty() -> Note(ServerFeatures.describe(state.serverMissing), JarvisColors.Warn)

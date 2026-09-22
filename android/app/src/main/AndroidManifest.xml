@@ -72,6 +72,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Activity Recognition transitions land here (§25). -->
+        <receiver
+            android:name=".sensors.MotionReceiver"
+            android:exported="false" />
+
         <!-- The same rationale link, Android 14+ (platform Health Connect). -->
         <activity-alias
             android:name="ViewPermissionUsageActivity"

@@ -274,6 +274,19 @@ class SensorStore(private val context: Context) {
     /** A one-shot synchronous read for the BLE layer, which starts outside a coroutine. */
     fun watchMacBlocking(): String? = runBlocking { watchMac.first() }
 
+    // --- observed motion, from Activity Recognition ---------------------------------
+
+    private val motionKey = stringPreferencesKey("motion")
+    private val motionAtKey = longPreferencesKey("motion_at")
+
+    /** The last observed movement (a Movement name) and when, or null if none. */
+    val motion: Flow<Pair<String, Long>?> =
+        context.sensorStore.data.map { p -> p[motionKey]?.let { it to (p[motionAtKey] ?: 0L) } }
+
+    suspend fun setMotion(name: String, atMillis: Long) {
+        context.sensorStore.edit { it[motionKey] = name; it[motionAtKey] = atMillis }
+    }
+
     // --- the gym checklist -----------------------------------------------------
 
     private fun gymDoneKey(date: java.time.LocalDate) = stringPreferencesKey("gym_done_$date")
