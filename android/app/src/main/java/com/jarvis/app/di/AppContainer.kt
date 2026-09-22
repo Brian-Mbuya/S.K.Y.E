@@ -12,8 +12,7 @@ import com.jarvis.app.data.sync.SurvivalSync
 import com.jarvis.app.sensors.SensorStore
 import com.jarvis.app.settings.SettingsStore
 import com.jarvis.app.updates.UpdateManager
-import com.jarvis.app.watch.OraimoWatch
-import com.jarvis.app.watch.WatchProvider
+import com.jarvis.app.watch.BleWatchProvider
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
@@ -63,8 +62,9 @@ class AppContainer(context: Context) {
     /** The encrypted seed that survives the Dell's disk, not just its downtime. */
     val recovery: RecoverySnapshot = RecoverySnapshot(context.applicationContext)
 
-    /** The watch, behind its seam: the Oraimo today, which mirrors notifications and says nothing back. */
-    val watch: WatchProvider = OraimoWatch(sensors)
+    /** The watch, behind its seam: the phone talks MoYoung to it over BLE — reads
+     *  heart rate/battery, buzzes it, pushes nudges — merged with Health Connect. */
+    val watch: BleWatchProvider = BleWatchProvider(context.applicationContext, sensors)
 
     /** One read of everything Jarvis knows; every consumer renders from it (§1). */
     val context: ContextEngine = ContextEngine(this, context.applicationContext)

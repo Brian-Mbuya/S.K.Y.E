@@ -724,6 +724,59 @@ private fun WatchGroup(app: JarvisApp) {
         granted = HealthConnect.hasAny(ctx)
     }
 
+    // --- Jarvis on the wrist, over Bluetooth (MoYoung) ---------------------------------
+    val ble by app.container.watch.live.collectAsState()
+    var pairing by remember { mutableStateOf(false) }
+    val blePerms =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+            if (res.values.all { it }) scope.launch { pairing = true; app.container.watch.pair(); pairing = false }
+        }
+    fun connectWatch() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            blePerms.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN))
+        } else {
+            scope.launch { pairing = true; app.container.watch.pair(); pairing = false }
+        }
+    }
+
+    Text("ON THE WRIST · BLUETOOTH", fontSize = 11.sp, letterSpacing = 1.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 6.dp))
+    Text(
+        "Jarvis talks to the watch directly — reads your heart rate and battery off it, and buzzes " +
+            "it or pushes a nudge to your wrist. The phone is the brain; the watch is the limb.",
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        color = JarvisColors.TextFaint,
+        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+    )
+    if (ble.connected) {
+        val parts =
+            buildList {
+                ble.batteryPct?.let { add("$it%") }
+                ble.heartRate?.let { add("HR $it") }
+            }
+        Text(
+            "Connected" + if (parts.isNotEmpty()) " · ${parts.joinToString(" · ")}" else " · reading…",
+            fontSize = 13.sp,
+            color = JarvisColors.Ok,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SmallButton("Buzz my watch", accent = true) { scope.launch { app.container.watch.buzz() } }
+            SmallButton("Read heart rate", accent = false) { scope.launch { app.container.watch.requestHeartRate() } }
+        }
+    } else {
+        Text(
+            "Pair it once — Jarvis finds it over Bluetooth and keeps the link.",
+            fontSize = 12.5.sp,
+            color = JarvisColors.TextFaint,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
+        SmallButton(if (pairing) "Searching…" else "Connect over Bluetooth", accent = true, enabled = !pairing) { connectWatch() }
+    }
+
+    Spacer(Modifier.height(14.dp))
+    Text("BODY DATA · HEALTH CONNECT", fontSize = 11.sp, letterSpacing = 1.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 2.dp))
+
     Text(
         "Jarvis reads the watch through Health Connect — the sleep, steps and heart rate the " +
             "oraimo app already syncs there. Real sleep becomes your rhythm; the plan moves to match it. " +
