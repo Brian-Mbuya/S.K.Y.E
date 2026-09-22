@@ -1,0 +1,104 @@
+package com.jarvis.app.brain
+
+import com.jarvis.app.sensors.RoutineItem
+import java.time.LocalTime
+import java.time.ZonedDateTime
+
+/**
+ * Recovery / adaptive planning (2026-09-22, Phase 8): when reality diverges from
+ * the plan, do NOT shove everything forward blindly. Fixed classes are
+ * immovable; a flexible block that has already slipped past is recomputed into
+ * the next free window around them — and the move **explains itself**
+ * ("Revision moved to 19:15 — its window passed and the afternoon is class").
+ *
+ * Pure Kotlin: the same day + the same clock always yields the same plan.
+ */
+object AdaptivePlan {
+    // Revision and chores reschedule freely; the gym keeps its own carry-to-the-
+    // next-gym-day cycle (Routine.gymCycle), so it is deliberately not moved here.
+    private val FLEXIBLE = setOf("revision")
+
+    private fun isFlexible(key: String) = key in FLEXIBLE || key.startsWith("chore:")
+
+    data class Move(val key: String, val toStart: LocalTime, val reason: String)
+
+    /**
+     * Recompute the remaining day. [classes] are the fixed windows; [now] is the
+     * clock; [doneKeys] are the blocks already handled; nothing is pushed past
+     * [dayEnd]. Returns the items with moved blocks re-timed and noted, plus the
+     * list of moves. A block only moves if its whole window is behind [now] and
+     * it was not done — otherwise it stays exactly where it was.
+     */
+    fun replan(
+        items: List<RoutineItem>,
+        classes: List<Pair<ZonedDateTime, ZonedDateTime>>,
+        now: ZonedDateTime,
+        doneKeys: Set<String>,
+        dayEnd: LocalTime,
+    ): Pair<List<RoutineItem>, List<Move>> {
+        val moves = mutableListOf<Move>()
+        // Busy = classes + every block that keeps its slot (fixed, point events,
+        // future/current blocks, and flexible blocks that are done or not yet past).
+        val busy = classes.toMutableList()
+        val slipped = mutableListOf<RoutineItem>()
+        val kept = mutableListOf<RoutineItem>()
+        for (item in items) {
+            val end = item.end
+            val pastAndUndone = end != null && end.isBefore(now) && item.key !in doneKeys && isFlexible(item.key)
+            if (pastAndUndone) {
+                slipped += item
+            } else {
+                kept += item
+                if (end != null) busy += item.start to end
+            }
+        }
+        if (slipped.isEmpty()) return items to emptyList()
+
+        val out = kept.toMutableList()
+        // Earliest-slipped first, so the most overdue thing gets the first free slot.
+        for (item in slipped.sortedBy { it.start }) {
+            val duration = java.time.Duration.between(item.start, item.end)
+            val slot = nextFree(busy, maxOf(now, item.start), duration, dayEnd, now.zone, now)
+            if (slot == null) {
+                // Nowhere left today — keep it where it was, honestly noted.
+                out += item.copy(note = "no free slot left today")
+                continue
+            }
+            val classAfter = classes.any { (cs, _) -> cs.isAfter(item.end) && cs.isBefore(slot) }
+            val reason = buildString {
+                append("moved to ${clock(slot)} — its ${clock(item.start)} window passed")
+                if (classAfter) append(", the afternoon is class")
+            }
+            out += item.copy(start = slot, end = slot.plus(duration), note = reason)
+            busy += slot to slot.plus(duration)
+            moves += Move(item.key, slot.toLocalTime(), reason)
+        }
+        return out.sortedBy { it.start } to moves
+    }
+
+    /** The earliest gap of at least [duration] at or after [from], before [dayEnd], avoiding [busy]. */
+    private fun nextFree(
+        busy: List<Pair<ZonedDateTime, ZonedDateTime>>,
+        from: ZonedDateTime,
+        duration: java.time.Duration,
+        dayEnd: LocalTime,
+        zone: java.time.ZoneId,
+        now: ZonedDateTime,
+    ): ZonedDateTime? {
+        val limit = now.toLocalDate().atTime(dayEnd).atZone(zone)
+        if (!from.plus(duration).isBefore(limit) && from.plus(duration) != limit) {
+            // from + duration must fit before dayEnd
+            if (from.plus(duration).isAfter(limit)) return null
+        }
+        val blocks = busy.sortedBy { it.first }
+        var cursor = from
+        for ((cs, ce) in blocks) {
+            if (!ce.isAfter(cursor)) continue // block already behind the cursor
+            if (cs >= cursor.plus(duration)) break // a gap [cursor, cs) fits
+            if (ce.isAfter(cursor)) cursor = ce // push past this block
+        }
+        return if (!cursor.plus(duration).isAfter(limit)) cursor else null
+    }
+
+    private fun clock(t: ZonedDateTime) = "%02d:%02d".format(t.hour, t.minute)
+}

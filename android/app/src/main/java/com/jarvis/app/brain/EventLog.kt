@@ -51,6 +51,16 @@ object EventType {
     const val CHORE_DONE = "ChoreDone"
     const val BRIEF_SHOWN = "BriefShown"
     const val RHYTHM_ADJUST = "RhythmAdjust"
+
+    // The fused-read loop (2026-09-22): candidates carry confidence; a suppressed
+    // intervention is an outcome ("made irrelevant by context"); predictions and
+    // their verdicts feed the accuracy log.
+    const val SLEEP_CANDIDATE = "SleepCandidate"
+    const val WAKE_CANDIDATE = "WakeCandidate"
+    const val INTERVENTION_SUPPRESSED = "InterventionSuppressed"
+    const val PREDICTION_CREATED = "PredictionCreated"
+    const val PREDICTION_CONFIRMED = "PredictionConfirmed"
+    const val PREDICTION_WRONG = "PredictionWrong"
 }
 
 /**

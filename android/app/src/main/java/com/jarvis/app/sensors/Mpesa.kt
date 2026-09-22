@@ -101,18 +101,28 @@ object Mpesa {
         val fee = COST.find(body)?.let { money(it.groupValues[1]) } ?: ACCESS_FEE.find(body)?.let { money(it.groupValues[1]) }
         val at = WHEN.find(body)?.let { parseWhen(it.groupValues[1], it.groupValues[2]) }
 
-        FULIZA_AMOUNT.find(body)?.let { m ->
-            val outstanding = FULIZA_OUTSTANDING.find(body)
+        // Fuliza covers a shortfall — read the liability once, up front. A Fuliza
+        // notice that ALSO names a purchase ("paid to"/"sent to") is a funded
+        // *purchase*: the purchase must count as spending (Fuliza is only how it
+        // was funded), so we let it fall through to the purchase patterns and
+        // attach the liability there. A bare Fuliza notice, with no purchase in
+        // the same message, is the drawdown itself.
+        val fulizaMatch = FULIZA_AMOUNT.find(body)
+        val fulizaOutstanding = FULIZA_OUTSTANDING.find(body)
+        val fulizaOutstandingKes = fulizaOutstanding?.let { money(it.groupValues[1]) }
+        val fulizaDue = fulizaOutstanding?.groupValues?.get(2)?.takeIf { it.isNotBlank() }?.let { isoDate(it) }
+        val purchaseInBody = PAID_TO.containsMatchIn(body) || SENT_TO.containsMatchIn(body)
+        if (fulizaMatch != null && !purchaseInBody) {
             return Transaction(
                 code = code,
                 kind = "fuliza",
                 direction = "out",
-                amountKes = money(m.groupValues[1]),
+                amountKes = money(fulizaMatch.groupValues[1]),
                 counterparty = "Fuliza",
                 feeKes = fee,
                 balanceKes = 0.0,
-                fulizaOutstandingKes = outstanding?.let { money(it.groupValues[1]) },
-                fulizaDue = outstanding?.groupValues?.get(2)?.takeIf { it.isNotBlank() }?.let { isoDate(it) },
+                fulizaOutstandingKes = fulizaOutstandingKes,
+                fulizaDue = fulizaDue,
                 at = at,
             )
         }
@@ -153,12 +163,16 @@ object Mpesa {
             return Transaction(code, "withdraw", "out", money(m.groupValues[1]), clean(m.groupValues[2]), fee, balance, null, null, at)
         }
         val amount = AMOUNT.find(body)?.let { money(it.groupValues[1]) } ?: return null
+        // A purchase carries the Fuliza liability when the same message named one
+        // (a funded purchase). balanceKes falls to 0 in that case, so the position
+        // reads "balance 0, owes the outstanding".
+        val purchaseBalance = if (fulizaMatch != null) balance ?: 0.0 else balance
         PAID_TO.find(body)?.let { m ->
-            return Transaction(code, "buygoods", "out", amount, clean(m.groupValues[1]), fee, balance, null, null, at)
+            return Transaction(code, "buygoods", "out", amount, clean(m.groupValues[1]), fee, purchaseBalance, fulizaOutstandingKes, fulizaDue, at)
         }
         SENT_TO.find(body)?.let { m ->
             val kind = if (m.groupValues[2].isNotBlank()) "paybill" else "send"
-            return Transaction(code, kind, "out", amount, clean(m.groupValues[1]), fee, balance, null, null, at)
+            return Transaction(code, kind, "out", amount, clean(m.groupValues[1]), fee, purchaseBalance, fulizaOutstandingKes, fulizaDue, at)
         }
         // "Confirmed" and an amount, but no shape this knows: keep the money,
         // say the kind is unknown, and let the direction follow the balance.

@@ -101,4 +101,7 @@ dependencies {
     // Reads the Oraimo watch's sleep/HR/steps that oraimo health writes to
     // Health Connect — real rhythm for RhythmAnalytics, no BLE reverse-engineering.
     implementation(libs.androidx.health.connect)
+    // Activity Recognition (still/walking/vehicle) so movement is OBSERVED, not
+    // inferred (§25). Guarded — the app still runs where Play Services is absent.
+    implementation(libs.play.services.location)
 }

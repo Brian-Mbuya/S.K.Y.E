@@ -4,6 +4,7 @@ import android.app.Application
 import com.jarvis.app.di.AppContainer
 import com.jarvis.app.notifications.NotificationChannels
 import com.jarvis.app.notifications.ReminderSyncWorker
+import com.jarvis.app.sensors.MotionSensor
 
 /** Application entry point. Holds the manual DI container. */
 class JarvisApp : Application() {
@@ -18,5 +19,7 @@ class JarvisApp : Application() {
         NotificationChannels.ensure(this)
         ReminderSyncWorker.schedulePeriodic(this)
         ReminderSyncWorker.enqueue(this)
+        // Observed motion (§25): a no-op without the ACTIVITY_RECOGNITION grant or Play Services.
+        MotionSensor.register(this)
     }
 }

@@ -124,6 +124,37 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 runCatching { kotlinx.serialization.json.Json.parseToJsonElement(row.json) as JsonObject }.getOrNull()?.get("place")?.jsonPrimitive?.content?.let { row.at to it }
             }
             for (trip in TravelTimeEstimator.transitions(log, ZonedDateTime.now().zone, after)) db.travelDao().put(trip)
+
+            // --- prediction loop (§5): a next-place guess is made, then judged. -----------
+            val sixHours = nowMs - 6 * 60 * 60_000L
+            suspend fun lastVerdictAt(): Long =
+                maxOf(
+                    db.eventDao().ofType(EventType.PREDICTION_CONFIRMED, sixHours).lastOrNull()?.at ?: 0L,
+                    db.eventDao().ofType(EventType.PREDICTION_WRONG, sixHours).lastOrNull()?.at ?: 0L,
+                )
+            val lastPred = db.eventDao().ofType(EventType.PREDICTION_CREATED, sixHours).lastOrNull()
+            val openPrediction = lastPred != null && lastPred.refId != null && lastPred.at > lastVerdictAt()
+            // Reality met the guess: record the verdict, once, on arrival.
+            if (openPrediction && previousPlace?.first != place && place != null) {
+                val correct = com.jarvis.app.brain.Predictor.wasCorrect(lastPred!!.refId!!, place)
+                EventLog.record(
+                    db,
+                    if (correct) EventType.PREDICTION_CONFIRMED else EventType.PREDICTION_WRONG,
+                    place,
+                    mapOf("predicted" to lastPred.refId, "actual" to place),
+                    at = nowMs,
+                )
+            }
+            // No guess standing? Make one from the observed transition history.
+            if (place != null && (!openPrediction || previousPlace?.first != place)) {
+                val history = db.readingDao().since("place", nowMs - 30L * 24 * 60 * 60_000L).mapNotNull { row ->
+                    runCatching { kotlinx.serialization.json.Json.parseToJsonElement(row.json) as JsonObject }.getOrNull()?.get("place")?.jsonPrimitive?.content?.let { row.at to it }
+                }
+                val guess = com.jarvis.app.brain.Predictor.nextPlace(com.jarvis.app.brain.Predictor.transitions(history), place, ZonedDateTime.now())
+                if (guess != null && !guess.place.equals(place, ignoreCase = true)) {
+                    EventLog.record(db, EventType.PREDICTION_CREATED, guess.place, mapOf("from" to place, "confidence" to guess.confidence, "samples" to guess.samples), at = nowMs)
+                }
+            }
         }
         var screenOn: Boolean? = null
         var screenOnMinutes: Int? = null
@@ -208,9 +239,21 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
             interventionDao.put(result.row)
             if (result.notify) {
-                InterventionNotifier.show(applicationContext, result.intervention)
-                EventLog.record(db, EventType.INTERVENTION_SHOWN, intervention.id, mapOf("level" to result.row.level, "status" to intervention.status), at = nowMs)
-                runCatching { container.watch.show(result.intervention) }
+                // Attention gate (§9): earn the interrupt against what he is doing.
+                if (com.jarvis.app.brain.Interruptions.ok(result.intervention, ctx.assessment)) {
+                    InterventionNotifier.show(applicationContext, result.intervention)
+                    EventLog.record(db, EventType.INTERVENTION_SHOWN, intervention.id, mapOf("level" to result.row.level, "status" to intervention.status), at = nowMs)
+                    runCatching { container.watch.show(result.intervention) }
+                } else {
+                    EventLog.record(
+                        db,
+                        EventType.INTERVENTION_SUPPRESSED,
+                        intervention.id,
+                        mapOf("reason" to com.jarvis.app.brain.Interruptions.reason(ctx.assessment), "level" to result.row.level),
+                        outcome = "made_irrelevant_by_context",
+                        at = nowMs,
+                    )
+                }
             }
             if (result.cancel) InterventionNotifier.cancel(applicationContext, intervention.id)
         }
