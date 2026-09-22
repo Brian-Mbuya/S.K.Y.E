@@ -265,6 +265,10 @@ private fun StatusStrip(state: HomeUiState) {
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        state.watchHr?.let { hr ->
+            Text("♥$hr", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.Accent)
+            Spacer(Modifier.width(8.dp))
+        }
         state.battery?.let { b ->
             val tint = if (b.charging) JarvisColors.Ok else if (b.pct <= 20) JarvisColors.Danger else JarvisColors.TextMuted
             Text("${b.pct}%${if (b.charging) "▴" else "▾"}", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = tint)
@@ -326,9 +330,9 @@ private fun HeroCard(next: NextUp, onAnswer: (InterventionAction) -> Unit) {
             }
             Text(
                 next.label,
-                fontSize = 11.sp,
-                letterSpacing = 1.6.sp,
-                fontWeight = FontWeight.Medium,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 2.sp,
                 color = if (next.live) JarvisColors.Accent else JarvisColors.TextFaint,
                 modifier = Modifier.weight(1f),
             )
@@ -336,8 +340,8 @@ private fun HeroCard(next: NextUp, onAnswer: (InterventionAction) -> Unit) {
                 Text(next.whenText, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace, color = if (next.live) JarvisColors.Accent else JarvisColors.TextMuted)
             }
         }
-        Spacer(Modifier.height(10.dp))
-        Text(next.title, fontFamily = FontFamily.Serif, fontSize = 28.sp, lineHeight = 33.sp, color = JarvisColors.Text)
+        Spacer(Modifier.height(12.dp))
+        Text(next.title, fontFamily = FontFamily.Serif, fontSize = 33.sp, lineHeight = 37.sp, color = JarvisColors.Text)
         if (next.meta.isNotBlank()) {
             Text(next.meta, fontSize = 13.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 4.dp))
         }
@@ -367,9 +371,9 @@ private fun ClearFrame(state: HomeUiState) {
             .hudCorners(JarvisColors.Accent.copy(alpha = 0.5f))
             .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
-        Text("NOW", fontSize = 11.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Medium, color = JarvisColors.TextFaint)
-        Spacer(Modifier.height(10.dp))
-        Text("You're clear", fontFamily = FontFamily.Serif, fontSize = 26.sp, color = JarvisColors.Text)
+        Text("NOW", fontSize = 10.sp, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp, color = JarvisColors.TextFaint)
+        Spacer(Modifier.height(12.dp))
+        Text("You're clear", fontFamily = FontFamily.Serif, fontSize = 31.sp, color = JarvisColors.Text)
         Text(
             state.readLine.ifBlank { "Nothing scheduled right now." },
             fontSize = 13.5.sp,
@@ -740,26 +744,16 @@ private fun MoneyBlock(money: MoneySummary, dayLine: String, weekLine: String) {
             else -> "${Money.format(have)} on M-Pesa"
         }
     val low = have != null && have < 200
-    Text(positionLine, fontSize = 14.5.sp, color = if (low) JarvisColors.Warn else JarvisColors.Text, modifier = Modifier.padding(top = 10.dp))
-    BudgetLine("Today", money.today, dayLine)
-    BudgetLine("This week", money.week, weekLine)
+    Text(positionLine, fontSize = 13.5.sp, fontFamily = FontFamily.Monospace, color = if (low) JarvisColors.Warn else JarvisColors.Text, modifier = Modifier.padding(top = 10.dp))
+    BudgetLine("TODAY", money.today, dayLine)
+    BudgetLine("WEEK", money.week, weekLine)
     if (money.oneOffs.isNotEmpty()) {
         Text(
-            "One-offs, not counted: " + money.oneOffs.take(2).joinToString(" · ") { (kind, who, amount) -> "${Money.format(amount)} ${who ?: kind}" },
-            fontSize = 12.sp,
-            lineHeight = 17.sp,
+            "one-offs (not counted): " + money.oneOffs.take(2).joinToString(" · ") { (kind, who, amount) -> "${Money.format(amount)} ${who ?: kind}" },
+            fontSize = 11.5.sp,
+            lineHeight = 16.sp,
             color = JarvisColors.TextFaint,
             modifier = Modifier.padding(top = 8.dp),
-        )
-    }
-    val top = money.byKindThisWeek.entries.take(3)
-    if (top.isNotEmpty()) {
-        Text(
-            top.joinToString(" · ") { "${it.key} ${"%,.0f".format(it.value)}" },
-            fontSize = 12.sp,
-            fontFamily = FontFamily.Monospace,
-            color = JarvisColors.TextFaint,
-            modifier = Modifier.padding(top = 4.dp),
         )
     }
 }
@@ -773,12 +767,12 @@ private fun BudgetLine(label: String, pace: Pace, band: String) {
             else -> JarvisColors.Ok
         }
     val fill = pace.ratio.coerceIn(0.0, 1.0).toFloat()
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 9.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, fontSize = 12.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.weight(1f))
+            Text(label, fontSize = 10.sp, fontFamily = FontFamily.Monospace, letterSpacing = 1.5.sp, color = JarvisColors.TextFaint, modifier = Modifier.weight(1f))
             Text(
-                "${Money.format(pace.spentKes)} / ${Money.format(pace.budgetKes)} · ${(pace.ratio * 100).toInt()}% used",
-                fontSize = 12.5.sp,
+                "${Money.format(pace.spentKes)} / ${Money.format(pace.budgetKes)} · ${(pace.ratio * 100).toInt()}%",
+                fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
                 color = if (pace.over) JarvisColors.Danger else JarvisColors.TextMuted,
             )
