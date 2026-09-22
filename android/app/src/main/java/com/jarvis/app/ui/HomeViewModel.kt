@@ -93,6 +93,8 @@ data class NewPlace(val ssid: String, val minutes: Long, val hasFix: Boolean)
 data class HomeUiState(
     val kicker: String = "",
     val battery: BatteryReading? = null,
+    /** Live heart rate off the watch, for the top telemetry when it is reading. */
+    val watchHr: Int? = null,
     /** The card at the top: what is happening or what is next. */
     val nextUp: NextUp? = null,
     val alerts: List<Alert> = emptyList(),
@@ -275,6 +277,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             _state.value.copy(
                 kicker = Headlines.kicker(now, ctx.place) + " · " + RoutineEngine.label(ctx.state).uppercase(),
                 battery = ctx.battery,
+                watchHr = ctx.watch.heartRate?.takeIf { ctx.watch.connected },
                 nextUp = hero(ctx, commitments),
                 alerts = buildAlerts(ctx),
                 newPlace = candidate?.let { NewPlace(it.ssid, (it.lastSeenAt - it.firstSeenAt) / 60_000L, it.lat != null) },
