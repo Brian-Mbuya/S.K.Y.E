@@ -231,6 +231,16 @@ class SensorStore(private val context: Context) {
         context.sensorStore.edit { it[routineKey] = json }
     }
 
+    /** When he last said "Keep" to a rhythm adjustment for a field, so it is not re-proposed at once. */
+    private fun adjustKeptKey(field: String) = longPreferencesKey("adjust_kept_$field")
+
+    suspend fun adjustKeptAt(field: String): Long? =
+        context.sensorStore.data.map { it[adjustKeptKey(field)] }.first()
+
+    suspend fun keepAdjust(field: String) {
+        context.sensorStore.edit { it[adjustKeptKey(field)] = System.currentTimeMillis() }
+    }
+
     val nagsEnabled: Flow<Boolean> = context.sensorStore.data.map { it[nagsKey] ?: true }
 
     suspend fun setNagsEnabled(on: Boolean) {

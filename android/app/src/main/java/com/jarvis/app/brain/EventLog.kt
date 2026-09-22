@@ -50,6 +50,7 @@ object EventType {
     const val SCHEDULE_CHANGE = "ScheduleChange"
     const val CHORE_DONE = "ChoreDone"
     const val BRIEF_SHOWN = "BriefShown"
+    const val RHYTHM_ADJUST = "RhythmAdjust"
 }
 
 /**

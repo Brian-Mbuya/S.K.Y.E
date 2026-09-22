@@ -78,6 +78,15 @@ object RoutineForm {
     }
 
     fun formatSplit(routine: Routine): String {
+        if (routine.gymSplit.isEmpty() && routine.gymCycle.isNotEmpty()) {
+            val workouts = routine.gymCycle.distinctBy { it.name }
+            val lines =
+                workouts.map { w ->
+                    w.name + ": " + w.exercises.joinToString(", ") { e -> w.targets[e]?.let { t -> "$e ${t.replace(" × ", "x").replace(" s", "s")}" } ?: e }
+                }
+            val days = routine.gymDays.sortedBy { it.value }.zip(routine.gymCycle).joinToString(", ") { (d, w) -> "${d.name.take(3).lowercase().replaceFirstChar { it.uppercase() }} ${w.name.lowercase()}" }
+            return (lines + days).joinToString("\n")
+        }
         if (routine.gymSplit.isEmpty()) return ""
         val workouts = routine.gymSplit.values.distinctBy { it.name }
         val lines =

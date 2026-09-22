@@ -62,6 +62,29 @@ class SimReceiver : BroadcastReceiver() {
                         intent.getStringExtra("json")?.let { app.container.sensors.setRoutineJson(it) }
                         Log.i(TAG, "routine set")
                     }
+                    "plan" -> {
+                        app.container.sensors.setRoutineJson(com.jarvis.app.sensors.Routine.jarvisPlan().toJson())
+                        Log.i(TAG, "jarvis plan applied")
+                    }
+                    "seedrhythm" -> {
+                        // Seven days of screen readings: up ~06:55, last lit ~22:45, so the
+                        // rhythm engine has a real week to notice a drift from the plan.
+                        val wake = intent.getStringExtra("wake") ?: "06:55"
+                        val sleep = intent.getStringExtra("sleep") ?: "22:45"
+                        val zone = java.time.ZoneId.systemDefault()
+                        val today = java.time.LocalDate.now()
+                        val rows = mutableListOf<com.jarvis.app.data.local.ReadingRow>()
+                        for (i in 1..7) {
+                            val date = today.minusDays(i.toLong())
+                            val w = java.time.LocalTime.parse(wake)
+                            val sl = java.time.LocalTime.parse(sleep)
+                            rows += com.jarvis.app.data.local.ReadingRow(source = "screen", at = date.atTime(w).atZone(zone).toInstant().toEpochMilli(), json = "{\"screen_on\":\"true\"}")
+                            val sd = if (sl < java.time.LocalTime.of(4, 0)) date.plusDays(1) else date
+                            rows += com.jarvis.app.data.local.ReadingRow(source = "screen", at = sd.atTime(sl).atZone(zone).toInstant().toEpochMilli(), json = "{\"screen_on\":\"true\"}")
+                        }
+                        rows.forEach { app.container.database.readingDao().put(it) }
+                        Log.i(TAG, "seeded rhythm: wake $wake sleep $sleep x7")
+                    }
                     else -> Log.w(TAG, "unknown op $op")
                 }
             } finally {
