@@ -4,6 +4,7 @@ import android.content.Context
 import com.jarvis.app.data.local.ReadingRow
 import com.jarvis.app.di.AppContainer
 import com.jarvis.app.sensors.BatteryReading
+import com.jarvis.app.sensors.HealthConnect
 import com.jarvis.app.sensors.Money
 import com.jarvis.app.sensors.PlanInputs
 import com.jarvis.app.sensors.RoutinePlanner
@@ -148,10 +149,22 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                     on?.let { row.at to it }
                 }
         // The watch's real sleep, if it is syncing, is the better witness than the screen.
-        val watchNights = runCatching { store.healthSnapshot.first()?.nights }.getOrNull().orEmpty()
+        val snapshot = runCatching { store.healthSnapshot.first() }.getOrNull()
+        val watchNights = snapshot?.nights.orEmpty()
         val rhythmAll = RhythmAnalytics.proposals(routine, screenReadings, now, watchNights)
         val keptAt = rhythmAll.associate { it.setting to runCatching { store.adjustKeptAt(it.setting) }.getOrNull() }
         val rhythm = rhythmAll.filter { keptAt[it.setting].let { k -> k == null || nowMs - k > 7L * 86_400_000L } }
+
+        // The gym block is "under way" if he ticked it — or if the phone and
+        // watch already say so: at a gym, heart rate up, or moving since it
+        // began. Then Jarvis stops nagging without a tap (GymConfirm).
+        val gymItem = routineToday.firstOrNull { it.key == "gym" }
+        val gymTapped = ticks.isNotEmpty() || skips.isNotEmpty()
+        val gymStepsWindow =
+            if (gymItem != null && !gymTapped && !now.isBefore(gymItem.start)) {
+                runCatching { HealthConnect.stepsBetween(appContext, gymItem.start.toInstant(), now.toInstant()) }.getOrNull()
+            } else null
+        val gymStarted = gymTapped || GymConfirm.active(resolved?.place, snapshot?.heartRate, snapshot?.heartRateAt, gymStepsWindow, nowMs)
 
         val interventions =
             rhythm.map { InterventionEngine.forAdjustment(it) } +
@@ -159,8 +172,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             listOfNotNull(
                 InterventionEngine.forBrief(partial),
                 nextClass?.let { InterventionEngine.forClass(it, resolved?.place, now) },
-                routineToday.firstOrNull { it.key == "gym" }?.let {
-                    InterventionEngine.forRoutine(it, resolved?.place, now, started = ticks.isNotEmpty() || skips.isNotEmpty())
+                gymItem?.let {
+                    InterventionEngine.forRoutine(it, resolved?.place, now, started = gymStarted)
                 },
                 money?.let { InterventionEngine.forBudget("day", it.today, now.toLocalDate().toString()) },
                 money?.let { InterventionEngine.forBudget("week", it.week, "${now.get(IsoFields.WEEK_BASED_YEAR)}-W${now.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}") },

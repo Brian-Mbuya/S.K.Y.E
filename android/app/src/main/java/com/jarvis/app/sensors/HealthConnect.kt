@@ -204,6 +204,25 @@ object HealthConnect {
         return byDate.values.sortedBy { it.date }
     }
 
+    /**
+     * Steps between two instants, from whatever app wrote them (phone counter or
+     * watch) — the fusion signal for "is he moving during the gym block". Null if
+     * Health Connect is unavailable, unpermitted, or has nothing in the window.
+     */
+    suspend fun stepsBetween(context: Context, start: Instant, end: Instant): Int? {
+        if (!end.isAfter(start)) return null
+        val client = client(context) ?: return null
+        if (HealthPermission.getReadPermission(StepsRecord::class) !in granted(context)) return null
+        return runCatching {
+            client.aggregate(
+                AggregateRequest(
+                    metrics = setOf(StepsRecord.COUNT_TOTAL),
+                    timeRangeFilter = TimeRangeFilter.between(start, end),
+                ),
+            )[StepsRecord.COUNT_TOTAL]?.toInt()
+        }.getOrNull()
+    }
+
     /** Steps since local midnight, or null if none recorded. */
     private suspend fun readStepsToday(client: HealthConnectClient, zone: ZoneId, now: Instant): Int? {
         val midnight = now.atZone(zone).toLocalDate().atStartOfDay(zone).toInstant()

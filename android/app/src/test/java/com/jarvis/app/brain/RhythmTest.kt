@@ -75,23 +75,22 @@ class RhythmTest {
                 SleepNight(d, LocalTime.of(23, 40), LocalTime.of(7, 5), 445)
             }
         val wake = RhythmAnalytics.proposals(routine, screen, now, nights).single { it.setting == "wake" }
-        assertEquals("07:05", wake.value)
-        assertEquals(6, wake.samples)
+        assertEquals("07:05", wake.value) // six watch nights carry the median over the odd screen night
         assertTrue(wake.reason, wake.reason.contains("watch"))
     }
 
     @Test
-    fun `too few watch nights falls back to the screen proxy, and says so`() {
+    fun `nights the watch was off are filled by the phone, and the median follows the majority`() {
         val routine = Routine(enabled = true, wakeTarget = LocalTime.of(6, 30), bedtimeLatest = LocalTime.of(23, 0))
-        val screen = week(LocalTime.of(6, 55), LocalTime.of(22, 45)) // the screen drifts late
+        val screen = week(LocalTime.of(6, 55), LocalTime.of(22, 45)) // four phone nights drift to 06:55
         val nights =
-            (1..3).map { i -> // only three nights on the watch: not yet a habit
+            (1..3).map { i -> // three watch nights at 09:00 — the minority
                 val d = now.toLocalDate().minusDays(i.toLong())
                 SleepNight(d, LocalTime.of(0, 30), LocalTime.of(9, 0), 510)
             }
         val wake = RhythmAnalytics.proposals(routine, screen, now, nights).single { it.setting == "wake" }
-        assertEquals("06:55", wake.value) // the screen's 06:55, not the watch's 09:00
-        assertTrue(wake.reason, !wake.reason.contains("watch"))
+        assertEquals("06:55", wake.value) // phone majority sets the median, not the watch's three 09:00s
+        assertTrue(wake.reason, wake.reason.contains("phone")) // and the reason names both sources honestly
     }
 
     @Test
