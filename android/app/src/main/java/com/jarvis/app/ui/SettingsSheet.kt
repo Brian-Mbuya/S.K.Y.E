@@ -71,6 +71,7 @@ import com.jarvis.app.sensors.Sensor
 import com.jarvis.app.sensors.SensorWorker
 import com.jarvis.app.sensors.Sensors
 import com.jarvis.app.ui.theme.JarvisColors
+import com.jarvis.app.watch.BleWatchProvider
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.launch
@@ -727,15 +728,30 @@ private fun WatchGroup(app: JarvisApp) {
     // --- Jarvis on the wrist, over Bluetooth (MoYoung) ---------------------------------
     val ble by app.container.watch.live.collectAsState()
     var pairing by remember { mutableStateOf(false) }
+    var bleStatus by remember { mutableStateOf<String?>(null) }
+    suspend fun doPair() {
+        pairing = true
+        val r = app.container.watch.pair()
+        pairing = false
+        bleStatus =
+            when (r.outcome) {
+                BleWatchProvider.Outcome.CONNECTING -> "Linking to ${r.name ?: "your watch"}…"
+                BleWatchProvider.Outcome.NO_BLUETOOTH -> "Turn Bluetooth on, then try again."
+                BleWatchProvider.Outcome.NO_PERMISSION -> "Bluetooth permission is needed to reach the watch."
+                BleWatchProvider.Outcome.NOT_FOUND ->
+                    "Couldn't find the watch. Keep it near and unlocked — and if the oraimo app is open, close it, then retry."
+            }
+    }
     val blePerms =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
-            if (res.values.all { it }) scope.launch { pairing = true; app.container.watch.pair(); pairing = false }
+            if (res.values.all { it }) scope.launch { doPair() } else bleStatus = "Bluetooth permission is needed to reach the watch."
         }
     fun connectWatch() {
+        bleStatus = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             blePerms.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN))
         } else {
-            scope.launch { pairing = true; app.container.watch.pair(); pairing = false }
+            scope.launch { doPair() }
         }
     }
 
@@ -761,8 +777,8 @@ private fun WatchGroup(app: JarvisApp) {
             modifier = Modifier.padding(bottom = 8.dp),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SmallButton("Buzz my watch", accent = true) { scope.launch { app.container.watch.buzz() } }
-            SmallButton("Read heart rate", accent = false) { scope.launch { app.container.watch.requestHeartRate() } }
+            SmallButton("Buzz my watch", accent = true) { app.container.watch.buzz() }
+            SmallButton("Read heart rate", accent = false) { app.container.watch.requestHeartRate() }
         }
     } else {
         Text(
@@ -772,6 +788,9 @@ private fun WatchGroup(app: JarvisApp) {
             modifier = Modifier.padding(bottom = 8.dp),
         )
         SmallButton(if (pairing) "Searching…" else "Connect over Bluetooth", accent = true, enabled = !pairing) { connectWatch() }
+    }
+    bleStatus?.let {
+        Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 8.dp))
     }
 
     Spacer(Modifier.height(14.dp))
