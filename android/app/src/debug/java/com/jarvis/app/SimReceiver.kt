@@ -66,6 +66,30 @@ class SimReceiver : BroadcastReceiver() {
                         app.container.sensors.setRoutineJson(com.jarvis.app.sensors.Routine.jarvisPlan().toJson())
                         Log.i(TAG, "jarvis plan applied")
                     }
+                    "health" -> {
+                        // Stand in for the watch: write a Health Connect snapshot directly, so
+                        // the rhythm override and the WATCH readout can be seen on the emulator,
+                        // where Health Connect has no real data. wake/bed drive the sleep nights.
+                        val wake = java.time.LocalTime.parse(intent.getStringExtra("wake") ?: "07:05")
+                        val bed = java.time.LocalTime.parse(intent.getStringExtra("bed") ?: "23:40")
+                        val steps = intent.getIntExtra("steps", 4200)
+                        val hr = intent.getIntExtra("hr", 72)
+                        val today = java.time.LocalDate.now()
+                        val nights =
+                            (1..7).map { i ->
+                                com.jarvis.app.sensors.SleepNight(today.minusDays(i.toLong()), bed, wake, 445)
+                            }
+                        val snapshot =
+                            com.jarvis.app.sensors.HealthSnapshot(
+                                at = System.currentTimeMillis(),
+                                steps = steps,
+                                heartRate = hr,
+                                heartRateAt = System.currentTimeMillis(),
+                                nights = nights,
+                            )
+                        app.container.sensors.setHealthSnapshot(snapshot)
+                        Log.i(TAG, "seeded health: wake $wake bed $bed steps $steps hr $hr x7")
+                    }
                     "seedrhythm" -> {
                         // Seven days of screen readings: up ~06:55, last lit ~22:45, so the
                         // rhythm engine has a real week to notice a drift from the plan.

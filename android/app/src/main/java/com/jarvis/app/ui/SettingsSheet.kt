@@ -61,11 +61,14 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.health.connect.client.PermissionController
 import com.jarvis.app.BuildConfig
 import com.jarvis.app.JarvisApp
+import com.jarvis.app.sensors.HealthConnect
 import com.jarvis.app.sensors.Routine
 import com.jarvis.app.sensors.RoutineForm
 import com.jarvis.app.sensors.Sensor
+import com.jarvis.app.sensors.SensorWorker
 import com.jarvis.app.sensors.Sensors
 import com.jarvis.app.ui.theme.JarvisColors
 import java.text.DateFormat
@@ -431,17 +434,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
 
             // --- the watch ---------------------------------------------------------------
             Group("WATCH", "Oraimo Watch 5 Max", open = open["WATCH"] == true, onToggle = { open["WATCH"] = open["WATCH"] != true }) {
-                Text(state.watchLabel, fontSize = 13.sp, lineHeight = 18.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 6.dp))
-                Text(
-                    "Now: Jarvis's alarms and nudges buzz your wrist through Android's mirroring. " +
-                        "Next: read its heart-rate, steps and sleep over Bluetooth so Jarvis learns your real rhythm, " +
-                        "then push its own alerts and read its buttons back. The firmware stays; Jarvis takes the wheel. " +
-                        "It cannot be re-flashed, and it does not need to be.",
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    color = JarvisColors.TextFaint,
-                    modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
-                )
+                WatchGroup(app)
             }
 
             // --- the app ---------------------------------------------------------------
@@ -705,6 +698,143 @@ private fun Chip(place: String, onClick: () -> Unit) {
         fontSize = 12.sp,
         color = JarvisColors.TextMuted,
     )
+}
+
+/**
+ * The watch, read through Health Connect. oraimo health writes the watch's
+ * sleep, steps and heart rate there; one grant and Jarvis reads them — real
+ * rhythm, no Bluetooth reverse-engineering (docs/JARVIS_ON_WATCH.md, L1).
+ */
+@Composable
+private fun WatchGroup(app: JarvisApp) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf(HealthConnect.Status.UNAVAILABLE) }
+    var granted by remember { mutableStateOf(false) }
+    val snapshot by app.container.sensors.healthSnapshot.collectAsState(initial = null)
+
+    val launcher =
+        rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { result ->
+            granted = result.intersect(HealthConnect.PERMISSIONS).isNotEmpty()
+            if (granted) SensorWorker.enqueue(ctx) // pull a first read now, don't wait for the tick
+        }
+
+    LaunchedEffect(Unit) {
+        status = HealthConnect.status(ctx)
+        granted = HealthConnect.hasAny(ctx)
+    }
+
+    Text(
+        "Jarvis reads the watch through Health Connect — the sleep, steps and heart rate the " +
+            "oraimo app already syncs there. Real sleep becomes your rhythm; the plan moves to match it. " +
+            "Notifications still buzz your wrist on their own. The firmware stays; nothing is re-flashed.",
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        color = JarvisColors.TextFaint,
+        modifier = Modifier.padding(top = 6.dp, bottom = 8.dp),
+    )
+
+    when (status) {
+        HealthConnect.Status.AVAILABLE -> {
+            val snap = snapshot
+            if (granted && snap != null) {
+                val parts =
+                    buildList {
+                        snap.lastSleepMinutes?.let { add("sleep ${it / 60}h ${it % 60}m") }
+                        snap.steps?.let { add("$it steps") }
+                        snap.heartRate?.let { add("HR $it") }
+                    }
+                Text(
+                    if (parts.isEmpty()) "Connected — no sleep, steps or heart rate synced yet."
+                    else "Reading from your watch: ${parts.joinToString(" · ")}",
+                    fontSize = 13.sp,
+                    color = JarvisColors.TextMuted,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+                Text(
+                    "Last read ${relTime(snap.at)} · ${snap.nights.size} nights of sleep on record.",
+                    fontSize = 12.sp,
+                    color = JarvisColors.TextFaint,
+                    modifier = Modifier.padding(bottom = 10.dp),
+                )
+                SmallButton("Manage in Health Connect", accent = false) { openHealthConnect(ctx) }
+            } else if (granted) {
+                Text(
+                    "Connected — waiting for the watch to sync. Open the oraimo app and sync, then Jarvis reads it on its next check.",
+                    fontSize = 13.sp,
+                    color = JarvisColors.TextMuted,
+                    modifier = Modifier.padding(bottom = 10.dp),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallButton("Read now", accent = true) { SensorWorker.enqueue(ctx) }
+                    SmallButton("Manage in Health Connect", accent = false) { openHealthConnect(ctx) }
+                }
+            } else {
+                Text(
+                    "One tap grants Jarvis read-only access to sleep, steps and heart rate.",
+                    fontSize = 12.5.sp,
+                    color = JarvisColors.TextFaint,
+                    modifier = Modifier.padding(bottom = 10.dp),
+                )
+                SmallButton("Connect health data", accent = true) { launcher.launch(HealthConnect.PERMISSIONS) }
+            }
+        }
+        HealthConnect.Status.UPDATE_REQUIRED -> {
+            Text(
+                "Health Connect needs updating on this phone before Jarvis can read the watch.",
+                fontSize = 13.sp,
+                color = JarvisColors.TextMuted,
+                modifier = Modifier.padding(bottom = 10.dp),
+            )
+            SmallButton("Update Health Connect", accent = true) { openPlay(ctx) }
+        }
+        HealthConnect.Status.UNAVAILABLE -> {
+            Text(
+                "Health Connect isn't installed. Install it, then open the oraimo app once so it writes the watch's data there.",
+                fontSize = 13.sp,
+                color = JarvisColors.TextMuted,
+                modifier = Modifier.padding(bottom = 10.dp),
+            )
+            SmallButton("Get Health Connect", accent = true) { openPlay(ctx) }
+        }
+    }
+}
+
+/** "3 min ago", "2 h ago", or a clock time for anything older than a day. */
+private fun relTime(atMillis: Long): String {
+    val mins = (System.currentTimeMillis() - atMillis) / 60_000L
+    return when {
+        mins < 1 -> "just now"
+        mins < 60 -> "$mins min ago"
+        mins < 24 * 60 -> "${mins / 60} h ago"
+        else -> java.time.Instant.ofEpochMilli(atMillis).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+    }
+}
+
+/** Open Health Connect's own settings so he can see and change the grant. */
+private fun openHealthConnect(ctx: Context) {
+    runCatching {
+        ctx.startActivity(Intent("androidx.health.connect.action.HEALTH_CONNECT_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onFailure { openPlay(ctx) }
+}
+
+/** The Play listing for Health Connect, for install / update. */
+private fun openPlay(ctx: Context) {
+    runCatching {
+        ctx.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${HealthConnect.PROVIDER_PACKAGE}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }.onFailure {
+        runCatching {
+            ctx.startActivity(
+                Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://play.google.com/store/apps/details?id=${HealthConnect.PROVIDER_PACKAGE}"),
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
 }
 
 @Composable

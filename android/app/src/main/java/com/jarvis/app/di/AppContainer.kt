@@ -64,7 +64,7 @@ class AppContainer(context: Context) {
     val recovery: RecoverySnapshot = RecoverySnapshot(context.applicationContext)
 
     /** The watch, behind its seam: the Oraimo today, which mirrors notifications and says nothing back. */
-    val watch: WatchProvider = OraimoWatch
+    val watch: WatchProvider = OraimoWatch(sensors)
 
     /** One read of everything Jarvis knows; every consumer renders from it (§1). */
     val context: ContextEngine = ContextEngine(this, context.applicationContext)

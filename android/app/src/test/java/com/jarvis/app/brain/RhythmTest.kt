@@ -1,6 +1,7 @@
 package com.jarvis.app.brain
 
 import com.jarvis.app.sensors.Routine
+import com.jarvis.app.sensors.SleepNight
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -60,6 +61,37 @@ class RhythmTest {
     @Test
     fun `an unstated routine is never second-guessed`() {
         assertTrue(RhythmAnalytics.proposals(Routine(), week(LocalTime.of(6, 55), LocalTime.of(22, 45)), now).isEmpty())
+    }
+
+    @Test
+    fun `the watch is the better witness - real sleep overrides the screen proxy`() {
+        val routine = Routine(enabled = true, wakeTarget = LocalTime.of(6, 30), bedtimeLatest = LocalTime.of(23, 0))
+        // The screen says he is bang on target — on its own this proposes nothing.
+        val screen = week(LocalTime.of(6, 30), LocalTime.of(22, 55))
+        // But the watch, which actually measures sleep, has him rising at 07:05 for six nights.
+        val nights =
+            (1..6).map { i ->
+                val d = now.toLocalDate().minusDays(i.toLong())
+                SleepNight(d, LocalTime.of(23, 40), LocalTime.of(7, 5), 445)
+            }
+        val wake = RhythmAnalytics.proposals(routine, screen, now, nights).single { it.setting == "wake" }
+        assertEquals("07:05", wake.value)
+        assertEquals(6, wake.samples)
+        assertTrue(wake.reason, wake.reason.contains("watch"))
+    }
+
+    @Test
+    fun `too few watch nights falls back to the screen proxy, and says so`() {
+        val routine = Routine(enabled = true, wakeTarget = LocalTime.of(6, 30), bedtimeLatest = LocalTime.of(23, 0))
+        val screen = week(LocalTime.of(6, 55), LocalTime.of(22, 45)) // the screen drifts late
+        val nights =
+            (1..3).map { i -> // only three nights on the watch: not yet a habit
+                val d = now.toLocalDate().minusDays(i.toLong())
+                SleepNight(d, LocalTime.of(0, 30), LocalTime.of(9, 0), 510)
+            }
+        val wake = RhythmAnalytics.proposals(routine, screen, now, nights).single { it.setting == "wake" }
+        assertEquals("06:55", wake.value) // the screen's 06:55, not the watch's 09:00
+        assertTrue(wake.reason, !wake.reason.contains("watch"))
     }
 
     @Test

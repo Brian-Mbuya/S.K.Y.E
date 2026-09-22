@@ -147,7 +147,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                     val on = runCatching { Json.parseToJsonElement(row.json) as JsonObject }.getOrNull()?.get("screen_on")?.jsonPrimitive?.content?.toBooleanStrictOrNull()
                     on?.let { row.at to it }
                 }
-        val rhythmAll = RhythmAnalytics.proposals(routine, screenReadings, now)
+        // The watch's real sleep, if it is syncing, is the better witness than the screen.
+        val watchNights = runCatching { store.healthSnapshot.first()?.nights }.getOrNull().orEmpty()
+        val rhythmAll = RhythmAnalytics.proposals(routine, screenReadings, now, watchNights)
         val keptAt = rhythmAll.associate { it.setting to runCatching { store.adjustKeptAt(it.setting) }.getOrNull() }
         val rhythm = rhythmAll.filter { keptAt[it.setting].let { k -> k == null || nowMs - k > 7L * 86_400_000L } }
 
