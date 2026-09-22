@@ -81,44 +81,72 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         publish()
     }
 
+    enum class Outcome { CONNECTING, NO_BLUETOOTH, NO_PERMISSION, NOT_FOUND }
+
+    data class PairResult(val outcome: Outcome, val name: String? = null)
+
+    private fun manager(): BluetoothManager? =
+        appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+
+    private fun looksLikeWatch(name: String?): Boolean =
+        name != null && (name.contains("oraimo", true) || name.contains("watch", true))
+
     /**
-     * Find the watch and remember it: a bonded device by name first (it is paired
-     * through the oraimo app), then a short BLE scan. Returns its MAC, or null.
+     * Find the watch and remember it. The oraimo app connects over BLE *without*
+     * bonding, so the phone's paired list is empty and the watch does not
+     * advertise while that link is up — a plain scan finds nothing. So we ask the
+     * system for the already-*connected* GATT devices first (that is where the
+     * oraimo link shows up), then bonded devices, then a scan as a last resort.
      */
     @SuppressLint("MissingPermission")
-    suspend fun pair(): String? {
-        if (!hasBlePermission()) return null
-        val adapter = adapter() ?: return null
-        fun isWatch(name: String?) = name != null && (name.contains("oraimo", true) || name.contains("watch", true))
+    suspend fun pair(): PairResult {
+        if (!hasBlePermission()) return PairResult(Outcome.NO_PERMISSION)
+        val mgr = manager()
+        val adapter = mgr?.adapter?.takeIf { it.isEnabled } ?: return PairResult(Outcome.NO_BLUETOOTH)
 
-        runCatching { adapter.bondedDevices }.getOrNull().orEmpty().firstOrNull { isWatch(it.name) }?.let {
+        // 1) Already connected at the system level (this is the oraimo link).
+        val connectedNow =
+            runCatching { mgr.getConnectedDevices(BluetoothProfile.GATT) }.getOrNull().orEmpty()
+        (connectedNow.firstOrNull { looksLikeWatch(it.name) } ?: connectedNow.firstOrNull())?.let {
             store.setWatchMac(it.address)
             start()
-            return it.address
+            return PairResult(Outcome.CONNECTING, it.name)
         }
 
-        val scanner = runCatching { adapter.bluetoothLeScanner }.getOrNull() ?: return null
-        val mac =
-            kotlinx.coroutines.withTimeoutOrNull(9_000L) {
-                kotlinx.coroutines.suspendCancellableCoroutine<String?> { cont ->
-                    val cb =
-                        object : android.bluetooth.le.ScanCallback() {
-                            override fun onScanResult(type: Int, result: android.bluetooth.le.ScanResult) {
-                                if (isWatch(result.device?.name) && cont.isActive) {
-                                    runCatching { scanner.stopScan(this) }
-                                    cont.resumeWith(Result.success(result.device.address))
+        // 2) A bonded device by name (if it ever was classic-paired).
+        runCatching { adapter.bondedDevices }.getOrNull().orEmpty().firstOrNull { looksLikeWatch(it.name) }?.let {
+            store.setWatchMac(it.address)
+            start()
+            return PairResult(Outcome.CONNECTING, it.name)
+        }
+
+        // 3) A short scan (works only when nothing else holds the watch).
+        val scanner = runCatching { adapter.bluetoothLeScanner }.getOrNull()
+        val hit =
+            scanner?.let {
+                kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+                    kotlinx.coroutines.suspendCancellableCoroutine<Pair<String, String?>?> { cont ->
+                        val cb =
+                            object : android.bluetooth.le.ScanCallback() {
+                                override fun onScanResult(type: Int, result: android.bluetooth.le.ScanResult) {
+                                    val name = result.scanRecord?.deviceName ?: result.device?.name
+                                    if (looksLikeWatch(name) && cont.isActive) {
+                                        runCatching { scanner.stopScan(this) }
+                                        cont.resumeWith(Result.success(result.device.address to name))
+                                    }
                                 }
                             }
-                        }
-                    runCatching { scanner.startScan(cb) }
-                    cont.invokeOnCancellation { runCatching { scanner.stopScan(cb) } }
+                        runCatching { scanner.startScan(cb) }
+                        cont.invokeOnCancellation { runCatching { scanner.stopScan(cb) } }
+                    }
                 }
             }
-        if (mac != null) {
-            store.setWatchMac(mac)
+        if (hit != null) {
+            store.setWatchMac(hit.first)
             start()
+            return PairResult(Outcome.CONNECTING, hit.second)
         }
-        return mac
+        return PairResult(Outcome.NOT_FOUND)
     }
 
     override suspend fun state(): WatchState {
@@ -238,7 +266,11 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                     gatt = null
                     ops.clear()
                     opInFlight = false
-                    if (wanted) start() // reconnect while we still want it
+                    // Reconnect after a pause, so a watch that refuses a second link
+                    // (the oraimo app may hold the only slot) can't spin us in a loop.
+                    if (wanted) {
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if (wanted && gatt == null) start() }, 5_000L)
+                    }
                 }
             }
 
