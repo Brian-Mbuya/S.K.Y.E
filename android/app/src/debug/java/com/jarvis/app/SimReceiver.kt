@@ -55,8 +55,8 @@ class SimReceiver : BroadcastReceiver() {
                     "message" -> {
                         val title = intent.getStringExtra("title") ?: "Group"
                         val text = intent.getStringExtra("text") ?: return@launch
-                        val change = com.jarvis.app.brain.ClassChangeIntake.handle(app, title, text)
-                        Log.i(TAG, "message: " + (change?.headline ?: "no change detected"))
+                        val captured = com.jarvis.app.brain.MessageIntake.handle(app, title, text)
+                        Log.i(TAG, "message → " + (if (captured.isEmpty()) "nothing" else captured.joinToString(" · ")))
                     }
                     "routine" -> {
                         intent.getStringExtra("json")?.let { app.container.sensors.setRoutineJson(it) }
