@@ -92,9 +92,15 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 .getOrDefault(emptyList())
                 .mapNotNull { e -> e.refId?.let { it to java.time.Instant.ofEpochMilli(e.at).atZone(now.zone).toLocalDate() } }
                 .toMap()
-        val plan = PlanInputs(focus, choreDoneOn)
-        val routineToday = RoutinePlanner.day(routine, todaySlots, now.toLocalDate(), now.zone, focus, choreDoneOn)
-        val workout = routine.gymSplit[now.dayOfWeek]
+        val gymDoneDates =
+            runCatching { db.workoutDao().recent(30) }
+                .getOrDefault(emptyList())
+                .filter { it.completed.split(',').any { c -> c.isNotBlank() } }
+                .mapNotNull { runCatching { java.time.LocalDate.parse(it.date) }.getOrNull() }
+                .toSet()
+        val plan = PlanInputs(focus, choreDoneOn, gymDoneDates)
+        val routineToday = RoutinePlanner.day(routine, todaySlots, now.toLocalDate(), now.zone, focus, choreDoneOn, gymDoneDates, now.toLocalDate())
+        val workout = RoutinePlanner.workoutOn(routine, now.toLocalDate(), gymDoneDates, now.toLocalDate())?.first
         val session = runCatching { db.workoutDao().byDate(now.toLocalDate().toString()) }.getOrNull()
         val ticks = session?.let { csv(it.completed) } ?: runCatching { store.gymDone(now.toLocalDate()).first() }.getOrDefault(emptySet())
         val skips = session?.let { csv(it.skipped) } ?: emptySet()
@@ -132,7 +138,21 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 routineToday = routineToday, workout = workout, gymTicks = ticks, gymSkips = skips, gymSession = session, money = money, budgets = budgets,
                 changes = changes, travelHistory = travel, nextClass = nextClass, interventions = emptyList(), watch = com.jarvis.app.watch.WatchState(), nagsEnabled = true,
             )
+        // The screen readings the phone already keeps become Jarvis's read on
+        // his real rhythm; a drift he has not just waved off becomes a proposal.
+        val screenReadings =
+            runCatching { db.readingDao().since("screen", nowMs - 14L * 86_400_000L) }
+                .getOrDefault(emptyList())
+                .mapNotNull { row ->
+                    val on = runCatching { Json.parseToJsonElement(row.json) as JsonObject }.getOrNull()?.get("screen_on")?.jsonPrimitive?.content?.toBooleanStrictOrNull()
+                    on?.let { row.at to it }
+                }
+        val rhythmAll = RhythmAnalytics.proposals(routine, screenReadings, now)
+        val keptAt = rhythmAll.associate { it.setting to runCatching { store.adjustKeptAt(it.setting) }.getOrNull() }
+        val rhythm = rhythmAll.filter { keptAt[it.setting].let { k -> k == null || nowMs - k > 7L * 86_400_000L } }
+
         val interventions =
+            rhythm.map { InterventionEngine.forAdjustment(it) } +
             proposed.map { InterventionEngine.forChange(it) } +
             listOfNotNull(
                 InterventionEngine.forBrief(partial),

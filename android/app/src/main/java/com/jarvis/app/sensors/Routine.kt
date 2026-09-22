@@ -33,6 +33,13 @@ data class Routine(
     val enabled: Boolean = false,
     val gymDays: Set<DayOfWeek> = emptySet(),
     val gymSplit: Map<DayOfWeek, Workout> = emptyMap(),
+    /**
+     * The rotation, in order — [Push, Pull, Legs, Push, Pull]. Unlike a fixed
+     * day→workout map, the cycle **carries forward**: a session missed on
+     * Monday is what Tuesday shows, so "each twice a week" holds even when a
+     * day slips. Empty means fall back to [gymSplit].
+     */
+    val gymCycle: List<Workout> = emptyList(),
     val gymStart: LocalTime? = null,
     val gymMinutes: Int? = null,
     val wakeTarget: LocalTime? = null,
@@ -56,8 +63,8 @@ data class Routine(
             gym["days"] = JsonArray(gymDays.sortedBy { it.value }.map { JsonPrimitive(it.name.take(3)) })
             gymStart?.let { gym["start"] = JsonPrimitive(it.toString()) }
             gymMinutes?.let { gym["minutes"] = JsonPrimitive(it.toString()) }
-            if (gymSplit.isNotEmpty()) {
-                val workouts = gymSplit.values.distinctBy { it.name }
+            if (gymSplit.isNotEmpty() || gymCycle.isNotEmpty()) {
+                val workouts = (gymSplit.values + gymCycle).distinctBy { it.name }
                 gym["workouts"] =
                     JsonObject(
                         workouts.associate { w ->
@@ -81,6 +88,9 @@ data class Routine(
                         }
                     )
                 gym["split"] = JsonObject(gymSplit.entries.associate { (d, w) -> d.name.take(3) to JsonPrimitive(w.name.lowercase().replace(Regex("[^a-z0-9]+"), "_")) })
+            }
+            if (gymCycle.isNotEmpty()) {
+                gym["cycle"] = JsonArray(gymCycle.map { JsonPrimitive(it.name.lowercase().replace(Regex("[^a-z0-9]+"), "_")) })
             }
             root["gym"] = JsonObject(gym)
         }
@@ -118,6 +128,48 @@ data class Routine(
     }
 
     companion object {
+        /**
+         * The plan Jarvis proposes when asked to be the brain (2026-09-22):
+         * a Push / Pull / Legs+Core rotation Mon–Fri that carries missed days
+         * forward, two meals, revision, wake and sleep the planner then
+         * centres on each day's first class. He accepts it in one tap and
+         * edits any of it; nothing is assumed behind his back.
+         */
+        fun jarvisPlan(): Routine {
+            val push =
+                Workout(
+                    "Push",
+                    listOf("Bench press", "Incline dumbbell press", "Seated shoulder press", "Lateral raises", "Triceps pushdown"),
+                    mapOf("Bench press" to "4 × 8", "Incline dumbbell press" to "4 × 8", "Seated shoulder press" to "4 × 10", "Lateral raises" to "3 × 12", "Triceps pushdown" to "3 × 12"),
+                )
+            val pull =
+                Workout(
+                    "Pull",
+                    listOf("Lat pulldown", "Seated row", "Face pulls", "Barbell curl", "Hammer curl"),
+                    mapOf("Lat pulldown" to "4 × 8", "Seated row" to "4 × 8", "Face pulls" to "3 × 15", "Barbell curl" to "3 × 10", "Hammer curl" to "3 × 12"),
+                )
+            val legs =
+                Workout(
+                    "Legs + Core",
+                    listOf("Squat", "Romanian deadlift", "Leg press", "Calf raise", "Plank", "Hanging knee raise"),
+                    mapOf("Squat" to "4 × 8", "Romanian deadlift" to "4 × 8", "Leg press" to "3 × 12", "Calf raise" to "4 × 15", "Plank" to "3 × 45 s", "Hanging knee raise" to "3 × 12"),
+                )
+            return Routine(
+                enabled = true,
+                gymDays = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY),
+                gymCycle = listOf(push, pull, legs, push, pull),
+                gymStart = LocalTime.of(6, 0),
+                gymMinutes = 60,
+                wakeTarget = LocalTime.of(6, 30),
+                breakfastAfterWakeMinutes = 45,
+                supperPrep = LocalTime.of(19, 0),
+                revisionMinutes = 120,
+                windDown = LocalTime.of(21, 30),
+                bedtimeLatest = LocalTime.of(23, 0),
+                sleepHours = 7.5,
+            )
+        }
+
         /** Parse only values explicitly supplied by the owner/server. */
         fun fromJson(raw: String): Routine {
             val json = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
@@ -180,6 +232,10 @@ data class Routine(
                     ?.toMap()
                     ?: emptyMap()
 
+            val cycle =
+                arr(gym, "cycle")
+                    ?.mapNotNull { (it as? JsonPrimitive)?.content?.let { id -> workouts[id] } }
+                    ?: emptyList()
             val split =
                 obj(gym, "split")
                     ?.mapNotNull { (day, value) ->
@@ -215,6 +271,7 @@ data class Routine(
                 enabled = true,
                 gymDays = days,
                 gymSplit = split,
+                gymCycle = cycle,
                 gymStart = str(gym, "start")?.let(::clock),
                 gymMinutes = str(gym, "minutes")?.toIntOrNull(),
                 wakeTarget = str(morning, "wake_target")?.let(::clock),
@@ -263,7 +320,12 @@ data class Routine(
 }
 
 /** What the day's plan reads besides the routine: what revision is for, and when each chore was last done. */
-data class PlanInputs(val focus: String? = null, val choreDoneOn: Map<String, LocalDate> = emptyMap())
+data class PlanInputs(
+    val focus: String? = null,
+    val choreDoneOn: Map<String, LocalDate> = emptyMap(),
+    /** The dates a gym session was actually done, so a missed one carries forward. */
+    val gymDoneDates: Set<LocalDate> = emptySet(),
+)
 
 data class RoutineItem(
     val key: String,
@@ -273,6 +335,8 @@ data class RoutineItem(
     val place: String?,
     val note: String? = null,
     val exercises: List<String> = emptyList(),
+    /** True for a gym session that slid off a missed earlier day this week. */
+    val carried: Boolean = false,
 )
 
 object RoutinePlanner {
@@ -435,6 +499,8 @@ object RoutinePlanner {
         zone: ZoneId,
         focus: String? = null,
         choreDoneOn: Map<String, LocalDate> = emptyMap(),
+        gymDoneDates: Set<LocalDate> = emptySet(),
+        today: LocalDate = day,
     ): List<RoutineItem> {
         if (!routine.enabled) return emptyList()
 
@@ -444,7 +510,9 @@ object RoutinePlanner {
         val busy = classes(slots, day, zone)
         val wake = wakeTime(routine, slots, day, zone)
         val gym = gymWindow(routine, slots, day, zone)
-        val workout = routine.gymSplit[day.dayOfWeek]
+        val picked = workoutOn(routine, day, gymDoneDates, today)
+        val workout = picked?.first
+        val carried = picked?.second == true
         val gymTitle = workout?.let { "Gym — " + it.name } ?: "Gym"
 
         gym?.let { window ->
@@ -456,8 +524,9 @@ object RoutinePlanner {
                     start = at(window.first),
                     end = at(window.second),
                     place = routine.places["gym"],
-                    note = afterClass?.let { "after " + it.code },
+                    note = listOfNotNull(if (carried) "moved off a missed day" else null, afterClass?.let { "after " + it.code }).joinToString(" · ").ifBlank { null },
                     exercises = workout?.exercises ?: emptyList(),
+                    carried = carried,
                 )
         }
 
@@ -560,6 +629,34 @@ object RoutinePlanner {
         }
 
         return items.sortedBy { it.start }
+    }
+
+    /**
+     * The workout for [date], carried forward. With a [Routine.gymCycle] the
+     * pointer advances only when a session was actually done, so a Monday
+     * missed puts Monday's session on the next gym day and "each twice a
+     * week" survives a slip. Returns the workout and whether it was carried
+     * (differs from the calendar-scheduled one). Falls back to [gymSplit].
+     */
+    fun workoutOn(routine: Routine, date: LocalDate, doneDates: Set<LocalDate>, today: LocalDate): Pair<Workout, Boolean>? {
+        val cycle = routine.gymCycle
+        if (cycle.isEmpty()) return routine.gymSplit[date.dayOfWeek]?.let { it to false }
+        if (date.dayOfWeek !in routine.gymDays) return null
+        val monday = date.with(DayOfWeek.MONDAY)
+        val gymDates = (0L..6L).map { monday.plusDays(it) }.filter { it.dayOfWeek in routine.gymDays }
+        var pointer = 0
+        for ((index, d) in gymDates.withIndex()) {
+            if (d == date) {
+                val scheduled = cycle[index % cycle.size]
+                val actual = cycle[pointer % cycle.size]
+                return actual to (actual.name != scheduled.name)
+            }
+            // Only days strictly before today can be "missed"; today and future
+            // are assumed done, so the projection rotates normally past today.
+            val done = if (d.isBefore(today)) d in doneDates else true
+            if (done) pointer++
+        }
+        return null
     }
 
     /** The first gap of at least [minutes] between [from] and [until] that [blocks] leave. */

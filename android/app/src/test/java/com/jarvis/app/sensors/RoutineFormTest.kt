@@ -77,3 +77,55 @@ class RoutineFormTest {
         assertEquals(setOf("gym", "revision", "chore:Laundry", "sleep"), byKey.keys)
     }
 }
+
+
+/** The workout carries a missed day forward, and Jarvis's plan round-trips. */
+class GymCycleTest {
+    private val nairobi = java.time.ZoneId.of("Africa/Nairobi")
+    // Monday 2026-09-21 .. Friday 2026-09-25.
+    private fun d(day: Int) = java.time.LocalDate.of(2026, 9, day)
+
+    @Test
+    fun `done on time the rotation is push pull legs push pull`() {
+        val r = Routine.jarvisPlan()
+        // Each day, every earlier gym day this week was done: the rotation is on schedule.
+        assertEquals("Push", RoutinePlanner.workoutOn(r, d(21), emptySet(), d(21))!!.first.name)
+        assertEquals("Pull", RoutinePlanner.workoutOn(r, d(22), setOf(d(21)), d(22))!!.first.name)
+        assertEquals("Legs + Core", RoutinePlanner.workoutOn(r, d(23), setOf(d(21), d(22)), d(23))!!.first.name)
+        assertEquals("Push", RoutinePlanner.workoutOn(r, d(24), setOf(d(21), d(22), d(23)), d(24))!!.first.name)
+        assertEquals("Pull", RoutinePlanner.workoutOn(r, d(25), setOf(d(21), d(22), d(23), d(24)), d(25))!!.first.name)
+    }
+
+    @Test
+    fun `a missed Monday puts Push on Tuesday and shifts the rest`() {
+        val r = Routine.jarvisPlan()
+        // It is Tuesday; Monday was NOT done.
+        val today = d(22)
+        val done = emptySet<java.time.LocalDate>()
+        val tue = RoutinePlanner.workoutOn(r, d(22), done, today)!!
+        assertEquals("Push", tue.first.name)   // carried from Monday
+        assertTrue(tue.second)                 // flagged as carried
+        // Wednesday now shows Pull, Thursday Legs, Friday Push — everything slid one.
+        assertEquals("Pull", RoutinePlanner.workoutOn(r, d(23), done, today)!!.first.name)
+        assertEquals("Legs + Core", RoutinePlanner.workoutOn(r, d(24), done, today)!!.first.name)
+        assertEquals("Push", RoutinePlanner.workoutOn(r, d(25), done, today)!!.first.name)
+    }
+
+    @Test
+    fun `Monday done means Tuesday is Pull, on schedule`() {
+        val r = Routine.jarvisPlan()
+        val tue = RoutinePlanner.workoutOn(r, d(22), setOf(d(21)), d(22))!!
+        assertEquals("Pull", tue.first.name)
+        assertTrue(!tue.second)
+    }
+
+    @Test
+    fun `Jarvis's plan round-trips through json with its cycle`() {
+        val r = Routine.jarvisPlan()
+        val back = Routine.fromJson(r.toJson())
+        assertEquals(r.gymCycle.map { it.name }, back.gymCycle.map { it.name })
+        assertEquals("4 × 8", back.gymCycle.first().targets["Bench press"])
+        assertEquals(r.gymDays, back.gymDays)
+        assertEquals(r.sleepHours, back.sleepHours)
+    }
+}

@@ -199,7 +199,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
         // Anything open that the context no longer produces is over: resolved without a word.
         for (row in interventionDao.open()) {
-            if (row.id !in liveIds && (row.type == com.jarvis.app.brain.Intervention.TYPE_CLASS || row.type == com.jarvis.app.brain.Intervention.TYPE_CHANGE)) {
+            if (row.id !in liveIds && row.type != com.jarvis.app.brain.Intervention.TYPE_BUDGET) {
                 interventionDao.put(row.copy(outcome = row.outcome ?: "resolved", updatedAt = nowMs))
                 InterventionNotifier.cancel(applicationContext, row.id)
             }

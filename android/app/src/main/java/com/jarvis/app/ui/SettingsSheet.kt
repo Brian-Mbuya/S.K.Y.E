@@ -144,141 +144,10 @@ fun SettingsSheet(onDismiss: () -> Unit) {
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp)) {
             Text("Settings", fontFamily = FontFamily.Serif, fontSize = 22.sp, color = JarvisColors.Text, modifier = Modifier.padding(bottom = 6.dp))
-            // Folded by default, one line each; signals stay open because they are the one thing set here.
-            val open = remember { mutableStateMapOf("SIGNALS" to true) }
+            // Everything folds to one line; a tap opens what he wants. Calm by default.
+            val open = remember { mutableStateMapOf<String, Boolean>() }
 
-            // --- signals ---------------------------------------------------------------
-            Group("SIGNALS", "${Sensor.entries.count { state.enabled[it] == true }} of ${Sensor.entries.size} on", open = open["SIGNALS"] == true, onToggle = { open["SIGNALS"] = open["SIGNALS"] != true }) {
-                Sensor.entries.forEach { sensor ->
-                    val detail =
-                        when (sensor) {
-                            Sensor.BATTERY ->
-                                state.lastReading?.let { r ->
-                                    buildString {
-                                        append("${r.pct}% · ${if (r.charging) "charging" else "not charging"}")
-                                        state.lastDrain?.let { append(" · ${"%.0f".format(it)}%/hr") }
-                                        append(" · read ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(r.atMillis))}")
-                                    }
-                                } ?: sensor.detail
-                            Sensor.PLACE -> state.currentSsid?.let { "Now on $it" } ?: sensor.detail
-                            else -> sensor.detail
-                        }
-                    ToggleRow(sensor.title, detail, state.enabled[sensor] == true) {
-                        vm.setSensor(context, sensor, state.enabled[sensor] != true)
-                    }
-                }
-                state.note?.let { Text(it, fontSize = 12.5.sp, color = JarvisColors.Warn, modifier = Modifier.padding(top = 6.dp)) }
-                Spacer(Modifier.height(8.dp))
-                // Android's grants: the ones missing are listed; the ones given are one line.
-                val missingGrants = grantList.filter { !it.granted }
-                Text(
-                    if (missingGrants.isEmpty()) "All ${grantList.size} Android grants given." else "${grantList.size - missingGrants.size} of ${grantList.size} Android grants given.",
-                    fontSize = 12.5.sp,
-                    color = if (missingGrants.isEmpty()) JarvisColors.Ok else JarvisColors.TextFaint,
-                )
-                if (missingGrants.isNotEmpty()) Row(
-                    Modifier.padding(top = 6.dp).clip(RoundedCornerShape(20.dp)).border(1.dp, JarvisColors.Hairline, RoundedCornerShape(20.dp))
-                        .clickable {
-                            // Only what is missing: a granted permission is never asked for again.
-                            val missing = RUNTIME_PERMISSIONS.filterNot { Sensors.has(context, it) }
-                            if (missing.isNotEmpty()) runtime.launch(missing.toTypedArray())
-                            else grantList.firstOrNull { !it.granted }?.open?.invoke(context)
-                        }
-                        .padding(horizontal = 12.dp, vertical = 5.dp)
-                ) {
-                    Text("Allow everything", fontSize = 12.5.sp, color = JarvisColors.Accent, fontWeight = FontWeight.Medium)
-                }
-                missingGrants.forEach { grant ->
-                    Row(
-                        Modifier.fillMaxWidth().then(if (grant.granted) Modifier else Modifier.clickable { grant.open(context) }).padding(vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(if (grant.granted) JarvisColors.Ok else JarvisColors.TextFaint))
-                        Spacer(Modifier.width(10.dp))
-                        Text(grant.name, Modifier.weight(1f), fontSize = 13.5.sp, color = JarvisColors.TextMuted)
-                        Text(
-                            if (grant.granted) "on" else "grant",
-                            fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = if (grant.granted) JarvisColors.Ok else JarvisColors.Accent,
-                        )
-                    }
-                    if (!grant.granted && grant.hint != null) {
-                        Text(grant.hint, Modifier.padding(start = 18.dp, bottom = 6.dp), fontSize = 11.5.sp, lineHeight = 15.sp, color = JarvisColors.TextFaint)
-                    }
-                }
-            }
-
-            // --- places ----------------------------------------------------------------
-            Group("PLACES", "${state.places.size} Wi-Fi · ${state.spots.size} spot${if (state.spots.size == 1) "" else "s"}", open = open["PLACES"] == true, onToggle = { open["PLACES"] = open["PLACES"] != true }) {
-                state.places.forEach { (ssid, place) ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(place.replace('_', ' '), Modifier.width(110.dp), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
-                        Text(ssid, Modifier.weight(1f), fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.TextFaint)
-                        Text("✕", Modifier.clickable { vm.forgetPlace(ssid) }.padding(4.dp), color = JarvisColors.TextFaint)
-                    }
-                    Hairline()
-                }
-                val ssid = state.currentSsid
-                when {
-                    ssid != null && ssid !in state.places -> {
-                        Text("+ Add", fontSize = 13.5.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 8.dp))
-                        Text("This network ($ssid) is…", fontSize = 12.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 2.dp))
-                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            PLACES.take(4).forEach { place -> Chip(place) { vm.namePlace(context, place) } }
-                        }
-                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            PLACES.drop(4).forEach { place -> Chip(place) { vm.namePlace(context, place) } }
-                        }
-                    }
-                    ssid == null ->
-                        Text(
-                            "Not on Wi-Fi, or location is off — Android hides the network name without it.",
-                            fontSize = 12.5.sp,
-                            color = JarvisColors.TextFaint,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
-                }
-                // Spots on the map: where he actually is, named once, 150 m round.
-                state.spots.forEach { spot ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(spot.place.replace('_', ' '), Modifier.width(110.dp), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
-                        Text(
-                            "${"%.4f".format(spot.lat)}, ${"%.4f".format(spot.lon)} · ${spot.radiusM} m",
-                            Modifier.weight(1f),
-                            fontSize = 12.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = JarvisColors.TextFaint,
-                        )
-                        Text("✕", Modifier.clickable { vm.forgetSpot(spot.label) }.padding(4.dp), color = JarvisColors.TextFaint)
-                    }
-                    Hairline()
-                }
-                val fix = state.currentFix
-                if (fix != null) {
-                    val ageMin = ((System.currentTimeMillis() - fix.atMillis) / 60_000L).toInt()
-                    Text(
-                        "This spot (${"%.4f".format(fix.lat)}, ${"%.4f".format(fix.lon)}, ±${fix.accuracyM} m, $ageMin min ago) is…",
-                        fontSize = 12.5.sp,
-                        color = JarvisColors.TextMuted,
-                        modifier = Modifier.padding(top = 10.dp),
-                    )
-                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        PLACES.take(4).forEach { place -> Chip(place) { vm.nameSpot(context, place) } }
-                    }
-                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        PLACES.drop(4).forEach { place -> Chip(place) { vm.nameSpot(context, place) } }
-                    }
-                } else {
-                    Text(
-                        "No location fix yet — open Maps once, or grant location below.",
-                        fontSize = 12.5.sp,
-                        color = JarvisColors.TextFaint,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                }
-            }
-
+            Tier("SET UP ONCE")
             // --- timetable -------------------------------------------------------------
             Group("TIMETABLE", "${state.slots.size} classes a week", open = open["TIMETABLE"] == true, onToggle = { open["TIMETABLE"] = open["TIMETABLE"] != true }) {
                 if (state.slots.isEmpty()) {
@@ -386,21 +255,143 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 )
             }
 
-            // --- quiet hours -----------------------------------------------------------
-            Group("QUIET HOURS", "${state.quietFrom} – ${state.quietUntil}", open = open["QUIET HOURS"] == true, onToggle = { open["QUIET HOURS"] = open["QUIET HOURS"] != true }) {
-                Text("${state.quietFrom} – ${state.quietUntil} · alarms still ring; asleep (charging, screen off) is quiet too.", fontSize = 13.sp, lineHeight = 18.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 6.dp))
-            }
-
-            // --- what Jarvis has learned -------------------------------------------------
-            Group("LEARNED", "${state.eventCount} events", open = open["LEARNED"] == true, onToggle = { open["LEARNED"] = open["LEARNED"] != true }) {
-                state.learned.forEach { line ->
-                    Text(line, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 3.dp))
+            // --- places ----------------------------------------------------------------
+            Group("PLACES", "${state.places.size} Wi-Fi · ${state.spots.size} spot${if (state.spots.size == 1) "" else "s"}", open = open["PLACES"] == true, onToggle = { open["PLACES"] = open["PLACES"] != true }) {
+                state.places.forEach { (ssid, place) ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(place.replace('_', ' '), Modifier.width(110.dp), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
+                        Text(ssid, Modifier.weight(1f), fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.TextFaint)
+                        Text("✕", Modifier.clickable { vm.forgetPlace(ssid) }.padding(4.dp), color = JarvisColors.TextFaint)
+                    }
+                    Hairline()
+                }
+                val ssid = state.currentSsid
+                when {
+                    ssid != null && ssid !in state.places -> {
+                        Text("+ Add", fontSize = 13.5.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 8.dp))
+                        Text("This network ($ssid) is…", fontSize = 12.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 2.dp))
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PLACES.take(4).forEach { place -> Chip(place) { vm.namePlace(context, place) } }
+                        }
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PLACES.drop(4).forEach { place -> Chip(place) { vm.namePlace(context, place) } }
+                        }
+                    }
+                    ssid == null ->
+                        Text(
+                            "Not on Wi-Fi, or location is off — Android hides the network name without it.",
+                            fontSize = 12.5.sp,
+                            color = JarvisColors.TextFaint,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                }
+                // Spots on the map: where he actually is, named once, 150 m round.
+                state.spots.forEach { spot ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(spot.place.replace('_', ' '), Modifier.width(110.dp), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
+                        Text(
+                            "${"%.4f".format(spot.lat)}, ${"%.4f".format(spot.lon)} · ${spot.radiusM} m",
+                            Modifier.weight(1f),
+                            fontSize = 12.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = JarvisColors.TextFaint,
+                        )
+                        Text("✕", Modifier.clickable { vm.forgetSpot(spot.label) }.padding(4.dp), color = JarvisColors.TextFaint)
+                    }
+                    Hairline()
+                }
+                val fix = state.currentFix
+                if (fix != null) {
+                    val ageMin = ((System.currentTimeMillis() - fix.atMillis) / 60_000L).toInt()
+                    Text(
+                        "This spot (${"%.4f".format(fix.lat)}, ${"%.4f".format(fix.lon)}, ±${fix.accuracyM} m, $ageMin min ago) is…",
+                        fontSize = 12.5.sp,
+                        color = JarvisColors.TextMuted,
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PLACES.take(4).forEach { place -> Chip(place) { vm.nameSpot(context, place) } }
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PLACES.drop(4).forEach { place -> Chip(place) { vm.nameSpot(context, place) } }
+                    }
+                } else {
+                    Text(
+                        "No location fix yet — open Maps once, or grant location below.",
+                        fontSize = 12.5.sp,
+                        color = JarvisColors.TextFaint,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
                 }
             }
 
-            // --- the watch ---------------------------------------------------------------
-            Group("WATCH", "Oraimo", open = open["WATCH"] == true, onToggle = { open["WATCH"] = open["WATCH"] != true }) {
-                Text(state.watchLabel, fontSize = 13.sp, lineHeight = 18.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 6.dp))
+
+            Tier("UNDER THE HOOD")
+            // --- signals ---------------------------------------------------------------
+            Group("SIGNALS", "${Sensor.entries.count { state.enabled[it] == true }} of ${Sensor.entries.size} on", open = open["SIGNALS"] == true, onToggle = { open["SIGNALS"] = open["SIGNALS"] != true }) {
+                Sensor.entries.forEach { sensor ->
+                    val detail =
+                        when (sensor) {
+                            Sensor.BATTERY ->
+                                state.lastReading?.let { r ->
+                                    buildString {
+                                        append("${r.pct}% · ${if (r.charging) "charging" else "not charging"}")
+                                        state.lastDrain?.let { append(" · ${"%.0f".format(it)}%/hr") }
+                                        append(" · read ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(r.atMillis))}")
+                                    }
+                                } ?: sensor.detail
+                            Sensor.PLACE -> state.currentSsid?.let { "Now on $it" } ?: sensor.detail
+                            else -> sensor.detail
+                        }
+                    ToggleRow(sensor.title, detail, state.enabled[sensor] == true) {
+                        vm.setSensor(context, sensor, state.enabled[sensor] != true)
+                    }
+                }
+                state.note?.let { Text(it, fontSize = 12.5.sp, color = JarvisColors.Warn, modifier = Modifier.padding(top = 6.dp)) }
+                Spacer(Modifier.height(8.dp))
+                // Android's grants: the ones missing are listed; the ones given are one line.
+                val missingGrants = grantList.filter { !it.granted }
+                Text(
+                    if (missingGrants.isEmpty()) "All ${grantList.size} Android grants given." else "${grantList.size - missingGrants.size} of ${grantList.size} Android grants given.",
+                    fontSize = 12.5.sp,
+                    color = if (missingGrants.isEmpty()) JarvisColors.Ok else JarvisColors.TextFaint,
+                )
+                if (missingGrants.isNotEmpty()) Row(
+                    Modifier.padding(top = 6.dp).clip(RoundedCornerShape(20.dp)).border(1.dp, JarvisColors.Hairline, RoundedCornerShape(20.dp))
+                        .clickable {
+                            // Only what is missing: a granted permission is never asked for again.
+                            val missing = RUNTIME_PERMISSIONS.filterNot { Sensors.has(context, it) }
+                            if (missing.isNotEmpty()) runtime.launch(missing.toTypedArray())
+                            else grantList.firstOrNull { !it.granted }?.open?.invoke(context)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                ) {
+                    Text("Allow everything", fontSize = 12.5.sp, color = JarvisColors.Accent, fontWeight = FontWeight.Medium)
+                }
+                missingGrants.forEach { grant ->
+                    Row(
+                        Modifier.fillMaxWidth().then(if (grant.granted) Modifier else Modifier.clickable { grant.open(context) }).padding(vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(if (grant.granted) JarvisColors.Ok else JarvisColors.TextFaint))
+                        Spacer(Modifier.width(10.dp))
+                        Text(grant.name, Modifier.weight(1f), fontSize = 13.5.sp, color = JarvisColors.TextMuted)
+                        Text(
+                            if (grant.granted) "on" else "grant",
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = if (grant.granted) JarvisColors.Ok else JarvisColors.Accent,
+                        )
+                    }
+                    if (!grant.granted && grant.hint != null) {
+                        Text(grant.hint, Modifier.padding(start = 18.dp, bottom = 6.dp), fontSize = 11.5.sp, lineHeight = 15.sp, color = JarvisColors.TextFaint)
+                    }
+                }
+            }
+
+            // --- quiet hours -----------------------------------------------------------
+            Group("QUIET HOURS", "${state.quietFrom} – ${state.quietUntil}", open = open["QUIET HOURS"] == true, onToggle = { open["QUIET HOURS"] = open["QUIET HOURS"] != true }) {
+                Text("${state.quietFrom} – ${state.quietUntil} · alarms still ring; asleep (charging, screen off) is quiet too.", fontSize = 13.sp, lineHeight = 18.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 6.dp))
             }
 
             // --- connection ------------------------------------------------------------
@@ -429,6 +420,18 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                     Text(report.headline, fontSize = 13.sp, color = if (report.ok) JarvisColors.Ok else JarvisColors.Danger, modifier = Modifier.padding(top = 8.dp))
                     report.detail?.let { Text(it, fontSize = 12.sp, color = JarvisColors.TextFaint) }
                 }
+            }
+
+            // --- what Jarvis has learned -------------------------------------------------
+            Group("LEARNED", "${state.eventCount} events", open = open["LEARNED"] == true, onToggle = { open["LEARNED"] = open["LEARNED"] != true }) {
+                state.learned.forEach { line ->
+                    Text(line, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 3.dp))
+                }
+            }
+
+            // --- the watch ---------------------------------------------------------------
+            Group("WATCH", "Oraimo", open = open["WATCH"] == true, onToggle = { open["WATCH"] = open["WATCH"] != true }) {
+                Text(state.watchLabel, fontSize = 13.sp, lineHeight = 18.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 6.dp))
             }
 
             // --- the app ---------------------------------------------------------------
@@ -485,6 +488,7 @@ private fun HowILive(routine: Routine, nags: Boolean, onSave: (Routine) -> Unit,
     var gymStart by remember(routine) { mutableStateOf(routine.gymStart?.toString() ?: "") }
     var gymMinutes by remember(routine) { mutableStateOf(routine.gymMinutes?.toString() ?: "") }
     var split by remember(routine) { mutableStateOf(RoutineForm.formatSplit(routine)) }
+    val cycleNote = routine.gymCycle.takeIf { it.isNotEmpty() }?.joinToString(" → ") { it.name }
     var revision by remember(routine) { mutableStateOf(routine.revisionMinutes?.toString() ?: "") }
     var breakfast by remember(routine) { mutableStateOf(routine.breakfastAfterWakeMinutes?.toString() ?: "") }
     var supper by remember(routine) { mutableStateOf(routine.supperPrep?.toString() ?: "") }
@@ -496,6 +500,21 @@ private fun HowILive(routine: Routine, nags: Boolean, onSave: (Routine) -> Unit,
         lineHeight = 17.sp,
         color = JarvisColors.TextFaint,
     )
+    // One tap to take the plan Jarvis proposes — a Push/Pull/Legs rotation
+    // that carries missed days forward, two meals, revision — then edit anything.
+    Row(
+        Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(11.dp)).background(JarvisColors.Accent.copy(alpha = 0.12f))
+            .border(1.dp, JarvisColors.Accent.copy(alpha = 0.4f), RoundedCornerShape(11.dp))
+            .clickable { onSave(Routine.jarvisPlan()) }
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Use Jarvis's plan", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Accent)
+            Text("Push / Pull / Legs Mon–Fri that carries missed days forward, meals, revision — around your classes. Edit anything.", fontSize = 12.sp, lineHeight = 16.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 2.dp))
+        }
+        Text("＋", fontSize = 20.sp, color = JarvisColors.Accent, modifier = Modifier.padding(start = 8.dp))
+    }
     FormLabel("SLEEP")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Field("Up at", wake, Modifier.weight(1f)) { wake = it }
@@ -525,6 +544,9 @@ private fun HowILive(routine: Routine, nags: Boolean, onSave: (Routine) -> Unit,
         Spacer(Modifier.weight(2f))
     }
     Field("Split — “Push: bench press 4x8, …” then “Mon push, Thu push”", split, Modifier.fillMaxWidth().padding(top = 6.dp), single = false) { split = it }
+    if (cycleNote != null) {
+        Text("Rotation: $cycleNote — carries a missed day to the next gym day.", fontSize = 11.5.sp, lineHeight = 15.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 4.dp))
+    }
     FormLabel("REVISION · MEALS")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Field("Revision min/day", revision, Modifier.weight(1f)) { revision = it }
@@ -537,11 +559,17 @@ private fun HowILive(routine: Routine, nags: Boolean, onSave: (Routine) -> Unit,
         SmallButton("Save", accent = true) {
             val parsedSplit = RoutineForm.parseSplit(split)
             val days = if (gymDays.isEmpty() && parsedSplit.isNotEmpty()) parsedSplit.keys else gymDays
+            // Keep the rotation: a cycle from the edited split in weekday order,
+            // else the one Jarvis's plan set, so a missed day still carries.
+            val cycle =
+                if (parsedSplit.isNotEmpty()) parsedSplit.entries.sortedBy { it.key.value }.map { it.value }
+                else routine.gymCycle
             onSave(
                 Routine(
                     enabled = true,
                     gymDays = days,
-                    gymSplit = parsedSplit,
+                    gymSplit = if (cycle.isNotEmpty()) emptyMap() else parsedSplit,
+                    gymCycle = cycle,
                     gymStart = RoutineForm.clock(gymStart),
                     gymMinutes = gymMinutes.trim().toIntOrNull(),
                     wakeTarget = RoutineForm.clock(wake),
@@ -600,6 +628,19 @@ private fun Group(title: String, summary: String, open: Boolean, onToggle: () ->
     }
     if (open) content()
     Hairline()
+}
+
+/** A quiet heading that splits the sheet into what he sets up and what runs itself. */
+@Composable
+private fun Tier(text: String) {
+    Text(
+        text,
+        fontSize = 11.sp,
+        letterSpacing = 1.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = JarvisColors.TextFaint,
+        modifier = Modifier.padding(top = 22.dp, bottom = 2.dp),
+    )
 }
 
 @Composable

@@ -162,16 +162,18 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit) {
 
             SectionHeader("TODAY")
             if (state.todayNote.isNotBlank()) Muted(state.todayNote)
-            if (state.today.isEmpty() && state.todayNote.isBlank()) Muted("That's today. Tomorrow is below.")
+            if (state.today.isEmpty() && state.todayNote.isBlank()) Muted("Nothing left today.")
             Timeline(state.today, onTick = vm::completeTask, gym = gym, onHold = { row -> if (row.reminderId != null) removing = row else if (row.taskId != null) skipping = row })
 
             SectionHeader("TOMORROW", trailing = state.tomorrowNote)
-            if (state.tomorrow.isEmpty()) Muted("A free day.")
+            if (state.tomorrow.isEmpty()) Muted("Nothing set — a free day.")
             Timeline(state.tomorrow, onTick = {}, gym = gym, onHold = { removing = it })
 
-            SectionHeader("AHEAD")
-            if (state.ahead.isEmpty()) Muted("No deadlines in the next two weeks — tell Jarvis one below.")
-            Timeline(state.ahead, onTick = {}, gym = gym, onHold = { removing = it })
+            if (state.ahead.isNotEmpty()) {
+                SectionHeader("AHEAD")
+                Timeline(state.ahead, onTick = {}, gym = gym, onHold = { removing = it })
+                if (state.aheadMore > 0) Muted("+${state.aheadMore} more in the next two weeks")
+            }
 
             state.money?.let { MoneyBlock(it, state.moneyDayLine, state.moneyWeekLine) }
 
@@ -374,7 +376,7 @@ private fun AlertCard(alert: Alert, onAnswer: (InterventionAction) -> Unit = {},
         }
         if (alert.actions.isNotEmpty()) {
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                alert.actions.forEach { action -> ActionButton(action.label, accent = action == InterventionAction.GOING || action == InterventionAction.ACCEPT) { onAnswer(action) } }
+                alert.actions.forEach { action -> ActionButton(action.label, accent = action in setOf(InterventionAction.GOING, InterventionAction.ACCEPT, InterventionAction.ADJUST)) { onAnswer(action) } }
             }
         }
     }

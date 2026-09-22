@@ -24,6 +24,8 @@ enum class InterventionAction(val label: String, val response: String) {
     DISMISS("Dismiss", "dismissed"),
     ACCEPT("Accept", "accepted"),
     IGNORE("Ignore", "ignored"),
+    ADJUST("Adjust", "adjusted"),
+    KEEP("Keep", "kept"),
 }
 
 /**
@@ -89,6 +91,8 @@ data class Intervention(
         const val TYPE_CHANGE = "CHANGE"
         /** The day's plan, said once in the morning. */
         const val TYPE_BRIEF = "BRIEF"
+        /** Jarvis noticed a rhythm drift and offers to adjust the plan. */
+        const val TYPE_ADJUST = "ADJUST"
     }
 }
 
@@ -162,6 +166,25 @@ object InterventionEngine {
                 make(event.state, 5, Urgency.NONE, "${event.code} done", "Ended ${event.end.format(CLOCK)}.", emptyList(), outcome = "completed")
         }
     }
+
+    /** A rhythm proposal as a card: what Jarvis noticed, and Adjust / Keep. */
+    fun forAdjustment(proposal: RhythmAnalytics.Proposal): Intervention =
+        Intervention(
+            id = proposal.id,
+            type = Intervention.TYPE_ADJUST,
+            eventId = proposal.setting,
+            status = "PROPOSED",
+            level = 1,
+            urgency = Urgency.NORMAL,
+            title = proposal.title,
+            body = proposal.reason,
+            startsAt = null,
+            leaveAt = null,
+            destination = null,
+            currentPlace = null,
+            actions = listOf(InterventionAction.ADJUST, InterventionAction.KEEP),
+            outcome = null,
+        )
 
     // --- timetable changes from messages --------------------------------------------------
 

@@ -103,8 +103,10 @@ data class HomeUiState(
     val tomorrow: List<Row> = emptyList(),
     /** "up at 05:45" — what tomorrow's first thing asks of tonight. */
     val tomorrowNote: String = "",
-    /** Deadlines and reminders beyond tomorrow, inside two weeks. */
+    /** The nearest few deadlines and reminders beyond tomorrow; the rest are counted. */
     val ahead: List<Row> = emptyList(),
+    /** How many more there are past the few shown, so AHEAD never becomes a wall. */
+    val aheadMore: Int = 0,
     val jarvisLine: String = "",
     /** The position and the pace, from the ledger on the phone. */
     val money: MoneySummary? = null,
@@ -276,7 +278,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 todayNote = ctx.classIntervention?.takeIf { it.outcome == "missed" || it.outcome == "skipped" }?.let { "${it.title} — ${it.body.replaceFirstChar { c -> c.lowercase() }}" } ?: "",
                 tomorrow = Headlines.tomorrow(commitments, now).map { row(ctx, it) },
                 tomorrowNote = wake?.let { "up at ${it.format(DateTimeFormatter.ofPattern("HH:mm"))}" } ?: "",
-                ahead = Headlines.ahead(commitments, now).map { row(ctx, it, dated = true) },
+                ahead = Headlines.ahead(commitments, now).take(AHEAD_SHOWN).map { row(ctx, it, dated = true) },
+                aheadMore = (Headlines.ahead(commitments, now).size - AHEAD_SHOWN).coerceAtLeast(0),
                 jarvisLine = Guidance.dayLine(ctx, eventsToday, decisions),
                 money = ctx.money,
                 moneyDayLine = ctx.money?.let { InterventionEngine.budgetLine("day", it.today) } ?: "",
@@ -441,6 +444,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             InterventionAction.SKIP -> "Skipped."
             InterventionAction.ACCEPT -> "Timetable changed for that day."
             InterventionAction.IGNORE -> "Ignored."
+            InterventionAction.ADJUST -> "Done — your plan matches how you actually live now."
+            InterventionAction.KEEP -> "Kept. Jarvis won't ask again this week."
             else -> null
         })
         viewModelScope.launch {
@@ -619,6 +624,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private fun words(n: Int): String = when (n) { 1 -> "One"; 2 -> "Two"; else -> n.toString() }
 
     private companion object {
+        /** The most AHEAD rows shown at once; the rest are a quiet "+N more". */
+        const val AHEAD_SHOWN = 4
         const val DISMISSALS_TO_STOP = 3
         val WARN_ACTIONS = setOf("CHARGE_NOW", "UNUSUAL_DRAIN", "FINANCIAL_WARNING")
         val HERO_STATES = setOf(ClassState.PREPARE, ClassState.LEAVE_NOW, ClassState.RUNNING_LATE, ClassState.TRAVELLING, ClassState.ARRIVED, ClassState.IN_CLASS)

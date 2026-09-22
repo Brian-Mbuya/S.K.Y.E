@@ -169,7 +169,7 @@ object Headlines {
     fun routine(routine: Routine, slots: List<CachedSlot>, now: ZonedDateTime, home: String? = null, plan: PlanInputs = PlanInputs(), changes: List<ScheduleChangeRow> = emptyList()): List<Commitment> =
         (0L..2L).flatMap { offset ->
             val date = now.toLocalDate().plusDays(offset)
-            RoutinePlanner.day(routine, ClassChanges.apply(slots, date, changes), date, now.zone, plan.focus, plan.choreDoneOn).map { item ->
+            RoutinePlanner.day(routine, ClassChanges.apply(slots, date, changes), date, now.zone, plan.focus, plan.choreDoneOn, plan.gymDoneDates, now.toLocalDate()).map { item ->
                 val place = if (item.place == "HOSTEL" && home == "HOME") "HOME" else item.place
                 Commitment(Commitment.Kind.ROUTINE, item.title, item.start, item.end, place, item.note, item.exercises, item.key)
             }
@@ -367,6 +367,10 @@ object Headlines {
         }
     }
 
+    /** Lowercase the first letter for a sentence — but never a class code like "COSC 472". */
+    private fun lower(phrase: String): String =
+        if (phrase.take(4).all { it.isUpperCase() }) phrase else phrase.replaceFirstChar { it.lowercase() }
+
     /** How a commitment reads in a sentence: "COSC 434", "Gym — Push", a reminder in his own words. */
     private fun phrase(c: Commitment): String =
         when (c.kind) {
@@ -415,7 +419,7 @@ object Headlines {
     private fun thenLine(rest: List<Commitment>, day: LocalDate, now: ZonedDateTime): String {
         val sameDay = rest.filter { it.start.withZoneSameInstant(now.zone).toLocalDate() == day }.take(2)
         if (sameDay.isEmpty()) return ""
-        return "Then " + sameDay.joinToString(", ") { "${phrase(it).replaceFirstChar { c -> c.lowercase() }} at ${it.start.withZoneSameInstant(now.zone).format(CLOCK)}" } + "."
+        return "Then " + sameDay.joinToString(", ") { "${lower(phrase(it))} at ${it.start.withZoneSameInstant(now.zone).format(CLOCK)}" } + "."
     }
 
     /** "SUNDAY · 10:26 · HOSTEL" — the kicker above the headline. */

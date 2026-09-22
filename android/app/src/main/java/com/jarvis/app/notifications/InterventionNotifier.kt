@@ -22,6 +22,7 @@ import com.jarvis.app.brain.Urgency
 import com.jarvis.app.sensors.SensorWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -117,6 +118,25 @@ class InterventionReceiver : BroadcastReceiver() {
             val db = app.container.database
             val now = System.currentTimeMillis()
             // A timetable change: Accept bends the timetable for that day; Ignore forgets it.
+            if (id.startsWith("adjust:")) {
+                val parts = id.split(":")
+                val field = parts.getOrNull(1)
+                val value = parts.drop(2).joinToString(":")
+                if (field != null) {
+                    if (response == InterventionAction.ADJUST.response) {
+                        val current = app.container.sensors.routine.first()
+                        val next = com.jarvis.app.brain.RhythmAnalytics.apply(current, field, value)
+                        app.container.sensors.setRoutineJson(next.toJson())
+                        EventLog.record(db, EventType.RHYTHM_ADJUST, id, mapOf("field" to field, "value" to value), outcome = "adjusted", at = now)
+                    } else {
+                        app.container.sensors.keepAdjust(field)
+                        EventLog.record(db, EventType.RHYTHM_ADJUST, id, mapOf("field" to field), outcome = "kept", at = now)
+                    }
+                }
+                InterventionNotifier.cancel(app, id)
+                SensorWorker.enqueue(app)
+                return
+            }
             if (id.startsWith("change:")) {
                 val rowId = id.removePrefix("change:").toLongOrNull()
                 if (rowId != null) {
