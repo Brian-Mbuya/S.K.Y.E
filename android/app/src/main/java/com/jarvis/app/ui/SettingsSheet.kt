@@ -430,8 +430,18 @@ fun SettingsSheet(onDismiss: () -> Unit) {
             }
 
             // --- the watch ---------------------------------------------------------------
-            Group("WATCH", "Oraimo", open = open["WATCH"] == true, onToggle = { open["WATCH"] = open["WATCH"] != true }) {
-                Text(state.watchLabel, fontSize = 13.sp, lineHeight = 18.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 6.dp))
+            Group("WATCH", "Oraimo Watch 5 Max", open = open["WATCH"] == true, onToggle = { open["WATCH"] = open["WATCH"] != true }) {
+                Text(state.watchLabel, fontSize = 13.sp, lineHeight = 18.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 6.dp))
+                Text(
+                    "Now: Jarvis's alarms and nudges buzz your wrist through Android's mirroring. " +
+                        "Next: read its heart-rate, steps and sleep over Bluetooth so Jarvis learns your real rhythm, " +
+                        "then push its own alerts and read its buttons back. The firmware stays; Jarvis takes the wheel. " +
+                        "It cannot be re-flashed, and it does not need to be.",
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = JarvisColors.TextFaint,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
+                )
             }
 
             // --- the app ---------------------------------------------------------------
