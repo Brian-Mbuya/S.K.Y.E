@@ -225,7 +225,21 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         EventLog.prune(db, nowMs)
 
         // The next moment the routine or the timetable cares about, to the minute.
-        RoutineAlarms.schedule(applicationContext, RoutineAlarms.next(situation, decision, ScheduleEngine.ticks(ctx.nextClass, zoned)))
+        // The gym block earns its own exact ticks — the heads-up, the start, and
+        // a nag point while it is due and unstarted — so "gym in 8 min" fires on
+        // time even with the app closed, not at the next quarter-hour.
+        val gymTicks = mutableListOf<ZonedDateTime>()
+        ctx.routineToday.firstOrNull { it.key == "gym" }?.let { gym ->
+            val start = gym.start
+            val end = gym.end ?: start.plusMinutes(60)
+            val started = ctx.gymTicks.isNotEmpty() || ctx.gymSkips.isNotEmpty()
+            if (!started && zoned.isBefore(end)) {
+                gymTicks += start.minusMinutes(InterventionEngine.ROUTINE_LEAD_MINUTES)
+                gymTicks += start
+                if (zoned.isAfter(start)) gymTicks += zoned.plusMinutes(InterventionEngine.NAG_MINUTES)
+            }
+        }
+        RoutineAlarms.schedule(applicationContext, RoutineAlarms.next(situation, decision, ScheduleEngine.ticks(ctx.nextClass, zoned) + gymTicks))
         container.ticks.value = nowMs
         Log.i(TAG, "tick done: ${decision.action} · ${ctx.state} · ${ctx.interventions.joinToString { "${it.type}:${it.status}" }.ifBlank { "no interventions" }}")
 
