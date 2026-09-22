@@ -11,6 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -258,6 +259,20 @@ class SensorStore(private val context: Context) {
     suspend fun setHealthSnapshot(snapshot: HealthSnapshot) {
         context.sensorStore.edit { it[healthKey] = snapshot.toJson() }
     }
+
+    // --- the watch's BLE address (once he pairs it in settings) ----------------------
+
+    private val watchMacKey = stringPreferencesKey("watch_mac")
+
+    /** The chosen watch's Bluetooth MAC, or null until he connects one. */
+    val watchMac: Flow<String?> = context.sensorStore.data.map { it[watchMacKey] }
+
+    suspend fun setWatchMac(mac: String?) {
+        context.sensorStore.edit { p -> if (mac == null) p.remove(watchMacKey) else p[watchMacKey] = mac }
+    }
+
+    /** A one-shot synchronous read for the BLE layer, which starts outside a coroutine. */
+    fun watchMacBlocking(): String? = runBlocking { watchMac.first() }
 
     // --- the gym checklist -----------------------------------------------------
 
