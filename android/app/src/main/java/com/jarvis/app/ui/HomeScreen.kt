@@ -159,25 +159,25 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             TopMark(onOpenSettings)
             StatusStrip(state)
+
+            // THE NOW — the command centre: the current focus, dominant. When
+            // nothing is live, a calm "clear" frame with what Jarvis reads.
             state.nextUp?.let { HeroCard(it, onAnswer = vm::answerClass) }
+                ?: ClearFrame(state)
             state.newPlace?.let { NewPlaceCard(it, onName = { place -> vm.namePlace(it.ssid, place) }, onDecline = { vm.declinePlace(it.ssid) }) }
             state.alerts.forEach { alert -> AlertCard(alert, onAnswer = { vm.answer(alert, it) }) { vm.dismiss(alert) } }
 
+            // TODAY — the one full timeline, the day itself.
             SectionHeader("TODAY")
             if (state.todayNote.isNotBlank()) Muted(state.todayNote)
             if (state.today.isEmpty() && state.todayNote.isBlank()) Muted("Nothing left today.")
             Timeline(state.today, onTick = vm::completeTask, gym = gym, onHold = { row -> if (row.reminderId != null) removing = row else if (row.taskId != null) skipping = row })
 
-            SectionHeader("TOMORROW", trailing = state.tomorrowNote)
-            if (state.tomorrow.isEmpty()) Muted("Nothing set — a free day.")
-            Timeline(state.tomorrow, onTick = {}, gym = gym, onHold = { removing = it })
+            // COMING UP — tomorrow and the near deadlines, compact, one glance
+            // (replaces the two stacked timelines that made this a wall).
+            ComingUp(state.tomorrow, state.tomorrowNote, state.ahead, state.aheadMore)
 
-            if (state.ahead.isNotEmpty()) {
-                SectionHeader("AHEAD")
-                Timeline(state.ahead, onTick = {}, gym = gym, onHold = { removing = it })
-                if (state.aheadMore > 0) Muted("+${state.aheadMore} more in the next two weeks")
-            }
-
+            // TELEMETRY — money and messages, secondary, tucked under the plan.
             state.money?.let { MoneyBlock(it, state.moneyDayLine, state.moneyWeekLine) }
 
             if (state.messages.isNotEmpty()) {
@@ -187,15 +187,16 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit) {
                 }
             }
 
-            SectionHeader("JARVIS")
-            if (state.readLine.isNotBlank()) {
-                Text(state.readLine, fontSize = 12.5.sp, lineHeight = 18.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 10.dp))
-            }
-            Text(state.jarvisLine, fontSize = 13.sp, lineHeight = 20.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = if (state.readLine.isNotBlank()) 4.dp else 10.dp))
-            when {
-                state.needsToken -> Note("Not connected to the Dell yet — set its address and token behind the gear. Jarvis still runs here.", JarvisColors.Warn)
-                state.serverMissing.isNotEmpty() -> Note(ServerFeatures.describe(state.serverMissing), JarvisColors.Warn)
-                state.status.pendingWrites > 0 -> Note("${state.status.pendingWrites} thing(s) waiting to reach the Dell — they will, when it is back.", JarvisColors.TextFaint)
+            if (state.jarvisLine.isNotBlank() || state.needsToken || state.serverMissing.isNotEmpty() || state.status.pendingWrites > 0) {
+                SectionHeader("JARVIS")
+                if (state.jarvisLine.isNotBlank()) {
+                    Text(state.jarvisLine, fontSize = 13.sp, lineHeight = 20.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 10.dp))
+                }
+                when {
+                    state.needsToken -> Note("Not connected to the Dell yet — set its address and token behind the gear. Jarvis still runs here.", JarvisColors.Warn)
+                    state.serverMissing.isNotEmpty() -> Note(ServerFeatures.describe(state.serverMissing), JarvisColors.Warn)
+                    state.status.pendingWrites > 0 -> Note("${state.status.pendingWrites} thing(s) waiting to reach the Dell — they will, when it is back.", JarvisColors.TextFaint)
+                }
             }
             Spacer(Modifier.height(28.dp))
         }
@@ -349,6 +350,63 @@ private fun HeroCard(next: NextUp, onAnswer: (InterventionAction) -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 next.actions.forEach { action -> ActionButton(action.label, accent = action == InterventionAction.GOING) { onAnswer(action) } }
             }
+        }
+    }
+}
+
+/** The NOW frame when nothing is live: the same instrument frame, calm. */
+@Composable
+private fun ClearFrame(state: HomeUiState) {
+    val shape = RoundedCornerShape(4.dp)
+    Column(
+        Modifier.fillMaxWidth()
+            .padding(top = 12.dp, bottom = 8.dp)
+            .clip(shape)
+            .background(JarvisColors.Surface2)
+            .border(1.dp, JarvisColors.Hairline, shape)
+            .hudCorners(JarvisColors.Accent.copy(alpha = 0.5f))
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+    ) {
+        Text("NOW", fontSize = 11.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Medium, color = JarvisColors.TextFaint)
+        Spacer(Modifier.height(10.dp))
+        Text("You're clear", fontFamily = FontFamily.Serif, fontSize = 26.sp, color = JarvisColors.Text)
+        Text(
+            state.readLine.ifBlank { "Nothing scheduled right now." },
+            fontSize = 13.5.sp,
+            lineHeight = 19.sp,
+            color = JarvisColors.TextMuted,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+}
+
+/** Tomorrow and the near deadlines in one glance — compact rows, not a second timeline. */
+@Composable
+private fun ComingUp(tomorrow: List<Row>, tomorrowNote: String, ahead: List<Row>, aheadMore: Int) {
+    SectionHeader("COMING UP", trailing = tomorrowNote)
+    val rows = tomorrow + ahead
+    if (rows.isEmpty()) {
+        Muted("Nothing set — a free day.")
+        return
+    }
+    rows.take(7).forEach { CompactRow(it) }
+    if (aheadMore > 0) Muted("+$aheadMore more in the next two weeks")
+}
+
+@Composable
+private fun CompactRow(r: Row) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(r.time.ifBlank { "—" }, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.TextFaint, modifier = Modifier.width(54.dp))
+        Text(
+            r.title,
+            fontSize = 14.sp,
+            color = JarvisColors.TextMuted,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (r.pill.isNotBlank()) {
+            Text(r.pill.uppercase(), fontSize = 10.sp, fontFamily = FontFamily.Monospace, letterSpacing = 0.5.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(start = 8.dp))
         }
     }
 }

@@ -75,6 +75,15 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private suspend fun save(capture: Capture, context: Context): String {
+        // A pasted class-group message carries real events — read it into the
+        // right things (a reschedule proposal, a CAT, an assignment, a reminder)
+        // instead of one lossy reminder. Only fires when a class event is found.
+        val app = context.applicationContext as? com.jarvis.app.JarvisApp
+        if (app != null) {
+            val captured = runCatching { com.jarvis.app.brain.MessageIntake.handle(app, "capture", capture.text) }.getOrDefault(emptyList())
+            if (captured.isNotEmpty()) return "Captured — " + captured.joinToString(" · ")
+        }
+
         val outbox = container.outbox
         val courseId = capture.unitCode?.let { units[it] }
         val label =
