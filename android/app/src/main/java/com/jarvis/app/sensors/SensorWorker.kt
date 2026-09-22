@@ -160,6 +160,17 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
         db.readingDao().prune(nowMs - 14L * 24 * 60 * 60_000L)
 
+        // The watch's health data (sleep/steps/HR) through Health Connect, when
+        // oraimo health is syncing there — real rhythm for the brain (L1,
+        // docs/JARVIS_ON_WATCH.md). Guarded end to end: no HC, no grant, no data
+        // means the snapshot is simply left as it was. Not on the screen path.
+        runCatching {
+            HealthConnect.read(applicationContext, ZonedDateTime.now().zone, now)?.let { snapshot ->
+                store.setHealthSnapshot(snapshot)
+                Log.i(TAG, "health: ${snapshot.nights.size} nights, steps=${snapshot.steps}, hr=${snapshot.heartRate}")
+            }
+        }
+
         // --- decide, here, from the one context ------------------------------------
         val zoned = ZonedDateTime.now()
         val ctx = container.context.build(zoned, FreshSignals(battery = reading, drainPctPerHour = drain, place = place, screenOn = screenOn, screenOnMinutes = screenOnMinutes))

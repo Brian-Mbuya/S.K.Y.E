@@ -18,7 +18,7 @@ version, voice and all.
 | **Reports** | "Sir, you have three meetings and the board called" | Morning brief; evening day-tally line; the one screen answers what-now | **65%** | a proper end-of-day review with tomorrow's prep |
 | **Manages resources** | Power, money, systems | M-Pesa ledger, budget bands + warnings, battery/charge care | **70%** | spend forecasting to month-end; "you can afford X" |
 | **Triage & comms** | Screens what matters, drafts replies | Reads class-change messages → schedule proposals (Accept/Ignore); important-message surfacing | **40%** | draft replies; more message intents (fees, results) |
-| **Always present** | Suit, house, car, phone | One phone screen + notifications + real alarm clock; watch seam (Oraimo Max 5) defined | **30%** | the watch as a control surface; voice (v4) |
+| **Always present** | Suit, house, car, phone | One phone screen + notifications + real alarm clock; the Oraimo Max 5 now a **sensor node** — its sleep/steps/HR read through Health Connect, real sleep driving the rhythm | **40%** | the watch as a control surface (push + buttons); voice (v4) |
 | **Runs itself** | No babysitting | Offline-first, on-device decisions, exact-alarm ticks, near-zero setup | **70%** | fewer permissions; self-healing background work on Tecno |
 | **Relationship** | Dry wit, address, trust | Terse honest copy, "know why" everywhere; nothing assumed | **35%** | a voice and a consistent address once the LLM lands |
 
@@ -42,9 +42,11 @@ Already flowing: class outcomes (made/missed/skipped), gym sessions
 every intervention and his answer. All in the Room event store, synced to
 the Dell.
 
-Owed, to widen the adaptation: meal times (hard to sense — likely stated),
-per-class prep time from prepare→travelling, revision actually done
-(from place=library + screen), watch heart-rate/steps once BLE exists.
+Now also flowing: the watch's real **sleep, steps and heart rate**, read from
+Health Connect (oraimo health writes them there) — real sleep replaces the
+screen-log proxy in the rhythm engine. Owed still: meal times (hard to sense —
+likely stated), per-class prep time from prepare→travelling, revision actually
+done (from place=library + screen).
 
 ## When the P4 arrives
 

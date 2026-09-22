@@ -1,6 +1,7 @@
 package com.jarvis.app.brain
 
 import com.jarvis.app.sensors.Routine
+import com.jarvis.app.sensors.SleepNight
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -97,29 +98,48 @@ object RhythmAnalytics {
     }
 
     /**
-     * What Jarvis would offer to adjust, given the last two weeks of screen
-     * readings. Only when a routine is stated, the target exists, and the
-     * drift is real over enough days.
+     * What Jarvis would offer to adjust, given the last two weeks. Only when a
+     * routine is stated, the target exists, and the drift is real over enough days.
+     *
+     * The watch is the better witness: if [watchSleep] has enough real nights
+     * within the window, its wake and bedtime replace the screen proxy, and the
+     * proposal says so ("your watch has you rising…"). Otherwise Jarvis falls
+     * back to when the screen first lit and last went dark. Same thresholds either
+     * way, so the source changes the evidence, never the bar.
      */
-    fun proposals(routine: Routine, screen: List<Pair<Long, Boolean>>, now: ZonedDateTime): List<Proposal> {
+    fun proposals(
+        routine: Routine,
+        screen: List<Pair<Long, Boolean>>,
+        now: ZonedDateTime,
+        watchSleep: List<SleepNight> = emptyList(),
+    ): List<Proposal> {
         if (!routine.enabled) return emptyList()
         val zone = now.zone
         val since = now.toInstant().toEpochMilli() - LOOKBACK_DAYS * 86_400_000L
+        val cutoff = now.toLocalDate().minusDays(LOOKBACK_DAYS)
+        val nights = watchSleep.filter { !it.date.isBefore(cutoff) }
+        val fromWatch = nights.size >= MIN_SAMPLES
         val recent = screen.filter { it.first >= since }
         val out = mutableListOf<Proposal>()
 
         val wakeTarget = routine.wakeTarget
-        val wakes = wakePerDay(recent, zone).values
+        val wakes = if (fromWatch) nights.map { it.wake } else wakePerDay(recent, zone).values.toList()
         val observedWake = medianWake(wakes)
         if (wakeTarget != null && observedWake != null) {
             val drift = Math.abs(minutesBetween(wakeTarget, observedWake))
             if (drift >= WAKE_DRIFT_MINUTES) {
                 val to = round5(observedWake)
                 if (to != wakeTarget) {
+                    val evidence =
+                        if (fromWatch) {
+                            "Your watch has you rising around $to the last ${wakes.size} mornings, not $wakeTarget."
+                        } else {
+                            "You've woken around $to the last ${wakes.size} days, not $wakeTarget."
+                        }
                     out += Proposal(
                         "wake", to.toString(),
-                        "Move your wake to ${to}?",
-                        "You've woken around ${round5(observedWake)} the last ${wakes.size} days, not ${wakeTarget}. Everything that starts your day would shift with it.",
+                        "Move your wake to $to?",
+                        "$evidence Everything that starts your day would shift with it.",
                         wakes.size,
                     )
                 }
@@ -127,17 +147,23 @@ object RhythmAnalytics {
         }
 
         val bedtime = routine.bedtimeLatest
-        val sleeps = sleepPerDay(recent, zone).values
+        val sleeps = if (fromWatch) nights.map { it.bed } else sleepPerDay(recent, zone).values.toList()
         val observedSleep = medianSleep(sleeps)
         if (bedtime != null && observedSleep != null) {
             val drift = Math.abs(minutesBetween(bedtime, observedSleep))
             if (drift >= BEDTIME_DRIFT_MINUTES) {
                 val to = round5(observedSleep)
                 if (to != bedtime) {
+                    val evidence =
+                        if (fromWatch) {
+                            "Your watch has you asleep nearer $to the last ${sleeps.size} nights, not $bedtime."
+                        } else {
+                            "The screen's been going dark around $to the last ${sleeps.size} nights, not $bedtime."
+                        }
                     out += Proposal(
                         "bedtime", to.toString(),
-                        "Your nights end nearer ${to}",
-                        "The screen's been going dark around ${to} the last ${sleeps.size} nights, not ${bedtime}. Match the plan to that, or keep the target as a nudge?",
+                        "Your nights end nearer $to",
+                        "$evidence Match the plan to that, or keep the target as a nudge?",
                         sleeps.size,
                     )
                 }

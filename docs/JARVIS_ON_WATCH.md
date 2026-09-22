@@ -34,10 +34,17 @@ moves**.
 - **L0 — today, passive.** Android already mirrors Jarvis's notifications
   and full-screen nudges to the watch. So "leave for class", "charge your
   phone", the alarm — they already buzz your wrist. Zero work; already true.
-- **L1 — sensor node (biggest payoff).** Read the watch's **heart rate,
-  steps, and sleep** over BLE. This is the prize: real sleep replaces the
-  screen-log proxy in `RhythmAnalytics`, so Jarvis learns your true rhythm;
-  HR + steps confirm gym sessions and rest. Feeds straight into the context.
+- **L1 — sensor node (biggest payoff). ✅ BUILT (2026-09-22), via Health
+  Connect.** oraimo health writes the watch's **heart rate, steps and sleep**
+  into Health Connect, so Jarvis reads them there — no BLE reverse-engineering.
+  `sensors/HealthConnect.kt` reads the last two weeks of sleep, today's steps
+  and the latest HR; `SensorWorker` stores a `HealthSnapshot` each tick;
+  `OraimoWatch` surfaces it as `WatchState`; and `RhythmAnalytics` now prefers
+  the watch's real sleep over the screen-log proxy (≥5 nights), naming the
+  watch as the source in the proposal. Settings → WATCH has the one-tap grant.
+  Grant + real-data readout are verified on Brian's phone, not the emulator
+  (whose Health Connect is a stub). BLE stays the fallback if a watch ever
+  syncs HR/steps but *not* sleep to Health Connect.
 - **L2 — control surface.** Push Jarvis's own payloads to the watch —
   a nudge as a notification, an alarm set from the plan, vibrate on
   "leave now" — and read the watch's buttons/quick-replies back as Jarvis
@@ -93,12 +100,16 @@ moment a real provider returns it — so L1/L2 are wiring, not redesign.
 
 ## Do-next order
 
-1. **Check Health Connect** (free sensor data if the oraimo app writes there).
-2. **Pull the HCI snoop log** + diff against **Gadgetbridge** → the protocol.
-3. Implement `BleWatchProvider` (Android `BluetoothGatt` or Nordic
-   `Android-BLE-Library`) for L1: read HR/steps/sleep by MAC.
-4. Feed watch sleep into `RhythmAnalytics` (real rhythm), HR/steps into gym
-   confirmation.
+1. ~~**Check Health Connect**~~ ✅ — oraimo health writes sleep/steps/HR there;
+   the reader is built and real sleep feeds `RhythmAnalytics`.
+2. **On Brian's phone:** grant Health Connect in Settings → WATCH, open oraimo
+   and sync, confirm the readout shows real sleep/steps/HR and the rhythm cards
+   cite the watch. (The btsnoop log stays Tecno-encrypted, so BLE waits.)
+3. Wire watch **HR/steps into gym confirmation** (a session is real if HR rose
+   and steps moved in the window) — the data is now in `WatchState`/context.
+4. Only if a future watch withholds *sleep* from Health Connect: `BleWatchProvider`
+   (Android `BluetoothGatt` / Nordic `Android-BLE-Library`) + **Gadgetbridge** as
+   the protocol map, read HR/steps/sleep by MAC.
 5. L2 push + buttons; L3 the Jarvis dial.
 
 None of this needs the P4. The P4 adds the voice and the judgement on top of

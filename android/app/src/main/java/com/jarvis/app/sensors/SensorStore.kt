@@ -247,6 +247,18 @@ class SensorStore(private val context: Context) {
         context.sensorStore.edit { it[nagsKey] = on }
     }
 
+    // --- the watch's health data, via Health Connect --------------------------------
+
+    private val healthKey = stringPreferencesKey("health_snapshot")
+
+    /** The last read of the watch's sleep/steps/HR, or null if nothing has been read. */
+    val healthSnapshot: Flow<HealthSnapshot?> =
+        context.sensorStore.data.map { p -> p[healthKey]?.let { HealthSnapshot.fromJson(it) } }
+
+    suspend fun setHealthSnapshot(snapshot: HealthSnapshot) {
+        context.sensorStore.edit { it[healthKey] = snapshot.toJson() }
+    }
+
     // --- the gym checklist -----------------------------------------------------
 
     private fun gymDoneKey(date: java.time.LocalDate) = stringPreferencesKey("gym_done_$date")
