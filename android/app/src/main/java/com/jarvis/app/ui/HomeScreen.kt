@@ -478,26 +478,27 @@ private val SKIP_REASONS = listOf("forgot", "busy", "too tired", "already done",
 
 @Composable
 private fun AlertCard(alert: Alert, onAnswer: (InterventionAction) -> Unit = {}, onDismiss: () -> Unit) {
-    val tint = if (alert.warn) JarvisColors.Warn else if (alert.intervention) JarvisColors.TextMuted else JarvisColors.Danger
+    // Instrument row: a coral/amber signal bar on the left, tight, framed — not a card.
+    val tint = if (alert.warn) JarvisColors.Warn else if (alert.intervention) JarvisColors.Accent else JarvisColors.Danger
     Column(
         Modifier.fillMaxWidth()
-            .padding(top = 4.dp, bottom = 6.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .background(tint.copy(alpha = 0.07f))
-            .border(1.dp, tint.copy(alpha = 0.38f), RoundedCornerShape(13.dp))
-            .padding(horizontal = 14.dp, vertical = 13.dp),
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(JarvisColors.Surface)
+            .drawBehind { drawRect(tint, size = androidx.compose.ui.geometry.Size(2.5.dp.toPx(), size.height)) }
+            .padding(start = 14.dp, end = 12.dp, top = 11.dp, bottom = 11.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
-                Text(alert.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
+                Text(alert.title, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text, lineHeight = 18.sp)
                 if (alert.detail.isNotBlank()) {
-                    Text(alert.detail, fontSize = 12.5.sp, lineHeight = 17.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 2.dp))
+                    Text(alert.detail, fontSize = 12.sp, lineHeight = 16.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 3.dp))
                 }
             }
-            Text("✕", fontSize = 15.sp, color = JarvisColors.TextFaint, modifier = Modifier.clickable { onDismiss() }.padding(start = 10.dp, end = 2.dp))
+            Text("✕", fontSize = 14.sp, color = JarvisColors.TextFaint, modifier = Modifier.clickable { onDismiss() }.padding(start = 12.dp))
         }
         if (alert.actions.isNotEmpty()) {
-            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 alert.actions.forEach { action -> ActionButton(action.label, accent = action in setOf(InterventionAction.GOING, InterventionAction.ACCEPT, InterventionAction.ADJUST)) { onAnswer(action) } }
             }
         }
@@ -509,13 +510,13 @@ private fun AlertCard(alert: Alert, onAnswer: (InterventionAction) -> Unit = {},
 /** "TODAY ————", or "TOMORROW ———— up at 05:45" when the section has one thing to add. */
 @Composable
 private fun SectionHeader(title: String, trailing: String = "") {
-    Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, fontSize = 11.5.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Medium, color = JarvisColors.TextFaint)
-        Spacer(Modifier.width(10.dp))
+    Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, fontSize = 10.sp, fontFamily = FontFamily.Monospace, letterSpacing = 2.2.sp, color = JarvisColors.TextFaint)
+        Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f).height(1.dp).background(JarvisColors.HairlineSoft))
         if (trailing.isNotBlank()) {
-            Spacer(Modifier.width(10.dp))
-            Text(trailing, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.TextFaint)
+            Spacer(Modifier.width(12.dp))
+            Text(trailing, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.TextFaint)
         }
     }
 }
@@ -563,13 +564,6 @@ private fun TimelineRow(row: Row, first: Boolean, last: Boolean, onTick: (String
     val allDone = hasChecklist && row.exercises.all { it.done || it.skipped }
     // The gym opens itself while he is there; otherwise it opens on a tap.
     var expanded by remember(row.id) { mutableStateOf(row.live && hasChecklist && !allDone) }
-    val dotTint =
-        when {
-            row.live -> JarvisColors.Accent
-            allDone -> JarvisColors.Ok
-            row.routine -> JarvisColors.TextFaint
-            else -> JarvisColors.TextMuted
-        }
     val tap =
         when {
             hasChecklist -> Modifier.clickable { expanded = !expanded }
@@ -579,56 +573,61 @@ private fun TimelineRow(row: Row, first: Boolean, last: Boolean, onTick: (String
             row.reminderId != null -> Modifier.combinedClickable(onClick = {}, onLongClick = { onHold(row) })
             else -> Modifier
         }
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).then(tap)) {
-        Text(
-            row.time,
-            fontSize = 13.sp,
-            fontFamily = FontFamily.Monospace,
-            color = if (row.live) JarvisColors.Accent else JarvisColors.TextFaint,
-            modifier = Modifier.width(TIME_COLUMN).padding(top = 13.dp),
-        )
-        Spine(first = first, last = last, tint = dotTint, hollow = row.routine && !row.live && !allDone, box = !row.fixed)
-        Column(Modifier.weight(1f).padding(start = 8.dp, top = 11.dp, bottom = 11.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    row.title,
-                    fontSize = 14.5.sp,
-                    color = if (allDone) JarvisColors.TextMuted else JarvisColors.Text,
-                    modifier = Modifier.weight(1f),
-                )
-                if (hasChecklist) {
+    // HUD readout: a mono time column, a single state glyph, the thing. No spine.
+    Column(Modifier.fillMaxWidth().then(tap).padding(vertical = 7.dp)) {
+        Row(verticalAlignment = Alignment.Top) {
+            Text(
+                row.time.ifBlank { "·" },
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                color = if (row.live) JarvisColors.Accent else JarvisColors.TextFaint,
+                modifier = Modifier.width(TIME_COLUMN).padding(top = 2.dp),
+            )
+            Box(Modifier.width(20.dp).padding(top = 2.dp), contentAlignment = Alignment.TopStart) {
+                when {
+                    !row.fixed && !hasChecklist ->
+                        Box(Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)).border(1.5.dp, JarvisColors.Hairline, RoundedCornerShape(4.dp)))
+                    row.live -> Box(Modifier.padding(top = 3.dp).size(7.dp).clip(CircleShape).background(JarvisColors.Accent))
+                    allDone -> Icon(JarvisIcons.Check, contentDescription = null, tint = JarvisColors.Ok, modifier = Modifier.size(15.dp))
+                    else -> Box(Modifier.padding(top = 5.dp).size(5.dp).clip(CircleShape).background(if (row.routine) JarvisColors.TextFaint else JarvisColors.TextMuted))
+                }
+            }
+            Column(Modifier.weight(1f).padding(start = 6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        row.progress,
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = if (allDone) JarvisColors.Ok else JarvisColors.TextFaint,
+                        row.title,
+                        fontSize = 14.5.sp,
+                        color = if (allDone) JarvisColors.TextMuted else JarvisColors.Text,
+                        modifier = Modifier.weight(1f),
                     )
-                    Icon(
-                        JarvisIcons.ChevronRight,
-                        contentDescription = if (expanded) "Collapse" else "Expand",
-                        tint = JarvisColors.TextFaint,
-                        modifier = Modifier.padding(start = 4.dp).size(16.dp).rotate(if (expanded) 90f else 0f),
-                    )
-                }
-            }
-            if (row.meta.isNotBlank() || row.pill.isNotBlank()) {
-                Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (row.meta.isNotBlank()) Text(row.meta, fontSize = 12.5.sp, color = JarvisColors.TextFaint)
-                    if (row.pill.isNotBlank()) Pill(row.pill, if (row.pill == "due") JarvisColors.Danger else JarvisColors.Warn)
-                }
-            }
-            if (hasChecklist && expanded) {
-                Spacer(Modifier.height(6.dp))
-                row.exercises.forEach { line -> ExerciseRow(line, onTap = { if (line.done) gym.onUndo(line.index) else gym.onDone(line.index) }) }
-                val current = row.exercises.firstOrNull { it.current }
-                if (current != null) {
-                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ActionButton("Done", accent = true) { gym.onDone(current.index) }
-                        ActionButton("Skip", accent = false) { gym.onSkip(current.index) }
-                        Text(current.name, fontSize = 12.5.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(start = 4.dp))
+                    if (hasChecklist) {
+                        Text(row.progress, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = if (allDone) JarvisColors.Ok else JarvisColors.TextFaint)
+                        Icon(
+                            JarvisIcons.ChevronRight,
+                            contentDescription = if (expanded) "Collapse" else "Expand",
+                            tint = JarvisColors.TextFaint,
+                            modifier = Modifier.padding(start = 4.dp).size(16.dp).rotate(if (expanded) 90f else 0f),
+                        )
+                    } else if (row.pill.isNotBlank()) {
+                        Text(row.pill.uppercase(), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, letterSpacing = 0.8.sp, color = if (row.pill == "due") JarvisColors.Danger else JarvisColors.TextFaint)
                     }
-                } else if (allDone) {
-                    Text("Workout done.", fontSize = 12.5.sp, color = JarvisColors.Ok, modifier = Modifier.padding(top = 8.dp))
+                }
+                if (row.meta.isNotBlank()) {
+                    Text(row.meta, fontSize = 12.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 1.dp))
+                }
+                if (hasChecklist && expanded) {
+                    Spacer(Modifier.height(6.dp))
+                    row.exercises.forEach { line -> ExerciseRow(line, onTap = { if (line.done) gym.onUndo(line.index) else gym.onDone(line.index) }) }
+                    val current = row.exercises.firstOrNull { it.current }
+                    if (current != null) {
+                        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ActionButton("Done", accent = true) { gym.onDone(current.index) }
+                            ActionButton("Skip", accent = false) { gym.onSkip(current.index) }
+                            Text(current.name, fontSize = 12.5.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(start = 4.dp))
+                        }
+                    } else if (allDone) {
+                        Text("Workout done.", fontSize = 12.5.sp, color = JarvisColors.Ok, modifier = Modifier.padding(top = 8.dp))
+                    }
                 }
             }
         }
