@@ -232,6 +232,51 @@ object Sensors {
         return onSince
     }
 
+    /**
+     * The cheap passive signals the phone can read with no extra permission
+     * (2026-09-22: "collect as much data as possible, even the useless ones").
+     * None of it decides anything today; it is dataset for the brain later —
+     * ringer and volumes, the active radio, headset/bluetooth, power-save.
+     * "Useless" is the brain's call to make, not the body's.
+     */
+    fun extras(context: Context): JsonObject {
+        val map = mutableMapOf<String, JsonPrimitive>()
+        runCatching {
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+            if (audio != null) {
+                map["ringer"] = JsonPrimitive(when (audio.ringerMode) {
+                    android.media.AudioManager.RINGER_MODE_SILENT -> "silent"
+                    android.media.AudioManager.RINGER_MODE_VIBRATE -> "vibrate"
+                    else -> "normal"
+                })
+                map["vol_music"] = JsonPrimitive(audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
+                map["vol_alarm"] = JsonPrimitive(audio.getStreamVolume(android.media.AudioManager.STREAM_ALARM))
+                @Suppress("DEPRECATION")
+                map["headset"] = JsonPrimitive(audio.isWiredHeadsetOn || audio.isBluetoothA2dpOn)
+                map["music_active"] = JsonPrimitive(audio.isMusicActive)
+            }
+        }
+        runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+            map["net"] = JsonPrimitive(when {
+                caps == null -> "none"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cell"
+                else -> "other"
+            })
+        }
+        runCatching {
+            val bt = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager)?.adapter
+            map["bluetooth"] = JsonPrimitive(bt?.isEnabled == true)
+        }
+        runCatching {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+            map["power_save"] = JsonPrimitive(pm?.isPowerSaveMode == true)
+        }
+        return JsonObject(map)
+    }
+
     fun has(context: Context, permission: String): Boolean =
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 }

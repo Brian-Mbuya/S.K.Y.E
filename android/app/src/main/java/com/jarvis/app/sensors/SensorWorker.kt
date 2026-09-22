@@ -152,6 +152,12 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 if (rows > 0) Log.i(TAG, "M-Pesa backfill queued $rows transactions")
             }
         }
+        // The cheap passive extras every tick — dataset for the brain, decides nothing now.
+        runCatching {
+            val extras = Sensors.extras(applicationContext)
+            db.readingDao().put(ReadingRow(source = "extra", at = nowMs, json = extras.toString()))
+            queue(container, "extra", "device_extra", extras, now)
+        }
         db.readingDao().prune(nowMs - 14L * 24 * 60 * 60_000L)
 
         // --- decide, here, from the one context ------------------------------------

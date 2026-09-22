@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -49,6 +50,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -63,6 +65,7 @@ import com.jarvis.app.data.remote.ImportantMessageDto
 import com.jarvis.app.data.sync.ServerFeatures
 import com.jarvis.app.sensors.Money
 import com.jarvis.app.sensors.MoneySummary
+import com.jarvis.app.data.sync.Reachability
 import com.jarvis.app.sensors.Pace
 import com.jarvis.app.ui.theme.JarvisColors
 import java.time.ZonedDateTime
@@ -155,7 +158,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit) {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             TopMark(onOpenSettings)
-            Kicker(state)
+            StatusStrip(state)
             state.nextUp?.let { HeroCard(it, onAnswer = vm::answerClass) }
             state.newPlace?.let { NewPlaceCard(it, onName = { place -> vm.namePlace(it.ssid, place) }, onDecline = { vm.declinePlace(it.ssid) }) }
             state.alerts.forEach { alert -> AlertCard(alert, onAnswer = { vm.answer(alert, it) }) { vm.dismiss(alert) } }
@@ -225,17 +228,73 @@ private fun TopMark(onOpenSettings: () -> Unit) {
     }
 }
 
-/** "SUNDAY · 10:26 · HOSTEL" on the left, the battery on the right. */
+/**
+ * The status readout under the mark: day, time, place and state on the left,
+ * power and link on the right, framed like an instrument line. A HUD, not
+ * decoration — every glyph is a live signal, monospace so it never jitters.
+ */
 @Composable
-private fun Kicker(state: HomeUiState) {
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(state.kicker, fontSize = 12.sp, letterSpacing = 0.7.sp, color = JarvisColors.TextFaint, modifier = Modifier.weight(1f))
-        state.battery?.let { b ->
-            val tint = if (b.charging) JarvisColors.Ok else if (b.pct <= 20) JarvisColors.Danger else JarvisColors.TextFaint
-            Text("${b.pct}%" + if (b.charging) " ⚡" else "", fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = tint)
+private fun StatusStrip(state: HomeUiState) {
+    val link = state.status.reachability
+    val (linkLabel, linkTint) =
+        when {
+            state.needsToken -> "NO LINK" to JarvisColors.TextFaint
+            link == Reachability.ONLINE -> "LINK" to JarvisColors.Ok
+            link == Reachability.DEGRADED -> "LOCAL" to JarvisColors.Warn
+            else -> "OFFLINE" to JarvisColors.TextFaint
         }
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(6.dp))
+            .border(1.dp, JarvisColors.HairlineSoft, RoundedCornerShape(6.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(linkTint))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            state.kicker.replace(" · ", "  ·  "),
+            fontSize = 10.5.sp,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 0.5.sp,
+            color = JarvisColors.TextMuted,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        state.battery?.let { b ->
+            val tint = if (b.charging) JarvisColors.Ok else if (b.pct <= 20) JarvisColors.Danger else JarvisColors.TextMuted
+            Text("${b.pct}%${if (b.charging) "▴" else "▾"}", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = tint)
+            Spacer(Modifier.width(8.dp))
+        }
+        if (state.status.pendingWrites > 0) {
+            Text("⇅${state.status.pendingWrites}", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.TextFaint)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(linkLabel, fontSize = 10.sp, fontFamily = FontFamily.Monospace, letterSpacing = 1.sp, color = linkTint)
     }
 }
+
+/** Corner brackets, drawn just inside the bounds — the HUD signifier, static, thin. */
+private fun Modifier.hudCorners(color: Color, len: Dp = 13.dp, stroke: Dp = 1.5.dp): Modifier =
+    this.drawBehind {
+        val l = len.toPx()
+        val s = stroke.toPx()
+        val w = size.width
+        val h = size.height
+        val i = s / 2
+        // top-left
+        drawLine(color, Offset(i, i), Offset(l, i), s)
+        drawLine(color, Offset(i, i), Offset(i, l), s)
+        // top-right
+        drawLine(color, Offset(w - i, i), Offset(w - l, i), s)
+        drawLine(color, Offset(w - i, i), Offset(w - i, l), s)
+        // bottom-left
+        drawLine(color, Offset(i, h - i), Offset(l, h - i), s)
+        drawLine(color, Offset(i, h - i), Offset(i, h - l), s)
+        // bottom-right
+        drawLine(color, Offset(w - i, h - i), Offset(w - l, h - i), s)
+        drawLine(color, Offset(w - i, h - i), Offset(w - i, h - l), s)
+    }
 
 /**
  * The next thing, as a card: a label and a countdown on one line, the title
@@ -244,14 +303,16 @@ private fun Kicker(state: HomeUiState) {
  */
 @Composable
 private fun HeroCard(next: NextUp, onAnswer: (InterventionAction) -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(4.dp)
     val edge = if (next.live) JarvisColors.Accent.copy(alpha = 0.45f) else JarvisColors.Hairline
+    val bracket = if (next.live) JarvisColors.Accent else JarvisColors.Accent.copy(alpha = 0.5f)
     Column(
         Modifier.fillMaxWidth()
             .padding(top = 12.dp, bottom = 8.dp)
             .clip(shape)
             .background(JarvisColors.Surface2)
             .border(1.dp, edge, shape)
+            .hudCorners(bracket)
             .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
