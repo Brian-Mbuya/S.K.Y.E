@@ -51,8 +51,9 @@ against **this** box: a **Dell OptiPlex 3060 SFF** (motherboard `04Y8V0`, BIOS
 ## What Jarvis gains
 
 - **The brain moves from Claude-in-a-session to the desk.** Today every judgment that
-  is not a rule waits for a session like this one. With the card, the Dell answers in
-  seconds: a routed turn on the 4B went from 162 s on the i3 to single-digit seconds.
+  is not a rule waits for a session like this one. A routed turn on the 4B takes
+  162 s on the i3 today; on the card it should take seconds — an estimate until the
+  preflight's benchmark measures it.
 - **Message understanding past regex.** MessageIntel stays first (deterministic,
   instant, on the phone). What it cannot place — a paragraph that is neither a listing
   nor a change — can go to the Dell's model as a *proposal*, never an action.
