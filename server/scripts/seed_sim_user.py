@@ -32,9 +32,11 @@ from app.models import (
     Assessment,
     ContextEvent,
     Course,
+    Preference,
     Profile,
     Recommendation,
     Reminder,
+    ReminderFire,
     Semester,
     Task,
     TimetableEvent,
@@ -51,12 +53,20 @@ SIM_WRITES = (
     ContextEvent,
     Recommendation,
     Course,
+    Preference,
     Semester,
 )
 
 
 async def purge(session: AsyncSession) -> dict[str, int]:
     counts: dict[str, int] = {}
+    # A reminder the Dell already fired has fire rows pointing at it; they go first.
+    fired = await session.execute(
+        delete(ReminderFire).where(
+            ReminderFire.reminder_id.in_(select(Reminder.id).where(Reminder.user_id == SIM_USER))
+        )
+    )
+    counts["reminder_fires"] = getattr(fired, "rowcount", 0) or 0
     for model in SIM_WRITES:
         result = await session.execute(delete(model).where(model.user_id == SIM_USER))
         counts[model.__tablename__] = getattr(result, "rowcount", 0) or 0
