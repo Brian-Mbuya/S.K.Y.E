@@ -8,16 +8,19 @@ itself.
 
 from __future__ import annotations
 
+import json
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import get_current_user_id
 from app.config import Settings, get_settings
 from app.db import get_session
-from app.models import Deployment
+from app.models import Deployment, Preference
 from app.self_knowledge.availability import Observation, current, probe, record
 from app.self_knowledge.service import self_state, sync_capabilities
 
@@ -130,3 +133,55 @@ async def capabilities(user_id: UserId, session: Db) -> dict[str, Any]:
             for name, state in states.items()
         }
     }
+
+
+# --- the phone's mind, for whoever is being Jarvis's brain (2026-09-23) -------------
+
+PHONE_STATE_KEY = "phone.brain"
+PHONE_STATE_MAX_BYTES = 512 * 1024
+
+
+@router.put("/phone")
+async def put_phone_state(
+    user_id: UserId,
+    session: Db,
+    snapshot: Annotated[dict[str, Any], Body()],
+) -> dict[str, Any]:
+    """The phone's latest brain snapshot: what it believes, and why.
+
+    The phone decides on its own now; the Dell only ever saw its readings, so
+    when a card was wrong ("bedtime was 198 min ago" at 09:06) nobody off the
+    phone could see the context that produced it. The phone now sends that
+    context — place, classes, plan, interventions, money, watch — once an hour
+    and on open. One row, replaced; nothing here decides anything.
+    """
+    raw = json.dumps(snapshot, default=str)
+    if len(raw.encode("utf-8")) > PHONE_STATE_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="snapshot too large")
+    value = {"received_at": datetime.now(UTC).isoformat(), "snapshot": snapshot}
+    row = (
+        await session.execute(
+            select(Preference).where(
+                Preference.user_id == user_id, Preference.key == PHONE_STATE_KEY
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        session.add(Preference(user_id=user_id, key=PHONE_STATE_KEY, value=value))
+    else:
+        row.value = value
+    await session.commit()
+    return {"stored": True, "bytes": len(raw)}
+
+
+@router.get("/phone")
+async def get_phone_state(user_id: UserId, session: Db) -> dict[str, Any]:
+    """The last snapshot the phone sent, with when it arrived. Empty if none yet."""
+    row = (
+        await session.execute(
+            select(Preference).where(
+                Preference.user_id == user_id, Preference.key == PHONE_STATE_KEY
+            )
+        )
+    ).scalar_one_or_none()
+    return dict(row.value) if row is not None and isinstance(row.value, dict) else {}
