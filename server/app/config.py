@@ -30,6 +30,15 @@ class Settings(BaseSettings):
     # here so it is explicit and injectable in tests.
     gemini_api_key: str | None = None
 
+    # What the message reader may spend (2026-09-23: $2.75 of Gemini credit, "use it
+    # sparingly"). Calls are capped per day for any model; dollars only for a
+    # hosted one. The per-token rates price a model LiteLLM cannot.
+    llm_daily_calls: int = 60
+    llm_daily_usd: float = 0.25
+    llm_total_usd: float = 2.40
+    llm_usd_per_mtok_in: float = 0.25
+    llm_usd_per_mtok_out: float = 1.50
+
     # Comma-separated tool names unlocked from the RESTRICTED tier. Empty = none.
     jarvis_restricted_tools: str = ""
 

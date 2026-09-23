@@ -11,9 +11,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import get_current_user_id
+from app.config import Settings, get_settings
 from app.db import get_session
 from app.memory.recall import user_timezone
 from app.messages.triage import MESSAGING_PACKAGES, triage
+from app.messages.understand import UnderstandIn, budget, understand
 from app.models import ContextEvent, Course
 
 router = APIRouter(prefix="/messages", tags=["messages"])
@@ -95,3 +97,24 @@ async def important(
         )
     out.sort(key=lambda item: (-item["score"], item["at"]))
     return out[: max(1, min(limit, 50))]
+
+
+@router.post("/understand")
+async def understand_message(
+    body: UnderstandIn,
+    user_id: UserId,
+    session: Db,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict[str, Any]:
+    """One message the phone's rules could not place, read by the model.
+
+    Budgeted and cached (see app.messages.understand); the answer is a
+    checked reading the phone turns into a proposal, never an action.
+    """
+    return await understand(session, settings, user_id, body)
+
+
+@router.get("/understand/budget")
+async def understand_budget(user_id: UserId, session: Db) -> dict[str, Any]:
+    """What the message reader has spent today and in total."""
+    return await budget(session, user_id)

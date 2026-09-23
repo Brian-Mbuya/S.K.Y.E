@@ -130,6 +130,64 @@ class BrainProvider:
                 **params,
             )
 
+        return await self._plain(messages, tools=tools, role=role, spec=spec, params=params)
+
+    async def reason_structured(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        response_model: type[T],
+        role: str = "default",
+    ) -> tuple[T, Usage, float]:
+        """Structured output, with what it cost: the parsed model, the tokens,
+        and the dollars (0.0 when the provider will not say — the caller that
+        has a budget estimates from the tokens).
+        """
+        spec = self._resolve(role)
+        params, instructor_mode = _split_instructor_mode(spec.params)
+        client: Any = (
+            instructor.from_litellm(litellm.acompletion, mode=instructor_mode)
+            if instructor_mode is not None
+            else instructor.from_litellm(litellm.acompletion)
+        )
+        start = perf_counter()
+        parsed, completion = await client.chat.completions.create_with_completion(
+            model=spec.model_string,
+            messages=messages,
+            response_model=response_model,
+            api_key=self._api_key,
+            **params,
+        )
+        usage_raw = getattr(completion, "usage", None)
+        usage = Usage(
+            prompt_tokens=getattr(usage_raw, "prompt_tokens", 0) or 0,
+            completion_tokens=getattr(usage_raw, "completion_tokens", 0) or 0,
+            total_tokens=getattr(usage_raw, "total_tokens", 0) or 0,
+        )
+        try:
+            cost_usd = float(litellm.completion_cost(completion_response=completion))
+        except Exception:  # cost is best-effort
+            cost_usd = 0.0
+        logger.info(
+            "brain role=%s model=%s latency_ms=%.0f in=%d out=%d cost_usd=%.6f (structured)",
+            role,
+            spec.model_string,
+            (perf_counter() - start) * 1000.0,
+            usage.prompt_tokens,
+            usage.completion_tokens,
+            cost_usd,
+        )
+        return parsed, usage, cost_usd
+
+    async def _plain(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None,
+        role: str,
+        spec: ModelSpec,
+        params: dict[str, Any],
+    ) -> BrainResponse:
         start = perf_counter()
         response = await litellm.acompletion(
             model=spec.model_string,

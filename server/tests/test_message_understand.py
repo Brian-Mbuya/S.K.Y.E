@@ -1,0 +1,185 @@
+"""Messages the phone could not place, read by the model — within budget (2026-09-23).
+
+The model never runs here: a fake brain stands in, so these pin what Python
+does around it — the checks on every answer, the spend caps that come before
+any call, and the cache that means a message is paid for once.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.brain.provider import Usage
+from app.config import get_settings
+from app.messages import understand as mod
+from app.messages.triage import triage
+from app.messages.understand import MessageReading, UnderstandIn, checked, over_budget
+
+UNITS = {"COSC 435", "COSC 464", "COSC 472", "COSC 451"}
+
+
+def _body(text: str, **kw: Any) -> UnderstandIn:
+    return UnderstandIn(
+        conversation=kw.get("conversation", "EB1/CS/23"),
+        group=kw.get("group", True),
+        sender=kw.get("sender", "Silvia"),
+        text=text,
+        at="2026-09-23T15:22:00+03:00",
+        now="2026-09-23T15:22:05+03:00",
+        units=sorted(UNITS),
+    )
+
+
+class FakeBrain:
+    def __init__(self, reading: MessageReading, cost: float = 0.0) -> None:
+        self.reading = reading
+        self.cost = cost
+        self.calls = 0
+
+    async def reason_structured(self, messages: list[dict[str, Any]], **_: Any) -> Any:
+        self.calls += 1
+        assert "THE MESSAGE" in messages[0]["content"]
+        return (
+            self.reading,
+            Usage(prompt_tokens=600, completion_tokens=60, total_tokens=660),
+            self.cost,
+        )
+
+
+def _use(monkeypatch: pytest.MonkeyPatch, brain: FakeBrain) -> None:
+    async def build(*_: Any, **__: Any) -> FakeBrain:
+        return brain
+
+    monkeypatch.setattr(mod, "build_brain", build)
+
+
+# --- the triage that said "Reply to EB1/CS/23" --------------------------------------------
+
+
+def test_a_group_confirmation_is_not_a_reply_to_write() -> None:
+    result = triage("com.whatsapp", "EB1/CS/23: Silvia", "4pm class iko", known_units=UNITS)
+    assert result.group == "EB1/CS/23"
+    assert result.sender == "Silvia"
+    assert result.suggested_capture is None
+
+
+def test_a_direct_question_still_is() -> None:
+    result = triage("com.whatsapp", "Mum", "Urgent, when are you paying the fees today?")
+    assert result.important
+    assert result.suggested_capture is not None
+    assert result.suggested_capture.startswith("Reply to Mum:")
+
+
+# --- the checks on every answer -----------------------------------------------------------
+
+
+def test_a_class_kind_for_a_unit_he_does_not_take_is_nothing() -> None:
+    out = checked(MessageReading(kind="cancel", summary="COSC 428 is off", unit="COSC 428"), UNITS)
+    assert out["kind"] == "fyi"
+    ok = checked(
+        MessageReading(
+            kind="confirm", summary="4pm is on", unit="cosc464", date="2026-09-23", time="16:00"
+        ),
+        UNITS,
+    )
+    assert (ok["kind"], ok["unit"], ok["time"]) == ("confirm", "COSC 464", "16:00")
+
+
+def test_an_event_or_move_without_a_time_is_not_actionable() -> None:
+    assert checked(MessageReading(kind="event", summary="Rotaract tonight"), UNITS)["kind"] == "fyi"
+    bad = checked(MessageReading(kind="event", summary="x", time="7pm-ish", date="tomorrow"), UNITS)
+    assert bad["kind"] == "fyi" and bad["date"] is None
+    good = checked(
+        MessageReading(
+            kind="event", summary="Rotaract", time="19:00", date="2026-09-23", venue="BSR 302"
+        ),
+        UNITS,
+    )
+    assert (good["kind"], good["time"], good["venue"]) == ("event", "19:00", "BSR 302")
+
+
+def test_needs_reply_only_rides_on_a_question() -> None:
+    out = checked(MessageReading(kind="fyi", summary="x", needs_reply=True), UNITS)
+    assert out["needs_reply"] is False
+
+
+# --- the budget, before any call ----------------------------------------------------------
+
+
+def test_caps_stop_hosted_spend_but_a_local_model_only_counts_calls() -> None:
+    s = get_settings()
+    assert over_budget({"calls": s.llm_daily_calls}, s, hosted=False) is not None
+    assert over_budget({"calls": 0, "usd_day": s.llm_daily_usd}, s, hosted=True) is not None
+    assert (
+        over_budget({"calls": 0, "usd_day": 0.0, "usd_total": s.llm_total_usd}, s, hosted=True)
+        is not None
+    )
+    assert over_budget({"calls": 0, "usd_day": 5.0, "usd_total": 5.0}, s, hosted=False) is None
+    assert over_budget({"calls": 0, "usd_day": 0.0, "usd_total": 0.0}, s, hosted=True) is None
+
+
+@pytest.mark.asyncio
+async def test_one_message_is_paid_for_once_and_spend_is_counted(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    brain = FakeBrain(
+        MessageReading(
+            kind="move",
+            summary="COSC 464 moved to 5pm",
+            unit="COSC 464",
+            date="2026-09-23",
+            time="17:00",
+            confidence=0.8,
+        )
+    )
+    _use(monkeypatch, brain)
+    settings = get_settings()
+    first = await mod.understand(
+        db_session, settings, "brian", _body("the 4pm one has been pushed to 5")
+    )
+    assert first["kind"] == "move" and first["time"] == "17:00"
+    again = await mod.understand(
+        db_session, settings, "brian", _body("the 4pm one has been pushed to 5")
+    )
+    assert again.get("cached") is True
+    assert brain.calls == 1
+    spent = await mod.budget(db_session, "brian")
+    assert spent["calls"] == 1
+    # LiteLLM could not price it (cost 0.0): the tokens at the configured rate.
+    expected = (600 * settings.llm_usd_per_mtok_in + 60 * settings.llm_usd_per_mtok_out) / 1_000_000
+    assert spent["usd_total"] == pytest.approx(expected, rel=1e-3)
+
+
+@pytest.mark.asyncio
+async def test_over_the_cap_nothing_is_called(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    brain = FakeBrain(MessageReading(kind="fyi", summary="x"))
+    _use(monkeypatch, brain)
+    settings = get_settings()
+    await mod._put(
+        db_session,
+        "brian",
+        mod.BUDGET_KEY,
+        {"day": mod._today(), "calls": 0, "usd_day": 0.0, "usd_total": 99.0},
+    )
+    await db_session.commit()
+    out = await mod.understand(db_session, settings, "brian", _body("anything at 2pm"))
+    assert out["skipped"] and "total spend cap" in out["skipped"]
+    assert brain.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_a_model_error_is_just_not_read(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Broken(FakeBrain):
+        async def reason_structured(self, messages: list[dict[str, Any]], **_: Any) -> Any:
+            raise RuntimeError("429 prepayment credits are depleted")
+
+    _use(monkeypatch, Broken(MessageReading(kind="fyi", summary="")))
+    out = await mod.understand(db_session, get_settings(), "brian", _body("class at 2pm moved"))
+    assert out["skipped"].startswith("model error")

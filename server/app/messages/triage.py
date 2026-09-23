@@ -58,6 +58,11 @@ _SCHEDULE = re.compile(
 _URGENT = re.compile(
     r"\b(urgent|asap|important|reminder|remember|please reply|kindly|mandatory|compulsory)\b", re.I
 )
+_QUESTION = re.compile(
+    r"\?\s*$|\b(please reply|reply me|call me|get back to me|let me know|niambie|nijulishe)\b"
+    r"|^(who|what|when|where|which|why|how|is there|are there|can you|could you|do you)\b",
+    re.I,
+)
 _MONEY = re.compile(
     r"\b(ksh|kes|fees|fee|pay|payment|paid|balance|contribution|contribute)\b", re.I
 )
@@ -141,6 +146,15 @@ def split_sender(title: str, text: str) -> tuple[str, str | None, str]:
         if who.lower() == title.lower():
             return title, None, match.group(2).strip()
         return who, title, match.group(2).strip()
+    # WhatsApp's own group title: "EB1/CS/23: Silvia", "Group (2 messages): ~ Mel".
+    if ": " in title:
+        group, who = title.split(": ", 1)
+        group = re.sub(r"\s*\(\d+ messages?\)", "", group).strip()
+        who = who.replace("~", "").replace("\u202f", " ").strip()
+        if group and who and not who.lower().startswith("mentioned"):
+            return who, group, text
+        if group:
+            return group, group, text
     return title, None, text
 
 
@@ -196,8 +210,11 @@ def triage(package: str, title: str, text: str, *, known_units: set[str] | None 
         pieces = [result.unit, result.kind, result.when]
         line = " ".join(p for p in pieces if p)
         if not line.strip() or (result.kind is None and result.unit is None):
-            # No deadline shape: the capture is a task to follow up.
-            who = group or sender
-            line = f"Reply to {who}: {body[:60]}".strip()
+            # No deadline shape. A question in a direct chat is his to answer; a
+            # group line is not (2026-09-23: "4pm class iko" — Silvia confirming
+            # his class in an admins-only group — became "Reply to EB1/CS/23").
+            if group is None and _QUESTION.search(body):
+                result.suggested_capture = f"Reply to {sender}: {body[:60]}".strip()
+            return result
         result.suggested_capture = line
     return result
