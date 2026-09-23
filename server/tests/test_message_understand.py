@@ -16,7 +16,7 @@ from app.brain.provider import Usage
 from app.config import get_settings
 from app.messages import understand as mod
 from app.messages.triage import triage
-from app.messages.understand import MessageReading, UnderstandIn, checked, over_budget
+from app.messages.understand import MessageReading, Slot, UnderstandIn, checked, over_budget
 
 UNITS = {"COSC 435", "COSC 464", "COSC 472", "COSC 451"}
 
@@ -183,3 +183,16 @@ async def test_a_model_error_is_just_not_read(
     _use(monkeypatch, Broken(MessageReading(kind="fyi", summary="")))
     out = await mod.understand(db_session, get_settings(), "brian", _body("class at 2pm moved"))
     assert out["skipped"].startswith("model error")
+
+
+def test_a_change_on_a_day_the_class_does_not_meet_is_nothing() -> None:
+    # COSC 451 meets on Fridays; "moved tomorrow" read on a Wednesday is a Thursday.
+    table = [Slot(code="COSC 451", weekday=4, start="07:00", end="10:00", venue="SRP B01A")]
+    thursday = MessageReading(
+        kind="move", summary="x", unit="COSC 451", date="2026-09-24", time="10:00"
+    )
+    assert checked(thursday, UNITS, table)["kind"] == "fyi"
+    friday = MessageReading(
+        kind="move", summary="x", unit="COSC 451", date="2026-09-25", time="10:00"
+    )
+    assert checked(friday, UNITS, table)["kind"] == "move"

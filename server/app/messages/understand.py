@@ -117,8 +117,9 @@ Decide what the message means for HIM, using his timetable and the conversation:
 - ask: a question — needs_reply only if it is addressed to him personally
 - fyi: nothing for him to do; noise: spam, promotions, stickers
 
-Rules: never invent a unit that is not in his list; a forwarded post that says "this Wednesday \
-which is tomorrow" means Wednesday; dates are relative to NOW. Keep the summary under 12 words."""
+Rules: never invent a unit that is not in his list; a class change is only about a day that \
+class meets on his timetable; a forwarded post that says "this Wednesday which is tomorrow" \
+means Wednesday; dates are relative to NOW. Keep the summary under 12 words."""
 
 
 def _render(body: UnderstandIn) -> str:
@@ -174,17 +175,26 @@ def _time(raw: str | None) -> str | None:
         return None
 
 
-def checked(reading: MessageReading, units: set[str]) -> dict[str, Any]:
+def checked(
+    reading: MessageReading, units: set[str], timetable: list[Slot] | None = None
+) -> dict[str, Any]:
     """The model's answer, as far as Python will vouch for it.
 
     A class kind about a unit he does not take is not his business (fyi); a
-    move with no time, an event with no time, is not actionable (fyi).
+    move with no time, an event with no time, is not actionable (fyi); a
+    change to a class on a day that class does not meet is not a change (fyi —
+    the model once moved Friday's COSC 451 "tomorrow", a Thursday).
     """
     kind: str = reading.kind if reading.kind in KINDS else "fyi"
     unit = _unit(reading.unit, units)
     when = _time(reading.time)
+    day = _date(reading.date)
     if kind in ("confirm", "cancel", "move", "venue") and unit is None:
         kind = "fyi"
+    if kind in ("confirm", "cancel", "move", "venue") and timetable and day is not None:
+        weekday = date.fromisoformat(day).weekday()
+        if not any(_unit(s.code, units) == unit and s.weekday == weekday for s in timetable):
+            kind = "fyi"
     if kind in ("move", "event") and when is None:
         kind = "fyi"
     return {
@@ -192,7 +202,7 @@ def checked(reading: MessageReading, units: set[str]) -> dict[str, Any]:
         "summary": reading.summary,
         "unit": unit,
         "title": (reading.title or "").strip()[:40] or None,
-        "date": _date(reading.date),
+        "date": day,
         "time": when,
         "venue": (reading.venue or "").strip()[:40] or None,
         "needs_reply": bool(reading.needs_reply) and kind == "ask",
@@ -292,7 +302,7 @@ async def understand(
             usage.prompt_tokens * settings.llm_usd_per_mtok_in
             + usage.completion_tokens * settings.llm_usd_per_mtok_out
         ) / 1_000_000
-    out = checked(reading, units)
+    out = checked(reading, units, body.timetable)
     spent["calls"] = int(spent.get("calls", 0)) + 1
     spent["calls_total"] = int(spent.get("calls_total", 0)) + 1
     if hosted:

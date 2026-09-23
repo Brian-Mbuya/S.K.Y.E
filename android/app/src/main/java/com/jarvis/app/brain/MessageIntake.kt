@@ -318,7 +318,9 @@ object MessageIntake {
         var kind = MessageReader.Kind.FYI
         var ref: String? = null
         val unit = out.unit?.uppercase(Locale.ROOT)?.replace(Regex("""^([A-Z]{3,4})\s?-?\s?(\d{3})$"""), "$1 $2")
-        if (out.confidence >= 0.55) {
+        // Every model reading becomes a proposal he accepts or ignores, never an action,
+        // so the bar is low; the model leaves 0.5 when it has no view.
+        if (out.confidence >= 0.4) {
             when (out.kind.lowercase(Locale.ROOT)) {
                 "confirm" -> if (unit != null) {
                     val day = date ?: today
@@ -326,7 +328,9 @@ object MessageIntake {
                     kind = MessageReader.Kind.CONFIRM
                     EventLog.record(db, EventType.CLASS_CONFIRMED, ref, mapOf("by" to (heard.sender ?: heard.convoTitle), "in" to heard.convoTitle, "via" to "model"))
                 }
-                "cancel", "move", "venue" -> if (unit != null && unit in unitsOf(app)) {
+                // A change to a class on a day that class does not meet is not a change (the model
+                // once moved Friday's COSC 451 "tomorrow", a Thursday): Python checks the timetable.
+                "cancel", "move", "venue" -> if (unit != null && unit in unitsOf(app) && meetsOn(app, unit, date ?: today)) {
                     val k = when (out.kind.lowercase(Locale.ROOT)) { "cancel" -> ScheduleChange.Kind.CANCELLED; "move" -> ScheduleChange.Kind.MOVED; else -> ScheduleChange.Kind.VENUE }
                     if (k != ScheduleChange.Kind.MOVED || time != null) {
                         ClassChangeIntake.propose(app, ScheduleChange(k, unit, date ?: today, time, out.venue, source, heard.text.take(160), out.confidence.coerceAtMost(0.7)))
@@ -341,7 +345,8 @@ object MessageIntake {
                 }
                 "task" -> {
                     val title = (out.title ?: out.summary).take(80)
-                    if (title.isNotBlank()) {
+                    // A task is created, not proposed: only when the model is sure.
+                    if (title.isNotBlank() && out.confidence >= 0.6) {
                         app.container.outbox.queueTask(title, heard.text.take(200))
                         kind = MessageReader.Kind.TASK
                     }
@@ -353,6 +358,10 @@ object MessageIntake {
         app.container.messages.update(heard.id) { it.copy(kind = kind.name, summary = out.summary.take(140), ref = ref ?: it.ref, via = "model") }
         if (kind != MessageReader.Kind.FYI && kind != MessageReader.Kind.NOISE) SensorWorker.enqueue(app)
     }
+
+    private suspend fun meetsOn(app: JarvisApp, unit: String, date: LocalDate): Boolean =
+        runCatching { app.container.database.academicDao().slots() }.getOrDefault(emptyList())
+            .any { it.courseCode.equals(unit, ignoreCase = true) && it.weekday == date.dayOfWeek.value - 1 }
 
     private suspend fun unitsOf(app: JarvisApp): Set<String> {
         val db = app.container.database
