@@ -102,6 +102,14 @@ SENSITIVE = "sensitive"
 FINANCIAL = "financial"
 PRIVACY_CLASSES = (BEHAVIOURAL, SENSITIVE, FINANCIAL)
 
+# Names a shipped phone build uses for a class this module already has. The v5
+# listener labelled message notifications "personal"; the class did not exist,
+# so from 2026-09-20 every WhatsApp/SMS row was refused inside a 200 response
+# and the phone deleted it as delivered — the Messages section went dark
+# without an error anywhere. An alias narrows to the stricter class (30-day
+# retention); it never invents a laxer one.
+PRIVACY_CLASS_ALIASES = {"personal": SENSITIVE}
+
 # Default server retention by class, used when a consent row does not say.
 DEFAULT_RETENTION_DAYS = {BEHAVIOURAL: 90, SENSITIVE: 30, FINANCIAL: 30}
 
@@ -208,6 +216,7 @@ async def evaluate(
 
     if source not in SOURCES:
         return Decision(False, f"unknown source {source!r}")
+    privacy_class = PRIVACY_CLASS_ALIASES.get(privacy_class, privacy_class)
     if privacy_class not in PRIVACY_CLASSES:
         return Decision(False, f"unknown privacy class {privacy_class!r}")
 

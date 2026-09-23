@@ -11,6 +11,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Header, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import get_current_user_id
@@ -64,15 +65,26 @@ async def ingest_batch(
     session: Db,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> dict[str, Any]:
-    """Accept a batch of normalised observations. Duplicates are a no-op."""
-    result = await ingest(
-        session,
-        user_id,
-        device_id=payload.device_id,
-        events=[e.model_dump() for e in payload.events],
-    )
-    await session.commit()
-    return result.as_dict()
+    """Accept a batch of normalised observations. Duplicates are a no-op.
+
+    The duplicate check reads before it writes, so two drains of the same
+    outbox arriving together (the phone's worker and its screen both flush on
+    a reconnect) can both miss each other and collide on the unique key. That
+    was a 500 — and a 500 stops the phone's queue. The loser now rolls back
+    and reads again, and the second read sees the winner's rows as the
+    duplicates they are.
+    """
+    events = [e.model_dump() for e in payload.events]
+    for attempt in range(2):
+        try:
+            result = await ingest(session, user_id, device_id=payload.device_id, events=events)
+            await session.commit()
+            return result.as_dict()
+        except IntegrityError:
+            await session.rollback()
+            if attempt:
+                raise
+    raise AssertionError("unreachable")  # pragma: no cover
 
 
 @router.get("/now")

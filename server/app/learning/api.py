@@ -16,6 +16,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import get_current_user_id
@@ -93,7 +94,26 @@ async def import_decisions(
     row is idempotent on the phone's id; a response on a known row is
     recorded the same way a tap on a Dell-made nudge is, so the reward and
     the shadow prediction see it.
+
+    Two drains of the same batch can race past the read-before-write; the
+    loser used to answer 500 (which stalls the phone's sync). It now rolls
+    back and runs again, and the second pass finds the rows already there.
     """
+    for attempt in range(2):
+        try:
+            counts = await _import_decisions(payload, user_id, session)
+            await session.commit()
+            return counts
+        except IntegrityError:
+            await session.rollback()
+            if attempt:
+                raise
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+async def _import_decisions(
+    payload: DecisionsBatchIn, user_id: str, session: AsyncSession
+) -> dict[str, int]:
     from app.models import Recommendation
 
     accepted = 0
@@ -132,7 +152,6 @@ async def import_decisions(
                 updated += 1
             except ValueError:
                 pass
-    await session.commit()
     return {"accepted": accepted, "updated": updated}
 
 

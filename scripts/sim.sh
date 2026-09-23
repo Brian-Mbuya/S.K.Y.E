@@ -4,7 +4,8 @@
 #
 #   bash scripts/sim.sh boot                 # start the emulator (headless) and wait for it
 #   bash scripts/sim.sh install              # build + install the debug APK, grant everything
-#   bash scripts/sim.sh connect              # point it at the Dell with a freshly minted token
+#   bash scripts/sim.sh connect              # point it at the Dell as the isolated `sim` user
+#   bash scripts/sim.sh unsim                # delete everything the sim user wrote on the Dell
 #   bash scripts/sim.sh place HOME           # the emulator's Wi-Fi ("AndroidWifi") is HOME
 #   bash scripts/sim.sh geo -0.3223 37.6531  # a fix at these coordinates (lat lon)
 #   bash scripts/sim.sh battery 19 off       # 19 %, unplugged   (… 80 on: charging)
@@ -64,11 +65,20 @@ case "${1:-}" in
     # The emulator cannot resolve the tailnet name; the host's published port
     # is one hop away at 10.0.2.2. The trailing slash matters: the bare form is
     # the legacy address SettingsStore replaces with the default.
+    # The emulator is its OWN user on the Dell (2026-09-23): a token for the
+    # real user let every simulated message, reminder and place land in
+    # Brian's data, and his phone rang for a fake "COSC 472 online class".
+    # `seed_sim_user` copies only the shape of his week (courses + slots).
     URL="${2:-http://10.0.2.2:8000/}"
-    TOKEN="${3:-$(cd "$ROOT/server" && uv run --no-sync python -m scripts.mint_token 2>/dev/null | tail -1)}"
+    (cd "$ROOT/server" && uv run --no-sync python -m scripts.seed_sim_user >/dev/null 2>&1) || echo "warning: could not seed the sim user"
+    TOKEN="${3:-$(cd "$ROOT/server" && uv run --no-sync python -m scripts.mint_token --subject sim 2>/dev/null | tail -1)}"
     sim --es op connect --es url "$URL" --es token "$TOKEN"
     sim --es op sensors --ez on true
-    echo "connected to $URL, sensors on"
+    echo "connected to $URL as user 'sim' (isolated from the real phone), sensors on"
+    ;;
+  unsim)
+    # Remove everything the emulator wrote to the Dell under the sim user.
+    (cd "$ROOT/server" && uv run --no-sync python -m scripts.seed_sim_user --purge)
     ;;
   place)   sim --es op place --es ssid AndroidWifi --es place "$2"; echo "AndroidWifi is $2" ;;
   geo)     adb emu geo fix "$3" "$2" >/dev/null; echo "fix at $2, $3" ;;

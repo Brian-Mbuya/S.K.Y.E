@@ -60,5 +60,81 @@
       "params": {},
       "notes": "handwriting / photographed pages"
     }
+  },
+  "p4": {
+    "_": "Tesla P4 (8 GB, Pascal) — docs/TESLA_P4.md. Uses models already pulled: the 4B that blew the CPU budget runs ~15x faster on the card. Apply once scripts/p4/p4-preflight.ps1 passes.",
+    "default": {
+      "model_string": "ollama_chat/qwen3:4b",
+      "params": {
+        "api_base": "${OLLAMA_BASE_URL}",
+        "think": false,
+        "timeout": 60,
+        "instructor_mode": "json_mode"
+      },
+      "notes": "P4: ~40-60 tok/s; the interactive brain"
+    },
+    "cheap": {
+      "model_string": "ollama_chat/qwen3:1.7b",
+      "params": {
+        "api_base": "${OLLAMA_BASE_URL}",
+        "think": false,
+        "timeout": 30,
+        "instructor_mode": "json_mode"
+      },
+      "notes": "P4: near-instant; routing, tagging"
+    },
+    "extraction": {
+      "model_string": "ollama_chat/qwen3:4b",
+      "params": {
+        "api_base": "${OLLAMA_BASE_URL}",
+        "think": false,
+        "timeout": 300,
+        "instructor_mode": "json_schema_mode"
+      },
+      "notes": "P4; json_schema_mode sends the schema as Ollama `format`"
+    },
+    "multimodal_ocr": {
+      "model_string": "gemini/gemini-3.8-flash",
+      "params": {},
+      "notes": "a text model cannot read a photograph"
+    }
+  },
+  "p4-8b": {
+    "_": "Tesla P4 once qwen3:8b is pulled (~5.2 GB; a night on this link). Fits in 8 GB at Q4_K_M with ~2 GB left for context.",
+    "default": {
+      "model_string": "ollama_chat/qwen3:8b",
+      "params": {
+        "api_base": "${OLLAMA_BASE_URL}",
+        "think": false,
+        "timeout": 90,
+        "instructor_mode": "json_mode"
+      },
+      "notes": "P4: ~20-28 tok/s"
+    },
+    "cheap": {
+      "model_string": "ollama_chat/qwen3:1.7b",
+      "params": {
+        "api_base": "${OLLAMA_BASE_URL}",
+        "think": false,
+        "timeout": 30,
+        "instructor_mode": "json_mode"
+      },
+      "notes": "routing, tagging"
+    },
+    "extraction": {
+      "model_string": "ollama_chat/qwen3:4b",
+      "params": {
+        "api_base": "${OLLAMA_BASE_URL}",
+        "think": false,
+        "timeout": 300,
+        "instructor_mode": "json_schema_mode"
+      },
+      "notes": "structured output stays on the 4B"
+    },
+    "multimodal_ocr": {
+      "model_string": "gemini/gemini-3.8-flash",
+      "params": {},
+      "notes": "a text model cannot read a photograph"
+    }
   }
 }
