@@ -1,9 +1,13 @@
 # Server image. Built by docker/docker-compose.yml (context = repo root).
 #   docker build -f docker/Dockerfile -t jarvis-server .
-FROM python:3.12-slim
+# Both bases pinned by digest (2026-09-23): `uv:latest` moved upstream, and a
+# moved base invalidates every cached layer after it — the Dell then re-downloads
+# tesseract and every Python wheel through Docker's slow network path (hours;
+# 23.5 MB of uv alone took 14 min). Bump these on purpose, on a fast link.
+FROM python:3.12-slim@sha256:2f17fc044b579bab302c2e8054d3a686e2cb9a83de48e70534b94cd8ebbe06a9
 
 # uv for fast, reproducible installs.
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv@sha256:10787c682e4184e4f290de1171fd4703dc63de99221f10fe1c99002ce7fa9acc /uv /usr/local/bin/uv
 
 # Tesseract is the free OCR tier for printed scans, so the paid multimodal
 # role is only spent on what it cannot read.
