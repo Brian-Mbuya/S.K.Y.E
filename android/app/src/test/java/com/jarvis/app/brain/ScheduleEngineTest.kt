@@ -57,12 +57,16 @@ class ScheduleEngineTest {
     }
 
     @Test
-    fun `leaving home is travelling, campus is arrived, the hour is in class, after it is done`() {
+    fun `leaving home is travelling, the room is arrived, the hour is in class, after it is done`() {
         assertEquals(ClassState.TRAVELLING, current(at(12, 40), "TOWN")!!.state)
         // The phone lost its place after the leave time: that is what walking looks like.
         assertEquals(ClassState.TRAVELLING, current(at(12, 40), null, placeAt = at(12, 27).toInstant().toEpochMilli())!!.state)
-        assertEquals(ClassState.ARRIVED, current(at(12, 40), "CAMPUS")!!.state)
+        // Campus is on the way to the room, not the room (2026-09-23).
+        assertEquals(ClassState.TRAVELLING, current(at(12, 40), "CAMPUS")!!.state)
+        assertEquals(ClassState.ARRIVED, current(at(12, 40), "LECTURE_HALL")!!.state)
         assertEquals(ClassState.IN_CLASS, current(at(14, 0), "LECTURE_HALL")!!.state)
+        // Campus Wi-Fi during the class, room not learned yet: given the benefit of the doubt.
+        assertEquals(ClassState.IN_CLASS, current(at(14, 0), "CAMPUS")!!.state)
         assertNull(current(at(16, 30), "CAMPUS"))
     }
 

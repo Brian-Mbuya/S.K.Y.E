@@ -131,10 +131,12 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         val mgr = manager()
         val adapter = mgr?.adapter?.takeIf { it.isEnabled } ?: return PairResult(Outcome.NO_BLUETOOTH)
 
-        // 1) Already connected at the system level (this is the oraimo link).
+        // 1) Already connected at the system level (this is the oraimo link). Only
+        //    something that looks like the watch — never the earbuds that happen
+        //    to be connected too.
         val connectedNow =
             runCatching { mgr.getConnectedDevices(BluetoothProfile.GATT) }.getOrNull().orEmpty()
-        (connectedNow.firstOrNull { looksLikeWatch(it.name) } ?: connectedNow.firstOrNull())?.let {
+        connectedNow.firstOrNull { looksLikeWatch(it.name) }?.let {
             store.setWatchMac(it.address)
             start()
             return PairResult(Outcome.CONNECTING, it.name)
@@ -175,6 +177,32 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         }
         return PairResult(Outcome.NOT_FOUND)
     }
+
+    /**
+     * Link the watch without being asked (2026-09-23: "the watch … hasn't received
+     * or notified me of anything even when linked" — the phone had never been
+     * pointed at it; the link waited for a tap nobody knew to make). With the
+     * Bluetooth grant and no watch chosen, the oraimo watch the phone is already
+     * talking to (or has paired) is chosen and linked. No scan, no prompt: only
+     * what the system already knows.
+     */
+    @SuppressLint("MissingPermission")
+    fun autoLink(): Boolean {
+        if (!hasBlePermission() || store.watchMacBlocking() != null) return false
+        val mgr = manager() ?: return false
+        val adapter = mgr.adapter?.takeIf { it.isEnabled } ?: return false
+        val found =
+            runCatching { mgr.getConnectedDevices(BluetoothProfile.GATT) }.getOrNull().orEmpty().firstOrNull { looksLikeWatch(it.name) }
+                ?: runCatching { adapter.bondedDevices }.getOrNull().orEmpty().firstOrNull { looksLikeWatch(it.name) }
+                ?: return false
+        Log.i(TAG, "auto-linking ${found.name}")
+        kotlinx.coroutines.runBlocking { store.setWatchMac(found.address) }
+        start()
+        return true
+    }
+
+    /** Can the phone talk Bluetooth at all — the grant Jarvis needs to link. */
+    fun canLink(): Boolean = hasBlePermission() && adapter() != null
 
     override suspend fun state(): WatchState {
         // Auto-connect once he has chosen a watch; merge live BLE (battery, heart

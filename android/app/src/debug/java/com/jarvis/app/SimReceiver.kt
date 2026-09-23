@@ -48,6 +48,14 @@ class SimReceiver : BroadcastReceiver() {
                         app.container.sensors.setPlace(ssid, place)
                         Log.i(TAG, "$ssid is $place")
                     }
+                    "spot" -> {
+                        // A named spot on the map, as Settings → Places names one.
+                        val place = intent.getStringExtra("place") ?: return@launch
+                        val lat = intent.getStringExtra("lat")?.toDoubleOrNull() ?: return@launch
+                        val lon = intent.getStringExtra("lon")?.toDoubleOrNull() ?: return@launch
+                        app.container.sensors.addSpot(com.jarvis.app.sensors.NamedSpot("sim · $place", lat, lon, 150, place))
+                        Log.i(TAG, "spot $place at $lat, $lon")
+                    }
                     "tick" -> {
                         SensorWorker.enqueue(app)
                         Log.i(TAG, "worker enqueued")
@@ -55,7 +63,11 @@ class SimReceiver : BroadcastReceiver() {
                     "message" -> {
                         val title = intent.getStringExtra("title") ?: "Group"
                         val text = intent.getStringExtra("text") ?: return@launch
-                        val captured = com.jarvis.app.brain.MessageIntake.handle(app, title, text)
+                        // --es convo / --es sender / --ez group: the MessagingStyle a real WhatsApp post carries.
+                        val convo = intent.getStringExtra("convo")
+                        val sender = intent.getStringExtra("sender")
+                        val group = if (intent.hasExtra("group")) intent.getBooleanExtra("group", true) else null
+                        val captured = com.jarvis.app.brain.MessageIntake.handle(app, title, text, conversationTitle = convo, isGroup = group, sender = sender)
                         Log.i(TAG, "message → " + (if (captured.isEmpty) "nothing" else (captured.captured + captured.notes.map { "note: $it" }).joinToString(" · ")))
                     }
                     "mpesa" -> {

@@ -2,6 +2,8 @@ package com.jarvis.app.brain
 
 import com.jarvis.app.data.local.CachedSlot
 import com.jarvis.app.data.local.TravelRow
+import com.jarvis.app.sensors.NamedSpot
+import com.jarvis.app.sensors.Sensors
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -70,10 +72,16 @@ data class ClassEvent(
  *
  * The state is read off the clock and the place. He is TRAVELLING when the
  * place he was leaving from is no longer the place he is at; RUNNING_LATE
- * when it still is, past the margin; ARRIVED when he is on campus before
- * the class; MISSED when it has been running twenty minutes and he is not.
+ * when it still is, past the margin; ARRIVED only when he is *in the room*;
+ * MISSED when it has been running twenty minutes and he is somewhere else.
  * "I'm going" and "Skip" from the notification override what the sensors
  * can see. Pure Kotlin: every transition is pinned on the JVM.
+ *
+ * 2026-09-23 evening: on campus is not in the room. In the library at 15:25
+ * for a 16:00 class, the old rule read "on campus" as ARRIVED — a silent
+ * state — so "get ready" and "leave now" never came and the only word was a
+ * late one. Now the room is its own place: learned ([VenueBook]) when he
+ * sits in it, otherwise unknown, and the library is never the room.
  */
 object ScheduleEngine {
     const val DEFAULT_PREPARE_MINUTES = 20
@@ -126,16 +134,28 @@ object ScheduleEngine {
         departurePlaceOf: (Slot) -> String? = { null },
         prepareMinutes: Int = DEFAULT_PREPARE_MINUTES,
         priors: Map<Pair<String, String>, Int> = emptyMap(),
+        /** Learned rooms, by [VenueBook.key]. */
+        venues: Map<String, NamedSpot> = emptyMap(),
+        fix: Sensors.Fix? = null,
+        spots: List<NamedSpot> = emptyList(),
     ): ClassEvent? {
         val classes = today(slots, now)
+        var missed: ClassEvent? = null
         for (slot in classes) {
             if (!slot.end.isAfter(now)) continue
-            val event = resolve(slot, now, place, placeAt, travelHistory, responses, departurePlaceOf(slot), prepareMinutes, priors)
+            val event = resolve(slot, now, place, placeAt, travelHistory, responses, departurePlaceOf(slot), prepareMinutes, priors, venues, fix, spots)
             // A skipped class is over as far as the day is concerned: the next one is what matters.
             if (event.state == ClassState.SKIPPED) continue
+            // So is a missed one, while a later class still can be made (2026-09-23: a
+            // 13:00–16:00 written off at 13:20 held the stage until 16:00, and the 16:00
+            // class could not say "get ready"). With nothing after it, it stays — the outcome.
+            if (event.state == ClassState.MISSED) {
+                if (missed == null) missed = event
+                continue
+            }
             return event
         }
-        return null
+        return missed
     }
 
     fun resolve(
@@ -148,16 +168,29 @@ object ScheduleEngine {
         departurePlace: String?,
         prepareMinutes: Int,
         priors: Map<Pair<String, String>, Int> = emptyMap(),
+        venues: Map<String, NamedSpot> = emptyMap(),
+        fix: Sensors.Fix? = null,
+        spots: List<NamedSpot> = emptyList(),
     ): ClassEvent {
         val id = "class:${slot.code}:${slot.start.toLocalDate()}"
+        val nowMs = now.toInstant().toEpochMilli()
+        val here = place?.uppercase()
+        val room = slot.venue?.let { venues[VenueBook.key(it)] }
         // Where the trip starts: where he was an hour before, else where he is if
-        // that is somewhere a class is left from — the library counts, it is on
-        // campus (a five-minute walk, not "25 min from library") — else home.
+        // that is somewhere a class is left from (the library included), else home.
         val from = departurePlace ?: place?.takeIf { it.uppercase() in AWAY || PlaceAreas.onCampus(it) } ?: "HOME"
-        val travel = TravelTimeEstimator.estimate(travelHistory, from, CLASS_DESTINATION, slot.start, priors)
+        // On campus the trip is a walk to the room — by the map once the room is
+        // learned, ten minutes until then. From off campus, his own trips.
+        val travel =
+            if (PlaceAreas.onCampus(from)) VenueBook.walk(room, fix, from, spots, nowMs)
+            else TravelTimeEstimator.estimate(travelHistory, from, CLASS_DESTINATION, slot.start, priors)
         val leaveAt = slot.start.minusMinutes((travel.minutes + MARGIN_MINUTES).toLong())
         val prepareAt = leaveAt.minusMinutes(prepareMinutes.toLong())
-        val onCampus = PlaceAreas.onCampus(place)
+        // In the room: a sharp fix inside the learned room, or a lecture hall he named.
+        // The library, home, town are never the room; plain campus Wi-Fi may be.
+        val inRoom = VenueBook.inRoom(room, fix, nowMs) ?: (here == "LECTURE_HALL")
+        val elsewhere = here != null && (here in AWAY || here == "LIBRARY") && !inRoom
+        val maybeInRoom = inRoom || (here == "CAMPUS" && room == null)
         val response = responses[id]
         val state =
             when {
@@ -165,12 +198,14 @@ object ScheduleEngine {
                 !now.isBefore(slot.end) -> ClassState.DONE
                 !now.isBefore(slot.start) ->
                     when {
-                        onCampus || response == "arrived" -> ClassState.IN_CLASS
+                        inRoom || response == "arrived" -> ClassState.IN_CLASS
+                        maybeInRoom -> ClassState.IN_CLASS
+                        response == "going" && !elsewhere -> ClassState.IN_CLASS
                         now.isBefore(slot.start.plusMinutes(LATE_GRACE_MINUTES)) -> ClassState.RUNNING_LATE
                         else -> ClassState.MISSED
                     }
                 now.isBefore(prepareAt) -> ClassState.UPCOMING
-                onCampus -> ClassState.ARRIVED
+                inRoom -> ClassState.ARRIVED
                 response == "going" -> ClassState.TRAVELLING
                 now.isBefore(leaveAt) -> ClassState.PREPARE
                 left(place, placeAt, from, leaveAt) -> ClassState.TRAVELLING

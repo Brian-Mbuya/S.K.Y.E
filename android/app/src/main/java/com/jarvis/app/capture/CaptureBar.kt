@@ -100,12 +100,13 @@ fun CaptureBar(vm: CaptureViewModel) {
         Spacer(Modifier.height(4.dp))
         Row(
             Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(13.dp))
+                .clip(RoundedCornerShape(2.dp))
                 .background(JarvisColors.Surface2)
-                .border(1.dp, JarvisColors.Hairline, RoundedCornerShape(13.dp))
+                .border(1.dp, JarvisColors.Hairline, RoundedCornerShape(2.dp))
                 .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Text("›", color = JarvisColors.Accent, fontSize = 18.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(end = 8.dp))
             Box(Modifier.weight(1f)) {
                 if (state.text.isEmpty()) {
                     Text("Tell Jarvis anything…", color = JarvisColors.TextFaint, fontSize = 15.sp)
@@ -125,7 +126,7 @@ fun CaptureBar(vm: CaptureViewModel) {
             val live = state.parse != null
             Box(
                 Modifier.size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(2.dp))
                     .background(if (live) JarvisColors.Accent else JarvisColors.Surface3)
                     .clickable(enabled = live) { vm.commit(context) },
                 contentAlignment = Alignment.Center,
@@ -149,7 +150,7 @@ private fun Chip(text: String) {
         fontSize = 11.sp,
         fontFamily = FontFamily.Monospace,
         modifier =
-            Modifier.border(1.dp, JarvisColors.Hairline, RoundedCornerShape(20.dp))
+            Modifier.border(1.dp, JarvisColors.Hairline, RoundedCornerShape(2.dp))
                 .padding(horizontal = 8.dp, vertical = 1.dp),
     )
 }

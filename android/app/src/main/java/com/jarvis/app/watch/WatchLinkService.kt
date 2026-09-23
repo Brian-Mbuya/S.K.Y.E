@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.jarvis.app.JarvisApp
 import com.jarvis.app.MainActivity
@@ -18,7 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
 /**
- * The watch link, kept (2026-09-23).
+ * The watch link, kept — and Jarvis's live line (2026-09-23).
  *
  * Two problems, one fix. The BLE link to the Oraimo lived only as long as the
  * process, and the Tecno kills background processes — so the wrist went quiet
@@ -27,9 +28,13 @@ import kotlinx.coroutines.runBlocking
  *
  * A foreground service of type `connectedDevice` is what Android offers an app
  * that holds a link to a wearable: while it runs, the process stays, the link
- * stays, and Jarvis's own work runs when it asks to. Its notification is the
- * quietest there is (minimum importance: no icon, no sound, folded at the
- * bottom of the shade). Off in Settings → Watch, for whoever would rather not.
+ * stays, and Jarvis's own work runs when it asks to.
+ *
+ * Its notification was a line nobody read ("watch linked"). Since the evening
+ * of the 23rd it is the most useful line Jarvis has: what is next, and what it
+ * asks of him — "COSC 464 · in 40 min / leave 15:40 · SRP B01A" — silent, in
+ * the shade and on the lock screen, refreshed every time the worker thinks.
+ * Jarvis in the phone's own surfaces, not only behind an icon. Off in Settings.
  */
 class WatchLinkService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
@@ -43,7 +48,7 @@ class WatchLinkService : Service() {
         }
         val shown =
             runCatching {
-                val n = notification()
+                val n = notification(this, lastTitle, lastText)
                 if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE) else startForeground(ID, n)
             }
         if (shown.isFailure) {
@@ -63,23 +68,6 @@ class WatchLinkService : Service() {
         super.onDestroy()
     }
 
-    private fun notification(): android.app.Notification {
-        NotificationChannels.ensure(this)
-        val open =
-            PendingIntent.getActivity(
-                this, ID, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-        return NotificationCompat.Builder(this, NotificationChannels.QUIET)
-            .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle("Jarvis · watch linked")
-            .setContentText("Keeps the Oraimo and your reminders on time. Off in Settings → Watch.")
-            .setPriority(NotificationCompat.PRIORITY_MIN)
-            .setOngoing(true)
-            .setShowWhen(false)
-            .setContentIntent(open)
-            .build()
-    }
-
     private fun stopForegroundCompat() {
         if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else @Suppress("DEPRECATION") stopForeground(true)
     }
@@ -90,20 +78,63 @@ class WatchLinkService : Service() {
         private const val ACTION_STOP = "com.jarvis.app.watch.STOP_LINK"
 
         @Volatile private var running = false
+        @Volatile private var lastTitle = "Jarvis"
+        @Volatile private var lastText = "Watching the time, the place and what is next."
+
+        private fun notification(context: Context, title: String, text: String): android.app.Notification {
+            NotificationChannels.ensure(context)
+            val open =
+                PendingIntent.getActivity(
+                    context, ID, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            return NotificationCompat.Builder(context, NotificationChannels.HUD)
+                .setSmallIcon(R.drawable.ic_stat_jarvis)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setSubText("Jarvis")
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setShowWhen(false)
+                .setColor(0xFFFF2E4D.toInt())
+                .setContentIntent(open)
+                .build()
+        }
 
         /**
-         * Start (or keep) the link when a watch is chosen, the permission is there
-         * and he has not turned it off; stop it otherwise. Safe to call from
-         * anywhere — a start Android refuses is simply retried next time.
+         * The live line: what is next and what it asks of him. Replaces the
+         * service's notification in place (no sound, no buzz); remembered for the
+         * next start. A no-op while the service is not running.
+         */
+        fun hud(context: Context, title: String, text: String) {
+            val same = title == lastTitle && text == lastText
+            lastTitle = title
+            lastText = text
+            // Without the service (no watch yet, or no Bluetooth grant) the line is
+            // still posted — a plain ongoing notification in the same place — so
+            // "what's next" is in the shade whether or not a watch is linked.
+            if (same && running) return
+            runCatching { NotificationManagerCompat.from(context).notify(ID, notification(context, title, text)) }
+        }
+
+        /**
+         * Start (or keep) the link when a watch is chosen — or can be, once the
+         * Bluetooth grant is there — and he has not turned it off; stop it
+         * otherwise. Safe to call from anywhere — a start Android refuses is
+         * simply retried next time.
          */
         fun ensure(context: Context) {
             val app = context.applicationContext as? JarvisApp ?: return
-            val wanted = app.container.watch.configured() && runBlocking { runCatching { app.container.sensors.watchLinkOn.first() }.getOrDefault(true) }
+            val watch = app.container.watch
+            val wanted = (watch.configured() || watch.canLink()) && runBlocking { runCatching { app.container.sensors.watchLinkOn.first() }.getOrDefault(true) }
             val intent = Intent(context, WatchLinkService::class.java)
             if (wanted) {
                 // Already holding it: just make sure the link itself is up.
                 if (running) {
-                    app.container.watch.start()
+                    watch.start()
                     return
                 }
                 runCatching { ContextCompat.startForegroundService(context, intent) }.onFailure { Log.i(TAG, "link start deferred: ${it.message}") }

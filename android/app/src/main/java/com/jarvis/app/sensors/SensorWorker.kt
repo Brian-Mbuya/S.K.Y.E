@@ -55,7 +55,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         com.jarvis.app.notifications.NotificationChannels.ensure(applicationContext)
         val n =
             androidx.core.app.NotificationCompat.Builder(applicationContext, com.jarvis.app.notifications.NotificationChannels.QUIET)
-                .setSmallIcon(com.jarvis.app.R.drawable.ic_launcher)
+                .setSmallIcon(com.jarvis.app.R.drawable.ic_stat_jarvis)
                 .setContentTitle("Jarvis")
                 .setContentText("Checking the time, the place and what is next")
                 .setPriority(androidx.core.app.NotificationCompat.PRIORITY_MIN)
@@ -93,12 +93,17 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
         }
         val previousPlace = store.lastPlace.first()
-        // A class close enough to matter gets one fresh fix; otherwise the
-        // OS's last known one is enough and costs nothing.
-        val wantFresh = store.isEnabled(Sensor.PLACE) && classNear(db, ZonedDateTime.now())
+        // A class close enough to matter gets one fresh fix — and so does a last
+        // fix too rough or too old to name a building (2026-09-23: the place
+        // flickered all afternoon on ±2.3 km cell guesses). Otherwise the OS's last
+        // known one is enough and costs nothing. A nearly flat phone is spared.
+        val known = if (store.isEnabled(Sensor.LOCATION) || store.isEnabled(Sensor.PLACE)) Sensors.lastLocation(applicationContext) else null
+        val poor = known == null || known.accuracyM > Sensors.SHARP_M || nowMs - known.atMillis > 20 * 60_000L
+        val spare = reading?.let { it.pct >= 15 || it.charging } ?: true
+        val wantFresh = store.isEnabled(Sensor.PLACE) && spare && (classNear(db, ZonedDateTime.now()) || poor)
         val fix =
             if (store.isEnabled(Sensor.LOCATION) || store.isEnabled(Sensor.PLACE)) {
-                if (wantFresh) Sensors.freshLocation(applicationContext) else Sensors.lastLocation(applicationContext)
+                if (wantFresh) Sensors.freshLocation(applicationContext) else known
             } else null
         if (store.isEnabled(Sensor.LOCATION) && fix != null) {
             queue(container, "location", "location", fix.features(nowMs), now)
@@ -114,6 +119,18 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             // On a Wi-Fi he named, with a sharp fix: learn where that place is.
             if (place != null && resolved.basis == "wifi" && fix != null && fix.accuracyM in 1..50 && nowMs - fix.atMillis <= 10 * 60_000L) {
                 runCatching { store.learnPlaceFix(place, fix.lat, fix.lon) }
+            }
+            // A class running now, and a sharp fix away from his other places: that is where its room is.
+            if (fix != null) {
+                runCatching {
+                    val zoned = ZonedDateTime.now()
+                    val slots = db.academicDao().slots()
+                    val running = ScheduleEngine.today(slots, zoned).firstOrNull { it.venue != null && !zoned.isBefore(it.start.plusMinutes(10)) && zoned.isBefore(it.end.minusMinutes(10)) }
+                    val onCampus = place == null || com.jarvis.app.brain.PlaceAreas.onCampus(place)
+                    if (running != null && onCampus && com.jarvis.app.brain.VenueBook.learnable(fix, nowMs, running = true, spots = store.spots.first())) {
+                        store.learnVenueFix(com.jarvis.app.brain.VenueBook.key(running.venue!!), "${running.code}:${running.start.toLocalDate()}", fix.lat, fix.lon)
+                    }
+                }
             }
             if (place != null && resolved.basis != "history") {
                 store.rememberPlace(place, nowMs)
@@ -227,8 +244,15 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val situation = ctx.situation()
         // The wrist's status line, from the same context as the screen.
         runCatching { container.wrist.onTick(ctx) }
-        // Keep the watch link (and with it this process) alive, if he wants it.
+        // The watch he wears, linked without a tap once Bluetooth is granted; the
+        // link (and with it this process) kept alive; the live line refreshed.
+        runCatching { container.watch.autoLink() }
         runCatching { com.jarvis.app.watch.WatchLinkService.ensure(applicationContext) }
+        runCatching {
+            val (title, text) = com.jarvis.app.watch.WatchLine.hud(ctx)
+            com.jarvis.app.watch.WatchLinkService.hud(applicationContext, title, text)
+        }
+        runCatching { com.jarvis.app.surfaces.Surfaces.publish(applicationContext, ctx) }
         val history = db.decisionDao().spokenSince(nowMs - 31L * 24 * 60 * 60_000L)
         val decision = LocalJarvis.decide(situation, history)
         db.decisionDao().put(
@@ -348,6 +372,11 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     "outboxPending" to JsonPrimitive(runCatching { container.outbox.pendingCount() }.getOrDefault(-1)),
                     "outboxRejections" to kotlinx.serialization.json.JsonArray(container.outbox.lastRejections.map { JsonPrimitive(it) }),
                     "watchLinked" to JsonPrimitive(container.watch.linked),
+                    "watchChosen" to JsonPrimitive(container.watch.configured()),
+                    "watchCanLink" to JsonPrimitive(container.watch.canLink()),
+                    "venues" to JsonObject(runCatching { store.learnedVenues() }.getOrDefault(emptyMap()).mapValues { (_, v) -> JsonPrimitive("%.5f,%.5f".format(v.lat, v.lon)) }),
+                    "heard" to kotlinx.serialization.json.JsonArray(runCatching { container.messages.since(nowMs - 24 * 60 * 60_000L) }.getOrDefault(emptyList()).filter { it.kind != "NOISE" }.takeLast(25).map { JsonPrimitive("${java.time.Instant.ofEpochMilli(it.at).atZone(ctx.now.zone).format(clock)} [${it.kind}/${it.via}] ${it.convoTitle.take(24)} · ${it.sender ?: ""}: ${it.summary.ifBlank { it.text.take(60) }}") }),
+                    "fix" to s(ctx.fix?.let { "±${it.accuracyM} m ${it.provider} ${((nowMs - it.atMillis) / 60_000L)} min old" }),
                     "placeBasis" to s(ctx.placeAt?.let { java.time.Instant.ofEpochMilli(it).atZone(ctx.now.zone).format(clock) }),
                     "routineToday" to kotlinx.serialization.json.JsonArray(ctx.routineToday.map { JsonPrimitive("${it.start.format(clock)} ${it.title}") }),
                     "reminders" to kotlinx.serialization.json.JsonArray(ctx.reminders.take(20).map { JsonPrimitive("${java.time.Instant.ofEpochMilli(it.fireAt).atZone(ctx.now.zone).format(clock)} [${it.kind}] ${it.title}") }),

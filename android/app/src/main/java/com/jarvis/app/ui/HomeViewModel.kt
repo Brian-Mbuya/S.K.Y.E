@@ -73,7 +73,21 @@ data class Row(
     val reminderId: String? = null,
     /** A task's id — the thing he can tick, or skip with a reason. */
     val taskId: String? = null,
+    /** A proposal (an event read off a group) — shown as "maybe" until he adds it. */
+    val tentative: Boolean = false,
 )
+
+/** One message Jarvis read, as the HEARD section shows it. */
+data class Heard(val id: String, val kind: String, val summary: String, val source: String, val time: String, val text: String, val via: String)
+
+/** The watch at a glance: chosen, linked, what it reads. */
+data class WatchTile(val chosen: Boolean = false, val linked: Boolean = false, val battery: Int? = null, val hr: Int? = null, val canLink: Boolean = false)
+
+/** Where Jarvis thinks he is, and how sure. */
+data class PlaceTile(val place: String? = null, val accuracyM: Int? = null, val basis: String = "")
+
+/** The countdown ring on the NOW panel: how much of the wait (or the class) is gone. */
+data class Ring(val progress: Float, val value: String, val unit: String)
 
 /** A card above the lists: a signal-derived nudge, or an intervention with its answers. */
 data class Alert(
@@ -129,6 +143,11 @@ data class HomeUiState(
     val needsToken: Boolean = false,
     /** A short line to show for a moment — "Dismissed. Two more and it stops." */
     val toast: String? = null,
+    /** What Jarvis read in the groups today: confirmations, events, changes, tasks, questions for him. */
+    val heard: List<Heard> = emptyList(),
+    val watch: WatchTile = WatchTile(),
+    val placeTile: PlaceTile = PlaceTile(),
+    val ring: Ring? = null,
 )
 
 /**
@@ -152,6 +171,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private var answered: Map<String, String> = emptyMap()
     private var eventsToday: List<com.jarvis.app.data.local.EventRow> = emptyList()
     private var workouts: List<com.jarvis.app.data.local.WorkoutRow> = emptyList()
+    private var heardRows: List<com.jarvis.app.data.local.HeardMessage> = emptyList()
+    private var maybes: List<com.jarvis.app.data.local.ScheduleChangeRow> = emptyList()
 
     private suspend fun auth() = "Bearer ${container.settings.token.first()}"
 
@@ -186,6 +207,11 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         answered = runCatching { db.interventionDao().open() }.getOrDefault(emptyList()).mapNotNull { r -> r.response?.let { r.id to it } }.toMap()
         eventsToday = runCatching { db.eventDao().since(now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()) }.getOrDefault(emptyList())
         workouts = runCatching { db.workoutDao().recent(30) }.getOrDefault(emptyList())
+        heardRows = runCatching { container.messages.since(nowMs - 24 * 60 * 60_000L) }.getOrDefault(emptyList())
+        maybes =
+            runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList()).filter {
+                it.kind == com.jarvis.app.brain.ScheduleChange.Kind.EVENT.name && it.time != null && it.date >= now.toLocalDate().toString()
+            }
         render(built)
     }
 
@@ -293,6 +319,17 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 moneyDayLine = ctx.money?.let { InterventionEngine.budgetLine("day", it.today) } ?: "",
                 moneyWeekLine = ctx.money?.let { InterventionEngine.budgetLine("week", it.week) } ?: "",
                 messages = messages,
+                heard = heardLines(now),
+                watch =
+                    WatchTile(
+                        chosen = container.watch.configured(),
+                        linked = container.watch.linked,
+                        battery = ctx.watch.batteryPct,
+                        hr = ctx.watch.heartRate,
+                        canLink = container.watch.canLink(),
+                    ),
+                placeTile = PlaceTile(ctx.place, ctx.fix?.accuracyM, if (ctx.place == null) "unknown" else ""),
+                ring = ring(ctx, commitments),
                 status =
                     ConnectionStatus.from(
                         rows = statusRows,
@@ -402,8 +439,67 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     /** What is left of today, in order — the gym row with its workout — then every pending task. */
     private fun todayRows(ctx: JarvisContext, commitments: List<Commitment>): List<Row> {
         val rows = Headlines.today(commitments, ctx.now).map { row(ctx, it, today = true) }.toMutableList()
+        // An event read off a group and not yet added: "maybe", on the day it is.
+        for (m in maybes.filter { it.date == ctx.now.toLocalDate().toString() }) {
+            val start = runCatching { ctx.now.toLocalDate().atTime(java.time.LocalTime.parse(m.time)).atZone(ctx.now.zone) }.getOrNull() ?: continue
+            if (start.plusHours(2).isBefore(ctx.now)) continue
+            rows += Row(id = "maybe:${m.id}", time = Headlines.clock(start, ctx.now), title = m.unit, meta = listOfNotNull(m.venue, m.source.substringBefore(" · ")).joinToString(" · "), pill = "maybe", fixed = true, at = start, tentative = true)
+        }
         for (t in ctx.tasks) rows += Row(id = t.id, time = "", title = t.title, meta = t.detail.orEmpty(), pill = "", fixed = false, at = null, taskId = t.id)
         return rows.sortedWith(compareBy<Row> { it.at == null }.thenBy { it.at })
+    }
+
+    /** What Jarvis read, newest first — only what needed or said something. */
+    private fun heardLines(now: ZonedDateTime): List<Heard> {
+        val clock = DateTimeFormatter.ofPattern("HH:mm")
+        val shown = setOf("CONFIRM", "EVENT", "CHANGE", "TASK", "REMINDER", "ASK", "LISTING")
+        return heardRows
+            .filter { it.kind in shown && it.summary.isNotBlank() }
+            .sortedByDescending { it.at }
+            .distinctBy { it.summary }
+            .take(8)
+            .map { h ->
+                Heard(
+                    id = h.id,
+                    kind = h.kind,
+                    summary = h.summary,
+                    source = listOfNotNull(h.convoTitle.takeIf { h.group }, h.sender).joinToString(" · "),
+                    time = java.time.Instant.ofEpochMilli(h.at).atZone(now.zone).format(clock),
+                    text = h.text,
+                    via = h.via,
+                )
+            }
+    }
+
+    /**
+     * The NOW ring: in a class, how much of it is gone; before the next thing
+     * (within three hours), how much of the wait is gone — and the minutes left.
+     */
+    private fun ring(ctx: JarvisContext, commitments: List<Commitment>): Ring? {
+        val now = ctx.now
+        val cls = ctx.nextClass
+        // The hero is the engine's class while it is live in its sense: ring that class.
+        if (cls != null && cls.state in HERO_STATES) {
+            if (cls.state == ClassState.IN_CLASS) {
+                val total = java.time.Duration.between(cls.start, cls.end).toMinutes().coerceAtLeast(1)
+                val left = java.time.Duration.between(now, cls.end).toMinutes().coerceAtLeast(0)
+                return Ring(1f - left.toFloat() / total, left.toString(), "MIN LEFT")
+            }
+            val leave = cls.leaveAt.takeIf { it.isAfter(now) }
+            val target = leave ?: cls.start
+            val mins = java.time.Duration.between(now, target).toMinutes().coerceAtLeast(0)
+            return Ring((1f - mins / 90f).coerceIn(0f, 1f), mins.toString(), if (leave != null) "TO LEAVE" else "TO START")
+        }
+        val live = commitments.firstOrNull { it.isLive(now) && it.kind == Commitment.Kind.CLASS }
+        if (live != null && live.end != null) {
+            val total = java.time.Duration.between(live.start, live.end).toMinutes().coerceAtLeast(1)
+            val left = java.time.Duration.between(now, live.end).toMinutes().coerceAtLeast(0)
+            return Ring(1f - left.toFloat() / total, left.toString(), "MIN LEFT")
+        }
+        val target = commitments.firstOrNull { it.start.isAfter(now) }?.start ?: return null
+        val mins = java.time.Duration.between(now, target).toMinutes()
+        if (mins > 180) return null
+        return Ring((1f - mins / 180f).coerceIn(0f, 1f), mins.toString(), "MIN")
     }
 
     /**
@@ -470,7 +566,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         _state.value = _state.value.copy(alerts = _state.value.alerts.filterNot { it.id == alert.id }, toast = when (action) {
             InterventionAction.GOING -> "On your way. Jarvis will stop nagging."
             InterventionAction.SKIP -> "Skipped."
-            InterventionAction.ACCEPT -> "Timetable changed for that day."
+            InterventionAction.ACCEPT -> if (alert.title.startsWith("Add ")) "Added — Jarvis will tell you when to leave." else "Timetable changed for that day."
             InterventionAction.IGNORE -> "Ignored."
             InterventionAction.ADJUST -> "Done — your plan matches how you actually live now."
             InterventionAction.KEEP -> "Kept. Jarvis won't ask again this week."
@@ -521,6 +617,16 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                             else -> "Dismissed. ${words(DISMISSALS_TO_STOP - count)} more and it stops."
                         }
                 )
+        }
+    }
+
+    /** Add or ignore an event proposal straight from its "maybe" row. */
+    fun decideMaybe(row: Row, add: Boolean) {
+        val id = row.id.removePrefix("maybe:").toLongOrNull() ?: return
+        _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id == row.id }, toast = if (add) "Added ${row.title}." else "Ignored ${row.title}.")
+        viewModelScope.launch {
+            runCatching { InterventionReceiver.respond(container.appContext as com.jarvis.app.JarvisApp, "change:$id", if (add) InterventionAction.ACCEPT.response else InterventionAction.IGNORE.response) }
+            readAndRender(ZonedDateTime.now())
         }
     }
 

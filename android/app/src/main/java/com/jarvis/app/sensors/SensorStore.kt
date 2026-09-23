@@ -275,6 +275,34 @@ class SensorStore(private val context: Context) {
         }
     }
 
+    private val venueFixesKey = stringPreferencesKey("venue_fixes")
+    private val venueLearnedKey = stringPreferencesKey("venue_learned_on")
+
+    /**
+     * Where each lecture room is, learned (2026-09-23): one sharp fix per class
+     * occurrence, taken while it runs ([com.jarvis.app.brain.VenueBook]). Keyed
+     * by the room's normalised name; twelve per room at most.
+     */
+    suspend fun learnedVenues(): Map<String, NamedSpot> =
+        decodePlaceFixes(context.sensorStore.data.map { it[venueFixesKey] }.first()).mapNotNull { (key, fixes) ->
+            com.jarvis.app.brain.VenueBook.centre(key, fixes)?.let { key to it }
+        }.toMap()
+
+    /** Record one fix for [venueKey], at most once per [occurrence] (the class id). */
+    suspend fun learnVenueFix(venueKey: String, occurrence: String, lat: Double, lon: Double) {
+        context.sensorStore.edit { p ->
+            val seen = p[venueLearnedKey].orEmpty().split('|').filter { it.isNotBlank() }
+            if (occurrence in seen) return@edit
+            val all = decodePlaceFixes(p[venueFixesKey]).toMutableMap()
+            all[venueKey] = ((all[venueKey] ?: emptyList()) + (lat to lon)).takeLast(12)
+            p[venueFixesKey] =
+                JSONObject().apply {
+                    all.forEach { (k, v) -> put(k, JSONArray().apply { v.forEach { (a, b) -> put(JSONArray().apply { put(a); put(b) }) } }) }
+                }.toString()
+            p[venueLearnedKey] = (seen + occurrence).takeLast(60).joinToString("|")
+        }
+    }
+
     private fun decodePlaceFixes(raw: String?): Map<String, List<Pair<Double, Double>>> =
         runCatching {
             val o = JSONObject(raw ?: return emptyMap())

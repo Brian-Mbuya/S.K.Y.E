@@ -89,12 +89,13 @@ object Money {
     }
 
     /**
-     * The week he budgets by starts on Monday (Brian, 2026-09-23: "a week
-     * starts on Monday"). It was a rolling seven days, so on a Wednesday the
-     * "week" still held last Thursday's rent-sized paybills and read 338 %.
+     * The week he budgets by starts on Sunday (Brian, 2026-09-23 evening: "a
+     * week starts on Sunday, my mistake" — the morning's Monday is corrected).
+     * It was a rolling seven days, so on a Wednesday the "week" still held last
+     * Thursday's rent-sized paybills and read 338 %.
      */
     fun weekStart(now: ZonedDateTime): ZonedDateTime =
-        now.toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).atStartOfDay(now.zone)
+        now.toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY)).atStartOfDay(now.zone)
 
     /**
      * The codes a reversal gave back. Safaricom names the original in the

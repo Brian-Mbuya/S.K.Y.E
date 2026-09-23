@@ -115,8 +115,10 @@ object InterventionEngine {
     // --- classes ------------------------------------------------------------------------
 
     /** The class intervention, or null while there is nothing to do about it yet. */
-    fun forClass(event: ClassEvent, place: String?, now: ZonedDateTime): Intervention? {
+    fun forClass(event: ClassEvent, place: String?, now: ZonedDateTime, confirmed: String? = null): Intervention? {
         val where = event.venue ?: "campus"
+        // "Silvia confirmed it at 15:22." — someone in the class group said it is on (2026-09-23).
+        val said = confirmed?.let { " $it." } ?: ""
         val at = event.start.format(CLOCK)
         val from = event.departurePlace?.lowercase()?.replace('_', ' ') ?: "here"
         val trip = "${event.travel.minutes} min from $from"
@@ -142,9 +144,9 @@ object InterventionEngine {
         return when (event.state) {
             ClassState.UPCOMING -> null
             ClassState.PREPARE ->
-                make(event.state, 1, Urgency.NORMAL, "Get ready for ${event.code}", "Leave by ${event.leaveAt.format(CLOCK)} — $trip, $where at $at.", going)
+                make(event.state, 1, Urgency.NORMAL, "Get ready for ${event.code}", "Leave by ${event.leaveAt.format(CLOCK)} — $trip, $where at $at.$said", going)
             ClassState.LEAVE_NOW ->
-                make(event.state, 2, Urgency.HIGH, "Time to leave", "${event.code} at $at, $where · $trip.", going)
+                make(event.state, 2, Urgency.HIGH, "Time to leave", "${event.code} at $at, $where · $trip.$said", going)
             ClassState.RUNNING_LATE ->
                 make(
                     event.state,

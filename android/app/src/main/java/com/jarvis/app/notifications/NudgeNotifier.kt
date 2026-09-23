@@ -87,7 +87,7 @@ object NudgeNotifier {
         val title = TITLES[action] ?: action.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
         val builder =
             NotificationCompat.Builder(context, if (urgent) NotificationChannels.URGENT else NotificationChannels.JARVIS)
-                .setSmallIcon(R.drawable.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_jarvis)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))

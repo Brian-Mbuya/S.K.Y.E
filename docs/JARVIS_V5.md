@@ -150,6 +150,54 @@ inside two weeks — Friday's class is the timetable, not news, and is not on
 the screen. Breakfast, wind-down and sleep are shown for today only; they
 are said when they come, not the night before.
 
+**Round 18 (2026-09-23 evening), Brian's screenshots from the afternoon — "the
+location keeps changing in the same place", "the rotaract update wasn't
+detected", "the watch reminded me of the 4 pm class … 3 mins to 4", "Silvia was
+confirming the class not asking a question", "a week starts on Sunday", "strip
+the UI … futuristic techy minimal … an extension of the apps' UI", and "I want
+Jarvis to be a big part of my life without even noticing it".** Read off the
+phone's own snapshot and the Dell's rows before a line was changed:
+
+- **The late class alert:** being in the library counted as having *arrived* at
+  the class (a silent state), so "get ready" and "leave now" never came; and a
+  13:00–16:00 written off as missed held the stage until 16:00. Now the room is
+  its own place — `brain/VenueBook` learns each lecture room from sharp fixes
+  taken while its class runs (the densest cluster; never from home, the
+  library, town); until a room is learned a campus walk is 10 min, not 5; a
+  missed class steps aside for the next. Verified on the emulator at 15:22 in
+  the library: "Get ready for COSC 464 · leave by 15:40, 10 min from library".
+- **The flickering place:** ±2.3 km cell fixes all afternoon. Rough fixes now
+  keep the last place while their circle still covers it (≤3 h); a sharp fix
+  outside every spot ends it; campus Wi-Fi plus a sharp fix in the library is
+  LIBRARY; the worker asks for a high-accuracy fix (then GPS) whenever the last
+  one is rough or old.
+- **Messages as conversations:** `brain/MessageReader` + `data/local/MessageMemory`
+  (a file, not a table — a Room schema change would wipe the ledger and the gym
+  history). "4pm class iko" = a confirmation of his 16:00 (recorded against the
+  class; the alert says "Silvia confirmed it at 15:22"); club posts with a time
+  and a room are events he adds in one tap (a date or a weekday beats "tomorrow"
+  in a forwarded post; "It's today guys" moves it); reply suggestions only in a
+  direct chat or when he is named; the Dell's triage no longer says "Reply to
+  EB1/CS/23". The listener reads WhatsApp's MessagingStyle (group, sender, time).
+- **The model, sparingly:** `POST /messages/understand` — what the rules could
+  not place but that says something (a time, a room, a class) is read by the
+  `extraction` role with his timetable and the conversation's last lines;
+  checked in Python (closed kinds, only his units, real dates); daily call cap,
+  daily and lifetime dollar caps, and a cache (`app/messages/understand.py`).
+  Profile `gemini-lite` until the P4, then `p4`.
+- **The watch never linked:** the phone waited for a tap on "Connect over
+  Bluetooth"; now it links itself to the Oraimo it already sees once Bluetooth is
+  granted. The Dell had the watch paired over classic Bluetooth and LE — while
+  Windows holds it, the phone cannot.
+- **Week = Sunday–Saturday.**
+- **UI v6:** near-black, the wallpaper's red-pink as the one signal colour,
+  crosshair brackets, mono telemetry, the phone's own typeface for words. Home =
+  telemetry · SYSTEMS (only what is off) · NOW with a countdown ring · watch /
+  place / week tiles · alerts · TODAY (events as "maybe") · NEXT · HEARD · one
+  line. Outside the app: the live "what's next" line in the shade and on the
+  lock screen, a home-screen widget, a quick-settings tile, icon shortcuts, a
+  reticle icon.
+
 **Round 17 (2026-09-23), Brian's screenshots from Wednesday morning — "my
 schedule is all wrong", "the reminders come late", "a week starts on Monday",
 "Library is in campus".** Every symptom traced to a cause:

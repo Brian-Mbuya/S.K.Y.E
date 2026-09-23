@@ -53,9 +53,13 @@ class InterventionEngineTest {
 
     @Test
     fun `arriving resolves it and in class is an outcome`() {
-        val arrived = InterventionEngine.forClass(event(at(12, 40), "CAMPUS"), "CAMPUS", at(12, 40))!!
+        val arrived = InterventionEngine.forClass(event(at(12, 40), "LECTURE_HALL"), "LECTURE_HALL", at(12, 40))!!
         assertEquals("At destination", arrived.title)
         assertFalse(arrived.speaks)
+        // Campus is on the way to the room, not the room — quiet, but not "arrived".
+        val onCampus = InterventionEngine.forClass(event(at(12, 40), "CAMPUS"), "CAMPUS", at(12, 40))!!
+        assertEquals("On the way", onCampus.title)
+        assertFalse(onCampus.speaks)
         val inClass = InterventionEngine.forClass(event(at(14, 0), "CAMPUS"), "CAMPUS", at(14, 0))!!
         assertTrue(inClass.resolved)
         val missed = InterventionEngine.forClass(event(at(13, 30), "HOME"), "HOME", at(13, 30))!!

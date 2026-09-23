@@ -22,8 +22,14 @@ object PlaceAreas {
 
     fun onCampus(place: String?): Boolean = area(place) == "CAMPUS"
 
-    /** Minutes to walk between two parts of campus — the library to a lecture hall. */
-    const val ON_CAMPUS_WALK_MINUTES = 5
+    /**
+     * Minutes to walk between two parts of campus while the class venue's own
+     * position is not learned yet. It was 5 (2026-09-23 morning); that evening
+     * the 16:00 class's "leave now" reached him in the library three minutes
+     * before the start — "the locations are way different". Once a venue is
+     * learned ([VenueBook]) the map distance replaces this.
+     */
+    const val ON_CAMPUS_WALK_MINUTES = 10
 
     /**
      * Walking minutes between two named spots, from the map: a straight line
@@ -50,12 +56,91 @@ object PlaceAreas {
 }
 
 /**
+ * Where each lecture room actually is, learned from the phone (2026-09-23).
+ *
+ * "Library is in campus" was true and not enough: the library and SRP B01A
+ * are a real walk apart, and Jarvis counted being in the library as having
+ * arrived at the 16:00 class — so it said nothing until three minutes before.
+ * A room is learned the only honest way: a sharp fix taken while its class is
+ * running, from somewhere that is not one of his other places. The centre is
+ * the densest cluster of those fixes (a skipped class spent at the canteen is
+ * one stray point, not the room). Nothing is typed; nothing is assumed.
+ */
+object VenueBook {
+    /** How sharp a fix must be to say which building he is in. */
+    const val LEARN_ACCURACY_M = 50
+
+    /** Fixes within this of each other are one room. */
+    const val CLUSTER_M = 80.0
+
+    /** A room's radius once learned. */
+    const val RADIUS_M = 90
+
+    /** "SRP B01A", "srp b01a" and "SRPB01A" are one room. */
+    fun key(venue: String): String = venue.uppercase().replace(Regex("[^A-Z0-9]"), "")
+
+    /**
+     * Whether this fix, taken now, may teach a room's position: a class of
+     * his is running there (ten minutes in, ten before the end), the fix is
+     * sharp and fresh, and it is not inside a spot he named as somewhere else.
+     */
+    fun learnable(fix: Sensors.Fix, nowMs: Long, running: Boolean, spots: List<NamedSpot>): Boolean {
+        if (!running) return false
+        if (fix.accuracyM !in 1..LEARN_ACCURACY_M || nowMs - fix.atMillis > 5 * 60_000L) return false
+        val insideOther =
+            spots.any { spot ->
+                spot.place.uppercase() !in setOf("CAMPUS", "LECTURE_HALL") &&
+                    Geo.distanceM(fix.lat, fix.lon, spot.lat, spot.lon) <= spot.radiusM
+            }
+        return !insideOther
+    }
+
+    /** The room's centre: the mean of the largest cluster of its fixes; null until two agree. */
+    fun centre(venue: String, fixes: List<Pair<Double, Double>>): NamedSpot? {
+        if (fixes.size < 2) return null
+        val best =
+            fixes
+                .map { f -> fixes.filter { g -> Geo.distanceM(f.first, f.second, g.first, g.second) <= CLUSTER_M } }
+                .maxByOrNull { it.size } ?: return null
+        if (best.size < 2) return null
+        return NamedSpot("venue · $venue", best.map { it.first }.average(), best.map { it.second }.average(), RADIUS_M, "LECTURE_HALL")
+    }
+
+    /**
+     * Walking time to a class from where he is, on campus: from the fix (or
+     * the named spot he is at) to the learned room; the flat campus walk
+     * until the room is known.
+     */
+    fun walk(venue: NamedSpot?, fix: Sensors.Fix?, place: String?, spots: List<NamedSpot>, nowMs: Long): TravelEstimate {
+        if (venue == null) return TravelEstimate(PlaceAreas.ON_CAMPUS_WALK_MINUTES, 0, "on campus")
+        val from =
+            fix?.takeIf { it.accuracyM in 1..PlaceResolver.SPOT_ACCURACY_M && nowMs - it.atMillis <= PlaceResolver.FIX_MINUTES * 60_000L }?.let { it.lat to it.lon }
+                ?: place?.let { p -> spots.firstOrNull { it.place.equals(p, ignoreCase = true) } }?.let { it.lat to it.lon }
+                ?: return TravelEstimate(PlaceAreas.ON_CAMPUS_WALK_MINUTES, 0, "on campus")
+        val d = (Geo.distanceM(from.first, from.second, venue.lat, venue.lon) - venue.radiusM / 2.0).coerceAtLeast(0.0)
+        return TravelEstimate(PlaceAreas.walkMinutes(d), 0, "map · ${d.toInt()} m to the room")
+    }
+
+    /** Is he in the room: a sharp, fresh fix inside the learned spot. Null when it cannot be told. */
+    fun inRoom(venue: NamedSpot?, fix: Sensors.Fix?, nowMs: Long): Boolean? {
+        if (venue == null || fix == null) return null
+        if (fix.accuracyM !in 1..PlaceResolver.SPOT_ACCURACY_M || nowMs - fix.atMillis > PlaceResolver.FIX_MINUTES * 60_000L) return null
+        return Geo.distanceM(fix.lat, fix.lon, venue.lat, venue.lon) <= venue.radiusM + fix.accuracyM.coerceAtMost(50)
+    }
+}
+
+/**
  * The place, by rule (§2), in this order:
  *
- *  1. a Wi-Fi name he has named;
- *  2. a spot he has named, by the last fix;
- *  3. the last place the phone confirmed, if it was recent — a walk out
- *     of Wi-Fi range does not make him nowhere;
+ *  1. a Wi-Fi name he has named — refined by a sharp fix inside a spot of
+ *     the same area (campus Wi-Fi + a fix in the library = LIBRARY);
+ *  2. a spot he has named, by a sharp fix;
+ *  3. the last place the phone confirmed, while nothing contradicts it: a
+ *     rough fix whose circle still covers that place keeps it (2026-09-23:
+ *     sitting in the library, ±2.3 km fixes made the place flicker between
+ *     LIBRARY, CAMPUS and nothing — "the location keeps changing in the same
+ *     place"); a rough fix that cannot contain it, or a sharp fix outside
+ *     every spot, ends it;
  *
  * and nothing asks him to type a location. A network the phone has not
  * seen before becomes a *candidate* once he has stayed on it a while, and
@@ -84,6 +169,9 @@ object PlaceResolver {
     fun goodForSpot(fix: Sensors.Fix, now: Long): Boolean =
         fix.accuracyM in 1..SPOT_ACCURACY_M && now - fix.atMillis <= FIX_MINUTES * 60_000L
 
+    /** How long the last place stands on rough evidence alone (a fix that covers it, nothing sharper). */
+    const val ROUGH_HOLD_MINUTES = 180L
+
     fun resolve(
         now: Long,
         wifi: String?,
@@ -92,17 +180,40 @@ object PlaceResolver {
         spots: List<NamedSpot>,
         lastPlace: Pair<String, Long>?,
     ): ResolvedPlace? {
-        wifi?.let { name -> wifiPlaces[name]?.let { return ResolvedPlace(it, "wifi", now) } }
-        if (fix != null && now - fix.atMillis <= FIX_MINUTES * 60_000L && fix.accuracyM <= 2 * SPOT_ACCURACY_M) {
-            // The nearest spot the fix falls in — not the first one named. Two
-            // spots on one campus (CAMPUS, LIBRARY) overlap; the closer is the one.
-            spots
-                .map { it to Geo.distanceM(fix.lat, fix.lon, it.lat, it.lon) }
-                .filter { (spot, d) -> d <= spot.radiusM + fix.accuracyM.coerceAtMost(50) }
-                .minByOrNull { it.second }
-                ?.let { return ResolvedPlace(it.first.place, "spot", fix.atMillis) }
+        val fresh = fix != null && now - fix.atMillis <= FIX_MINUTES * 60_000L
+        val sharp = fresh && fix!!.accuracyM in 1..SPOT_ACCURACY_M
+        // The nearest spot a sharp fix falls in — not the first one named. Two
+        // spots on one campus (CAMPUS, LIBRARY) overlap; the closer is the one.
+        val spotHit =
+            if (sharp) {
+                spots
+                    .map { it to Geo.distanceM(fix!!.lat, fix.lon, it.lat, it.lon) }
+                    .filter { (spot, d) -> d <= spot.radiusM + fix!!.accuracyM.coerceAtMost(50) }
+                    .minByOrNull { it.second }
+                    ?.first
+            } else null
+        wifi?.let { name ->
+            wifiPlaces[name]?.let { byWifi ->
+                // Campus Wi-Fi covers the whole campus; a sharp fix in the library says which part.
+                if (spotHit != null && spotHit.place != byWifi && PlaceAreas.area(spotHit.place) == PlaceAreas.area(byWifi)) {
+                    return ResolvedPlace(spotHit.place, "wifi+spot", now)
+                }
+                return ResolvedPlace(byWifi, "wifi", now)
+            }
         }
-        lastPlace?.let { (place, at) -> if (now - at <= HISTORY_MINUTES * 60_000L) return ResolvedPlace(place, "history", at) }
+        if (spotHit != null) return ResolvedPlace(spotHit.place, "spot", fix!!.atMillis)
+        val (place, at) = lastPlace ?: return null
+        val age = now - at
+        // A sharp fix in none of his places: he has left the last one.
+        if (sharp) return null
+        if (fresh && fix!!.accuracyM > SPOT_ACCURACY_M) {
+            // A rough fix: keep the last place while its circle still covers it.
+            val anchor = spots.filter { it.place.equals(place, ignoreCase = true) }
+            val covers = anchor.isEmpty() || anchor.any { Geo.distanceM(fix.lat, fix.lon, it.lat, it.lon) <= fix.accuracyM + it.radiusM }
+            if (!covers) return null
+            return if (age <= ROUGH_HOLD_MINUTES * 60_000L) ResolvedPlace(place, "history", at) else null
+        }
+        if (age <= HISTORY_MINUTES * 60_000L) return ResolvedPlace(place, "history", at)
         return null
     }
 

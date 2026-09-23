@@ -3,56 +3,112 @@ package com.jarvis.app.ui.theme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * The Jarvis palette. One accent, and it always means something.
+ * The Jarvis palette, v6 (2026-09-23): "a new futuristic techy minimal look …
+ * like an extension of the apps' UI".
  *
- * Sampled from the coral in the Windows quick-settings panel rather than Iron
- * Man's cyan. Orange is the only saturated colour in the app, which is what
- * makes it readable as signal: if the highlight is everywhere, it highlights
- * nothing. [Glow] is reserved for state that is live right now — a running
- * block, a countdown — and nothing else.
+ * Taken from the phone it lives on. His wallpaper is near-black with red-pink
+ * crosshairs and a dot matrix; so is Jarvis now — one signal colour, the same
+ * crosshair as the only ornament, and the phone's own typeface for words (so
+ * Jarvis reads like part of the phone, not an app dropped onto it). Monospace
+ * is for what is measured: times, counts, telemetry.
  *
- * The canvas is warm graphite, not black. A coral accent on true black reads as
- * cheap, and a hairline border disappears against it entirely.
+ * One accent, and it always means *you, now*: the live thing, the next thing,
+ * the button that does it. Mint says linked/good, amber says watch it, the
+ * orange-red says over. Everything else is ink on black.
  *
- * Dark only, deliberately. This is a private assistant used at a desk at night
- * and on a phone in a lecture hall; a light variant would be a second design to
- * maintain and neither of those moments wants one.
+ * Dark only, deliberately: a private assistant used at night and in lecture
+ * halls; a light variant would be a second design nobody asked for.
  */
 object JarvisColors {
-    val Accent = Color(0xFFFF7A4D)
-    val AccentHot = Color(0xFFFF9466)
-    val AccentDeep = Color(0xFFC4552E)
-    val OnAccent = Color(0xFF2A1108)
-    val Glow = Color(0x57FF7A4D)
+    val Accent = Color(0xFFFF2E63)
+    val AccentHot = Color(0xFFFF5C87)
+    val AccentDeep = Color(0xFFB0173F)
+    val OnAccent = Color(0xFF16040A)
+    val Glow = Color(0x40FF2E63)
 
-    val Background = Color(0xFF0B0A09)
-    val Surface = Color(0xFF141210)
-    val Surface2 = Color(0xFF1C1917)
-    val Surface3 = Color(0xFF262119)
+    val Background = Color(0xFF060609)
+    val Surface = Color(0xFF0C0C11)
+    val Surface2 = Color(0xFF121218)
+    val Surface3 = Color(0xFF1B1B23)
 
-    val Hairline = Color(0x24FFA882)
-    val HairlineSoft = Color(0x12FFA882)
+    val Hairline = Color(0x2EFFFFFF)
+    val HairlineSoft = Color(0x14FFFFFF)
 
-    val Text = Color(0xFFF5EFEA)
-    val TextMuted = Color(0xFFB9ADA4)
-    val TextFaint = Color(0xFF7C726A)
+    val Text = Color(0xFFF1F1F4)
+    val TextMuted = Color(0xFFA3A3B0)
+    val TextFaint = Color(0xFF6E6E7C)
 
-    val Ok = Color(0xFF6FD08C)
-    val Warn = Color(0xFFE8B84B)
-    val Danger = Color(0xFFF0664F)
+    val Ok = Color(0xFF3EE0A0)
+    val Warn = Color(0xFFFFC04D)
+    val Danger = Color(0xFFFF6A3D)
+}
+
+/** Type: the phone's own face for words; mono for what is measured. */
+object JarvisType {
+    val Words: FontFamily = FontFamily.Default
+    val Data: FontFamily = FontFamily.Monospace
 }
 
 /** Spacing and radii, in one place, so screens stop inventing their own. */
 object JarvisSpacing {
-    val Screen = 20.dp
+    val Screen = 18.dp
     val Gap = 8.dp
     val CardPadding = 14.dp
-    val SectionTop = 26.dp
+    val SectionTop = 22.dp
 }
+
+/**
+ * The crosshair brackets — the one ornament, drawn just inside the bounds.
+ * The same mark his wallpaper is made of.
+ */
+fun Modifier.brackets(color: Color, len: Dp = 12.dp, stroke: Dp = 1.2.dp): Modifier =
+    this.drawBehind {
+        val l = len.toPx()
+        val s = stroke.toPx()
+        val w = size.width
+        val h = size.height
+        val i = s / 2
+        drawLine(color, Offset(i, i), Offset(l, i), s)
+        drawLine(color, Offset(i, i), Offset(i, l), s)
+        drawLine(color, Offset(w - i, i), Offset(w - l, i), s)
+        drawLine(color, Offset(w - i, i), Offset(w - i, l), s)
+        drawLine(color, Offset(i, h - i), Offset(l, h - i), s)
+        drawLine(color, Offset(i, h - i), Offset(i, h - l), s)
+        drawLine(color, Offset(w - i, h - i), Offset(w - l, h - i), s)
+        drawLine(color, Offset(w - i, h - i), Offset(w - i, h - l), s)
+    }
+
+/** A faint dot matrix, for the one panel that is "live" — texture, not decoration. */
+fun Modifier.dotMatrix(color: Color = Color(0x10FFFFFF), step: Dp = 10.dp, radius: Dp = 0.9.dp): Modifier =
+    this.drawBehind {
+        val st = step.toPx()
+        val r = radius.toPx()
+        var y = st / 2
+        while (y < size.height) {
+            var x = st / 2
+            while (x < size.width) {
+                drawCircle(color, r, Offset(x, y))
+                x += st
+            }
+            y += st
+        }
+    }
+
+/** A dashed hairline — for what might happen (a proposal), not what will. */
+fun Modifier.dashedTop(color: Color): Modifier =
+    this.drawBehind {
+        drawLine(color, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+    }
 
 private val DarkScheme =
     darkColorScheme(
@@ -76,6 +132,8 @@ private val DarkScheme =
         onSurfaceVariant = JarvisColors.TextMuted,
         surfaceContainer = JarvisColors.Surface2,
         surfaceContainerHigh = JarvisColors.Surface3,
+        surfaceContainerHighest = JarvisColors.Surface3,
+        surfaceContainerLow = JarvisColors.Surface,
         outline = JarvisColors.Hairline,
         outlineVariant = JarvisColors.HairlineSoft,
         error = JarvisColors.Danger,

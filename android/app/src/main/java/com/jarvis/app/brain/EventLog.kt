@@ -63,6 +63,12 @@ object EventType {
     const val PREDICTION_WRONG = "PredictionWrong"
     /** A button on the watch did something: dismissed an alarm, asked what is next. */
     const val WATCH_ACTION = "WatchAction"
+
+    /** Someone in a class group said a class of his is on ("4pm class iko"); refId is the class occurrence. */
+    const val CLASS_CONFIRMED = "ClassConfirmed"
+
+    /** A message was read and given a kind (refId is the message id). */
+    const val MESSAGE_READ = "MessageRead"
 }
 
 /**

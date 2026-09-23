@@ -75,6 +75,9 @@ class AppContainer(context: Context) {
     /** The wrist as Jarvis's: status line, buttons, the alarm's second voice. */
     val wrist: com.jarvis.app.watch.WatchBridge by lazy { com.jarvis.app.watch.WatchBridge(appContext as com.jarvis.app.JarvisApp) }
 
+    /** The conversations Jarvis read, with his reading of each line (2026-09-23). */
+    val messages = com.jarvis.app.data.local.MessageMemory(java.io.File(context.applicationContext.filesDir, "messages.json"))
+
     /** The moment the worker last decided, so an open screen re-renders at once. */
     val ticks = kotlinx.coroutines.flow.MutableStateFlow(0L)
 

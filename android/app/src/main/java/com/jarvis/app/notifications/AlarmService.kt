@@ -258,7 +258,7 @@ class AlarmService : Service() {
             )
         val builder =
             NotificationCompat.Builder(this, NotificationChannels.ALARMS)
-                .setSmallIcon(R.drawable.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_jarvis)
                 .setContentTitle(title)
                 .setContentText(body.ifBlank { if (mode == MODE_WAKE) "Jarvis" else "Reminder" })
                 .setPriority(NotificationCompat.PRIORITY_MAX)
