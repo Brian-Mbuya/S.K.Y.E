@@ -113,7 +113,7 @@ import kotlinx.coroutines.launch
  * the app, from the same context.
  */
 @Composable
-fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit) {
+fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, translucent: Boolean = false) {
     val context = LocalContext.current
     val app = context.applicationContext as JarvisApp
     val vm: HomeViewModel = viewModel(factory = viewModelFactory { initializer { HomeViewModel(app.container) } })
@@ -225,7 +225,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit) {
     val gym = GymActions(onDone = { vm.gymMark(it, done = true) }, onSkip = { vm.gymMark(it, done = false) }, onUndo = vm::gymUndo)
     var moneyOpen by remember { mutableStateOf(false) }
 
-    Box(Modifier.fillMaxSize().background(JarvisColors.Background)) {
+    Box(Modifier.fillMaxSize().background(if (translucent) Color.Transparent else JarvisColors.Background)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
             TopBar(onOpenSettings)
             Telemetry(state)

@@ -60,6 +60,10 @@ object Moyoung {
     const val CMD_NOTIFY_PHONE_OPERATION = 0x67
     const val CMD_SET_MUSIC_STATE = 0x7B
     const val CMD_ADVANCED_QUERY = 0xB9
+    /** The watch's own settings Jarvis takes over (2026-09-23; each answered a query from the Dell). */
+    const val CMD_SET_QUICK_VIEW = 0x18
+    const val CMD_SET_SEDENTARY_REMINDER = 0x1D
+    const val CMD_SET_DO_NOT_DISTURB_TIME = 0x71
     const val ARG_ADVANCED_SET_CALENDAR = 0x08
 
     // Notification icons. "Other apps" is switched off on Brian's watch (query 44 → 0),
@@ -182,6 +186,16 @@ object Moyoung {
 
     /** Whether the music screen shows "playing" — the status line is only drawn while it does. */
     fun musicState(playing: Boolean): ByteArray = packet(CMD_SET_MUSIC_STATE, byteArrayOf(if (playing) 1 else 0))
+
+    /** Do-not-disturb from [from] to [until]; 00:00–00:00 is off. {start_h, start_m, end_h, end_m}. */
+    fun doNotDisturb(from: java.time.LocalTime, until: java.time.LocalTime): ByteArray =
+        packet(CMD_SET_DO_NOT_DISTURB_TIME, byteArrayOf(from.hour.toByte(), from.minute.toByte(), until.hour.toByte(), until.minute.toByte()))
+
+    /** The watch's own "sat too long" buzz. */
+    fun sedentaryReminder(on: Boolean): ByteArray = packet(CMD_SET_SEDENTARY_REMINDER, byteArrayOf(if (on) 1 else 0))
+
+    /** Raise-to-wake. */
+    fun quickView(on: Boolean): ByteArray = packet(CMD_SET_QUICK_VIEW, byteArrayOf(if (on) 1 else 0))
 
     /** The weather screen's place name, which some faces print under the clock. */
     fun weatherLocation(text: String): ByteArray = packet(CMD_SET_WEATHER_LOCATION, text.take(24).toByteArray(Charsets.UTF_8))

@@ -192,6 +192,45 @@ a time, so whenever Windows held it the phone could not.
   Watch 5 Max → Remove)** so the phone always gets it. The Dell reaches it without
   pairing whenever the phone lets go.
 
+## 2026-09-23, 23:00 — "replace the watch's OS": what the watch answers, and the path
+
+Brian: "start replacing the watch's OS with Jarvis — there's a lot of stuff I don't use
+there — and put in the stuff I do need". A read-only probe from the Dell (the watch was
+free for a minute at 23:00) asked it everything the MoYoung protocol can ask:
+
+| Asked | Answer |
+|---|---|
+| menu functions enabled / supported (CMD 37, `{}` and `{-1}`) | **no reply** — this firmware does not expose its menu over MoYoung |
+| face (41) | #7 |
+| supported faces (0x84) | empty |
+| custom-face layout (57) | time top, white, no background picture, panel 240 wide |
+| language (43) | answered |
+| raise-to-wake (40) | off |
+| sit-too-long reminder (45) | on |
+| do-not-disturb (0x81) | 00:00–00:00 (off) |
+
+So, in order:
+
+1. **Now (0.1.245):** Jarvis sets what the watch does answer — do-not-disturb (to
+   Jarvis's quiet hours or off), its own sit-too-long buzz, raise-to-wake — from
+   Settings → Watch. The wrist already carries Jarvis: status line on the music screen,
+   buttons as Jarvis's, nudges and ringing reminders.
+2. **Next — the menu and the face, over JieLi RCSP** (`AE00/AE01/AE02`): this watch is
+   JieLi silicon, and its UI (menu entries, faces, backgrounds) lives as resource files in
+   the watch's flash, reached through RCSP after its auth step. JieLi's own SDK
+   (Android-JL_Health, Apache-2.0) does face install/delete, custom backgrounds and file
+   transfer. First milestone: authenticate and list the watch's files from the Dell (read
+   only), then push a Jarvis face that redraws itself with the next class.
+3. **Firmware** stays research with a spare Watch 5 Max: no flash on the one he wears.
+
+**Why the phone never linked tonight:** Bluetooth was off 21:21–22:36 and again from
+22:51 (the phone's own readings). Android drops a GATT client silently when the adapter
+goes down; the old code kept the dead handle and every retry returned "already
+connecting". Fixed in 0.1.245: the adapter's on/off is watched, a stale attempt is torn
+down, the watch is dialled through the link the system already holds (oraimo's), direct
+first then background, with backoff — and a link log in Settings → Watch and in the
+phone's snapshot.
+
 ## How we get the protocol (the one thing that unblocks all of it)
 
 We reverse-engineer the BLE protocol the oraimo app uses. Two routes,

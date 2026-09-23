@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
@@ -26,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -49,7 +51,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { JarvisTheme { Root() } }
+        setContent { JarvisTheme { JarvisRoot() } }
     }
 
     override fun onResume() {
@@ -60,8 +62,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/**
+ * The app's one screen, as an app ([launcher] false) or as the phone's home screen
+ * ([launcher] true, 2026-09-23): then the wallpaper shows through, the dock sits
+ * above the capture bar, and the drawer holds every app.
+ */
 @Composable
-private fun Root() {
+fun JarvisRoot(launcher: Boolean = false, drawerOpen: Boolean = false, onDrawer: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val app = context.applicationContext as JarvisApp
     val updateState by app.container.updates.state.collectAsState()
@@ -145,10 +152,33 @@ private fun Root() {
         )
     }
 
+    // The launcher's apps: read once, refreshed when the drawer opens (an install, an uninstall).
+    var apps by remember { mutableStateOf<List<com.jarvis.app.launcher.AppEntry>>(emptyList()) }
+    var dock by remember { mutableStateOf(com.jarvis.app.launcher.AppCatalog.dock(context)) }
+    var hidden by remember { mutableStateOf(com.jarvis.app.launcher.AppCatalog.hidden(context)) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    if (launcher) {
+        LaunchedEffect(drawerOpen) {
+            apps = com.jarvis.app.launcher.AppCatalog.load(context, with(density) { 48.dp.roundToPx() })
+        }
+    }
+
     Scaffold(
-        containerColor = JarvisColors.Background,
-        // One field, fixed. Parsed on the phone as you type.
-        bottomBar = { CaptureBar(capture) },
+        // As the home screen, his wallpaper shows through, dimmed so the HUD stays legible.
+        containerColor = if (launcher) JarvisColors.Background.copy(alpha = 0.80f) else JarvisColors.Background,
+        // One field, fixed. Parsed on the phone as you type. The dock above it, as a launcher.
+        bottomBar = {
+            Column {
+                if (launcher) {
+                    com.jarvis.app.launcher.Dock(
+                        com.jarvis.app.launcher.AppCatalog.dockApps(apps, dock, hidden),
+                        onOpen = { com.jarvis.app.launcher.AppCatalog.launch(context, it) },
+                        onDrawer = { onDrawer(true) },
+                    )
+                }
+                CaptureBar(capture)
+            }
+        },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             HomeScreen(
@@ -156,8 +186,35 @@ private fun Root() {
                 // A message worth a deadline: one tap types it into the bar,
                 // the parser shows what it made of it, Enter saves.
                 onCapture = { text -> capture.onTextChange(text) },
+                translucent = launcher,
             )
         }
+    }
+
+    if (launcher && drawerOpen) {
+        com.jarvis.app.launcher.AppDrawer(
+            apps = apps,
+            dock = dock,
+            hidden = hidden,
+            onOpen = { app ->
+                com.jarvis.app.launcher.AppCatalog.launch(context, app)
+                onDrawer(false)
+            },
+            onClose = { onDrawer(false) },
+            onPin = { app, pin ->
+                val current = com.jarvis.app.launcher.AppCatalog.dockApps(apps, dock, hidden).map { it.key }
+                dock = if (pin) (current + app.key).distinct().takeLast(com.jarvis.app.launcher.AppCatalog.DOCK_SIZE) else current - app.key
+                com.jarvis.app.launcher.AppCatalog.setDock(context, dock)
+            },
+            onHide = { app, hide ->
+                hidden = if (hide) hidden + app.key else hidden - app.key
+                com.jarvis.app.launcher.AppCatalog.setHidden(context, hidden)
+            },
+            onTellJarvis = { text ->
+                capture.onTextChange(text)
+                onDrawer(false)
+            },
+        )
     }
 
     if (settingsOpen) SettingsSheet(onDismiss = { settingsOpen = false })
