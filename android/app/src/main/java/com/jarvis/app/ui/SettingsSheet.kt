@@ -780,6 +780,13 @@ private fun WatchGroup(app: JarvisApp) {
             SmallButton("Buzz my watch", accent = true) { app.container.watch.buzz() }
             SmallButton("Read heart rate", accent = false) { app.container.watch.requestHeartRate() }
         }
+        Spacer(Modifier.height(8.dp))
+        SmallButton("Send “what's next” to my wrist", accent = false) {
+            scope.launch {
+                val c = runCatching { app.container.context.build() }.getOrNull()
+                if (c != null) app.container.watch.tell("Jarvis", com.jarvis.app.watch.WatchLine.whatsNext(c))
+            }
+        }
     } else {
         Text(
             "Pair it once — Jarvis finds it over Bluetooth and keeps the link.",
@@ -791,6 +798,32 @@ private fun WatchGroup(app: JarvisApp) {
     }
     bleStatus?.let {
         Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 8.dp))
+    }
+
+    // What the wrist does for Jarvis without new firmware (2026-09-23).
+    val linkOn by app.container.sensors.watchLinkOn.collectAsState(initial = true)
+    var statusOn by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) { statusOn = app.container.sensors.wristStatusOn() }
+    Spacer(Modifier.height(10.dp))
+    ToggleRow(
+        "Keep the watch linked",
+        "A silent service holds the link — and keeps Android from putting Jarvis to sleep, so reminders land on time.",
+        linkOn,
+    ) {
+        scope.launch {
+            app.container.sensors.setWatchLink(!linkOn)
+            com.jarvis.app.watch.WatchLinkService.ensure(ctx)
+        }
+    }
+    ToggleRow(
+        "Status line on the music screen",
+        "The watch's music screen shows what's next. While a reminder rings, play dismisses it and back snoozes it; next and find-my-phone ask what's next.",
+        statusOn,
+    ) {
+        scope.launch {
+            statusOn = !statusOn
+            app.container.sensors.setWristStatus(statusOn)
+        }
     }
 
     Spacer(Modifier.height(14.dp))

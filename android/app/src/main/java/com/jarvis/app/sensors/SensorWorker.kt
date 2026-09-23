@@ -50,6 +50,19 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
+    /** Expedited work on Android 11 and older runs as a foreground service for a moment; this is its quiet line. */
+    override suspend fun getForegroundInfo(): androidx.work.ForegroundInfo {
+        com.jarvis.app.notifications.NotificationChannels.ensure(applicationContext)
+        val n =
+            androidx.core.app.NotificationCompat.Builder(applicationContext, com.jarvis.app.notifications.NotificationChannels.QUIET)
+                .setSmallIcon(com.jarvis.app.R.drawable.ic_launcher)
+                .setContentTitle("Jarvis")
+                .setContentText("Checking the time, the place and what is next")
+                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_MIN)
+                .build()
+        return androidx.work.ForegroundInfo(0x5157, n)
+    }
+
     override suspend fun doWork(): Result {
         val app = applicationContext as JarvisApp
         val container = app.container
@@ -98,6 +111,10 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             val wifiPlaces = store.places.first()
             val resolved = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, store.spots.first(), previousPlace)
             place = resolved?.place
+            // On a Wi-Fi he named, with a sharp fix: learn where that place is.
+            if (place != null && resolved.basis == "wifi" && fix != null && fix.accuracyM in 1..50 && nowMs - fix.atMillis <= 10 * 60_000L) {
+                runCatching { store.learnPlaceFix(place, fix.lat, fix.lon) }
+            }
             if (place != null && resolved.basis != "history") {
                 store.rememberPlace(place, nowMs)
                 val features = JsonObject(mapOf("place" to JsonPrimitive(place)))
@@ -187,7 +204,9 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         runCatching {
             val extras = Sensors.extras(applicationContext)
             db.readingDao().put(ReadingRow(source = "extra", at = nowMs, json = extras.toString()))
-            queue(container, "extra", "device_extra", extras, now)
+            // "device", not "extra": the Dell has no "extra" source and refused every one of
+            // these since 2026-09-22 (found by the brain snapshot on 2026-09-23).
+            queue(container, "device", "device_extra", extras, now)
         }
         db.readingDao().prune(nowMs - 14L * 24 * 60 * 60_000L)
 
@@ -206,6 +225,10 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val zoned = ZonedDateTime.now()
         val ctx = container.context.build(zoned, FreshSignals(battery = reading, drainPctPerHour = drain, place = place, screenOn = screenOn, screenOnMinutes = screenOnMinutes))
         val situation = ctx.situation()
+        // The wrist's status line, from the same context as the screen.
+        runCatching { container.wrist.onTick(ctx) }
+        // Keep the watch link (and with it this process) alive, if he wants it.
+        runCatching { com.jarvis.app.watch.WatchLinkService.ensure(applicationContext) }
         val history = db.decisionDao().spokenSince(nowMs - 31L * 24 * 60 * 60_000L)
         val decision = LocalJarvis.decide(situation, history)
         db.decisionDao().put(
@@ -294,11 +317,51 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 val auth = "Bearer $token"
                 container.outbox.drain(api, auth)
                 syncDecisions(container, api, auth)
+                uploadBrain(container, api, auth, ctx, nowMs)
             }
         } catch (e: Exception) {
             Log.i(TAG, "readings queued, server unreachable: ${e.message}")
         }
         return Result.success()
+    }
+
+    /**
+     * The phone's mind, to the Dell, at most hourly (2026-09-23). The phone
+     * decides alone now, and when a card was wrong ("Bedtime was 22:10 — 198
+     * min ago" at 09:06) nobody off the phone could see why. This sends the
+     * context the screen is drawn from — what it believes, the plan, the
+     * interventions, the alerts it would show, the money, the watch, the
+     * sync state — so it can be read and debugged from the Dell.
+     */
+    private suspend fun uploadBrain(container: AppContainer, api: com.jarvis.app.data.remote.JarvisApi, auth: String, ctx: com.jarvis.app.brain.JarvisContext, nowMs: Long) {
+        val store = container.sensors
+        val last = store.brainUploadAt() ?: 0L
+        if (nowMs - last < 55 * 60_000L) return
+        val db = container.database
+        val clock = java.time.format.DateTimeFormatter.ofPattern("EEE HH:mm", java.util.Locale.ENGLISH)
+        fun s(v: String?) = v?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull
+        val decisions = runCatching { db.decisionDao().since(nowMs - 24 * 60 * 60_000L) }.getOrDefault(emptyList())
+        val debug =
+            JsonObject(
+                mapOf(
+                    "app" to JsonPrimitive(com.jarvis.app.BuildConfig.VERSION_NAME),
+                    "outboxPending" to JsonPrimitive(runCatching { container.outbox.pendingCount() }.getOrDefault(-1)),
+                    "outboxRejections" to kotlinx.serialization.json.JsonArray(container.outbox.lastRejections.map { JsonPrimitive(it) }),
+                    "watchLinked" to JsonPrimitive(container.watch.linked),
+                    "placeBasis" to s(ctx.placeAt?.let { java.time.Instant.ofEpochMilli(it).atZone(ctx.now.zone).format(clock) }),
+                    "routineToday" to kotlinx.serialization.json.JsonArray(ctx.routineToday.map { JsonPrimitive("${it.start.format(clock)} ${it.title}") }),
+                    "reminders" to kotlinx.serialization.json.JsonArray(ctx.reminders.take(20).map { JsonPrimitive("${java.time.Instant.ofEpochMilli(it.fireAt).atZone(ctx.now.zone).format(clock)} [${it.kind}] ${it.title}") }),
+                    "deadlines" to kotlinx.serialization.json.JsonArray(ctx.deadlines.map { JsonPrimitive("${it.assessmentDate} ${it.dueTime ?: ""} ${it.courseCode} ${it.kind} ${it.title ?: ""}") }),
+                    "interventions" to kotlinx.serialization.json.JsonArray(ctx.interventions.map { JsonPrimitive("${it.type}:${it.status}:L${it.level} ${it.title} — ${it.body}") }),
+                    "decisions24h" to kotlinx.serialization.json.JsonArray(decisions.filter { it.spoke }.take(30).map { JsonPrimitive("${java.time.Instant.ofEpochMilli(it.at).atZone(ctx.now.zone).format(clock)} ${it.action} ${it.response ?: ""}: ${it.reasons.replace("\n", " ")}") }),
+                    "travel" to kotlinx.serialization.json.JsonArray(ctx.travelHistory.takeLast(20).map { JsonPrimitive("${it.fromPlace}->${it.toPlace} ${it.minutes}m") }),
+                    "travelPriors" to JsonObject(ctx.travelPriors.entries.associate { (k, v) -> "${k.first}->${k.second}" to JsonPrimitive(v) }),
+                    "nextClassTravel" to s(ctx.nextClass?.let { "${it.code} ${it.state} leave ${it.leaveAt.format(clock)} (${it.travel.minutes}m, ${it.travel.basis})" }),
+                    "money" to s(ctx.money?.let { "week ${it.week.spentKes} of ${it.week.budgetKes} (${"%.2f".format(it.week.elapsed)} of the week), today ${it.today.spentKes}, balance ${it.position.balanceKes}, fuliza ${it.position.fulizaOutstandingKes}" }),
+                )
+            )
+        val snapshot = JsonObject(ctx.toJson() + ("debug" to debug))
+        runCatching { api.putPhoneState(auth, snapshot) }.onSuccess { store.setBrainUploadAt(nowMs) }
     }
 
     /** A class within ninety minutes, or in progress: worth a fresh fix. */
@@ -382,9 +445,20 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 .enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, request)
         }
 
-        /** One reading now — when a toggle is turned on, and on app open. */
+        /**
+         * One run now — a toggle turned on, the app opened, an exact alarm fired.
+         *
+         * Expedited (2026-09-23): the exact alarm at "leave by" / bedtime / the
+         * gym fired on time, but it only *enqueued* this worker, and plain work
+         * is the OS's to defer — on a Tecno in a restricted bucket, by minutes.
+         * That was the "reminders come late". Expedited work runs at once; when
+         * the quota is spent it falls back to ordinary work rather than failing.
+         */
         fun enqueue(context: Context) {
-            val request = OneTimeWorkRequestBuilder<SensorWorker>().build()
+            val request =
+                OneTimeWorkRequestBuilder<SensorWorker>()
+                    .setExpedited(androidx.work.OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                    .build()
             WorkManager.getInstance(context).enqueueUniqueWork(ONE_SHOT, ExistingWorkPolicy.REPLACE, request)
         }
 

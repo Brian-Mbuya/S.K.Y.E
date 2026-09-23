@@ -51,6 +51,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent { JarvisTheme { Root() } }
     }
+
+    override fun onResume() {
+        super.onResume()
+        // In the foreground Android always lets us take the watch link (and keep
+        // the process); from then on it stays until he turns it off.
+        runCatching { com.jarvis.app.watch.WatchLinkService.ensure(this) }
+    }
 }
 
 @Composable

@@ -93,10 +93,11 @@ object CaptureParser {
             "sunday" to DayOfWeek.SUNDAY,
             "sun" to DayOfWeek.SUNDAY,
         )
+    // "kesho" and "leo" — tomorrow and today in Swahili, as the class group writes them.
     private val DAY_WORD =
-        Regex("""\b(?:(next|this)\s+)?(today|tonight|tomorrow|${DAYS.keys.joinToString("|")})\b""")
+        Regex("""\b(?:(next|this)\s+)?(today|tonight|tomorrow|kesho|leo|${DAYS.keys.joinToString("|")})\b""")
 
-    private val STOPWORDS = setOf("at", "on", "in", "by", "for", "the", "today", "tonight", "tomorrow", "me", "remind me", "remind me to")
+    private val STOPWORDS = setOf("at", "on", "in", "by", "for", "the", "today", "tonight", "tomorrow", "kesho", "leo", "me", "remind me", "remind me to")
     // "this evening", "in the morning", "tonight": a part of the day, when no clock time is given.
     private val DAYPART = Regex("""\b(?:(?:this|in the|the)\s+)?(morning|afternoon|evening|tonight|night)\b""")
 
@@ -225,11 +226,13 @@ object CaptureParser {
                 val qualifier = m.groupValues[1]
                 when (val word = m.groupValues[2]) {
                     "today",
+                    "leo",
                     "tonight" -> {
                         date = today
                         dayLabel = "Today"
                     }
-                    "tomorrow" -> {
+                    "tomorrow",
+                    "kesho" -> {
                         date = today.plusDays(1)
                         dayLabel = "Tomorrow"
                     }

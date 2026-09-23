@@ -21,5 +21,7 @@ class JarvisApp : Application() {
         ReminderSyncWorker.enqueue(this)
         // Observed motion (§25): a no-op without the ACTIVITY_RECOGNITION grant or Play Services.
         MotionSensor.register(this)
+        // The watch's buttons become Jarvis's the moment the process is up.
+        container.wrist.start(container.scope)
     }
 }

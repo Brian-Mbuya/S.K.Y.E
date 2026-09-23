@@ -95,6 +95,9 @@ object NudgeNotifier {
                 .setCategory(if (urgent) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
+                // The shade forgets it when the screen does: a bedtime nag is not
+                // left lying there for the morning.
+                .setTimeoutAfter(com.jarvis.app.sensors.LocalJarvis.alertTtlMinutes(action) * 60_000L)
                 .setContentIntent(open)
                 .setDeleteIntent(dismiss)
                 .addAction(0, "Dismiss", dismiss)

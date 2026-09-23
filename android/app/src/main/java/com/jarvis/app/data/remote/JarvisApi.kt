@@ -168,6 +168,13 @@ interface JarvisApi {
      * The phone's own decisions, silence included, into the Dell's log.
      * Idempotent on the decision id; a response on a known id updates it.
      */
+    /** The phone's brain snapshot, for whoever is Jarvis's brain on the Dell (2026-09-23). */
+    @PUT("self/phone")
+    suspend fun putPhoneState(
+        @Header("Authorization") auth: String,
+        @Body body: kotlinx.serialization.json.JsonObject,
+    ): kotlinx.serialization.json.JsonObject
+
     @POST("learning/decisions:batch")
     suspend fun importDecisions(
         @Header("Authorization") auth: String,

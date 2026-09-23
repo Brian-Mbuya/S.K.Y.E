@@ -128,4 +128,33 @@ class GymCycleTest {
         assertEquals(r.gymDays, back.gymDays)
         assertEquals(r.sleepHours, back.sleepHours)
     }
+
+    // --- 2026-09-23: revision aims at what is still ahead of it, said from its own day -----
+
+    private val wednesday = LocalDate.of(2026, 9, 23)
+    private val wedSlots =
+        listOf(
+            CachedSlot("w1", "c1", "COSC 435", "UI", 2, "13:00", "16:00", "BSL303", "Africa/Nairobi"),
+            CachedSlot("w2", "c2", "COSC 464", "Crypto", 2, "16:00", "19:00", "SRP B01A", "Africa/Nairobi"),
+        )
+    private val planOnly = Routine.jarvisPlan()
+
+    @Test
+    fun `revision says CAT tomorrow the day before and CAT today on the day`() {
+        val cat = java.time.LocalDateTime.of(2026, 9, 24, 14, 0) to "COSC 451 CAT"
+        val wed = RoutinePlanner.day(planOnly, wedSlots, wednesday, nairobi, assessments = listOf(cat)).first { it.key == "revision" }
+        assertEquals("Revision — COSC 451 CAT (tomorrow)", wed.title)
+        val thu = RoutinePlanner.day(planOnly, emptyList(), wednesday.plusDays(1), nairobi, assessments = listOf(cat)).first { it.key == "revision" }
+        // Thursday's block runs before the 14:00 CAT, and says so from Thursday.
+        assertEquals("Revision — COSC 451 CAT (today)", thu.title)
+        assertTrue(thu.end!!.toLocalTime() <= java.time.LocalTime.of(14, 0))
+    }
+
+    @Test
+    fun `revision is never planned on top of an online class`() {
+        // The 09:00 "online class" reminder (fake, but the shape is real) held 09:00–10:10.
+        val busy = listOf(LocalTime.of(9, 0) to LocalTime.of(10, 10))
+        val block = RoutinePlanner.day(planOnly, wedSlots, wednesday, nairobi, busyExtra = busy).first { it.key == "revision" }
+        assertTrue("${block.start}–${block.end}", !block.start.toLocalTime().isBefore(LocalTime.of(10, 10)) || !block.end!!.toLocalTime().isAfter(LocalTime.of(9, 0)))
+    }
 }

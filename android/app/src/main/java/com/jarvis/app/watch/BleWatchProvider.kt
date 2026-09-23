@@ -15,7 +15,11 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.jarvis.app.brain.Intervention
 import java.util.ArrayDeque
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 
@@ -26,8 +30,16 @@ import kotlinx.coroutines.flow.first
  * desktop. It reads the watch's battery and heart rate, and pushes Jarvis's
  * own commands back: buzz the wrist, ask for a heart rate, send a nudge.
  *
- * The Dell cracked the protocol; the phone carries it, because the phone is
- * the one always in range. This is L1+L2 of docs/JARVIS_ON_WATCH.md.
+ * 2026-09-23, after testing against the watch from the Dell:
+ *  - the link runs at MTU 23, so every packet longer than 20 bytes is written
+ *    as fragments (it used to go as one write, which the stack cuts at 20
+ *    bytes — every nudge longer than a few words arrived broken); a bigger MTU
+ *    is asked for and used when the watch grants it;
+ *  - a write while the link is down is kept (the last few) and sent on
+ *    reconnect, instead of dropped;
+ *  - the watch's buttons — find-my-phone, the music screen's play/next/prev —
+ *    arrive on [events] for [WatchBridge] to turn into Jarvis actions, and
+ *    replies are reassembled across notifications.
  *
  * BLE is callback-driven and finicky, so this keeps a tiny serial op-queue
  * (one GATT operation in flight at a time) and caches the latest readings for
@@ -40,16 +52,27 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
     private val _live = MutableStateFlow(WatchState(name = "Oraimo Watch 5 Max"))
     val live = _live.asStateFlow()
 
+    private val _events = MutableSharedFlow<Moyoung.Reply>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** The watch's buttons and requests, as they happen. */
+    val events: SharedFlow<Moyoung.Reply> = _events.asSharedFlow()
+
     @Volatile private var gatt: BluetoothGatt? = null
     @Volatile private var wanted = false
     @Volatile private var connected = false
+    @Volatile private var ready = false
     @Volatile private var battery: Int? = null
     @Volatile private var heartRate: Int? = null
     @Volatile private var heartRateAt: Long? = null
     @Volatile private var lastSeenAt: Long? = null
+    @Volatile private var chunk = Moyoung.DEFAULT_CHUNK
 
     private val ops = ArrayDeque<() -> Unit>()
     @Volatile private var opInFlight = false
+
+    /** Packets written while the link was down, sent when it is back (newest few only). */
+    private val waiting = ArrayDeque<ByteArray>()
+    private val reassembler = Moyoung.Reassembler()
 
     private fun hasBlePermission(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
@@ -57,6 +80,9 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
 
     private fun adapter(): BluetoothAdapter? =
         (appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.takeIf { it.isEnabled }
+
+    /** Whether a watch has been chosen and the phone may talk to it. */
+    fun configured(): Boolean = hasBlePermission() && store.watchMacBlocking() != null
 
     /** Connect to the chosen watch and keep the link alive; a no-op with no watch or permission. */
     @SuppressLint("MissingPermission")
@@ -68,7 +94,7 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         val device = runCatching { adapter()?.getRemoteDevice(mac) }.getOrNull() ?: return
         Log.i(TAG, "connecting to $mac")
         gatt = runCatching {
-            device.connectGatt(appContext, false, callback, BluetoothDevice.TRANSPORT_LE)
+            device.connectGatt(appContext, true, callback, BluetoothDevice.TRANSPORT_LE)
         }.getOrNull()
     }
 
@@ -78,6 +104,7 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         runCatching { gatt?.disconnect(); gatt?.close() }
         gatt = null
         connected = false
+        ready = false
         publish()
     }
 
@@ -164,52 +191,80 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         )
     }
 
+    /** Whether the BLE link itself is up (not only Health Connect data). */
+    val linked: Boolean
+        get() = connected && ready
+
     override fun supports(action: WatchAction): Boolean =
-        action == WatchAction.FIND_PHONE || action == WatchAction.ACKNOWLEDGE
+        action == WatchAction.FIND_PHONE || action == WatchAction.ACKNOWLEDGE || action == WatchAction.SNOOZE
 
     /** Push a Jarvis line to the wrist as a notification. */
-    @SuppressLint("MissingPermission")
     override suspend fun show(intervention: Intervention) {
-        write(Moyoung.DATA_OUT, Moyoung.notification("${intervention.title} — ${intervention.body}"))
+        tell(intervention.title, intervention.body)
+    }
+
+    /** A notification on the wrist: [title] as who it is from, [body] as the message. */
+    fun tell(title: String, body: String) = send(Moyoung.notification(title, body))
+
+    /** The music screen as Jarvis's status line. */
+    fun status(track: String, artist: String) {
+        send(Moyoung.musicArtist(artist))
+        send(Moyoung.musicTrack(track))
+        send(Moyoung.musicState(true))
     }
 
     /** Buzz the wrist — "find my watch". The tangible proof Jarvis owns it. */
-    @SuppressLint("MissingPermission")
     override suspend fun vibrate() {
         buzz()
     }
 
-    fun buzz() = write(Moyoung.DATA_OUT, Moyoung.findWatch())
+    fun buzz() = send(Moyoung.findWatch())
 
     /** Ask the watch to measure heart rate now; the reply lands via [callback]. */
-    fun requestHeartRate() = write(Moyoung.DATA_OUT, Moyoung.triggerHeartRate())
+    fun requestHeartRate() = send(Moyoung.triggerHeartRate())
 
     // --- GATT plumbing ---------------------------------------------------------------------
 
-    @SuppressLint("MissingPermission")
-    private fun write(service: java.util.UUID = Moyoung.SERVICE, char: java.util.UUID, value: ByteArray) {
-        if (!connected) {
+    /** Queue one packet: its fragments go out in order, one GATT write each; kept for later if the link is down. */
+    @Synchronized
+    private fun send(packet: ByteArray) {
+        if (!connected || !ready) {
+            waiting.addLast(packet)
+            while (waiting.size > MAX_WAITING) waiting.removeFirst()
             start()
             return
         }
-        enqueue {
-            val g = gatt
-            val c = g?.getService(service)?.getCharacteristic(char)
-            if (g == null || c == null) {
-                opDone()
-                return@enqueue
-            }
-            @Suppress("DEPRECATION")
-            run {
-                c.value = value
-                c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-                g.writeCharacteristic(c)
-            }
-        }
+        for (fragment in Moyoung.fragments(packet, chunk)) enqueue { writeNow(fragment) }
     }
 
-    // convenience overload so callers pass just the characteristic on the MoYoung service
-    private fun write(char: java.util.UUID, value: ByteArray) = write(Moyoung.SERVICE, char, value)
+    @SuppressLint("MissingPermission")
+    private fun writeNow(fragment: ByteArray) {
+        val g = gatt
+        val c = g?.getService(Moyoung.SERVICE)?.getCharacteristic(Moyoung.DATA_OUT)
+        if (g == null || c == null) {
+            opDone()
+            return
+        }
+        val ok =
+            if (Build.VERSION.SDK_INT >= 33) {
+                g.writeCharacteristic(c, fragment, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) == android.bluetooth.BluetoothStatusCodes.SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                run {
+                    c.value = fragment
+                    c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                    g.writeCharacteristic(c)
+                }
+            }
+        if (!ok) opDone()
+    }
+
+    @Synchronized
+    private fun flushWaiting() {
+        val pending = waiting.toList()
+        waiting.clear()
+        for (p in pending) for (fragment in Moyoung.fragments(p, chunk)) enqueue { writeNow(fragment) }
+    }
 
     @Synchronized
     private fun enqueue(op: () -> Unit) {
@@ -225,6 +280,10 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
             return
         }
         opInFlight = true
+        val ticket = ++opTicket
+        // A callback that never comes (a stack that skips onCharacteristicWrite for
+        // write-without-response) must not stall every write behind it.
+        watchdog.postDelayed({ if (opInFlight && opTicket == ticket) opDone() }, OP_TIMEOUT_MS)
         runCatching { op() }.onFailure { opDone() }
     }
 
@@ -233,6 +292,9 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         opInFlight = false
         next()
     }
+
+    @Volatile private var opTicket = 0L
+    private val watchdog = android.os.Handler(android.os.Looper.getMainLooper())
 
     private fun mark() {
         lastSeenAt = System.currentTimeMillis()
@@ -257,21 +319,33 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
             override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
                     connected = true
+                    ready = false
                     mark()
-                    runCatching { g.discoverServices() }
+                    // A bigger MTU means fewer fragments; the watch may say no (it
+                    // ran at 23 from the Dell) and discovery follows either way.
+                    if (runCatching { g.requestMtu(REQUESTED_MTU) }.getOrDefault(false) != true) runCatching { g.discoverServices() }
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     connected = false
+                    ready = false
                     publish()
                     runCatching { g.close() }
                     gatt = null
-                    ops.clear()
-                    opInFlight = false
+                    synchronized(this@BleWatchProvider) {
+                        ops.clear()
+                        opInFlight = false
+                    }
                     // Reconnect after a pause, so a watch that refuses a second link
                     // (the oraimo app may hold the only slot) can't spin us in a loop.
                     if (wanted) {
                         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if (wanted && gatt == null) start() }, 5_000L)
                     }
                 }
+            }
+
+            override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
+                if (status == BluetoothGatt.GATT_SUCCESS) chunk = (mtu - 3).coerceIn(Moyoung.DEFAULT_CHUNK, 244)
+                Log.i(TAG, "mtu $mtu (status $status), writing ${chunk}-byte fragments")
+                runCatching { g.discoverServices() }
             }
 
             override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
@@ -283,6 +357,8 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                     val c = g.getService(Moyoung.BATTERY_SERVICE)?.getCharacteristic(Moyoung.BATTERY_LEVEL)
                     if (c == null) opDone() else g.readCharacteristic(c)
                 }
+                ready = true
+                flushWaiting()
             }
 
             @Suppress("DEPRECATION")
@@ -296,12 +372,11 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
 
             @Suppress("DEPRECATION")
             override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
-                val value = c.value ?: return
-                when (c.uuid) {
-                    Moyoung.DATA_IN -> (Moyoung.parse(value) as? Moyoung.Reply.HeartRate)?.bpm?.let { setHr(it) }
-                    Moyoung.HEART_RATE_MEASUREMENT -> Moyoung.heartRateMeasurement(value)?.let { setHr(it) }
-                    Moyoung.BATTERY_LEVEL -> Moyoung.batteryLevel(value)?.let { battery = it; mark() }
-                }
+                handle(c.uuid, c.value ?: return)
+            }
+
+            override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
+                handle(c.uuid, value)
             }
 
             override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
@@ -312,6 +387,25 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                 opDone()
             }
         }
+
+    private fun handle(uuid: java.util.UUID, value: ByteArray) {
+        when (uuid) {
+            Moyoung.DATA_IN ->
+                for (packet in synchronized(reassembler) { reassembler.push(value) }) {
+                    when (val reply = Moyoung.parse(packet)) {
+                        is Moyoung.Reply.HeartRate -> reply.bpm?.let { setHr(it) }
+                        is Moyoung.Reply.Unknown, null -> Unit
+                        else -> {
+                            mark()
+                            Log.i(TAG, "watch: $reply")
+                            _events.tryEmit(reply)
+                        }
+                    }
+                }
+            Moyoung.HEART_RATE_MEASUREMENT -> Moyoung.heartRateMeasurement(value)?.let { setHr(it) }
+            Moyoung.BATTERY_LEVEL -> Moyoung.batteryLevel(value)?.let { battery = it; mark() }
+        }
+    }
 
     private fun setHr(bpm: Int) {
         heartRate = bpm
@@ -341,5 +435,8 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
 
     companion object {
         private const val TAG = "jarvis.watch.ble"
+        private const val REQUESTED_MTU = 247
+        private const val MAX_WAITING = 8
+        private const val OP_TIMEOUT_MS = 1_500L
     }
 }

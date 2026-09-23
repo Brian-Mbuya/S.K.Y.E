@@ -125,11 +125,12 @@ object ScheduleEngine {
         responses: Map<String, String> = emptyMap(),
         departurePlaceOf: (Slot) -> String? = { null },
         prepareMinutes: Int = DEFAULT_PREPARE_MINUTES,
+        priors: Map<Pair<String, String>, Int> = emptyMap(),
     ): ClassEvent? {
         val classes = today(slots, now)
         for (slot in classes) {
             if (!slot.end.isAfter(now)) continue
-            val event = resolve(slot, now, place, placeAt, travelHistory, responses, departurePlaceOf(slot), prepareMinutes)
+            val event = resolve(slot, now, place, placeAt, travelHistory, responses, departurePlaceOf(slot), prepareMinutes, priors)
             // A skipped class is over as far as the day is concerned: the next one is what matters.
             if (event.state == ClassState.SKIPPED) continue
             return event
@@ -146,13 +147,17 @@ object ScheduleEngine {
         responses: Map<String, String>,
         departurePlace: String?,
         prepareMinutes: Int,
+        priors: Map<Pair<String, String>, Int> = emptyMap(),
     ): ClassEvent {
         val id = "class:${slot.code}:${slot.start.toLocalDate()}"
-        val from = departurePlace ?: place?.takeIf { it in AWAY } ?: "HOME"
-        val travel = TravelTimeEstimator.estimate(travelHistory, from, CLASS_DESTINATION, slot.start)
+        // Where the trip starts: where he was an hour before, else where he is if
+        // that is somewhere a class is left from — the library counts, it is on
+        // campus (a five-minute walk, not "25 min from library") — else home.
+        val from = departurePlace ?: place?.takeIf { it.uppercase() in AWAY || PlaceAreas.onCampus(it) } ?: "HOME"
+        val travel = TravelTimeEstimator.estimate(travelHistory, from, CLASS_DESTINATION, slot.start, priors)
         val leaveAt = slot.start.minusMinutes((travel.minutes + MARGIN_MINUTES).toLong())
         val prepareAt = leaveAt.minusMinutes(prepareMinutes.toLong())
-        val onCampus = place != null && place.uppercase() in ON_CAMPUS
+        val onCampus = PlaceAreas.onCampus(place)
         val response = responses[id]
         val state =
             when {
@@ -198,9 +203,9 @@ object ScheduleEngine {
     }
 
     /** When to be out of the door for a class at [start], from [place] (or home), by his travel history. */
-    fun leaveAt(start: ZonedDateTime, place: String?, travelHistory: List<TravelRow>): ZonedDateTime {
-        val from = place?.uppercase()?.takeIf { it in AWAY } ?: "HOME"
-        val travel = TravelTimeEstimator.estimate(travelHistory, from, CLASS_DESTINATION, start)
+    fun leaveAt(start: ZonedDateTime, place: String?, travelHistory: List<TravelRow>, priors: Map<Pair<String, String>, Int> = emptyMap()): ZonedDateTime {
+        val from = place?.uppercase()?.takeIf { it in AWAY || PlaceAreas.onCampus(it) } ?: "HOME"
+        val travel = TravelTimeEstimator.estimate(travelHistory, from, CLASS_DESTINATION, start, priors)
         return start.minusMinutes((travel.minutes + MARGIN_MINUTES).toLong())
     }
 

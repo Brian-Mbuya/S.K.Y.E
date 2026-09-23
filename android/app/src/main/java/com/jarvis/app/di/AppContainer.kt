@@ -69,6 +69,12 @@ class AppContainer(context: Context) {
     /** One read of everything Jarvis knows; every consumer renders from it (§1). */
     val context: ContextEngine = ContextEngine(this, context.applicationContext)
 
+    /** Work that lives as long as the process — the watch's button events. */
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+
+    /** The wrist as Jarvis's: status line, buttons, the alarm's second voice. */
+    val wrist: com.jarvis.app.watch.WatchBridge by lazy { com.jarvis.app.watch.WatchBridge(appContext as com.jarvis.app.JarvisApp) }
+
     /** The moment the worker last decided, so an open screen re-renders at once. */
     val ticks = kotlinx.coroutines.flow.MutableStateFlow(0L)
 

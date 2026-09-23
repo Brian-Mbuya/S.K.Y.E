@@ -85,13 +85,17 @@ class AlarmService : Service() {
     private fun ring(intent: Intent) {
         val id = intent.getStringExtra(ReminderScheduler.EXTRA_ID).orEmpty()
         val mode = intent.getStringExtra(EXTRA_MODE) ?: MODE_ALARM
-        val title = intent.getStringExtra(ReminderScheduler.EXTRA_TITLE).orEmpty().ifBlank { "Reminder" }
+        val rawTitle = intent.getStringExtra(ReminderScheduler.EXTRA_TITLE).orEmpty().ifBlank { "Reminder" }
         val body = intent.getStringExtra(ReminderScheduler.EXTRA_BODY).orEmpty()
+        // An online class's Meet link rides in the words (the Dell keeps only the
+        // text): the page shows the words, and Join opens the link.
+        val link = com.jarvis.app.brain.Links.find(rawTitle, body)
+        val title = com.jarvis.app.brain.Links.strip(rawTitle)
         silence()
         current = intent
         _ringing.value = id
 
-        val notification = notification(id, mode, title, body)
+        val notification = notification(id, mode, title, body.takeUnless { link != null && it.contains(link) } ?: title, link)
         try {
             if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             else startForeground(NOTIFICATION_ID, notification)
@@ -113,7 +117,10 @@ class AlarmService : Service() {
         // The page, in case the OS lets us: it will not with the screen on and
         // unlocked (a heads-up notification shows instead), and that is fine —
         // the sound is already playing.
-        runCatching { startActivity(AlarmActivity.pageIntent(this, id, mode, title, body)) }
+        runCatching { startActivity(AlarmActivity.pageIntent(this, id, mode, title, body, link)) }
+        // The alarm's second voice: the wrist buzzes and says which — a phone in a
+        // bag still reaches him, and the watch's play button dismisses it.
+        runCatching { (applicationContext as? JarvisApp)?.container?.wrist?.onAlarmRinging(com.jarvis.app.brain.Links.strip(title), body) }
 
         handler.removeCallbacksAndMessages(null)
         handler.postDelayed({ timeout(id, mode) }, RING_MINUTES * 60_000L)
@@ -240,13 +247,13 @@ class AlarmService : Service() {
         if (Build.VERSION.SDK_INT >= 31) (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
         else @Suppress("DEPRECATION") getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
 
-    private fun notification(id: String, mode: String, title: String, body: String): android.app.Notification {
+    private fun notification(id: String, mode: String, title: String, body: String, link: String? = null): android.app.Notification {
         NotificationChannels.ensure(this)
         val page =
             PendingIntent.getActivity(
                 this,
                 ("alarm-page:$id").hashCode(),
-                AlarmActivity.pageIntent(this, id, mode, title, body),
+                AlarmActivity.pageIntent(this, id, mode, title, body, link),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         val builder =
@@ -263,6 +270,18 @@ class AlarmService : Service() {
                 .setFullScreenIntent(page, true)
                 .addAction(0, if (mode == MODE_WAKE) "I'm up" else "Dismiss", service(this, ACTION_STOP, id))
         if (mode == MODE_ALARM) builder.addAction(0, "Snooze ${ReminderScheduler.SNOOZE_MINUTES} min", service(this, ACTION_SNOOZE, id))
+        link?.let { url ->
+            // Join: stop the ringing and open the meeting.
+            val join =
+                PendingIntent.getActivity(
+                    this,
+                    ("alarm-join:$id").hashCode(),
+                    Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            builder.addAction(0, "Join", join)
+            builder.setContentText(url.removePrefix("https://"))
+        }
         return builder.build()
     }
 

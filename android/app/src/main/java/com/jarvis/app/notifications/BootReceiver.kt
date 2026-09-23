@@ -40,6 +40,8 @@ class BootReceiver : BroadcastReceiver() {
                 // Refresh in the background too, but only as an extra: the
                 // rebuild above already restored everything the cache knows.
                 ReminderSyncWorker.enqueue(context)
+                // After a reboot the watch link comes back by itself.
+                runCatching { com.jarvis.app.watch.WatchLinkService.ensure(context) }
             } catch (e: Exception) {
                 Log.w(ReminderScheduler.TAG, "rebuild after ${intent.action} failed", e)
             } finally {

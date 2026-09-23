@@ -61,4 +61,16 @@ class AdaptivePlanTest {
         assertTrue(moves.isEmpty())
         assertTrue(out.first { it.key == "revision" }.note!!.contains("no free slot"))
     }
+
+    @Test
+    fun `a moved block does not land on supper`() {
+        // 23 Sep: the missed 09:00 revision moved to 19:00 — on top of supper at 19:00.
+        val supper = RoutineItem("supper", "Supper", at(19, 0), null, place = null)
+        val items = listOf(item("revision", 9, 0, 11, 0), supper)
+        val classes = listOf(at(13, 0) to at(16, 0), at(16, 0) to at(19, 0))
+        val (out, _) = AdaptivePlan.replan(items, classes, now = at(13, 51), doneKeys = emptySet(), dayEnd = LocalTime.of(21, 30))
+        val revision = out.first { it.key == "revision" }
+        assertTrue("${revision.start}", !revision.start.isBefore(at(19, 45)))
+        assertTrue("${revision.end}", !revision.end!!.isAfter(at(21, 30)))
+    }
 }

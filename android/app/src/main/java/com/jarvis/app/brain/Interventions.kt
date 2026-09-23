@@ -305,7 +305,7 @@ object InterventionEngine {
         val first = ScheduleEngine.today(ctx.slots, ctx.now).firstOrNull()
         val at =
             ctx.routine.wakeTarget?.let { day.atTime(it).atZone(ctx.now.zone) }
-                ?: first?.let { ScheduleEngine.leaveAt(it.start, ctx.place, ctx.travelHistory).minusMinutes(45) }
+                ?: first?.let { ScheduleEngine.leaveAt(it.start, ctx.place, ctx.travelHistory, ctx.travelPriors).minusMinutes(45) }
                 ?: day.atTime(7, 0).atZone(ctx.now.zone)
         return at.takeIf { it.toLocalTime() < java.time.LocalTime.of(12, 0) }
     }

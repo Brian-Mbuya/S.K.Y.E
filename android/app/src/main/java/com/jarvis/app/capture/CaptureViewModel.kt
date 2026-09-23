@@ -80,9 +80,19 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         // instead of one lossy reminder. Only fires when a class event is found.
         val app = context.applicationContext as? com.jarvis.app.JarvisApp
         if (app != null) {
-            val captured = runCatching { com.jarvis.app.brain.MessageIntake.handle(app, "capture", capture.text) }.getOrDefault(emptyList())
-            if (captured.isNotEmpty()) return "Captured — " + captured.joinToString(" · ")
+            val read = runCatching { com.jarvis.app.brain.MessageIntake.handle(app, "capture", capture.text) }.getOrNull()
+            if (read != null && read.captured.isNotEmpty()) {
+                return "Captured — " + read.captured.joinToString(" · ") + read.notes.joinToString("") { " · $it" }
+            }
+            // A listing that only repeats his timetable (or names units he does not
+            // take) is read and said back — never saved as a reminder called
+            // "classes . COSC 428 SRPR 604 4:00 PM COSC SRP B01A".
+            if (read != null && read.notes.isNotEmpty()) return "Read it — " + read.notes.joinToString(" ")
         }
+        // A pasted message Jarvis could not place is not a reminder either: a
+        // reminder is one thing at one time, and a paragraph with three times in
+        // it is none. Say so, and keep nothing.
+        if (looksPasted(capture.text)) return "Read it — nothing in that message changes your timetable."
 
         val outbox = container.outbox
         val courseId = capture.unitCode?.let { units[it] }
@@ -162,6 +172,18 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     companion object {
+        /**
+         * A message pasted from a group rather than a line typed for Jarvis:
+         * several lines, several clock times, or several unit codes. What he
+         * types is one short thing; what a class rep posts is a paragraph.
+         */
+        fun looksPasted(text: String): Boolean {
+            val lines = text.lines().count { it.isNotBlank() }
+            val times = Regex("""\b\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)\b|\b(?:[01]?\d|2[0-3])[:.][0-5]\d\b""", RegexOption.IGNORE_CASE).findAll(text).count()
+            val units = Regex("""\b[A-Za-z]{4}\s?-?\s?\d{3}\b""").findAll(text).count()
+            return lines >= 3 || (times >= 2 && units >= 1) || (text.length > 160 && lines >= 2)
+        }
+
         /** "05:30" today, "tomorrow 05:30", "Friday 07:00" — the label after a save. */
         fun whenLabel(at: ZonedDateTime, now: ZonedDateTime): String {
             val clock = String.format(Locale.ROOT, "%02d:%02d", at.hour, at.minute)

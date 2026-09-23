@@ -6,6 +6,7 @@ import com.jarvis.app.data.local.LedgerRow
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -103,7 +104,8 @@ class LocalJarvisTest {
 
     @Test
     fun `a large one-off is named and kept out of the budget`() {
-        val fees = ledger(Triple(noon.minusDays(2), 19000.0, "paybill"), Triple(noon.minusHours(1), 50.0, "airtime"))
+        // Monday morning: the same week (the week starts Monday since 2026-09-23).
+        val fees = ledger(Triple(noon.minusHours(3), 19000.0, "paybill"), Triple(noon.minusHours(1), 50.0, "airtime"))
         val money = Money.summary(fees, noon, Budgets())
         assertEquals(50.0, money.today.spentKes, 0.001)
         assertEquals(50.0, money.week.spentKes, 0.001)
@@ -124,5 +126,16 @@ class LocalJarvisTest {
         assertEquals(463.03, p.effectiveKes!!, 0.001)
         assertEquals(0.0, p.fulizaOutstandingKes, 0.001)
         assertNull(LocalJarvis.decide(situation(money = Money.summary(rows, noon, Budgets())), emptyList()).let { if (it.action == "DO_NOTHING") null else it.action })
+    }
+
+    @Test
+    fun `a bedtime nag from 01-28 is not a card at 09-06`() {
+        val said = ZonedDateTime.of(2026, 9, 23, 1, 28, 0, 0, nairobi).toInstant().toEpochMilli()
+        val morning = ZonedDateTime.of(2026, 9, 23, 9, 6, 0, 0, nairobi).toInstant().toEpochMilli()
+        assertFalse(LocalJarvis.alertFresh("SLEEP_NOW", said, morning))
+        // While it is being re-said every quarter hour, it is still true.
+        assertTrue(LocalJarvis.alertFresh("SLEEP_NOW", said, said + 14 * 60_000L))
+        // A money fact holds for the day.
+        assertTrue(LocalJarvis.alertFresh("FINANCIAL_WARNING", said, said + 6 * 60 * 60_000L))
     }
 }

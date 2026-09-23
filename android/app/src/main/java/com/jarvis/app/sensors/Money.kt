@@ -1,6 +1,8 @@
 package com.jarvis.app.sensors
 
 import com.jarvis.app.data.local.LedgerRow
+import java.time.DayOfWeek
+import java.time.temporal.TemporalAdjusters
 import java.time.ZonedDateTime
 
 /**
@@ -86,11 +88,77 @@ object Money {
         return Position(balance, balanceAt, fuliza, due)
     }
 
+    /**
+     * The week he budgets by starts on Monday (Brian, 2026-09-23: "a week
+     * starts on Monday"). It was a rolling seven days, so on a Wednesday the
+     * "week" still held last Thursday's rent-sized paybills and read 338 %.
+     */
+    fun weekStart(now: ZonedDateTime): ZonedDateTime =
+        now.toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).atStartOfDay(now.zone)
+
+    /**
+     * The codes a reversal gave back. Safaricom names the original in the
+     * reversal ("Reversal of transaction UIH896NYZX ..."), which the parser
+     * keeps as the reversal's counterparty; failing that, the reversal cancels
+     * the latest spend of the same amount in the day before it.
+     */
+    fun reversedCodes(rows: List<LedgerRow>): Set<String> {
+        val out = mutableSetOf<String>()
+        for (rev in rows.filter { it.kind == "reversal" }) {
+            val named = rev.counterparty?.takeIf { c -> rows.any { it.code == c } }
+            val match =
+                named
+                    ?: rows
+                        .filter { it.direction == "out" && it.code !in out && it.at <= rev.at && rev.at - it.at <= 24 * 60 * 60_000L && kotlin.math.abs(it.amountKes - rev.amountKes) < 0.01 }
+                        .maxByOrNull { it.at }
+                        ?.code
+            match?.let { out += it }
+        }
+        return out
+    }
+
+    /**
+     * One M-Pesa code can arrive in two messages (2026-09-23): Safaricom sends
+     * the purchase ("Ksh112.00 paid to …") and the Fuliza notice ("Fuliza
+     * M-PESA amount is Ksh82.97 …") under the same code. The ledger kept the
+     * first and ignored the second, so when the Fuliza notice won the race
+     * the purchase vanished — spending undercounted, every Fuliza day.
+     *
+     * The merged row is the purchase, carrying the debt the Fuliza notice
+     * named. Returns the row to store, or null when nothing changes.
+     */
+    fun merge(existing: LedgerRow?, incoming: LedgerRow): LedgerRow? {
+        if (existing == null) return incoming
+        if (existing == incoming) return null
+        val existingIsDraw = existing.kind == "fuliza"
+        val incomingIsDraw = incoming.kind == "fuliza"
+        return when {
+            existingIsDraw && !incomingIsDraw && incoming.direction == "out" ->
+                incoming.copy(
+                    balanceKes = incoming.balanceKes ?: 0.0,
+                    fulizaOutstandingKes = incoming.fulizaOutstandingKes ?: existing.fulizaOutstandingKes,
+                    fulizaDue = incoming.fulizaDue ?: existing.fulizaDue,
+                    feeKes = incoming.feeKes ?: existing.feeKes,
+                )
+            !existingIsDraw && incomingIsDraw && existing.direction == "out" -> {
+                val merged =
+                    existing.copy(
+                        balanceKes = existing.balanceKes ?: 0.0,
+                        fulizaOutstandingKes = existing.fulizaOutstandingKes ?: incoming.fulizaOutstandingKes,
+                        fulizaDue = existing.fulizaDue ?: incoming.fulizaDue,
+                    )
+                merged.takeIf { it != existing }
+            }
+            else -> null
+        }
+    }
+
     fun summary(rows: List<LedgerRow>, now: ZonedDateTime, budgets: Budgets): MoneySummary {
         val dayStart = now.toLocalDate().atStartOfDay(now.zone)
-        val weekStart = dayStart.minusDays(6) // a rolling seven days, today included
+        val weekStart = weekStart(now)
         val oneOffAbove = budgets.dailyKes * ONE_OFF_MULTIPLE
-        val spend = rows.filter { isSpend(it) }
+        val reversed = reversedCodes(rows)
+        val spend = rows.filter { isSpend(it) && it.code !in reversed }
         val week = spend.filter { it.at >= weekStart.toInstant().toEpochMilli() }
         val oneOffs = week.filter { it.amountKes >= oneOffAbove }.sortedByDescending { it.at }
         val counted = week.filter { it.amountKes < oneOffAbove }

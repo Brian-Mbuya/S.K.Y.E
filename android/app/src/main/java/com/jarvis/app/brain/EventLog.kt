@@ -61,6 +61,8 @@ object EventType {
     const val PREDICTION_CREATED = "PredictionCreated"
     const val PREDICTION_CONFIRMED = "PredictionConfirmed"
     const val PREDICTION_WRONG = "PredictionWrong"
+    /** A button on the watch did something: dismissed an alarm, asked what is next. */
+    const val WATCH_ACTION = "WatchAction"
 }
 
 /**

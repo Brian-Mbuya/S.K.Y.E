@@ -325,6 +325,17 @@ data class PlanInputs(
     val choreDoneOn: Map<String, LocalDate> = emptyMap(),
     /** The dates a gym session was actually done, so a missed one carries forward. */
     val gymDoneDates: Set<LocalDate> = emptySet(),
+    /**
+     * Every assessment ahead, as (when, "COSC 451 CAT"). Revision on a day is for
+     * the nearest one still *after* that block — worked out per day, so Thursday's
+     * block never says "(CAT tomorrow)" about Thursday's own CAT (2026-09-23).
+     */
+    val assessments: List<Pair<java.time.LocalDateTime, String>> = emptyList(),
+    /**
+     * Timed things that are not classes — an online class's reminder, a form
+     * closing — per day, as (start, end). Revision is never planned on top of them.
+     */
+    val busy: Map<LocalDate, List<Pair<LocalTime, LocalTime>>> = emptyMap(),
 )
 
 data class RoutineItem(
@@ -501,6 +512,8 @@ object RoutinePlanner {
         choreDoneOn: Map<String, LocalDate> = emptyMap(),
         gymDoneDates: Set<LocalDate> = emptySet(),
         today: LocalDate = day,
+        assessments: List<Pair<java.time.LocalDateTime, String>> = emptyList(),
+        busyExtra: List<Pair<LocalTime, LocalTime>> = emptyList(),
     ): List<RoutineItem> {
         if (!routine.enabled) return emptyList()
 
@@ -565,6 +578,10 @@ object RoutinePlanner {
             )
         }
 
+        // The assessment itself is busy (two hours from its start), and so is any
+        // timed thing that is not a class — an online class, a form closing.
+        val sitting =
+            assessments.filter { it.first.toLocalDate() == day }.map { it.first.toLocalTime() to minOf(it.first.toLocalTime().plusHours(2), LocalTime.of(23, 59)) }
         val taken =
             listOfNotNull(
                 gym,
@@ -572,13 +589,22 @@ object RoutinePlanner {
                     wake?.let { it to it.plusMinutes(delay.toLong()) }
                 },
                 supper?.let { it to it.plusMinutes(60) },
-            )
+            ) + sitting + busyExtra
 
         val revision = revisionWindow(routine, slots, day, zone, taken)
         revision?.let {
+            // What this block is for: the nearest assessment still ahead of it,
+            // said relative to *this* day.
+            val blockEnd = day.atTime(it.second)
+            val ahead =
+                assessments
+                    .filter { (whenAt, _) -> whenAt.isAfter(blockEnd) && whenAt.toLocalDate().isBefore(day.plusDays(22)) }
+                    .minByOrNull { it.first }
+                    ?.let { (whenAt, label) -> "$label ${relativeDay(day, whenAt.toLocalDate())}" }
+            val purpose = if (assessments.isNotEmpty()) ahead else focus
             items += RoutineItem(
                 key = "revision",
-                title = if (focus == null) "Revision" else "Revision — $focus",
+                title = if (purpose == null) "Revision" else "Revision — $purpose",
                 start = at(it.first),
                 end = at(it.second),
                 place = routine.places["revision"],
@@ -657,6 +683,16 @@ object RoutinePlanner {
             if (done) pointer++
         }
         return null
+    }
+
+    /** "(today)", "(tomorrow)", "(in 3 days)" — from the day the block is on, not from now. */
+    fun relativeDay(from: LocalDate, to: LocalDate): String {
+        val days = java.time.temporal.ChronoUnit.DAYS.between(from, to)
+        return when (days) {
+            0L -> "today"
+            1L -> "tomorrow"
+            else -> "in $days days"
+        }.let { "($it)" }
     }
 
     /** The first gap of at least [minutes] between [from] and [until] that [blocks] leave. */

@@ -1,5 +1,7 @@
 package com.jarvis.app.watch
 
+import java.time.LocalDateTime
+import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.util.UUID
 
@@ -15,6 +17,13 @@ import java.util.UUID
  * Frame: `FE EA (0x20|size_hi) size_lo CMD payload…` where `size` is the whole
  * packet length (minimum 5, no payload) and there is no checksum on V2.
  * Commands go to [DATA_OUT] (0xFEE2); replies notify on [DATA_IN] (0xFEE3).
+ *
+ * 2026-09-23, from the Dell against the watch itself: the link runs at the
+ * default ATT MTU (23), so a packet longer than 20 bytes goes as consecutive
+ * 20-byte fragments — the watch reassembles by the length in the header. A
+ * notification is `type, "Sender:message"` (the watch splits at the first
+ * colon); the watch answers the classic alarm query with 0xF9, so alarms are
+ * left alone. Read live: face #7, heart rate every 5 min, 10 000-step goal.
  */
 object Moyoung {
     private fun u(short: String): UUID = UUID.fromString("0000$short-0000-1000-8000-00805f9b34fb")
@@ -32,7 +41,10 @@ object Moyoung {
     val BATTERY_LEVEL: UUID = u("2a19")
     val CCCD: UUID = u("2902") // client characteristic config, to enable notifications
 
-    // Commands (verified: FIND_WATCH and TRIGGER_HEART_RATE round-tripped live).
+    /** Bytes a single write may carry at the default MTU (23 − 3). */
+    const val DEFAULT_CHUNK = 20
+
+    // Commands (verified live: FIND_WATCH, TRIGGER_HEART_RATE and the queries).
     const val CMD_FIND_WATCH = 0x61
     const val CMD_FIND_PHONE = 0x62
     const val CMD_TRIGGER_HEART_RATE = 0x6D
@@ -41,6 +53,28 @@ object Moyoung {
     const val CMD_SYNC_TIME = 0x31
     const val CMD_SYNC_SLEEP_STEP = 0x33
     const val CMD_SEND_NOTIFICATION = 0x41
+    const val CMD_SET_MUSIC_INFO = 0x44
+    const val CMD_SET_WEATHER_LOCATION = 0x45
+    const val CMD_NOTIFY_WEATHER_CHANGE = 0x64
+    const val CMD_SWITCH_CAMERA_VIEW = 0x66
+    const val CMD_NOTIFY_PHONE_OPERATION = 0x67
+    const val CMD_SET_MUSIC_STATE = 0x7B
+    const val CMD_ADVANCED_QUERY = 0xB9
+    const val ARG_ADVANCED_SET_CALENDAR = 0x08
+
+    // Notification icons. "Other apps" is switched off on Brian's watch (query 44 → 0),
+    // so Jarvis speaks under the SMS icon, which is on.
+    const val NOTIFY_SMS = 1
+    const val NOTIFY_OTHER = 11
+
+    /** What the music screen's buttons send (CMD_NOTIFY_PHONE_OPERATION). */
+    enum class Operation(val code: Int) {
+        PLAY_PAUSE(0), PREVIOUS(1), NEXT(2), REJECT_CALL(3), VOLUME_UP(4), VOLUME_DOWN(5), PLAY(6), PAUSE(7);
+
+        companion object {
+            fun of(code: Int): Operation? = entries.firstOrNull { it.code == code }
+        }
+    }
 
     /** Build a framed packet for [cmd] with an optional [payload]. */
     fun packet(cmd: Int, payload: ByteArray = ByteArray(0)): ByteArray {
@@ -54,6 +88,52 @@ object Moyoung {
         ) + payload
     }
 
+    /** A packet as the writes that carry it: consecutive [chunk]-byte pieces, in order. */
+    fun fragments(packet: ByteArray, chunk: Int = DEFAULT_CHUNK): List<ByteArray> {
+        require(chunk > 0)
+        return (packet.indices step chunk).map { packet.copyOfRange(it, minOf(it + chunk, packet.size)) }
+    }
+
+    /** The whole length a frame says it has, from its first fragment; null if it is not a frame. */
+    fun frameLength(first: ByteArray): Int? {
+        if (first.size < 4 || first[0] != 0xFE.toByte() || first[1] != 0xEA.toByte()) return null
+        val b2 = first[2].toInt() and 0xFF
+        val high = if (b2 >= 0x20) b2 - 0x20 else 0
+        return (high shl 8) or (first[3].toInt() and 0xFF)
+    }
+
+    /** Joins the watch's fragments back into packets, by the length in each header. */
+    class Reassembler {
+        private var buffer = ByteArray(0)
+        private var need = 0
+
+        /** Feed one notification; returns the packets it completed (usually zero or one). */
+        fun push(fragment: ByteArray): List<ByteArray> {
+            val out = mutableListOf<ByteArray>()
+            var data = fragment
+            while (data.isNotEmpty()) {
+                if (buffer.isEmpty()) {
+                    val length = frameLength(data) ?: return out.also { reset() } // not a frame: drop it
+                    if (length < 5) return out.also { reset() }
+                    need = length
+                }
+                val take = minOf(need - buffer.size, data.size)
+                buffer += data.copyOfRange(0, take)
+                data = data.copyOfRange(take, data.size)
+                if (buffer.size >= need) {
+                    out += buffer
+                    reset()
+                }
+            }
+            return out
+        }
+
+        private fun reset() {
+            buffer = ByteArray(0)
+            need = 0
+        }
+    }
+
     /** Make the watch vibrate/ring — "find my watch". Verified live (`FE EA 20 05 61`). */
     fun findWatch(): ByteArray = packet(CMD_FIND_WATCH)
 
@@ -63,37 +143,89 @@ object Moyoung {
     /** Ask the watch to sync its stored steps + sleep. */
     fun syncSleepAndStep(): ByteArray = packet(CMD_SYNC_SLEEP_STEP)
 
-    /** Set the watch's clock: 4-byte big-endian epoch seconds + a timezone-offset byte (hours). */
+    /**
+     * The watch keeps its clock in GMT+8 whatever the phone's zone: a moment is
+     * sent as the local wall-clock time *read as if* it were GMT+8.
+     */
+    fun watchTime(local: LocalDateTime): Long = local.toEpochSecond(ZoneOffset.ofHours(8))
+
+    /** Set the watch's clock: 4-byte big-endian watch time, then the (ignored) zone byte 8. */
     fun syncTime(now: ZonedDateTime): ByteArray {
-        val epoch = now.toEpochSecond()
-        val tzHours = now.offset.totalSeconds / 3600
+        val t = watchTime(now.toLocalDateTime())
         val payload =
             byteArrayOf(
-                ((epoch ushr 24) and 0xFF).toByte(),
-                ((epoch ushr 16) and 0xFF).toByte(),
-                ((epoch ushr 8) and 0xFF).toByte(),
-                (epoch and 0xFF).toByte(),
-                (tzHours and 0xFF).toByte(),
+                ((t ushr 24) and 0xFF).toByte(),
+                ((t ushr 16) and 0xFF).toByte(),
+                ((t ushr 8) and 0xFF).toByte(),
+                (t and 0xFF).toByte(),
+                8,
             )
         return packet(CMD_SYNC_TIME, payload)
     }
 
-    /** Push a short notification to the wrist: one app-type byte, then UTF-8 text (best-effort format). */
-    fun notification(text: String, appType: Int = 0): ByteArray {
-        val body = text.take(120).toByteArray(Charsets.UTF_8)
-        return packet(CMD_SEND_NOTIFICATION, byteArrayOf((appType and 0xFF).toByte()) + body)
+    /**
+     * A notification on the wrist: the icon byte, then "Sender:message" — the
+     * watch shows the part before the first colon as who it is from, so a colon
+     * in the sender is replaced. Kept short: the wrist is a glance.
+     */
+    fun notification(sender: String, text: String, type: Int = NOTIFY_SMS): ByteArray {
+        val who = sender.replace(':', ';').take(24)
+        val body = "$who:${text.replace('\n', ' ').take(160)}".toByteArray(Charsets.UTF_8)
+        return packet(CMD_SEND_NOTIFICATION, byteArrayOf((type and 0xFF).toByte()) + body)
     }
 
-    /** What the watch said back. */
+    /** The music screen's title line — Jarvis's status line on the wrist. */
+    fun musicTrack(text: String): ByteArray = packet(CMD_SET_MUSIC_INFO, byteArrayOf(0) + text.take(40).toByteArray(Charsets.UTF_8))
+
+    /** The music screen's second line. */
+    fun musicArtist(text: String): ByteArray = packet(CMD_SET_MUSIC_INFO, byteArrayOf(1) + text.take(40).toByteArray(Charsets.UTF_8))
+
+    /** Whether the music screen shows "playing" — the status line is only drawn while it does. */
+    fun musicState(playing: Boolean): ByteArray = packet(CMD_SET_MUSIC_STATE, byteArrayOf(if (playing) 1 else 0))
+
+    /** The weather screen's place name, which some faces print under the clock. */
+    fun weatherLocation(text: String): ByteArray = packet(CMD_SET_WEATHER_LOCATION, text.take(24).toByteArray(Charsets.UTF_8))
+
+    /** Calendar (experimental — unverified on the Watch 5 Max, off by default): clear the list. */
+    fun calendarClear(): ByteArray = packet(CMD_ADVANCED_QUERY, byteArrayOf(ARG_ADVANCED_SET_CALENDAR.toByte(), 0x06))
+
+    /** Calendar: item [index] (0..11) with its title, start/end clock and start as watch time, little-endian. */
+    fun calendarItem(index: Int, title: String, start: LocalDateTime, end: LocalDateTime): ByteArray {
+        val t = title.take(30).toByteArray(Charsets.UTF_8)
+        val w = watchTime(start)
+        val tail =
+            byteArrayOf(
+                start.hour.toByte(), start.minute.toByte(), end.hour.toByte(), end.minute.toByte(),
+                (w and 0xFF).toByte(), ((w ushr 8) and 0xFF).toByte(), ((w ushr 16) and 0xFF).toByte(), ((w ushr 24) and 0xFF).toByte(),
+            )
+        return packet(CMD_ADVANCED_QUERY, byteArrayOf(ARG_ADVANCED_SET_CALENDAR.toByte(), 0x00, index.toByte(), t.size.toByte()) + t + tail)
+    }
+
+    /** Calendar: the list is complete. */
+    fun calendarFinished(): ByteArray = packet(CMD_ADVANCED_QUERY, byteArrayOf(ARG_ADVANCED_SET_CALENDAR.toByte(), 0x05))
+
+    /** What the watch said back, or did. */
     sealed interface Reply {
         /** A measured heart rate, or null when the watch reports no reading (not on the wrist). */
         data class HeartRate(val bpm: Int?) : Reply
+
+        /** The "find my phone" button — Jarvis answers with what is next. */
+        data object FindPhone : Reply
+
+        /** A button on the music screen. */
+        data class PhoneOperation(val operation: Operation?, val code: Int) : Reply
+
+        /** The camera button (the remote shutter screen). */
+        data object Camera : Reply
+
+        /** The watch asks for the weather again (after a workout, or opening that screen). */
+        data object WeatherRequest : Reply
 
         /** Anything Jarvis does not parse yet — kept so the log can grow the protocol. */
         data class Unknown(val cmd: Int, val payload: ByteArray) : Reply
     }
 
-    /** Parse a [DATA_IN] notification. Returns null if it is not a MoYoung frame. */
+    /** Parse a complete [DATA_IN] packet (see [Reassembler]). Returns null if it is not a MoYoung frame. */
     fun parse(data: ByteArray): Reply? {
         if (data.size < 5) return null
         if (data[0] != 0xFE.toByte() || data[1] != 0xEA.toByte()) return null
@@ -102,6 +234,13 @@ object Moyoung {
         return when (cmd) {
             CMD_TRIGGER_HEART_RATE, CMD_TIMED_HEART_RATE ->
                 Reply.HeartRate(payload.firstOrNull()?.let { it.toInt() and 0xFF }?.takeIf { it in 1..250 })
+            CMD_FIND_PHONE -> Reply.FindPhone
+            CMD_NOTIFY_PHONE_OPERATION -> {
+                val code = payload.firstOrNull()?.toInt()?.and(0xFF) ?: -1
+                Reply.PhoneOperation(Operation.of(code), code)
+            }
+            CMD_SWITCH_CAMERA_VIEW -> Reply.Camera
+            CMD_NOTIFY_WEATHER_CHANGE -> Reply.WeatherRequest
             else -> Reply.Unknown(cmd, payload)
         }
     }

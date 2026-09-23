@@ -21,10 +21,10 @@ import java.util.Locale
  * pinned on the JVM.
  */
 object MessageIntel {
-    enum class Kind { RESCHEDULE, CANCELLED, VENUE, EXTRA, ONLINE_CLASS, CAT, ASSIGNMENT, GROUP_WORK, DEADLINE }
+    enum class Kind { RESCHEDULE, CANCELLED, VENUE, EXTRA, ONLINE_CLASS, CAT, ASSIGNMENT, GROUP_WORK, DEADLINE, LISTING }
 
-    /** What accepting the notice creates. */
-    enum class Action { SCHEDULE_CHANGE, ASSESSMENT, TASK, REMINDER }
+    /** What accepting the notice creates. [NOTE] creates nothing — it is what Jarvis read, said back. */
+    enum class Action { SCHEDULE_CHANGE, ASSESSMENT, TASK, REMINDER, NOTE }
 
     data class Notice(
         val kind: Kind,
@@ -36,9 +36,24 @@ object MessageIntel {
         val venue: String?,
         val source: String,
         val confidence: Double,
+        /** A meeting link the message carried (Meet, Zoom, Teams) — the reminder's Join button. */
+        val link: String? = null,
+        /** For a reminder about an event: how long before [at] it should ring. */
+        val leadMinutes: Long = 0,
+        /** A listing's change, already worked out line by line ([ClassListing]). */
+        val change: ScheduleChange? = null,
     )
 
-    private val ONLINE = Regex("""\b(online|virtual|zoom|google meet|gmeet|teams|e-?learning)\b""")
+    private val ONLINE = Regex("""\b(online|virtual|zoom|google meet|gmeet|teams|e-?learning)\b|meet\.google\.com|zoom\.us/|teams\.microsoft\.com""")
+    val LINK = Regex("""https?://(?:meet\.google\.com/[a-z0-9-]+|[\w.-]*zoom\.us/[^\s]+|teams\.microsoft\.com/[^\s]+|meet\.jit\.si/[^\s]+)""", RegexOption.IGNORE_CASE)
+    /** Words that make a time in a message the start of something he joins. */
+    val JOIN = Regex("""\b(join|kujoin|joining|start|starts|starting|begin|begins|class|lecture|session)\b""")
+
+    /** How long before an online class Jarvis rings — enough to open the link, not so long it is forgotten. */
+    const val ONLINE_LEAD_MINUTES = 10L
+
+    /** How long before a hard deadline ("respond by 4pm", "form closes 5:45") Jarvis rings. */
+    const val DEADLINE_LEAD_MINUTES = 30L
     private val CLASS_WORD = Regex("""\b(class|lecture|lesson|session)\b""")
     private val CAT = Regex("""\b(cat\s?\d?|\bc\.a\.t\b|test|quiz|exam|assessment)\b""")
     private val ASSIGNMENT = Regex("""\b(assignment|hand ?in|submit|submission|due|task|write[- ]?up|report)\b""")
@@ -51,13 +66,36 @@ object MessageIntel {
      * Every notice a message carries, most confident first. A pasted timetable
      * listing that only repeats the known schedule yields nothing (correct).
      */
-    fun read(title: String, text: String, slots: List<CachedSlot>, today: LocalDate, source: String = title): List<Notice> {
+    fun read(
+        title: String,
+        text: String,
+        slots: List<CachedSlot>,
+        today: LocalDate,
+        source: String = title,
+        /** Every unit he takes — the courses, not only the ones with a slot (COSC 473 has none). */
+        myUnits: Set<String> = emptySet(),
+        /** A meeting link seen in the same conversation a moment ago ("link, then 'we start at 11am'"). */
+        recentLink: String? = null,
+    ): List<Notice> {
         val low = text.lowercase(Locale.ROOT)
-        val units = slots.map { it.courseCode.uppercase(Locale.ROOT) }.toSet()
+        val units = slots.map { it.courseCode.uppercase(Locale.ROOT) }.toSet() + myUnits.map { it.uppercase(Locale.ROOT) }
+        val out = mutableListOf<Notice>()
+
+        // 0) A class rep's listing: each line checked against his timetable. Only
+        //    a real change becomes a card; the rest is said back, never saved.
+        ClassListing.read(text, today, slots, units)?.let { reading ->
+            for (c in reading.changes(source, trim(text))) {
+                val kind = when (c.kind) { ScheduleChange.Kind.VENUE -> Kind.VENUE; ScheduleChange.Kind.EXTRA -> Kind.EXTRA; else -> Kind.RESCHEDULE }
+                out += Notice(kind, Action.SCHEDULE_CHANGE, c.unit, c.headline.removeSuffix("?"), c.excerpt, c.time?.let { LocalDateTime.of(c.date, it) }, c.venue, source.take(60), c.confidence, change = c)
+            }
+            out += Notice(Kind.LISTING, Action.NOTE, null, reading.summary, trim(text), null, null, source.take(60), 0.9)
+            return out
+        }
+
         val unit = unitIn(low, units) ?: unitIn(title.lowercase(Locale.ROOT), units)
         val parsed = CaptureParser.parse(text, today, units)
         val at = parsed?.let { p -> p.date?.let { d -> LocalDateTime.of(d, p.time ?: LocalTime.of(8, 0)) } ?: p.time?.let { LocalDateTime.of(today, it) } }
-        val out = mutableListOf<Notice>()
+        val link = LINK.find(text)?.value ?: recentLink?.takeIf { parsed?.time != null && JOIN.containsMatchIn(low) }
 
         // 1) A timetable change is the strongest signal — reuse the pinned detector.
         ClassChanges.detect(title, text, slots, today, source)?.let { c ->
@@ -72,9 +110,18 @@ object MessageIntel {
             out += Notice(kind, action, c.unit, c.headline.removeSuffix("?"), c.excerpt, c.time?.let { LocalDateTime.of(c.date, it) }, c.venue, source.take(60), c.confidence)
         }
 
-        // 2) Online class — a class that meets somewhere other than a room.
-        if (ONLINE.containsMatchIn(low) && CLASS_WORD.containsMatchIn(low) && unit != null && out.none { it.kind == Kind.RESCHEDULE || it.kind == Kind.EXTRA }) {
-            out += Notice(Kind.ONLINE_CLASS, Action.REMINDER, unit, "$unit — online class", trim(text), at, null, source.take(60), 0.7)
+        // 2) Online class — a class that meets somewhere other than a room: named
+        //    ("COSC 472 online class at 9"), or a meeting link with a start time
+        //    (the link, then "we start at exactly 11am"). It rings before, not at,
+        //    the start, and carries the link.
+        // A bare link is not an event (it is remembered for the next message);
+        // a link counts once it comes with a time, or a unit names the class.
+        val onlineNamed = ONLINE.containsMatchIn(low) && (CLASS_WORD.containsMatchIn(low) || link != null) && (unit != null || (link != null && at != null))
+        val linkedStart = link != null && parsed?.time != null && JOIN.containsMatchIn(low)
+        if ((onlineNamed || linkedStart) && out.none { it.kind == Kind.RESCHEDULE || it.kind == Kind.EXTRA }) {
+            val name = unit?.let { "$it online class" } ?: "Online class"
+            val clock = at?.toLocalTime()?.let { " at " + "%02d:%02d".format(it.hour, it.minute) } ?: ""
+            out += Notice(Kind.ONLINE_CLASS, Action.REMINDER, unit, name + clock, trim(text), at, null, source.take(60), if (unit != null) 0.75 else 0.65, link = link, leadMinutes = ONLINE_LEAD_MINUTES)
         }
 
         // 3) CAT / exam that the timetable detector did not already catch.
@@ -98,7 +145,8 @@ object MessageIntel {
 
         // 6) A hard deadline / form — a reminder at the time.
         if (DEADLINE.containsMatchIn(low) && parsed?.time != null && out.none { it.action == Action.REMINDER }) {
-            out += Notice(Kind.DEADLINE, Action.REMINDER, unit, deadlineLabel(low), trim(text), at, null, source.take(60), 0.6)
+            val clock = at?.toLocalTime()?.let { " by " + "%02d:%02d".format(it.hour, it.minute) } ?: ""
+            out += Notice(Kind.DEADLINE, Action.REMINDER, unit, deadlineLabel(low) + clock, trim(text), at, null, source.take(60), 0.6, link = LINK.find(text)?.value, leadMinutes = DEADLINE_LEAD_MINUTES)
         }
 
         return out.distinctBy { it.kind to it.unit }.sortedByDescending { it.confidence }

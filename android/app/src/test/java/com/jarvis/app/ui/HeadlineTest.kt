@@ -197,4 +197,21 @@ class HeadlineTest {
         val next = Headlines.classes(listOf(week[0]), mondayEvening).single()
         assertEquals(mondayEvening.plusWeeks(1).toLocalDate(), next.start.toLocalDate())
     }
+
+    @Test
+    fun `a deadline title names its unit once`() {
+        fun a(kind: String, title: String?) = CachedAssessment("a", "COSC 451", kind, title, "2026-09-24", "10:00", null)
+        // It was "COSC 451 cat COSC 451 CAT/t…".
+        assertEquals("COSC 451 CAT/test Thursday at 10:00", Headlines.deadlineTitle(a("cat", "COSC 451 CAT/test Thursday at 10:00?")))
+        assertEquals("COSC 451 CAT", Headlines.deadlineTitle(a("cat", null)))
+        assertEquals("COSC 451 CAT 2", Headlines.deadlineTitle(a("cat", "CAT 2")))
+        assertEquals("COSC 451 Assignment Normalisation notes", Headlines.deadlineTitle(a("assignment", "Normalisation notes")))
+    }
+
+    @Test
+    fun `a reminder row shows its words, not the meeting link riding in them`() {
+        val row = ReminderEventEntity("local:x", 1, "reminder", "reminders", sunday.plusHours(1).toInstant().toEpochMilli(), "COSC 472 online class at 09:00 · https://meet.google.com/awn-qxpj-dbs", "Reminder", true, "jarvis://today")
+        assertEquals("COSC 472 online class at 09:00", Headlines.reminders(listOf(row), sunday).single().title)
+        assertEquals("https://meet.google.com/awn-qxpj-dbs", com.jarvis.app.brain.Links.find(row.title, row.body))
+    }
 }

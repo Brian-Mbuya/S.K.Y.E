@@ -57,7 +57,9 @@ class SensorStore(private val context: Context) {
     private val lastPlaceAtKey = longPreferencesKey("last_place_at")
     private val whitelistAskedKey = booleanPreferencesKey("battery_whitelist_asked")
     private val shownNudgesKey = stringPreferencesKey("shown_nudges")
-    private val backfillAtKey = longPreferencesKey("mpesa_backfill_at")
+    // v2 (2026-09-23): a new key, so the first run after the ledger learned to
+    // merge a purchase with its Fuliza notice re-reads the inbox and repairs them.
+    private val backfillAtKey = longPreferencesKey("mpesa_backfill_at_v2")
     private val dailyBudgetKey = doublePreferencesKey("budget_daily_kes")
     private val weeklyBudgetKey = doublePreferencesKey("budget_weekly_kes")
     private val ringtoneKey = stringPreferencesKey("alarm_ringtone")
@@ -243,6 +245,67 @@ class SensorStore(private val context: Context) {
     }
 
     val nagsEnabled: Flow<Boolean> = context.sensorStore.data.map { it[nagsKey] ?: true }
+
+    // --- the wrist (2026-09-23) -------------------------------------------------------
+
+    private val brainUploadKey = longPreferencesKey("brain_upload_at")
+    private val placeFixesKey = stringPreferencesKey("place_fixes")
+
+    /**
+     * Where each named place actually is, learned (2026-09-23): a sharp fix taken
+     * while the phone is on a Wi-Fi he named. Up to twelve per place; the mean is
+     * the place's centre. Nothing is assumed — only what the phone saw. It gives
+     * the walking-time ceiling ([com.jarvis.app.brain.PlaceAreas.priors]) for
+     * places he never pinned on a map.
+     */
+    suspend fun learnedPlaces(): List<NamedSpot> =
+        decodePlaceFixes(context.sensorStore.data.map { it[placeFixesKey] }.first()).mapNotNull { (place, fixes) ->
+            if (fixes.size < 2) return@mapNotNull null
+            NamedSpot("learned · ${place.lowercase()}", fixes.map { it.first }.average(), fixes.map { it.second }.average(), 120, place)
+        }
+
+    suspend fun learnPlaceFix(place: String, lat: Double, lon: Double) {
+        context.sensorStore.edit { p ->
+            val all = decodePlaceFixes(p[placeFixesKey]).toMutableMap()
+            all[place] = ((all[place] ?: emptyList()) + (lat to lon)).takeLast(12)
+            p[placeFixesKey] =
+                JSONObject().apply {
+                    all.forEach { (k, v) -> put(k, JSONArray().apply { v.forEach { (a, b) -> put(JSONArray().apply { put(a); put(b) }) } }) }
+                }.toString()
+        }
+    }
+
+    private fun decodePlaceFixes(raw: String?): Map<String, List<Pair<Double, Double>>> =
+        runCatching {
+            val o = JSONObject(raw ?: return emptyMap())
+            o.keys().asSequence().associateWith { k ->
+                val arr = o.getJSONArray(k)
+                (0 until arr.length()).map { i -> arr.getJSONArray(i).let { it.getDouble(0) to it.getDouble(1) } }
+            }
+        }.getOrDefault(emptyMap())
+
+    suspend fun brainUploadAt(): Long? = context.sensorStore.data.map { it[brainUploadKey] }.first()
+
+    suspend fun setBrainUploadAt(millis: Long) {
+        context.sensorStore.edit { it[brainUploadKey] = millis }
+    }
+
+    private val wristStatusKey = booleanPreferencesKey("wrist_status_line")
+    private val watchLinkKey = booleanPreferencesKey("watch_link_service")
+
+    /** Whether the watch's music screen carries Jarvis's status line. On unless he turns it off. */
+    suspend fun wristStatusOn(): Boolean = context.sensorStore.data.map { it[wristStatusKey] ?: true }.first()
+
+    suspend fun setWristStatus(on: Boolean) {
+        context.sensorStore.edit { it[wristStatusKey] = on }
+    }
+
+    /** Whether a quiet foreground service keeps the watch link (and Jarvis) alive. On unless he turns it off. */
+    val watchLinkOn: Flow<Boolean> = context.sensorStore.data.map { it[watchLinkKey] ?: true }
+
+    suspend fun setWatchLink(on: Boolean) {
+        context.sensorStore.edit { it[watchLinkKey] = on }
+    }
 
     suspend fun setNagsEnabled(on: Boolean) {
         context.sensorStore.edit { it[nagsKey] = on }

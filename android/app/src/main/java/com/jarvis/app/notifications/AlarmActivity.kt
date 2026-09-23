@@ -67,7 +67,8 @@ class AlarmActivity : ComponentActivity() {
         val mode = intent.getStringExtra(EXTRA_MODE) ?: MODE_ALARM
         val id = intent.getStringExtra(ReminderScheduler.EXTRA_ID).orEmpty()
         val title = intent.getStringExtra(ReminderScheduler.EXTRA_TITLE).orEmpty().ifBlank { "Reminder" }
-        val body = intent.getStringExtra(ReminderScheduler.EXTRA_BODY).orEmpty()
+        val body = intent.getStringExtra(ReminderScheduler.EXTRA_BODY).orEmpty().takeUnless { it == "Reminder" }.orEmpty()
+        val link = intent.getStringExtra(EXTRA_LINK)
         val alarm = mode == MODE_ALARM || mode == MODE_WAKE
 
         // Over the lock screen, screen on, like the clock app.
@@ -131,7 +132,15 @@ class AlarmActivity : ComponentActivity() {
                             when {
                                 mode == MODE_WAKE -> BigButton("I'm up", accent = true) { AlarmService.stop(this@AlarmActivity); finish() }
                                 alarm -> {
-                                    BigButton("Dismiss", accent = true) { AlarmService.stop(this@AlarmActivity); finish() }
+                                    // An online class: Join stops the ringing and opens the meeting.
+                                    link?.let { url ->
+                                        BigButton("Join", accent = true) {
+                                            AlarmService.stop(this@AlarmActivity)
+                                            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                            finish()
+                                        }
+                                    }
+                                    BigButton("Dismiss", accent = link == null) { AlarmService.stop(this@AlarmActivity); finish() }
                                     BigButton("Snooze ${ReminderScheduler.SNOOZE_MINUTES} min", accent = false) {
                                         AlarmService.snooze(this@AlarmActivity)
                                         finish()
@@ -181,12 +190,13 @@ class AlarmActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_MODE = "mode"
+        private const val EXTRA_LINK = "link"
         private const val MODE_ALARM = AlarmService.MODE_ALARM
         private const val MODE_NUDGE = "nudge"
         private const val MODE_WAKE = AlarmService.MODE_WAKE
 
         /** The page for something [AlarmService] is ringing. */
-        fun pageIntent(context: Context, id: String, mode: String, title: String, body: String): Intent =
+        fun pageIntent(context: Context, id: String, mode: String, title: String, body: String, link: String? = null): Intent =
             Intent(context, AlarmActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_USER_ACTION
                 data = Uri.parse("jarvis://alarm-page/$id")
@@ -194,6 +204,7 @@ class AlarmActivity : ComponentActivity() {
                 putExtra(ReminderScheduler.EXTRA_ID, id)
                 putExtra(ReminderScheduler.EXTRA_TITLE, title)
                 putExtra(ReminderScheduler.EXTRA_BODY, body)
+                link?.let { putExtra(EXTRA_LINK, it) }
             }
 
         /** An urgent nudge's page: the chime, one button. */

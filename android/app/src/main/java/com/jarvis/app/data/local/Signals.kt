@@ -38,6 +38,22 @@ data class LedgerRow(
 interface LedgerDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun put(rows: List<LedgerRow>)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun replace(row: LedgerRow)
+
+    @Query("SELECT * FROM ledger WHERE code = :code") suspend fun byCode(code: String): LedgerRow?
+
+    /**
+     * Store a parsed transaction, merging a second message under the same
+     * code (a purchase and its Fuliza notice) instead of dropping it. True
+     * when the stored row changed — the caller only re-sends what is new.
+     */
+    @androidx.room.Transaction
+    suspend fun record(row: LedgerRow): Boolean {
+        val merged = com.jarvis.app.sensors.Money.merge(byCode(row.code), row) ?: return false
+        replace(merged)
+        return true
+    }
+
     @Query("SELECT * FROM ledger WHERE at >= :sinceMillis ORDER BY at ASC")
     suspend fun since(sinceMillis: Long): List<LedgerRow>
 
