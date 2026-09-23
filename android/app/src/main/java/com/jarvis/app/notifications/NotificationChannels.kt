@@ -28,6 +28,9 @@ object NotificationChannels {
     const val URGENT = "urgent_v2"
     /** The watch link and a worker's brief foreground moment: present, silent, out of the way. */
     const val QUIET = "jarvis_quiet"
+
+    /** The live line in the shade and on the lock screen — what is next — silent (2026-09-23). */
+    const val HUD = "jarvis_hud"
     private val RETIRED = listOf("alarms", "jarvis", "urgent", "study_plan", "daily_brief", "reviews")
 
     private enum class Sound { NONE, CHIME, SILENT, SILENT_NO_BYPASS }
@@ -45,6 +48,7 @@ object NotificationChannels {
             Def(REMINDERS, "Reminders", NotificationManager.IMPORTANCE_HIGH),
             Def(DEADLINES, "Deadlines", NotificationManager.IMPORTANCE_DEFAULT),
             Def(QUIET, "Jarvis running (watch link)", NotificationManager.IMPORTANCE_MIN, Sound.SILENT_NO_BYPASS),
+            Def(HUD, "Jarvis — what's next", NotificationManager.IMPORTANCE_LOW, Sound.SILENT_NO_BYPASS),
         )
 
     /** Idempotent: creating an existing channel does not reset the user's choices. */

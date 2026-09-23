@@ -224,7 +224,7 @@ class AlarmActivity : ComponentActivity() {
 private fun BigButton(label: String, accent: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(2.dp))
             .background(if (accent) JarvisColors.Accent else JarvisColors.Surface3)
             .clickable { onClick() }
             .padding(vertical = 18.dp),

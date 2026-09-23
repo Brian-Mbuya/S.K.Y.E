@@ -173,6 +173,25 @@ https://xdaforums.com/t/app-tool-open-source-watch-companion-watch-face-designer
 JL face CLI https://xdaforums.com/t/jl-cli-hello-watch-3-watchface-tool.4659981/ ·
 protocol facts cross-checked with Gadgetbridge's MoYoung support (read, not copied).
 
+## 2026-09-23 evening — why nothing reached the wrist, and the fix
+
+Brian: "hasn't received or notified me of anything even when linked". The phone's
+snapshot said `watchLinked=false`, `watchChosen` unset: the phone had **never been
+pointed at the watch** — the link waited for a tap on "Connect over Bluetooth" that
+nothing asked for. And the Dell had the watch **paired** (Bluetooth LE *and* classic:
+hands-free, AVRCP, HID, JL_SPP) from the day's probes; the watch takes one central at
+a time, so whenever Windows held it the phone could not.
+
+- The phone now links itself: with the Bluetooth grant and no watch chosen, it picks
+  the Oraimo the system already knows (connected or paired) and connects
+  (`BleWatchProvider.autoLink`, on app start and every worker tick). The home
+  screen's SYSTEMS card asks for the grant once if it is missing.
+- A push from the Dell at 17:09:51 ("Round 18 test from the Dell") reached the
+  watch over LE (battery 34 %, Windows MTU 517).
+- **Brian: remove the watch from Windows (Settings → Bluetooth & devices → oraimo
+  Watch 5 Max → Remove)** so the phone always gets it. The Dell reaches it without
+  pairing whenever the phone lets go.
+
 ## How we get the protocol (the one thing that unblocks all of it)
 
 We reverse-engineer the BLE protocol the oraimo app uses. Two routes,

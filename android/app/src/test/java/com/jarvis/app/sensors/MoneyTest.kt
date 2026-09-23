@@ -87,7 +87,7 @@ class MoneyTest {
         assertTrue("the debt must be recorded", s.position.fulizaOutstandingKes >= 250.0)
     }
 
-    // --- 2026-09-23: "a week starts on Monday", reversals, one code in two messages ----------
+    // --- 2026-09-23: the budget week (Sunday, corrected that evening), reversals, one code in two messages
 
     private fun at(day: Int, hour: Int, minute: Int = 0) = ZonedDateTime.of(2026, 9, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
 
@@ -95,15 +95,16 @@ class MoneyTest {
         com.jarvis.app.data.local.LedgerRow(code, atMs, kind, "out", amount, 0.0, null, null, null, "SHOP")
 
     @Test
-    fun `the week starts on Monday, not seven days ago`() {
+    fun `the week starts on Sunday, not seven days ago`() {
         val wednesday = ZonedDateTime.of(2026, 9, 23, 9, 3, 0, 0, zone)
         val rows =
             listOf(
                 // Last week: Thursday's big day — outside this week now.
                 spend("T17A", 649.0, at(17, 15, 45), "paybill"),
                 spend("T17B", 197.0, at(17, 22, 29)),
+                // Sunday is the first day of this week.
                 spend("T20A", 230.0, at(20, 14, 4), "paybill"),
-                // This week, Brian's real Monday and Tuesday.
+                // Brian's real Monday and Tuesday.
                 spend("M21A", 20.0, at(21, 8, 21), "paybill"),
                 spend("M21B", 50.0, at(21, 8, 44)),
                 spend("M21C", 50.0, at(21, 8, 52), "send"),
@@ -113,19 +114,19 @@ class MoneyTest {
                 spend("T22A", 20.0, at(22, 15, 59), "paybill"),
             )
         val s = Money.summary(rows, wednesday, Budgets())
-        assertEquals(405.0, s.week.spentKes, 0.001)
+        assertEquals(635.0, s.week.spentKes, 0.001)
         assertEquals(0.0, s.today.spentKes, 0.001)
-        assertEquals(ZonedDateTime.of(2026, 9, 21, 0, 0, 0, 0, zone), Money.weekStart(wednesday))
-        // Two days and nine hours into the week, not six-sevenths of it.
-        assertEquals((2 * 24 + 9 + 3 / 60.0) / (7 * 24), s.week.elapsed, 0.001)
+        assertEquals(ZonedDateTime.of(2026, 9, 20, 0, 0, 0, 0, zone), Money.weekStart(wednesday))
+        // Three days and nine hours into the week, not six-sevenths of it.
+        assertEquals((3 * 24 + 9 + 3 / 60.0) / (7 * 24), s.week.elapsed, 0.001)
     }
 
     @Test
-    fun `on a Monday morning the week is just Monday`() {
-        val monday = ZonedDateTime.of(2026, 9, 28, 7, 0, 0, 0, zone)
-        assertEquals(ZonedDateTime.of(2026, 9, 28, 0, 0, 0, 0, zone), Money.weekStart(monday))
-        val sunday = ZonedDateTime.of(2026, 9, 27, 23, 0, 0, 0, zone)
-        assertEquals(ZonedDateTime.of(2026, 9, 21, 0, 0, 0, 0, zone), Money.weekStart(sunday))
+    fun `on a Sunday morning the week is just Sunday`() {
+        val sunday = ZonedDateTime.of(2026, 9, 27, 7, 0, 0, 0, zone)
+        assertEquals(ZonedDateTime.of(2026, 9, 27, 0, 0, 0, 0, zone), Money.weekStart(sunday))
+        val saturday = ZonedDateTime.of(2026, 9, 26, 23, 0, 0, 0, zone)
+        assertEquals(ZonedDateTime.of(2026, 9, 20, 0, 0, 0, 0, zone), Money.weekStart(saturday))
     }
 
     @Test

@@ -13,7 +13,6 @@ import com.jarvis.app.sensors.Sensors
 import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import java.time.temporal.IsoFields
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -151,7 +150,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val travel = runCatching { db.travelDao().recent() }.getOrDefault(emptyList())
         // Walking minutes between his named spots, off the map — the ceiling a
         // learned "trip" may not exceed (home→campus once learned 47 min).
-        val priors = runCatching { PlaceAreas.priors(store.spots.first() + store.learnedPlaces()) }.getOrDefault(emptyMap())
+        val spots = runCatching { store.spots.first() }.getOrDefault(emptyList())
+        val priors = runCatching { PlaceAreas.priors(spots + store.learnedPlaces()) }.getOrDefault(emptyMap())
+        val venues = runCatching { store.learnedVenues() }.getOrDefault(emptyMap())
         val placeLog = placeLog(db, nowMs)
         val responses =
             runCatching { db.interventionDao().open() }.getOrDefault(emptyList()).mapNotNull { row -> row.response?.let { row.id to it } }.toMap()
@@ -166,6 +167,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 departurePlaceOf = { slot -> placeAround(placeLog, slot.start.minusMinutes(60).toInstant().toEpochMilli()) },
                 prepareMinutes = BehaviorAnalytics.prepareMinutes(runCatching { db.eventDao().ofType(EventType.CLASS_STATE, nowMs - 60L * 86_400_000L) }.getOrDefault(emptyList())),
                 priors = priors,
+                venues = venues,
+                fix = fix,
+                spots = spots,
             )
         val partial =
             JarvisContext(
@@ -203,17 +207,26 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             } else null
         val gymStarted = gymTapped || GymConfirm.active(resolved?.place, snapshot?.heartRate, snapshot?.heartRateAt, gymStepsWindow, nowMs)
 
+        // Who said today's classes are on — "Silvia confirmed it at 15:22".
+        val confirmations =
+            runCatching { db.eventDao().ofType(EventType.CLASS_CONFIRMED, now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli() - 86_400_000L) }
+                .getOrDefault(emptyList())
+                .mapNotNull { e ->
+                    val by = runCatching { Json.parseToJsonElement(e.context ?: "{}") as JsonObject }.getOrNull()?.get("by")?.jsonPrimitive?.content
+                    e.refId?.let { it to "${by ?: "The group"} confirmed it at ${java.time.Instant.ofEpochMilli(e.at).atZone(now.zone).format(CLOCK)}" }
+                }
+                .toMap()
         val interventions =
             rhythm.map { InterventionEngine.forAdjustment(it) } +
             proposed.map { InterventionEngine.forChange(it) } +
             listOfNotNull(
                 InterventionEngine.forBrief(partial),
-                nextClass?.let { InterventionEngine.forClass(it, resolved?.place, now) },
+                nextClass?.let { InterventionEngine.forClass(it, resolved?.place, now, confirmations[it.id]) },
                 gymItem?.let {
                     InterventionEngine.forRoutine(it, resolved?.place, now, started = gymStarted)
                 },
                 money?.let { InterventionEngine.forBudget("day", it.today, now.toLocalDate().toString()) },
-                money?.let { InterventionEngine.forBudget("week", it.week, "${now.get(IsoFields.WEEK_BASED_YEAR)}-W${now.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}") },
+                money?.let { InterventionEngine.forBudget("week", it.week, "from-${Money.weekStart(now).toLocalDate()}") },
             )
 
         val watchState = runCatching { container.watch.state() }.getOrDefault(com.jarvis.app.watch.WatchState())

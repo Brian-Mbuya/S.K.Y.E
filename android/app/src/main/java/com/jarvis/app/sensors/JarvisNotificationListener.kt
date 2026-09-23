@@ -69,8 +69,22 @@ class JarvisNotificationListener : NotificationListenerService() {
             } else if (messaging && store.isEnabled(Sensor.MESSAGES) && !isSummary(sbn, title, text)) {
                 // The class group, read as it arrives: reschedules, CATs,
                 // assignments, online classes, group work, deadlines — each
-                // becomes the right thing (§ message intelligence).
-                runCatching { com.jarvis.app.brain.MessageIntake.handle(app, title, text) }
+                // becomes the right thing (§ message intelligence). WhatsApp's
+                // own conversation structure says the group, the sender and each
+                // message's time; the last few lines are read in order, so a
+                // "(2 messages)" post is two lines of one conversation.
+                val lines = conversation(sbn)
+                if (lines != null && lines.messages.isNotEmpty()) {
+                    for (m in lines.messages) {
+                        runCatching {
+                            com.jarvis.app.brain.MessageIntake.handle(
+                                app, title, m.text, conversationTitle = lines.title, isGroup = lines.group, sender = m.sender, stamp = m.at,
+                            )
+                        }
+                    }
+                } else {
+                    runCatching { com.jarvis.app.brain.MessageIntake.handle(app, title, text) }
+                }
                 com.jarvis.app.brain.EventLog.record(
                     app.container.database,
                     com.jarvis.app.brain.EventType.NOTIFICATION_RECEIVED,
@@ -102,6 +116,28 @@ class JarvisNotificationListener : NotificationListenerService() {
             SensorWorker.enqueue(app)
         }
     }
+
+    private data class StyledLine(val sender: String?, val text: String, val at: Long)
+
+    private data class Styled(val title: String?, val group: Boolean?, val messages: List<StyledLine>)
+
+    /**
+     * The notification's MessagingStyle, when the app provides one: the
+     * conversation's name, whether it is a group, and the last few messages
+     * with who sent each. His own messages (no person) are left out.
+     */
+    private fun conversation(sbn: StatusBarNotification): Styled? =
+        runCatching {
+            val style = androidx.core.app.NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(sbn.notification) ?: return null
+            val lines =
+                style.messages.takeLast(6).mapNotNull { m ->
+                    val body = m.text?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    @Suppress("DEPRECATION")
+                    val who = m.person?.name?.toString() ?: m.sender?.toString() ?: return@mapNotNull null
+                    StyledLine(who, body, m.timestamp)
+                }
+            Styled(style.conversationTitle?.toString(), if (style.conversationTitle != null) style.isGroupConversation else null, lines)
+        }.getOrNull()
 
     /** WhatsApp's "5 new messages" roll-ups and group summaries carry nothing to read. */
     private fun isSummary(sbn: StatusBarNotification, title: String, text: String): Boolean {

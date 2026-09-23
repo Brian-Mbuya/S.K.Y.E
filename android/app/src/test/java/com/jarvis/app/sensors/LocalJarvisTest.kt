@@ -104,7 +104,7 @@ class LocalJarvisTest {
 
     @Test
     fun `a large one-off is named and kept out of the budget`() {
-        // Monday morning: the same week (the week starts Monday since 2026-09-23).
+        // Monday morning: the same week (the budget week starts on Sunday).
         val fees = ledger(Triple(noon.minusHours(3), 19000.0, "paybill"), Triple(noon.minusHours(1), 50.0, "airtime"))
         val money = Money.summary(fees, noon, Budgets())
         assertEquals(50.0, money.today.spentKes, 0.001)

@@ -80,7 +80,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         // instead of one lossy reminder. Only fires when a class event is found.
         val app = context.applicationContext as? com.jarvis.app.JarvisApp
         if (app != null) {
-            val read = runCatching { com.jarvis.app.brain.MessageIntake.handle(app, "capture", capture.text) }.getOrNull()
+            val read = runCatching { com.jarvis.app.brain.MessageIntake.handle(app, "capture", capture.text, pasted = true) }.getOrNull()
             if (read != null && read.captured.isNotEmpty()) {
                 return "Captured — " + read.captured.joinToString(" · ") + read.notes.joinToString("") { " · $it" }
             }

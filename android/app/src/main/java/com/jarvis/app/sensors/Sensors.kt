@@ -65,20 +65,44 @@ object Sensors {
                 manager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
                 else -> return lastLocation(context)
             }
-        val fresh =
-            kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
-                kotlinx.coroutines.suspendCancellableCoroutine<android.location.Location?> { cont ->
-                    val signal = android.os.CancellationSignal()
-                    cont.invokeOnCancellation { signal.cancel() }
-                    runCatching {
-                        manager.getCurrentLocation(provider, signal, ContextCompat.getMainExecutor(context)) { location ->
-                            if (cont.isActive) cont.resume(location) {}
-                        }
-                    }.onFailure { if (cont.isActive) cont.resume(null) {} }
-                }
-            }
-        return fresh?.let { Fix(it.latitude, it.longitude, it.accuracy.toInt(), it.time, it.provider ?: provider) } ?: lastLocation(context)
+        // Ask for the sharp kind (2026-09-23): the default request on this Tecno
+        // came back as the cell tower's ±2.3 km guess all afternoon in the library.
+        val first = current(context, manager, provider, timeoutMs)
+        // Still rough, and the sky is reachable: one try on GPS itself.
+        val better =
+            if ((first == null || first.accuracy > SHARP_M) && provider != LocationManager.GPS_PROVIDER && manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                current(context, manager, LocationManager.GPS_PROVIDER, GPS_TIMEOUT_MS)
+            } else null
+        val best = listOfNotNull(first, better).minByOrNull { it.accuracy }
+        return best?.let { Fix(it.latitude, it.longitude, it.accuracy.toInt(), it.time, it.provider ?: provider) } ?: lastLocation(context)
     }
+
+    /** Sharp enough to name a building; anything rougher is worth one more try. */
+    const val SHARP_M = 100f
+    private const val GPS_TIMEOUT_MS = 20_000L
+
+    @SuppressLint("MissingPermission")
+    private suspend fun current(context: Context, manager: LocationManager, provider: String, timeoutMs: Long): android.location.Location? =
+        kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+            kotlinx.coroutines.suspendCancellableCoroutine<android.location.Location?> { cont ->
+                val signal = android.os.CancellationSignal()
+                cont.invokeOnCancellation { signal.cancel() }
+                runCatching {
+                    val executor = ContextCompat.getMainExecutor(context)
+                    val done: (android.location.Location?) -> Unit = { location -> if (cont.isActive) cont.resume(location) {} }
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        val request =
+                            android.location.LocationRequest.Builder(0L)
+                                .setQuality(android.location.LocationRequest.QUALITY_HIGH_ACCURACY)
+                                .setDurationMillis(timeoutMs)
+                                .build()
+                        manager.getCurrentLocation(provider, request, signal, executor) { done(it) }
+                    } else {
+                        manager.getCurrentLocation(provider, signal, executor) { done(it) }
+                    }
+                }.onFailure { if (cont.isActive) cont.resume(null) {} }
+            }
+        }
 
     data class Fix(val lat: Double, val lon: Double, val accuracyM: Int, val atMillis: Long, val provider: String) {
         fun features(nowMillis: Long): JsonObject =

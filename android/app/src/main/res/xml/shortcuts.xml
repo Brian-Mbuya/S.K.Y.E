@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the Jarvis icon: straight to what's next, or to telling it something. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher"
+        android:shortcutId="next"
+        android:shortcutShortLabel="@string/shortcut_next">
+        <intent
+            android:action="com.jarvis.app.NEXT"
+            android:targetClass="com.jarvis.app.MainActivity"
+            android:targetPackage="com.jarvis.app" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher"
+        android:shortcutId="tell"
+        android:shortcutShortLabel="@string/shortcut_tell">
+        <intent
+            android:action="com.jarvis.app.TELL"
+            android:targetClass="com.jarvis.app.MainActivity"
+            android:targetPackage="com.jarvis.app" />
+    </shortcut>
+</shortcuts>

@@ -82,6 +82,7 @@ case "${1:-}" in
     ;;
   place)   sim --es op place --es ssid AndroidWifi --es place "$2"; echo "AndroidWifi is $2" ;;
   geo)     adb emu geo fix "$3" "$2" >/dev/null; echo "fix at $2, $3" ;;
+  spot)    sim --es op spot --es place "$2" --es lat "$3" --es lon "$4"; echo "spot $2 at $3, $4" ;;
   battery)
     adb emu power capacity "$2" >/dev/null
     if [ "${3:-off}" = "on" ]; then adb emu power ac on >/dev/null; adb emu power status charging >/dev/null

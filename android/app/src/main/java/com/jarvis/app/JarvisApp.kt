@@ -5,6 +5,7 @@ import com.jarvis.app.di.AppContainer
 import com.jarvis.app.notifications.NotificationChannels
 import com.jarvis.app.notifications.ReminderSyncWorker
 import com.jarvis.app.sensors.MotionSensor
+import kotlinx.coroutines.launch
 
 /** Application entry point. Holds the manual DI container. */
 class JarvisApp : Application() {
@@ -23,5 +24,7 @@ class JarvisApp : Application() {
         MotionSensor.register(this)
         // The watch's buttons become Jarvis's the moment the process is up.
         container.wrist.start(container.scope)
+        // The watch he wears is linked without a tap once Bluetooth is granted (2026-09-23).
+        container.scope.launch { runCatching { container.watch.autoLink() } }
     }
 }

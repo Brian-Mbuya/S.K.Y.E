@@ -79,7 +79,7 @@ class ReminderReceiver : BroadcastReceiver() {
 
         val builder =
             NotificationCompat.Builder(context, NotificationChannels.resolve(channel))
-                .setSmallIcon(R.drawable.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_jarvis)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))

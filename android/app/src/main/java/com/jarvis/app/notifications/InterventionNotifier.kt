@@ -51,7 +51,7 @@ object InterventionNotifier {
         val loud = intervention.urgency == Urgency.HIGH || intervention.urgency == Urgency.URGENT
         val builder =
             NotificationCompat.Builder(context, if (loud) NotificationChannels.URGENT else NotificationChannels.JARVIS)
-                .setSmallIcon(R.drawable.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_jarvis)
                 .setContentTitle(intervention.title)
                 .setContentText(intervention.body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(intervention.body))

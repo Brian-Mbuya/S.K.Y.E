@@ -105,6 +105,7 @@ object MessageIntel {
                 ScheduleChange.Kind.VENUE -> Kind.VENUE
                 ScheduleChange.Kind.EXTRA -> Kind.EXTRA
                 ScheduleChange.Kind.ASSESSMENT -> Kind.CAT
+                ScheduleChange.Kind.EVENT -> Kind.EXTRA
             }
             val action = if (c.kind == ScheduleChange.Kind.ASSESSMENT) Action.ASSESSMENT else Action.SCHEDULE_CHANGE
             out += Notice(kind, action, c.unit, c.headline.removeSuffix("?"), c.excerpt, c.time?.let { LocalDateTime.of(c.date, it) }, c.venue, source.take(60), c.confidence)

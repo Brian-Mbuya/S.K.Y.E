@@ -147,7 +147,11 @@ fun SettingsSheet(onDismiss: () -> Unit) {
         dragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 6.dp).width(34.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(JarvisColors.Surface3)) },
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp)) {
-            Text("Settings", fontFamily = FontFamily.Serif, fontSize = 22.sp, color = JarvisColors.Text, modifier = Modifier.padding(bottom = 6.dp))
+            Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("+", fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.Accent)
+                Spacer(Modifier.width(8.dp))
+                Text("S Y S T E M", fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.Text)
+            }
             // Everything folds to one line; a tap opens what he wants. Calm by default.
             val open = remember { mutableStateMapOf<String, Boolean>() }
 
@@ -174,7 +178,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 }
                 Box(
                     Modifier.fillMaxWidth().padding(top = 8.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(2.dp))
                         .background(if (state.importing) JarvisColors.Surface3 else JarvisColors.Accent)
                         .clickable(enabled = !state.importing) { pickPdf.launch(arrayOf("application/pdf")) }
                         .padding(vertical = 11.dp),
@@ -361,7 +365,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                     color = if (missingGrants.isEmpty()) JarvisColors.Ok else JarvisColors.TextFaint,
                 )
                 if (missingGrants.isNotEmpty()) Row(
-                    Modifier.padding(top = 6.dp).clip(RoundedCornerShape(20.dp)).border(1.dp, JarvisColors.Hairline, RoundedCornerShape(20.dp))
+                    Modifier.padding(top = 6.dp).clip(RoundedCornerShape(2.dp)).border(1.dp, JarvisColors.Hairline, RoundedCornerShape(2.dp))
                         .clickable {
                             // Only what is missing: a granted permission is never asked for again.
                             val missing = RUNTIME_PERMISSIONS.filterNot { Sensors.has(context, it) }
@@ -507,8 +511,8 @@ private fun HowILive(routine: Routine, nags: Boolean, onSave: (Routine) -> Unit,
     // One tap to take the plan Jarvis proposes — a Push/Pull/Legs rotation
     // that carries missed days forward, two meals, revision — then edit anything.
     Row(
-        Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(11.dp)).background(JarvisColors.Accent.copy(alpha = 0.12f))
-            .border(1.dp, JarvisColors.Accent.copy(alpha = 0.4f), RoundedCornerShape(11.dp))
+        Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(2.dp)).background(JarvisColors.Accent.copy(alpha = 0.12f))
+            .border(1.dp, JarvisColors.Accent.copy(alpha = 0.4f), RoundedCornerShape(2.dp))
             .clickable { onSave(Routine.jarvisPlan()) }
             .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -535,7 +539,7 @@ private fun HowILive(routine: Routine, nags: Boolean, onSave: (Routine) -> Unit,
                 fontSize = 12.sp,
                 color = if (on) JarvisColors.OnAccent else JarvisColors.TextMuted,
                 modifier =
-                    Modifier.clip(RoundedCornerShape(20.dp))
+                    Modifier.clip(RoundedCornerShape(2.dp))
                         .background(if (on) JarvisColors.Accent else JarvisColors.Surface3)
                         .clickable { gymDays = if (on) gymDays - day else gymDays + day }
                         .padding(horizontal = 9.dp, vertical = 5.dp),
@@ -617,12 +621,12 @@ private fun Field(label: String, value: String, modifier: Modifier, single: Bool
 @Composable
 private fun Group(title: String, summary: String, open: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable { onToggle() }.padding(top = 16.dp, bottom = 6.dp),
+        Modifier.fillMaxWidth().clickable { onToggle() }.padding(top = 15.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, fontSize = 11.5.sp, letterSpacing = 0.7.sp, fontWeight = FontWeight.Medium, color = JarvisColors.TextFaint)
-        Spacer(Modifier.width(10.dp))
-        Text(summary, Modifier.weight(1f), fontSize = 12.5.sp, color = JarvisColors.TextMuted, maxLines = 1)
+        Text(title, fontSize = 10.5.sp, letterSpacing = 1.5.sp, fontFamily = FontFamily.Monospace, color = if (open) JarvisColors.Accent else JarvisColors.TextMuted)
+        Spacer(Modifier.width(12.dp))
+        Text(summary, Modifier.weight(1f), fontSize = 12.5.sp, color = JarvisColors.TextFaint, maxLines = 1)
         Icon(
             com.jarvis.app.ui.JarvisIcons.ChevronRight,
             contentDescription = if (open) "Fold" else "Unfold",
@@ -637,14 +641,13 @@ private fun Group(title: String, summary: String, open: Boolean, onToggle: () ->
 /** A quiet heading that splits the sheet into what he sets up and what runs itself. */
 @Composable
 private fun Tier(text: String) {
-    Text(
-        text,
-        fontSize = 11.sp,
-        letterSpacing = 1.5.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = JarvisColors.TextFaint,
-        modifier = Modifier.padding(top = 22.dp, bottom = 2.dp),
-    )
+    Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("+", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.Accent)
+        Spacer(Modifier.width(7.dp))
+        Text(text, fontSize = 9.5.sp, letterSpacing = 2.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.TextFaint)
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f).height(1.dp).background(JarvisColors.HairlineSoft))
+    }
 }
 
 @Composable
@@ -677,12 +680,13 @@ private fun ToggleRow(name: String, detail: String, on: Boolean, onToggle: () ->
         Spacer(Modifier.width(12.dp))
         Box(
             Modifier.width(40.dp)
-                .height(23.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(if (on) JarvisColors.Ok.copy(alpha = 0.32f) else JarvisColors.Surface3),
+                .height(20.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .border(1.dp, if (on) JarvisColors.Accent else JarvisColors.Hairline, RoundedCornerShape(2.dp))
+                .background(if (on) JarvisColors.Accent.copy(alpha = 0.18f) else JarvisColors.Surface),
             contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
         ) {
-            Box(Modifier.padding(3.dp).size(17.dp).clip(CircleShape).background(if (on) JarvisColors.Ok else JarvisColors.TextFaint))
+            Box(Modifier.padding(3.dp).size(14.dp).clip(RoundedCornerShape(1.dp)).background(if (on) JarvisColors.Accent else JarvisColors.TextFaint))
         }
     }
     Hairline()
@@ -692,10 +696,10 @@ private fun ToggleRow(name: String, detail: String, on: Boolean, onToggle: () ->
 private fun Chip(place: String, onClick: () -> Unit) {
     Text(
         place.lowercase().replace('_', ' '),
-        Modifier.clip(RoundedCornerShape(20.dp))
-            .border(1.dp, JarvisColors.Hairline, RoundedCornerShape(20.dp))
+        Modifier.clip(RoundedCornerShape(2.dp))
+            .border(1.dp, JarvisColors.Hairline, RoundedCornerShape(2.dp))
             .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 10.dp, vertical = 5.dp),
         fontSize = 12.sp,
         color = JarvisColors.TextMuted,
     )
@@ -789,7 +793,8 @@ private fun WatchGroup(app: JarvisApp) {
         }
     } else {
         Text(
-            "Pair it once — Jarvis finds it over Bluetooth and keeps the link.",
+            if (app.container.watch.configured()) "Chosen — waiting for the watch. If it is paired to a computer, the computer holds it: remove it there and it comes back here."
+            else "Link it once — Jarvis finds it over Bluetooth and keeps the link.",
             fontSize = 12.5.sp,
             color = JarvisColors.TextFaint,
             modifier = Modifier.padding(bottom = 8.dp),
@@ -945,15 +950,16 @@ private fun openPlay(ctx: Context) {
 @Composable
 private fun SmallButton(label: String, accent: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
-        Modifier.clip(RoundedCornerShape(10.dp))
+        Modifier.clip(RoundedCornerShape(2.dp))
             .background(if (accent && enabled) JarvisColors.Accent else JarvisColors.Surface3)
             .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 14.dp, vertical = 9.dp)
     ) {
         Text(
-            label,
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.Medium,
+            label.uppercase(),
+            fontSize = 11.sp,
+            letterSpacing = 1.sp,
+            fontFamily = FontFamily.Monospace,
             color = if (accent && enabled) JarvisColors.OnAccent else JarvisColors.TextMuted,
         )
     }

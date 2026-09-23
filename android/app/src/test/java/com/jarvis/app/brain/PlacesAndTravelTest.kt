@@ -101,11 +101,82 @@ class PlacesAndTravelTest {
         assertTrue(trips.toString(), trips.isEmpty())
     }
 
+    // --- 2026-09-23 evening: "i was in the library … but the locations are way different" -----
+
+    // Brian's real library spot, and his Wednesday 16:00 class.
+    private val library = NamedSpot("library", -0.3189, 37.6578, 150, "LIBRARY")
+    private val wednesday = ZonedDateTime.of(2026, 9, 23, 0, 0, 0, 0, nairobi)
+    private val cosc464 = ScheduleEngine.Slot("COSC 464", "SRP B01A", wednesday.withHour(16), wednesday.withHour(19))
+
+    private fun at464(h: Int, m: Int, place: String?, fix: Sensors.Fix? = null, venues: Map<String, NamedSpot> = emptyMap()) =
+        ScheduleEngine.resolve(
+            cosc464, wednesday.withHour(h).withMinute(m), place, wednesday.withHour(h).withMinute(m).toInstant().toEpochMilli(),
+            emptyList(), emptyMap(), "LIBRARY", 20, venues = venues, fix = fix, spots = listOf(home, library),
+        )
+
     @Test
-    fun `a class from the library is arrived, not leave-by`() {
-        val slot = ScheduleEngine.Slot("COSC 435", "BSL303", noon.withHour(13), noon.withHour(16))
-        val event = ScheduleEngine.resolve(slot, noon.withHour(12).withMinute(30), "LIBRARY", now, emptyList(), emptyMap(), null, 20)
-        assertEquals(ClassState.ARRIVED, event.state)
+    fun `the library is not the room - get ready and leave now come in time`() {
+        // Room not learned: a ten-minute walk and the margin — leave 15:40, get ready 15:20.
+        val early = at464(15, 25, "LIBRARY")
+        assertEquals(ClassState.PREPARE, early.state)
+        assertEquals("15:40", early.leaveAt.toLocalTime().toString())
+        assertEquals(ClassState.LEAVE_NOW, at464(15, 41, "LIBRARY").state)
+        // Still in the library once it started: late, then missed — never "arrived".
+        assertEquals(ClassState.RUNNING_LATE, at464(16, 5, "LIBRARY").state)
+        assertEquals(ClassState.MISSED, at464(16, 25, "LIBRARY").state)
+        // The notification he gets at 15:25 is the get-ready one, level 1, with the walk in it.
+        val iv = InterventionEngine.forClass(early, "LIBRARY", wednesday.withHour(15).withMinute(25))!!
+        assertEquals("Get ready for COSC 464", iv.title)
+        assertTrue(iv.body, iv.body.contains("Leave by 15:40"))
+    }
+
+    @Test
+    fun `a missed class steps aside for the next one that can still be made`() {
+        val slots =
+            listOf(
+                com.jarvis.app.data.local.CachedSlot("w1", "c435", "COSC 435", "", 2, "13:00", "16:00", "BSL303", "Africa/Nairobi"),
+                com.jarvis.app.data.local.CachedSlot("w2", "c464", "COSC 464", "", 2, "16:00", "19:00", "SRP B01A", "Africa/Nairobi"),
+            )
+        val at = wednesday.withHour(15).withMinute(25)
+        val e = ScheduleEngine.current(slots, at, "LIBRARY", at.toInstant().toEpochMilli(), emptyList(), departurePlaceOf = { "LIBRARY" }, spots = listOf(home, library))!!
+        assertEquals("COSC 464", e.code)
+        assertEquals(ClassState.PREPARE, e.state)
+        // With nothing after it, the missed class is the day's outcome.
+        val late = wednesday.withHour(19).withMinute(30)
+        assertNull(ScheduleEngine.current(slots, late, "HOME", late.toInstant().toEpochMilli(), emptyList()))
+        val only = ScheduleEngine.current(slots.take(1), at, "LIBRARY", at.toInstant().toEpochMilli(), emptyList(), departurePlaceOf = { "LIBRARY" })!!
+        assertEquals(ClassState.MISSED, only.state)
+    }
+
+    @Test
+    fun `a room is learned from sharp fixes in class, and then the map times the walk`() {
+        // Three Wednesdays in SRP B01A, one stray fix from the canteen.
+        val fixes = listOf(-0.32105 to 37.66090, -0.32110 to 37.66084, -0.32101 to 37.66095, -0.31800 to 37.65500)
+        val room = VenueBook.centre("SRP B01A", fixes)!!
+        assertEquals(-0.32105, room.lat, 0.0001)
+        val venues = mapOf(VenueBook.key("SRP B01A") to room)
+        // From the library the room is ~390 m: longer than the flat campus walk.
+        val e = at464(15, 10, "LIBRARY", fix = Sensors.Fix(-0.3189, 37.6578, 20, wednesday.withHour(15).withMinute(10).toInstant().toEpochMilli(), "fused"), venues = venues)
+        assertTrue(e.travel.basis, e.travel.basis.startsWith("map"))
+        assertTrue("${e.travel.minutes}", e.travel.minutes in 7..12)
+        // A sharp fix in the room is the class; the same fix in the library is not.
+        val inside = Sensors.Fix(-0.32104, 37.66091, 15, wednesday.withHour(16).withMinute(5).toInstant().toEpochMilli(), "gps")
+        assertEquals(ClassState.IN_CLASS, at464(16, 5, "CAMPUS", fix = inside, venues = venues).state)
+        assertEquals(ClassState.RUNNING_LATE, at464(16, 5, "LIBRARY", fix = Sensors.Fix(-0.3189, 37.6578, 15, wednesday.withHour(16).withMinute(5).toInstant().toEpochMilli(), "gps"), venues = venues).state)
+        // "SRP B01A" and "srp b01a" are one room; one fix alone teaches nothing.
+        assertEquals(VenueBook.key("SRP B01A"), VenueBook.key("srp  b01a"))
+        assertNull(VenueBook.centre("X", fixes.take(1)))
+    }
+
+    @Test
+    fun `a room is only learned in class and never from one of his other places`() {
+        val t = wednesday.withHour(16).withMinute(20).toInstant().toEpochMilli()
+        val sharp = Sensors.Fix(-0.32104, 37.66091, 15, t, "gps")
+        assertTrue(VenueBook.learnable(sharp, t, running = true, spots = listOf(home, library)))
+        assertFalse(VenueBook.learnable(sharp, t, running = false, spots = listOf(home, library)))
+        assertFalse(VenueBook.learnable(sharp.copy(accuracyM = 120), t, running = true, spots = emptyList()))
+        // Sitting in the library during the class teaches nothing about the room.
+        assertFalse(VenueBook.learnable(Sensors.Fix(-0.3189, 37.6578, 15, t, "gps"), t, running = true, spots = listOf(home, library)))
     }
 
     @Test
@@ -122,6 +193,27 @@ class PlacesAndTravelTest {
         assertTrue(estimate.basis, estimate.basis.startsWith("map"))
         // Without spots, still no more than twice the default.
         assertTrue(TravelTimeEstimator.estimate(learned.map { it.copy(minutes = 95) }, "HOME", "CAMPUS", noon).minutes <= 50)
+    }
+
+    @Test
+    fun `sitting in the library, rough fixes keep the place instead of flickering`() {
+        // 23 Sep, 15:46–16:00: a ±2.9 km cell fix pinned 2.3 km north, while he sat in the library.
+        val t = now
+        val cell = Sensors.Fix(-0.29848, 37.66177, 2900, t - 60_000L, "fused")
+        val kept = PlaceResolver.resolve(t, null, emptyMap(), cell, listOf(home, library), "LIBRARY" to t - 40 * 60_000L)!!
+        assertEquals("LIBRARY" to "history", kept.place to kept.basis)
+        // A rough fix that cannot contain the library ends it.
+        val faraway = Sensors.Fix(-0.40000, 37.70000, 800, t - 60_000L, "fused")
+        assertNull(PlaceResolver.resolve(t, null, emptyMap(), faraway, listOf(home, library), "LIBRARY" to t - 40 * 60_000L))
+        // A sharp fix outside every spot: he has left (walking home at 16:20).
+        val walking = Sensors.Fix(-0.32020, 37.65556, 45, t - 30_000L, "fused")
+        assertNull(PlaceResolver.resolve(t, null, emptyMap(), walking, listOf(home, library), "LIBRARY" to t - 10 * 60_000L))
+        // Campus Wi-Fi plus a sharp fix in the library is the library.
+        val inLibrary = Sensors.Fix(-0.31888, 37.65776, 16, t - 30_000L, "fused")
+        val refined = PlaceResolver.resolve(t, "Chuka_UNI", mapOf("Chuka_UNI" to "CAMPUS"), inLibrary, listOf(home, library), null)!!
+        assertEquals("LIBRARY", refined.place)
+        // But home Wi-Fi is home, whatever a stale fix says.
+        assertEquals("HOME", PlaceResolver.resolve(t, "Brian", mapOf("Brian" to "HOME"), inLibrary, listOf(home, library), null)!!.place)
     }
 
     @Test

@@ -380,3 +380,40 @@ data class DecisionsBatchIn(val decisions: List<DecisionIn>)
 
 @Serializable
 data class DecisionsBatchOut(val accepted: Int = 0, val updated: Int = 0)
+
+// --- a message for the model (2026-09-23) ---------------------------------------------------
+
+@Serializable
+data class UnderstandLine(val sender: String? = null, val text: String, val at: String)
+
+@Serializable
+data class UnderstandSlot(val code: String, val weekday: Int, val start: String, val end: String, val venue: String? = null)
+
+@Serializable
+data class UnderstandIn(
+    val conversation: String,
+    val group: Boolean,
+    val sender: String? = null,
+    val text: String,
+    val at: String,
+    val now: String,
+    val history: List<UnderstandLine> = emptyList(),
+    val timetable: List<UnderstandSlot> = emptyList(),
+    val units: List<String> = emptyList(),
+)
+
+@Serializable
+data class UnderstandOut(
+    /** confirm / cancel / move / venue / event / task / ask / fyi / noise */
+    val kind: String = "fyi",
+    val summary: String = "",
+    val unit: String? = null,
+    val title: String? = null,
+    val date: String? = null,
+    val time: String? = null,
+    val venue: String? = null,
+    @SerialName("needs_reply") val needsReply: Boolean = false,
+    val confidence: Double = 0.0,
+    /** Why nothing was read: over budget, no model configured, … */
+    val skipped: String? = null,
+)

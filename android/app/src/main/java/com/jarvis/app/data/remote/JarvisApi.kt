@@ -175,6 +175,17 @@ interface JarvisApi {
         @Body body: kotlinx.serialization.json.JsonObject,
     ): kotlinx.serialization.json.JsonObject
 
+    /**
+     * A message the phone's rules could not place, read by the Dell's model
+     * (2026-09-23): Gemini on a small budget today, the P4 tomorrow. Never waited
+     * on — the answer, when it comes, is a proposal like any other.
+     */
+    @POST("messages/understand")
+    suspend fun understandMessage(
+        @Header("Authorization") auth: String,
+        @Body body: UnderstandIn,
+    ): UnderstandOut
+
     @POST("learning/decisions:batch")
     suspend fun importDecisions(
         @Header("Authorization") auth: String,

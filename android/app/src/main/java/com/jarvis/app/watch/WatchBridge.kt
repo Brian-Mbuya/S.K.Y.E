@@ -41,6 +41,24 @@ object WatchLine {
         return track to artist.take(40)
     }
 
+    /**
+     * (title, text) for the live line in the shade and on the lock screen: the
+     * alert when one is speaking, else the next thing and what it asks of him.
+     */
+    fun hud(ctx: JarvisContext): Pair<String, String> {
+        ctx.classIntervention?.takeIf { it.speaks }?.let { iv -> return iv.title to iv.body }
+        val card = card(ctx) ?: return "Nothing planned" to "Jarvis is keeping an eye on the time, the place and the groups."
+        val title = listOf(card.title, card.whenText).filter { it.isNotBlank() }.joinToString(" · ")
+        val leave = ctx.nextClass?.takeIf { card.kind == Commitment.Kind.CLASS && it.code == card.title }?.leaveAt?.takeIf { it.isAfter(ctx.now) }
+        val text =
+            listOfNotNull(
+                leave?.let { "leave ${it.format(CLOCK)}" },
+                card.meta.takeIf { it.isNotBlank() && card.kind != Commitment.Kind.REMINDER },
+                card.consequence.takeIf { it.isNotBlank() && leave == null },
+            ).joinToString(" · ")
+        return title to text.ifBlank { "Nothing else asked of you." }
+    }
+
     /** "What's next?" — the answer to the find-my-phone button, one breath long. */
     fun whatsNext(ctx: JarvisContext): String {
         val card = card(ctx) ?: return "Nothing planned. Tell Jarvis on the phone."

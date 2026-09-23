@@ -2,33 +2,44 @@ package com.jarvis.app.brain
 
 import android.util.Log
 import com.jarvis.app.JarvisApp
+import com.jarvis.app.data.local.HeardMessage
+import com.jarvis.app.data.local.MessageMemory
+import com.jarvis.app.data.local.ScheduleChangeRow
 import com.jarvis.app.data.remote.AssessmentCreate
+import com.jarvis.app.data.remote.UnderstandIn
+import com.jarvis.app.data.remote.UnderstandLine
+import com.jarvis.app.data.remote.UnderstandOut
+import com.jarvis.app.data.remote.UnderstandSlot
 import com.jarvis.app.notifications.LocalReminders
 import com.jarvis.app.sensors.SensorWorker
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
- * Turning a message into the right thing (2026-09-22, hardened 2026-09-23):
+ * Turning a message into the right thing (2026-09-22, hardened 2026-09-23 twice):
  * reads [MessageIntel]'s notices and creates each as what it actually is — a
- * timetable-change proposal, an assessment, a task, or a reminder — instead
- * of one lossy reminder. Used by the capture bar (a pasted message) and by the
- * notification listener (the class group, read as it arrives).
+ * timetable-change proposal, an assessment, a task, or a reminder — and, since
+ * the evening of the 23rd, reads every message as a line of its conversation
+ * ([MessageReader]) and keeps it ([MessageMemory]):
  *
- * What the 23 Sep screen taught:
- *  - units are *his courses*, not only the timetable's slots, and a unit he
- *    does not take is nobody's business here;
- *  - a reminder for something that starts (an online class, a form that
- *    closes) rings *before* it, with the link — at 09:00 for a 09:00 class is
- *    late by definition;
- *  - WhatsApp re-posts a conversation's notification as it grows, so the same
- *    message arrives more than once: nothing is created twice;
- *  - a class rep's listing is checked, not saved ([ClassListing]); what it
- *    found is said back as a note.
+ *  - "4pm class iko" confirms his 16:00 — recorded against that class, said
+ *    back on the screen, never turned into "Reply to EB1/CS/23";
+ *  - "📍 BSR 302 ⏱ 7:00 PM" in the Rotaract group is an event he can add in
+ *    one tap, and "It's today guys" moves it to today;
+ *  - a question gets a reply suggestion only in a direct chat, or when it
+ *    names him;
+ *  - what the rules cannot place but that clearly says something is read by
+ *    the Dell's model in the background, and comes back as a proposal.
+ *
+ * Used by the notification listener (as messages arrive), the capture bar (a
+ * pasted message) and the simulator's back door.
  */
 object MessageIntake {
     private const val TAG = "jarvis.intake"
@@ -43,24 +54,154 @@ object MessageIntake {
     private val recentLinks = ConcurrentHashMap<String, Pair<String, Long>>()
     private const val LINK_MEMORY_MS = 30 * 60_000L
 
+    /** How far back a conversation is read for context. */
+    private const val HISTORY_MS = 24 * 60 * 60_000L
+
+    /** The names he answers to in a group — a question needs him only then. */
+    private val HIS_NAMES = setOf("brian", "mbuya")
+
     /** "EB1/CS/23: Silvia" and "EB1/CS/23" are one conversation. */
     fun conversation(title: String): String = title.substringBefore(':').trim().lowercase(Locale.ROOT)
 
-    suspend fun handle(app: JarvisApp, title: String, text: String, today: LocalDate = LocalDate.now(), nowMs: Long = System.currentTimeMillis()): Result {
+    suspend fun handle(
+        app: JarvisApp,
+        title: String,
+        text: String,
+        today: LocalDate = LocalDate.now(),
+        nowMs: Long = System.currentTimeMillis(),
+        conversationTitle: String? = null,
+        isGroup: Boolean? = null,
+        sender: String? = null,
+        /** The message's own time, when the app gave one. */
+        stamp: Long? = null,
+        /** Pasted into the capture bar: read, but not a line of any chat. */
+        pasted: Boolean = false,
+    ): Result {
         val container = app.container
         val db = container.database
+        val zone = ZoneId.systemDefault()
+        val now = Instant.ofEpochMilli(nowMs).atZone(zone)
+        val line = MessageReader.line(title, text, stamp ?: nowMs, conversationTitle, isGroup, sender)
+        val memory = container.messages
+        val id = MessageMemory.idOf(line.convo, line.sender, line.text, stamp)
+        if (!pasted && memory.byId(id) != null) return Result(emptyList(), emptyList())
+        if (!pasted && MessageReader.isNoise(line)) {
+            memory.add(heard(id, line, MessageReader.Kind.NOISE, ""), nowMs)
+            return Result(emptyList(), emptyList())
+        }
         val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
         val courses = runCatching { db.academicDao().courses() }.getOrDefault(emptyList())
-        if (slots.isEmpty() && courses.isEmpty()) return Result(emptyList(), emptyList())
-        val zone = ZoneId.systemDefault()
-        val convo = conversation(title)
+        val units = (courses.map { it.code } + slots.map { it.courseCode }).map { it.uppercase(Locale.ROOT) }.toSet()
+        val history = if (pasted) emptyList() else memory.conversation(line.convo, nowMs - HISTORY_MS).map { MessageReader.Line(it.convoTitle, it.sender, it.text, it.at, it.group) }
+
+        val convo = line.convo
         val remembered = recentLinks[convo]?.takeIf { nowMs - it.second <= LINK_MEMORY_MS }?.first
         MessageIntel.LINK.find(text)?.value?.let { recentLinks[convo] = it to nowMs }
-        val notices = MessageIntel.read(title, text, slots, today, myUnits = courses.map { it.code }.toSet(), recentLink = remembered)
-        if (notices.isEmpty()) return Result(emptyList(), emptyList())
 
         val done = mutableListOf<String>()
         val notes = mutableListOf<String>()
+        val notices =
+            if (slots.isEmpty() && courses.isEmpty()) emptyList()
+            else MessageIntel.read(title, text, slots, today, myUnits = courses.map { it.code }.toSet(), recentLink = remembered)
+        var kind = MessageReader.Kind.FYI
+        var summary = ""
+        var ref: String? = null
+
+        if (notices.isNotEmpty()) {
+            apply(app, notices, title, text, today, nowMs, done, notes)
+            val top = notices.first()
+            kind =
+                when (top.action) {
+                    MessageIntel.Action.NOTE -> MessageReader.Kind.LISTING
+                    MessageIntel.Action.SCHEDULE_CHANGE, MessageIntel.Action.ASSESSMENT -> MessageReader.Kind.CHANGE
+                    MessageIntel.Action.TASK -> MessageReader.Kind.TASK
+                    MessageIntel.Action.REMINDER -> MessageReader.Kind.REMINDER
+                }
+            summary = (done.firstOrNull() ?: notes.firstOrNull() ?: top.title)
+        } else {
+            val confirmed = MessageReader.confirmation(line, slots, units, now, history)
+            val event = if (confirmed == null) MessageReader.event(line, units, now) else null
+            val moved = if (confirmed == null && event?.event == null && !pasted) followUpMovedAnEvent(app, line, today, nowMs) else null
+            when {
+                confirmed != null -> {
+                    kind = MessageReader.Kind.CONFIRM
+                    summary = confirmed.summary
+                    ref = confirmed.ref
+                    EventLog.record(db, EventType.CLASS_CONFIRMED, confirmed.ref, mapOf("by" to (line.sender ?: line.convoTitle), "in" to line.convoTitle, "text" to line.text.take(80)), at = nowMs)
+                    notes += confirmed.summary
+                }
+                event?.event != null -> {
+                    kind = MessageReader.Kind.EVENT
+                    summary = event.summary
+                    ref = event.ref
+                    ClassChangeIntake.propose(app, event.event)?.let { done += event.summary }
+                }
+                moved != null -> {
+                    val (day, name) = moved
+                    kind = MessageReader.Kind.EVENT
+                    summary = "${line.sender ?: line.convoTitle}: $name is ${if (day == today) "today" else if (day == today.plusDays(1)) "tomorrow" else day.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }}"
+                }
+                MessageReader.isQuestion(line.text) -> {
+                    val forHim = !line.group || MessageReader.addressesHim(line.text, HIS_NAMES)
+                    kind = if (forHim) MessageReader.Kind.ASK else MessageReader.Kind.FYI
+                    summary = if (forHim) "${line.sender ?: line.convoTitle} asked: ${line.text.trim().take(80)}" else ""
+                }
+            }
+        }
+
+        val heard = heard(id, line, kind, summary, ref)
+        if (!pasted) {
+            memory.add(heard, nowMs)
+            EventLog.record(db, EventType.MESSAGE_READ, id, mapOf("kind" to kind.name, "in" to line.convoTitle), at = nowMs)
+            // What the rules could not place, but that clearly says something: the Dell's model reads it.
+            if (kind == MessageReader.Kind.FYI && MessageReader.hasSignal(line)) {
+                container.scope.launch { runCatching { askModel(app, heard, history, slots, units) } }
+            }
+        }
+
+        if (done.isNotEmpty()) {
+            runCatching {
+                val token = container.settings.token.first()
+                if (token.isNotBlank()) container.outbox.drain(container.api(container.settings.baseUrl.first()), "Bearer $token")
+            }
+            SensorWorker.enqueue(app)
+            Log.i(TAG, "captured from message: ${done.joinToString(" · ")}")
+        } else if (kind == MessageReader.Kind.CONFIRM) {
+            SensorWorker.enqueue(app)
+        }
+        if (notes.isNotEmpty()) Log.i(TAG, "read: ${notes.joinToString(" · ")}")
+        return Result(done, notes)
+    }
+
+    private fun heard(id: String, line: MessageReader.Line, kind: MessageReader.Kind, summary: String, ref: String? = null) =
+        HeardMessage(id = id, convo = line.convo, convoTitle = line.convoTitle, sender = line.sender, text = line.text.take(600), at = line.at, group = line.group, kind = kind.name, summary = summary, ref = ref)
+
+    /**
+     * "It's today guys" after the poster: the conversation's event moves to the
+     * day it now says. Returns the new day, or null when there was nothing to move.
+     */
+    private suspend fun followUpMovedAnEvent(app: JarvisApp, line: MessageReader.Line, today: LocalDate, nowMs: Long): Pair<LocalDate, String>? {
+        val day = MessageReader.dayFollowUp(line, today) ?: return null
+        val recent = app.container.messages.conversation(line.convo, nowMs - 6 * 60 * 60_000L).lastOrNull { it.kind == MessageReader.Kind.EVENT.name && it.ref?.startsWith("event:") == true } ?: return null
+        val dao = app.container.database.scheduleChangeDao()
+        val open = runCatching { dao.proposed() }.getOrDefault(emptyList()).lastOrNull { it.kind == ScheduleChange.Kind.EVENT.name && it.source.startsWith(line.convoTitle.take(40)) } ?: return null
+        if (open.date == day.toString()) return day to open.unit
+        runCatching { dao.decide(open.id, ScheduleChangeRow.IGNORED, nowMs) }
+        ClassChangeIntake.propose(
+            app,
+            ScheduleChange(ScheduleChange.Kind.EVENT, open.unit, day, open.time?.let { LocalTime.parse(it) }, open.venue, open.source, open.excerpt, open.confidence),
+        )
+        app.container.messages.update(recent.id) { it.copy(ref = "event:${line.convo}:$day") }
+        return day to open.unit
+    }
+
+    /** The notices [MessageIntel] found, each created as what it is. */
+    private suspend fun apply(app: JarvisApp, notices: List<MessageIntel.Notice>, title: String, text: String, today: LocalDate, nowMs: Long, done: MutableList<String>, notes: MutableList<String>) {
+        val container = app.container
+        val db = container.database
+        val zone = ZoneId.systemDefault()
+        val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+        val courses = runCatching { db.academicDao().courses() }.getOrDefault(emptyList())
         var scheduleHandled = false
         val pendingTasks = runCatching { db.taskDao().pending().map { it.title } }.getOrDefault(emptyList()).toMutableSet()
         val upcoming = runCatching { db.reminderDao().upcoming(nowMs) }.getOrDefault(emptyList())
@@ -115,10 +256,10 @@ object MessageIntake {
                     if (at != null && at.isAfter(now)) {
                         // Ring before the thing starts; if that moment has passed, now.
                         val fireAt = at.minusMinutes(n.leadMinutes).let { if (it.isAfter(now.plusSeconds(30))) it else now.plusMinutes(1) }
-                        val title = reminderTitle(n.title, n.link)
-                        val already = upcoming.any { it.kind == "reminder" && LocalReminders.displayTitle(it.title) == LocalReminders.displayTitle(title) && kotlin.math.abs(it.fireAt - fireAt.toInstant().toEpochMilli()) < 30 * 60_000L }
+                        val reminder = reminderTitle(n.title, n.link)
+                        val already = upcoming.any { it.kind == "reminder" && LocalReminders.displayTitle(it.title) == LocalReminders.displayTitle(reminder) && kotlin.math.abs(it.fireAt - fireAt.toInstant().toEpochMilli()) < 30 * 60_000L }
                         if (!already) {
-                            LocalReminders.add(container, app, title, fireAt)
+                            LocalReminders.add(container, app, reminder, fireAt)
                             done += "${n.title} · rings ${"%02d:%02d".format(fireAt.hour, fireAt.minute)}"
                         }
                     } else if (at == null && n.title !in pendingTasks) {
@@ -129,17 +270,95 @@ object MessageIntake {
                 }
             }
         }
+    }
 
-        if (done.isNotEmpty()) {
-            runCatching {
-                val token = container.settings.token.first()
-                if (token.isNotBlank()) container.outbox.drain(container.api(container.settings.baseUrl.first()), "Bearer $token")
-            }
-            SensorWorker.enqueue(app)
-            Log.i(TAG, "captured from message: ${done.joinToString(" · ")}")
+    // --- the Dell's model, for what the rules could not place ---------------------------------
+
+    /**
+     * Ask the Dell's model to read one line with its conversation, once. The
+     * answer lands as what the rules would have made — a confirmation noted,
+     * an event or a change proposed (one tap to accept), a task — and the
+     * memory line is updated so the screen says what was read. Offline, over
+     * budget, or no model: nothing happens, and nothing waits.
+     */
+    private suspend fun askModel(app: JarvisApp, heard: HeardMessage, history: List<MessageReader.Line>, slots: List<com.jarvis.app.data.local.CachedSlot>, units: Set<String>) {
+        val container = app.container
+        val token = container.settings.token.first()
+        if (token.isBlank()) return
+        container.messages.update(heard.id) { it.copy(modelAsked = true) }
+        val zone = ZoneId.systemDefault()
+        fun iso(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).toOffsetDateTime().toString()
+        val body =
+            UnderstandIn(
+                conversation = heard.convoTitle,
+                group = heard.group,
+                sender = heard.sender,
+                text = heard.text,
+                at = iso(heard.at),
+                now = ZonedDateTime.now(zone).toOffsetDateTime().toString(),
+                history = history.takeLast(6).map { UnderstandLine(it.sender, it.text.take(300), iso(it.at)) },
+                timetable = slots.map { UnderstandSlot(it.courseCode, it.weekday, it.startTime, it.endTime, it.venue) },
+                units = units.toList(),
+            )
+        val out = container.api(container.settings.baseUrl.first()).understandMessage("Bearer $token", body)
+        if (out.skipped != null) {
+            Log.i(TAG, "model skipped ${heard.id}: ${out.skipped}")
+            return
         }
-        if (notes.isNotEmpty()) Log.i(TAG, "read, nothing to do: ${notes.joinToString(" · ")}")
-        return Result(done, notes)
+        applyModel(app, heard, out)
+    }
+
+    /** The model's reading, through the same doors the rules use. */
+    suspend fun applyModel(app: JarvisApp, heard: HeardMessage, out: UnderstandOut) {
+        val db = app.container.database
+        val today = LocalDate.now()
+        val date = out.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val time = out.time?.let { runCatching { LocalTime.parse(it.take(5)) }.getOrNull() }
+        val source = listOfNotNull(heard.convoTitle.take(40), heard.sender).joinToString(" · ") + " · read by the Dell"
+        var kind = MessageReader.Kind.FYI
+        var ref: String? = null
+        val unit = out.unit?.uppercase(Locale.ROOT)?.replace(Regex("""^([A-Z]{3,4})\s?-?\s?(\d{3})$"""), "$1 $2")
+        if (out.confidence >= 0.55) {
+            when (out.kind.lowercase(Locale.ROOT)) {
+                "confirm" -> if (unit != null) {
+                    val day = date ?: today
+                    ref = "class:$unit:$day"
+                    kind = MessageReader.Kind.CONFIRM
+                    EventLog.record(db, EventType.CLASS_CONFIRMED, ref, mapOf("by" to (heard.sender ?: heard.convoTitle), "in" to heard.convoTitle, "via" to "model"))
+                }
+                "cancel", "move", "venue" -> if (unit != null && unit in unitsOf(app)) {
+                    val k = when (out.kind.lowercase(Locale.ROOT)) { "cancel" -> ScheduleChange.Kind.CANCELLED; "move" -> ScheduleChange.Kind.MOVED; else -> ScheduleChange.Kind.VENUE }
+                    if (k != ScheduleChange.Kind.MOVED || time != null) {
+                        ClassChangeIntake.propose(app, ScheduleChange(k, unit, date ?: today, time, out.venue, source, heard.text.take(160), out.confidence.coerceAtMost(0.7)))
+                        kind = MessageReader.Kind.CHANGE
+                    }
+                }
+                "event" -> if (time != null) {
+                    val title = out.title?.take(28)?.ifBlank { null } ?: MessageReader.shortName(heard.convoTitle).ifBlank { "Event" }
+                    ClassChangeIntake.propose(app, ScheduleChange(ScheduleChange.Kind.EVENT, title, date ?: today, time, out.venue, source, heard.text.take(160), out.confidence.coerceAtMost(0.7)))
+                    kind = MessageReader.Kind.EVENT
+                    ref = "event:${heard.convo}:${date ?: today}"
+                }
+                "task" -> {
+                    val title = (out.title ?: out.summary).take(80)
+                    if (title.isNotBlank()) {
+                        app.container.outbox.queueTask(title, heard.text.take(200))
+                        kind = MessageReader.Kind.TASK
+                    }
+                }
+                "ask" -> kind = if (out.needsReply) MessageReader.Kind.ASK else MessageReader.Kind.FYI
+                "noise" -> kind = MessageReader.Kind.NOISE
+            }
+        }
+        app.container.messages.update(heard.id) { it.copy(kind = kind.name, summary = out.summary.take(140), ref = ref ?: it.ref, via = "model") }
+        if (kind != MessageReader.Kind.FYI && kind != MessageReader.Kind.NOISE) SensorWorker.enqueue(app)
+    }
+
+    private suspend fun unitsOf(app: JarvisApp): Set<String> {
+        val db = app.container.database
+        val courses = runCatching { db.academicDao().courses() }.getOrDefault(emptyList())
+        val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+        return (courses.map { it.code } + slots.map { it.courseCode }).map { it.uppercase(Locale.ROOT) }.toSet()
     }
 
     /** The reminder's words, with the link riding along so the alarm can offer Join (the Dell keeps the text). */
