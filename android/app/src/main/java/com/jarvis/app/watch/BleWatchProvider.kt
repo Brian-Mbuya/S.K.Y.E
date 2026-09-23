@@ -84,28 +84,110 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
     /** Whether a watch has been chosen and the phone may talk to it. */
     fun configured(): Boolean = hasBlePermission() && store.watchMacBlocking() != null
 
+    // --- the link, kept (2026-09-23 night) ------------------------------------------------
+    //
+    // "It's not connecting to the watch when the oraimo app says it's connected." The phone's
+    // own readings said Bluetooth went off at 21:21 and back at 22:38. Android drops a GATT
+    // client without a callback when the adapter goes down, so `gatt` stayed set, and every
+    // start() after that returned "already connecting" — for ever: "Linking to oraimo Watch 5
+    // Max_761B…". Now: the adapter's on/off is watched; an attempt that has not connected in
+    // time is torn down and retried; the watch is dialled through the device object the system
+    // is already connected to (oraimo's link — the right address type, and immediate) before
+    // the address alone; a direct connect first, then a background one; and every step is
+    // logged for the brain snapshot, so the next time it fails the Dell can say why.
+
+    @Volatile private var attemptAt = 0L
+    @Volatile private var attempts = 0
+    @Volatile private var autoMode = false
+    private val journal = ArrayDeque<String>()
+    private val clock = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ENGLISH)
+
+    /** The last few link events, newest last — for the brain snapshot. */
+    fun journal(): List<String> = synchronized(journal) { journal.toList() }
+
+    private fun note(line: String) {
+        Log.i(TAG, line)
+        synchronized(journal) {
+            journal.addLast("${clock.format(java.util.Date())} $line")
+            while (journal.size > 30) journal.removeFirst()
+        }
+    }
+
+    init {
+        // Bluetooth off drops the link silently; on again is the moment to redial.
+        runCatching {
+            ContextCompat.registerReceiver(
+                appContext,
+                object : android.content.BroadcastReceiver() {
+                    override fun onReceive(c: Context, i: android.content.Intent) {
+                        when (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
+                            BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
+                                note("bluetooth off — dropping the link")
+                                teardown()
+                            }
+                            BluetoothAdapter.STATE_ON -> {
+                                note("bluetooth on — redialling")
+                                attempts = 0
+                                if (wanted || store.watchMacBlocking() != null) start()
+                            }
+                        }
+                    }
+                },
+                android.content.IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun teardown() {
+        runCatching { gatt?.disconnect() }
+        runCatching { gatt?.close() }
+        gatt = null
+        connected = false
+        ready = false
+        synchronized(this) {
+            ops.clear()
+            opInFlight = false
+        }
+        publish()
+    }
+
     /** Connect to the chosen watch and keep the link alive; a no-op with no watch or permission. */
     @SuppressLint("MissingPermission")
     fun start() {
         if (!hasBlePermission()) return
         val mac = store.watchMacBlocking() ?: return // never connect until he chooses a watch
         wanted = true
-        if (gatt != null) return
-        val device = runCatching { adapter()?.getRemoteDevice(mac) }.getOrNull() ?: return
-        Log.i(TAG, "connecting to $mac")
-        gatt = runCatching {
-            device.connectGatt(appContext, true, callback, BluetoothDevice.TRANSPORT_LE)
-        }.getOrNull()
+        val mgr = manager() ?: return
+        val adapter = mgr.adapter?.takeIf { it.isEnabled } ?: return // off: STATE_ON redials
+        val now = System.currentTimeMillis()
+        if (gatt != null) {
+            // An attempt in flight, or a live link: leave it — unless it has gone stale.
+            val patience = if (autoMode) AUTO_PATIENCE_MS else DIRECT_PATIENCE_MS
+            if (connected || now - attemptAt < patience) return
+            note("no link after ${(now - attemptAt) / 1000}s (${if (autoMode) "background" else "direct"}) — retrying")
+            teardown()
+        }
+        // The device the system is already talking to (the oraimo app's link) carries the right
+        // address type and connects at once; the bare address is the fallback.
+        val shared = runCatching { mgr.getConnectedDevices(BluetoothProfile.GATT) }.getOrNull().orEmpty().firstOrNull { it.address.equals(mac, ignoreCase = true) }
+        val device = shared ?: runCatching { adapter.getRemoteDevice(mac) }.getOrNull() ?: return
+        // Direct first (fast, fails in ~30 s if the watch is not there); after two misses, a
+        // background connect that waits for the watch to come in range.
+        autoMode = shared == null && attempts >= 2
+        attempts++
+        attemptAt = now
+        note("dialling ${if (shared != null) "via the shared link" else "by address"}, ${if (autoMode) "background" else "direct"} (try $attempts)")
+        gatt = runCatching { device.connectGatt(appContext, autoMode, callback, BluetoothDevice.TRANSPORT_LE) }
+            .onFailure { note("connectGatt refused: ${it.message}") }
+            .getOrNull()
     }
 
     @SuppressLint("MissingPermission")
     fun stop() {
         wanted = false
-        runCatching { gatt?.disconnect(); gatt?.close() }
-        gatt = null
-        connected = false
-        ready = false
-        publish()
+        teardown()
     }
 
     enum class Outcome { CONNECTING, NO_BLUETOOTH, NO_PERMISSION, NOT_FOUND }
@@ -241,6 +323,14 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         send(Moyoung.musicState(true))
     }
 
+    /** The watch's quiet hours: Jarvis's, or off. */
+    fun setQuietHours(on: Boolean) =
+        send(if (on) Moyoung.doNotDisturb(com.jarvis.app.sensors.LocalJarvis.QUIET_FROM, com.jarvis.app.sensors.LocalJarvis.QUIET_UNTIL) else Moyoung.doNotDisturb(java.time.LocalTime.MIDNIGHT, java.time.LocalTime.MIDNIGHT))
+
+    fun setSedentary(on: Boolean) = send(Moyoung.sedentaryReminder(on))
+
+    fun setRaiseToWake(on: Boolean) = send(Moyoung.quickView(on))
+
     /** Buzz the wrist — "find my watch". The tangible proof Jarvis owns it. */
     override suspend fun vibrate() {
         buzz()
@@ -345,9 +435,11 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         @SuppressLint("MissingPermission")
         object : android.bluetooth.BluetoothGattCallback() {
             override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+                note("state ${if (newState == BluetoothProfile.STATE_CONNECTED) "connected" else if (newState == BluetoothProfile.STATE_DISCONNECTED) "disconnected" else newState.toString()} (status $status)")
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
                     connected = true
                     ready = false
+                    attempts = 0
                     mark()
                     // A bigger MTU means fewer fragments; the watch may say no (it
                     // ran at 23 from the Dell) and discovery follows either way.
@@ -362,10 +454,11 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                         ops.clear()
                         opInFlight = false
                     }
-                    // Reconnect after a pause, so a watch that refuses a second link
-                    // (the oraimo app may hold the only slot) can't spin us in a loop.
+                    // Reconnect after a pause that grows with each miss (5 s … 60 s), so a
+                    // watch that refuses a second link can't spin us in a loop.
                     if (wanted) {
-                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if (wanted && gatt == null) start() }, 5_000L)
+                        val wait = (5_000L shl attempts.coerceAtMost(4)).coerceAtMost(60_000L)
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if (wanted && gatt == null) start() }, wait)
                     }
                 }
             }
@@ -377,6 +470,7 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
             }
 
             override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+                note("services ${if (g.getService(Moyoung.SERVICE) != null) "found" else "MISSING the watch service"} (status $status)")
                 // Enable the channels the watch pushes on, then read the battery.
                 enableNotify(g, Moyoung.SERVICE, Moyoung.DATA_IN)
                 enableNotify(g, Moyoung.HEART_RATE_SERVICE, Moyoung.HEART_RATE_MEASUREMENT)
@@ -436,6 +530,8 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
     }
 
     private fun setHr(bpm: Int) {
+        // A heart rate of 1 came through on 23 Sep: a reading outside a living range is not one.
+        if (bpm !in 30..230) return
         heartRate = bpm
         heartRateAt = System.currentTimeMillis()
         mark()
@@ -466,5 +562,9 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         private const val REQUESTED_MTU = 247
         private const val MAX_WAITING = 8
         private const val OP_TIMEOUT_MS = 1_500L
+        /** A direct connect that has not landed in this long has failed. */
+        private const val DIRECT_PATIENCE_MS = 45_000L
+        /** A background connect waits for the watch to come in range; after this, start over. */
+        private const val AUTO_PATIENCE_MS = 10 * 60_000L
     }
 }

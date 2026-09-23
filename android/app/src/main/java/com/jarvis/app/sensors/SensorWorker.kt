@@ -374,6 +374,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     "watchLinked" to JsonPrimitive(container.watch.linked),
                     "watchChosen" to JsonPrimitive(container.watch.configured()),
                     "watchCanLink" to JsonPrimitive(container.watch.canLink()),
+                    "watchLog" to kotlinx.serialization.json.JsonArray(container.watch.journal().takeLast(15).map { JsonPrimitive(it) }),
                     "venues" to JsonObject(runCatching { store.learnedVenues() }.getOrDefault(emptyMap()).mapValues { (_, v) -> JsonPrimitive("%.5f,%.5f".format(v.lat, v.lon)) }),
                     "heard" to kotlinx.serialization.json.JsonArray(runCatching { container.messages.since(nowMs - 24 * 60 * 60_000L) }.getOrDefault(emptyList()).filter { it.kind != "NOISE" }.takeLast(25).map { JsonPrimitive("${java.time.Instant.ofEpochMilli(it.at).atZone(ctx.now.zone).format(clock)} [${it.kind}/${it.via}] ${it.convoTitle.take(24)} · ${it.sender ?: ""}: ${it.summary.ifBlank { it.text.take(60) }}") }),
                     "fix" to s(ctx.fix?.let { "±${it.accuracyM} m ${it.provider} ${((nowMs - it.atMillis) / 60_000L)} min old" }),

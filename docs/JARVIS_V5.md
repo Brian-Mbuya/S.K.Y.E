@@ -150,6 +150,18 @@ inside two weeks — Friday's class is the timetable, not news, and is not on
 the screen. Breakfast, wind-down and sleep are shown for today only; they
 are said when they come, not the night before.
 
+**Round 19 (2026-09-23, night) — "it's not connecting to the watch when the oraimo app
+says it's connected", "let's just make Jarvis a launcher", "start replacing the watch's
+OS with Jarvis".** The watch link died with every Bluetooth off/on and never came back
+(fixed; link log in Settings and the snapshot). **Jarvis is a launcher**
+(`launcher/LauncherActivity`, HOME intent; chosen and undone in Android's Home-app
+setting): the same screen over his wallpaper, a dock of his five most-used apps (or
+pinned ones), a drawer ranked by use that folds away what he has not opened in three
+weeks and hides what he tells it to; a search that matches no app becomes a line for
+Jarvis. The watch: its menu cannot be trimmed over MoYoung (CMD 37 unanswered — probed
+from the Dell); Jarvis now sets the settings it does answer (DND, sit-too-long buzz,
+raise-to-wake); the menu and face go through JieLi RCSP next (docs/JARVIS_ON_WATCH.md).
+
 **Round 18 (2026-09-23 evening), Brian's screenshots from the afternoon — "the
 location keeps changing in the same place", "the rotaract update wasn't
 detected", "the watch reminded me of the 4 pm class … 3 mins to 4", "Silvia was

@@ -447,6 +447,20 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 val updateState by app.container.updates.state.collectAsState()
                 val scope = rememberCoroutineScope()
                 Text("Installed ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", fontSize = 13.sp, color = JarvisColors.TextMuted)
+                // Jarvis as the phone's home screen (2026-09-23) — chosen, and undone, in Android's own settings.
+                Text(
+                    "Home screen: Jarvis can be your launcher — this screen over your wallpaper, a dock of the apps you use, a drawer that folds away the rest. Pick Jarvis under Home app; pick the old launcher there to go back.",
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = JarvisColors.TextFaint,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Box(Modifier.padding(top = 8.dp)) {
+                    SmallButton("Make Jarvis the home screen", accent = true) {
+                        runCatching { context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                    }
+                }
                 updateState.report?.let { report ->
                     Text(report.headline, fontSize = 12.5.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 2.dp))
                 }
@@ -829,6 +843,34 @@ private fun WatchGroup(app: JarvisApp) {
             statusOn = !statusOn
             app.container.sensors.setWristStatus(statusOn)
         }
+    }
+
+    // The watch's own switches, set from here (2026-09-23): what he does not use goes quiet.
+    Text("THE WATCH'S OWN SETTINGS", fontSize = 11.sp, letterSpacing = 1.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 14.dp))
+    Text(
+        "Sent to the watch when it is linked. Its menu itself cannot be trimmed over this link — the firmware ignores that command (tested from the Dell); that comes with the JieLi channel.",
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        color = JarvisColors.TextFaint,
+        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+    )
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SmallButton("Quiet 23:00–07:00", accent = false) { app.container.watch.setQuietHours(true); bleStatus = "Watch: quiet 23:00–07:00 sent." }
+        SmallButton("Never quiet", accent = false) { app.container.watch.setQuietHours(false); bleStatus = "Watch: do-not-disturb off." }
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SmallButton("Sit buzz off", accent = false) { app.container.watch.setSedentary(false); bleStatus = "Watch: its own sit-too-long buzz is off — Jarvis's break nudge stays." }
+        SmallButton("Sit buzz on", accent = false) { app.container.watch.setSedentary(true); bleStatus = "Watch: sit-too-long buzz on." }
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SmallButton("Raise to wake on", accent = false) { app.container.watch.setRaiseToWake(true); bleStatus = "Watch: raise to wake on." }
+        SmallButton("Off", accent = false) { app.container.watch.setRaiseToWake(false); bleStatus = "Watch: raise to wake off." }
+    }
+    // What the link has been doing — the same lines the Dell sees in the snapshot.
+    val journal = app.container.watch.journal()
+    if (journal.isNotEmpty()) {
+        Text("LINK LOG", fontSize = 11.sp, letterSpacing = 1.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 10.dp))
+        journal.takeLast(6).forEach { Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.TextFaint) }
     }
 
     Spacer(Modifier.height(14.dp))

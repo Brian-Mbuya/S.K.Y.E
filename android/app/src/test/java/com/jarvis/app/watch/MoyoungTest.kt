@@ -122,4 +122,13 @@ class MoyoungTest {
     }
 
     private fun bytes(h: String) = ByteArray(h.length / 2) { ((h.substring(it * 2, it * 2 + 2)).toInt(16)).toByte() }
+
+    @Test
+    fun `the watch's own settings are the bytes the watch answered to`() {
+        val dnd = Moyoung.doNotDisturb(java.time.LocalTime.of(23, 0), java.time.LocalTime.of(7, 0))
+        org.junit.Assert.assertEquals(listOf(0x17, 0x00, 0x07, 0x00), dnd.drop(5).map { it.toInt() and 0xFF })
+        org.junit.Assert.assertEquals(0x71, dnd[4].toInt() and 0xFF)
+        org.junit.Assert.assertEquals(listOf(0x1D, 0x00), Moyoung.sedentaryReminder(false).drop(4).map { it.toInt() and 0xFF })
+        org.junit.Assert.assertEquals(listOf(0x18, 0x01), Moyoung.quickView(true).drop(4).map { it.toInt() and 0xFF })
+    }
 }
