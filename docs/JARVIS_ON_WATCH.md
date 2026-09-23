@@ -74,7 +74,8 @@ moves**.
   into Health Connect, so Jarvis reads them there — no BLE reverse-engineering.
   `sensors/HealthConnect.kt` reads the last two weeks of sleep, today's steps
   and the latest HR; `SensorWorker` stores a `HealthSnapshot` each tick;
-  `OraimoWatch` surfaces it as `WatchState`; and `RhythmAnalytics` now prefers
+  `OraimoWatch` surfaced it as `WatchState` (merged into `BleWatchProvider` on
+  2026-09-23); and `RhythmAnalytics` now prefers
   the watch's real sleep over the screen-log proxy (≥5 nights), naming the
   watch as the source in the proposal. Settings → WATCH has the one-tap grant.
   Grant + real-data readout are verified on Brian's phone, not the emulator
@@ -89,10 +90,88 @@ moves**.
   protocol showing next-up / leave-by / budget / rings. Feasible on many of
   these SDKs (the face is a binary the app pushes); depends on cracking the
   dial format.
-- **L4 — replace the firmware.** Not feasible. Off the table.
+- **L4 — replace the firmware.** ~~Not feasible. Off the table.~~ Reopened
+  2026-09-23 — see below: the watch speaks JieLi's RCSP, the protocol JieLi's
+  own SDK uses for OTA. Research, with a sacrificial second watch.
 
 **So "Jarvis is my watch OS" = L1–L3: Jarvis owns the wrist through the
 companion channel.** That is the achievable version of the dream.
+
+## 2026-09-23 — tested from the Dell, and the "impossible" part reopened
+
+Brian: *"the bottlenecks we hit … like not being able to put Jarvis as an OS in
+the watch … look for ways to overcome them and not just tell me that they are
+impossible."* Measured against the watch itself (from the Dell, while the phone
+had let go of the link):
+
+- **Read live:** firmware `01 00 00`, face **#7** active, heart rate sampled every
+  **5 min** already, 10 000-step goal, "other apps" notifications **off** (so
+  Jarvis speaks under the SMS icon), DND off, 24-hour clock. The custom-face
+  layout reply (`0x39`) carries **240 × 296** — the panel size — and an unset
+  background: the custom-background face exists and is empty.
+- **The link runs at MTU 23.** Every packet longer than 20 bytes must go as
+  fragments. The phone used to write a nudge as one write, which the stack cuts
+  at 20 bytes — **every wrist nudge longer than a few words arrived broken.**
+  Fixed: `Moyoung.fragments` + a bigger MTU asked for and used when granted.
+- **A notification is `type, "Sender:message"`** — pushed live from the Dell
+  (93 bytes, 5 fragments). **Brian: say whether your wrist buzzed at ~10:10
+  with "Link check from the Dell".**
+- The classic alarm query (`0x21`) is answered with an unknown `0xF9` — this
+  firmware likely uses the newer alarm protocol; Jarvis does **not** touch the
+  watch's alarms (it could wipe his).
+- A calendar write (`0xB9/0x08`) was followed by the link dropping — cause
+  unknown (the phone reclaiming the link, or the command). The codec stays,
+  **off**, until verified.
+
+### What the wrist does for Jarvis now (L2, shipped in this round)
+
+`watch/WatchBridge.kt`, all from the same `JarvisContext` as the home screen:
+
+- **The music screen is Jarvis's status line** — track "COSC 435 · at 13:00",
+  artist "JARVIS · leave 12:38". Written only while no real music plays.
+- **Its buttons are Jarvis's buttons** — while a reminder rings on the phone,
+  *play/pause* dismisses it and *previous* snoozes it; *next* answers "what's
+  next" on the wrist.
+- **Find-my-phone answers** with what's next.
+- **The alarm's second voice** — when a reminder rings, the wrist buzzes and shows
+  it, so a phone in a bag still reaches him.
+- **The link is kept** by a `connectedDevice` foreground service
+  (`WatchLinkService`, silent, minimum importance, off in Settings → Watch) — which
+  also keeps Android from putting Jarvis to sleep (the other half of "the
+  reminders come late").
+
+### L3 — the Jarvis face: two steps, the first one today
+
+1. **Today, no code:** `scripts/watch/jarvis_face_240x296.png` (made by
+   `make_jarvis_face.py`) is a 240×296 background in the instrument look —
+   graphite, coral brackets, the day arc, the kicker. oraimo health → Watch faces
+   → Custom → this image, time position *Middle*, colour white. The watch draws its
+   own clock over it.
+2. **Next, from Jarvis itself:** the earlier GATT scan found service **`AE00`**
+   (`AE01` write, `AE02` notify) — that was labelled "Telink OTA", but it is
+   **JieLi's RCSP**, and the firmware string `JLQF…` says JieLi silicon. JieLi's
+   own Android SDK, **Android-JL_Health 1.14.0 (Apache-2.0, 2026-01-30)**, does
+   watch-face browse / insert / delete / **custom background** and large-file
+   transfer over RCSP (with an auth step after connecting). So Jarvis can push its
+   own face — and refresh the background image with live content (next class,
+   leave-by) a few times a day — from the phone, no oraimo app. Work: add the AAR,
+   the RCSP auth, and a background renderer.
+
+### L4 — firmware: reopened, not rushed
+
+The same RCSP carries JieLi's OTA (Android-JL_OTA, also public). A community
+watch-face designer and companion exists for JieLi JL7012 clones, and a CLI
+dumps/repacks JL faces. Real custom firmware still needs the exact chip, JieLi's
+watch firmware SDK for it, and whatever image signing the bootloader enforces —
+and a second, sacrificial Watch 5 Max so a bad flash never costs the
+one on his wrist. Path: dump the current firmware over RCSP read → identify the
+chip/SDK → build → flash the spare. Until then, L2 + L3 are "Jarvis on the wrist".
+
+Sources: JieLi SDK https://github.com/Jieli-Tech/Android-JL_Health ·
+OTA https://github.com/Jieli-Tech/Android-JL_OTA · JieLi watch-face designer
+https://xdaforums.com/t/app-tool-open-source-watch-companion-watch-face-designer-for-jieli-hk89-jl7012-smartwatches-rebranded-clones.4790357/ ·
+JL face CLI https://xdaforums.com/t/jl-cli-hello-watch-3-watchface-tool.4659981/ ·
+protocol facts cross-checked with Gadgetbridge's MoYoung support (read, not copied).
 
 ## How we get the protocol (the one thing that unblocks all of it)
 

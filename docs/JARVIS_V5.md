@@ -150,6 +150,59 @@ inside two weeks — Friday's class is the timetable, not news, and is not on
 the screen. Breakfast, wind-down and sleep are shown for today only; they
 are said when they come, not the night before.
 
+**Round 17 (2026-09-23), Brian's screenshots from Wednesday morning — "my
+schedule is all wrong", "the reminders come late", "a week starts on Monday",
+"Library is in campus".** Every symptom traced to a cause:
+
+- **The schedule was polluted by the simulator.** Round 16's emulator tests ran
+  as Brian's own user against the production Dell, so "COSC 472 online class at
+  9am tomorrow" and "COSC 451 CAT 1 on Thursday" were *his* reminder and CAT —
+  his phone synced them, rang at 09:00 and planned revision around a CAT that
+  does not exist. Rows soft-removed on the Dell; the emulator is now user `sim`
+  (`scripts/seed_sim_user.py` copies only the shape of his week), and debug
+  builds report `device_id=emulator`.
+- **The garbled reminder** was a pasted class listing. `brain/ClassListing.kt`
+  checks each (time, unit, room) line against his timetable: a unit he does not
+  take is ignored, a match is said back ("COSC 464 at 16:00 is on your
+  timetable"), only a real change becomes a card. Pasted paragraphs never become
+  reminders. Units are his courses, not only the slotted ones (COSC 473).
+- **Reminders came late** for three reasons: an event reminder rang *at* the
+  start (now 10 min before an online class, 30 before a deadline, with the Meet
+  link and a Join button — including "link, then 'we start at 11am'"); exact
+  alarms only *enqueued* the worker (now expedited work); and the Tecno kills
+  the process (now a silent `connectedDevice` service keeps the watch link — and
+  Jarvis — alive).
+- **Money:** the week was a rolling seven days (now Monday 00:00); a reversal
+  now cancels its payment; a purchase and its Fuliza notice share one M-Pesa
+  code, and the ledger used to drop the second message — the purchase vanished
+  on every Fuliza day (now merged; one fresh inbox re-read repairs history).
+- **The stale "Bedtime was 22:10 — 198 min ago" at 09:06:** nudge cards and their
+  notifications now expire with their fact (a sleep nag after 30 min).
+- **Library is campus:** `PlaceAreas` — the library and lecture halls are parts
+  of campus (no trip, no "leave by" from there); the nearest named spot wins; a
+  fix rougher than ±200 m places nobody (a ±2.9 km fix once said CAMPUS and
+  LIBRARY 2.5 km north); "leave by" is capped by walking time between his places
+  (learned from sharp fixes on his named Wi-Fi — home→campus is ~460 m, the log
+  had learned 47 min).
+- **Revision** aims at the nearest assessment still ahead of *that* block, said
+  from its own day; never on top of an online class or supper.
+- **Silent data loss found and fixed:** the Dell refused every WhatsApp row since
+  20 Sep ("unknown privacy class 'personal'") and every passive-extras reading
+  ("unknown source 'extra'") inside 200 responses; the phone's response type did
+  not even match the server's, so nothing could have noticed. Batches that raced
+  hit a unique key and returned 500 (now retried); the outbox drains one at a
+  time, 50 readings per request; rejections are kept and reported.
+- **The phone's mind is visible:** the phone uploads its context hourly
+  (`PUT /self/phone`, read with `GET /self/phone`) — how today's last two bugs
+  were found. The Dell was also asleep 00:57–09:02 (the 259 queued rows).
+- **The watch** (docs/JARVIS_ON_WATCH.md): fragmented writes (MTU 23 cut every
+  nudge), the music screen as a status line, its buttons as Jarvis's, the
+  alarm's second voice; L3 face today (a 240×296 background) and the JieLi RCSP
+  path to Jarvis's own face; firmware reopened as research.
+- **The P4** (docs/TESLA_P4.md): fits the 3060 SFF and its 200 W supply; needs a
+  fan, driver R580 and a pinned Ollama; `scripts/p4/` has the preflight and the
+  thermal guardian; model profiles `p4` and `p4-8b`.
+
 ---
 
 # Jarvis v5 — life assistant
