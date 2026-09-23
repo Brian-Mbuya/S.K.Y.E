@@ -22,6 +22,16 @@ object ClassChangeIntake {
         val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
         if (slots.isEmpty()) return null
         val change = ClassChanges.detect(title, text, slots, today) ?: return null
+        return propose(app, change)
+    }
+
+    /**
+     * Keep [change] as a proposal — once per unit, kind and day — and let the
+     * worker raise its card. A change worked out elsewhere (a listing read line
+     * by line) comes in here too, so every proposal is one kind of row.
+     */
+    suspend fun propose(app: JarvisApp, change: ScheduleChange): ScheduleChange? {
+        val db = app.container.database
         val dao = db.scheduleChangeDao()
         if (dao.same(change.unit, change.kind.name, change.date.toString()) != null) {
             Log.i(TAG, "already have ${change.kind} for ${change.unit} on ${change.date}")

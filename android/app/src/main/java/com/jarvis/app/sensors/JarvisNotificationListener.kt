@@ -45,7 +45,10 @@ class JarvisNotificationListener : NotificationListenerService() {
         scope.launch {
             val store = app.container.sensors
             if (money != null && store.isEnabled(Sensor.MPESA)) {
-                app.container.database.ledgerDao().put(listOf(Money.row(money, sbn.postTime)))
+                val existed = app.container.database.ledgerDao().byCode(money.code) != null
+                // A second message under the same code (the purchase after its
+                // Fuliza notice) merges into the row instead of being dropped.
+                if (!app.container.database.ledgerDao().record(Money.row(money, sbn.postTime))) return@launch
                 com.jarvis.app.brain.EventLog.record(
                     app.container.database,
                     com.jarvis.app.brain.EventType.MONEY_TRANSACTION,
@@ -54,7 +57,7 @@ class JarvisNotificationListener : NotificationListenerService() {
                 )
                 app.container.outbox.queueContext(
                     ContextEventIn(
-                        eventId = "mpesa-${money.code}",
+                        eventId = if (existed) "mpesa-${money.code}-merged" else "mpesa-${money.code}",
                         source = "finance",
                         type = "mpesa",
                         occurredAt = Mpesa.occurredAt(money, sbn.postTime).toString(),
@@ -81,7 +84,7 @@ class JarvisNotificationListener : NotificationListenerService() {
                         source = "notifications",
                         type = "message",
                         occurredAt = Instant.ofEpochMilli(sbn.postTime).toString(),
-                        privacyClass = "personal",
+                        privacyClass = "sensitive",
                         features =
                             JsonObject(
                                 mapOf(

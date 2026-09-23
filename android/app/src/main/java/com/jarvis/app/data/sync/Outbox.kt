@@ -10,6 +10,7 @@ import com.jarvis.app.data.remote.ReminderCreate
 import com.jarvis.app.data.remote.ReminderDelete
 import com.jarvis.app.data.remote.TaskCreate
 import java.util.UUID
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -29,6 +30,17 @@ import kotlinx.serialization.json.Json
 class Outbox(private val dao: OutboxDao) {
 
     private val json = Json { ignoreUnknownKeys = true }
+
+    /**
+     * One drain at a time (2026-09-23). The worker, the screen and the message
+     * reader all drain on a reconnect; two at once sent the same rows twice and
+     * the Dell's unique key turned the second into a 500 that stopped the queue.
+     */
+    private val draining = kotlinx.coroutines.sync.Mutex()
+
+    /** What the Dell last refused, and why — the diagnostics line, never silent again. */
+    @Volatile var lastRejections: List<String> = emptyList()
+        private set
 
     /**
      * Queue a capture-bar reminder. The outbox event id travels as the
@@ -131,21 +143,54 @@ class Outbox(private val dao: OutboxDao) {
      * is dropped rather than retried forever — a payload the server will never
      * accept would otherwise block every write behind it, permanently.
      */
-    suspend fun drain(api: JarvisApi, auth: String): Int {
-        var sent = 0
-        for (event in dao.pending()) {
-            val outcome = deliver(api, auth, event)
-            when (outcome) {
-                Delivery.ACCEPTED -> {
-                    dao.delete(event.eventId)
-                    sent += 1
+    suspend fun drain(api: JarvisApi, auth: String): Int =
+        draining.withLock {
+            var sent = 0
+            val pending = dao.pending()
+            var i = 0
+            while (i < pending.size) {
+                val event = pending[i]
+                // Readings travel together: 259 of them were 259 requests on 23 Sep.
+                if (event.type == TYPE_CONTEXT_EVENT) {
+                    val run = pending.subList(i, pending.size).takeWhile { it.type == TYPE_CONTEXT_EVENT }.take(CONTEXT_BATCH)
+                    when (deliverContext(api, auth, run)) {
+                        Delivery.ACCEPTED -> run.forEach { dao.delete(it.eventId) }.also { sent += run.size }
+                        Delivery.REJECTED -> run.forEach { dao.delete(it.eventId) }
+                        Delivery.UNREACHABLE -> return@withLock sent
+                    }
+                    i += run.size
+                    continue
                 }
-                Delivery.REJECTED -> dao.delete(event.eventId)
-                Delivery.UNREACHABLE -> return sent
+                when (deliver(api, auth, event)) {
+                    Delivery.ACCEPTED -> {
+                        dao.delete(event.eventId)
+                        sent += 1
+                    }
+                    Delivery.REJECTED -> dao.delete(event.eventId)
+                    Delivery.UNREACHABLE -> return@withLock sent
+                }
+                i += 1
             }
+            sent
         }
-        return sent
-    }
+
+    /** A run of readings in one request; what the Dell refused is kept as a reason, not lost. */
+    private suspend fun deliverContext(api: JarvisApi, auth: String, run: List<OutboxEvent>): Delivery =
+        try {
+            val events = run.mapNotNull { runCatching { json.decodeFromString(ContextEventIn.serializer(), it.payload) }.getOrNull() }
+            val result = api.publishContext(auth, ContextBatchIn(events = events))
+            if (result.rejected.isNotEmpty()) {
+                lastRejections = (result.rejected.map { "${it.eventId}: ${it.reason}" } + lastRejections).take(20)
+                android.util.Log.w("jarvis.outbox", "the Dell refused ${result.rejected.size} reading(s): ${result.rejected.map { it.reason }.distinct()}")
+            }
+            Delivery.ACCEPTED
+        } catch (e: retrofit2.HttpException) {
+            if (e.code() in 400..499) Delivery.REJECTED else Delivery.UNREACHABLE
+        } catch (e: kotlinx.serialization.SerializationException) {
+            Delivery.REJECTED
+        } catch (e: Exception) {
+            Delivery.UNREACHABLE
+        }
 
     private enum class Delivery {
         ACCEPTED,
@@ -171,11 +216,7 @@ class Outbox(private val dao: OutboxDao) {
                     api.createAssessment(auth, body)
                     Delivery.ACCEPTED
                 }
-                TYPE_CONTEXT_EVENT -> {
-                    val body = json.decodeFromString(ContextEventIn.serializer(), event.payload)
-                    api.publishContext(auth, ContextBatchIn(events = listOf(body)))
-                    Delivery.ACCEPTED
-                }
+                // Readings never come through here: drain sends them in runs (deliverContext).
                 TYPE_TASK_COMPLETE -> {
                     api.completeTask(auth, event.payload)
                     Delivery.ACCEPTED
@@ -208,5 +249,6 @@ class Outbox(private val dao: OutboxDao) {
         const val TYPE_TASK_COMPLETE = "task_complete"
         const val TYPE_ASSESSMENT_CREATE = "assessment_create"
         const val TYPE_CONTEXT_EVENT = "context_event"
+        const val CONTEXT_BATCH = 50
     }
 }

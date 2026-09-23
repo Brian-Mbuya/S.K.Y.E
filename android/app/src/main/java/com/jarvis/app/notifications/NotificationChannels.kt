@@ -26,9 +26,11 @@ object NotificationChannels {
     const val ALARMS = "alarms_v2"
     const val JARVIS = "jarvis_v2"
     const val URGENT = "urgent_v2"
+    /** The watch link and a worker's brief foreground moment: present, silent, out of the way. */
+    const val QUIET = "jarvis_quiet"
     private val RETIRED = listOf("alarms", "jarvis", "urgent", "study_plan", "daily_brief", "reviews")
 
-    private enum class Sound { NONE, CHIME, SILENT }
+    private enum class Sound { NONE, CHIME, SILENT, SILENT_NO_BYPASS }
 
     private data class Def(val id: String, val name: String, val importance: Int, val sound: Sound = Sound.NONE)
 
@@ -42,6 +44,7 @@ object NotificationChannels {
             Def(CLASSES, "Classes", NotificationManager.IMPORTANCE_HIGH),
             Def(REMINDERS, "Reminders", NotificationManager.IMPORTANCE_HIGH),
             Def(DEADLINES, "Deadlines", NotificationManager.IMPORTANCE_DEFAULT),
+            Def(QUIET, "Jarvis running (watch link)", NotificationManager.IMPORTANCE_MIN, Sound.SILENT_NO_BYPASS),
         )
 
     /** Idempotent: creating an existing channel does not reset the user's choices. */
@@ -68,6 +71,11 @@ object NotificationChannels {
                     channel.setSound(null, null)
                     channel.enableVibration(false)
                     channel.setBypassDnd(true)
+                }
+                Sound.SILENT_NO_BYPASS -> {
+                    channel.setSound(null, null)
+                    channel.enableVibration(false)
+                    channel.setShowBadge(false)
                 }
                 Sound.NONE -> Unit
             }

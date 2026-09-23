@@ -79,6 +79,9 @@ object Mpesa {
     private val MSHWARI_TO = Regex("""$KSH transferred to M-Shwari""", RegexOption.IGNORE_CASE)
     private val MSHWARI_FROM = Regex("""$KSH transferred from M-Shwari""", RegexOption.IGNORE_CASE)
     private val REVERSAL = Regex("""Reversal of transaction""", RegexOption.IGNORE_CASE)
+    // Case-sensitive on purpose: a code is capitals and digits with at least one
+    // digit, so "Reversal of transaction successfully…" never reads as a code.
+    private val REVERSED_CODE = Regex("""(?:Reversal of transaction|Transaction)\s+([A-Z0-9]*[0-9][A-Z0-9]*)\b""")
     private val MARKERS = listOf("m-pesa", "mpesa", "fuliza", "m-shwari")
 
     private val DATE_FORMATS = listOf("d/M/yy", "d/M/yyyy")
@@ -142,7 +145,10 @@ object Mpesa {
         }
         if (REVERSAL.containsMatchIn(body)) {
             val amount = AMOUNT.find(body.substringAfter("Reversal"))?.let { money(it.groupValues[1]) } ?: return null
-            return Transaction(code, "reversal", "in", amount, null, fee, balance, null, null, at)
+            // The reversed transaction's own code, when the message names it —
+            // kept as the counterparty so Money can cancel that spend exactly.
+            val original = REVERSED_CODE.findAll(body).map { it.groupValues[1] }.firstOrNull { it != code && it.length in 6..12 }
+            return Transaction(code, "reversal", "in", amount, original, fee, balance, null, null, at)
         }
         RECEIVED_FROM.find(body)?.let { m ->
             return Transaction(code, "receive", "in", money(m.groupValues[1]), clean(m.groupValues[2]), fee, balance, null, null, at)

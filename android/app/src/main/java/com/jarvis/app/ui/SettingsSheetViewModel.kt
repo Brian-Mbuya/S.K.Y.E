@@ -207,10 +207,25 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
         viewModelScope.launch { container.sensors.removePlace(ssid) }
     }
 
-    /** Name the spot the phone is at now. 150 m is a building and its yard. */
+    /**
+     * Name the spot the phone is at now. 150 m is a building and its yard — so
+     * the fix has to be good to a building too (2026-09-23): a network fix good
+     * to ±2.9 km once put LIBRARY and CAMPUS 2.5 km north of Chuka. A fresh fix
+     * is asked for; a rough one is refused with the reason.
+     */
     fun nameSpot(context: Context, place: String) {
-        val fix = _state.value.currentFix ?: return
         viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val cached = _state.value.currentFix
+            val fix =
+                cached?.takeIf { com.jarvis.app.brain.PlaceResolver.goodForSpot(it, now) }
+                    ?: runCatching { Sensors.freshLocation(context) }.getOrNull()?.takeIf { com.jarvis.app.brain.PlaceResolver.goodForSpot(it, System.currentTimeMillis()) }
+            if (fix == null) {
+                val rough = cached?.accuracyM?.let { " (the last fix is good to ±${if (it >= 1000) "%.1f km".format(it / 1000.0) else "$it m"})" } ?: ""
+                _state.update { it.copy(note = "Not saved — the phone can't place you to a building yet$rough. Step outside for a minute and try again.") }
+                return@launch
+            }
+            _state.update { it.copy(currentFix = fix) }
             val label = "${place.lowercase().replace('_', ' ')} · ${"%.4f".format(fix.lat)}, ${"%.4f".format(fix.lon)}"
             container.sensors.addSpot(NamedSpot(label = label, lat = fix.lat, lon = fix.lon, radiusM = 150, place = place))
             SensorWorker.enqueue(context.applicationContext)

@@ -60,11 +60,101 @@ class MessageIntelTest {
         assertEquals(MessageIntel.Action.REMINDER, n!!.action)
     }
 
+    // --- 2026-09-23: Brian's real week and his class group's real messages -------------------
+
+    private fun real(code: String, weekday: Int, start: String, end: String, venue: String) = CachedSlot("id-$code-$weekday", "c-$code", code, code, weekday, start, end, venue, "Africa/Nairobi")
+
+    /** The live timetable on the Dell: Mon 434, Tue 472, Wed 435 + 464, Fri 451. */
+    private val week =
+        listOf(
+            real("COSC 434", 0, "13:00", "16:00", "SRP R403"),
+            real("COSC 472", 1, "07:00", "10:00", "BSR401"),
+            real("COSC 435", 2, "13:00", "16:00", "BSL303"),
+            real("COSC 464", 2, "16:00", "19:00", "SRP B01A"),
+            real("COSC 451", 4, "07:00", "10:00", "BSL303"),
+        )
+
+    /** His courses — COSC 473 and 482 have no slot, COSC 428 is not his. */
+    private val courses = setOf("COSC 434", "COSC 435", "COSC 451", "COSC 464", "COSC 472", "COSC 473", "COSC 482")
+
+    private fun readReal(text: String, title: String = "EB1/CS/23", on: LocalDate = today, link: String? = null) =
+        MessageIntel.read(title, text, week, on, myUnits = courses, recentLink = link)
+
     @Test
-    fun `a plain timetable listing of normal classes creates nothing`() {
-        // Tomorrow's usual classes, no change word — Jarvis must not invent a proposal.
-        val notices = read("Tomorrow classes 10:00 AM COSC 428 SRPR 604, 4:00 PM COSC 464 SRP B01A")
-        assertTrue("a listing is not an event: $notices", notices.none { it.action == MessageIntel.Action.SCHEDULE_CHANGE })
+    fun `Silvia's listing is checked line by line and creates nothing`() {
+        // Sent Tue 22 Sep 17:17 about Wednesday. It became one reminder titled
+        // "classes . COSC 428 SRPR 604 4:00 PM COSC SRP B01A" at 10:00.
+        val notices = readReal("Tomorrow classes\n\n10:00 AM. COSC 428 SRPR 604\n4:00 PM  COSC 464 SRP B01A")
+        assertTrue("nothing is created: $notices", notices.none { it.action != MessageIntel.Action.NOTE })
+        val note = notices.single().title
+        assertTrue(note, note.contains("COSC 464 at 16:00 is on your timetable"))
+        assertTrue(note, note.contains("COSC 428 isn't one of your units"))
+    }
+
+    @Test
+    fun `a listing that moves one of his classes proposes the move`() {
+        val notices = readReal("Tomorrow classes\n10:00 AM COSC 435 BSL303\n4:00 PM COSC 464 SRP B01A")
+        val moved = notices.single { it.action == MessageIntel.Action.SCHEDULE_CHANGE }
+        assertEquals("COSC 435", moved.unit)
+        assertEquals(ScheduleChange.Kind.MOVED, moved.change!!.kind)
+        assertEquals(LocalDate.of(2026, 9, 23), moved.change!!.date)
+        assertEquals(java.time.LocalTime.of(10, 0), moved.change!!.time)
+    }
+
+    @Test
+    fun `a listing that cancels is left to the change detector`() {
+        // "classes" + a time, but it says cancelled: never "on your timetable".
+        val notices = readReal("Tomorrow classes: COSC 435 at 1pm is cancelled")
+        assertTrue(notices.toString(), notices.none { it.kind == MessageIntel.Kind.LISTING })
+        assertTrue(notices.toString(), notices.any { it.kind == MessageIntel.Kind.CANCELLED })
+    }
+
+    @Test
+    fun `an online class rings ten minutes early and carries the link`() {
+        val n = readReal("COSC 472 online class tomorrow at 9am https://meet.google.com/awn-qxpj-dbs").single { it.kind == MessageIntel.Kind.ONLINE_CLASS }
+        assertEquals(MessageIntel.ONLINE_LEAD_MINUTES, n.leadMinutes)
+        assertEquals("https://meet.google.com/awn-qxpj-dbs", n.link)
+        assertEquals("COSC 472 online class at 09:00", n.title)
+    }
+
+    @Test
+    fun `the link, then 'we start at exactly 11am', is one online class`() {
+        // Silvia forwarded the Meet link at 10:56, then at 10:57:
+        val n = readReal("@all Mwanze kujoin we start at exactly 11am\nThe class is only an hr", link = "https://meet.google.com/awn-qxpj-dbs")
+            .single { it.kind == MessageIntel.Kind.ONLINE_CLASS }
+        assertEquals("https://meet.google.com/awn-qxpj-dbs", n.link)
+        assertEquals(java.time.LocalTime.of(11, 0), n.at!!.toLocalTime())
+        assertTrue(n.title, n.title.startsWith("Online class at 11:00"))
+    }
+
+    @Test
+    fun `a bare meeting link is remembered, not turned into a task`() {
+        assertTrue(readReal("https://meet.google.com/awn-qxpj-dbs").isEmpty())
+    }
+
+    @Test
+    fun `a unit with no slot is still his`() {
+        // COSC 473 is a course with no timetable slot; its CAT is still his.
+        val n = readReal("COSC 473 CAT 1 on Friday at 2pm").firstOrNull { it.kind == MessageIntel.Kind.CAT }
+        assertNotNull(n)
+        assertEquals("COSC 473", n!!.unit)
+    }
+
+    @Test
+    fun `respond by 4pm rings half an hour before`() {
+        val n = readReal("Respond by 4pm @all").firstOrNull { it.kind == MessageIntel.Kind.DEADLINE }
+        assertNotNull(n)
+        assertEquals(MessageIntel.DEADLINE_LEAD_MINUTES, n!!.leadMinutes)
+        assertEquals("Respond in the group by 16:00", n.title)
+    }
+
+    @Test
+    fun `a pasted listing is recognised as pasted`() {
+        assertTrue(com.jarvis.app.capture.CaptureViewModel.looksPasted("Tomorrow classes\n\n10:00 AM. COSC 428 SRPR 604\n4:00 PM  COSC 464 SRP B01A"))
+        assertTrue(com.jarvis.app.capture.CaptureViewModel.looksPasted("Tomorrow classes 10:00 AM COSC 428 SRPR 604, 4:00 PM COSC 464 SRP B01A"))
+        // What he types for himself is not.
+        assertTrue(!com.jarvis.app.capture.CaptureViewModel.looksPasted("remind me at 5pm and 6pm to call mum"))
+        assertTrue(!com.jarvis.app.capture.CaptureViewModel.looksPasted("revise COSC 451 and COSC 464 tonight"))
     }
 
     @Test

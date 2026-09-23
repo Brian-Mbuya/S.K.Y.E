@@ -56,7 +56,35 @@ class SimReceiver : BroadcastReceiver() {
                         val title = intent.getStringExtra("title") ?: "Group"
                         val text = intent.getStringExtra("text") ?: return@launch
                         val captured = com.jarvis.app.brain.MessageIntake.handle(app, title, text)
-                        Log.i(TAG, "message → " + (if (captured.isEmpty()) "nothing" else captured.joinToString(" · ")))
+                        Log.i(TAG, "message → " + (if (captured.isEmpty) "nothing" else (captured.captured + captured.notes.map { "note: $it" }).joinToString(" · ")))
+                    }
+                    "mpesa" -> {
+                        // An M-Pesa message through the listener's own path: parse, merge by code.
+                        val text = intent.getStringExtra("text") ?: return@launch
+                        val at = intent.getLongExtra("at", System.currentTimeMillis())
+                        val tx = com.jarvis.app.sensors.Mpesa.parse("sms", "MPESA", text)
+                        val changed = tx?.let { app.container.database.ledgerDao().record(com.jarvis.app.sensors.Money.row(it, at)) } ?: false
+                        Log.i(TAG, "mpesa → ${tx?.kind ?: "not a transaction"} ${tx?.amountKes ?: ""} ${if (changed) "recorded" else "unchanged"}")
+                    }
+                    "decision" -> {
+                        // A spoken nudge from [minutes] ago, as the worker would have logged it.
+                        val action = intent.getStringExtra("action") ?: return@launch
+                        val minutes = intent.getIntExtra("minutes", 0)
+                        val reasons = intent.getStringExtra("reasons") ?: action
+                        app.container.database.decisionDao().put(
+                            com.jarvis.app.data.local.DecisionRow(
+                                id = java.util.UUID.randomUUID().toString(),
+                                at = System.currentTimeMillis() - minutes * 60_000L,
+                                action = action,
+                                reasons = reasons,
+                                spoke = true,
+                                suppressedBy = null,
+                                urgent = false,
+                                response = null,
+                                synced = true,
+                            )
+                        )
+                        Log.i(TAG, "decision $action $minutes min ago")
                     }
                     "routine" -> {
                         intent.getStringExtra("json")?.let { app.container.sensors.setRoutineJson(it) }

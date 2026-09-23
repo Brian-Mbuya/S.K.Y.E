@@ -228,16 +228,27 @@ data class ContextEventIn(
 
 @Serializable
 data class ContextBatchIn(
-    @SerialName("device_id") val deviceId: String = "phone",
+    // The real phone is "phone"; a debug build is "emulator", so the Dell can
+    // always tell a simulation from his day (2026-09-23).
+    @SerialName("device_id") val deviceId: String = if (com.jarvis.app.BuildConfig.DEBUG) "emulator" else "phone",
     @SerialName("schema_version") val schemaVersion: Int = 1,
     val events: List<ContextEventIn>,
 )
 
 @Serializable
 data class ContextIngestDto(
-    val accepted: Int = 0,
-    val duplicates: Int = 0,
-    val rejected: Int = 0,
+    // Lists of event ids, as the Dell sends them (2026-09-23: these were Ints,
+    // so every response failed to parse and every row was dropped as
+    // "rejected" — which hid the real rejections, like 'personal').
+    val accepted: List<String> = emptyList(),
+    val duplicates: List<String> = emptyList(),
+    val rejected: List<ContextRejectDto> = emptyList(),
+)
+
+@Serializable
+data class ContextRejectDto(
+    @SerialName("event_id") val eventId: String = "",
+    val reason: String = "",
 )
 
 @Serializable

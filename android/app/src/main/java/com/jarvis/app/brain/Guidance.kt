@@ -31,7 +31,7 @@ object Guidance {
         val parts = mutableListOf<String>()
         val classes = ScheduleEngine.today(ClassChanges.apply(ctx.slots, now.toLocalDate(), ctx.changes), now).filter { it.end.isAfter(now) }
         for (c in classes) {
-            val leave = ScheduleEngine.leaveAt(c.start, ctx.place, ctx.travelHistory)
+            val leave = ScheduleEngine.leaveAt(c.start, ctx.place, ctx.travelHistory, ctx.travelPriors)
             parts += "${c.code} at ${c.start.format(CLOCK)}${c.venue?.let { " in $it" } ?: ""} — leave by ${leave.format(CLOCK)}"
         }
         for (item in ctx.routineToday.filter { it.end?.isAfter(now) ?: it.start.isAfter(now) }) {

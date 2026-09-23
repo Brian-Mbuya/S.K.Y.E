@@ -336,7 +336,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             when {
                 next == null || next.kind != Commitment.Kind.CLASS -> null
                 cls != null && next.title == cls.code && next.start.toLocalDate() == cls.start.toLocalDate() -> cls.leaveAt
-                else -> ScheduleEngine.leaveAt(next.start, ctx.place, ctx.travelHistory)
+                else -> ScheduleEngine.leaveAt(next.start, ctx.place, ctx.travelHistory, ctx.travelPriors)
             }
         val card = Headlines.nextUp(commitments, ctx.now, ctx.place, leaveAt)
         // A routine item's note ("up at 05:45") gives way to what the data says
@@ -441,10 +441,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     )
                 }
                 .sortedBy { if (it.action == Intervention.TYPE_CHANGE) 0 else 1 }
-        // A nag repeats every half hour; the screen shows it once, the latest.
+        // A nag repeats every half hour; the screen shows it once, the latest —
+        // and only while it is still true (a 01:28 bedtime nag is not news at 09:06).
+        val nowMs = ctx.now.toInstant().toEpochMilli()
         val nudges =
             decisions
-                .filter { it.spoke && it.response == null && it.id !in dismissed }
+                .filter { it.spoke && it.response == null && it.id !in dismissed && com.jarvis.app.sensors.LocalJarvis.alertFresh(it.action, it.at, nowMs) }
                 .sortedByDescending { it.at }
                 .distinctBy { it.action }
                 .map { d ->

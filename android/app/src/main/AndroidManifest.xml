@@ -34,6 +34,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- The watch link: a foreground service of the kind Android gives wearables (2026-09-23). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
@@ -102,6 +104,12 @@
             android:name=".notifications.AlarmService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <!-- Keeps the Oraimo link — and with it Jarvis's process — alive (2026-09-23). -->
+        <service
+            android:name=".watch.WatchLinkService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- A reminder, ringing: the buttons over the lock screen. -->
         <activity

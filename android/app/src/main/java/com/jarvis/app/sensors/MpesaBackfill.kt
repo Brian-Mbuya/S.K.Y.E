@@ -23,7 +23,7 @@ object MpesaBackfill {
 
     fun canRead(context: Context): Boolean = Sensors.has(context, Manifest.permission.READ_SMS)
 
-    /** Queue every parseable M-Pesa SMS from the last six months. Returns how many. */
+    /** Record every parseable M-Pesa SMS from the last six months; queue the new ones. Returns how many. */
     suspend fun run(context: Context, container: AppContainer): Int {
         if (!canRead(context)) return 0
         val since = System.currentTimeMillis() - LOOKBACK_MILLIS
@@ -44,10 +44,14 @@ object MpesaBackfill {
                 val body = it.getString(bodyIndex) ?: continue
                 val date = it.getLong(dateIndex)
                 val money = Mpesa.parse("sms", SENDER, body) ?: continue
-                container.database.ledgerDao().put(listOf(Money.row(money, date)))
+                // Only what is new or newly merged goes to the Dell: the inbox is
+                // re-read every day, and re-queuing six months of duplicates each
+                // time was hundreds of outbox rows behind every real reading.
+                val existed = container.database.ledgerDao().byCode(money.code) != null
+                if (!container.database.ledgerDao().record(Money.row(money, date))) continue
                 container.outbox.queueContext(
                     ContextEventIn(
-                        eventId = "mpesa-${money.code}",
+                        eventId = if (existed) "mpesa-${money.code}-merged" else "mpesa-${money.code}",
                         source = "finance",
                         type = "mpesa",
                         occurredAt = Mpesa.occurredAt(money, date).toString(),

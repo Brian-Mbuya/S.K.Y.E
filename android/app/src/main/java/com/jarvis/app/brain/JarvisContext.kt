@@ -80,6 +80,8 @@ data class JarvisContext(
     val nagsEnabled: Boolean,
     /** The fused read on what is happening — movement/sleep/activity with confidence + provenance. */
     val assessment: Assessment = Assessment.unknown(),
+    /** Walking minutes between his named places, off the map ([PlaceAreas.priors]). */
+    val travelPriors: Map<Pair<String, String>, Int> = emptyMap(),
 ) {
     val gymLive: Boolean
         get() = routineToday.any { it.key == "gym" && it.end != null && !it.start.isAfter(now) && it.end.isAfter(now) }

@@ -82,7 +82,11 @@ object RoutineAlarms {
 /** The alarm fired: run the worker now. */
 class RoutineReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == ACTION_TICK) SensorWorker.enqueue(context.applicationContext)
+        if (intent.action != ACTION_TICK) return
+        SensorWorker.enqueue(context.applicationContext)
+        // An exact alarm is one of the moments Android lets an app hold a
+        // foreground service again: re-take the watch link if it was dropped.
+        runCatching { com.jarvis.app.watch.WatchLinkService.ensure(context.applicationContext) }
     }
 
     companion object {

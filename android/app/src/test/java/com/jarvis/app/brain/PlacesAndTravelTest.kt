@@ -83,4 +83,56 @@ class PlacesAndTravelTest {
         assertEquals(15, BehaviorAnalytics.prepareMinutes(events))
         assertEquals(ScheduleEngine.DEFAULT_PREPARE_MINUTES, BehaviorAnalytics.prepareMinutes(events.take(4)))
     }
+
+    // --- 2026-09-23: "Library is in campus", and a walk is not 47 minutes ------------------
+
+    // Brian's real spots: home at the hostel block, the campus gate ~460 m away.
+    private val home = NamedSpot("home", -0.32231, 37.65315, 150, "HOME")
+    private val campus = NamedSpot("campus", -0.31986, 37.65647, 150, "CAMPUS")
+
+    @Test
+    fun `the library is campus - no trip to a class from there`() {
+        assertEquals("CAMPUS", PlaceAreas.area("LIBRARY"))
+        assertTrue(PlaceAreas.onCampus("library"))
+        val walk = TravelTimeEstimator.estimate(emptyList(), "LIBRARY", "CAMPUS", noon)
+        assertEquals(PlaceAreas.ON_CAMPUS_WALK_MINUTES, walk.minutes)
+        // Library → lecture hall is not logged as a trip at all.
+        val trips = TravelTimeEstimator.transitions(listOf(now - 30 * 60_000L to "LIBRARY", now - 10 * 60_000L to "CAMPUS"), nairobi)
+        assertTrue(trips.toString(), trips.isEmpty())
+    }
+
+    @Test
+    fun `a class from the library is arrived, not leave-by`() {
+        val slot = ScheduleEngine.Slot("COSC 435", "BSL303", noon.withHour(13), noon.withHour(16))
+        val event = ScheduleEngine.resolve(slot, noon.withHour(12).withMinute(30), "LIBRARY", now, emptyList(), emptyMap(), null, 20)
+        assertEquals(ClassState.ARRIVED, event.state)
+    }
+
+    @Test
+    fun `a learned 47-minute walk is capped by the map`() {
+        val priors = PlaceAreas.priors(listOf(home, campus))
+        val walk = priors.getValue("HOME" to "CAMPUS")
+        assertTrue("home to the gate is a short walk: $walk", walk in 8..15)
+        // Three Wednesdays that "took" 47 min because campus Wi-Fi joins inside the building.
+        val learned = (1L..3L).map { w ->
+            TravelRow(fromPlace = "HOME", toPlace = "CAMPUS", minutes = 47, departedAt = noon.minusWeeks(w).toInstant().toEpochMilli(), dayOfWeek = noon.dayOfWeek.value, hour = 12)
+        }
+        val estimate = TravelTimeEstimator.estimate(learned, "HOME", "CAMPUS", noon, priors)
+        assertEquals(walk, estimate.minutes)
+        assertTrue(estimate.basis, estimate.basis.startsWith("map"))
+        // Without spots, still no more than twice the default.
+        assertTrue(TravelTimeEstimator.estimate(learned.map { it.copy(minutes = 95) }, "HOME", "CAMPUS", noon).minutes <= 50)
+    }
+
+    @Test
+    fun `a rough fix places nobody, and the nearest spot wins`() {
+        // Tuesday 16:28: a network fix good to ±2.9 km.
+        val rough = Sensors.Fix(-0.29848, 37.66177, 2918, now - 60_000L, "network")
+        assertNull(PlaceResolver.resolve(now, null, emptyMap(), rough, listOf(NamedSpot("lib", -0.29848, 37.66177, 150, "LIBRARY")), null))
+        assertFalse(PlaceResolver.goodForSpot(rough, now))
+        // Two overlapping campus spots: the closer one is the answer.
+        val library = NamedSpot("library", -0.31950, 37.65660, 150, "LIBRARY")
+        val atLibrary = Sensors.Fix(-0.31952, 37.65661, 12, now - 60_000L, "gps")
+        assertEquals("LIBRARY", PlaceResolver.resolve(now, null, emptyMap(), atLibrary, listOf(campus, library), null)!!.place)
+    }
 }

@@ -99,13 +99,41 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 .filter { it.completed.split(',').any { c -> c.isNotBlank() } }
                 .mapNotNull { runCatching { java.time.LocalDate.parse(it.date) }.getOrNull() }
                 .toSet()
-        val plan = PlanInputs(focus, choreDoneOn, gymDoneDates)
-        val plannedToday = RoutinePlanner.day(routine, todaySlots, now.toLocalDate(), now.zone, focus, choreDoneOn, gymDoneDates, now.toLocalDate())
+        // Every assessment ahead, for revision to aim at per day; and the timed
+        // things that are not classes (an online class, a form closing), so no
+        // block is planned on top of them (2026-09-23: revision sat on the 09:00
+        // "online class" and read "(cat tomorrow)" on the CAT's own day).
+        val assessmentsAhead =
+            deadlines.mapNotNull { d ->
+                val date = runCatching { java.time.LocalDate.parse(d.assessmentDate) }.getOrNull() ?: return@mapNotNull null
+                val time = d.dueTime?.let { runCatching { LocalTime.parse(it.take(5)) }.getOrNull() } ?: LocalTime.of(9, 0)
+                val kind = if (d.kind.equals("cat", ignoreCase = true)) "CAT" else d.kind.replaceFirstChar { it.uppercase() }
+                date.atTime(time) to "${d.courseCode} $kind"
+            }.filter { !it.first.toLocalDate().isBefore(now.toLocalDate()) }
+        val busyByDay =
+            reminders
+                .filter { it.kind == "reminder" }
+                .groupBy { java.time.Instant.ofEpochMilli(it.fireAt).atZone(now.zone).toLocalDate() }
+                .mapValues { (_, rows) ->
+                    rows.map { r ->
+                        val start = java.time.Instant.ofEpochMilli(r.fireAt).atZone(now.zone).toLocalTime()
+                        val online = r.title.contains("online class", ignoreCase = true) || Links.find(r.title, r.body) != null
+                        start to minOf(start.plusMinutes(if (online) 70 else 15), LocalTime.of(23, 59))
+                    }
+                }
+        val plan = PlanInputs(focus, choreDoneOn, gymDoneDates, assessmentsAhead, busyByDay)
+        val plannedToday =
+            RoutinePlanner.day(
+                routine, todaySlots, now.toLocalDate(), now.zone, focus, choreDoneOn, gymDoneDates, now.toLocalDate(),
+                assessments = assessmentsAhead, busyExtra = busyByDay[now.toLocalDate()].orEmpty(),
+            )
         // Recovery (§8): a flexible block that slipped past reschedules around the
         // fixed classes, and the move explains itself. Gym keeps its own cycle.
         val classesToday = runCatching { ScheduleEngine.today(todaySlots, now).map { it.start to it.end } }.getOrDefault(emptyList())
         val choreDoneKeys = choreDoneOn.filterValues { it == now.toLocalDate() }.keys.map { "chore:$it" }.toSet()
-        val routineToday = AdaptivePlan.replan(plannedToday, classesToday, now, choreDoneKeys, routine.bedtimeLatest ?: java.time.LocalTime.of(22, 0)).first
+        // A moved block must be over by wind-down (else tonight's bedtime), not the latest bedtime.
+        val dayEnd = routine.windDown ?: RoutinePlanner.bedtime(routine, slots, now.toLocalDate(), now.zone) ?: routine.bedtimeLatest ?: java.time.LocalTime.of(22, 0)
+        val routineToday = AdaptivePlan.replan(plannedToday, classesToday, now, choreDoneKeys, dayEnd).first
         val workout = RoutinePlanner.workoutOn(routine, now.toLocalDate(), gymDoneDates, now.toLocalDate())?.first
         val session = runCatching { db.workoutDao().byDate(now.toLocalDate().toString()) }.getOrNull()
         val ticks = session?.let { csv(it.completed) } ?: runCatching { store.gymDone(now.toLocalDate()).first() }.getOrDefault(emptySet())
@@ -121,6 +149,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
 
         // --- derived ---------------------------------------------------------------------
         val travel = runCatching { db.travelDao().recent() }.getOrDefault(emptyList())
+        // Walking minutes between his named spots, off the map — the ceiling a
+        // learned "trip" may not exceed (home→campus once learned 47 min).
+        val priors = runCatching { PlaceAreas.priors(store.spots.first() + store.learnedPlaces()) }.getOrDefault(emptyMap())
         val placeLog = placeLog(db, nowMs)
         val responses =
             runCatching { db.interventionDao().open() }.getOrDefault(emptyList()).mapNotNull { row -> row.response?.let { row.id to it } }.toMap()
@@ -134,6 +165,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 responses = responses,
                 departurePlaceOf = { slot -> placeAround(placeLog, slot.start.minusMinutes(60).toInstant().toEpochMilli()) },
                 prepareMinutes = BehaviorAnalytics.prepareMinutes(runCatching { db.eventDao().ofType(EventType.CLASS_STATE, nowMs - 60L * 86_400_000L) }.getOrDefault(emptyList())),
+                priors = priors,
             )
         val partial =
             JarvisContext(
@@ -250,6 +282,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             watch = watchState,
             nagsEnabled = store.nagsEnabled.first(),
             assessment = assessment,
+            travelPriors = priors,
         )
     }
 

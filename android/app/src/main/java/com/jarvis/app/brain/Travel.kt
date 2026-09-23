@@ -1,7 +1,6 @@
 package com.jarvis.app.brain
 
 import com.jarvis.app.data.local.TravelRow
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -38,15 +37,35 @@ object TravelTimeEstimator {
     const val MIN_SAMPLES_FOR_PAIR = 2
     private const val RECENT_DAYS = 21L
 
-    /** The trip to expect from [from] to [to] at [at], given his history between them. */
-    fun estimate(history: List<TravelRow>, from: String, to: String, at: ZonedDateTime): TravelEstimate {
-        val pair = history.filter { it.fromPlace == from && it.toPlace == to && it.minutes in 1..180 }
+    /**
+     * The trip to expect from [from] to [to] at [at], given his history between them.
+     *
+     * [priors] are walking minutes read off the map between his named spots
+     * ([PlaceAreas.priors]). A "trip" in the place log is the gap between the
+     * last reading at one place and the first at the next — readings every
+     * fifteen minutes, and campus Wi-Fi that only joins inside a building — so
+     * it runs long, never short: home to campus (~460 m) learned 47 minutes and
+     * the card said "leave by 12:03" for 13:00. With a prior, no learned value
+     * may exceed twice it; without one, the default plus ten minutes.
+     */
+    fun estimate(history: List<TravelRow>, from: String, to: String, at: ZonedDateTime, priors: Map<Pair<String, String>, Int> = emptyMap()): TravelEstimate {
+        val fromArea = PlaceAreas.area(from) ?: from
+        val toArea = PlaceAreas.area(to) ?: to
+        // The library to a lecture hall is a walk across campus, not a journey.
+        if (fromArea == toArea) return TravelEstimate(PlaceAreas.ON_CAMPUS_WALK_MINUTES, 0, "same area")
+        val prior = priors[fromArea to toArea]
+        val ceiling = prior?.let { 2 * it } ?: ((DEFAULT_MINUTES[fromArea to toArea] ?: FALLBACK_MINUTES) + 10)
+        val pair = history.filter { PlaceAreas.area(it.fromPlace) == fromArea && PlaceAreas.area(it.toPlace) == toArea && it.minutes in 1..180 }
         val recent = at.toInstant().toEpochMilli() - RECENT_DAYS * 86_400_000L
         fun weighted(rows: List<TravelRow>): List<Int> = rows.flatMap { r -> if (r.departedAt >= recent) listOf(r.minutes, r.minutes) else listOf(r.minutes) }
+        fun capped(minutes: Int, samples: Int, basis: String): TravelEstimate =
+            if (minutes > ceiling) TravelEstimate(prior ?: ceiling, samples, if (prior != null) "map (your log read ${minutes} min)" else "capped (your log read ${minutes} min)")
+            else TravelEstimate(minutes, samples, basis)
         val slot = pair.filter { it.dayOfWeek == at.dayOfWeek.value && kotlin.math.abs(it.hour - at.hour) <= 1 }
-        if (slot.size >= MIN_SAMPLES_FOR_SLOT) return TravelEstimate(median(weighted(slot)), slot.size, "same day and hour")
-        if (pair.size >= MIN_SAMPLES_FOR_PAIR) return TravelEstimate(median(weighted(pair)), pair.size, "your trips")
-        return TravelEstimate(DEFAULT_MINUTES[from to to] ?: FALLBACK_MINUTES, 0, "default")
+        if (slot.size >= MIN_SAMPLES_FOR_SLOT) return capped(median(weighted(slot)), slot.size, "same day and hour")
+        if (pair.size >= MIN_SAMPLES_FOR_PAIR) return capped(median(weighted(pair)), pair.size, "your trips")
+        if (prior != null) return TravelEstimate(prior, 0, "map")
+        return TravelEstimate(DEFAULT_MINUTES[fromArea to toArea] ?: FALLBACK_MINUTES, 0, "default")
     }
 
     /**
@@ -64,6 +83,12 @@ object TravelTimeEstimator {
             if (place == "UNKNOWN") continue
             val prevAt = lastAt
             val prevPlace = lastPlace
+            // The library to the lecture hall is one campus, not a trip.
+            if (prevAt != null && prevPlace != null && PlaceAreas.area(prevPlace) == PlaceAreas.area(place)) {
+                lastAt = at
+                lastPlace = place
+                continue
+            }
             if (prevAt != null && prevPlace != null && prevPlace != place) {
                 val minutes = ((at - prevAt) / 60_000L).toInt()
                 if (minutes in 1..180 && prevAt > after) {
@@ -76,16 +101,6 @@ object TravelTimeEstimator {
         }
         return out
     }
-
-    /** Where he usually goes from [from] at this hour on this day, most often first. */
-    fun usualNext(history: List<TravelRow>, from: String, day: DayOfWeek, hour: Int): List<Pair<String, Int>> =
-        history
-            .filter { it.fromPlace == from && it.dayOfWeek == day.value && kotlin.math.abs(it.hour - hour) <= 1 }
-            .groupingBy { it.toPlace }
-            .eachCount()
-            .entries
-            .sortedByDescending { it.value }
-            .map { it.key to it.value }
 
     fun median(values: List<Int>): Int {
         if (values.isEmpty()) return 0

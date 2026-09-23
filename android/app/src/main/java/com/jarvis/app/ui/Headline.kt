@@ -2,7 +2,6 @@ package com.jarvis.app.ui
 
 import com.jarvis.app.data.local.CachedAssessment
 import com.jarvis.app.data.local.CachedSlot
-import com.jarvis.app.data.local.DecisionRow
 import com.jarvis.app.brain.ClassChanges
 import com.jarvis.app.data.local.ReminderEventEntity
 import com.jarvis.app.data.local.ScheduleChangeRow
@@ -138,7 +137,8 @@ object Headlines {
             .map {
                 Commitment(
                     kind = Commitment.Kind.REMINDER,
-                    title = it.title,
+                    // An online class's Meet link rides in the words; the row shows the words.
+                    title = com.jarvis.app.brain.Links.strip(it.title),
                     start = Instant.ofEpochMilli(it.fireAt).atZone(now.zone),
                     end = null,
                     venue = null,
@@ -154,12 +154,29 @@ object Headlines {
             if (at.isBefore(now)) return@mapNotNull null
             Commitment(
                 kind = Commitment.Kind.DEADLINE,
-                title = listOfNotNull(row.courseCode, row.kind, row.title?.takeIf { it.isNotBlank() }).joinToString(" "),
+                title = deadlineTitle(row),
                 start = at,
                 end = null,
                 venue = null,
             )
         }
+
+    /**
+     * "COSC 451 CAT 1", once (2026-09-23). A title that already names its unit
+     * is the title — prefixing the code and the kind again made "COSC 451 cat
+     * COSC 451 CAT/t…". A kind reads as people write it: CAT, Exam, Quiz.
+     */
+    fun deadlineTitle(row: CachedAssessment): String {
+        val kind = row.kind.trim().let { k -> if (k.equals("cat", ignoreCase = true)) "CAT" else k.replaceFirstChar { it.uppercase() } }
+        val title = row.title?.trim()?.removeSuffix("?")?.takeIf { it.isNotBlank() }
+        val code = row.courseCode.trim()
+        return when {
+            title == null -> listOf(code, kind).filter { it.isNotBlank() }.joinToString(" ")
+            code.isNotBlank() && title.contains(code, ignoreCase = true) -> title
+            kind.isNotBlank() && title.contains(kind, ignoreCase = true) -> listOf(code, title).filter { it.isNotBlank() }.joinToString(" ")
+            else -> listOf(code, kind, title).filter { it.isNotBlank() }.joinToString(" ")
+        }
+    }
 
     /**
      * The routine's items for today and the next two days, still to come.
@@ -169,7 +186,10 @@ object Headlines {
     fun routine(routine: Routine, slots: List<CachedSlot>, now: ZonedDateTime, home: String? = null, plan: PlanInputs = PlanInputs(), changes: List<ScheduleChangeRow> = emptyList()): List<Commitment> =
         (0L..2L).flatMap { offset ->
             val date = now.toLocalDate().plusDays(offset)
-            RoutinePlanner.day(routine, ClassChanges.apply(slots, date, changes), date, now.zone, plan.focus, plan.choreDoneOn, plan.gymDoneDates, now.toLocalDate()).map { item ->
+            RoutinePlanner.day(
+                routine, ClassChanges.apply(slots, date, changes), date, now.zone, plan.focus, plan.choreDoneOn, plan.gymDoneDates, now.toLocalDate(),
+                assessments = plan.assessments, busyExtra = plan.busy[date].orEmpty(),
+            ).map { item ->
                 val place = if (item.place == "HOSTEL" && home == "HOME") "HOME" else item.place
                 Commitment(Commitment.Kind.ROUTINE, item.title, item.start, item.end, place, item.note, item.exercises, item.key)
             }
@@ -459,27 +479,6 @@ object Headlines {
         }
     }
 
-    /**
-     * The same line, from the phone's own decision log — which is the log
-     * now: Jarvis decides here, and the Dell is told afterwards.
-     */
-    fun jarvisLineLocal(decisions: List<DecisionRow>, now: ZonedDateTime): String {
-        val spoken =
-            decisions
-                .filter { it.spoke }
-                .map { Instant.ofEpochMilli(it.at).atZone(now.zone) }
-                .filter { it.toLocalDate() == now.toLocalDate() }
-                .sortedDescending()
-        val checks = decisions.count { Instant.ofEpochMilli(it.at).atZone(now.zone).toLocalDate() == now.toLocalDate() }
-        val evening = now.hour >= 21
-        return when {
-            checks == 0 -> "Jarvis runs on this phone. No check yet today — the next is within 15 minutes."
-            spoken.isEmpty() -> if (evening) "Quiet all day — nothing needed you." else "Quiet so far — nothing has needed you today."
-            spoken.size == 1 -> "Quiet so far — one thing said today, at ${spoken.first().format(CLOCK)}."
-            else -> "${words(spoken.size).replaceFirstChar { it.uppercase() }} things said today, the last at ${spoken.first().format(CLOCK)}."
-        }
-    }
-
     private fun whenLabelPast(at: ZonedDateTime, now: ZonedDateTime): String {
         val days = java.time.temporal.ChronoUnit.DAYS.between(at.toLocalDate(), now.toLocalDate())
         return when {
@@ -487,13 +486,6 @@ object Headlines {
             days == 1L -> "yesterday at ${at.format(CLOCK)}"
             else -> "on ${at.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}"
         }
-    }
-
-    /** Short day label for a list row: "Mon", or "" when it is today. */
-    fun dayChip(at: ZonedDateTime, now: ZonedDateTime): String {
-        val local = at.withZoneSameInstant(now.zone)
-        if (local.toLocalDate() == now.toLocalDate()) return ""
-        return local.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
     }
 
     fun clock(at: ZonedDateTime, now: ZonedDateTime): String = at.withZoneSameInstant(now.zone).format(CLOCK)

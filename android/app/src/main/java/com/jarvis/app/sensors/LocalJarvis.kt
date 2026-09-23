@@ -100,6 +100,30 @@ object LocalJarvis {
     const val WAKE_GRACE_MIN = 20L
     const val OVERNIGHT_CHARGE_BELOW_PCT = 70
 
+    /**
+     * How long a spoken nudge stays true enough to show (2026-09-23). At 09:06
+     * the home still carried "Bedtime was 22:10 — 198 min ago. Phone down." —
+     * said at 01:28, never answered, and kept because the card list was simply
+     * "today's unanswered". A nag is re-said every few minutes while its
+     * condition holds, so an old one means the condition is over; everything
+     * else keeps for as long as its fact can be believed.
+     */
+    fun alertTtlMinutes(action: String): Long =
+        when (action) {
+            "SLEEP_NOW", "WIND_DOWN", "TAKE_A_BREAK" -> 30L
+            "WAKE_UP" -> 40L
+            "CHARGE_NOW" -> 45L
+            "UNPLUG" -> 60L
+            "CHARGE_OVERNIGHT" -> 90L
+            "UNUSUAL_DRAIN" -> 180L
+            "FINANCIAL_WARNING" -> 12 * 60L
+            else -> 120L
+        }
+
+    /** Still worth a card: said recently enough for its fact to hold. */
+    fun alertFresh(action: String, atMillis: Long, nowMillis: Long): Boolean =
+        nowMillis - atMillis in 0..(alertTtlMinutes(action) * 60_000L)
+
     /** What could be said right now. Usually nothing. */
     fun propose(s: Situation): List<Candidate> {
         val out = mutableListOf<Candidate>()

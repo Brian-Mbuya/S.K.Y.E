@@ -49,7 +49,9 @@ object AdaptivePlan {
                 slipped += item
             } else {
                 kept += item
-                if (end != null) busy += item.start to end
+                // A point in the day (supper at 19:00) still takes time: a moved
+                // revision block landed on top of supper (2026-09-23).
+                busy += item.start to (end ?: item.start.plusMinutes(pointMinutes(item.key)))
             }
         }
         if (slipped.isEmpty()) return items to emptyList()
@@ -57,8 +59,18 @@ object AdaptivePlan {
         val out = kept.toMutableList()
         // Earliest-slipped first, so the most overdue thing gets the first free slot.
         for (item in slipped.sortedBy { it.start }) {
-            val duration = java.time.Duration.between(item.start, item.end)
-            val slot = nextFree(busy, maxOf(now, item.start), duration, dayEnd, now.zone, now)
+            val full = java.time.Duration.between(item.start, item.end)
+            var duration = full
+            var candidate = nextFree(busy, maxOf(now, item.start), duration, dayEnd, now.zone, now)
+            if (candidate == null) {
+                // The whole block no longer fits: a shorter one beats none, down to
+                // [MIN_FLEX_MINUTES] (2026-09-23 — after supper and before wind-down).
+                largestGap(busy, maxOf(now, item.start), dayEnd, now)?.takeIf { it.second.toMinutes() >= MIN_FLEX_MINUTES }?.let { (start, gap) ->
+                    candidate = start
+                    duration = gap
+                }
+            }
+            val slot = candidate
             if (slot == null) {
                 // Nowhere left today — keep it where it was, honestly noted.
                 out += item.copy(note = "no free slot left today")
@@ -68,6 +80,7 @@ object AdaptivePlan {
             val reason = buildString {
                 append("moved to ${clock(slot)} — its ${clock(item.start)} window passed")
                 if (classAfter) append(", the afternoon is class")
+                if (duration < full) append("; ${duration.toMinutes()} min is what is left")
             }
             out += item.copy(start = slot, end = slot.plus(duration), note = reason)
             busy += slot to slot.plus(duration)
@@ -101,4 +114,34 @@ object AdaptivePlan {
     }
 
     private fun clock(t: ZonedDateTime) = "%02d:%02d".format(t.hour, t.minute)
+
+    /** The shortest a moved block may become and still be worth sitting down for. */
+    const val MIN_FLEX_MINUTES = 45L
+
+    /** The longest free stretch at or after [from] and before [dayEnd], as (start, length). */
+    private fun largestGap(busy: List<Pair<ZonedDateTime, ZonedDateTime>>, from: ZonedDateTime, dayEnd: LocalTime, now: ZonedDateTime): Pair<ZonedDateTime, java.time.Duration>? {
+        val limit = now.toLocalDate().atTime(dayEnd).atZone(now.zone)
+        if (!from.isBefore(limit)) return null
+        var cursor = from
+        var best: Pair<ZonedDateTime, java.time.Duration>? = null
+        for ((cs, ce) in busy.sortedBy { it.first } + listOf(limit to limit)) {
+            if (!ce.isAfter(cursor) && cs != limit) continue
+            val gapEnd = minOf(cs, limit)
+            if (gapEnd.isAfter(cursor)) {
+                val gap = java.time.Duration.between(cursor, gapEnd)
+                if (best == null || gap > best.second) best = cursor to gap
+            }
+            if (ce.isAfter(cursor)) cursor = ce
+            if (!cursor.isBefore(limit)) break
+        }
+        return best
+    }
+
+    /** How long a point in the plan holds the clock: a meal the better part of an hour, anything else a quarter. */
+    private fun pointMinutes(key: String): Long =
+        when (key) {
+            "breakfast", "lunch", "supper" -> 45L
+            "wind_down" -> 30L
+            else -> 15L
+        }
 }
