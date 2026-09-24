@@ -68,7 +68,7 @@ object WatchLine {
 
     private fun card(ctx: JarvisContext) =
         runCatching {
-            val commitments = Headlines.upcoming(ctx.slots, ctx.reminders, ctx.deadlines, ctx.now, ctx.routine, ctx.place, ctx.changes, ctx.plan)
+            val commitments = Headlines.upcoming(ctx)
             Headlines.nextUp(commitments, ctx.now, ctx.place, ctx.nextClass?.leaveAt)
         }.getOrNull()?.takeIf { it.kind != null || it.live }
 }

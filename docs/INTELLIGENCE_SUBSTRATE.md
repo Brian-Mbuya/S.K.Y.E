@@ -78,12 +78,21 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
     no coordinates, no message text (pinned by `SurfacesTest`), and keeps
     observed, inferred (`assessment`), predicted (`predicted`), `sessions` and
     `memory` apart.
-12. **No Room schema change in this pass.** The database still falls back to a
+12. **One day on every surface.** The home screen, the wrist and the widget
+    read `Headlines.upcoming(ctx)`, whose today is the context's replanned
+    `routineToday` — a moved block shows where it went and why. Until
+    2026-09-24 each surface planned today afresh, and no replan reached them.
+13. **A window is a window.** Usage minutes "in the last 30 min" are cut from
+    the usage events (`sensors/UsageWindow`); `queryUsageStats` had returned
+    the day's whole bucket, so every half-hour figure was minutes since about
+    03:00 and study looked continuous from mid-morning. Readings carry
+    `usage_basis = events`; older ones are not read as study.
+14. **No Room schema change in this pass.** The database still falls back to a
     destructive migration; a schema change would wipe the event log the whole
     loop learns from. New state lives in events (new type strings), DataStore
     keys and in-memory values.
 
-## Invariants pinned by tests (331 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
+## Invariants pinned by tests (337 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
 
 - Watch: stale watch data is never current; the newest witness wins; connected
   means the link (`WatchFusionTest`); a stale BLE attempt is torn down and
@@ -108,6 +117,9 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
 - Healing: bounded, verified, escalated once (`WatchdogTest`).
 - Commands: reminders are never stolen; the JSON form refuses what is not on
   the list (`CommandsTest`).
+- Surfaces: every surface shows the replanned day (`SurfacesTest`); a usage
+  window counts only its own half hour, and Jarvis is not a study app
+  (`UsageWindowTest`).
 - The loop end to end on one Tuesday (`LoopTest`).
 
 ## Honest backlog

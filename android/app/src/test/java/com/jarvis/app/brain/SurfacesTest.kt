@@ -2,7 +2,9 @@ package com.jarvis.app.brain
 
 import com.jarvis.app.data.local.CachedSlot
 import com.jarvis.app.sensors.BatteryReading
+import com.jarvis.app.sensors.RoutineItem
 import com.jarvis.app.sensors.Sensors
+import com.jarvis.app.ui.Headlines
 import com.jarvis.app.watch.WatchLine
 import java.time.LocalTime
 import java.time.ZoneId
@@ -77,5 +79,16 @@ class SurfacesTest {
         assertTrue("assessment" in o && "predicted" in o && "sessions" in o)
         assertTrue(json.contains("\"basis\":\"PREDICTED\""))
         assertTrue(json.contains("\"attention\""))
+    }
+
+    @Test
+    fun `every surface shows today as replanned, with why a block moved`() {
+        val now = ZonedDateTime.of(2026, 9, 24, 18, 5, 0, 0, zone)
+        // AdaptivePlan moved revision past a class that ran over; the home screen, the
+        // wrist and the widget all read Headlines.upcoming(ctx), so all of them show it.
+        val moved = RoutineItem("revision", "Revision", now.withHour(19).withMinute(0), now.withHour(20).withMinute(30), null, note = "moved to 19:00 — COSC 464 ran over")
+        val row = Headlines.upcoming(Fixtures.context(now, routineToday = listOf(moved))).single { it.key == "revision" }
+        assertEquals(moved.start, row.start)
+        assertEquals("moved to 19:00 — COSC 464 ran over", row.note)
     }
 }

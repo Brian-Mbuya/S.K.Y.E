@@ -312,7 +312,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     private suspend fun render(ctx: JarvisContext) {
         val now = ctx.now
-        val commitments = Headlines.upcoming(ctx.slots, ctx.reminders, ctx.deadlines, now, ctx.routine, ctx.place, ctx.changes, ctx.plan)
+        val commitments = Headlines.upcoming(ctx)
         val statusRows = runCatching { container.database.syncStateDao().all() }.getOrDefault(emptyList())
         val pending = runCatching { container.outbox.pendingCount() }.getOrDefault(0)
         val wake = RoutinePlanner.wakeTime(ctx.routine, ctx.slots, now.toLocalDate().plusDays(1), now.zone)
