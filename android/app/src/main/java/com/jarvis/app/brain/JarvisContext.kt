@@ -96,6 +96,24 @@ data class JarvisContext(
     val classIntervention: Intervention?
         get() = interventions.firstOrNull { it.type == Intervention.TYPE_CLASS }
 
+    private val nowMs: Long
+        get() = now.toInstant().toEpochMilli()
+
+    /** Where the watch stands with the phone (§18), from what it said and when. */
+    val watchPresence: Assessed<WatchPresence>
+        get() = WatchFusion.presence(watch, nowMs)
+
+    /** A heart rate that still describes now, from either witness — or null. */
+    val freshHeartRate: Int?
+        get() = WatchFusion.freshHeartRate(watch, nowMs)
+
+    /**
+     * The phone may not be where he is: the watch link dropped and the phone
+     * has sat still and untouched since. Null when nothing says either way.
+     */
+    val phoneLeftBehind: Assessed<Boolean>?
+        get() = WatchFusion.phoneLeftBehind(watch, nowMs, lastInteractiveAt, assessment.movement.value == Movement.STATIONARY || assessment.movement.value == Movement.UNKNOWN)
+
     /** The rules' view of the same facts — [com.jarvis.app.sensors.LocalJarvis] reads this. */
     fun situation(): Situation =
         Situation(
@@ -165,9 +183,14 @@ data class JarvisContext(
                     JsonObject(
                         mapOf(
                             "connected" to JsonPrimitive(watch.connected),
+                            "presence" to assessed(watchPresence.value.name, watchPresence),
+                            "worn" to (WatchFusion.worn(watch, nowMs)?.let { assessed(it.value.toString(), it) } ?: JsonNull),
                             "battery" to n(watch.batteryPct),
-                            "heartRate" to n(watch.heartRate),
+                            // Only a pulse that still describes now; its age says how fresh.
+                            "heartRate" to n(freshHeartRate),
+                            "heartRateAgeMin" to n(watch.heartRateAt?.let { (nowMs - it) / 60_000L }),
                             "steps" to n(watch.stepsToday),
+                            "phoneLeftBehind" to (phoneLeftBehind?.let { assessed(it.value.toString(), it) } ?: JsonNull),
                         ),
                     ),
                 // The fused read — a model reasons over this, never re-derives it. Each carries confidence + provenance.
@@ -186,11 +209,13 @@ data class JarvisContext(
 
     private fun assessed(value: String, a: Assessed<*>): JsonObject =
         JsonObject(
-            mapOf(
-                "value" to JsonPrimitive(value),
-                "confidence" to JsonPrimitive((a.confidence * 100).toInt() / 100.0),
-                "basis" to JsonPrimitive(a.basis.name),
-                "why" to JsonArray(a.why.map { JsonPrimitive(it) }),
-            ),
+            buildMap {
+                put("value", JsonPrimitive(value))
+                put("confidence", JsonPrimitive((a.confidence * 100).toInt() / 100.0))
+                put("basis", JsonPrimitive(a.basis.name))
+                put("why", JsonArray(a.why.map { JsonPrimitive(it) }))
+                a.at?.let { put("at", JsonPrimitive(java.time.Instant.ofEpochMilli(it).atZone(now.zone).toOffsetDateTime().toString())) }
+                a.samples?.let { put("samples", JsonPrimitive(it)) }
+            },
         )
 }

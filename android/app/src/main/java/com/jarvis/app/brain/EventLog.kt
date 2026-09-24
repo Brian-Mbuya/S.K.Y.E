@@ -5,6 +5,9 @@ import com.jarvis.app.data.local.EventRow
 import com.jarvis.app.data.local.JarvisDatabase
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
 
 /** The vocabulary of the event store. A string, not an enum, so a newer build's events still read. */
 object EventType {
@@ -69,6 +72,23 @@ object EventType {
 
     /** A message was read and given a kind (refId is the message id). */
     const val MESSAGE_READ = "MessageRead"
+}
+
+/**
+ * Reads the small JSON snapshot an [EventRow] carries. One reader for every
+ * engine that learns from the log, so a malformed row is skipped the same way
+ * everywhere. Pure.
+ */
+object EventFields {
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
+    fun obj(row: EventRow): JsonObject? = row.context?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+
+    fun string(row: EventRow, key: String): String? = (obj(row)?.get(key) as? JsonPrimitive)?.contentOrNull
+
+    fun double(row: EventRow, key: String): Double? = (obj(row)?.get(key) as? JsonPrimitive)?.doubleOrNull
+
+    fun long(row: EventRow, key: String): Long? = (obj(row)?.get(key) as? JsonPrimitive)?.longOrNull
 }
 
 /**
