@@ -84,6 +84,9 @@ object Watchdog {
     const val FIRST_BACKOFF_MS = 5 * 60_000L
     const val ESCALATE_EVERY_MS = 6 * 60 * 60_000L
 
+    /** Checks whose failure after every try is as likely absence as a fault: never escalated. */
+    val QUIET_WHEN_EXHAUSTED = setOf(HealthCheck.WATCH_LINK)
+
     fun examine(f: HealthFacts): List<Finding> {
         val out = mutableListOf<Finding>()
         f.lastTickAt?.let { last ->
@@ -143,6 +146,10 @@ object Watchdog {
             }
             val attempts = log.filter { it.type == EventType.RECOVERY_ATTEMPTED && action(it) == f.action && nowMs - it.at in 0 until ATTEMPT_WINDOW_MS }.sortedBy { it.at }
             if (attempts.size >= MAX_ATTEMPTS) {
+                // A watch that will not link after three fresh dials is most likely somewhere
+                // else — on the charger at home — which is not a fault to put on SYSTEMS.
+                // The background connect keeps waiting for it; the link log says what happened.
+                if (f.check in QUIET_WHEN_EXHAUSTED) return@map HealStep.Hold(f, "budget spent — it may simply be out of range")
                 return@map if (recentlyEscalated) HealStep.Hold(f, "budget spent, already told")
                 else HealStep.Escalate(f, "$MAX_ATTEMPTS tries in the last hour did not fix it")
             }
