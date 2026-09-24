@@ -311,7 +311,10 @@ re-litigate them:
   departure / arrival / attendance / gym forecasts that move the heads-up, next place v2,
   sessions + next activity, a prediction ledger, the watch as a node (link policy, buttons
   by moment, sampling, face), a bounded watchdog, a command language with the closed JSON
-  form a model must use, memory by kind with decay, associations. 326 JVM tests; see
+  form a model must use, memory by kind with decay, associations. Second pass: every
+  surface reads the replanned day, usage windows cut from events (the old ones were
+  whole-day buckets), revision observed/judged/learned and steering the plan (§5.5),
+  spend in associations, FEE1 evidence capture. 344 JVM tests; see
   `docs/INTELLIGENCE_SUBSTRATE.md` and ADR 0013. **Device run still owed.**
 - **v4:** voice, earbud triggers, Windows OS agent, local Qwen3, proactivity.
 

@@ -91,4 +91,14 @@ class SurfacesTest {
         assertEquals(moved.start, row.start)
         assertEquals("moved to 19:00 — COSC 464 ran over", row.note)
     }
+
+    @Test
+    fun `the model reads how revision goes, with what it rests on, and nothing before the floor`() {
+        val now = ZonedDateTime.of(2026, 10, 13, 12, 0, 0, 0, zone)
+        val habit = RoutineHabit(5, 2, 70, 54, null, LocalTime.of(19, 45) to LocalTime.of(21, 15))
+        val json = Fixtures.context(now, revisionHabit = habit).toJson().toString()
+        assertTrue(json, json.contains("\"usualWindow\":\"19:45–21:15\""))
+        assertTrue(json.contains("study apps or the library, as seen by the phone"))
+        assertFalse(Fixtures.context(now, revisionHabit = habit.copy(started = 2, missed = 1)).toJson().toString().contains("usualWindow"))
+    }
 }

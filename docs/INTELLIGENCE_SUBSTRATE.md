@@ -24,8 +24,8 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
 | Perceive | `sensors/SensorWorker`, `Sensors`, `MotionSensor`, `HealthConnect`, `watch/BleWatchProvider` | Battery, place (Wi-Fi → named spot → history), screen, foreground app, call/ringer/audio, Activity Recognition, Health Connect sleep/steps/HR, the watch over BLE. Every reading keeps the time it was **measured**. | DONE |
 | Understand | `brain/Assessment` (movement, sleep, activity, availability), `brain/WatchFusion` (presence, worn, phone-left-behind), `brain/Attention` | Fused reads, each `Assessed<T>` with confidence, provenance (OBSERVED / INFERRED / PREDICTED), evidence, measurement time and sample count. An inference never becomes a fact. | DONE |
 | Sessions | `brain/Sessions` | The day as stretches: SLEEP (watch night observed / screen-dark inferred), TRAVEL, CLASS, GYM (arrived → started → exercises with rest → finished → left), STUDY. | DONE |
-| Predict | `brain/Predictor` (next place v2), `brain/Forecasts` (departure, arrival, attendance, gym record), `NextActivity` | Counts and medians over his own log, recency-weighted, with backoff scopes and sample floors. Each forecast is `PREDICTED`, never a fact. | DONE / EXPERIMENTAL until enough days are logged |
-| Plan | `sensors/Routine` (`RoutinePlanner`), `brain/AdaptivePlan`, `brain/Schedule` | Classes are fixed; flexible blocks (revision, chores) move around them — when their window passes, and now also when something observed runs over them (a class still in its room, a gym session not finished). Every move says why. | DONE |
+| Predict | `brain/Predictor` (next place v2), `brain/Forecasts` (departure, arrival, attendance, gym record), `brain/Recurring` (revision), `NextActivity` | Counts and medians over his own log, recency-weighted, with backoff scopes and sample floors. Each forecast is `PREDICTED`, never a fact. Revision is judged once a day against the sittings the phone saw (study apps, a long library stay): seen rate, start delay against the plan, length, and when it actually happens. | DONE / EXPERIMENTAL until enough days are logged |
+| Plan | `sensors/Routine` (`RoutinePlanner`), `brain/AdaptivePlan`, `brain/Schedule` | Classes are fixed; flexible blocks (revision, chores) move around them — when their window passes, and now also when something observed runs over them (a class still in its room, a gym session not finished). Every move says why. A revision block he was seen sitting is done and stops moving; once his usual revision time is learned, the planner puts revision there when it is free ("when you usually revise"). | DONE |
 | Act — what could be said | `brain/Interventions` (class, gym, budget, brief, change, adjust), `sensors/LocalJarvis` (battery, sleep, money nudges and their gates) | One text per event for the screen, the shade, the alarm and the wrist. | DONE |
 | Act — whether now | `brain/Policy`, `brain/Delivery` | **One** decision for both voices: ACT / WAIT / SUPPRESS with the rule named. A held intervention is owed and re-weighed every tick. | DONE |
 | Act — doing | `capture/CommandRunner`, `watch/WatchBridge` | Timers, what's next, snooze/done, open an app, directions to a named place, find the watch, media keys, gym start/stop — all safe, all logged by name and tier. | DONE |
@@ -92,7 +92,7 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
     loop learns from. New state lives in events (new type strings), DataStore
     keys and in-memory values.
 
-## Invariants pinned by tests (337 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
+## Invariants pinned by tests (344 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
 
 - Watch: stale watch data is never current; the newest witness wins; connected
   means the link (`WatchFusionTest`); a stale BLE attempt is torn down and
@@ -117,6 +117,10 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
 - Healing: bounded, verified, escalated once (`WatchdogTest`).
 - Commands: reminders are never stolen; the JSON form refuses what is not on
   the list (`CommandsTest`).
+- Recurring tasks: a sitting counts only near the block and long enough; a
+  sat block is not chased; the verdict waits for the day and is never made
+  on a day nothing could be seen; the habit needs five days; the plan uses
+  the learned time only when it is free (`RecurringTest`).
 - Surfaces: every surface shows the replanned day (`SurfacesTest`); a usage
   window counts only its own half hour, and Jarvis is not a study app
   (`UsageWindowTest`).
@@ -133,12 +137,13 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
   rests on the link dropping, not on the watch's own steps. The raw bytes are
   now read and logged beside Health Connect's count, with a candidate parse, so
   one day of a linked watch settles it (`docs/JARVIS_ON_WATCH.md`).
-- **Task completion per task** — PARTIAL. What exists: the overall task
-  completion rate (`BehaviorAnalytics`) and the gym routine forecast
-  (`Forecasts.routine`). A forecast per task needs a task's created and due
-  time on the phone; `cached_tasks` has neither, and adding them is a Room
-  schema change (see the next item). Plan blocks other than chores and the
-  gym leave no done/missed trail either.
+- **Task completion** — recurring blocks DONE, one-off tasks PARTIAL. The gym
+  (`Forecasts.routine`) and revision (`Recurring`, from observed sittings —
+  "seen", since the phone cannot see revision on paper) have completion,
+  delay, length and usual window, and revision's window steers the plan. A
+  one-off task has only the overall completion rate (`BehaviorAnalytics`): a
+  forecast per task needs its created and due time on the phone, which
+  `cached_tasks` lacks, and adding them is a Room schema change (see below).
 - **Real Room migrations** — still owed, and the reason this pass added no tables.
 - **A device run.** All of this passes the JVM suite and CI's full Android
   build; none of it has been watched on the phone yet.

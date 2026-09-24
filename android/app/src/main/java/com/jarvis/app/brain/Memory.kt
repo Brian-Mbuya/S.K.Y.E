@@ -124,6 +124,13 @@ object Memory {
                     g.decided / (g.decided + 4.0), g.decided, null, "gym log",
                 )
         }
+        ctx.revisionHabit?.takeIf { it.decided >= Recurring.MIN_JUDGED }?.let { r ->
+            out +=
+                Belief(
+                    MemoryKind.PATTERN, "Revision is seen on ${r.started} of ${r.decided} planned days" + (r.usualWindow?.let { (a, b) -> ", most often $a–$b" } ?: ""),
+                    r.decided / (r.decided + 4.0), r.decided, null, "study seen by the phone",
+                )
+        }
         // What lands: the response model's kinds with enough history, and their best hour.
         episodes.filter { it.landed != null }.groupBy { it.kind }.filter { it.value.size >= ResponseModel.MIN_SAMPLES }.forEach { (kind, rows) ->
             val landed = rows.count { it.landed == true }

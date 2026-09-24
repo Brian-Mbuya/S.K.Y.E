@@ -373,6 +373,16 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             entries += com.jarvis.app.brain.PredictionLedger.activityStep(predictionLog, ctx.sessions.filter { it.start <= nowMs }.maxByOrNull { it.start }) { ctx.nextActivity }
             for (e in entries) EventLog.record(db, e.type, e.refId, e.context, at = nowMs + e.offsetMs)
         }
+        // --- a recurring block, judged once its day is done (§5.5) ------------------------
+        runCatching {
+            ctx.revision?.let { r ->
+                com.jarvis.app.brain.Recurring.verdict(r, nowMs)?.let { (ref, verdict) ->
+                    if (db.eventDao().ofType(EventType.BLOCK_JUDGED, nowMs - 36L * 60 * 60_000L).none { it.refId == ref }) {
+                        EventLog.record(db, EventType.BLOCK_JUDGED, ref, verdict, outcome = if (r.seen != null) "seen" else "not_seen", at = nowMs)
+                    }
+                }
+            }
+        }
         EventLog.prune(db, nowMs)
 
         // The next moment the routine or the timetable cares about, to the minute.

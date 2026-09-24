@@ -121,11 +121,14 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                         start to minOf(start.plusMinutes(if (online) 70 else 15), LocalTime.of(23, 59))
                     }
                 }
-        val plan = PlanInputs(focus, choreDoneOn, gymDoneDates, assessmentsAhead, busyByDay)
+        // How revision really goes, from the days already judged (§5.5): when he actually
+        // revises is where the planner puts it, when that time is free.
+        val revisionHabit = runCatching { Recurring.habit(db.eventDao().ofType(EventType.BLOCK_JUDGED, nowMs - 120L * 86_400_000L), now.zone) }.getOrNull()
+        val plan = PlanInputs(focus, choreDoneOn, gymDoneDates, assessmentsAhead, busyByDay, revisionAt = revisionHabit?.usualWindow?.first)
         val plannedToday =
             RoutinePlanner.day(
                 routine, todaySlots, now.toLocalDate(), now.zone, focus, choreDoneOn, gymDoneDates, now.toLocalDate(),
-                assessments = assessmentsAhead, busyExtra = busyByDay[now.toLocalDate()].orEmpty(),
+                assessments = assessmentsAhead, busyExtra = busyByDay[now.toLocalDate()].orEmpty(), revisionAt = plan.revisionAt,
             )
         // Recovery (§8): a flexible block that slipped past reschedules around the
         // fixed classes, and the move explains itself. Gym keeps its own cycle.
@@ -148,7 +151,24 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                     add(AdaptivePlan.Occupied(java.time.Instant.ofEpochMilli(w.startedAt!!).atZone(now.zone), now.plusMinutes(15), "the gym session is still going"))
                 }
             }
-        val routineToday = AdaptivePlan.replan(plannedToday, classesToday, now, choreDoneKeys, dayEnd, occupied).first
+        // Today's sittings, observed (study apps, a long library stay): a revision block
+        // that was sat is done — the replan stops chasing it round the evening.
+        val dayStartMs = now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()
+        val studyMinutesToday =
+            runCatching { db.readingDao().since("screen", dayStartMs) }.getOrDefault(emptyList())
+                .mapNotNull { row -> runCatching { Json.parseToJsonElement(row.json) as JsonObject }.getOrNull()?.let { row.at to it } }
+                .let { studyMinutes(it) }
+        val studyToday =
+            runCatching { Sessions.study(SessionInputs(nowMs, now.zone, db.eventDao().ofType(EventType.PLACE_CHANGED, dayStartMs), emptyList(), emptyList(), study = studyMinutesToday)) }
+                .getOrDefault(emptyList())
+        // No usage readings today (no access, the screen sensor off): nothing could be seen, so nothing is judged.
+        val revision =
+            Recurring.today(
+                plannedToday.firstOrNull { it.key == Recurring.KEY_REVISION }, studyToday, now.toLocalDate().atTime(dayEnd).atZone(now.zone), nowMs,
+                measurable = studyMinutesToday.isNotEmpty(),
+            )
+        val doneKeys = choreDoneKeys + setOfNotNull(Recurring.KEY_REVISION.takeIf { revision?.seen != null })
+        val routineToday = AdaptivePlan.replan(plannedToday, classesToday, now, doneKeys, dayEnd, occupied).first
         val workout = RoutinePlanner.workoutOn(routine, now.toLocalDate(), gymDoneDates, now.toLocalDate())?.first
         val session = runCatching { db.workoutDao().byDate(now.toLocalDate().toString()) }.getOrNull()
         val ticks = session?.let { csv(it.completed) } ?: runCatching { store.gymDone(now.toLocalDate()).first() }.getOrDefault(emptySet())
@@ -384,6 +404,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             attention = attention,
             nextPlace = nextPlace,
             gymHabit = gymHabit,
+            revision = revision,
+            revisionHabit = revisionHabit,
             predictionAccuracy = accuracy,
             sessions = sessions,
             nextActivity = nextActivity,

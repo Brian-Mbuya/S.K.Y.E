@@ -42,6 +42,8 @@ data class RoutineHabit(
     val durationMinutes: Int?,
     /** The planned hour that most often got started, when two hours can be compared. */
     val bestHour: Int?,
+    /** When it actually tends to start ([Recurring.usualWindow]); null when the starts are scattered. */
+    val usualWindow: Pair<java.time.LocalTime, java.time.LocalTime>? = null,
 ) {
     val decided: Int get() = started + missed
 }
@@ -241,6 +243,7 @@ object Forecasts {
             startDelayMinutes = delays.takeIf { it.size >= MIN_DEPARTURES }?.let { TravelTimeEstimator.median(it) },
             durationMinutes = durations.takeIf { it.size >= MIN_DEPARTURES }?.let { TravelTimeEstimator.median(it) },
             bestHour = best,
+            usualWindow = Recurring.usualWindow(workouts.mapNotNull { w -> w.startedAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime() } }),
         )
     }
 
@@ -253,7 +256,7 @@ object Forecasts {
     }
 
     /** Lines for LEARNED — only what has samples behind it. */
-    fun summary(departures: List<Departure>, records: List<CommitmentRecord>, gym: RoutineHabit?): List<String> {
+    fun summary(departures: List<Departure>, records: List<CommitmentRecord>, gym: RoutineHabit?, revision: RoutineHabit? = null): List<String> {
         val lines = mutableListOf<String>()
         overall(departures)?.let {
             lines += "You set off about ${it.leadMinutes} min before a class (±${it.spreadMinutes}, ${it.samples} classes)"
@@ -261,7 +264,7 @@ object Forecasts {
         for (r in records.filter { it.decided >= MIN_DEPARTURES }.sortedByDescending { it.decided }.take(4)) {
             lines += "${r.code}: attended ${r.attended} of ${r.decided}" + (if (r.late > 0) ", late to ${r.late}" else "")
         }
-        return lines + gymLines(gym)
+        return lines + gymLines(gym) + listOfNotNull(Recurring.line(revision))
     }
 
     private fun gymLines(gym: RoutineHabit?): List<String> {
