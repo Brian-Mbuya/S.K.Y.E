@@ -231,6 +231,61 @@ down, the watch is dialled through the link the system already holds (oraimo's),
 first then background, with backoff — and a link log in Settings → Watch and in the
 phone's snapshot.
 
+## 2026-09-24 — the watch as a first-class node
+
+What changed, and what each part's status is (DONE / PARTIAL / EXPERIMENTAL / RESEARCH / NOT SUPPORTED):
+
+- **Stale data is never current — DONE.** `WatchState` keeps each reading's
+  *measured* time; the Health Connect snapshot's `at` (when the phone read
+  Health Connect) no longer counts as "the watch was seen". A pulse counts as
+  now only if measured within 20 min and not overtaken by the watch's "not
+  worn" (`0xFF`) reply. `connected` means Jarvis's BLE link, not "some data
+  exists". (`brain/WatchFusion.kt`)
+- **Presence — DONE.** CONNECTED (link up, heard ≤ 20 min) / PRESENT (a fresh
+  reading via Health Connect) / STALE (≤ 3 h) / ABSENT / UNKNOWN, with
+  evidence. **Phone left behind — EXPERIMENTAL:** the link dropped with
+  Bluetooth on, stayed down 10 min, and the phone has been still and untouched
+  since → the phone's place may not be his; attention reads that as
+  unavailable. It rests on the link dropping, not on the watch's own steps
+  (`FEE1` is not parsed — its layout is unverified here).
+- **The link — DONE.** When to dial and when to give up is `watch/LinkPolicy`,
+  pinned on the JVM: stale attempts torn down and redialled, direct then
+  background, redials 5 s → 60 s. The watchdog relinks a link down 10 min with
+  Bluetooth on — at most three times an hour, then it says so on SYSTEMS.
+- **Buttons — DONE**, by moment (`watch/WatchControls`):
+
+  | Button | Alarm ringing | Music playing | Otherwise |
+  |---|---|---|---|
+  | play / pause | dismiss the alarm | play/pause the music | answer the live alert ("I'm going" / Done) |
+  | previous | snooze the alarm | previous track | "not now" to the live alert |
+  | next | — | next track | what's next, on the wrist |
+  | volume up / down | music volume | music volume | music volume |
+  | find my phone | what's next | what's next | what's next; **twice in 20 s rings the phone** |
+  | camera shutter | NOT SUPPORTED (logged) | | |
+
+  A proposed timetable change is never answered from the wrist — that is a
+  decision for the phone's screen.
+- **Adaptive sampling — DONE.** Jarvis asks the watch for a pulse only when it
+  settles something: an unconfirmed gym block, or an unclear moment (at most
+  every 30 min) — never at night, on a watch under 15 %, without a link, when a
+  reading is fresh, or more than every 10 min. The watch's own 5-minute
+  sampling and Health Connect do the rest. (`brain/WatchSampling.kt`)
+- **The wrist hears the nudges — DONE.** Pushed battery/sleep/money nudges go
+  to the wrist too (only interventions did); the status line adds a dying
+  phone: "JARVIS · leave 15:40 · phone 12%".
+- **Jarvis face, step 1 — DONE.** `brain/WatchFace` + `watch/WatchFaceRenderer`
+  draw today's state (next class, leave time, phone, the day's arc, today's
+  spend) as the 240×296 background, clear in the middle for the watch's clock,
+  in the same look as `scripts/watch/make_jarvis_face.py`. Kept current by the
+  worker; Settings → Watch → "Share today's face" → oraimo health → Watch faces
+  → Custom.
+- **Discovery, step 3 — DONE (read-only).** Each link writes the services the
+  watch exposes to the link log, naming `ae00 (JieLi RCSP)` when present. Nothing
+  is written to it.
+- **Face push over RCSP, step 4 — RESEARCH.** Needs JieLi's authentication and
+  file transfer (Android-JL_Health). Not attempted on the watch he wears.
+- **Firmware — RESEARCH**, sacrificial watch only; unchanged.
+
 ## How we get the protocol (the one thing that unblocks all of it)
 
 We reverse-engineer the BLE protocol the oraimo app uses. Two routes,

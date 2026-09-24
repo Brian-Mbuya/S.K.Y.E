@@ -1,65 +1,134 @@
-# The intelligence substrate (2026-09-22)
+# The intelligence substrate (2026-09-22, rebuilt 2026-09-24)
 
-The pre-GPU pass that turns Jarvis from a pile of features into one loop:
+The deterministic loop the phone runs, with no model and no GPU:
 
 ```
-PERCEIVE → UNDERSTAND → PREDICT → PLAN → ACT → OBSERVE OUTCOME → LEARN → UPDATE CONTEXT → REPLAN
+PERCEIVE → UNDERSTAND → PREDICT → PLAN → ACT → OBSERVE OUTCOME → LEARN → UPDATE → REPLAN
 ```
 
-Everything here is deterministic, on-device, and JVM-tested. No LLM. The future
-model plugs in at `JarvisContext.toJson()` and reasons over the structured read
-below — it never becomes the source of truth for the timetable, place, money,
-watch state or event times.
+Everything below is on the phone, deterministic, JVM-tested, and read off one
+`JarvisContext` (`brain/JarvisContext.kt`, built by `brain/ContextEngine.kt`).
+A future model sits *above* this: it reads `JarvisContext.toJson()` and may
+only answer in the closed command form (`capture/Commands.kt`). It is never the
+source of truth for state, time, place, money, the watch, a prediction, a
+permission or an action.
 
-## What was built (all behind the one context, no second store)
+Status words: **DONE** (built, tested, wired), **PARTIAL** (built, a piece
+owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
+**RESEARCH** (not built), **NOT SUPPORTED** (the hardware or OS cannot).
 
-- **UNDERSTAND — `brain/Assessment.kt`.** Fuses screen, place, motion, watch HR,
-  time, class and gym signals into a read on **movement / sleep / activity /
-  availability**. Every read carries a **confidence** and a **`Provenance`
-  (OBSERVED / INFERRED / PREDICTED)** and its evidence — an inference never
-  silently becomes a fact. Kills "screen-off = asleep": sleep needs several
-  signals to agree, and movement (travel) overrides it. Wired into
-  `JarvisContext.assessment` and onto the model boundary (`toJson`).
-- **ACT / attention — `brain/Interruptions.kt`.** An intervention must *earn*
-  the interrupt against the assessment: urgent always cuts through; asleep →
-  only urgent; occupied (class/gym/travel) → only what's about that activity or
-  HIGH urgency. Wired into `SensorWorker`; a held nudge is recorded as
-  `INTERVENTION_SUPPRESSED` (outcome `made_irrelevant_by_context`).
-- **PREDICT — `brain/Predictor.kt`.** Learns next-place from the observed
-  place-transition history (daypart-aware, needs samples + a clear favourite),
-  as a `PlacePrediction` with confidence. Wired into `SensorWorker` as a loop:
-  `PREDICTION_CREATED` each stable state, judged on the next arrival
-  (`PREDICTION_CONFIRMED` / `PREDICTION_WRONG`) — so accuracy is measurable and
-  a prediction never mutates a fact.
-- **Money — `sensors/Mpesa.kt` fix.** A Fuliza-funded purchase counts as
-  **spending** (Fuliza is only the funding source); the debt is tracked apart
-  from the cash. Fixed the combined-message case that logged the purchase as a
-  non-spend Fuliza row.
-- **OBSERVABILITY — `brain/Diagnostics.kt`.** An explainable health read
-  (signal freshness, watch, link, learning, prediction accuracy) — "Watch data
-  stale for 18m", not "watch error". Substrate for a diagnostics screen.
-- **Home** surfaces the read as one restrained line ("Reading you as
-  travelling · 60%"), shown only for a confident *inference*, never for what the
-  kicker already states.
+## The loop, stage by stage
 
-## Invariants pinned by tests (160 JVM tests, all green)
+| Stage | Where | What it does | Status |
+|---|---|---|---|
+| Perceive | `sensors/SensorWorker`, `Sensors`, `MotionSensor`, `HealthConnect`, `watch/BleWatchProvider` | Battery, place (Wi-Fi → named spot → history), screen, foreground app, call/ringer/audio, Activity Recognition, Health Connect sleep/steps/HR, the watch over BLE. Every reading keeps the time it was **measured**. | DONE |
+| Understand | `brain/Assessment` (movement, sleep, activity, availability), `brain/WatchFusion` (presence, worn, phone-left-behind), `brain/Attention` | Fused reads, each `Assessed<T>` with confidence, provenance (OBSERVED / INFERRED / PREDICTED), evidence, measurement time and sample count. An inference never becomes a fact. | DONE |
+| Sessions | `brain/Sessions` | The day as stretches: SLEEP (watch night observed / screen-dark inferred), TRAVEL, CLASS, GYM (arrived → started → exercises with rest → finished → left), STUDY. | DONE |
+| Predict | `brain/Predictor` (next place v2), `brain/Forecasts` (departure, arrival, attendance, gym record), `NextActivity` | Counts and medians over his own log, recency-weighted, with backoff scopes and sample floors. Each forecast is `PREDICTED`, never a fact. | DONE / EXPERIMENTAL until enough days are logged |
+| Plan | `sensors/Routine` (`RoutinePlanner`), `brain/AdaptivePlan`, `brain/Schedule` | Classes are fixed; flexible blocks (revision, chores) move around them — when their window passes, and now also when something observed runs over them (a class still in its room, a gym session not finished). Every move says why. | DONE |
+| Act — what could be said | `brain/Interventions` (class, gym, budget, brief, change, adjust), `sensors/LocalJarvis` (battery, sleep, money nudges and their gates) | One text per event for the screen, the shade, the alarm and the wrist. | DONE |
+| Act — whether now | `brain/Policy`, `brain/Delivery` | **One** decision for both voices: ACT / WAIT / SUPPRESS with the rule named. A held intervention is owed and re-weighed every tick. | DONE |
+| Act — doing | `capture/CommandRunner`, `watch/WatchBridge` | Timers, what's next, snooze/done, open an app, directions to a named place, find the watch, media keys, gym start/stop — all safe, all logged by name and tier. | DONE |
+| Observe outcome | `brain/Outcomes` (`ResponseModel.episodes`) | Every interruption is an experiment: ACKNOWLEDGED / SNOOZED / DISMISSED / IGNORED / ACTED / COMPLETED / FAILED / MADE_IRRELEVANT. Behaviour outranks taps. | DONE |
+| Learn | `ResponseModel.landRate`, `Forecasts`, `brain/Memory`, `brain/Associations` | How often each kind lands by hour and attention state; habits; what he holds in mind by kind with decay; which of his days' numbers move together (associations, never causes). | DONE / EXPERIMENTAL |
+| Judge | `brain/PredictionLedger` | Every prediction (place, departure, arrival, activity) is written, then judged by its own rule; accuracy per kind is measurable. | DONE |
+| Heal | `brain/Watchdog`, `sensors/SelfHealing` | Detect → bounded recovery → verify next run → escalate to SYSTEMS only when it fails. | DONE |
 
-1. No flexible block the planner places overlaps a fixed class (`RoutineConstraintTest`).
-2. Asleep/occupied suppresses ordinary interventions; urgent always passes (`InterruptionsTest`).
-3. Fuliza spending always counts as spending (`MoneyTest`).
-4. Sleep/activity reads require multiple signals and carry confidence (`AssessmentTest`).
-5. Travel is never read as sleep (`AssessmentTest`, `SimulationTest`).
-6. A prediction never mutates a fact; verdicts drive accuracy (`PredictorTest`).
-7. The whole loop is reproducible from a simulated timeline (`SimulationTest`).
+## The rules that make it trustworthy
 
-## Not done in this pass (honest backlog)
+1. **Measured time, not read time.** A Health Connect snapshot read this tick
+   carries a heart rate measured hours ago; only `WatchFusion.freshHeartRate`
+   (≤ 20 min, not overtaken by the watch's "not worn") counts as now.
+2. **Transitions hold.** Activity Recognition reports changes, so "still since
+   14:00" is still at 17:00 (up to 4 h, fading); motion is doubted after
+   20–60 min; a later place change supersedes it.
+3. **One policy.** `Policy.decide` is the only place "not now" is decided:
+   urgent always acts; asleep or phone-left-behind waits; busy (class, gym, a
+   call) lets through only what is about it or pressing; mildly occupied (on
+   the move, a game, a film, maps, study, silent, batting alerts away) waits
+   for ordinary things but not for the nags he asked for; more than two
+   interruptions in 30 min holds the next ordinary one; a learned landing rate
+   under 25 % on six or more episodes holds ordinary things. It only ever
+   holds back — permissions, confidence floors, "stop this" and the nudge
+   gates are decided before it and are not weakened.
+4. **The push is gated, never the pull.** A held intervention stays on the
+   home screen; a held nudge stays a card (`suppressedBy = "held:…"`) and goes
+   to the Dell as `DO_NOTHING` with the gate named.
+5. **Held is owed.** An intervention the policy holds is logged
+   (`InterventionDeferred`) and weighed again every tick until it is said or
+   its state moves on. Before this, a held alert was lost for good.
+6. **Forecasts move when Jarvis speaks, never facts.** A habitual late start
+   brings the "get ready" forward (≤ 20 min); the leave time stays the plan.
+   Past his usual departure and still home, the alert gets louder before the
+   plan's "leave now".
+7. **Every guess is scored.** `PredictionLedger` writes CREATED → CONFIRMED /
+   WRONG per kind; LEARNED shows each kind's hit rate.
+8. **Memory is derived, not stored.** Beliefs are recomputed from windowed
+   evidence each time; a pattern's confidence halves every 21 days unseen, so a
+   dropped habit fades and weak evidence never hardens into a fact.
+9. **Associations are said as associations.** Spearman over ≥ 14 shared days,
+   |ρ| ≥ 0.4 and |t| ≥ 2.1, with the numbers, ending "— an association, not a
+   cause." Nothing medical is inferred.
+10. **Self-healing is bounded.** At most three tries an hour per recovery with a
+    doubling backoff, verified by the problem being gone, escalated at most
+    every six hours, cleared when it goes away. Nothing retries for ever.
+11. **The model boundary carries no raw data.** `toJson()` has no Wi-Fi name,
+    no coordinates, no message text (pinned by `SurfacesTest`), and keeps
+    observed, inferred (`assessment`), predicted (`predicted`), `sessions` and
+    `memory` apart.
+12. **No Room schema change in this pass.** The database still falls back to a
+    destructive migration; a schema change would wipe the event log the whole
+    loop learns from. New state lives in events (new type strings), DataStore
+    keys and in-memory values.
 
-- Rolling adaptive planner that *explains* why a flexible block moved (Phase 8) —
-  the planner already protects fixed classes; the "why it moved" narration is owed.
-- Travel-time forecasting beyond the existing `TravelTimeEstimator` medians (Phase 6).
-- Real Android Activity Recognition / geofencing to replace the inferred movement
-  proxy with observed motion (Phase 25) — movement is INFERRED (honest, low-ish
-  confidence) until then.
-- A dedicated Insights/Diagnostics screen and the broader home redesign (Phase 17/26).
-- Day-end memory consolidation with decay (Phase 15).
-- Wiring watch BLE HR into the assessment's `heartRate`/freshness end-to-end on device.
+## Invariants pinned by tests (326 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
+
+- Watch: stale watch data is never current; the newest witness wins; connected
+  means the link (`WatchFusionTest`); a stale BLE attempt is torn down and
+  redialled, Bluetooth off/on recovers, redials back off and are bounded,
+  buttons map by moment, unsupported actions are unsupported (`WatchNodeTest`);
+  HR / battery / fragments / reassembly (`MoyoungTest`).
+- Understanding: several signals per read; travel is never sleep; transitions
+  hold and fade (`AssessmentTest`, `SimulationTest`).
+- Policy: urgent interrupts; sleeping and busy suppress ordinary things;
+  attention, density and learned landing change the verdict (`PolicyTest`,
+  `InterruptionsTest`, `AttentionTest`); held is owed (`DeliveryTest`).
+- Outcomes: behaviour outranks taps; silence is pending, then ignored; the hour
+  that lands is learned, not coded (`OutcomesTest`).
+- Prediction: thin evidence says nothing; forecasts carry confidence and never
+  mutate facts; right → confirmed, wrong → wrong; accuracy is measurable
+  (`PredictorTest`, `ForecastsTest`, `PredictionLedgerTest`, `SessionsTest`).
+- Planning: fixed classes never overlap a flexible block; replanning keeps them;
+  done stays done; missed work is rescheduled (`RoutineConstraintTest`,
+  `AdaptivePlanTest`).
+- Memory: weak patterns do not become facts; samples and decay are right;
+  associations need days and strength (`MemoryTest`).
+- Healing: bounded, verified, escalated once (`WatchdogTest`).
+- Commands: reminders are never stolen; the JSON form refuses what is not on
+  the list (`CommandsTest`).
+- The loop end to end on one Tuesday (`LoopTest`).
+
+## Honest backlog
+
+- **Weeks of real data.** Every learner above has a sample floor; until the
+  phone has logged a few weeks, most forecasts say nothing. That is by design.
+- **The watch face push** needs JieLi RCSP authentication (RESEARCH, see
+  `docs/JARVIS_ON_WATCH.md`); today the face is shared to oraimo health by hand.
+- **Watch motion** (steps over BLE, `FEE1`) is not parsed — its layout is not
+  verified on this watch, so "the watch is moving while the phone is still"
+  rests on the link dropping, not on the watch's own steps.
+- **Spend as a daily feature** for associations (the ledger is on the phone;
+  not wired in yet).
+- **Real Room migrations** — still owed, and the reason this pass added no tables.
+- **A device run.** All of this passes the JVM suite and CI's full Android
+  build; none of it has been watched on the phone yet.
+
+## Developing without Google Maven
+
+This pass was built in a container that cannot reach Google's Maven, so the
+Android Gradle plugin cannot run locally there. The pure brain — `brain/`,
+`capture/Commands`, the watch protocol and policies, the sensors' rules — has
+no androidx dependency and was compiled and tested on the JVM against the
+real sources (Room annotations stubbed, `android.*` from Robolectric's
+`android-all` jar on Maven Central). CI (`assembleDebug` + `testDebugUnitTest`)
+stays the gate for everything.

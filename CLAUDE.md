@@ -192,6 +192,14 @@ re-litigate them:
   call produces a flat provider payload; strict Pydantic validation happens in
   Jarvis. The signed preview is user-bound and expires after 30 minutes. Confirm
   writes are idempotent by client event ID.
+- **One interrupt policy (ADR 0013, 2026-09-24).** Interventions and nudges both go
+  through `brain/Policy` (ACT / WAIT / SUPPRESS, the rule named); it only holds back and
+  gates the push, never the pull. A held intervention is owed (`InterventionDeferred`),
+  not lost. A held nudge is a card locally and `DO_NOTHING` with `suppressed_by =
+  "attention"` to the Dell. Forecasts move *when* Jarvis speaks, never a fact.
+- **No Room schema change until real migrations exist (2026-09-24).** The database still
+  migrates destructively and would wipe the event log the loop learns from; new state is
+  new event types, DataStore keys, or in memory.
 - **Full Context Mode is ADR 0012, status *proposed* (2026-09-15).** Until Brian
   accepts it the 7D boundary is unchanged: no upload mode permits raw content.
   Do not widen `app/context/policy.py` ahead of that decision; when it is
@@ -297,6 +305,14 @@ re-litigate them:
   every engine. Naming a file means the question contains its whole name; its pages rank first.
   Benchmark: `evals.rag run --retrieval-only [--scan-all]`; no reranker (the eval does not ask for one).
 - [ ] **M9** — topic ratings (Elo/Bayesian) — **gated: only once ≥100 verified attempts exist**.
+- [x] **The loop (2026-09-24, phone)** — perceive → understand → predict → plan → act →
+  observe → learn → replan, deterministic, no model: watch readings by measured time,
+  attention + one interrupt policy + owed deliveries, every interruption's outcome learned,
+  departure / arrival / attendance / gym forecasts that move the heads-up, next place v2,
+  sessions + next activity, a prediction ledger, the watch as a node (link policy, buttons
+  by moment, sampling, face), a bounded watchdog, a command language with the closed JSON
+  form a model must use, memory by kind with decay, associations. 326 JVM tests; see
+  `docs/INTELLIGENCE_SUBSTRATE.md` and ADR 0013. **Device run still owed.**
 - **v4:** voice, earbud triggers, Windows OS agent, local Qwen3, proactivity.
 
 **Fork to decide:** if the academic module is the FYP, run **M5→M6→M7 before finishing M4b**
