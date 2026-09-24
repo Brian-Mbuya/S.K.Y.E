@@ -314,11 +314,23 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
                 com.jarvis.app.brain.PredictionLedger.accuracy(events).map { a ->
                     "Predicted ${a.kind}: right ${a.right} of ${a.total}" + (a.meanErrorMinutes?.let { ", typically off by $it min" } ?: "")
                 }
+            // How his days relate — each said as an association, never a cause.
+            val nights = runCatching { container.sensors.healthSnapshot.first()?.nights }.getOrNull().orEmpty()
+            val relations =
+                com.jarvis.app.brain.Associations.find(
+                    listOf(
+                        com.jarvis.app.brain.Associations.sleep(nights),
+                        com.jarvis.app.brain.Associations.wake(nights),
+                        com.jarvis.app.brain.Associations.gym(events),
+                        com.jarvis.app.brain.Associations.lateness(events, zone),
+                        com.jarvis.app.brain.Associations.departureLead(departures),
+                    ),
+                ).map { it.statement }
             val learned =
                 com.jarvis.app.brain.BehaviorAnalytics.summary(events, travel, workouts, zone) +
                     com.jarvis.app.brain.Forecasts.summary(departures, records, gym) +
                     com.jarvis.app.brain.ResponseModel.summary(com.jarvis.app.brain.ResponseModel.episodes(events, zone, now)) +
-                    accuracy
+                    accuracy + relations
             val count = runCatching { db.eventDao().count() }.getOrDefault(0)
             _state.update { it.copy(learned = learned, eventCount = count, watchLabel = container.watch.label) }
         }

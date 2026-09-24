@@ -63,6 +63,43 @@ class AdaptivePlanTest {
     }
 
     @Test
+    fun `a class running over pushes the revision it overlaps, now — not once its window has gone`() {
+        // 16:00 revision after a 13:00–16:00 class; at 16:20 he is still in the room.
+        val items = listOf(item("revision", 16, 0, 18, 0))
+        val overrun = AdaptivePlan.Occupied(at(13, 0), at(16, 30), "COSC 464 ran over")
+        val (out, moves) = AdaptivePlan.replan(items, listOf(afternoonClass), now = at(16, 20), doneKeys = emptySet(), dayEnd = LocalTime.of(22, 0), occupied = listOf(overrun))
+        val revision = out.single()
+        assertEquals(at(16, 30), revision.start)
+        assertEquals(at(18, 30), revision.end) // the whole block, just later
+        assertTrue(revision.note!!, revision.note!!.contains("COSC 464 ran over"))
+        assertEquals(1, moves.size)
+    }
+
+    @Test
+    fun `what is done, fixed, or not overlapped stays exactly where it was`() {
+        val overrun = AdaptivePlan.Occupied(at(13, 0), at(16, 30), "COSC 464 ran over")
+        val done = AdaptivePlan.replan(listOf(item("revision", 16, 0, 18, 0)), emptyList(), at(16, 20), setOf("revision"), LocalTime.of(22, 0), listOf(overrun))
+        assertTrue(done.second.isEmpty())
+        val gym = AdaptivePlan.replan(listOf(item("gym", 16, 0, 17, 0)), emptyList(), at(16, 20), emptySet(), LocalTime.of(22, 0), listOf(overrun))
+        assertTrue("the gym keeps its own cycle", gym.second.isEmpty())
+        val later = AdaptivePlan.replan(listOf(item("revision", 19, 0, 21, 0)), emptyList(), at(16, 20), emptySet(), LocalTime.of(22, 0), listOf(overrun))
+        assertTrue(later.second.isEmpty())
+        // An overrun that is already over displaces nothing.
+        val past = AdaptivePlan.replan(listOf(item("revision", 16, 0, 18, 0)), emptyList(), at(16, 40), emptySet(), LocalTime.of(22, 0), listOf(overrun))
+        assertTrue(past.second.isEmpty())
+    }
+
+    @Test
+    fun `replanning never puts a flexible block on a fixed class`() {
+        val overrun = AdaptivePlan.Occupied(at(10, 0), at(12, 10), "COSC 435 ran over")
+        val classes = listOf(at(10, 0) to at(12, 0), at(13, 0) to at(16, 0))
+        val (out, _) = AdaptivePlan.replan(listOf(item("revision", 12, 0, 13, 30)), classes, at(12, 5), emptySet(), LocalTime.of(22, 0), listOf(overrun))
+        val r = out.single()
+        for ((cs, ce) in classes) assertTrue("${r.start}–${r.end} overlaps $cs–$ce", !(r.start.isBefore(ce) && r.end!!.isAfter(cs)))
+        assertEquals(at(16, 0), r.start)
+    }
+
+    @Test
     fun `a moved block does not land on supper`() {
         // 23 Sep: the missed 09:00 revision moved to 19:00 — on top of supper at 19:00.
         val supper = RoutineItem("supper", "Supper", at(19, 0), null, place = null)

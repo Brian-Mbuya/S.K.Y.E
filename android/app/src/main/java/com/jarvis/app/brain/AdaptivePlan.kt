@@ -23,6 +23,13 @@ object AdaptivePlan {
     data class Move(val key: String, val toStart: LocalTime, val reason: String)
 
     /**
+     * Something observed to be taking his time right now, past its plan: a class
+     * still in its room after its end, a gym session under way. [end] is how long
+     * it is assumed to go on (a little past now); [why] is said in the move.
+     */
+    data class Occupied(val start: ZonedDateTime, val end: ZonedDateTime, val why: String)
+
+    /**
      * Recompute the remaining day. [classes] are the fixed windows; [now] is the
      * clock; [doneKeys] are the blocks already handled; nothing is pushed past
      * [dayEnd]. Returns the items with moved blocks re-timed and noted, plus the
@@ -35,17 +42,27 @@ object AdaptivePlan {
         now: ZonedDateTime,
         doneKeys: Set<String>,
         dayEnd: LocalTime,
+        /** What reality is visibly running over right now (receding horizon, §23). */
+        occupied: List<Occupied> = emptyList(),
     ): Pair<List<RoutineItem>, List<Move>> {
         val moves = mutableListOf<Move>()
-        // Busy = classes + every block that keeps its slot (fixed, point events,
-        // future/current blocks, and flexible blocks that are done or not yet past).
-        val busy = classes.toMutableList()
+        // Busy = classes + what is overrunning now + every block that keeps its slot (fixed,
+        // point events, future/current blocks, and flexible blocks that are done or not yet past).
+        val live = occupied.filter { !it.start.isAfter(now) && it.end.isAfter(now) }
+        val busy = (classes + live.map { it.start to it.end }).toMutableList()
         val slipped = mutableListOf<RoutineItem>()
         val kept = mutableListOf<RoutineItem>()
+        val overrunBy = mutableMapOf<String, Occupied>()
         for (item in items) {
             val end = item.end
             val pastAndUndone = end != null && end.isBefore(now) && item.key !in doneKeys && isFlexible(item.key)
-            if (pastAndUndone) {
+            // Receding horizon: a flexible block that something observed is running over *now*
+            // moves at once, not only after its whole window has gone by.
+            val displaced =
+                if (pastAndUndone || end == null || item.key in doneKeys || !isFlexible(item.key)) null
+                else live.firstOrNull { o -> item.start.isBefore(o.end) && end.isAfter(o.start) }
+            if (displaced != null) overrunBy[item.key] = displaced
+            if (pastAndUndone || displaced != null) {
                 slipped += item
             } else {
                 kept += item
@@ -77,9 +94,11 @@ object AdaptivePlan {
                 continue
             }
             val classAfter = classes.any { (cs, _) -> cs.isAfter(item.end) && cs.isBefore(slot) }
+            val overrun = overrunBy[item.key]
             val reason = buildString {
-                append("moved to ${clock(slot)} — its ${clock(item.start)} window passed")
-                if (classAfter) append(", the afternoon is class")
+                if (overrun != null) append("moved to ${clock(slot)} — ${overrun.why}")
+                else append("moved to ${clock(slot)} — its ${clock(item.start)} window passed")
+                if (classAfter && overrun == null) append(", the afternoon is class")
                 if (duration < full) append("; ${duration.toMinutes()} min is what is left")
             }
             out += item.copy(start = slot, end = slot.plus(duration), note = reason)

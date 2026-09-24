@@ -402,7 +402,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 val auth = "Bearer $token"
                 container.outbox.drain(api, auth)
                 syncDecisions(container, api, auth)
-                uploadBrain(container, api, auth, ctx, nowMs)
+                uploadBrain(container, api, auth, ctx, nowMs, episodes)
             }
         } catch (e: Exception) {
             Log.i(TAG, "readings queued, server unreachable: ${e.message}")
@@ -418,11 +418,37 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
      * interventions, the alerts it would show, the money, the watch, the
      * sync state — so it can be read and debugged from the Dell.
      */
-    private suspend fun uploadBrain(container: AppContainer, api: com.jarvis.app.data.remote.JarvisApi, auth: String, ctx: com.jarvis.app.brain.JarvisContext, nowMs: Long) {
+    private suspend fun uploadBrain(
+        container: AppContainer,
+        api: com.jarvis.app.data.remote.JarvisApi,
+        auth: String,
+        ctx0: com.jarvis.app.brain.JarvisContext,
+        nowMs: Long,
+        episodes: List<com.jarvis.app.brain.Episode>,
+    ) {
         val store = container.sensors
         val last = store.brainUploadAt() ?: 0L
         if (nowMs - last < 55 * 60_000L) return
         val db = container.database
+        // Memory for the boundary: the habits, what lands, and how his days relate (§21, §22).
+        val ctx =
+            runCatching {
+                val classLog = db.eventDao().ofType(EventType.CLASS_STATE, nowMs - 120L * 24 * 60 * 60_000L)
+                val stateLog = db.eventDao().ofType(EventType.INTERVENTION_STATE, nowMs - 120L * 24 * 60 * 60_000L)
+                val departures = com.jarvis.app.brain.Forecasts.departures(classLog) { row -> com.jarvis.app.brain.Forecasts.startOf(row, ctx0.slots, ctx0.now.zone) }
+                val nights = runCatching { store.healthSnapshot.first()?.nights }.getOrNull().orEmpty()
+                val associations =
+                    com.jarvis.app.brain.Associations.find(
+                        listOf(
+                            com.jarvis.app.brain.Associations.sleep(nights),
+                            com.jarvis.app.brain.Associations.wake(nights),
+                            com.jarvis.app.brain.Associations.gym(classLog + stateLog),
+                            com.jarvis.app.brain.Associations.lateness(classLog, ctx0.now.zone),
+                            com.jarvis.app.brain.Associations.departureLead(departures),
+                        ),
+                    )
+                ctx0.copy(memory = com.jarvis.app.brain.Memory.beliefs(ctx0, departures, episodes, associations))
+            }.getOrDefault(ctx0)
         val clock = java.time.format.DateTimeFormatter.ofPattern("EEE HH:mm", java.util.Locale.ENGLISH)
         fun s(v: String?) = v?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull
         val decisions = runCatching { db.decisionDao().since(nowMs - 24 * 60 * 60_000L) }.getOrDefault(emptyList())
