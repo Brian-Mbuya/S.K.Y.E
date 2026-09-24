@@ -93,6 +93,11 @@ data class JarvisContext(
     val gymHabit: RoutineHabit? = null,
     /** How each kind of prediction has fared against reality. */
     val predictionAccuracy: List<Accuracy> = emptyList(),
+    // --- sessions: the day as stretches, not events (§10) -----------------------------
+    /** Last night and today, as sessions (sleep, trips, classes, gym, study). */
+    val sessions: List<Session> = emptyList(),
+    /** What he will probably do next, from the sequence of his sessions. */
+    val nextActivity: ActivityForecast? = null,
 ) {
     val gymLive: Boolean
         get() = routineToday.any { it.key == "gym" && it.end != null && !it.start.isAfter(now) && it.end.isAfter(now) }
@@ -260,6 +265,40 @@ data class JarvisContext(
                                 } ?: JsonNull,
                             )
                             put("accuracy", JsonObject(predictionAccuracy.associate { it.kind to JsonPrimitive("${it.right}/${it.total}" + (it.meanErrorMinutes?.let { e -> " ±${e}m" } ?: "")) }))
+                            put(
+                                "nextActivity",
+                                nextActivity?.let { a ->
+                                    JsonObject(
+                                        mapOf(
+                                            "value" to JsonPrimitive(a.token),
+                                            "confidence" to JsonPrimitive((a.confidence * 100).toInt() / 100.0),
+                                            "basis" to JsonPrimitive(Provenance.PREDICTED.name),
+                                            "why" to JsonArray(a.why.map { JsonPrimitive(it) }),
+                                            "samples" to JsonPrimitive(a.samples),
+                                            "startsAfterMin" to n(a.startsAfterMinutes),
+                                            "durationMin" to n(a.durationMinutes),
+                                        ),
+                                    )
+                                } ?: JsonNull,
+                            )
+                        },
+                    ),
+                // The day as stretches with a beginning and an end — observed or inferred, each says which.
+                "sessions" to
+                    JsonArray(
+                        sessions.map { se ->
+                            JsonObject(
+                                buildMap {
+                                    put("kind", JsonPrimitive(se.kind.name))
+                                    put("start", JsonPrimitive(java.time.Instant.ofEpochMilli(se.start).atZone(now.zone).format(clock)))
+                                    put("end", se.end?.let { JsonPrimitive(java.time.Instant.ofEpochMilli(it).atZone(now.zone).format(clock)) } ?: JsonNull)
+                                    put("basis", JsonPrimitive(se.basis.name))
+                                    put("confidence", JsonPrimitive((se.confidence * 100).toInt() / 100.0))
+                                    put("why", JsonArray(se.why.map { JsonPrimitive(it) }))
+                                    se.place?.let { put("place", JsonPrimitive(it)) }
+                                    if (se.phases.isNotEmpty()) put("phases", JsonArray(se.phases.map { ph -> JsonPrimitive("${java.time.Instant.ofEpochMilli(ph.at).atZone(now.zone).format(clock)} ${ph.name}" + (ph.detail?.let { d -> " $d" } ?: "")) }))
+                                },
+                            )
                         },
                     ),
             )

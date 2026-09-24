@@ -315,7 +315,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 ahead = Headlines.ahead(commitments, now).take(AHEAD_SHOWN).map { row(ctx, it, dated = true) },
                 aheadMore = (Headlines.ahead(commitments, now).size - AHEAD_SHOWN).coerceAtLeast(0),
                 jarvisLine = Guidance.dayLine(ctx, eventsToday, decisions),
-                readLine = readLine(ctx.assessment),
+                readLine = readLine(ctx),
                 money = ctx.money,
                 moneyDayLine = ctx.money?.let { InterventionEngine.budgetLine("day", it.today) } ?: "",
                 moneyWeekLine = ctx.money?.let { InterventionEngine.budgetLine("week", it.week) } ?: "",
@@ -509,8 +509,22 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
      * never as fact. Its own honesty about provenance keeps the home from
      * narrating the obvious.
      */
-    private fun readLine(a: Assessment): String {
+    private fun readLine(ctx: JarvisContext): String {
+        val a = ctx.assessment
         val pct = (a.activity.confidence * 100).toInt()
+        // A stretch under way says more than a read of the moment: "Gym session · 24 min".
+        val nowMs = ctx.now.toInstant().toEpochMilli()
+        ctx.sessions.lastOrNull { it.end == null && it.kind != com.jarvis.app.brain.SessionKind.SLEEP && nowMs - it.start in 0..(6 * 60 * 60_000L) }?.let { open ->
+            val minutes = (nowMs - open.start) / 60_000L
+            val name = when (open.kind) {
+                com.jarvis.app.brain.SessionKind.GYM -> "Gym session"
+                com.jarvis.app.brain.SessionKind.STUDY -> "Studying"
+                com.jarvis.app.brain.SessionKind.CLASS -> "In class"
+                com.jarvis.app.brain.SessionKind.TRAVEL -> "On the way"
+                com.jarvis.app.brain.SessionKind.SLEEP -> "Asleep"
+            }
+            return "$name · $minutes min" + if (open.basis == com.jarvis.app.brain.Provenance.INFERRED) " (inferred)" else ""
+        }
         return when {
             a.sleep.value == com.jarvis.app.brain.SleepState.ASLEEP -> "You look asleep — holding everything but alarms."
             a.sleep.value == com.jarvis.app.brain.SleepState.SLEEP_CANDIDATE -> "Looks like you're winding down."
