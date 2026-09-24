@@ -287,8 +287,15 @@ object Headlines {
      * "in 34 min" inside the hour and "at 13:00" beyond it. The consequence
      * is the same line [compose] writes: where, when to leave, what follows.
      */
+    /**
+     * The commitment every surface leads with: the one under way, else the next.
+     * One rule for the home screen, the wrist, the widget and the watch face.
+     */
+    fun lead(commitments: List<Commitment>, now: ZonedDateTime): Commitment? =
+        commitments.firstOrNull { it.isLive(now) } ?: commitments.firstOrNull { it.start.isAfter(now) }
+
     fun nextUp(commitments: List<Commitment>, now: ZonedDateTime, place: String?, leaveAt: ZonedDateTime? = null): NextUp {
-        val live = commitments.firstOrNull { it.isLive(now) }
+        val live = lead(commitments, now)?.takeIf { it.isLive(now) }
         if (live != null) {
             val day = live.start.withZoneSameInstant(now.zone).toLocalDate()
             val rest = commitments.filter { it.start.isAfter(now) }

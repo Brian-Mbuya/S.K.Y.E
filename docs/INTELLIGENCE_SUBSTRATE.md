@@ -78,10 +78,12 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
     no coordinates, no message text (pinned by `SurfacesTest`), and keeps
     observed, inferred (`assessment`), predicted (`predicted`), `sessions` and
     `memory` apart.
-12. **One day on every surface.** The home screen, the wrist and the widget
-    read `Headlines.upcoming(ctx)`, whose today is the context's replanned
-    `routineToday` — a moved block shows where it went and why. Until
-    2026-09-24 each surface planned today afresh, and no replan reached them.
+12. **One day on every surface.** The home screen, the wrist, the widget and
+    the watch face read `Headlines.upcoming(ctx)`, whose today is the
+    context's replanned `routineToday` — a moved block shows where it went and
+    why — and lead with the same commitment (`Headlines.lead`). Until
+    2026-09-24 each surface planned today afresh, no replan reached them, and
+    the face picked its own "next" (a class or nothing, never the gym).
 13. **A window is a window.** Usage minutes "in the last 30 min" are cut from
     the usage events (`sensors/UsageWindow`); `queryUsageStats` had returned
     the day's whole bucket, so every half-hour figure was minutes since about
@@ -92,7 +94,7 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
     loop learns from. New state lives in events (new type strings), DataStore
     keys and in-memory values.
 
-## Invariants pinned by tests (349 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
+## Invariants pinned by tests (350 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
 
 - Watch: stale watch data is never current; the newest witness wins; connected
   means the link (`WatchFusionTest`); a stale BLE attempt is torn down and

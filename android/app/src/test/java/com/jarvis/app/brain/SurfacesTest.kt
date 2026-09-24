@@ -29,7 +29,7 @@ class SurfacesTest {
 
     @Test
     fun `the face shows the next class and when to leave`() {
-        val face = WatchFace.model(Fixtures.context(now, battery = BatteryReading(0, 64, false), nextClass = nextClass(), wake = LocalTime.of(6, 30), bedtime = LocalTime.of(22, 30)))
+        val face = WatchFace.model(Fixtures.context(now, battery = BatteryReading(0, 64, false), slots = listOf(slot), nextClass = nextClass(), wake = LocalTime.of(6, 30), bedtime = LocalTime.of(22, 30)))
         assertEquals("JARVIS · TUE 06", face.kicker)
         assertEquals("COSC 464", face.nextTitle)
         assertEquals("16:00 · SRP B01A", face.nextDetail)
@@ -100,5 +100,15 @@ class SurfacesTest {
         assertTrue(json, json.contains("\"usualWindow\":\"19:45–21:15\""))
         assertTrue(json.contains("study apps or the library, as seen by the phone"))
         assertFalse(Fixtures.context(now, revisionHabit = habit.copy(started = 2, missed = 1)).toJson().toString().contains("usualWindow"))
+    }
+
+    @Test
+    fun `the face leads with what the phone leads with, the gym included`() {
+        val at = now.withHour(16).withMinute(30)
+        val gym = RoutineItem("gym", "Gym — Push", at.withHour(17).withMinute(0), at.withHour(18).withMinute(0), "GYM")
+        val face = WatchFace.model(Fixtures.context(at, routineToday = listOf(gym)))
+        assertEquals("Gym — Push", face.nextTitle)
+        assertEquals("17:00 · GYM", face.nextDetail)
+        assertNull("no class is next, so no leave line", face.leave)
     }
 }

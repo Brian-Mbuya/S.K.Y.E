@@ -36,11 +36,15 @@ object WatchFace {
 
     private val CLOCK = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
     private val DAY = DateTimeFormatter.ofPattern("EEE dd", Locale.ENGLISH)
+    private val WHEN = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.ENGLISH)
 
     fun model(ctx: JarvisContext): FaceModel {
         val now = ctx.now
         val live = ctx.interventions.filter { it.speaks && it.type != Intervention.TYPE_BRIEF }.maxByOrNull { it.urgency.ordinal * 10 + it.level }
-        val cls = ctx.nextClass?.takeIf { it.end.isAfter(now) }
+        // The same lead as the home screen, the wrist and the widget (Headlines.lead): until
+        // 2026-09-24 the face chose its own — the next class or nothing — and missed the gym.
+        val lead = runCatching { com.jarvis.app.ui.Headlines.lead(com.jarvis.app.ui.Headlines.upcoming(ctx), now) }.getOrNull()
+        val cls = ctx.nextClass?.takeIf { it.end.isAfter(now) && lead?.kind == com.jarvis.app.ui.Commitment.Kind.CLASS && lead.title == it.code }
         val battery = ctx.battery
         val low = battery != null && !battery.charging && battery.pct <= 20
         val status =
@@ -53,7 +57,17 @@ object WatchFace {
         val (title, detail) =
             when {
                 live != null -> live.title to live.body
-                cls != null -> cls.code to listOfNotNull(cls.start.format(CLOCK), cls.venue).joinToString(" · ")
+                // Absolute times: the face is a picture redrawn each tick, so "in 20 min" would go stale.
+                lead != null -> {
+                    val at =
+                        when {
+                            lead.isLive(now) -> lead.end?.let { "until ${it.format(CLOCK)}" }
+                            lead.start.toLocalDate() != now.toLocalDate() -> lead.start.format(WHEN)
+                            else -> lead.start.format(CLOCK)
+                        }
+                    val title = if (lead.kind == com.jarvis.app.ui.Commitment.Kind.REMINDER) "“${lead.title}”" else lead.title
+                    title to listOfNotNull(at, lead.venue?.replace('_', ' ')).joinToString(" · ")
+                }
                 else -> "Nothing planned" to "Jarvis is watching the day"
             }
         val leave = cls?.takeIf { it.state in setOf(ClassState.UPCOMING, ClassState.PREPARE, ClassState.LEAVE_NOW) && it.leaveAt.isAfter(now) }?.let { "LEAVE ${it.leaveAt.format(CLOCK)}" }
