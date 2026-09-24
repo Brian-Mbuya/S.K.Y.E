@@ -295,6 +295,32 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             }
         val stateLog = runCatching { db.eventDao().ofType(EventType.INTERVENTION_STATE, nowMs - 120L * 86_400_000L) }.getOrDefault(emptyList())
         val gymHabit = runCatching { Forecasts.routine(classLog + stateLog, db.workoutDao().recent(120), now.zone) }.getOrNull()
+        // --- sessions: the day as stretches (§10), and what usually comes next ---------------
+        val (sessions, nextActivity) =
+            runCatching {
+                val since = nowMs - 14L * 86_400_000L
+                val sessionEvents =
+                    classLog.filter { it.at >= since } + stateLog.filter { it.at >= since } +
+                        listOf(EventType.GYM_EXERCISE, EventType.ARRIVED_PLACE, EventType.LEFT_PLACE, EventType.PLACE_CHANGED).flatMap { db.eventDao().ofType(it, since) }
+                val screenRows = db.readingDao().since("screen", since)
+                val parsed = screenRows.mapNotNull { row -> runCatching { Json.parseToJsonElement(row.json) as JsonObject }.getOrNull()?.let { row.at to it } }
+                val all =
+                    Sessions.detect(
+                        SessionInputs(
+                            nowMs = nowMs,
+                            zone = now.zone,
+                            events = sessionEvents,
+                            travel = travel.filter { it.departedAt >= since },
+                            workouts = db.workoutDao().recent(30),
+                            nights = watchNights,
+                            screen = parsed.mapNotNull { (at, o) -> o["screen_on"]?.jsonPrimitive?.content?.toBooleanStrictOrNull()?.let { at to it } },
+                            study = parsed.mapNotNull { (at, o) -> o["study_screen_minutes_30m"]?.jsonPrimitive?.content?.toIntOrNull()?.let { at to it } },
+                            slots = slots,
+                        ),
+                    )
+                val lastNight = now.toLocalDate().minusDays(1).atTime(18, 0).atZone(now.zone).toInstant().toEpochMilli()
+                all.filter { (it.end ?: nowMs) >= lastNight && it.start <= nowMs } to NextActivity.predict(all, now)
+            }.getOrDefault(emptyList<Session>() to null)
         val accuracy =
             runCatching {
                 PredictionLedger.accuracy(
@@ -343,6 +369,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             nextPlace = nextPlace,
             gymHabit = gymHabit,
             predictionAccuracy = accuracy,
+            sessions = sessions,
+            nextActivity = nextActivity,
         )
     }
 

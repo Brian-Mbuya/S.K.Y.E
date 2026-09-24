@@ -88,6 +88,26 @@ class PredictionLedgerTest {
     }
 
     @Test
+    fun `the next activity is guessed after a session and judged when the next begins`() {
+        val log = mutableListOf<EventRow>()
+        val cls = Session(SessionKind.CLASS, ms(14, 0), ms(16, 0), 0.8, Provenance.OBSERVED, emptyList())
+        val home = ActivityForecast("TRAVEL→HOSTEL", 0.8, 5, listOf("5 of 5"), 10, 15)
+        write(log, PredictionLedger.activityStep(log, cls) { home }, ms(16, 5))
+        assertEquals("TRAVEL→HOSTEL", PredictionLedger.open(log, PredictionKind.ACTIVITY)!!.refId)
+        // Same session still the latest: nothing new.
+        assertTrue(PredictionLedger.activityStep(log, cls) { home }.isEmpty())
+        // The trip home began: confirmed, and a guess from there.
+        val trip = Session(SessionKind.TRAVEL, ms(16, 12), ms(16, 27), 0.6, Provenance.INFERRED, emptyList(), place = "HOSTEL")
+        write(log, PredictionLedger.activityStep(log, trip) { ActivityForecast("GYM", 0.7, 5, emptyList(), 30, 60) }, ms(16, 30))
+        assertEquals(EventType.PREDICTION_CONFIRMED, log[1].type)
+        assertEquals("GYM", PredictionLedger.open(log, PredictionKind.ACTIVITY)!!.refId)
+        // He studied instead: wrong.
+        write(log, PredictionLedger.activityStep(log, Session(SessionKind.STUDY, ms(17, 0), null, 0.6, Provenance.OBSERVED, emptyList())) { null }, ms(17, 15))
+        assertEquals(EventType.PREDICTION_WRONG, log.last().type)
+        assertEquals(1, PredictionLedger.accuracy(log).single { it.kind == PredictionKind.ACTIVITY }.right)
+    }
+
+    @Test
     fun `no habit, no departure forecast — nothing is invented`() {
         val bare = ScheduleEngine.current(listOf(slot), at(15, 20), "HOSTEL", ms(15, 20), emptyList(), departurePlaceOf = { "HOSTEL" })!!
         assertTrue(PredictionLedger.classStep(bare, ClassState.PREPARE, emptyList(), ms(15, 20)).isEmpty())

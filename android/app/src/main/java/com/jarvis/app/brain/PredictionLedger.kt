@@ -8,6 +8,7 @@ object PredictionKind {
     const val PLACE = "place"
     const val DEPARTURE = "departure"
     const val ARRIVAL = "arrival"
+    const val ACTIVITY = "activity"
 }
 
 /**
@@ -68,6 +69,35 @@ object PredictionLedger {
         if (standing == null || moved) {
             guess()?.takeIf { !it.place.equals(place, ignoreCase = true) }?.let { g ->
                 out += LedgerEntry(EventType.PREDICTION_CREATED, g.place, mapOf("kind" to PredictionKind.PLACE, "from" to place, "confidence" to g.confidence, "samples" to g.samples), offsetMs = 1)
+            }
+        }
+        return out
+    }
+
+    // --- the next activity ------------------------------------------------------------------
+
+    /**
+     * One tick of the next-activity loop: the standing guess was made after a
+     * session that began at "after"; once a later session has begun, it is
+     * judged by that session's kind, and a new guess is made from it.
+     */
+    fun activityStep(log: List<EventRow>, latest: Session?, guess: () -> ActivityForecast?): List<LedgerEntry> {
+        if (latest == null) return emptyList()
+        val out = mutableListOf<LedgerEntry>()
+        val standing = open(log, PredictionKind.ACTIVITY)
+        val after = standing?.let { EventFields.long(it, "after") }
+        val begun = standing != null && after != null && latest.start > after
+        if (standing != null && begun) {
+            val right = standing.refId == latest.token
+            out += LedgerEntry(if (right) EventType.PREDICTION_CONFIRMED else EventType.PREDICTION_WRONG, latest.token, mapOf("kind" to PredictionKind.ACTIVITY, "predicted" to standing.refId, "actual" to latest.token))
+        }
+        if (standing == null || begun) {
+            guess()?.let { g ->
+                out += LedgerEntry(
+                    EventType.PREDICTION_CREATED, g.token,
+                    mapOf("kind" to PredictionKind.ACTIVITY, "after" to latest.start, "from" to latest.token, "confidence" to g.confidence, "samples" to g.samples),
+                    offsetMs = 1,
+                )
             }
         }
         return out

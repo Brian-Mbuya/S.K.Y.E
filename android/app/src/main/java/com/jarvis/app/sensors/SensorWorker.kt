@@ -339,6 +339,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     } else null
                 entries += com.jarvis.app.brain.PredictionLedger.classStep(cls, entered, predictionLog, nowMs, arrivedAt)
             }
+            // What comes after the latest session, judged when the next one begins.
+            entries += com.jarvis.app.brain.PredictionLedger.activityStep(predictionLog, ctx.sessions.filter { it.start <= nowMs }.maxByOrNull { it.start }) { ctx.nextActivity }
             for (e in entries) EventLog.record(db, e.type, e.refId, e.context, at = nowMs + e.offsetMs)
         }
         EventLog.prune(db, nowMs)
