@@ -302,7 +302,11 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
             val events = runCatching { db.eventDao().since(now - 90L * 86_400_000L) }.getOrDefault(emptyList())
             val travel = runCatching { db.travelDao().recent() }.getOrDefault(emptyList())
             val workouts = runCatching { db.workoutDao().recent(60) }.getOrDefault(emptyList())
-            val learned = com.jarvis.app.brain.BehaviorAnalytics.summary(events, travel, workouts, java.time.ZoneId.systemDefault())
+            val zone = java.time.ZoneId.systemDefault()
+            // What he learned about his day, then what Jarvis learned about being heard.
+            val learned =
+                com.jarvis.app.brain.BehaviorAnalytics.summary(events, travel, workouts, zone) +
+                    com.jarvis.app.brain.ResponseModel.summary(com.jarvis.app.brain.ResponseModel.episodes(events, zone, now))
             val count = runCatching { db.eventDao().count() }.getOrDefault(0)
             _state.update { it.copy(learned = learned, eventCount = count, watchLabel = container.watch.label) }
         }

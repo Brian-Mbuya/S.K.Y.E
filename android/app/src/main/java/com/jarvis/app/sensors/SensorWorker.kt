@@ -253,24 +253,45 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             com.jarvis.app.watch.WatchLinkService.hud(applicationContext, title, text)
         }
         runCatching { com.jarvis.app.surfaces.Surfaces.publish(applicationContext, ctx) }
+        // --- the policy's evidence: what became of everything Jarvis said -----------
+        // Every interruption is an experiment (brain/Outcomes.kt); how often each kind
+        // lands at this hour, in this attention state, is read off the log, and the
+        // policy holds an ordinary thing back when it usually lands badly now.
+        val learning =
+            com.jarvis.app.brain.ResponseModel.EVENT_TYPES.flatMap { type ->
+                runCatching { db.eventDao().ofType(type, nowMs - 45L * 24 * 60 * 60_000L) }.getOrDefault(emptyList())
+            }
+        val episodes = com.jarvis.app.brain.ResponseModel.episodes(learning, zoned.zone, nowMs)
+        val recentInterruptions =
+            learning.count { (it.type == EventType.INTERVENTION_SHOWN || it.type == EventType.JARVIS_SPOKE) && nowMs - it.at in 0..com.jarvis.app.brain.Policy.DENSITY_WINDOW_MS }
+        val daypart = com.jarvis.app.brain.Predictor.daypart(zoned.toLocalTime())
+        fun weigh(p: com.jarvis.app.brain.Proposal) =
+            com.jarvis.app.brain.Policy.decide(p, ctx.attention, com.jarvis.app.brain.ResponseModel.landRate(episodes, p.kind, zoned.hour, daypart, ctx.attention.value), recentInterruptions)
+        val attentionName = ctx.attention.value.name
+
         val history = db.decisionDao().spokenSince(nowMs - 31L * 24 * 60 * 60_000L)
         val decision = LocalJarvis.decide(situation, history)
+        // The rules say what may be said; the policy says whether now is the moment.
+        // A held nudge stays a card on the screen (the pull) and is weighed again
+        // next tick; only the push waits.
+        val nudgeVerdict = if (decision.speaks) weigh(com.jarvis.app.brain.Deliveries.proposal(decision)) else null
+        val pushed = decision.speaks && nudgeVerdict?.acts == true
         db.decisionDao().put(
             DecisionRow(
                 id = decision.id,
                 at = nowMs,
                 action = decision.action,
                 reasons = decision.reasons.joinToString("\n"),
-                spoke = decision.speaks,
-                suppressedBy = decision.suppressedBy,
+                spoke = pushed,
+                suppressedBy = if (decision.speaks && !pushed) "held:${nudgeVerdict?.reason ?: "policy"}" else decision.suppressedBy,
                 urgent = decision.urgent,
                 response = null,
                 synced = false,
             )
         )
-        if (decision.speaks) {
+        if (pushed) {
             NudgeNotifier.show(applicationContext, decision.id, decision.action, decision.reasons, decision.urgent)
-            EventLog.record(db, EventType.JARVIS_SPOKE, decision.id, mapOf("action" to decision.action, "urgent" to decision.urgent), at = nowMs)
+            EventLog.record(db, EventType.JARVIS_SPOKE, decision.id, mapOf("action" to decision.action, "urgent" to decision.urgent, "attention" to attentionName, "why" to nudgeVerdict?.reason), at = nowMs)
         }
         db.decisionDao().prune(nowMs - 45L * 24 * 60 * 60_000L)
 
@@ -281,26 +302,35 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             val existing = interventionDao.byId(intervention.id)
             val result = InterventionEngine.reconcile(intervention, existing, zoned)
             if (existing?.status != intervention.status) {
-                val type = if (intervention.type == com.jarvis.app.brain.Intervention.TYPE_BUDGET) EventType.BUDGET_BAND else EventType.CLASS_STATE
+                // Each kind of intervention logs under its own type: gym and brief states
+                // were written as CLASS_STATE until 2026-09-24 and counted as classes.
+                val type =
+                    when (intervention.type) {
+                        com.jarvis.app.brain.Intervention.TYPE_BUDGET -> EventType.BUDGET_BAND
+                        com.jarvis.app.brain.Intervention.TYPE_CLASS -> EventType.CLASS_STATE
+                        else -> EventType.INTERVENTION_STATE
+                    }
                 EventLog.record(db, type, intervention.id, mapOf("state" to intervention.status, "place" to ctx.place, "level" to result.row.level), outcome = intervention.outcome, at = nowMs)
             }
             interventionDao.put(result.row)
-            if (result.notify) {
-                // Attention gate (§9): earn the interrupt against what he is doing.
-                if (com.jarvis.app.brain.Interruptions.ok(result.intervention, ctx.assessment)) {
-                    InterventionNotifier.show(applicationContext, result.intervention)
-                    EventLog.record(db, EventType.INTERVENTION_SHOWN, intervention.id, mapOf("level" to result.row.level, "status" to intervention.status), at = nowMs)
-                    runCatching { container.watch.show(result.intervention) }
-                } else {
-                    EventLog.record(
-                        db,
-                        EventType.INTERVENTION_SUPPRESSED,
-                        intervention.id,
-                        mapOf("reason" to com.jarvis.app.brain.Interruptions.reason(ctx.assessment), "level" to result.row.level),
-                        outcome = "made_irrelevant_by_context",
-                        at = nowMs,
-                    )
-                }
+            // Attention (§9): the push must be earned against what he is doing, what
+            // tends to land now and how much has been said lately. Held means owed.
+            val owed = result.intervention.speaks && !result.notify && com.jarvis.app.brain.Deliveries.owed(db.eventDao().about(intervention.id), intervention.status)
+            val delivery =
+                com.jarvis.app.brain.Deliveries.decide(result, owed) { weigh(com.jarvis.app.brain.Deliveries.proposal(result.intervention, ctx.assessment)) }
+            if (delivery.notify) {
+                InterventionNotifier.show(applicationContext, result.intervention)
+                runCatching { container.watch.show(result.intervention) }
+            }
+            delivery.record?.let { type ->
+                EventLog.record(
+                    db,
+                    type,
+                    intervention.id,
+                    mapOf("level" to result.row.level, "status" to intervention.status, "attention" to attentionName, "why" to delivery.verdict?.reason),
+                    outcome = if (type == EventType.INTERVENTION_SUPPRESSED) "made_irrelevant_by_context" else null,
+                    at = nowMs,
+                )
             }
             if (result.cancel) InterventionNotifier.cancel(applicationContext, intervention.id)
         }
@@ -453,13 +483,17 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 DecisionsBatchIn(
                     decisions =
                         pending.map {
+                            // A nudge the attention policy held is silence to the Dell — DO_NOTHING
+                            // with the gate named, its convention — and says what was held and why.
+                            val held = !it.spoke && it.action != LocalJarvis.DO_NOTHING
+                            val reasons = it.reasons.split('\n').filter { r -> r.isNotBlank() }
                             DecisionIn(
                                 id = it.id,
                                 at = Instant.ofEpochMilli(it.at).toString(),
-                                action = it.action,
-                                reasons = it.reasons.split('\n').filter { r -> r.isNotBlank() },
+                                action = if (held) LocalJarvis.DO_NOTHING else it.action,
+                                reasons = if (held) listOf("withheld ${it.action}: ${it.suppressedBy?.removePrefix("held:") ?: "policy"}") + reasons else reasons,
                                 spoke = it.spoke,
-                                suppressedBy = it.suppressedBy,
+                                suppressedBy = if (held) "attention" else it.suppressedBy,
                                 urgent = it.urgent,
                                 response = it.response,
                             )

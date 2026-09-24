@@ -82,6 +82,10 @@ data class JarvisContext(
     val assessment: Assessment = Assessment.unknown(),
     /** Walking minutes between his named places, off the map ([PlaceAreas.priors]). */
     val travelPriors: Map<Pair<String, String>, Int> = emptyMap(),
+    /** The app in front, a call, audio, the ringer — what the attention read uses. Stays on the phone. */
+    val device: DeviceSignals = DeviceSignals(),
+    /** Whether now is a useful time to speak ([AttentionModel]), with its evidence. */
+    val attention: Assessed<AttentionState> = Assessed(AttentionState.INTERRUPTIBLE, 0.0, Provenance.INFERRED),
 ) {
     val gymLive: Boolean
         get() = routineToday.any { it.key == "gym" && it.end != null && !it.start.isAfter(now) && it.end.isAfter(now) }
@@ -201,6 +205,7 @@ data class JarvisContext(
                             "movement" to assessed(assessment.movement.value.name, assessment.movement),
                             "sleep" to assessed(assessment.sleep.value.name, assessment.sleep),
                             "availability" to assessed(assessment.availability.value.name, assessment.availability),
+                            "attention" to assessed(attention.value.name, attention),
                         ),
                     ),
             )

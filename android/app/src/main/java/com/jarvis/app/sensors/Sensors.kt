@@ -301,6 +301,52 @@ object Sensors {
         return JsonObject(map)
     }
 
+    /**
+     * What the attention read needs from the device (2026-09-24): the app in
+     * front while the screen is on, a live call, audio and the ringer. All of
+     * it stays on the phone. Cheap: the usage query spans ten minutes.
+     */
+    fun device(context: Context, screenOn: Boolean?, nowMillis: Long = System.currentTimeMillis()): com.jarvis.app.brain.DeviceSignals {
+        val audio = runCatching { context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager }.getOrNull()
+        val inCall = audio?.let { runCatching { it.mode == android.media.AudioManager.MODE_IN_CALL || it.mode == android.media.AudioManager.MODE_IN_COMMUNICATION }.getOrNull() }
+        @Suppress("DEPRECATION")
+        val headset = audio?.let { runCatching { it.isWiredHeadsetOn || it.isBluetoothA2dpOn }.getOrNull() }
+        val ringer =
+            audio?.let {
+                runCatching {
+                    when (it.ringerMode) {
+                        android.media.AudioManager.RINGER_MODE_SILENT -> "silent"
+                        android.media.AudioManager.RINGER_MODE_VIBRATE -> "vibrate"
+                        else -> "normal"
+                    }
+                }.getOrNull()
+            }
+        val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return com.jarvis.app.brain.DeviceSignals(
+            foregroundApp = if (screenOn == true) foregroundApp(context, nowMillis) else null,
+            inCall = inCall,
+            musicActive = audio?.let { runCatching { it.isMusicActive }.getOrNull() },
+            headset = headset,
+            ringer = ringer,
+            powerSave = power?.let { runCatching { it.isPowerSaveMode }.getOrNull() },
+        )
+    }
+
+    /** The package that last came to the front in the last ten minutes; null without usage access. */
+    private fun foregroundApp(context: Context, nowMillis: Long): String? {
+        if (!usageAccessGranted(context)) return null
+        val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
+        val events = runCatching { manager.queryEvents(nowMillis - 10 * 60_000L, nowMillis) }.getOrNull() ?: return null
+        val event = UsageEvents.Event()
+        var last: String? = null
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            @Suppress("DEPRECATION")
+            if (event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) last = event.packageName
+        }
+        return last
+    }
+
     fun has(context: Context, permission: String): Boolean =
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 }

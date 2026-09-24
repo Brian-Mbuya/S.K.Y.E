@@ -543,7 +543,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val nowMs = ctx.now.toInstant().toEpochMilli()
         val nudges =
             decisions
-                .filter { it.spoke && it.response == null && it.id !in dismissed && com.jarvis.app.sensors.LocalJarvis.alertFresh(it.action, it.at, nowMs) }
+                // Said, or held by the attention policy: a held nudge is still true, it
+                // just was not pushed — the card is the pull, and it stays.
+                .filter { (it.spoke || it.suppressedBy?.startsWith("held:") == true) && it.response == null && it.id !in dismissed && com.jarvis.app.sensors.LocalJarvis.alertFresh(it.action, it.at, nowMs) }
                 .sortedByDescending { it.at }
                 .distinctBy { it.action }
                 .map { d ->

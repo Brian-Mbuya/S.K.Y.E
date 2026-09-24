@@ -104,8 +104,11 @@ interface DecisionDao {
     @Query("SELECT * FROM decisions WHERE at >= :sinceMillis ORDER BY at DESC")
     suspend fun since(sinceMillis: Long): List<DecisionRow>
 
-    /** What the gates count as spoken: delivered rows, newest first. */
-    @Query("SELECT * FROM decisions WHERE spoke = 1 AND at >= :sinceMillis ORDER BY at DESC")
+    /**
+     * What the gates count as said: delivered rows, and held ones he answered on
+     * the card (a held nudge is on the screen, not in the shade), newest first.
+     */
+    @Query("SELECT * FROM decisions WHERE (spoke = 1 OR response IS NOT NULL) AND at >= :sinceMillis ORDER BY at DESC")
     suspend fun spokenSince(sinceMillis: Long): List<DecisionRow>
 
     @Query("SELECT * FROM decisions WHERE synced = 0 ORDER BY at ASC LIMIT 200")
