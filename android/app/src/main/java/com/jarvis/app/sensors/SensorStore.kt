@@ -246,6 +246,7 @@ class SensorStore(private val context: Context) {
     // --- the wrist (2026-09-23) -------------------------------------------------------
 
     private val brainUploadKey = longPreferencesKey("brain_upload_at")
+    private val homeSeenKey = longPreferencesKey("home_seen_at")
     private val placeFixesKey = stringPreferencesKey("place_fixes")
 
     /**
@@ -313,6 +314,13 @@ class SensorStore(private val context: Context) {
 
     suspend fun setBrainUploadAt(millis: Long) {
         context.sensorStore.edit { it[brainUploadKey] = millis }
+    }
+
+    /** When Jarvis was last seen as the default home app — the watchdog's launcher check. */
+    suspend fun homeSeenAt(): Long? = context.sensorStore.data.map { it[homeSeenKey] }.first()
+
+    suspend fun setHomeSeenAt(millis: Long) {
+        context.sensorStore.edit { it[homeSeenKey] = millis }
     }
 
     private val wristStatusKey = booleanPreferencesKey("wrist_status_line")

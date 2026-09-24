@@ -15,6 +15,7 @@ set; keep entries short and user-facing.
 - The watch: its buttons control your music again, play answers the alert on screen, find-my-phone pressed twice rings the phone, and a stale heart rate is never shown as live.
 - Type "timer 20", "what's next", "open whatsapp", "take me home" or "find my watch" in the bar, and it is done.
 - Jarvis watches its own machinery: a dead watch link, missed background checks, stuck syncs and unarmed alarms are fixed on their own, and only said on SYSTEMS if that fails.
+- SYSTEMS also says, with a button to fix it, when location or usage access is off, when Jarvis stops being your home screen, when storage is nearly full or its records can't be saved, and when watch health data stops arriving while you wear the watch.
 - Settings → Watch → "Share today's face": today's class and leave time as a watch face.
 - LEARNED shows your habits, how often each forecast was right, and how your days relate — sleep, the gym, running late, spending — as associations, not causes.
 

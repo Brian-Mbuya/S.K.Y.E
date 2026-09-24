@@ -33,6 +33,11 @@ object SelfHealing {
         listOf(EventType.RECOVERY_ATTEMPTED, EventType.RECOVERY_VERIFIED, EventType.RECOVERY_FAILED, EventType.RECOVERY_ESCALATED, EventType.RECOVERY_CLEARED)
 
     suspend fun run(context: Context, container: AppContainer, trigger: String) {
+        // Off the main thread: the app calls this on opening, and the integrity check reads the whole file.
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runOnce(context, container, trigger) }
+    }
+
+    private suspend fun runOnce(context: Context, container: AppContainer, trigger: String) {
         runCatching {
             val db = container.database
             val now = System.currentTimeMillis()
@@ -75,6 +80,9 @@ object SelfHealing {
         val syncOk = runCatching { db.syncStateDao().get(SyncDomain.OUTBOX)?.lastSuccessAt?.takeIf { it > 0 } }.getOrNull()
         val scheduler = ReminderScheduler(context)
         val upcoming = runCatching { db.reminderDao().upcoming(now).filter { it.fireAt < now + 48L * 60 * 60_000L } }.getOrDefault(emptyList())
+        val store = container.sensors
+        val isHome = runCatching { isDefaultHome(context) }.getOrDefault(true)
+        if (isHome) runCatching { store.setHomeSeenAt(now) }
         return HealthFacts(
             nowMs = now,
             lastTickAt = lastTick,
@@ -90,7 +98,42 @@ object SelfHealing {
             armedReminders = upcoming.count { runCatching { scheduler.isArmed(it) }.getOrDefault(true) },
             notificationsAllowed = runCatching { NotificationManagerCompat.from(context).areNotificationsEnabled() }.getOrDefault(true),
             exactAlarmsAllowed = scheduler.canScheduleExact(),
+            locationWanted = runCatching { store.isEnabled(Sensor.PLACE) || store.isEnabled(Sensor.LOCATION) }.getOrDefault(false),
+            locationOn = runCatching { locationOn(context) }.getOrDefault(true),
+            usageWanted = runCatching { store.isEnabled(Sensor.SCREEN) }.getOrDefault(false),
+            usageAccess = runCatching { Sensors.usageAccessGranted(context) }.getOrDefault(true),
+            isHome = isHome,
+            homeSeenAt = runCatching { store.homeSeenAt() }.getOrNull(),
+            freeBytes = runCatching { context.filesDir.usableSpace }.getOrNull(),
+            dbWriteFailures = EventLog.refusedSince(now - 60 * 60_000L),
+            dbCheck = dbCheck(container, now),
+            newestNight = runCatching { store.healthSnapshot.first()?.nights?.maxOfOrNull { it.date } }.getOrNull(),
+            today = java.time.LocalDate.now(),
         )
+    }
+
+    /** Jarvis is what the home button opens. */
+    private fun isDefaultHome(context: Context): Boolean {
+        val home = android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME)
+        return context.packageManager.resolveActivity(home, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == context.packageName
+    }
+
+    private fun locationOn(context: Context): Boolean {
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager ?: return true
+        return androidx.core.location.LocationManagerCompat.isLocationEnabled(lm)
+    }
+
+    /** SQLite's own quick check, at most daily — it reads the whole file. */
+    @Volatile private var lastDbCheck: Pair<Long, String?>? = null
+
+    private fun dbCheck(container: AppContainer, now: Long): String? {
+        lastDbCheck?.takeIf { now - it.first < 24L * 60 * 60_000L }?.let { return it.second }
+        val result =
+            runCatching {
+                container.database.openHelper.readableDatabase.query("PRAGMA quick_check").use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            }.getOrNull()
+        lastDbCheck = now to result
+        return result
     }
 
     private suspend fun execute(action: RecoveryAction, context: Context, container: AppContainer, trigger: String) {
@@ -108,6 +151,10 @@ object SelfHealing {
                 if (token.isNotBlank()) container.outbox.drain(container.api(container.settings.baseUrl.first()), "Bearer $token")
             }
             RecoveryAction.REARM_REMINDERS -> ReminderScheduler(context).rebuild(container.database.reminderDao())
+            // Only Jarvis's own cache, and nothing touched in the last ten minutes (an update
+            // being installed, the face being written). All of it is made again on demand.
+            RecoveryAction.FREE_CACHE ->
+                context.cacheDir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 10 * 60_000L }?.forEach { it.deleteRecursively() }
             RecoveryAction.NONE -> Unit
         }
     }

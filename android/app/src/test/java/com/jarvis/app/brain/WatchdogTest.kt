@@ -113,4 +113,48 @@ class WatchdogTest {
         // Old escalations age out.
         assertTrue(Watchdog.open(listOf(told.copy(at = ago(7 * 60))), now).isEmpty())
     }
+
+    @Test
+    fun `a sense that is on but blind is found, and only when it is on`() {
+        val blind = Watchdog.examine(facts().copy(locationWanted = true, locationOn = false, usageWanted = true, usageAccess = false))
+        assertEquals(listOf(HealthCheck.LOCATION, HealthCheck.USAGE_ACCESS), blind.map { it.check })
+        assertTrue(blind.all { it.action == RecoveryAction.NONE })
+        assertTrue("sensors off: nothing to see", Watchdog.examine(facts().copy(locationOn = false, usageAccess = false)).isEmpty())
+    }
+
+    @Test
+    fun `losing the home screen is said while fresh, then left as his choice`() {
+        assertEquals(HealthCheck.HOME, Watchdog.examine(facts().copy(isHome = false, homeSeenAt = ago(20))).single().check)
+        assertTrue("a day on, it was his choice", Watchdog.examine(facts().copy(isHome = false, homeSeenAt = ago(25 * 60))).isEmpty())
+        assertTrue("never the home screen: nothing lost", Watchdog.examine(facts().copy(isHome = false, homeSeenAt = null)).isEmpty())
+    }
+
+    @Test
+    fun `a full disk is cleared from Jarvis's own cache first, then escalated`() {
+        val full = Watchdog.examine(facts().copy(freeBytes = 90L * 1024 * 1024)).single()
+        assertEquals(RecoveryAction.FREE_CACHE, full.action)
+        assertTrue(full.problem, full.problem.contains("90 MB free"))
+        assertEquals(HealStep.Attempt(full, 1), Watchdog.plan(listOf(full), emptyList(), now).single())
+        val tried = listOf(20L, 35L, 50L).map { attempted(RecoveryAction.FREE_CACHE, HealthCheck.STORAGE, it) }
+        assertTrue("three tries and still full: his to fix", Watchdog.plan(listOf(full), tried, now).single() is HealStep.Escalate)
+        assertTrue(Watchdog.examine(facts().copy(freeBytes = 2L * 1024 * 1024 * 1024)).isEmpty())
+    }
+
+    @Test
+    fun `a database that refuses writes or reports damage is escalated`() {
+        assertTrue(Watchdog.examine(facts().copy(dbWriteFailures = 2, dbCheck = "ok")).isEmpty())
+        assertTrue(Watchdog.examine(facts().copy(dbWriteFailures = 3)).single().problem.contains("refused 3 writes"))
+        val damaged = Watchdog.examine(facts().copy(dbCheck = "*** in database main *** Page 12: btreeInitPage() returns error code 11")).single()
+        assertEquals(HealthCheck.DATABASE, damaged.check)
+        assertTrue(damaged.problem.startsWith("the phone's database reports damage"))
+    }
+
+    @Test
+    fun `health data that stops arriving while the watch is worn is a stalled sync, not a night off`() {
+        val today = java.time.LocalDate.of(2027, 1, 15)
+        val stalled = facts().copy(newestNight = today.minusDays(4), today = today)
+        assertTrue(Watchdog.examine(stalled).single().problem.contains("since Mon 11"))
+        assertTrue("two days is a sync that has not run yet", Watchdog.examine(stalled.copy(newestNight = today.minusDays(2))).isEmpty())
+        assertTrue("not worn: no nights to sync", Watchdog.examine(stalled.copy(watchLastSeenAt = null)).isEmpty())
+    }
 }

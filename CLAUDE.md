@@ -314,7 +314,8 @@ re-litigate them:
   form a model must use, memory by kind with decay, associations. Second pass: every
   surface reads the replanned day, usage windows cut from events (the old ones were
   whole-day buckets), revision observed/judged/learned and steering the plan (§5.5),
-  spend in associations, FEE1 evidence capture. 344 JVM tests; see
+  spend in associations, FEE1 evidence capture, a watchdog over the senses and the ground
+  (location, usage access, home screen, storage, database, Health Connect). 349 JVM tests; see
   `docs/INTELLIGENCE_SUBSTRATE.md` and ADR 0013. **Device run still owed.**
 - **v4:** voice, earbud triggers, Windows OS agent, local Qwen3, proactivity.
 
