@@ -43,15 +43,38 @@ data class ClassEvent(
     /** Where he was when the trip should have begun, if known. */
     val departurePlace: String?,
     val state: ClassState,
+    /** How he actually sets off for classes like this one, learned ([Forecasts.habit]); null until it is. */
+    val habit: DepartureHabit? = null,
+    /** When he set off for this one (the first TRAVELLING), once he has. */
+    val departedAt: Long? = null,
+    /** How likely he is to make it, from this unit's own record — a prediction, never a verdict. */
+    val attendance: Assessed<Double>? = null,
 ) {
+    /** The plan: out of the door in time for the trip and the margin. A fact about the clock, not a forecast. */
     val leaveAt: ZonedDateTime
         get() = start.minusMinutes((travel.minutes + marginMinutes).toLong())
 
+    /**
+     * How much later than the plan he habitually sets off — the minutes the
+     * heads-up comes forward by. The prediction changes when Jarvis speaks,
+     * never the leave time itself.
+     */
+    val slipMinutes: Int
+        get() = Forecasts.slipMinutes(habit, travel.minutes, marginMinutes)
+
     val prepareAt: ZonedDateTime
-        get() = leaveAt.minusMinutes(prepareMinutes.toLong())
+        get() = leaveAt.minusMinutes((prepareMinutes + slipMinutes).toLong())
 
     val expectedArrival: ZonedDateTime
         get() = leaveAt.plusMinutes(travel.minutes.toLong())
+
+    /** When he will probably set off, by his habit; null until there is one. */
+    val usualDeparture: ZonedDateTime?
+        get() = habit?.let { start.minusMinutes(it.leadMinutes.toLong()) }
+
+    /** Setting off at his usual time, how late he would be — null when he would be on time. */
+    val lateAtUsualMinutes: Int?
+        get() = habit?.let { (travel.minutes - it.leadMinutes).takeIf { late -> late > 0 } }
 
     /** Live: he should be doing something about it, or is in it. */
     val active: Boolean
@@ -138,12 +161,21 @@ object ScheduleEngine {
         venues: Map<String, NamedSpot> = emptyMap(),
         fix: Sensors.Fix? = null,
         spots: List<NamedSpot> = emptyList(),
+        /** His departure habit for a slot ([Forecasts.habit]); none by default. */
+        habitOf: (Slot) -> DepartureHabit? = { null },
+        /** When he set off for a class id, once he has. */
+        departedAtOf: (String) -> Long? = { null },
+        /** How likely he is to make a unit, by code. */
+        attendanceOf: (String) -> Assessed<Double>? = { null },
     ): ClassEvent? {
         val classes = today(slots, now)
         var missed: ClassEvent? = null
         for (slot in classes) {
             if (!slot.end.isAfter(now)) continue
-            val event = resolve(slot, now, place, placeAt, travelHistory, responses, departurePlaceOf(slot), prepareMinutes, priors, venues, fix, spots)
+            val id = "class:${slot.code}:${slot.start.toLocalDate()}"
+            val event =
+                resolve(slot, now, place, placeAt, travelHistory, responses, departurePlaceOf(slot), prepareMinutes, priors, venues, fix, spots, habitOf(slot))
+                    .copy(departedAt = departedAtOf(id), attendance = attendanceOf(slot.code))
             // A skipped class is over as far as the day is concerned: the next one is what matters.
             if (event.state == ClassState.SKIPPED) continue
             // So is a missed one, while a later class still can be made (2026-09-23: a
@@ -171,6 +203,7 @@ object ScheduleEngine {
         venues: Map<String, NamedSpot> = emptyMap(),
         fix: Sensors.Fix? = null,
         spots: List<NamedSpot> = emptyList(),
+        habit: DepartureHabit? = null,
     ): ClassEvent {
         val id = "class:${slot.code}:${slot.start.toLocalDate()}"
         val nowMs = now.toInstant().toEpochMilli()
@@ -185,7 +218,8 @@ object ScheduleEngine {
             if (PlaceAreas.onCampus(from)) VenueBook.walk(room, fix, from, spots, nowMs)
             else TravelTimeEstimator.estimate(travelHistory, from, CLASS_DESTINATION, slot.start, priors)
         val leaveAt = slot.start.minusMinutes((travel.minutes + MARGIN_MINUTES).toLong())
-        val prepareAt = leaveAt.minusMinutes(prepareMinutes.toLong())
+        // A habitual late start brings the heads-up forward; the leave time stays the plan.
+        val prepareAt = leaveAt.minusMinutes((prepareMinutes + Forecasts.slipMinutes(habit, travel.minutes, MARGIN_MINUTES)).toLong())
         // In the room: a sharp fix inside the learned room, or a lecture hall he named.
         // The library, home, town are never the room; plain campus Wi-Fi may be.
         val inRoom = VenueBook.inRoom(room, fix, nowMs) ?: (here == "LECTURE_HALL")
@@ -224,6 +258,7 @@ object ScheduleEngine {
             marginMinutes = MARGIN_MINUTES,
             departurePlace = from,
             state = state,
+            habit = habit,
         )
     }
 
@@ -247,7 +282,9 @@ object ScheduleEngine {
     /** The instants today at which the state can change on its own, for exact alarms. */
     fun ticks(event: ClassEvent?, now: ZonedDateTime): List<ZonedDateTime> {
         if (event == null) return emptyList()
-        return listOf(
+        // His usual departure, once passed by its scatter, is a moment too (Interventions.usualPassed).
+        val usualPassed = event.habit?.let { h -> event.usualDeparture?.plusMinutes(maxOf(5, h.spreadMinutes).toLong()) }
+        return listOfNotNull(
                 event.prepareAt,
                 event.leaveAt,
                 event.leaveAt.plusMinutes(event.marginMinutes.toLong()),
@@ -255,7 +292,10 @@ object ScheduleEngine {
                 event.start,
                 event.start.plusMinutes(LATE_GRACE_MINUTES),
                 event.end,
+                usualPassed,
             )
             .filter { it.isAfter(now) }
+            .distinct()
+            .sorted()
     }
 }

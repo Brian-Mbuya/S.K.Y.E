@@ -86,6 +86,13 @@ data class JarvisContext(
     val device: DeviceSignals = DeviceSignals(),
     /** Whether now is a useful time to speak ([AttentionModel]), with its evidence. */
     val attention: Assessed<AttentionState> = Assessed(AttentionState.INTERRUPTIBLE, 0.0, Provenance.INFERRED),
+    // --- predicted: forecasts, never facts (§5) -------------------------------------
+    /** Where he will probably go next from here ([Predictor.nextPlace]); null on thin evidence. */
+    val nextPlace: Predictor.PlacePrediction? = null,
+    /** How the gym block tends to go, from its own record. */
+    val gymHabit: RoutineHabit? = null,
+    /** How each kind of prediction has fared against reality. */
+    val predictionAccuracy: List<Accuracy> = emptyList(),
 ) {
     val gymLive: Boolean
         get() = routineToday.any { it.key == "gym" && it.end != null && !it.start.isAfter(now) && it.end.isAfter(now) }
@@ -110,6 +117,14 @@ data class JarvisContext(
     /** A heart rate that still describes now, from either witness — or null. */
     val freshHeartRate: Int?
         get() = WatchFusion.freshHeartRate(watch, nowMs)
+
+    /** When he will probably set off for the next class, by his habit. */
+    val departureForecast: Assessed<ZonedDateTime>?
+        get() = nextClass?.let { Forecasts.departure(it) }
+
+    /** When he will probably get there, once he has set off. */
+    val arrivalForecast: Assessed<ZonedDateTime>?
+        get() = nextClass?.let { Forecasts.arrival(it, it.departedAt) }
 
     /**
      * The phone may not be where he is: the watch link dropped and the phone
@@ -207,6 +222,45 @@ data class JarvisContext(
                             "availability" to assessed(assessment.availability.value.name, assessment.availability),
                             "attention" to assessed(attention.value.name, attention),
                         ),
+                    ),
+                // Forecasts, kept apart from what was observed and what was inferred: each
+                // says how sure it is and how many samples it rests on (§4, §5).
+                "predicted" to
+                    JsonObject(
+                        buildMap {
+                            put(
+                                "nextPlace",
+                                nextPlace?.let {
+                                    JsonObject(
+                                        mapOf(
+                                            "value" to JsonPrimitive(it.place),
+                                            "confidence" to JsonPrimitive((it.confidence * 100).toInt() / 100.0),
+                                            "basis" to JsonPrimitive(Provenance.PREDICTED.name),
+                                            "why" to JsonArray(it.why.map { w -> JsonPrimitive(w) }),
+                                            "samples" to JsonPrimitive(it.samples),
+                                        ),
+                                    )
+                                } ?: JsonNull,
+                            )
+                            put("departure", departureForecast?.let { assessed(it.value.format(clock), it) } ?: JsonNull)
+                            put("arrival", arrivalForecast?.let { assessed(it.value.format(clock), it) } ?: JsonNull)
+                            put("attendance", nextClass?.attendance?.let { assessed("${(it.value * 100).toInt()}%", it) } ?: JsonNull)
+                            put(
+                                "gym",
+                                gymHabit?.let { g ->
+                                    JsonObject(
+                                        mapOf(
+                                            "started" to JsonPrimitive(g.started),
+                                            "decided" to JsonPrimitive(g.decided),
+                                            "startDelayMin" to n(g.startDelayMinutes),
+                                            "durationMin" to n(g.durationMinutes),
+                                            "bestHour" to n(g.bestHour),
+                                        ),
+                                    )
+                                } ?: JsonNull,
+                            )
+                            put("accuracy", JsonObject(predictionAccuracy.associate { it.kind to JsonPrimitive("${it.right}/${it.total}" + (it.meanErrorMinutes?.let { e -> " ±${e}m" } ?: "")) }))
+                        },
                     ),
             )
         )

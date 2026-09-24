@@ -159,36 +159,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
             for (trip in TravelTimeEstimator.transitions(log, ZonedDateTime.now().zone, after)) db.travelDao().put(trip)
 
-            // --- prediction loop (§5): a next-place guess is made, then judged. -----------
-            val sixHours = nowMs - 6 * 60 * 60_000L
-            suspend fun lastVerdictAt(): Long =
-                maxOf(
-                    db.eventDao().ofType(EventType.PREDICTION_CONFIRMED, sixHours).lastOrNull()?.at ?: 0L,
-                    db.eventDao().ofType(EventType.PREDICTION_WRONG, sixHours).lastOrNull()?.at ?: 0L,
-                )
-            val lastPred = db.eventDao().ofType(EventType.PREDICTION_CREATED, sixHours).lastOrNull()
-            val openPrediction = lastPred != null && lastPred.refId != null && lastPred.at > lastVerdictAt()
-            // Reality met the guess: record the verdict, once, on arrival.
-            if (openPrediction && previousPlace?.first != place && place != null) {
-                val correct = com.jarvis.app.brain.Predictor.wasCorrect(lastPred!!.refId!!, place)
-                EventLog.record(
-                    db,
-                    if (correct) EventType.PREDICTION_CONFIRMED else EventType.PREDICTION_WRONG,
-                    place,
-                    mapOf("predicted" to lastPred.refId, "actual" to place),
-                    at = nowMs,
-                )
-            }
-            // No guess standing? Make one from the observed transition history.
-            if (place != null && (!openPrediction || previousPlace?.first != place)) {
-                // The transition log is the event store (120 days); place readings are
-                // pruned at 14, so they were never the 30 days this asked for.
-                val moves = com.jarvis.app.brain.Predictor.transitionsFromEvents(db.eventDao().ofType(EventType.PLACE_CHANGED, nowMs - 60L * 24 * 60 * 60_000L))
-                val guess = com.jarvis.app.brain.Predictor.nextPlace(moves, place, ZonedDateTime.now())
-                if (guess != null && !guess.place.equals(place, ignoreCase = true)) {
-                    EventLog.record(db, EventType.PREDICTION_CREATED, guess.place, mapOf("from" to place, "confidence" to guess.confidence, "samples" to guess.samples), at = nowMs)
-                }
-            }
+            // Predictions are made and judged after the context is built (PredictionLedger, below).
         }
         var screenOn: Boolean? = null
         var screenOnMinutes: Int? = null
@@ -298,10 +269,14 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // --- the interventions: one state, one text, everywhere ---------------------
         val interventionDao = db.interventionDao()
         val liveIds = ctx.interventions.map { it.id }.toSet()
+        val classEntered = mutableMapOf<String, com.jarvis.app.brain.ClassState>()
         for (intervention in ctx.interventions) {
             val existing = interventionDao.byId(intervention.id)
             val result = InterventionEngine.reconcile(intervention, existing, zoned)
             if (existing?.status != intervention.status) {
+                if (intervention.type == com.jarvis.app.brain.Intervention.TYPE_CLASS) {
+                    runCatching { com.jarvis.app.brain.ClassState.valueOf(intervention.status) }.getOrNull()?.let { classEntered[intervention.id] = it }
+                }
                 // Each kind of intervention logs under its own type: gym and brief states
                 // were written as CLASS_STATE until 2026-09-24 and counted as classes.
                 val type =
@@ -310,7 +285,12 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                         com.jarvis.app.brain.Intervention.TYPE_CLASS -> EventType.CLASS_STATE
                         else -> EventType.INTERVENTION_STATE
                     }
-                EventLog.record(db, type, intervention.id, mapOf("state" to intervention.status, "place" to ctx.place, "level" to result.row.level), outcome = intervention.outcome, at = nowMs)
+                // "start" makes each row self-describing for the habits (Forecasts.startOf).
+                EventLog.record(
+                    db, type, intervention.id,
+                    mapOf("state" to intervention.status, "place" to ctx.place, "level" to result.row.level, "start" to intervention.startsAt?.toInstant()?.toEpochMilli()),
+                    outcome = intervention.outcome, at = nowMs,
+                )
             }
             interventionDao.put(result.row)
             // Attention (§9): the push must be earned against what he is doing, what
@@ -342,6 +322,25 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
         }
         interventionDao.prune(nowMs - 30L * 24 * 60 * 60_000L)
+
+        // --- predictions, made then judged (§5): the next place, and the class's -------
+        // departure and arrival. Each kind is judged by its own rule, so accuracy is
+        // measurable per kind and a prediction never touches a fact.
+        runCatching {
+            val predictionLog =
+                listOf(EventType.PREDICTION_CREATED, EventType.PREDICTION_CONFIRMED, EventType.PREDICTION_WRONG).flatMap { db.eventDao().ofType(it, nowMs - 24L * 60 * 60_000L) }
+            val entries = mutableListOf<com.jarvis.app.brain.LedgerEntry>()
+            if (place != null) entries += com.jarvis.app.brain.PredictionLedger.placeStep(predictionLog, previousPlace?.first, place) { ctx.nextPlace }
+            ctx.nextClass?.let { cls ->
+                val entered = classEntered[cls.id]
+                val arrivedAt =
+                    if (entered == com.jarvis.app.brain.ClassState.ARRIVED || entered == com.jarvis.app.brain.ClassState.IN_CLASS) {
+                        db.eventDao().ofType(EventType.ARRIVED_PLACE, cls.departedAt ?: (nowMs - 3 * 60 * 60_000L)).firstOrNull { com.jarvis.app.brain.PlaceAreas.onCampus(it.refId) }?.at
+                    } else null
+                entries += com.jarvis.app.brain.PredictionLedger.classStep(cls, entered, predictionLog, nowMs, arrivedAt)
+            }
+            for (e in entries) EventLog.record(db, e.type, e.refId, e.context, at = nowMs + e.offsetMs)
+        }
         EventLog.prune(db, nowMs)
 
         // The next moment the routine or the timetable cares about, to the minute.

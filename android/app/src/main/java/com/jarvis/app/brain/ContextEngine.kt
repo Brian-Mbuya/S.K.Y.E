@@ -157,6 +157,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val placeLog = placeLog(db, nowMs)
         val responses =
             runCatching { db.interventionDao().open() }.getOrDefault(emptyList()).mapNotNull { row -> row.response?.let { row.id to it } }.toMap()
+        // The class log, for his habits: when he really sets off, and how each unit goes.
+        val classLog = runCatching { db.eventDao().ofType(EventType.CLASS_STATE, nowMs - 120L * 86_400_000L) }.getOrDefault(emptyList())
+        val departures = Forecasts.departures(classLog) { row -> Forecasts.startOf(row, slots, now.zone) }
         val nextClass =
             ScheduleEngine.current(
                 slots = todaySlots,
@@ -166,11 +169,14 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 travelHistory = travel,
                 responses = responses,
                 departurePlaceOf = { slot -> placeAround(placeLog, slot.start.minusMinutes(60).toInstant().toEpochMilli()) },
-                prepareMinutes = BehaviorAnalytics.prepareMinutes(runCatching { db.eventDao().ofType(EventType.CLASS_STATE, nowMs - 60L * 86_400_000L) }.getOrDefault(emptyList())),
+                prepareMinutes = BehaviorAnalytics.prepareMinutes(classLog.filter { it.at >= nowMs - 60L * 86_400_000L }),
                 priors = priors,
                 venues = venues,
                 fix = fix,
                 spots = spots,
+                habitOf = { slot -> Forecasts.habit(departures, slot.code, slot.start) },
+                departedAtOf = { id -> classLog.filter { it.refId == id && EventFields.string(it, "state") == ClassState.TRAVELLING.name }.minOfOrNull { it.at } },
+                attendanceOf = { code -> Forecasts.attendance(Forecasts.record(classLog, code)) },
             )
         val partial =
             JarvisContext(
@@ -275,6 +281,27 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val leftBehind = WatchFusion.phoneLeftBehind(watchState, nowMs, lastInteractive, assessment.movement.value == Movement.STATIONARY || assessment.movement.value == Movement.UNKNOWN)
         val attention = AttentionModel.read(AttentionInputs(nowMs, assessment, screenOn, lastInteractive, device, lastTouch, recentDismissals, leftBehind))
 
+        // --- predicted: where next, how the gym goes, how the forecasts have fared ------
+        val moves = runCatching { Predictor.transitionsFromEvents(db.eventDao().ofType(EventType.PLACE_CHANGED, nowMs - 60L * 86_400_000L)) }.getOrDefault(emptyList())
+        val nextPlace =
+            resolved?.place?.let { here ->
+                // A class soon, from somewhere off campus: the timetable votes for campus (a tie-breaker only).
+                val due = nextClass?.takeIf { !PlaceAreas.onCampus(here) && it.state in setOf(ClassState.UPCOMING, ClassState.PREPARE, ClassState.LEAVE_NOW) && it.start.isBefore(now.plusHours(3)) }
+                Predictor.nextPlace(
+                    moves, here, now,
+                    previous = moves.lastOrNull { it.to == here }?.from,
+                    expected = due?.let { "CAMPUS" to "${it.code} at ${it.start.format(CLOCK)}" },
+                )
+            }
+        val stateLog = runCatching { db.eventDao().ofType(EventType.INTERVENTION_STATE, nowMs - 120L * 86_400_000L) }.getOrDefault(emptyList())
+        val gymHabit = runCatching { Forecasts.routine(classLog + stateLog, db.workoutDao().recent(120), now.zone) }.getOrNull()
+        val accuracy =
+            runCatching {
+                PredictionLedger.accuracy(
+                    db.eventDao().ofType(EventType.PREDICTION_CONFIRMED, nowMs - 60L * 86_400_000L) + db.eventDao().ofType(EventType.PREDICTION_WRONG, nowMs - 60L * 86_400_000L),
+                )
+            }.getOrDefault(emptyList())
+
         return JarvisContext(
             now = now,
             place = resolved?.place,
@@ -313,6 +340,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             travelPriors = priors,
             device = device,
             attention = attention,
+            nextPlace = nextPlace,
+            gymHabit = gymHabit,
+            predictionAccuracy = accuracy,
         )
     }
 
