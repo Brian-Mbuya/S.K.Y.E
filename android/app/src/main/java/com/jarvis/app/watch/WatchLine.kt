@@ -15,6 +15,9 @@ import java.time.format.DateTimeFormatter
 object WatchLine {
     private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
 
+    /** At or under this, the phone's battery joins the wrist's status line. */
+    const val LOW_PHONE_PCT = 20
+
     /** (track, artist) for the music screen: the next thing, and what it asks of him. */
     fun status(ctx: JarvisContext): Pair<String, String> {
         ctx.classIntervention?.takeIf { it.speaks }?.let { iv ->
@@ -23,9 +26,12 @@ object WatchLine {
         val card = card(ctx) ?: return "Nothing planned" to "JARVIS"
         val track = listOf(card.title, card.whenText).filter { it.isNotBlank() }.joinToString(" · ").take(40)
         val leave = ctx.nextClass?.takeIf { card.kind == Commitment.Kind.CLASS && it.code == card.title }?.leaveAt?.takeIf { it.isAfter(ctx.now) }
+        // A dying phone is worth the wrist's second line more than anything but the leave time.
+        val phone = ctx.battery?.takeIf { !it.charging && it.pct <= LOW_PHONE_PCT }?.let { " · phone ${it.pct}%" }.orEmpty()
         val artist =
             when {
-                leave != null -> "JARVIS · leave ${leave.format(CLOCK)}"
+                leave != null -> "JARVIS · leave ${leave.format(CLOCK)}$phone"
+                phone.isNotEmpty() -> "JARVIS$phone"
                 card.meta.isNotBlank() && card.kind != Commitment.Kind.REMINDER -> "JARVIS · ${card.meta}"
                 else -> "JARVIS"
             }

@@ -41,25 +41,66 @@ class WatchBridge(private val app: JarvisApp) {
         scope.launch { watch.events.collect { runCatching { handle(it) }.onFailure { e -> Log.w(TAG, "watch event failed", e) } } }
     }
 
+    @Volatile private var lastFindPhoneAt: Long? = null
+
+    /**
+     * A button on the wrist, as a Jarvis command: what it means is decided by
+     * [WatchControls] from the moment (an alarm ringing, music playing, the
+     * intervention on show); this only carries it out and logs it.
+     */
     private suspend fun handle(event: Moyoung.Reply) {
         val db = app.container.database
         val ringing = AlarmService.ringing.value
-        when (event) {
-            is Moyoung.Reply.PhoneOperation -> {
-                val op = event.operation
-                if (ringing != null && op in setOf(Moyoung.Operation.PLAY_PAUSE, Moyoung.Operation.PLAY, Moyoung.Operation.PAUSE)) {
-                    AlarmService.stop(app)
-                    EventLog.record(db, EventType.WATCH_ACTION, ringing, mapOf("button" to op?.name, "did" to "dismiss"))
-                } else if (ringing != null && op == Moyoung.Operation.PREVIOUS) {
-                    AlarmService.snooze(app)
-                    EventLog.record(db, EventType.WATCH_ACTION, ringing, mapOf("button" to op.name, "did" to "snooze"))
-                } else if (op == Moyoung.Operation.NEXT) {
-                    answer("next")
-                }
+        val now = System.currentTimeMillis()
+        val moment = ControlMoment(ringing, musicPlaying(), lastContext?.let { WatchControls.live(it.interventions) }, lastFindPhoneAt, now)
+        if (event == Moyoung.Reply.FindPhone) lastFindPhoneAt = now
+        val button = (event as? Moyoung.Reply.PhoneOperation)?.operation?.name ?: event::class.simpleName
+        when (val command = WatchControls.map(event, moment)) {
+            WatchCommand.DismissAlarm -> {
+                AlarmService.stop(app)
+                EventLog.record(db, EventType.WATCH_ACTION, ringing, mapOf("button" to button, "did" to "dismiss"))
             }
-            Moyoung.Reply.FindPhone -> answer("find_phone")
-            Moyoung.Reply.WeatherRequest -> lastContext?.let { pushStatus(it, force = true) }
-            else -> Unit
+            WatchCommand.SnoozeAlarm -> {
+                AlarmService.snooze(app)
+                EventLog.record(db, EventType.WATCH_ACTION, ringing, mapOf("button" to button, "did" to "snooze"))
+            }
+            is WatchCommand.Answer -> {
+                // The one place an answer is written — the same as a tap on the notification.
+                com.jarvis.app.notifications.InterventionReceiver.respond(app, command.interventionId, command.response)
+                EventLog.record(db, EventType.WATCH_ACTION, command.interventionId, mapOf("button" to button, "did" to command.response))
+                watch.tell("Jarvis", if (command.response == "snoozed") "Not now — noted." else "Got it.")
+            }
+            WatchCommand.WhatsNext -> answer(button ?: "next")
+            WatchCommand.RingPhone -> {
+                lastFindPhoneAt = null
+                AlarmService.ring(app, FIND_PHONE_ID, "Here", "The watch asked for the phone.", AlarmService.MODE_FIND)
+                EventLog.record(db, EventType.WATCH_ACTION, FIND_PHONE_ID, mapOf("button" to button, "did" to "ring_phone"))
+            }
+            is WatchCommand.Media -> {
+                media(command.key)
+                EventLog.record(db, EventType.WATCH_ACTION, "media", mapOf("button" to button, "did" to command.key.name.lowercase()))
+            }
+            WatchCommand.RefreshStatus -> lastContext?.let { pushStatus(it, force = true) }
+            is WatchCommand.Unsupported -> EventLog.record(db, EventType.WATCH_ACTION, "unsupported", mapOf("button" to button, "did" to "unsupported", "what" to command.what))
+            WatchCommand.Ignore -> Unit
+        }
+    }
+
+    /** A real media key for whatever is playing, or the music volume. */
+    private fun media(key: MediaKey) {
+        val audio = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        fun press(code: Int) {
+            runCatching {
+                audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
+                audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
+            }
+        }
+        when (key) {
+            MediaKey.PLAY_PAUSE -> press(android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            MediaKey.NEXT -> press(android.view.KeyEvent.KEYCODE_MEDIA_NEXT)
+            MediaKey.PREVIOUS -> press(android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            MediaKey.VOLUME_UP -> runCatching { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, 0) }
+            MediaKey.VOLUME_DOWN -> runCatching { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0) }
         }
     }
 
@@ -101,5 +142,6 @@ class WatchBridge(private val app: JarvisApp) {
     companion object {
         private const val TAG = "jarvis.watch.bridge"
         private const val STATUS_REFRESH_MS = 30 * 60_000L
+        const val FIND_PHONE_ID = "find-phone"
     }
 }

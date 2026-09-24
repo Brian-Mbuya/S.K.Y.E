@@ -866,6 +866,26 @@ private fun WatchGroup(app: JarvisApp) {
         SmallButton("Raise to wake on", accent = false) { app.container.watch.setRaiseToWake(true); bleStatus = "Watch: raise to wake on." }
         SmallButton("Off", accent = false) { app.container.watch.setRaiseToWake(false); bleStatus = "Watch: raise to wake off." }
     }
+    // The Jarvis face: today's state as the watch's custom background (docs/JARVIS_ON_WATCH.md, L3).
+    Text("JARVIS FACE", fontSize = 11.sp, letterSpacing = 1.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 10.dp))
+    Text(
+        "Today's next class, leave time and battery, drawn around the watch's own clock. Share it to oraimo health, then Watch faces → Custom. Jarvis pushing it itself waits on the JieLi channel.",
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        color = JarvisColors.TextFaint,
+        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+    )
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SmallButton("Share today's face", accent = false) {
+            scope.launch {
+                runCatching {
+                    val now = app.container.context.build()
+                    com.jarvis.app.watch.WatchFaceRenderer.refresh(app, com.jarvis.app.brain.WatchFace.model(now))
+                    app.startActivity(com.jarvis.app.watch.WatchFaceRenderer.shareIntent(app))
+                }.onFailure { bleStatus = "Could not draw the face: ${it.message}" }
+            }
+        }
+    }
     // What the link has been doing — the same lines the Dell sees in the snapshot.
     val journal = app.container.watch.journal()
     if (journal.isNotEmpty()) {
