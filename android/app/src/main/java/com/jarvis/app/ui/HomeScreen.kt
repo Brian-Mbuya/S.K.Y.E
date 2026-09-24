@@ -182,6 +182,10 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 if (Build.VERSION.SDK_INT >= 31) {
                     runCatching { context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 }
+            "health:LOCATION" -> runCatching { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            "health:USAGE_ACCESS" -> runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            "health:HOME" -> runCatching { context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            "health:STORAGE" -> runCatching { context.startActivity(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             // Everything else the watchdog raised: look again and try what can be tried.
             else -> if (item.key.startsWith("health:")) vm.heal()
         }
@@ -383,6 +387,12 @@ private fun healthTitle(check: String): String =
         "REMINDER_ALARMS" -> "Reminder alarms"
         "NOTIFICATIONS" -> "Notifications"
         "EXACT_ALARMS" -> "Alarms on time"
+        "LOCATION" -> "Location"
+        "USAGE_ACCESS" -> "Usage access"
+        "HOME" -> "Home screen"
+        "STORAGE" -> "Storage"
+        "DATABASE" -> "Jarvis's records"
+        "HEALTH_SYNC" -> "Watch health data"
         else -> check.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
 

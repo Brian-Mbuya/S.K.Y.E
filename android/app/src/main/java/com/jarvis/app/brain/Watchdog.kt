@@ -3,10 +3,10 @@ package com.jarvis.app.brain
 import com.jarvis.app.data.local.EventRow
 
 /** A part of Jarvis the watchdog keeps an eye on. */
-enum class HealthCheck { WORKER, WATCH_LINK, SYNC, REMINDER_ALARMS, NOTIFICATIONS, EXACT_ALARMS }
+enum class HealthCheck { WORKER, WATCH_LINK, SYNC, REMINDER_ALARMS, NOTIFICATIONS, EXACT_ALARMS, LOCATION, USAGE_ACCESS, HOME, STORAGE, DATABASE, HEALTH_SYNC }
 
 /** What the watchdog can do about a problem on its own. NONE means only he can fix it. */
-enum class RecoveryAction { RESCHEDULE_WORKER, RELINK_WATCH, DRAIN_OUTBOX, REARM_REMINDERS, NONE }
+enum class RecoveryAction { RESCHEDULE_WORKER, RELINK_WATCH, DRAIN_OUTBOX, REARM_REMINDERS, FREE_CACHE, NONE }
 
 /** Everything the watchdog reads — plain values, gathered by the Android side. */
 data class HealthFacts(
@@ -28,6 +28,24 @@ data class HealthFacts(
     val armedReminders: Int,
     val notificationsAllowed: Boolean,
     val exactAlarmsAllowed: Boolean,
+    // --- the senses and the ground they stand on (2026-09-24) ---------------------------
+    /** Place or location reading is on — and whether the phone's location services are. */
+    val locationWanted: Boolean = false,
+    val locationOn: Boolean = true,
+    /** Screen reading is on — and whether usage access is granted. */
+    val usageWanted: Boolean = false,
+    val usageAccess: Boolean = true,
+    /** Jarvis is the default home app now, and when it last was. */
+    val isHome: Boolean = true,
+    val homeSeenAt: Long? = null,
+    /** Free space where the database lives. */
+    val freeBytes: Long? = null,
+    /** Event writes the database refused in the last hour, and its last integrity check ("ok" when sound). */
+    val dbWriteFailures: Int = 0,
+    val dbCheck: String? = null,
+    /** The newest night Health Connect has delivered, and today's date. */
+    val newestNight: java.time.LocalDate? = null,
+    val today: java.time.LocalDate? = null,
 )
 
 /** One problem found now, and what would fix it. */
@@ -84,6 +102,18 @@ object Watchdog {
     const val FIRST_BACKOFF_MS = 5 * 60_000L
     const val ESCALATE_EVERY_MS = 6 * 60 * 60_000L
 
+    /** Jarvis stopped being the home screen this recently: said once; after that it is his choice. */
+    const val HOME_LOST_MS = 24 * 60 * 60_000L
+
+    /** Below this much free space, writes start to fail. */
+    const val LOW_STORAGE_BYTES = 150L * 1024 * 1024
+
+    /** This many refused writes in an hour is a database fault, not a blip. */
+    const val DB_FAILURES = 3
+
+    /** Days since Health Connect's newest night, with the watch seen lately, before it is a stalled sync. */
+    const val HEALTH_STALE_DAYS = 3L
+
     /** Checks whose failure after every try is as likely absence as a fault: never escalated. */
     val QUIET_WHEN_EXHAUSTED = setOf(HealthCheck.WATCH_LINK)
 
@@ -108,6 +138,36 @@ object Watchdog {
         }
         if (!f.notificationsAllowed) out += Finding(HealthCheck.NOTIFICATIONS, "notifications are blocked — nothing Jarvis says can reach you", RecoveryAction.NONE)
         if (!f.exactAlarmsAllowed) out += Finding(HealthCheck.EXACT_ALARMS, "exact alarms are off — reminders may ring late", RecoveryAction.NONE)
+        // The senses: a sensor that is on but blind is worse than one that is off.
+        if (f.locationWanted && !f.locationOn) {
+            out += Finding(HealthCheck.LOCATION, "location is off — the phone cannot tell where you are, and Wi-Fi names need it too", RecoveryAction.NONE)
+        }
+        if (f.usageWanted && !f.usageAccess) {
+            out += Finding(HealthCheck.USAGE_ACCESS, "usage access is off — study time and the app in front cannot be seen", RecoveryAction.NONE)
+        }
+        // The launcher: lost lately (an update, another launcher's prompt), said once; long gone is his choice.
+        if (!f.isHome && f.homeSeenAt != null && f.nowMs - f.homeSeenAt < HOME_LOST_MS) {
+            out += Finding(HealthCheck.HOME, "Jarvis stopped being the home screen", RecoveryAction.NONE)
+        }
+        // The ground: space to write, and a database that takes the writes.
+        if (f.freeBytes != null && f.freeBytes < LOW_STORAGE_BYTES) {
+            out += Finding(HealthCheck.STORAGE, "storage nearly full: ${f.freeBytes / (1024 * 1024)} MB free — records may stop saving", RecoveryAction.FREE_CACHE)
+        }
+        val damaged = f.dbCheck?.takeIf { it != "ok" }
+        if (damaged != null || f.dbWriteFailures >= DB_FAILURES) {
+            out +=
+                Finding(
+                    HealthCheck.DATABASE,
+                    damaged?.let { "the phone's database reports damage: ${it.take(80)}" } ?: "the phone's database refused ${f.dbWriteFailures} writes in the last hour",
+                    RecoveryAction.NONE,
+                )
+        }
+        // Worn (the link heard it today) but no night arrives: the watch app has stopped syncing.
+        val worn = f.watchLastSeenAt != null && f.nowMs - f.watchLastSeenAt < 24 * 60 * 60_000L
+        if (f.watchChosen && worn && f.newestNight != null && f.today != null && java.time.temporal.ChronoUnit.DAYS.between(f.newestNight, f.today) >= HEALTH_STALE_DAYS) {
+            val day = "${f.newestNight.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)} ${f.newestNight.dayOfMonth}"
+            out += Finding(HealthCheck.HEALTH_SYNC, "no night from Health Connect since $day though the watch is worn — is oraimo health syncing?", RecoveryAction.NONE)
+        }
         return out
     }
 

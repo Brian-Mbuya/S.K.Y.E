@@ -138,8 +138,18 @@ object EventLog {
     ) {
         runCatching {
             db.eventDao().put(EventRow(at = at, type = type, refId = refId, context = json(context).takeIf { context.isNotEmpty() }, outcome = outcome))
-        }.onFailure { Log.w(TAG, "could not record $type", it) }
+        }.onFailure {
+            Log.w(TAG, "could not record $type", it)
+            refused.addLast(System.currentTimeMillis())
+            while (refused.size > 100) refused.pollFirst()
+        }
     }
+
+    /** When writes were refused, oldest first — the watchdog's database check (§20). */
+    private val refused = java.util.concurrent.ConcurrentLinkedDeque<Long>()
+
+    /** How many writes the database refused since [sinceMs]. */
+    fun refusedSince(sinceMs: Long): Int = refused.count { it >= sinceMs }
 
     suspend fun prune(db: JarvisDatabase, now: Long = System.currentTimeMillis()) {
         runCatching { db.eventDao().prune(now - KEEP_DAYS * 86_400_000L) }

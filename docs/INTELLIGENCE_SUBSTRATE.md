@@ -32,7 +32,7 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
 | Observe outcome | `brain/Outcomes` (`ResponseModel.episodes`) | Every interruption is an experiment: ACKNOWLEDGED / SNOOZED / DISMISSED / IGNORED / ACTED / COMPLETED / FAILED / MADE_IRRELEVANT. Behaviour outranks taps. | DONE |
 | Learn | `ResponseModel.landRate`, `Forecasts`, `brain/Memory`, `brain/Associations` | How often each kind lands by hour and attention state; habits; what he holds in mind by kind with decay; which of his days' numbers move together — sleep, wake, gym, lateness, time to spare, M-Pesa spend (associations, never causes). | DONE / EXPERIMENTAL |
 | Judge | `brain/PredictionLedger` | Every prediction (place, departure, arrival, activity) is written, then judged by its own rule; accuracy per kind is measurable. | DONE |
-| Heal | `brain/Watchdog`, `sensors/SelfHealing` | Detect → bounded recovery → verify next run → escalate to SYSTEMS only when it fails. | DONE |
+| Heal | `brain/Watchdog`, `sensors/SelfHealing` | Detect → bounded recovery → verify next run → escalate to SYSTEMS only when it fails. Watches the machinery (worker, watch link, sync, reminder alarms, notifications, exact alarms), the senses (location services, usage access, Health Connect nights while the watch is worn) and the ground (Jarvis still the home screen, free storage, database writes and integrity). | DONE |
 
 ## The rules that make it trustworthy
 
@@ -92,7 +92,7 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
     loop learns from. New state lives in events (new type strings), DataStore
     keys and in-memory values.
 
-## Invariants pinned by tests (344 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
+## Invariants pinned by tests (349 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
 
 - Watch: stale watch data is never current; the newest witness wins; connected
   means the link (`WatchFusionTest`); a stale BLE attempt is torn down and
@@ -114,7 +114,10 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
   `AdaptivePlanTest`).
 - Memory: weak patterns do not become facts; samples and decay are right;
   associations need days and strength (`MemoryTest`).
-- Healing: bounded, verified, escalated once (`WatchdogTest`).
+- Healing: bounded, verified, escalated once; a sense is only a fault when it
+  is on; a lost home screen is said once, then left as his choice; a full
+  disk is cleared from Jarvis's own cache before it is his problem; a night
+  off the watch is not a stalled sync (`WatchdogTest`).
 - Commands: reminders are never stolen; the JSON form refuses what is not on
   the list (`CommandsTest`).
 - Recurring tasks: a sitting counts only near the block and long enough; a
