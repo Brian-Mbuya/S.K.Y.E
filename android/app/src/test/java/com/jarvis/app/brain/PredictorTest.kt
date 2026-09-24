@@ -60,6 +60,23 @@ class PredictorTest {
     }
 
     @Test
+    fun `the event store is the transition log`() {
+        fun changed(at: Long, to: String, from: String?) =
+            com.jarvis.app.data.local.EventRow(at = at, type = EventType.PLACE_CHANGED, refId = to, context = EventLog.json(mapOf("from" to from, "basis" to "wifi")), outcome = null)
+        val events =
+            listOf(
+                changed(3, "CAMPUS", "HOME"),
+                changed(1, "HOME", null), // the first place ever seen: no move
+                changed(5, "HOME", "CAMPUS"),
+                changed(7, "HOME", "HOME"), // not a move
+                com.jarvis.app.data.local.EventRow(at = 8, type = EventType.ARRIVED_PLACE, refId = "TOWN", context = null, outcome = null),
+            )
+        val t = Predictor.transitionsFromEvents(events)
+        assertEquals(listOf("HOME" to "CAMPUS", "CAMPUS" to "HOME"), t.map { it.from to it.to })
+        assertEquals(listOf(3L, 5L), t.map { it.at })
+    }
+
+    @Test
     fun `verdicts drive accuracy, and prediction never changes the facts`() {
         assertTrue(Predictor.wasCorrect("CAMPUS", "campus"))
         assertTrue(!Predictor.wasCorrect("CAMPUS", "TOWN"))

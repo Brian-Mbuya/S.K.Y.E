@@ -181,10 +181,10 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
             // No guess standing? Make one from the observed transition history.
             if (place != null && (!openPrediction || previousPlace?.first != place)) {
-                val history = db.readingDao().since("place", nowMs - 30L * 24 * 60 * 60_000L).mapNotNull { row ->
-                    runCatching { kotlinx.serialization.json.Json.parseToJsonElement(row.json) as JsonObject }.getOrNull()?.get("place")?.jsonPrimitive?.content?.let { row.at to it }
-                }
-                val guess = com.jarvis.app.brain.Predictor.nextPlace(com.jarvis.app.brain.Predictor.transitions(history), place, ZonedDateTime.now())
+                // The transition log is the event store (120 days); place readings are
+                // pruned at 14, so they were never the 30 days this asked for.
+                val moves = com.jarvis.app.brain.Predictor.transitionsFromEvents(db.eventDao().ofType(EventType.PLACE_CHANGED, nowMs - 60L * 24 * 60 * 60_000L))
+                val guess = com.jarvis.app.brain.Predictor.nextPlace(moves, place, ZonedDateTime.now())
                 if (guess != null && !guess.place.equals(place, ignoreCase = true)) {
                     EventLog.record(db, EventType.PREDICTION_CREATED, guess.place, mapOf("from" to place, "confidence" to guess.confidence, "samples" to guess.samples), at = nowMs)
                 }

@@ -65,6 +65,8 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
     @Volatile private var heartRate: Int? = null
     @Volatile private var heartRateAt: Long? = null
     @Volatile private var lastSeenAt: Long? = null
+    @Volatile private var offWristAt: Long? = null
+    @Volatile private var linkLostAt: Long? = null
     @Volatile private var chunk = Moyoung.DEFAULT_CHUNK
 
     private val ops = ArrayDeque<() -> Unit>()
@@ -288,16 +290,29 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
 
     override suspend fun state(): WatchState {
         // Auto-connect once he has chosen a watch; merge live BLE (battery, heart
-        // rate) with the Health Connect snapshot (steps, sleep) — the fusion.
+        // rate) with the Health Connect snapshot (steps, sleep). Each reading keeps
+        // the time it was measured: the snapshot's own `at` is when the phone read
+        // Health Connect, which says nothing about the watch (2026-09-24).
         if (gatt == null && runCatching { store.watchMac.first() }.getOrNull() != null) start()
         val snap = runCatching { store.healthSnapshot.first() }.getOrNull()
+        val hr =
+            com.jarvis.app.brain.WatchFusion.latest(
+                heartRate?.let { bpm -> heartRateAt?.let { com.jarvis.app.brain.WatchFusion.Sample(bpm, it, "ble") } },
+                snap?.heartRate?.let { bpm -> snap.heartRateAt?.let { com.jarvis.app.brain.WatchFusion.Sample(bpm, it, "health") } },
+            )
         return WatchState(
-            connected = connected || snap != null,
+            connected = connected && ready,
             name = "Oraimo Watch 5 Max",
             batteryPct = battery,
-            lastSeenAt = listOfNotNull(lastSeenAt, snap?.at).maxOrNull(),
+            lastSeenAt = lastSeenAt,
             stepsToday = snap?.steps,
-            heartRate = heartRate ?: snap?.heartRate,
+            heartRate = hr?.bpm,
+            heartRateAt = hr?.at,
+            heartRateSource = hr?.source,
+            offWristAt = offWristAt,
+            linkLostAt = linkLostAt,
+            bluetoothOn = adapter() != null,
+            healthReadAt = snap?.at,
         )
     }
 
@@ -440,11 +455,15 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                     connected = true
                     ready = false
                     attempts = 0
+                    linkLostAt = null
                     mark()
                     // A bigger MTU means fewer fragments; the watch may say no (it
                     // ran at 23 from the Dell) and discovery follows either way.
                     if (runCatching { g.requestMtu(REQUESTED_MTU) }.getOrDefault(false) != true) runCatching { g.discoverServices() }
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                    // A drop with Bluetooth still on is what walking away from the phone
+                    // looks like (WatchFusion.phoneLeftBehind); an adapter going down is not.
+                    if (connected && adapter() != null) linkLostAt = System.currentTimeMillis()
                     connected = false
                     ready = false
                     publish()
@@ -515,7 +534,15 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
             Moyoung.DATA_IN ->
                 for (packet in synchronized(reassembler) { reassembler.push(value) }) {
                     when (val reply = Moyoung.parse(packet)) {
-                        is Moyoung.Reply.HeartRate -> reply.bpm?.let { setHr(it) }
+                        is Moyoung.Reply.HeartRate ->
+                            when {
+                                reply.bpm != null -> setHr(reply.bpm)
+                                // "Not worn" is evidence too: the last pulse no longer describes him.
+                                reply.notWorn -> {
+                                    offWristAt = System.currentTimeMillis()
+                                    mark()
+                                }
+                            }
                         is Moyoung.Reply.Unknown, null -> Unit
                         else -> {
                             mark()

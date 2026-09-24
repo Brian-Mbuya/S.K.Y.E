@@ -303,7 +303,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             _state.value.copy(
                 kicker = Headlines.kicker(now, ctx.place) + " · " + RoutineEngine.label(ctx.state).uppercase(),
                 battery = ctx.battery,
-                watchHr = ctx.watch.heartRate?.takeIf { ctx.watch.connected },
+                // Telemetry shows a pulse only while it still describes him (≤20 min old).
+                watchHr = ctx.freshHeartRate,
                 nextUp = hero(ctx, commitments),
                 alerts = buildAlerts(ctx),
                 newPlace = candidate?.let { NewPlace(it.ssid, (it.lastSeenAt - it.firstSeenAt) / 60_000L, it.lat != null) },
@@ -325,7 +326,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                         chosen = container.watch.configured(),
                         linked = container.watch.linked,
                         battery = ctx.watch.batteryPct,
-                        hr = ctx.watch.heartRate,
+                        hr = ctx.freshHeartRate,
                         canLink = container.watch.canLink(),
                     ),
                 placeTile = PlaceTile(ctx.place, ctx.fix?.accuracyM, if (ctx.place == null) "unknown" else ""),

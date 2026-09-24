@@ -18,12 +18,18 @@ import java.time.ZonedDateTime
 /** Where a read came from. Fact vs. guess vs. forecast, made explicit. */
 enum class Provenance { OBSERVED, INFERRED, PREDICTED }
 
-/** One read of something, with how sure Jarvis is and why. */
+/**
+ * One read of something, with how sure Jarvis is and why. [at] is when the
+ * evidence behind it was measured (not when it was read), and [samples] how
+ * many observations it rests on, where it rests on a count at all.
+ */
 data class Assessed<T>(
     val value: T,
     val confidence: Double,
     val basis: Provenance,
     val why: List<String> = emptyList(),
+    val at: Long? = null,
+    val samples: Int? = null,
 )
 
 enum class Movement { STATIONARY, WALKING, VEHICLE, EXERCISE, UNKNOWN }
@@ -65,9 +71,11 @@ data class Perception(
     val lastInteractiveAt: Long?,
     val screenOnMinutes: Int?,
     val charging: Boolean?,
+    /** A watch reading is available at all (either witness). */
     val watchConnected: Boolean,
     val heartRate: Int?,
-    val watchSeenAt: Long?,
+    /** When [heartRate] was *measured* — a stale pulse is not a current one. */
+    val heartRateAt: Long?,
     val classState: ClassState?,
     val gymActive: Boolean,
     val gymConfirmed: Boolean,
@@ -77,6 +85,7 @@ data class Perception(
     val windDown: LocalTime?,
     /** Movement observed by Activity Recognition, when Play Services provides it. */
     val observedMotion: Movement? = null,
+    /** When that transition was received — the state holds from then until the next one. */
     val observedMotionAt: Long? = null,
 )
 
@@ -93,7 +102,7 @@ object Assessor {
         val idleMin = p.lastInteractiveAt?.let { (nowMs - it) / 60_000L }
         val night = p.bedtime != null && p.wake != null && RoutineEngine.inNight(t, p.bedtime, p.wake)
         val atRest = p.place == "HOME" || p.place == "HOSTEL"
-        val hrFresh = p.watchConnected && p.heartRate != null && p.watchSeenAt != null && nowMs - p.watchSeenAt <= WATCH_FRESH_MS
+        val hrFresh = p.watchConnected && p.heartRate != null && p.heartRateAt != null && nowMs - p.heartRateAt in 0..WATCH_FRESH_MS
 
         val movement = movement(p, nowMs, hrFresh, idleMin)
         val sleep = sleep(p, t, night, atRest, idleMin, movement, hrFresh)
@@ -108,9 +117,24 @@ object Assessor {
         if (p.gymActive && p.gymConfirmed) {
             return Assessed(Movement.EXERCISE, 0.85, Provenance.OBSERVED, listOf("gym session confirmed"))
         }
-        // Real motion from Activity Recognition, when it is fresh — the observed truth.
-        if (p.observedMotion != null && p.observedMotionAt != null && nowMs - p.observedMotionAt <= 10 * 60_000L) {
-            return Assessed(p.observedMotion, 0.9, Provenance.OBSERVED, listOf("activity recognition: ${p.observedMotion.name.lowercase()}"))
+        // Real motion from Activity Recognition — the observed truth. The API reports
+        // transitions, so a state holds until the next one: "still since 14:00" is
+        // still at 17:00. It used to be believed for ten minutes only, which threw
+        // away every long stillness. Each kind is capped (a walk does not last four
+        // hours), and belief fades toward the cap, in case the updates stopped.
+        if (p.observedMotion != null && p.observedMotionAt != null) {
+            val age = nowMs - p.observedMotionAt
+            val hold = MotionHold.holdMs(p.observedMotion)
+            // A place change after the transition is newer evidence: he arrived, or moved on.
+            val superseded = p.placeAt != null && p.placeAt > p.observedMotionAt + 60_000L
+            if (age in 0..hold && !superseded) {
+                val confidence = 0.9 - 0.25 * (age.toDouble() / hold)
+                return Assessed(
+                    p.observedMotion, confidence, Provenance.OBSERVED,
+                    listOf("activity recognition: ${p.observedMotion.name.lowercase()} for ${age / 60_000L} min"),
+                    at = p.observedMotionAt,
+                )
+            }
         }
         if (p.gymActive && hrFresh && (p.heartRate ?: 0) >= EXERTION_HR) {
             return Assessed(Movement.EXERCISE, 0.7, Provenance.INFERRED, listOf("gym block, heart rate ${p.heartRate}"))
@@ -219,4 +243,22 @@ object Assessor {
     }
 
     private val ACTIVE_CLASS = setOf(ClassState.PREPARE, ClassState.LEAVE_NOW, ClassState.RUNNING_LATE, ClassState.TRAVELLING, ClassState.ARRIVED, ClassState.IN_CLASS)
+}
+
+/**
+ * How long an Activity Recognition transition is believed without a newer one.
+ * Stillness lasts (a lecture, a night), so "still since 14:00" holds for hours;
+ * motion is short-lived evidence — a missed "still" on arrival must not leave
+ * him riding a matatu all evening — so a walk or a ride is doubted soon, and
+ * the inferred read takes over.
+ */
+object MotionHold {
+    fun holdMs(m: Movement): Long =
+        when (m) {
+            Movement.STATIONARY -> 4 * 60 * 60_000L
+            Movement.WALKING -> 20 * 60_000L
+            Movement.VEHICLE -> 30 * 60_000L
+            Movement.EXERCISE -> 60 * 60_000L
+            Movement.UNKNOWN -> 0L
+        }
 }

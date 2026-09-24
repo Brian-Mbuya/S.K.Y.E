@@ -205,7 +205,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             if (gymItem != null && !gymTapped && !now.isBefore(gymItem.start)) {
                 runCatching { HealthConnect.stepsBetween(appContext, gymItem.start.toInstant(), now.toInstant()) }.getOrNull()
             } else null
-        val gymStarted = gymTapped || GymConfirm.active(resolved?.place, snapshot?.heartRate, snapshot?.heartRateAt, gymStepsWindow, nowMs)
+        // Either witness's newest pulse: the link's own reading was never consulted here.
+        val watchState = runCatching { container.watch.state() }.getOrDefault(com.jarvis.app.watch.WatchState())
+        val gymStarted = gymTapped || GymConfirm.active(resolved?.place, watchState.heartRate, watchState.heartRateAt, gymStepsWindow, nowMs)
 
         // Who said today's classes are on — "Silvia confirmed it at 15:22".
         val confirmations =
@@ -229,7 +231,6 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 money?.let { InterventionEngine.forBudget("week", it.week, "from-${Money.weekStart(now).toLocalDate()}") },
             )
 
-        val watchState = runCatching { container.watch.state() }.getOrDefault(com.jarvis.app.watch.WatchState())
         val wake = RoutinePlanner.wakeTime(routine, todaySlots, now.toLocalDate(), now.zone)
         val bedtime = RoutinePlanner.bedtime(routine, slots, night, now.zone)
         val observedMotion = runCatching { store.motion.first() }.getOrNull()
@@ -245,9 +246,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                     lastInteractiveAt = lastInteractive,
                     screenOnMinutes = screenOnMinutes,
                     charging = battery?.charging,
-                    watchConnected = watchState.connected,
+                    watchConnected = watchState.heartRate != null,
                     heartRate = watchState.heartRate,
-                    watchSeenAt = watchState.lastSeenAt,
+                    heartRateAt = watchState.heartRateAt,
                     classState = nextClass?.state,
                     gymActive = partial.gymLive,
                     gymConfirmed = gymStarted,

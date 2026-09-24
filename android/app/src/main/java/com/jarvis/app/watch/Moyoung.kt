@@ -220,8 +220,11 @@ object Moyoung {
 
     /** What the watch said back, or did. */
     sealed interface Reply {
-        /** A measured heart rate, or null when the watch reports no reading (not on the wrist). */
-        data class HeartRate(val bpm: Int?) : Reply
+        /**
+         * A measured heart rate, or null when the watch has no reading. [notWorn]
+         * is the watch's own 0xFF: it is not on a wrist (verified live, 22 Sep).
+         */
+        data class HeartRate(val bpm: Int?, val notWorn: Boolean = false) : Reply
 
         /** The "find my phone" button — Jarvis answers with what is next. */
         data object FindPhone : Reply
@@ -246,8 +249,10 @@ object Moyoung {
         val cmd = data[4].toInt() and 0xFF
         val payload = if (data.size > 5) data.copyOfRange(5, data.size) else ByteArray(0)
         return when (cmd) {
-            CMD_TRIGGER_HEART_RATE, CMD_TIMED_HEART_RATE ->
-                Reply.HeartRate(payload.firstOrNull()?.let { it.toInt() and 0xFF }?.takeIf { it in 1..250 })
+            CMD_TRIGGER_HEART_RATE, CMD_TIMED_HEART_RATE -> {
+                val raw = payload.firstOrNull()?.let { it.toInt() and 0xFF }
+                Reply.HeartRate(raw?.takeIf { it in 1..250 }, notWorn = raw == 0xFF)
+            }
             CMD_FIND_PHONE -> Reply.FindPhone
             CMD_NOTIFY_PHONE_OPERATION -> {
                 val code = payload.firstOrNull()?.toInt()?.and(0xFF) ?: -1
