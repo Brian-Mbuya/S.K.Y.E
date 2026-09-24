@@ -207,7 +207,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         // watch already say so: at a gym, heart rate up, or moving since it
         // began. Then Jarvis stops nagging without a tap (GymConfirm).
         val gymItem = routineToday.firstOrNull { it.key == "gym" }
-        val gymTapped = ticks.isNotEmpty() || skips.isNotEmpty()
+        // Started by a tick, a skip — or by saying so ("start gym"), which stamps the session.
+        val gymTapped = ticks.isNotEmpty() || skips.isNotEmpty() || session?.startedAt != null
         val gymStepsWindow =
             if (gymItem != null && !gymTapped && !now.isBefore(gymItem.start)) {
                 runCatching { HealthConnect.stepsBetween(appContext, gymItem.start.toInstant(), now.toInstant()) }.getOrNull()

@@ -148,6 +148,8 @@ data class HomeUiState(
     val watch: WatchTile = WatchTile(),
     val placeTile: PlaceTile = PlaceTile(),
     val ring: Ring? = null,
+    /** What the watchdog could not fix by itself, as (check, what is wrong) — for the SYSTEMS card. */
+    val health: List<Pair<String, String>> = emptyList(),
 )
 
 /**
@@ -173,6 +175,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private var workouts: List<com.jarvis.app.data.local.WorkoutRow> = emptyList()
     private var heardRows: List<com.jarvis.app.data.local.HeardMessage> = emptyList()
     private var maybes: List<com.jarvis.app.data.local.ScheduleChangeRow> = emptyList()
+    private var health: List<Pair<String, String>> = emptyList()
 
     private suspend fun auth() = "Bearer ${container.settings.token.first()}"
 
@@ -182,7 +185,17 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     fun load(now: ZonedDateTime = ZonedDateTime.now()) {
         viewModelScope.launch {
             readAndRender(now)
+            // Opening the app is a moment to look over the machinery too (§20).
+            com.jarvis.app.sensors.SelfHealing.run(container.appContext, container, com.jarvis.app.sensors.SelfHealing.FROM_APP)
             refresh(now)
+        }
+    }
+
+    /** A tap on a SYSTEMS line the watchdog raised: look again, and try what can be tried. */
+    fun heal() {
+        viewModelScope.launch {
+            com.jarvis.app.sensors.SelfHealing.run(container.appContext, container, com.jarvis.app.sensors.SelfHealing.FROM_APP)
+            readAndRender(ZonedDateTime.now())
         }
     }
 
@@ -212,6 +225,11 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList()).filter {
                 it.kind == com.jarvis.app.brain.ScheduleChange.Kind.EVENT.name && it.time != null && it.date >= now.toLocalDate().toString()
             }
+        val recoveryLog =
+            listOf(EventType.RECOVERY_ESCALATED, EventType.RECOVERY_VERIFIED, EventType.RECOVERY_CLEARED).flatMap { t ->
+                runCatching { db.eventDao().ofType(t, nowMs - 24L * 60 * 60_000L) }.getOrDefault(emptyList())
+            }
+        health = com.jarvis.app.brain.Watchdog.open(recoveryLog, nowMs).map { it.check.name to it.problem }
         render(built)
     }
 
@@ -331,6 +349,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     ),
                 placeTile = PlaceTile(ctx.place, ctx.fix?.accuracyM, if (ctx.place == null) "unknown" else ""),
                 ring = ring(ctx, commitments),
+                health = health,
                 status =
                     ConnectionStatus.from(
                         rows = statusRows,

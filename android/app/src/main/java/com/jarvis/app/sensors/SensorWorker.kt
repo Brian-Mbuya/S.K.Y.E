@@ -66,6 +66,9 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     override suspend fun doWork(): Result {
         val app = applicationContext as JarvisApp
         val container = app.container
+        // First, before this tick writes its heartbeat: is anything broken, and did the
+        // last recoveries work? (§20 — bounded, logged, escalated only when it fails.)
+        SelfHealing.run(applicationContext, container, SelfHealing.FROM_WORKER)
         val store = container.sensors
         val db = container.database
         val now = Instant.now()
@@ -423,6 +426,27 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val clock = java.time.format.DateTimeFormatter.ofPattern("EEE HH:mm", java.util.Locale.ENGLISH)
         fun s(v: String?) = v?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull
         val decisions = runCatching { db.decisionDao().since(nowMs - 24 * 60 * 60_000L) }.getOrDefault(emptyList())
+        suspend fun newest(source: String): Long? = runCatching { db.readingDao().since(source, nowMs - 24 * 60 * 60_000L).maxOfOrNull { it.at } }.getOrNull()
+        val placeAccuracy = ctx.predictionAccuracy.firstOrNull { it.kind == com.jarvis.app.brain.PredictionKind.PLACE }
+        val healthLines =
+            com.jarvis.app.brain.Diagnostics.report(
+                now = nowMs,
+                placeAt = ctx.placeAt,
+                screenAt = newest("screen"),
+                batteryAt = newest("device"),
+                watchConnected = ctx.watch.connected,
+                watchSeenAt = com.jarvis.app.brain.WatchFusion.lastEvidenceAt(ctx.watch),
+                lastSyncAt = runCatching { db.syncStateDao().get(com.jarvis.app.data.local.SyncDomain.OUTBOX)?.lastSuccessAt }.getOrNull(),
+                eventCount = runCatching { db.eventDao().count() }.getOrDefault(0),
+                predictionCorrect = placeAccuracy?.right ?: 0,
+                predictionTotal = placeAccuracy?.total ?: 0,
+            ).map { "${it.system}: ${it.status}" }
+        val recoveryLines =
+            listOf(EventType.RECOVERY_ATTEMPTED, EventType.RECOVERY_VERIFIED, EventType.RECOVERY_FAILED, EventType.RECOVERY_ESCALATED, EventType.RECOVERY_CLEARED)
+                .flatMap { t -> runCatching { db.eventDao().ofType(t, nowMs - 24 * 60 * 60_000L) }.getOrDefault(emptyList()) }
+                .sortedBy { it.at }
+                .takeLast(20)
+                .map { "${java.time.Instant.ofEpochMilli(it.at).atZone(ctx.now.zone).format(clock)} ${it.type} ${it.refId ?: ""} ${it.context ?: ""}" }
         val debug =
             JsonObject(
                 mapOf(
@@ -446,6 +470,9 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     "travelPriors" to JsonObject(ctx.travelPriors.entries.associate { (k, v) -> "${k.first}->${k.second}" to JsonPrimitive(v) }),
                     "nextClassTravel" to s(ctx.nextClass?.let { "${it.code} ${it.state} leave ${it.leaveAt.format(clock)} (${it.travel.minutes}m, ${it.travel.basis})" }),
                     "money" to s(ctx.money?.let { "week ${it.week.spentKes} of ${it.week.budgetKes} (${"%.2f".format(it.week.elapsed)} of the week), today ${it.today.spentKes}, balance ${it.position.balanceKes}, fuliza ${it.position.fulizaOutstandingKes}" }),
+                    // Is the machinery working (Diagnostics), and what did the watchdog do about it?
+                    "health" to kotlinx.serialization.json.JsonArray(healthLines.map { JsonPrimitive(it) }),
+                    "recoveries" to kotlinx.serialization.json.JsonArray(recoveryLines.map { JsonPrimitive(it) }),
                 )
             )
         val snapshot = JsonObject(ctx.toJson() + ("debug" to debug))

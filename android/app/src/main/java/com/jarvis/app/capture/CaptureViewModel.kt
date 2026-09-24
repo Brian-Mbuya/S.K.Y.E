@@ -68,8 +68,14 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
 
     fun commit(context: Context) {
         val capture = _state.value.parse ?: return
+        val text = _state.value.text
         viewModelScope.launch {
-            val label = withContext(Dispatchers.IO) { save(capture, context) }
+            // A command ("open whatsapp", "timer 20", "what's next") is done, not saved;
+            // anything else — or an "open" that names no app — is captured as before.
+            val label =
+                withContext(Dispatchers.IO) {
+                    runCatching { CommandRunner.run(context, Commands.parse(text)) }.getOrNull() ?: save(capture, context)
+                }
             _state.value = CaptureUiState(saved = label)
         }
     }

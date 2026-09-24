@@ -174,6 +174,16 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 runCatching {
                     context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
+            "health:NOTIFICATIONS" ->
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            "health:EXACT_ALARMS" ->
+                if (Build.VERSION.SDK_INT >= 31) {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
+            // Everything else the watchdog raised: look again and try what can be tried.
+            else -> if (item.key.startsWith("health:")) vm.heal()
         }
     }
 
@@ -229,7 +239,9 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
             TopBar(onOpenSettings)
             Telemetry(state)
-            if (systems.isNotEmpty()) SystemsCard(systems, onFix = ::fix)
+            // What is off (grants), then what broke and the watchdog could not fix by itself.
+            val broken = state.health.map { (check, problem) -> SystemItem("health:$check", healthTitle(check), problem.replaceFirstChar { it.uppercase() } + ".") }
+            if (systems.isNotEmpty() || broken.isNotEmpty()) SystemsCard(systems + broken, onFix = ::fix)
 
             // NOW — the one thing.
             state.nextUp?.let { NowPanel(it, state.ring, onAnswer = vm::answerClass) } ?: ClearPanel(state)
@@ -361,6 +373,18 @@ private fun Readout(text: String, tint: Color) {
 // --- SYSTEMS ------------------------------------------------------------------------------
 
 data class SystemItem(val key: String, val title: String, val detail: String)
+
+/** The SYSTEMS title for something the watchdog raised. */
+private fun healthTitle(check: String): String =
+    when (check) {
+        "WORKER" -> "Background checks"
+        "WATCH_LINK" -> "Watch link"
+        "SYNC" -> "The Dell"
+        "REMINDER_ALARMS" -> "Reminder alarms"
+        "NOTIFICATIONS" -> "Notifications"
+        "EXACT_ALARMS" -> "Alarms on time"
+        else -> check.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+    }
 
 private fun has(context: Context, permission: String) = ContextCompat.checkSelfPermission(context, permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
