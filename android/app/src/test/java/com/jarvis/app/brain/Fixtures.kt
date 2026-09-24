@@ -34,6 +34,7 @@ object Fixtures {
         nextActivity: ActivityForecast? = null,
         nextPlace: Predictor.PlacePrediction? = null,
         routineToday: List<RoutineItem> = emptyList(),
+        revisionHabit: RoutineHabit? = null,
     ) = JarvisContext(
         now = now, place = place, placeAt = null, wifi = wifi, fix = fix, battery = battery, drainPctPerHour = null,
         drainHistory = emptyList(), knownSockets = emptyList(), screenOn = screenOn, screenOnMinutes = null, lastInteractiveAt = null,
@@ -41,6 +42,6 @@ object Fixtures {
         wake = wake, bedtime = bedtime, routineToday = routineToday, workout = null, gymTicks = emptySet(), gymSkips = emptySet(),
         gymSession = null, money = money, budgets = Budgets(), changes = emptyList(), travelHistory = emptyList(), nextClass = nextClass,
         interventions = interventions, watch = watch, nagsEnabled = true, assessment = assessment, attention = attention,
-        sessions = sessions, nextActivity = nextActivity, nextPlace = nextPlace,
+        sessions = sessions, nextActivity = nextActivity, nextPlace = nextPlace, revisionHabit = revisionHabit,
     )
 }

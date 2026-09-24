@@ -336,6 +336,12 @@ data class PlanInputs(
      * closing — per day, as (start, end). Revision is never planned on top of them.
      */
     val busy: Map<LocalDate, List<Pair<LocalTime, LocalTime>>> = emptyMap(),
+    /**
+     * When he actually revises, learned from what the phone saw
+     * ([com.jarvis.app.brain.Recurring]); the planner puts revision there when
+     * the time is free. Null until enough days are on record.
+     */
+    val revisionAt: LocalTime? = null,
 )
 
 data class RoutineItem(
@@ -438,6 +444,8 @@ object RoutinePlanner {
         day: LocalDate,
         zone: ZoneId,
         taken: List<Pair<LocalTime, LocalTime>>,
+        /** When he actually revises (learned); used when that time is free for an hour or more. */
+        preferred: LocalTime? = null,
     ): Pair<LocalTime, LocalTime>? {
         if (!routine.enabled) return null
         val revisionMinutes = routine.revisionMinutes ?: return null
@@ -450,27 +458,25 @@ object RoutinePlanner {
                 .sortedBy { it.first }
 
         var cursor = bounds.first
-        var best: Pair<LocalTime, LocalTime>? = null
-
+        val free = mutableListOf<Pair<LocalTime, LocalTime>>()
         for (block in blocks + listOf(bounds.second to bounds.second)) {
-            val free = maxOf(cursor, bounds.first) to minOf(block.first, bounds.second)
-            if (free.second > free.first) {
-                val minutes =
-                    java.time.Duration.between(free.first, free.second).toMinutes()
-                val bestMinutes =
-                    best?.let {
-                        java.time.Duration.between(it.first, it.second).toMinutes()
-                    } ?: 0
-                if (minutes > bestMinutes) best = free
-            }
+            val gap = maxOf(cursor, bounds.first) to minOf(block.first, bounds.second)
+            if (gap.second > gap.first) free += gap
             if (block.second > cursor) cursor = block.second
         }
+        fun minutes(w: Pair<LocalTime, LocalTime>) = java.time.Duration.between(w.first, w.second).toMinutes()
 
-        val window = best ?: return null
-        if (java.time.Duration.between(window.first, window.second).toMinutes() < 60) {
-            return null
+        // Where he really revises, if that time is free for a sitting (2026-09-24, §5.5/§6).
+        preferred?.let { at ->
+            free.firstOrNull { !at.isBefore(it.first) && at.isBefore(it.second) }
+                ?.let { gap -> at to gap.second }
+                ?.takeIf { minutes(it) >= 60 }
+                ?.let { return at to minOf(it.second, at.plusMinutes(revisionMinutes.toLong())) }
         }
 
+        // Otherwise the longest free stretch, from its start.
+        val window = free.maxByOrNull { minutes(it) } ?: return null
+        if (minutes(window) < 60) return null
         return window.first to
             minOf(window.second, window.first.plusMinutes(revisionMinutes.toLong()))
     }
@@ -514,6 +520,7 @@ object RoutinePlanner {
         today: LocalDate = day,
         assessments: List<Pair<java.time.LocalDateTime, String>> = emptyList(),
         busyExtra: List<Pair<LocalTime, LocalTime>> = emptyList(),
+        revisionAt: LocalTime? = null,
     ): List<RoutineItem> {
         if (!routine.enabled) return emptyList()
 
@@ -591,7 +598,7 @@ object RoutinePlanner {
                 supper?.let { it to it.plusMinutes(60) },
             ) + sitting + busyExtra
 
-        val revision = revisionWindow(routine, slots, day, zone, taken)
+        val revision = revisionWindow(routine, slots, day, zone, taken, revisionAt)
         revision?.let {
             // What this block is for: the nearest assessment still ahead of it,
             // said relative to *this* day.
@@ -608,6 +615,7 @@ object RoutinePlanner {
                 start = at(it.first),
                 end = at(it.second),
                 place = routine.places["revision"],
+                note = if (revisionAt != null && it.first == revisionAt) "when you usually revise" else null,
             )
         }
 

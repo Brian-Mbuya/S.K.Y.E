@@ -327,7 +327,7 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
                 ).map { it.statement }
             val learned =
                 com.jarvis.app.brain.BehaviorAnalytics.summary(events, travel, workouts, zone) +
-                    com.jarvis.app.brain.Forecasts.summary(departures, records, gym) +
+                    com.jarvis.app.brain.Forecasts.summary(departures, records, gym, com.jarvis.app.brain.Recurring.habit(events, zone)) +
                     com.jarvis.app.brain.ResponseModel.summary(com.jarvis.app.brain.ResponseModel.episodes(events, zone, now)) +
                     accuracy + relations
             val count = runCatching { db.eventDao().count() }.getOrDefault(0)

@@ -11,6 +11,7 @@ set; keep entries short and user-facing.
 - On the way, the card says when you will get there.
 - When a class runs over or a block's time passes, the home screen, the watch and the widget all show the day as Jarvis re-planned it, and say why a block moved.
 - Study time is measured properly: the "last half hour" screen figures were whole-day totals, and time on the Jarvis home screen counted as studying.
+- Revision is noticed: when the phone sees you studying (study apps or the library) the revision block counts as done and stops moving. After a week, LEARNED shows how revision goes, and the plan puts it when you actually revise.
 - The watch: its buttons control your music again, play answers the alert on screen, find-my-phone pressed twice rings the phone, and a stale heart rate is never shown as live.
 - Type "timer 20", "what's next", "open whatsapp", "take me home" or "find my watch" in the bar, and it is done.
 - Jarvis watches its own machinery: a dead watch link, missed background checks, stuck syncs and unarmed alarms are fixed on their own, and only said on SYSTEMS if that fails.

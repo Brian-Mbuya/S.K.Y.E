@@ -91,6 +91,10 @@ data class JarvisContext(
     val nextPlace: Predictor.PlacePrediction? = null,
     /** How the gym block tends to go, from its own record. */
     val gymHabit: RoutineHabit? = null,
+    /** Today's revision block against the sittings the phone saw ([Recurring]). */
+    val revision: RevisionToday? = null,
+    /** How revision tends to go — seen, how late, how long, when — from the days judged. */
+    val revisionHabit: RoutineHabit? = null,
     /** How each kind of prediction has fared against reality. */
     val predictionAccuracy: List<Accuracy> = emptyList(),
     // --- sessions: the day as stretches, not events (§10) -----------------------------
@@ -262,6 +266,21 @@ data class JarvisContext(
                                             "startDelayMin" to n(g.startDelayMinutes),
                                             "durationMin" to n(g.durationMinutes),
                                             "bestHour" to n(g.bestHour),
+                                        ),
+                                    )
+                                } ?: JsonNull,
+                            )
+                            put(
+                                "revision",
+                                revisionHabit?.takeIf { it.decided >= Recurring.MIN_JUDGED }?.let { r ->
+                                    JsonObject(
+                                        mapOf(
+                                            "seen" to JsonPrimitive(r.started),
+                                            "judged" to JsonPrimitive(r.decided),
+                                            "startDelayMin" to n(r.startDelayMinutes),
+                                            "durationMin" to n(r.durationMinutes),
+                                            "usualWindow" to (r.usualWindow?.let { (a, b) -> JsonPrimitive("$a–$b") } ?: JsonNull),
+                                            "basis" to JsonPrimitive("study apps or the library, as seen by the phone"),
                                         ),
                                     )
                                 } ?: JsonNull,

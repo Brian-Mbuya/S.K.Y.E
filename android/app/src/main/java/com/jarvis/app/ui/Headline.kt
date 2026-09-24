@@ -201,7 +201,7 @@ object Headlines {
                 if (offset == 0L && today != null) today
                 else RoutinePlanner.day(
                     routine, ClassChanges.apply(slots, date, changes), date, now.zone, plan.focus, plan.choreDoneOn, plan.gymDoneDates, now.toLocalDate(),
-                    assessments = plan.assessments, busyExtra = plan.busy[date].orEmpty(),
+                    assessments = plan.assessments, busyExtra = plan.busy[date].orEmpty(), revisionAt = plan.revisionAt,
                 )
             items.map { item ->
                 val place = if (item.place == "HOSTEL" && home == "HOME") "HOME" else item.place
