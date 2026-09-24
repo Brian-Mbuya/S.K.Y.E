@@ -330,7 +330,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                             workouts = db.workoutDao().recent(30),
                             nights = watchNights,
                             screen = parsed.mapNotNull { (at, o) -> o["screen_on"]?.jsonPrimitive?.content?.toBooleanStrictOrNull()?.let { at to it } },
-                            study = parsed.mapNotNull { (at, o) -> o["study_screen_minutes_30m"]?.jsonPrimitive?.content?.toIntOrNull()?.let { at to it } },
+                            study = studyMinutes(parsed),
                             slots = slots,
                         ),
                     )
@@ -406,6 +406,17 @@ class ContextEngine(private val container: AppContainer, private val appContext:
     private fun csv(raw: String): Set<Int> = raw.split(',').mapNotNull { it.trim().toIntOrNull() }.toSet()
 
     /** Drain readings from the last week, today excluded — a baseline that includes today judges nothing. */
+    /**
+     * Minutes in study apps per screen reading — only readings cut from the usage
+     * events (`usage_basis = events`). Older ones held the day's whole bucket, not
+     * the half hour, and would read a whole afternoon as studying.
+     */
+    private fun studyMinutes(readings: List<Pair<Long, JsonObject>>): List<Pair<Long, Int>> =
+        readings.mapNotNull { (at, o) ->
+            if (o["usage_basis"]?.jsonPrimitive?.content != com.jarvis.app.sensors.Sensors.USAGE_BASIS_EVENTS) return@mapNotNull null
+            o["study_screen_minutes_30m"]?.jsonPrimitive?.content?.toIntOrNull()?.let { at to it }
+        }
+
     private suspend fun drainHistory(db: com.jarvis.app.data.local.JarvisDatabase, nowMs: Long): List<Double> =
         runCatching { db.readingDao().since("device", nowMs - 7L * 24 * 60 * 60_000L) }
             .getOrDefault(emptyList())

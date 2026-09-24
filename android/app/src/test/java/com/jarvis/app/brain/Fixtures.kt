@@ -6,6 +6,7 @@ import com.jarvis.app.sensors.Budgets
 import com.jarvis.app.sensors.MoneySummary
 import com.jarvis.app.sensors.PlanInputs
 import com.jarvis.app.sensors.Routine
+import com.jarvis.app.sensors.RoutineItem
 import com.jarvis.app.sensors.Sensors
 import com.jarvis.app.watch.WatchState
 import java.time.LocalTime
@@ -32,11 +33,12 @@ object Fixtures {
         sessions: List<Session> = emptyList(),
         nextActivity: ActivityForecast? = null,
         nextPlace: Predictor.PlacePrediction? = null,
+        routineToday: List<RoutineItem> = emptyList(),
     ) = JarvisContext(
         now = now, place = place, placeAt = null, wifi = wifi, fix = fix, battery = battery, drainPctPerHour = null,
         drainHistory = emptyList(), knownSockets = emptyList(), screenOn = screenOn, screenOnMinutes = null, lastInteractiveAt = null,
         slots = slots, deadlines = emptyList(), reminders = emptyList(), tasks = emptyList(), routine = Routine(), plan = PlanInputs(),
-        wake = wake, bedtime = bedtime, routineToday = emptyList(), workout = null, gymTicks = emptySet(), gymSkips = emptySet(),
+        wake = wake, bedtime = bedtime, routineToday = routineToday, workout = null, gymTicks = emptySet(), gymSkips = emptySet(),
         gymSession = null, money = money, budgets = Budgets(), changes = emptyList(), travelHistory = emptyList(), nextClass = nextClass,
         interventions = interventions, watch = watch, nagsEnabled = true, assessment = assessment, attention = attention,
         sessions = sessions, nextActivity = nextActivity, nextPlace = nextPlace,

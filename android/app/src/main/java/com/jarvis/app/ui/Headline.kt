@@ -183,18 +183,39 @@ object Headlines {
      * The routine says "hostel" for meals and sleep; when the phone says he
      * is at home, that is where they are.
      */
-    fun routine(routine: Routine, slots: List<CachedSlot>, now: ZonedDateTime, home: String? = null, plan: PlanInputs = PlanInputs(), changes: List<ScheduleChangeRow> = emptyList()): List<Commitment> =
+    fun routine(
+        routine: Routine,
+        slots: List<CachedSlot>,
+        now: ZonedDateTime,
+        home: String? = null,
+        plan: PlanInputs = PlanInputs(),
+        changes: List<ScheduleChangeRow> = emptyList(),
+        today: List<com.jarvis.app.sensors.RoutineItem>? = null,
+    ): List<Commitment> =
         (0L..2L).flatMap { offset ->
             val date = now.toLocalDate().plusDays(offset)
-            RoutinePlanner.day(
-                routine, ClassChanges.apply(slots, date, changes), date, now.zone, plan.focus, plan.choreDoneOn, plan.gymDoneDates, now.toLocalDate(),
-                assessments = plan.assessments, busyExtra = plan.busy[date].orEmpty(),
-            ).map { item ->
+            // Today as the context replanned it: a block moved by an overrun or a passed
+            // window shows where it went and why (until 2026-09-24 every surface planned
+            // today afresh here, and the moves reached none of them).
+            val items =
+                if (offset == 0L && today != null) today
+                else RoutinePlanner.day(
+                    routine, ClassChanges.apply(slots, date, changes), date, now.zone, plan.focus, plan.choreDoneOn, plan.gymDoneDates, now.toLocalDate(),
+                    assessments = plan.assessments, busyExtra = plan.busy[date].orEmpty(),
+                )
+            items.map { item ->
                 val place = if (item.place == "HOSTEL" && home == "HOME") "HOME" else item.place
                 Commitment(Commitment.Kind.ROUTINE, item.title, item.start, item.end, place, item.note, item.exercises, item.key)
             }
         }
             .filter { it.end?.isAfter(now) ?: it.start.isAfter(now) }
+
+    /**
+     * Every commitment from now on, from the one context: the home screen, the
+     * wrist and the widget all read this, so they cannot disagree about the day.
+     */
+    fun upcoming(ctx: com.jarvis.app.brain.JarvisContext): List<Commitment> =
+        upcoming(ctx.slots, ctx.reminders, ctx.deadlines, ctx.now, ctx.routine, ctx.place, ctx.changes, ctx.plan, today = ctx.routineToday)
 
     /** Every commitment from now on, soonest first. */
     fun upcoming(
@@ -206,8 +227,9 @@ object Headlines {
         home: String? = null,
         changes: List<ScheduleChangeRow> = emptyList(),
         plan: PlanInputs = PlanInputs(),
+        today: List<com.jarvis.app.sensors.RoutineItem>? = null,
     ): List<Commitment> =
-        (classes(slots, now, changes) + reminders(reminders, now) + deadlines(deadlines, now) + (routine?.let { routine(it, slots, now, home, plan, changes) } ?: emptyList()))
+        (classes(slots, now, changes) + reminders(reminders, now) + deadlines(deadlines, now) + (routine?.let { routine(it, slots, now, home, plan, changes, today) } ?: emptyList()))
             .sortedBy { it.start }
 
     /**
