@@ -31,6 +31,7 @@ data class FreshSignals(
     val place: String? = null,
     val screenOn: Boolean? = null,
     val screenOnMinutes: Int? = null,
+    val device: DeviceSignals? = null,
 )
 
 /**
@@ -261,6 +262,19 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 ),
             )
 
+        // Whether now is a useful time to speak: the fused read, the device, the watch,
+        // and how he has been answering Jarvis this last hour.
+        val device = fresh.device ?: runCatching { Sensors.device(appContext, screenOn, nowMs) }.getOrDefault(DeviceSignals())
+        val lastTouch =
+            listOf(EventType.APP_OPENED, EventType.INTERVENTION_RESPONSE, EventType.NOTIFICATION_OPENED)
+                .mapNotNull { type -> runCatching { db.eventDao().ofType(type, nowMs - 10 * 60_000L) }.getOrNull()?.lastOrNull()?.at }
+                .maxOrNull()
+        val recentDismissals =
+            runCatching { db.eventDao().ofType(EventType.NOTIFICATION_DISMISSED, nowMs - 60 * 60_000L).size }.getOrDefault(0) +
+                runCatching { db.eventDao().ofType(EventType.INTERVENTION_RESPONSE, nowMs - 60 * 60_000L).count { it.outcome == "dismissed" } }.getOrDefault(0)
+        val leftBehind = WatchFusion.phoneLeftBehind(watchState, nowMs, lastInteractive, assessment.movement.value == Movement.STATIONARY || assessment.movement.value == Movement.UNKNOWN)
+        val attention = AttentionModel.read(AttentionInputs(nowMs, assessment, screenOn, lastInteractive, device, lastTouch, recentDismissals, leftBehind))
+
         return JarvisContext(
             now = now,
             place = resolved?.place,
@@ -297,6 +311,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             nagsEnabled = store.nagsEnabled.first(),
             assessment = assessment,
             travelPriors = priors,
+            device = device,
+            attention = attention,
         )
     }
 

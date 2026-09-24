@@ -61,6 +61,16 @@ object EventType {
     const val SLEEP_CANDIDATE = "SleepCandidate"
     const val WAKE_CANDIDATE = "WakeCandidate"
     const val INTERVENTION_SUPPRESSED = "InterventionSuppressed"
+
+    /** The policy held an intervention for a better moment; it is still owed (refId is the intervention). */
+    const val INTERVENTION_DEFERRED = "InterventionDeferred"
+
+    /**
+     * A non-class, non-budget intervention changed state (the gym block, the brief,
+     * a proposed change). These were logged as [CLASS_STATE] until 2026-09-24, which
+     * put gym outcomes into the class tally.
+     */
+    const val INTERVENTION_STATE = "InterventionState"
     const val PREDICTION_CREATED = "PredictionCreated"
     const val PREDICTION_CONFIRMED = "PredictionConfirmed"
     const val PREDICTION_WRONG = "PredictionWrong"

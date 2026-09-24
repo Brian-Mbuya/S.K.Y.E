@@ -86,9 +86,14 @@ object BehaviorAnalytics {
         return Learned(TravelTimeEstimator.median(minutes), minutes.size)
     }
 
-    /** How often a class was left for on time, late, or missed, from the outcomes on record. */
+    /**
+     * How often a class was left for on time, late, or missed, from the outcomes on record.
+     * Only class ids: before 2026-09-24 the gym block's and the brief's states were
+     * also logged as [EventType.CLASS_STATE], and their "in_progress" / "missed" read
+     * as classes.
+     */
     fun classOutcomes(events: List<EventRow>): Map<String, Int> =
-        events.filter { it.type == EventType.CLASS_STATE && it.outcome != null }.groupingBy { it.outcome!! }.eachCount()
+        events.filter { it.type == EventType.CLASS_STATE && it.outcome != null && it.refId?.startsWith("class:") == true }.groupingBy { it.outcome!! }.eachCount()
 
     /** A few lines for the settings sheet: what Jarvis has learned so far, and from how much. */
     fun summary(events: List<EventRow>, travel: List<TravelRow>, workouts: List<WorkoutRow>, zone: ZoneId): List<String> {
