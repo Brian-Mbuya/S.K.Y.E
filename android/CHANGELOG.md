@@ -4,7 +4,18 @@ The top section is what ships as the "What's new" release notes for the next
 wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
-## Latest
+## The loop (2026-09-24)
+- Jarvis picks its moment: nothing ordinary interrupts a class, a call, a game or sleep, and what it held back comes once you are free — it is not lost.
+- It learns what works: every alert is scored by what you did next, and alerts that usually go unheard at a given hour wait for a better one.
+- "Get ready" comes earlier if you usually leave late for that class, says when you usually set off, and gets louder if your usual time passes and you are still home.
+- On the way, the card says when you will get there.
+- The watch: its buttons control your music again, play answers the alert on screen, find-my-phone pressed twice rings the phone, and a stale heart rate is never shown as live.
+- Type "timer 20", "what's next", "open whatsapp", "take me home" or "find my watch" in the bar, and it is done.
+- Jarvis watches its own machinery: a dead watch link, missed background checks, stuck syncs and unarmed alarms are fixed on their own, and only said on SYSTEMS if that fails.
+- Settings → Watch → "Share today's face": today's class and leave time as a watch face.
+- LEARNED shows your habits, how often each forecast was right, and how your days relate — as associations, not causes.
+
+## Earlier
 - Settings now shows what the update check actually found: installed and available version, channel, backend version, when the last check succeeded, and whether the server is missing features this app needs. A failed or stale check says so instead of "up to date".
 - Long jobs survive the app. Work that outgrows a single reply is queued, keeps its progress across a close-and-reopen, and posts the answer back into the same chat.
 - Jarvis now tells you what he is doing while you wait — "Searching your notes", "Running get_next_class", "Writing the reply" — instead of just "thinking".
