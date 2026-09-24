@@ -304,9 +304,21 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
             val workouts = runCatching { db.workoutDao().recent(60) }.getOrDefault(emptyList())
             val zone = java.time.ZoneId.systemDefault()
             // What he learned about his day, then what Jarvis learned about being heard.
+            val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+            val departures = com.jarvis.app.brain.Forecasts.departures(events) { row -> com.jarvis.app.brain.Forecasts.startOf(row, slots, zone) }
+            val codes = slots.map { it.courseCode }.distinct()
+            val records = codes.map { com.jarvis.app.brain.Forecasts.record(events, it) }
+            val gym = com.jarvis.app.brain.Forecasts.routine(events, workouts, zone)
+            // How each kind of forecast has fared against what happened.
+            val accuracy =
+                com.jarvis.app.brain.PredictionLedger.accuracy(events).map { a ->
+                    "Predicted ${a.kind}: right ${a.right} of ${a.total}" + (a.meanErrorMinutes?.let { ", typically off by $it min" } ?: "")
+                }
             val learned =
                 com.jarvis.app.brain.BehaviorAnalytics.summary(events, travel, workouts, zone) +
-                    com.jarvis.app.brain.ResponseModel.summary(com.jarvis.app.brain.ResponseModel.episodes(events, zone, now))
+                    com.jarvis.app.brain.Forecasts.summary(departures, records, gym) +
+                    com.jarvis.app.brain.ResponseModel.summary(com.jarvis.app.brain.ResponseModel.episodes(events, zone, now)) +
+                    accuracy
             val count = runCatching { db.eventDao().count() }.getOrDefault(0)
             _state.update { it.copy(learned = learned, eventCount = count, watchLabel = container.watch.label) }
         }
