@@ -224,6 +224,29 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             com.jarvis.app.watch.WatchLinkService.hud(applicationContext, title, text)
         }
         runCatching { com.jarvis.app.surfaces.Surfaces.publish(applicationContext, ctx) }
+        // The face, kept current so a share is always today's.
+        runCatching { com.jarvis.app.watch.WatchFaceRenderer.refresh(applicationContext, com.jarvis.app.brain.WatchFace.model(ctx)) }
+        // Ask the watch for a reading only when it would settle something (§14).
+        runCatching {
+            val plan =
+                com.jarvis.app.brain.WatchSampling.plan(
+                    com.jarvis.app.brain.SamplingFacts(
+                        nowMs = nowMs,
+                        presence = ctx.watchPresence.value,
+                        watchBatteryPct = ctx.watch.batteryPct,
+                        heartRateAt = ctx.watch.heartRateAt,
+                        lastRequestAt = container.watch.lastHrRequestAt,
+                        assessment = ctx.assessment,
+                        gymLive = ctx.gymLive,
+                        gymConfirmed = ctx.interventions.any { it.type == com.jarvis.app.brain.Intervention.TYPE_ROUTINE && it.outcome == "in_progress" },
+                        screenOn = ctx.screenOn,
+                    ),
+                )
+            if (plan.requestHeartRate) {
+                container.watch.requestHeartRate()
+                Log.i(TAG, "asked the watch for a pulse: ${plan.reason}")
+            }
+        }
         // --- the policy's evidence: what became of everything Jarvis said -----------
         // Every interruption is an experiment (brain/Outcomes.kt); how often each kind
         // lands at this hour, in this attention state, is read off the log, and the
@@ -262,6 +285,10 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         )
         if (pushed) {
             NudgeNotifier.show(applicationContext, decision.id, decision.action, decision.reasons, decision.urgent)
+            // The wrist hears what the phone says (the wake alarm buzzes it on its own).
+            if (decision.action != "WAKE_UP") {
+                runCatching { container.watch.tell(NudgeNotifier.TITLES[decision.action] ?: decision.action, decision.reasons.firstOrNull().orEmpty()) }
+            }
             EventLog.record(db, EventType.JARVIS_SPOKE, decision.id, mapOf("action" to decision.action, "urgent" to decision.urgent, "attention" to attentionName, "why" to nudgeVerdict?.reason), at = nowMs)
         }
         db.decisionDao().prune(nowMs - 45L * 24 * 60 * 60_000L)
