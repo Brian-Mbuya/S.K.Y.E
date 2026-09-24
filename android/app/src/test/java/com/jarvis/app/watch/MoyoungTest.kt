@@ -23,6 +23,16 @@ class MoyoungTest {
     }
 
     @Test
+    fun `the FEE1 candidate reads three little-endian 24-bit numbers, and says nothing from too little`() {
+        // 4 238 steps, 2 826 m, 134 kcal — the layout Gadgetbridge reads, unverified on this watch.
+        val frame = Moyoung.stepsCandidate(byteArrayOf(0x8E.toByte(), 0x10, 0x00, 0x0A, 0x0B, 0x00, 0x86.toByte(), 0x00, 0x00))!!
+        assertEquals(Moyoung.StepsFrame(4238, 2826, 134), frame)
+        assertEquals("8e10000a0b00860000", Moyoung.hex(byteArrayOf(0x8E.toByte(), 0x10, 0x00, 0x0A, 0x0B, 0x00, 0x86.toByte(), 0x00, 0x00)))
+        assertEquals(Moyoung.StepsFrame(16, null, null), Moyoung.stepsCandidate(byteArrayOf(0x10, 0x00, 0x00, 0x01)))
+        assertEquals(null, Moyoung.stepsCandidate(byteArrayOf(0x10, 0x00)))
+    }
+
+    @Test
     fun `trigger heart rate is the verified frame`() {
         assertEquals("feea20056d", hex(Moyoung.triggerHeartRate()))
     }

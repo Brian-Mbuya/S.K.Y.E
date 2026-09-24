@@ -316,14 +316,13 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
                 }
             // How his days relate — each said as an association, never a cause.
             val nights = runCatching { container.sensors.healthSnapshot.first()?.nights }.getOrNull().orEmpty()
+            val ledger = if (container.sensors.isEnabled(Sensor.MPESA)) runCatching { db.ledgerDao().since(now - 120L * 86_400_000L) }.getOrDefault(emptyList()) else emptyList()
+            val budgets = runCatching { container.sensors.budgets.first() }.getOrDefault(Budgets())
             val relations =
                 com.jarvis.app.brain.Associations.find(
-                    listOf(
-                        com.jarvis.app.brain.Associations.sleep(nights),
-                        com.jarvis.app.brain.Associations.wake(nights),
-                        com.jarvis.app.brain.Associations.gym(events),
-                        com.jarvis.app.brain.Associations.lateness(events, zone),
-                        com.jarvis.app.brain.Associations.departureLead(departures),
+                    com.jarvis.app.brain.Associations.features(
+                        nights, events, departures, zone, java.time.LocalDate.now(zone),
+                        ledger = ledger, oneOffAbove = budgets.dailyKes * com.jarvis.app.sensors.Money.ONE_OFF_MULTIPLE,
                     ),
                 ).map { it.statement }
             val learned =

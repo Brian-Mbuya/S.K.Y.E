@@ -1,6 +1,8 @@
 package com.jarvis.app.brain
 
 import com.jarvis.app.data.local.EventRow
+import com.jarvis.app.data.local.LedgerRow
+import com.jarvis.app.sensors.Money
 import com.jarvis.app.sensors.SleepNight
 import java.time.Instant
 import java.time.LocalDate
@@ -11,7 +13,9 @@ import kotlin.math.sqrt
 /**
  * One number per day about him, from the log. [binary] features are 0/1 and
  * [low] names what happened ("you started the gym"); a measured one names its
- * low and high end ("a shorter night" / "a longer night").
+ * low and high end ("a shorter night" / "a longer night"). A [sameDay] measure
+ * is told "on days with …": a night comes before the day it ends on, a spend
+ * does not.
  */
 data class DailyFeature(
     val name: String,
@@ -19,6 +23,7 @@ data class DailyFeature(
     val low: String,
     val high: String,
     val binary: Boolean = false,
+    val sameDay: Boolean = false,
 )
 
 /** Two daily features that move together, on enough days to say so — never a cause. */
@@ -75,7 +80,42 @@ object Associations {
             departures.groupBy { it.start.toLocalDate() }.mapValues { (_, d) -> d.minByOrNull { it.start }!!.leadMinutes.toDouble() },
             "less time to spare leaving for class",
             "more time to spare leaving for class",
+            sameDay = true,
         )
+
+    /**
+     * What he spent over M-Pesa that day, in KES, as his budget counts it:
+     * reversals given back, rent-sized one-offs (≥ [oneOffAbove]) left out.
+     * Only days the ledger holds a message for are measured — a gap in the SMS
+     * history is not a day he spent nothing — and today waits until it is over.
+     */
+    fun spend(ledger: List<LedgerRow>, zone: ZoneId, today: LocalDate, oneOffAbove: Double? = null): DailyFeature {
+        fun day(row: LedgerRow) = Instant.ofEpochMilli(row.at).atZone(zone).toLocalDate()
+        val reversed = Money.reversedCodes(ledger)
+        val spent =
+            ledger.filter { Money.isSpend(it) && it.code !in reversed && (oneOffAbove == null || it.amountKes < oneOffAbove) }
+                .groupBy { day(it) }
+                .mapValues { (_, rows) -> rows.sumOf { it.amountKes } }
+        val measured = ledger.map { day(it) }.filter { it.isBefore(today) }.toSortedSet()
+        return DailyFeature("spend", measured.associateWith { spent[it] ?: 0.0 }, "a lighter spend", "a bigger spend", sameDay = true)
+    }
+
+    /**
+     * Every daily feature the phone measures, in one list — the settings sheet
+     * and the Dell's snapshot read the same relationships. [states] is the event
+     * log (class and routine states); spend only when M-Pesa reading is on.
+     */
+    fun features(
+        nights: List<SleepNight>,
+        states: List<EventRow>,
+        departures: List<Departure>,
+        zone: ZoneId,
+        today: LocalDate,
+        ledger: List<LedgerRow> = emptyList(),
+        oneOffAbove: Double? = null,
+    ): List<DailyFeature> =
+        listOf(sleep(nights), wake(nights), gym(states), lateness(states, zone), departureLead(departures)) +
+            listOfNotNull(if (ledger.isNotEmpty()) spend(ledger, zone, today, oneOffAbove) else null)
 
     // --- the statistics --------------------------------------------------------------------------
 
@@ -153,12 +193,14 @@ object Associations {
             val low = days.filter { measure.values.getValue(it) < median }
             val high = days.filter { measure.values.getValue(it) >= median }
             fun rate(ds: List<LocalDate>) = "${ds.count { flag.values.getValue(it) >= 0.5 }} of ${ds.size} times"
-            return "After ${measure.low}, ${flag.low} ${rate(low)}; after ${measure.high}, ${rate(high)}$tail"
+            fun on(x: String) = if (measure.sameDay) "on days with $x" else "after $x"
+            return "${on(measure.low).replaceFirstChar { it.uppercase() }}, ${flag.low} ${rate(low)}; ${on(measure.high)}, ${rate(high)}$tail"
         }
         if (a.binary && b.binary) {
             return "${a.low.replaceFirstChar { it.uppercase() }} and ${b.low} tend to go ${if (rho > 0) "together" else "apart"}$tail"
         }
         val other = if (rho > 0) b.high else b.low
-        return "${a.high.replaceFirstChar { it.uppercase() }} tends to come with $other$tail"
+        val same = if (a.sameDay && b.sameDay) " on the same day" else ""
+        return "${a.high.replaceFirstChar { it.uppercase() }} tends to come with $other$same$tail"
     }
 }

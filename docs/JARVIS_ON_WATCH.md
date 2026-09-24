@@ -248,6 +248,16 @@ What changed, and what each part's status is (DONE / PARTIAL / EXPERIMENTAL / RE
   since → the phone's place may not be his; attention reads that as
   unavailable. It rests on the link dropping, not on the watch's own steps
   (`FEE1` is not parsed — its layout is unverified here).
+- **Watch steps over BLE (`FEE1`) — RESEARCH, evidence being gathered.** On each
+  link and beside each pulse request the characteristic is *read* (a read changes
+  nothing on the watch) and the link log gets one line:
+  `fee1 <hex> → if steps/m/kcal: a / b / c · health connect N (HH:MM)`. The
+  candidate is Gadgetbridge's MoYoung layout — three little-endian 24-bit
+  numbers — and is used for nothing. **To verify:** after a day with the watch
+  linked, pull the snapshot's link log; if the candidate's steps track Health
+  Connect's count (which lags by oraimo health's sync), the layout holds and
+  `WatchState.stepsToday` can come from BLE. If they do not, the hex is the
+  evidence for the next guess.
 - **The link — DONE.** When to dial and when to give up is `watch/LinkPolicy`,
   pinned on the JVM: stale attempts torn down and redialled, direct then
   background, redials 5 s → 60 s. The watchdog relinks a link down 10 min with

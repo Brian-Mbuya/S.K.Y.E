@@ -437,14 +437,12 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 val stateLog = db.eventDao().ofType(EventType.INTERVENTION_STATE, nowMs - 120L * 24 * 60 * 60_000L)
                 val departures = com.jarvis.app.brain.Forecasts.departures(classLog) { row -> com.jarvis.app.brain.Forecasts.startOf(row, ctx0.slots, ctx0.now.zone) }
                 val nights = runCatching { store.healthSnapshot.first()?.nights }.getOrNull().orEmpty()
+                val ledger = if (store.isEnabled(Sensor.MPESA)) runCatching { db.ledgerDao().since(nowMs - 120L * 24 * 60 * 60_000L) }.getOrDefault(emptyList()) else emptyList()
                 val associations =
                     com.jarvis.app.brain.Associations.find(
-                        listOf(
-                            com.jarvis.app.brain.Associations.sleep(nights),
-                            com.jarvis.app.brain.Associations.wake(nights),
-                            com.jarvis.app.brain.Associations.gym(classLog + stateLog),
-                            com.jarvis.app.brain.Associations.lateness(classLog, ctx0.now.zone),
-                            com.jarvis.app.brain.Associations.departureLead(departures),
+                        com.jarvis.app.brain.Associations.features(
+                            nights, classLog + stateLog, departures, ctx0.now.zone, ctx0.now.toLocalDate(),
+                            ledger = ledger, oneOffAbove = ctx0.budgets.dailyKes * Money.ONE_OFF_MULTIPLE,
                         ),
                     )
                 ctx0.copy(memory = com.jarvis.app.brain.Memory.beliefs(ctx0, departures, episodes, associations))
