@@ -64,13 +64,21 @@ class WatchdogTest {
         // Two tries, the last 7 minutes ago: the backoff is now 10 minutes.
         val two = listOf(attempted(RecoveryAction.RELINK_WATCH, HealthCheck.WATCH_LINK, 20), attempted(RecoveryAction.RELINK_WATCH, HealthCheck.WATCH_LINK, 7))
         assertTrue(Watchdog.plan(listOf(watchDown), two, now).single() is HealStep.Hold)
-        // Three in the hour: no fourth — tell him.
+        // Three in the hour: no fourth. A watch that will not link is most likely elsewhere —
+        // held quietly, not put on SYSTEMS.
         val three = two + attempted(RecoveryAction.RELINK_WATCH, HealthCheck.WATCH_LINK, 40)
-        val step = Watchdog.plan(listOf(watchDown), three, now).single()
-        assertTrue(step is HealStep.Escalate)
-        // …once: told an hour ago, it holds.
-        val told = three + ev(EventType.RECOVERY_ESCALATED, HealthCheck.WATCH_LINK.name, ago(60), mapOf("check" to HealthCheck.WATCH_LINK.name, "problem" to "down"))
-        assertTrue(Watchdog.plan(listOf(watchDown), told, now).single() is HealStep.Hold)
+        val quiet = Watchdog.plan(listOf(watchDown), three, now).single()
+        assertTrue(quiet is HealStep.Hold)
+        assertTrue((quiet as HealStep.Hold).why.contains("out of range"))
+    }
+
+    @Test
+    fun `a recovery that keeps failing is escalated once, then held`() {
+        val stuck = Finding(HealthCheck.SYNC, "4 writes queued for 8 h", RecoveryAction.DRAIN_OUTBOX)
+        val three = listOf(20L, 35L, 50L).map { attempted(RecoveryAction.DRAIN_OUTBOX, HealthCheck.SYNC, it) }
+        assertTrue(Watchdog.plan(listOf(stuck), three, now).single() is HealStep.Escalate)
+        val told = three + ev(EventType.RECOVERY_ESCALATED, HealthCheck.SYNC.name, ago(60), mapOf("check" to HealthCheck.SYNC.name, "problem" to "queued"))
+        assertTrue(Watchdog.plan(listOf(stuck), told, now).single() is HealStep.Hold)
     }
 
     @Test

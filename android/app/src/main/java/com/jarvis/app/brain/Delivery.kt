@@ -39,10 +39,15 @@ object Deliveries {
         }
     }
 
-    /** Still owed: the last word about this intervention was a deferral, in the state it is still in. */
+    /**
+     * Still owed: the last word about this intervention was a deferral, in the
+     * state it is still in — and he has not answered it since (on the home
+     * screen's card, say). An answered alert is never pushed after the fact.
+     */
     fun owed(about: List<EventRow>, status: String): Boolean {
         val last = about.filter { it.type == EventType.INTERVENTION_SHOWN || it.type == EventType.INTERVENTION_DEFERRED }.maxByOrNull { it.at } ?: return false
-        return last.type == EventType.INTERVENTION_DEFERRED && EventFields.string(last, "status") == status
+        if (last.type != EventType.INTERVENTION_DEFERRED || EventFields.string(last, "status") != status) return false
+        return about.none { it.type == EventType.INTERVENTION_RESPONSE && it.at >= last.at }
     }
 
     /** An intervention as the policy sees it: its kind, urgency, and how it relates to what he is doing. */

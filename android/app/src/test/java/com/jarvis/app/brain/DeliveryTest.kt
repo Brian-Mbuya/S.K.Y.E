@@ -68,6 +68,14 @@ class DeliveryTest {
     }
 
     @Test
+    fun `an alert he answered on the card is not owed any more`() {
+        val deferred = ev(EventType.INTERVENTION_DEFERRED, "LEAVE_NOW", 12)
+        val answered = EventRow(at = now.minusMinutes(5).toInstant().toEpochMilli(), type = EventType.INTERVENTION_RESPONSE, refId = id, context = EventLog.json(mapOf("response" to "going")), outcome = "going")
+        assertTrue(Deliveries.owed(listOf(deferred), "LEAVE_NOW"))
+        assertFalse(Deliveries.owed(listOf(deferred, answered), "LEAVE_NOW"))
+    }
+
+    @Test
     fun `nothing new and nothing owed asks the policy nothing`() {
         var asked = false
         val rec = InterventionEngine.reconcile(iv(), row("PREPARE"), now)
