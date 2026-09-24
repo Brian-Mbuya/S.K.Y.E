@@ -67,6 +67,8 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
     @Volatile private var lastSeenAt: Long? = null
     @Volatile private var offWristAt: Long? = null
     @Volatile private var linkLostAt: Long? = null
+    /** Health Connect's step count and when the phone read it, for the FEE1 comparison. */
+    @Volatile private var healthSteps: Pair<Int, Long>? = null
     @Volatile private var chunk = Moyoung.DEFAULT_CHUNK
 
     private val ops = ArrayDeque<() -> Unit>()
@@ -317,6 +319,7 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         // Health Connect, which says nothing about the watch (2026-09-24).
         if (gatt == null && runCatching { store.watchMac.first() }.getOrNull() != null) start()
         val snap = runCatching { store.healthSnapshot.first() }.getOrNull()
+        snap?.steps?.let { healthSteps = it to snap.at }
         val hr =
             com.jarvis.app.brain.WatchFusion.latest(
                 heartRate?.let { bpm -> heartRateAt?.let { com.jarvis.app.brain.WatchFusion.Sample(bpm, it, "ble") } },
@@ -383,6 +386,27 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
     fun requestHeartRate() {
         lastHrRequestAt = System.currentTimeMillis()
         send(Moyoung.triggerHeartRate())
+        gatt?.let { if (connected && ready) readSteps(it) }
+    }
+
+    /**
+     * Evidence for the step layout (§13): FEE1 read raw on connect and beside
+     * each pulse request, noted with the candidate parse and Health Connect's
+     * count. A read changes nothing on the watch; nothing here reaches the context.
+     */
+    @SuppressLint("MissingPermission")
+    private fun readSteps(g: BluetoothGatt) {
+        enqueue {
+            val c = g.getService(Moyoung.SERVICE)?.getCharacteristic(Moyoung.STEPS)
+            if (c == null || !runCatching { g.readCharacteristic(c) }.getOrDefault(false)) opDone()
+        }
+    }
+
+    private fun noteSteps(raw: ByteArray) {
+        val frame = Moyoung.stepsCandidate(raw)
+        // java.time, not [clock]: this runs on the Bluetooth thread, and SimpleDateFormat is not thread-safe.
+        val health = healthSteps?.let { (n, at) -> "health connect $n (${java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).toLocalTime().withSecond(0).withNano(0)})" } ?: "health connect —"
+        note("fee1 ${Moyoung.hex(raw)} → if steps/m/kcal: ${frame?.let { "${it.steps} / ${it.distanceM ?: "?"} / ${it.kcal ?: "?"}" } ?: "too short"} · $health")
     }
 
     // --- GATT plumbing ---------------------------------------------------------------------
@@ -530,17 +554,18 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                     val c = g.getService(Moyoung.BATTERY_SERVICE)?.getCharacteristic(Moyoung.BATTERY_LEVEL)
                     if (c == null) opDone() else g.readCharacteristic(c)
                 }
+                readSteps(g)
                 ready = true
                 flushWaiting()
             }
 
             @Suppress("DEPRECATION")
             override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
-                if (c.uuid == Moyoung.BATTERY_LEVEL) {
-                    Moyoung.batteryLevel(c.value ?: ByteArray(0))?.let { battery = it }
-                    mark()
-                }
-                opDone()
+                read(c.uuid, c.value ?: ByteArray(0), status)
+            }
+
+            override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+                read(c.uuid, value, status)
             }
 
             @Suppress("DEPRECATION")
@@ -560,6 +585,18 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                 opDone()
             }
         }
+
+    private fun read(uuid: java.util.UUID, value: ByteArray, status: Int) {
+        val ok = status == BluetoothGatt.GATT_SUCCESS
+        when (uuid) {
+            Moyoung.BATTERY_LEVEL -> {
+                if (ok) Moyoung.batteryLevel(value)?.let { battery = it }
+                mark()
+            }
+            Moyoung.STEPS -> if (ok) noteSteps(value) else note("fee1 read refused (status $status)")
+        }
+        opDone()
+    }
 
     private fun handle(uuid: java.util.UUID, value: ByteArray) {
         when (uuid) {

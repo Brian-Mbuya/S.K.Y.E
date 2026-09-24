@@ -267,6 +267,22 @@ object Moyoung {
     /** The standard Battery Level characteristic (0..100), from its single byte. */
     fun batteryLevel(raw: ByteArray): Int? = raw.firstOrNull()?.let { (it.toInt() and 0xFF).coerceIn(0, 100) }
 
+    /** One read of [STEPS], as the candidate layout would have it. */
+    data class StepsFrame(val steps: Int, val distanceM: Int?, val kcal: Int?)
+
+    /**
+     * FEE1 read raw (2026-09-24). Its layout is **not verified on this watch**:
+     * this is the MoYoung layout Gadgetbridge reads — steps, metres, kcal as
+     * three little-endian 24-bit numbers. It is logged beside Health Connect's
+     * count and used for nothing else until a device run shows the two agree.
+     */
+    fun stepsCandidate(raw: ByteArray): StepsFrame? {
+        fun u24(i: Int): Int? = if (raw.size >= i + 3) (raw[i].toInt() and 0xFF) or ((raw[i + 1].toInt() and 0xFF) shl 8) or ((raw[i + 2].toInt() and 0xFF) shl 16) else null
+        return u24(0)?.let { StepsFrame(it, u24(3), u24(6)) }
+    }
+
+    fun hex(raw: ByteArray): String = raw.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+
     /** The standard Heart Rate Measurement characteristic (0x2A37): flags byte, then 8- or 16-bit BPM. */
     fun heartRateMeasurement(raw: ByteArray): Int? {
         if (raw.isEmpty()) return null

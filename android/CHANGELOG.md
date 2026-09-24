@@ -13,7 +13,7 @@ set; keep entries short and user-facing.
 - Type "timer 20", "what's next", "open whatsapp", "take me home" or "find my watch" in the bar, and it is done.
 - Jarvis watches its own machinery: a dead watch link, missed background checks, stuck syncs and unarmed alarms are fixed on their own, and only said on SYSTEMS if that fails.
 - Settings → Watch → "Share today's face": today's class and leave time as a watch face.
-- LEARNED shows your habits, how often each forecast was right, and how your days relate — as associations, not causes.
+- LEARNED shows your habits, how often each forecast was right, and how your days relate — sleep, the gym, running late, spending — as associations, not causes.
 
 ## Earlier
 - Settings now shows what the update check actually found: installed and available version, channel, backend version, when the last check succeeded, and whether the server is missing features this app needs. A failed or stale check says so instead of "up to date".

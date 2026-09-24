@@ -2,6 +2,7 @@ package com.jarvis.app.brain
 
 import com.jarvis.app.data.local.CachedSlot
 import com.jarvis.app.data.local.EventRow
+import com.jarvis.app.data.local.LedgerRow
 import com.jarvis.app.sensors.SleepNight
 import java.time.LocalDate
 import java.time.LocalTime
@@ -84,6 +85,44 @@ class MemoryTest {
         assertEquals("gym", found.b)
         assertTrue(found.rho > 0.4)
         assertTrue(found.statement, found.statement.startsWith("After a shorter night, you started the gym"))
+        assertTrue(found.statement.endsWith("— an association, not a cause."))
+    }
+
+    private fun paid(code: String, on: LocalDate, hour: Int, kes: Double, kind: String = "buy_goods", direction: String = "out", counterparty: String? = null) =
+        LedgerRow(code, on.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli(), kind, direction, kes, null, null, null, null, counterparty)
+
+    @Test
+    fun `a day's spend is what his budget counts, on the days the ledger saw`() {
+        val today = day(4)
+        val ledger =
+            listOf(
+                paid("A1", day(0), 9, 120.0),
+                paid("A2", day(0), 13, 80.0),
+                paid("R1", day(0), 14, 80.0, kind = "reversal", direction = "in", counterparty = "A2"), // given back
+                paid("A3", day(0), 18, 5000.0, kind = "paybill"), // rent-sized: a one-off, not the day's spending
+                paid("B1", day(1), 10, 300.0, kind = "deposit", direction = "in"), // money in, nothing out: a measured zero
+                paid("C1", day(3), 11, 60.0),
+                paid("T1", today, 8, 40.0), // today is not over
+            )
+        val spend = Associations.spend(ledger, zone, today, oneOffAbove = 1500.0)
+        // Day 2 had no message at all: a gap in the SMS history, not a day he spent nothing.
+        assertEquals(mapOf(day(0) to 120.0, day(1) to 0.0, day(3) to 60.0), spend.values)
+        assertTrue(spend.sameDay)
+        assertTrue("no ledger, no spend feature", Associations.features(emptyList(), emptyList(), emptyList(), zone, today).none { it.name == "spend" })
+    }
+
+    @Test
+    fun `a spend that goes with the gym is said as a same-day association`() {
+        // 20 days: the gym started on the lighter days and missed on the bigger ones, but once.
+        val ledger = (0 until 20).map { i -> paid("S$i", day(i), 12, if (i % 2 == 0) 100.0 + i else 400.0 + i) }
+        val states = (0 until 20).map { i -> EventRow(at = 0, type = EventType.INTERVENTION_STATE, refId = "routine:gym:${day(i)}", context = null, outcome = if (i % 2 == 0 || i == 7) "in_progress" else "missed") }
+        val found = Associations.find(Associations.features(emptyList(), states, emptyList(), zone, day(20), ledger = ledger)).single()
+        assertEquals("gym" to "spend", found.a to found.b)
+        assertTrue(found.rho < -0.4)
+        assertTrue(
+            found.statement,
+            found.statement.startsWith("On days with a lighter spend, you started the gym 10 of 10 times; on days with a bigger spend, 1 of 10 times (20 days"),
+        )
         assertTrue(found.statement.endsWith("— an association, not a cause."))
     }
 

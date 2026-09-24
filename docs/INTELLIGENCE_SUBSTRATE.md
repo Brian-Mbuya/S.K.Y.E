@@ -30,7 +30,7 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
 | Act — whether now | `brain/Policy`, `brain/Delivery` | **One** decision for both voices: ACT / WAIT / SUPPRESS with the rule named. A held intervention is owed and re-weighed every tick. | DONE |
 | Act — doing | `capture/CommandRunner`, `watch/WatchBridge` | Timers, what's next, snooze/done, open an app, directions to a named place, find the watch, media keys, gym start/stop — all safe, all logged by name and tier. | DONE |
 | Observe outcome | `brain/Outcomes` (`ResponseModel.episodes`) | Every interruption is an experiment: ACKNOWLEDGED / SNOOZED / DISMISSED / IGNORED / ACTED / COMPLETED / FAILED / MADE_IRRELEVANT. Behaviour outranks taps. | DONE |
-| Learn | `ResponseModel.landRate`, `Forecasts`, `brain/Memory`, `brain/Associations` | How often each kind lands by hour and attention state; habits; what he holds in mind by kind with decay; which of his days' numbers move together (associations, never causes). | DONE / EXPERIMENTAL |
+| Learn | `ResponseModel.landRate`, `Forecasts`, `brain/Memory`, `brain/Associations` | How often each kind lands by hour and attention state; habits; what he holds in mind by kind with decay; which of his days' numbers move together — sleep, wake, gym, lateness, time to spare, M-Pesa spend (associations, never causes). | DONE / EXPERIMENTAL |
 | Judge | `brain/PredictionLedger` | Every prediction (place, departure, arrival, activity) is written, then judged by its own rule; accuracy per kind is measurable. | DONE |
 | Heal | `brain/Watchdog`, `sensors/SelfHealing` | Detect → bounded recovery → verify next run → escalate to SYSTEMS only when it fails. | DONE |
 
@@ -68,7 +68,9 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
    dropped habit fades and weak evidence never hardens into a fact.
 9. **Associations are said as associations.** Spearman over ≥ 14 shared days,
    |ρ| ≥ 0.4 and |t| ≥ 2.1, with the numbers, ending "— an association, not a
-   cause." Nothing medical is inferred.
+   cause." Nothing medical is inferred. A day's spend is counted as his budget
+   counts it (reversals netted, one-offs out) and only on days the ledger holds
+   a message — a gap in the SMS history is not a day he spent nothing.
 10. **Self-healing is bounded.** At most three tries an hour per recovery with a
     doubling backoff, verified by the problem being gone, escalated at most
     every six hours, cleared when it goes away. Nothing retries for ever.
@@ -81,7 +83,7 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
     loop learns from. New state lives in events (new type strings), DataStore
     keys and in-memory values.
 
-## Invariants pinned by tests (326 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
+## Invariants pinned by tests (331 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
 
 - Watch: stale watch data is never current; the newest witness wins; connected
   means the link (`WatchFusionTest`); a stale BLE attempt is torn down and
@@ -116,9 +118,15 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
   `docs/JARVIS_ON_WATCH.md`); today the face is shared to oraimo health by hand.
 - **Watch motion** (steps over BLE, `FEE1`) is not parsed — its layout is not
   verified on this watch, so "the watch is moving while the phone is still"
-  rests on the link dropping, not on the watch's own steps.
-- **Spend as a daily feature** for associations (the ledger is on the phone;
-  not wired in yet).
+  rests on the link dropping, not on the watch's own steps. The raw bytes are
+  now read and logged beside Health Connect's count, with a candidate parse, so
+  one day of a linked watch settles it (`docs/JARVIS_ON_WATCH.md`).
+- **Task completion per task** — PARTIAL. What exists: the overall task
+  completion rate (`BehaviorAnalytics`) and the gym routine forecast
+  (`Forecasts.routine`). A forecast per task needs a task's created and due
+  time on the phone; `cached_tasks` has neither, and adding them is a Room
+  schema change (see the next item). Plan blocks other than chores and the
+  gym leave no done/missed trail either.
 - **Real Room migrations** — still owed, and the reason this pass added no tables.
 - **A device run.** All of this passes the JVM suite and CI's full Android
   build; none of it has been watched on the phone yet.
