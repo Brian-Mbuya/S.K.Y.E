@@ -203,6 +203,17 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         teardown()
     }
 
+    /**
+     * The watchdog's recovery for a link that stayed down: drop whatever handle
+     * is left, forget the misses, dial fresh. Bounded by the watchdog, not here.
+     */
+    fun relink() {
+        note("watchdog: relinking")
+        teardown()
+        attempts = 0
+        start()
+    }
+
     enum class Outcome { CONNECTING, NO_BLUETOOTH, NO_PERMISSION, NOT_FOUND }
 
     data class PairResult(val outcome: Outcome, val name: String? = null)

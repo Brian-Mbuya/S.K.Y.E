@@ -82,6 +82,18 @@ object EventType {
 
     /** A message was read and given a kind (refId is the message id). */
     const val MESSAGE_READ = "MessageRead"
+
+    // Self-healing (brain/Watchdog.kt): refId is the RecoveryAction, context names the check.
+    const val RECOVERY_ATTEMPTED = "RecoveryAttempted"
+    const val RECOVERY_VERIFIED = "RecoveryVerified"
+    const val RECOVERY_FAILED = "RecoveryFailed"
+    /** Told him: it needs him, or the attempts did not fix it (refId is the check). */
+    const val RECOVERY_ESCALATED = "RecoveryEscalated"
+    /** An escalated problem is gone, whatever fixed it. */
+    const val RECOVERY_CLEARED = "RecoveryCleared"
+
+    /** A typed (or, later, a model's) command was carried out; refId is its name, never its words. */
+    const val COMMAND_RUN = "CommandRun"
 }
 
 /**
