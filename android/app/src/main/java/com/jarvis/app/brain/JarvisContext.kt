@@ -98,6 +98,8 @@ data class JarvisContext(
     val sessions: List<Session> = emptyList(),
     /** What he will probably do next, from the sequence of his sessions. */
     val nextActivity: ActivityForecast? = null,
+    /** What Jarvis holds in mind, by kind, with how strongly ([Memory.beliefs]) — filled for the model boundary. */
+    val memory: List<Belief> = emptyList(),
 ) {
     val gymLive: Boolean
         get() = routineToday.any { it.key == "gym" && it.end != null && !it.start.isAfter(now) && it.end.isAfter(now) }
@@ -280,6 +282,23 @@ data class JarvisContext(
                                         ),
                                     )
                                 } ?: JsonNull,
+                            )
+                        },
+                    ),
+                // What Jarvis believes, by kind (fact / preference / pattern / prediction / outcome / episode),
+                // with how strongly after ageing and how much evidence — derived, never stored as a verdict.
+                "memory" to
+                    JsonArray(
+                        memory.map { b ->
+                            JsonObject(
+                                buildMap {
+                                    put("kind", JsonPrimitive(b.kind.name))
+                                    put("statement", JsonPrimitive(b.statement))
+                                    put("confidence", JsonPrimitive((b.decayed(now.toInstant().toEpochMilli()) * 100).toInt() / 100.0))
+                                    b.samples?.let { put("samples", JsonPrimitive(it)) }
+                                    b.lastObserved?.let { put("lastObserved", JsonPrimitive(java.time.Instant.ofEpochMilli(it).atZone(now.zone).toLocalDate().toString())) }
+                                    put("source", JsonPrimitive(b.source))
+                                },
                             )
                         },
                     ),

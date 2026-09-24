@@ -133,7 +133,22 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val choreDoneKeys = choreDoneOn.filterValues { it == now.toLocalDate() }.keys.map { "chore:$it" }.toSet()
         // A moved block must be over by wind-down (else tonight's bedtime), not the latest bedtime.
         val dayEnd = routine.windDown ?: RoutinePlanner.bedtime(routine, slots, now.toLocalDate(), now.zone) ?: routine.bedtimeLatest ?: java.time.LocalTime.of(22, 0)
-        val routineToday = AdaptivePlan.replan(plannedToday, classesToday, now, choreDoneKeys, dayEnd).first
+        // Receding horizon (§23): what is visibly running over right now pushes the flexible
+        // blocks it overlaps at once — a class still in its room after its end, a gym session
+        // not yet finished — instead of waiting for their windows to pass.
+        val sessionToday = runCatching { db.workoutDao().byDate(now.toLocalDate().toString()) }.getOrNull()
+        val occupied =
+            buildList {
+                ScheduleEngine.today(todaySlots, now).lastOrNull { !it.end.isAfter(now) && now.isBefore(it.end.plusMinutes(60)) }?.let { ended ->
+                    val room = ended.venue?.let { v -> runCatching { store.learnedVenues() }.getOrDefault(emptyMap())[VenueBook.key(v)] }
+                    val inRoom = VenueBook.inRoom(room, fix, nowMs) ?: (resolved?.place?.uppercase() == "LECTURE_HALL")
+                    if (inRoom) add(AdaptivePlan.Occupied(ended.start, now.plusMinutes(10), "${ended.code} ran over"))
+                }
+                sessionToday?.takeIf { it.startedAt != null && it.endedAt == null }?.let { w ->
+                    add(AdaptivePlan.Occupied(java.time.Instant.ofEpochMilli(w.startedAt!!).atZone(now.zone), now.plusMinutes(15), "the gym session is still going"))
+                }
+            }
+        val routineToday = AdaptivePlan.replan(plannedToday, classesToday, now, choreDoneKeys, dayEnd, occupied).first
         val workout = RoutinePlanner.workoutOn(routine, now.toLocalDate(), gymDoneDates, now.toLocalDate())?.first
         val session = runCatching { db.workoutDao().byDate(now.toLocalDate().toString()) }.getOrNull()
         val ticks = session?.let { csv(it.completed) } ?: runCatching { store.gymDone(now.toLocalDate()).first() }.getOrDefault(emptySet())
