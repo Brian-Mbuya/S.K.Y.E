@@ -138,4 +138,31 @@ class LocalJarvisTest {
         // A money fact holds for the day.
         assertTrue(LocalJarvis.alertFresh("FINANCIAL_WARNING", said, said + 6 * 60 * 60_000L))
     }
+
+    // Monday's classes (weekday 0), for the day he is about to leave for.
+    private fun monday(code: String, start: String, end: String) = CachedSlot("s-$code", "c", code, code, 0, start, end, "SRP B01A", "Africa/Nairobi")
+
+    @Test
+    fun `leaving within the hour without enough battery for the day is said while the charger is near`() {
+        val at = noon.withHour(13).withMinute(10)
+        val s =
+            situation(
+                now = at, battery = BatteryReading(at.toInstant().toEpochMilli(), 60, false), drainHistory = listOf(8.0, 9.0, 7.0, 8.0, 8.5), place = "HOSTEL",
+                slots = listOf(monday("COSC 464", "14:00", "16:00"), monday("COSC 472", "17:00", "20:00")),
+            ).copy(knownSockets = listOf("HOSTEL"), leaveAt = at.withHour(13).withMinute(40))
+        val d = LocalJarvis.decide(s, emptyList())
+        assertEquals("CHARGE_BEFORE_LEAVING", d.action)
+        // His usual 8 %/hr from 13:10 to 20:00: about 5 % when the last class ends.
+        assertEquals("60% now — at your usual 8%/hr about 5% by 20:00, when your last class ends", d.reasons[0])
+        assertEquals("you leave at 13:40; the charger is here", d.reasons[1])
+        // Enough for the day, no drain history, no charger here, too early, or already charging: nothing.
+        val battery = s.battery!!
+        assertFalse(LocalJarvis.propose(s.copy(battery = battery.copy(pct = 100))).any { it.action == "CHARGE_BEFORE_LEAVING" })
+        assertFalse(LocalJarvis.propose(s.copy(drainHistory = listOf(8.0, 8.0))).any { it.action == "CHARGE_BEFORE_LEAVING" })
+        assertFalse(LocalJarvis.propose(s.copy(place = "LIBRARY")).any { it.action == "CHARGE_BEFORE_LEAVING" })
+        assertFalse(LocalJarvis.propose(s.copy(leaveAt = at.withHour(15))).any { it.action == "CHARGE_BEFORE_LEAVING" })
+        assertFalse(LocalJarvis.propose(s.copy(battery = battery.copy(charging = true))).any { it.action == "CHARGE_BEFORE_LEAVING" })
+        // Already low is CHARGE_NOW's to say, not this.
+        assertEquals("CHARGE_NOW", LocalJarvis.decide(s.copy(battery = battery.copy(pct = 18)), emptyList()).action)
+    }
 }

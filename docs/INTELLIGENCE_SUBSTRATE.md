@@ -26,7 +26,7 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
 | Sessions | `brain/Sessions` | The day as stretches: SLEEP (watch night observed / screen-dark inferred), TRAVEL, CLASS, GYM (arrived → started → exercises with rest → finished → left), STUDY. | DONE |
 | Predict | `brain/Predictor` (next place v2), `brain/Forecasts` (departure, arrival, attendance, gym record), `brain/Recurring` (revision), `NextActivity` | Counts and medians over his own log, recency-weighted, with backoff scopes and sample floors. Each forecast is `PREDICTED`, never a fact. Revision is judged once a day against the sittings the phone saw (study apps, a long library stay): seen rate, start delay against the plan, length, and when it actually happens. | DONE / EXPERIMENTAL until enough days are logged |
 | Plan | `sensors/Routine` (`RoutinePlanner`), `brain/AdaptivePlan`, `brain/Schedule` | Classes are fixed; flexible blocks (revision, chores) move around them — when their window passes, and now also when something observed runs over them (a class still in its room, a gym session not finished). Every move says why. A revision block he was seen sitting is done and stops moving; once his usual revision time is learned, the planner puts revision there when it is free ("when you usually revise"). | DONE |
-| Act — what could be said | `brain/Interventions` (class, gym, budget, brief, change, adjust), `sensors/LocalJarvis` (battery, sleep, money nudges and their gates) | One text per event for the screen, the shade, the alarm and the wrist. | DONE |
+| Act — what could be said | `brain/Interventions` (class, gym, budget, brief, change, adjust), `sensors/LocalJarvis` (battery, sleep, money nudges and their gates) | One text per event for the screen, the shade, the alarm and the wrist. Anticipation: "charge before you go" when he leaves within the hour and, at his usual drain, the phone would be low before his last class ends. | DONE |
 | Act — whether now | `brain/Policy`, `brain/Delivery` | **One** decision for both voices: ACT / WAIT / SUPPRESS with the rule named. A held intervention is owed and re-weighed every tick. | DONE |
 | Act — doing | `capture/CommandRunner`, `watch/WatchBridge` | Timers, what's next, snooze/done, open an app, directions to a named place, find the watch, media keys, gym start/stop — all safe, all logged by name and tier. | DONE |
 | Observe outcome | `brain/Outcomes` (`ResponseModel.episodes`) | Every interruption is an experiment: ACKNOWLEDGED / SNOOZED / DISMISSED / IGNORED / ACTED / COMPLETED / FAILED / MADE_IRRELEVANT. Behaviour outranks taps. | DONE |
@@ -104,7 +104,7 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
     loop learns from. New state lives in events (new type strings), DataStore
     keys and in-memory values.
 
-## Invariants pinned by tests (353 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
+## Invariants pinned by tests (354 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
 
 - Watch: stale watch data is never current; the newest witness wins; connected
   means the link (`WatchFusionTest`); a stale BLE attempt is torn down and

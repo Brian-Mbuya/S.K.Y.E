@@ -82,7 +82,9 @@ object SelfHealing {
         val upcoming = runCatching { db.reminderDao().upcoming(now).filter { it.fireAt < now + 48L * 60 * 60_000L } }.getOrDefault(emptyList())
         val store = container.sensors
         val isHome = runCatching { isDefaultHome(context) }.getOrDefault(true)
-        if (isHome) runCatching { store.setHomeSeenAt(now) }
+        val homeSeenAt = runCatching { store.homeSeenAt() }.getOrNull()
+        // Refreshed at most every half hour: this runs every tick, and the check only needs "lately".
+        if (isHome && (homeSeenAt == null || now - homeSeenAt > 30 * 60_000L)) runCatching { store.setHomeSeenAt(now) }
         return HealthFacts(
             nowMs = now,
             lastTickAt = lastTick,
@@ -103,7 +105,7 @@ object SelfHealing {
             usageWanted = runCatching { store.isEnabled(Sensor.SCREEN) }.getOrDefault(false),
             usageAccess = runCatching { Sensors.usageAccessGranted(context) }.getOrDefault(true),
             isHome = isHome,
-            homeSeenAt = runCatching { store.homeSeenAt() }.getOrNull(),
+            homeSeenAt = if (isHome) now else homeSeenAt,
             freeBytes = runCatching { context.filesDir.usableSpace }.getOrNull(),
             dbWriteFailures = EventLog.refusedSince(now - 60 * 60_000L),
             dbCheck = dbCheck(container, now),

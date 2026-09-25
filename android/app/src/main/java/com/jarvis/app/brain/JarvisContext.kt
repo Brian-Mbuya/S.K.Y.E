@@ -162,6 +162,7 @@ data class JarvisContext(
             wake = wake,
             lastInteractiveAt = lastInteractiveAt,
             nagsEnabled = nagsEnabled,
+            leaveAt = nextClass?.takeIf { it.state in setOf(ClassState.UPCOMING, ClassState.PREPARE, ClassState.LEAVE_NOW) && it.leaveAt.isAfter(now) }?.leaveAt,
         )
 
     /**

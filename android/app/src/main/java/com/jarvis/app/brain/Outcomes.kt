@@ -132,7 +132,7 @@ object ResponseModel {
             // Behaviour first: did the thing it asked for happen?
             val actedAt =
                 when (action) {
-                    "CHARGE_NOW", "CHARGE_OVERNIGHT" -> charges.firstOrNull { it >= spoke.at && it < until }
+                    "CHARGE_NOW", "CHARGE_OVERNIGHT", "CHARGE_BEFORE_LEAVING" -> charges.firstOrNull { it >= spoke.at && it < until }
                     "SLEEP_NOW", "WIND_DOWN", "TAKE_A_BREAK" -> screensOff.firstOrNull { it >= spoke.at && it < spoke.at + 20 * 60_000L }
                     else -> null
                 }
