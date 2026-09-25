@@ -4,6 +4,16 @@ The top section is what ships as the "What's new" release notes for the next
 wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
+## Jarvis Home (2026-09-25)
+- Your home screen feels like a real home screen now. Your wallpaper shows, with the time, the ring around what's next, and FOR NOW: the apps you usually open at this hour, in this place. The whole day is one swipe right, on Jarvis's page.
+- Swipe up anywhere for every app. The drawer follows your finger and shows your apps in pages side to side, like One UI, with a dash for each page. The apps you use most come first, or A to Z if you prefer.
+- The search sits at the bottom of the drawer, and the keyboard only comes up when you tap it. Type an app's name, or tell Jarvis something ("remind me to call mum at 5pm"). The line above the search says which one Enter will do. A typo still finds the app, and nothing on the phone called that offers the web and the Play Store.
+- Swipe down for your notifications, or for the search if you'd rather.
+- Hold an app for its own shortcuts (new chat, scan, …), to pin it to the dock, hide it, or uninstall it. Icons show how many notifications each app has waiting.
+- Apps open out of their own icon, and a newly installed app shows up straight away.
+- Hold the wallpaper to change it, choose the drawer order and what swipe down does, or turn FOR NOW off. The way back to your phone's own launcher is there too.
+- The first time, one card shows every gesture.
+
 ## The loop (2026-09-24)
 - Class changes from the groups: any room is understood ("venue will be SGT1"), a new start time said with a room is kept ("lab 4 from 7:20"), and a change to an extra class applies to it. A change to a class in the next three hours now rings like an alarm-level alert with Accept / Ignore; later today it is a loud notification.
 - Updates reach the phone again: the Dell's own builds and GitHub's now share one version number that only goes up.

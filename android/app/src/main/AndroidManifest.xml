@@ -60,6 +60,9 @@
     </queries>
     <!-- "Uninstall" from the launcher's app menu. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- A swipe down on the home screen pulls the notification shade, as on any
+         Android home (v8). An ordinary permission; nothing is asked of him. -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
 
     <application
         android:name=".JarvisApp"

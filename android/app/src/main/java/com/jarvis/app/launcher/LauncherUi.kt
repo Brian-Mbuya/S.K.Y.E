@@ -1,36 +1,34 @@
 package com.jarvis.app.launcher
 
+import android.graphics.Rect
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,223 +41,315 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.theme.JarvisType
 
 /**
- * The dock: his five apps (pinned, or his most used until he pins), and the
- * crosshair that opens every app. A swipe up anywhere on it opens the drawer.
+ * What an app's icon can do, wherever it is drawn — the dock, the drawer, FOR
+ * NOW. The launcher wires these to the phone; the screen renderings leave them
+ * empty, so every piece draws from its arguments alone.
  */
-@Composable
-fun Dock(apps: List<AppEntry>, onOpen: (AppEntry) -> Unit, onDrawer: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 6.dp)
-            .pointerInput(Unit) { detectVerticalDragGestures { _, drag -> if (drag < -12) onDrawer() } },
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        apps.take(AppCatalog.DOCK_SIZE).forEach { app ->
-            AppIcon(app, size = 44, modifier = Modifier.clickable { onOpen(app) })
-        }
-        repeat((AppCatalog.DOCK_SIZE - apps.size).coerceAtLeast(0)) { Spacer(Modifier.size(44.dp)) }
-        // Every app: the same rounded square as the icons, outlined in the accent (v7).
-        Box(
-            Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, JarvisColors.AccentDeep, RoundedCornerShape(12.dp)).clickable { onDrawer() },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("⋯", fontSize = 20.sp, color = JarvisColors.Accent)
-        }
-    }
+class AppActions(
+    /** Open it; given where its icon is, the app grows out of it. */
+    val open: (AppEntry, Rect?) -> Unit = { _, _ -> },
+    val pin: (AppEntry, Boolean) -> Unit = { _, _ -> },
+    val hide: (AppEntry, Boolean) -> Unit = { _, _ -> },
+    val pinned: (AppEntry) -> Boolean = { false },
+    val hidden: (AppEntry) -> Boolean = { false },
+    /** Notifications it has waiting ([Badges]). */
+    val badge: (AppEntry) -> Int = { 0 },
+    /** Its own shortcuts, read when its menu opens. */
+    val shortcuts: suspend (AppEntry) -> List<AppCatalog.Shortcut> = { emptyList() },
+    val startShortcut: (AppCatalog.Shortcut) -> Unit = {},
+    val info: (AppEntry) -> Unit = {},
+    val uninstall: (AppEntry) -> Unit = {},
+)
+
+/** Text over his wallpaper keeps a soft shadow, as every launcher's does, so it reads on any picture. */
+object LauncherText {
+    val shadow = Shadow(color = Color.Black.copy(alpha = 0.7f), offset = Offset(0f, 1.5f), blurRadius = 6f)
+
+    val label = TextStyle(fontSize = 11.5.sp, color = JarvisColors.Text.copy(alpha = 0.92f), fontFamily = JarvisType.Words)
+    val labelOnWallpaper = label.copy(shadow = shadow)
+    val section = TextStyle(fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Text.copy(alpha = 0.78f), shadow = shadow)
 }
 
+/**
+ * Where an icon is, read only when it is tapped: kept out of Compose state, so
+ * an icon sliding with its page never redraws anything.
+ */
+class IconPlace {
+    var coordinates: LayoutCoordinates? = null
+
+    fun rect(): Rect? =
+        coordinates?.takeIf { it.isAttached }?.boundsInWindow()?.let { Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()) }
+}
+
+/** An app's icon, with the number of notifications it has waiting at its corner. */
 @Composable
-private fun AppIcon(app: AppEntry, size: Int, modifier: Modifier = Modifier) {
-    Box(modifier.size(size.dp), contentAlignment = Alignment.Center) {
+fun AppIcon(app: AppEntry, size: Dp, badge: Int = 0, modifier: Modifier = Modifier) {
+    Box(modifier.size(size)) {
         val icon = app.icon
         if (icon != null) {
-            Image(icon, contentDescription = app.label, modifier = Modifier.size(size.dp))
+            Image(icon, contentDescription = app.label, modifier = Modifier.fillMaxSize())
         } else {
-            Text(app.label.take(1).uppercase(), fontSize = 18.sp, fontFamily = JarvisType.Data, color = JarvisColors.TextMuted)
+            // No icon (a rendering, or an app that gave none): its initial on the ring's square.
+            Box(
+                Modifier.fillMaxSize().clip(RoundedCornerShape(size * 0.28f)).background(JarvisColors.Surface3).border(1.dp, JarvisColors.Hairline, RoundedCornerShape(size * 0.28f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(app.label.take(1).uppercase(), fontSize = (size.value * 0.4f).sp, fontFamily = JarvisType.Data, color = JarvisColors.AccentHot)
+            }
+        }
+        val count = Badges.label(badge)
+        if (count.isNotEmpty()) {
+            Box(
+                Modifier.align(Alignment.TopEnd)
+                    .offset(x = 5.dp, y = (-4).dp)
+                    .height(17.dp)
+                    .widthIn(min = 17.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(JarvisColors.Accent)
+                    .border(1.5.dp, JarvisColors.Background, RoundedCornerShape(50))
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(count, fontSize = 9.5.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold, fontFamily = JarvisType.Data, color = JarvisColors.OnAccent)
+            }
         }
     }
 }
 
 /**
- * Every app, as Jarvis sorts them: what he uses most, the rest, what he has
- * not opened in three weeks (folded), what he hid (folded). A search that
- * matches nothing becomes a line for Jarvis.
+ * One app as a cell: its icon, its name under it, a tap to open it from where it
+ * is, and a hold for its menu — its own shortcuts first, then pin, hide, info,
+ * uninstall — with the little knock of a long press.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun AppDrawer(
-    apps: List<AppEntry>,
-    dock: List<String>,
-    hidden: Set<String>,
-    onOpen: (AppEntry) -> Unit,
-    onClose: () -> Unit,
-    onPin: (AppEntry, Boolean) -> Unit,
-    onHide: (AppEntry, Boolean) -> Unit,
-    onTellJarvis: (String) -> Unit,
+fun AppCell(
+    app: AppEntry,
+    actions: AppActions,
+    modifier: Modifier = Modifier,
+    iconSize: Dp = 50.dp,
+    label: Boolean = true,
+    onWallpaper: Boolean = false,
+    /** The one Enter would open: ringed in the accent. */
+    highlight: Boolean = false,
 ) {
-    val context = LocalContext.current
-    var query by remember { mutableStateOf("") }
-    var showRare by remember { mutableStateOf(false) }
-    var showHidden by remember { mutableStateOf(false) }
-    val focus = remember { FocusRequester() }
-    val sections = AppCatalog.sections(apps, hidden, System.currentTimeMillis(), query)
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-
-    Column(
-        Modifier.fillMaxSize()
-            .background(JarvisColors.Background)
-            .statusBarsPadding()
-            .pointerInput(Unit) { detectVerticalDragGestures { _, drag -> if (drag > 40) onClose() } },
-    ) {
-        Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("+", fontSize = 12.sp, fontFamily = JarvisType.Data, color = JarvisColors.Accent)
-            Spacer(Modifier.width(7.dp))
-            Text("APPS · ${apps.size - hidden.size}", fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.TextMuted, modifier = Modifier.weight(1f))
-            Text("CLOSE", fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = JarvisColors.TextFaint, modifier = Modifier.clickable { onClose() }.padding(8.dp))
-        }
-        // The search: first match on Enter; nothing matched, and Enter tells Jarvis instead.
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp).border(1.dp, JarvisColors.Hairline, RoundedCornerShape(2.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    val haptics = LocalHapticFeedback.current
+    val place = remember { IconPlace() }
+    var menu by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Column(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .then(if (highlight) Modifier.border(1.dp, JarvisColors.Accent.copy(alpha = 0.8f), RoundedCornerShape(12.dp)) else Modifier)
+                .combinedClickable(
+                    onClick = { actions.open(app, place.rect()) },
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        menu = true
+                    },
+                )
+                .padding(vertical = 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("›", fontSize = 17.sp, fontFamily = JarvisType.Data, color = JarvisColors.Accent, modifier = Modifier.padding(end = 8.dp))
-            Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) Text("Search apps — or tell Jarvis", fontSize = 15.sp, color = JarvisColors.TextFaint)
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    textStyle = TextStyle(color = JarvisColors.Text, fontSize = 15.sp),
-                    cursorBrush = SolidColor(JarvisColors.Accent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions =
-                        KeyboardActions(onGo = {
-                            val first = (sections.used + sections.rest + sections.rare).firstOrNull()
-                            if (first != null) onOpen(first) else if (query.isNotBlank()) onTellJarvis(query)
-                        }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            AppIcon(app, iconSize, actions.badge(app), Modifier.onGloballyPositioned { place.coordinates = it })
+            if (label) {
+                Text(
+                    app.label,
+                    style = if (onWallpaper) LauncherText.labelOnWallpaper else LauncherText.label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 6.dp, start = 3.dp, end = 3.dp),
                 )
             }
         }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 40.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            if (query.isNotBlank() && sections.used.isEmpty() && sections.rest.isEmpty() && sections.rare.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        "No app called “$query”. Enter tells Jarvis instead.",
-                        fontSize = 13.sp,
-                        color = JarvisColors.TextFaint,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 14.dp).clickable { onTellJarvis(query) },
-                    )
-                }
-            }
-            section("YOU USE", sections.used, dock, hidden, onOpen, onPin, onHide, context)
-            section(if (query.isBlank()) "EVERYTHING ELSE" else "MATCHES", sections.rest, dock, hidden, onOpen, onPin, onHide, context)
-            if (sections.rare.isNotEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Header("NOT OPENED IN ${AppCatalog.RARE_DAYS} DAYS · ${sections.rare.size}", if (showRare) "FOLD" else "SHOW") { showRare = !showRare }
-                }
-                if (showRare) appItems(sections.rare, dock, hidden, onOpen, onPin, onHide, context)
-            }
-            if (sections.hidden.isNotEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Header("HIDDEN · ${sections.hidden.size}", if (showHidden) "FOLD" else "SHOW") { showHidden = !showHidden }
-                }
-                if (showHidden) appItems(sections.hidden, dock, hidden, onOpen, onPin, onHide, context)
-            }
-        }
+        AppMenu(app, expanded = menu, actions = actions, onDismiss = { menu = false })
     }
 }
 
-private fun LazyGridScope.section(
-    title: String,
-    apps: List<AppEntry>,
-    dock: List<String>,
-    hidden: Set<String>,
-    onOpen: (AppEntry) -> Unit,
-    onPin: (AppEntry, Boolean) -> Unit,
-    onHide: (AppEntry, Boolean) -> Unit,
-    context: android.content.Context,
-) {
-    if (apps.isEmpty()) return
-    item(span = { GridItemSpan(maxLineSpan) }) { Header(title, "") {} }
-    appItems(apps, dock, hidden, onOpen, onPin, onHide, context)
-}
-
-private fun LazyGridScope.appItems(
-    apps: List<AppEntry>,
-    dock: List<String>,
-    hidden: Set<String>,
-    onOpen: (AppEntry) -> Unit,
-    onPin: (AppEntry, Boolean) -> Unit,
-    onHide: (AppEntry, Boolean) -> Unit,
-    context: android.content.Context,
-) {
-    items(apps, key = { "${it.key}#${apps.hashCode()}" }) { app -> AppCell(app, app.key in dock, app.key in hidden, onOpen, onPin, onHide, context) }
-}
-
+/** The long-press menu: the app's own shortcuts (as the home app, Jarvis may read them), then what Jarvis does with it. */
 @Composable
-private fun Header(title: String, action: String, onAction: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, fontSize = 9.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.8.sp, color = JarvisColors.TextFaint)
-        Spacer(Modifier.width(10.dp))
-        Box(Modifier.weight(1f).height(1.dp).background(JarvisColors.HairlineSoft))
-        if (action.isNotBlank()) {
-            Text(action, fontSize = 9.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = JarvisColors.Accent, modifier = Modifier.clickable { onAction() }.padding(start = 10.dp))
-        }
+fun AppMenu(app: AppEntry, expanded: Boolean, actions: AppActions, onDismiss: () -> Unit) {
+    var shortcuts by remember(app.key) { mutableStateOf<List<AppCatalog.Shortcut>>(emptyList()) }
+    LaunchedEffect(expanded, app.key) {
+        if (expanded) shortcuts = runCatching { actions.shortcuts(app) }.getOrDefault(emptyList())
     }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun AppCell(
-    app: AppEntry,
-    pinned: Boolean,
-    isHidden: Boolean,
-    onOpen: (AppEntry) -> Unit,
-    onPin: (AppEntry, Boolean) -> Unit,
-    onHide: (AppEntry, Boolean) -> Unit,
-    context: android.content.Context,
-) {
-    var menu by remember { mutableStateOf(false) }
-    Box {
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(2.dp)).combinedClickable(onClick = { onOpen(app) }, onLongClick = { menu = true }).padding(vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            AppIcon(app, size = 42)
-            Text(
-                app.label,
-                fontSize = 11.sp,
-                color = if (isHidden) JarvisColors.TextFaint else JarvisColors.TextMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp),
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = JarvisColors.Surface2) {
+        Text(
+            app.label.uppercase(),
+            fontSize = 10.sp,
+            fontFamily = JarvisType.Data,
+            letterSpacing = 1.8.sp,
+            color = JarvisColors.TextFaint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp).widthIn(max = 220.dp),
+        )
+        shortcuts.forEach { s ->
+            DropdownMenuItem(
+                text = { MenuText(s.label) },
+                leadingIcon = {
+                    val icon = s.icon
+                    if (icon != null) Image(icon, contentDescription = null, modifier = Modifier.size(22.dp)) else Spacer(Modifier.size(22.dp))
+                },
+                onClick = {
+                    onDismiss()
+                    actions.startShortcut(s)
+                },
             )
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = JarvisColors.Surface2) {
-            DropdownMenuItem(text = { Text(if (pinned) "Unpin from dock" else "Pin to dock") }, onClick = { menu = false; onPin(app, !pinned) })
-            DropdownMenuItem(text = { Text(if (isHidden) "Show again" else "Hide") }, onClick = { menu = false; onHide(app, !isHidden) })
-            DropdownMenuItem(text = { Text("App info") }, onClick = { menu = false; AppCatalog.details(context, app) })
-            DropdownMenuItem(text = { Text("Uninstall") }, onClick = { menu = false; AppCatalog.uninstall(context, app) })
+        if (shortcuts.isNotEmpty()) HorizontalDivider(color = JarvisColors.HairlineSoft, modifier = Modifier.padding(vertical = 2.dp))
+        val pinned = actions.pinned(app)
+        val hidden = actions.hidden(app)
+        DropdownMenuItem(text = { MenuText(if (pinned) "Unpin from dock" else "Pin to dock") }, onClick = { onDismiss(); actions.pin(app, !pinned) })
+        DropdownMenuItem(text = { MenuText(if (hidden) "Show again" else "Hide") }, onClick = { onDismiss(); actions.hide(app, !hidden) })
+        DropdownMenuItem(text = { MenuText("App info") }, onClick = { onDismiss(); actions.info(app) })
+        // A system app cannot be uninstalled; the menu does not pretend otherwise.
+        if (!app.system) DropdownMenuItem(text = { MenuText("Uninstall", JarvisColors.Danger) }, onClick = { onDismiss(); actions.uninstall(app) })
+    }
+}
+
+@Composable
+private fun MenuText(text: String, color: Color = JarvisColors.Text) {
+    Text(text, fontSize = 14.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/**
+ * The dock (v8): his five apps (pinned, or his most used until he pins) on a
+ * faint plate, and the square that opens every app. The same on both home
+ * pages; a swipe up on it opens the drawer, as a swipe up anywhere on HOME does.
+ */
+@Composable
+fun Dock(apps: List<AppEntry>, actions: AppActions, onDrawer: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth()
+            .padding(horizontal = 10.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(JarvisColors.Background.copy(alpha = 0.38f))
+            .border(1.dp, JarvisColors.Text.copy(alpha = 0.08f), RoundedCornerShape(22.dp))
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        apps.take(AppCatalog.DOCK_SIZE).forEach { app -> AppCell(app, actions, Modifier.weight(1f), iconSize = 48.dp, label = false) }
+        repeat((AppCatalog.DOCK_SIZE - apps.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
+        Box(Modifier.weight(1f).padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(JarvisColors.Background.copy(alpha = 0.55f))
+                    .border(1.dp, JarvisColors.Accent.copy(alpha = 0.75f), RoundedCornerShape(14.dp))
+                    .clickable { onDrawer() },
+                contentAlignment = Alignment.Center,
+            ) {
+                AppsGlyph(JarvisColors.Accent)
+            }
+        }
+    }
+}
+
+/** "Every app": a three-by-three of points, in the accent. */
+@Composable
+private fun AppsGlyph(color: Color) {
+    Canvas(Modifier.size(18.dp)) {
+        val step = size.width / 3f
+        val r = 1.9.dp.toPx()
+        for (row in 0 until 3) for (col in 0 until 3) drawCircle(color, r, Offset(step * col + step / 2f, step * row + step / 2f))
+    }
+}
+
+/** A dash per page, the current one long and in the accent. */
+@Composable
+fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
+    if (count < 2) return
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        repeat(count) { i ->
+            val on = i == current
+            val width by animateDpAsState(if (on) 18.dp else 6.dp, label = "page")
+            Box(Modifier.height(4.dp).width(width).clip(RoundedCornerShape(2.dp)).background(if (on) JarvisColors.Accent else JarvisColors.Text.copy(alpha = 0.38f)))
+        }
+    }
+}
+
+/**
+ * The one field (v8): every app, or a line for Jarvis. On the home screen it is
+ * a pill that opens the drawer's search; the drawer's is the field itself, at
+ * the bottom where the thumb is — and the keyboard only ever comes up when he
+ * taps it.
+ */
+@Composable
+fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth()
+            .height(48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(JarvisColors.Background.copy(alpha = 0.6f))
+            .border(1.dp, JarvisColors.Text.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("›", fontSize = 19.sp, fontFamily = JarvisType.Data, color = JarvisColors.Accent)
+        Spacer(Modifier.width(10.dp))
+        Text(SEARCH_HINT, fontSize = 15.sp, color = JarvisColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+const val SEARCH_HINT = "Search apps, or tell Jarvis"
+
+/** The drawer's field: the same pill, typed into. Enter does [onGo]; ✕ clears it. */
+@Composable
+fun SearchField(query: String, onQuery: (String) -> Unit, onGo: () -> Unit, focus: FocusRequester, onFocused: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth()
+            .height(48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(JarvisColors.Surface2)
+            .border(1.dp, JarvisColors.Hairline, RoundedCornerShape(24.dp))
+            .padding(start = 18.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("›", fontSize = 19.sp, fontFamily = JarvisType.Data, color = JarvisColors.Accent)
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) Text(SEARCH_HINT, fontSize = 15.sp, color = JarvisColors.TextFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicTextField(
+                value = query,
+                onValueChange = onQuery,
+                singleLine = true,
+                textStyle = TextStyle(color = JarvisColors.Text, fontSize = 15.sp, fontFamily = JarvisType.Words),
+                cursorBrush = SolidColor(JarvisColors.Accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { onGo() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { onFocused(it.isFocused) },
+            )
+        }
+        if (query.isNotEmpty()) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).clickable { onQuery("") }, contentAlignment = Alignment.Center) {
+                Text("✕", fontSize = 14.sp, color = JarvisColors.TextMuted)
+            }
         }
     }
 }
