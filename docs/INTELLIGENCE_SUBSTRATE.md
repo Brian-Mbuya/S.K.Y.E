@@ -124,12 +124,19 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
     names (`Headlines.fuliza`), so the day and the week are planned knowing it;
     a partial repayment, whose message does not restate what is owed, lowers it
     by what was paid.
-19. **No Room schema change in this pass.** The database still falls back to a
+19. **A revision gap is said from what was seen, not assumed.** `CAT_AT_RISK`:
+    a CAT, exam, test or quiz in the next three days, and no revision seen on
+    any of the recent days it was planned — at least two judged days, so a
+    stretch the phone could not see says nothing. Said between 16:00 and 20:00,
+    while tonight's block can still be for it, through the same gates as every
+    nudge; a sitting seen today already is enough. It counts as ACTED when a
+    sitting is seen within twelve hours, dated by the sitting, not the verdict.
+20. **No Room schema change in this pass.** The database still falls back to a
     destructive migration; a schema change would wipe the event log the whole
     loop learns from. New state lives in events (new type strings), DataStore
     keys and in-memory values.
 
-## Invariants pinned by tests (370 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
+## Invariants pinned by tests (372 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
 
 - Watch: stale watch data is never current; the newest witness wins; connected
   means the link (`WatchFusionTest`); a stale BLE attempt is torn down and
@@ -168,6 +175,9 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
   budget counts it and a silent week has no line; sleep needs three nights;
   only a big enough change with enough behind it "moved"; the week ahead
   names each deadline and the fullest day (`WeeklyReviewTest`).
+- Revision gap: said only with two or more judged days and none seen, for a
+  test (never an assignment) one to three days off, in the afternoon; closed by
+  that evening's sitting (`LocalJarvisTest`, `OutcomesTest`).
 - Money forward: the runway rests on seven or more ledger days and says
   nothing with nothing left; a partial repayment lowers Fuliza owed, a full
   one clears it and its date; Fuliza owed is a deadline on its day

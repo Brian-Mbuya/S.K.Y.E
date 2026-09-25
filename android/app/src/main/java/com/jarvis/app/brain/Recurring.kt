@@ -98,6 +98,17 @@ object Recurring {
             )
     }
 
+    /** Each judged day of the block [key], as (day, seen), oldest first — one per day. */
+    fun days(judged: List<EventRow>, key: String = KEY_REVISION): List<Pair<java.time.LocalDate, Boolean>> =
+        judged
+            .filter { it.type == EventType.BLOCK_JUDGED && EventFields.string(it, "key") == key }
+            .distinctBy { it.refId }
+            .mapNotNull { e ->
+                val day = e.refId?.substringAfterLast(':')?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() } ?: return@mapNotNull null
+                day to (EventFields.string(e, "seen") == "true")
+            }
+            .sortedBy { it.first }
+
     /** How the recurring block [key] tends to go, from its verdicts; null before [MIN_JUDGED] days. */
     fun habit(judged: List<EventRow>, zone: ZoneId, key: String = KEY_REVISION): RoutineHabit? {
         val days = judged.filter { it.type == EventType.BLOCK_JUDGED && EventFields.string(it, "key") == key }.distinctBy { it.refId }

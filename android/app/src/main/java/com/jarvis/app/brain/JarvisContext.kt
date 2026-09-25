@@ -97,6 +97,8 @@ data class JarvisContext(
     val revision: RevisionToday? = null,
     /** How revision tends to go — seen, how late, how long, when — from the days judged. */
     val revisionHabit: RoutineHabit? = null,
+    /** The revision days judged lately, as (day, seen) ([Recurring.days]). */
+    val revisionDays: List<Pair<java.time.LocalDate, Boolean>> = emptyList(),
     /** How each kind of prediction has fared against reality. */
     val predictionAccuracy: List<Accuracy> = emptyList(),
     // --- sessions: the day as stretches, not events (§10) -----------------------------
@@ -170,6 +172,9 @@ data class JarvisContext(
             lastInteractiveAt = lastInteractiveAt,
             nagsEnabled = nagsEnabled,
             leaveAt = nextClass?.takeIf { it.state in setOf(ClassState.UPCOMING, ClassState.PREPARE, ClassState.LEAVE_NOW) && it.leaveAt.isAfter(now) }?.leaveAt,
+            assessments = plan.assessments,
+            revisionDays = revisionDays,
+            revisionSeenToday = revision?.seen != null,
         )
 
     /**
