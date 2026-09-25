@@ -38,7 +38,8 @@ object InterventionNotifier {
 
     fun notificationId(id: String): Int = ID_BASE + (id.hashCode() and 0xFFFF)
 
-    fun show(context: Context, intervention: Intervention) {
+    /** [quiet]: he is in class — the phone shows it without a sound; the wrist carries the buzz. */
+    fun show(context: Context, intervention: Intervention, quiet: Boolean = false) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         NotificationChannels.ensure(context)
         val open =
@@ -48,9 +49,15 @@ object InterventionNotifier {
                 Intent(context, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-        val loud = intervention.urgency == Urgency.HIGH || intervention.urgency == Urgency.URGENT
+        val loud = !quiet && (intervention.urgency == Urgency.HIGH || intervention.urgency == Urgency.URGENT)
+        val channel =
+            when {
+                quiet -> NotificationChannels.IN_CLASS
+                loud -> NotificationChannels.URGENT
+                else -> NotificationChannels.JARVIS
+            }
         val builder =
-            NotificationCompat.Builder(context, if (loud) NotificationChannels.URGENT else NotificationChannels.JARVIS)
+            NotificationCompat.Builder(context, channel)
                 .setSmallIcon(R.drawable.ic_stat_jarvis)
                 .setContentTitle(intervention.title)
                 .setContentText(intervention.body)

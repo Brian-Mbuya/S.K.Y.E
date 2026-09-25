@@ -34,6 +34,9 @@ object NotificationChannels {
 
     /** "This week's watch face is ready" — once per new face, silent (2026-09-25). */
     const val FACE = "watch_face"
+
+    /** In class: shown, never heard — the wrist buzzes instead (2026-09-25). */
+    const val IN_CLASS = "in_class"
     private val RETIRED = listOf("alarms", "jarvis", "urgent", "study_plan", "daily_brief", "reviews")
 
     private enum class Sound { NONE, CHIME, SILENT, SILENT_NO_BYPASS }
@@ -53,6 +56,7 @@ object NotificationChannels {
             Def(QUIET, "Jarvis running (watch link)", NotificationManager.IMPORTANCE_MIN, Sound.SILENT_NO_BYPASS),
             Def(HUD, "Jarvis — what's next", NotificationManager.IMPORTANCE_LOW, Sound.SILENT_NO_BYPASS),
             Def(FACE, "Watch face ready", NotificationManager.IMPORTANCE_LOW, Sound.SILENT_NO_BYPASS),
+            Def(IN_CLASS, "In class — silent", NotificationManager.IMPORTANCE_DEFAULT, Sound.SILENT_NO_BYPASS),
         )
 
     /** Idempotent: creating an existing channel does not reset the user's choices. */

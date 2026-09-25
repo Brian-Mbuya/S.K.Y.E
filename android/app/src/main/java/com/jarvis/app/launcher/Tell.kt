@@ -42,6 +42,7 @@ data class TellLine(val kind: String, val detail: String) {
         private fun said(c: Command): TellLine =
             when (c) {
                 Command.WhatsNext -> TellLine("ASK", "what's next")
+                Command.Status -> TellLine("STATUS", "said out loud")
                 Command.Snooze -> TellLine("SNOOZE", "what's ringing or on show")
                 Command.Done -> TellLine("DONE", "answer what's on show")
                 Command.FindWatch -> TellLine("FIND WATCH", "buzz it")

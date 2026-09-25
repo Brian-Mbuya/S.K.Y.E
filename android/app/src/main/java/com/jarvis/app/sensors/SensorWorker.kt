@@ -216,6 +216,13 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val zoned = ZonedDateTime.now()
         val ctx = container.context.build(zoned, FreshSignals(battery = reading, drainPctPerHour = drain, place = place, screenOn = screenOn, screenOnMinutes = screenOnMinutes))
         val situation = ctx.situation()
+        // Class mode (2026-09-25): in class the ringer goes to vibrate and back after, and nothing
+        // rings — today's windows are kept for the reminder alarms, which fire without a context.
+        val gone = ctx.nextClass?.takeIf { it.state == com.jarvis.app.brain.ClassState.SKIPPED || it.state == com.jarvis.app.brain.ClassState.MISSED }?.start?.toInstant()?.toEpochMilli()
+        val classWindows = runCatching { com.jarvis.app.brain.ClassQuiet.windows(ctx.slots, ctx.changes, zoned.toLocalDate(), zoned.zone).filter { it.from != gone } }.getOrDefault(emptyList())
+        val inClass = com.jarvis.app.brain.ClassQuiet.inClass(ctx) || com.jarvis.app.brain.ClassQuiet.inClass(classWindows, nowMs)
+        runCatching { com.jarvis.app.notifications.ClassMode.remember(applicationContext, classWindows) }
+        runCatching { com.jarvis.app.notifications.ClassMode.apply(applicationContext, inClass) }
         // The wrist's status line, from the same context as the screen.
         runCatching { container.wrist.onTick(ctx) }
         // The watch he wears, linked without a tap once Bluetooth is granted; the
@@ -348,8 +355,16 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 com.jarvis.app.brain.Deliveries.decide(result, owed) { weigh(com.jarvis.app.brain.Deliveries.proposal(result.intervention, ctx.assessment)) }
             if (delivery.verdict?.verdict == com.jarvis.app.brain.Verdict.WAIT) heldAnything = true
             if (delivery.notify) {
-                InterventionNotifier.show(applicationContext, result.intervention)
-                runCatching { container.watch.show(result.intervention) }
+                // In class the phone stays silent and the wrist carries it (2026-09-25).
+                InterventionNotifier.show(applicationContext, result.intervention, quiet = inClass)
+                runCatching {
+                    val iv = result.intervention
+                    container.wrist.onIntervention(iv.title, iv.body, buzz = iv.urgency >= com.jarvis.app.brain.Urgency.NORMAL)
+                    // In his earbuds, what is pressing is also said (2026-09-25) — never in class.
+                    if (!inClass && iv.urgency >= com.jarvis.app.brain.Urgency.HIGH && com.jarvis.app.speech.Voice.enabled(applicationContext) && com.jarvis.app.speech.Voice.inEars(applicationContext)) {
+                        com.jarvis.app.speech.Voice.say(applicationContext, com.jarvis.app.brain.Briefing.alert(iv.title, iv.body))
+                    }
+                }
             }
             delivery.record?.let { type ->
                 EventLog.record(

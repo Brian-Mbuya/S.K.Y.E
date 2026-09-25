@@ -159,7 +159,19 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
     changes (fingerprint kept across restarts), and the lock picture is opt-in.
     Turning it off clears it back to his own wallpaper.
 
-## Invariants pinned by tests (397 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
+22. **Nothing rings in class; the wrist carries it.** `ClassQuiet` says he is in
+    class from the class state, the fused reading or today's timetable (accepted
+    changes applied, a skipped class left out). Then the ringer goes to vibrate
+    and back (only if Jarvis switched it), a reminder buzzes the wrist and waits
+    silently in the shade, and alerts use a silent channel. The wrist's buzz is
+    `FIND_WATCH`, the one command verified on his watch.
+23. **Jarvis speaks from templates, not a model.** `Briefing` turns the context
+    into sentences written to be heard ("4 pm", codes letter by letter, money in
+    shillings). The phone's offline TTS says them at three moments only: the
+    morning brief, a status report on request, and pressing alerts when the
+    audio goes to his earbuds. Never in class. Listening stays v4.
+
+## Invariants pinned by tests (403 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
 
 - Watch: stale watch data is never current; the newest witness wins; connected
   means the link (`WatchFusionTest`); a stale BLE attempt is torn down and
