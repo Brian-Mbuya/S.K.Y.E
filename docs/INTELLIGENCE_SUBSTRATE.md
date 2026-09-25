@@ -56,7 +56,9 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
    to the Dell as `DO_NOTHING` with the gate named.
 5. **Held is owed.** An intervention the policy holds is logged
    (`InterventionDeferred`) and weighed again every tick until it is said or
-   its state moves on. Before this, a held alert was lost for good.
+   its state moves on — and a tick that held anything books an exact wake-up
+   five minutes on, so the word lands when the game ends, not at the next
+   quarter-hour. Before this, a held alert was lost for good.
 6. **Forecasts move when Jarvis speaks, never facts.** A habitual late start
    brings the "get ready" forward (≤ 20 min); the leave time stays the plan.
    Past his usual departure and still home, the alert gets louder before the
@@ -94,7 +96,7 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
     loop learns from. New state lives in events (new type strings), DataStore
     keys and in-memory values.
 
-## Invariants pinned by tests (350 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
+## Invariants pinned by tests (351 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
 
 - Watch: stale watch data is never current; the newest witness wins; connected
   means the link (`WatchFusionTest`); a stale BLE attempt is torn down and

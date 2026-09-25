@@ -299,6 +299,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // --- the interventions: one state, one text, everywhere ---------------------
         val interventionDao = db.interventionDao()
         val liveIds = ctx.interventions.map { it.id }.toSet()
+        // Anything held this tick is weighed again in minutes, not at the next quarter-hour.
+        var heldAnything = decision.speaks && !pushed
         val classEntered = mutableMapOf<String, com.jarvis.app.brain.ClassState>()
         for (intervention in ctx.interventions) {
             val existing = interventionDao.byId(intervention.id)
@@ -328,6 +330,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             val owed = result.intervention.speaks && !result.notify && com.jarvis.app.brain.Deliveries.owed(db.eventDao().about(intervention.id), intervention.status)
             val delivery =
                 com.jarvis.app.brain.Deliveries.decide(result, owed) { weigh(com.jarvis.app.brain.Deliveries.proposal(result.intervention, ctx.assessment)) }
+            if (delivery.verdict?.verdict == com.jarvis.app.brain.Verdict.WAIT) heldAnything = true
             if (delivery.notify) {
                 InterventionNotifier.show(applicationContext, result.intervention)
                 runCatching { container.watch.show(result.intervention) }
@@ -400,7 +403,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 if (zoned.isAfter(start)) gymTicks += zoned.plusMinutes(InterventionEngine.NAG_MINUTES)
             }
         }
-        RoutineAlarms.schedule(applicationContext, RoutineAlarms.next(situation, decision, ScheduleEngine.ticks(ctx.nextClass, zoned) + gymTicks))
+        val recheck = listOfNotNull(com.jarvis.app.brain.Deliveries.recheckAt(heldAnything, zoned))
+        RoutineAlarms.schedule(applicationContext, RoutineAlarms.next(situation, decision, ScheduleEngine.ticks(ctx.nextClass, zoned) + gymTicks + recheck))
         container.ticks.value = nowMs
         Log.i(TAG, "tick done: ${decision.action} · ${ctx.state} · ${ctx.interventions.joinToString { "${it.type}:${it.status}" }.ifBlank { "no interventions" }}")
 

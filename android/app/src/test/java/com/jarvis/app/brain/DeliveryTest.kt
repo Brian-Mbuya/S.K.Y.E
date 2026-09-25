@@ -127,4 +127,10 @@ class DeliveryTest {
         val tally = BehaviorAnalytics.classOutcomes(listOf(state("class:A:1", "missed"), state("routine:gym:1", "missed"), state("routine:gym:2", "in_progress")))
         assertEquals(mapOf("missed" to 1), tally)
     }
+
+    @Test
+    fun `a held word is weighed again in minutes, not at the next quarter-hour`() {
+        assertEquals(now.plusMinutes(5), Deliveries.recheckAt(heldAnything = true, now = now))
+        assertEquals(null, Deliveries.recheckAt(heldAnything = false, now = now))
+    }
 }

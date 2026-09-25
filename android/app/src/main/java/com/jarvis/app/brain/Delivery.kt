@@ -40,6 +40,16 @@ object Deliveries {
     }
 
     /**
+     * A held word is weighed again soon, not at the next quarter-hour: the game
+     * he was in may be over in two minutes. The worker adds this moment to its
+     * exact wake-ups whenever the policy held anything this tick; it lasts only
+     * as long as the held state does (a PREPARE window, a low battery).
+     */
+    const val HELD_RECHECK_MINUTES = 5L
+
+    fun recheckAt(heldAnything: Boolean, now: java.time.ZonedDateTime): java.time.ZonedDateTime? = if (heldAnything) now.plusMinutes(HELD_RECHECK_MINUTES) else null
+
+    /**
      * Still owed: the last word about this intervention was a deferral, in the
      * state it is still in — and he has not answered it since (on the home
      * screen's card, say). An answered alert is never pushed after the fact.
