@@ -138,7 +138,18 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
     `SchemaGuardTest` fails CI on a version bump without its migration. Only a
     database from before version 9 is still wiped on upgrade.
 
-## Invariants pinned by tests (372 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
+20. **The home screen predicts apps by counting, and keeps nothing.** FOR NOW
+    (`launcher/Suggestions`) is a weighted count of the times each app came to
+    the front in the last three weeks — near this time of day (90 min either
+    side), on the same kind of day, in the same place, with a week's
+    half-life — read from usage access on demand and never stored; an app
+    needs about two such opens to show. The icons' numbers (`Badges`) are
+    counts of what waits in the shade, per app, in memory only. Neither
+    reaches `toJson()` or the Dell. The drawer's search is also a line for
+    Jarvis, but only through the capture parser and the closed command list
+    (`TellLine`), shown before Enter — no new way in.
+
+## Invariants pinned by tests (392 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
 
 - Watch: stale watch data is never current; the newest witness wins; connected
   means the link (`WatchFusionTest`); a stale BLE attempt is torn down and
@@ -187,6 +198,12 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
 - Surfaces: every surface shows the replanned day (`SurfacesTest`); a usage
   window counts only its own half hour, and Jarvis is not a study app
   (`UsageWindowTest`).
+- Launcher: an open is the app in front changing; FOR NOW needs a habit at
+  this hour, weights the kind of day and the place, and never suggests the
+  dock (`SuggestionsTest`); the badge counts what waits, not what plays
+  (`BadgesTest`); the drawer's order, pages and search are stable, and a
+  used app wins a tie (`DrawerPagesTest`); a few letters stay an app search,
+  a time or a command is a line for Jarvis (`TellLineTest`).
 - The loop end to end on one Tuesday (`LoopTest`).
 
 ## Honest backlog

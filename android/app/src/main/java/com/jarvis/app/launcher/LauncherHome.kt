@@ -1,0 +1,516 @@
+package com.jarvis.app.launcher
+
+import android.content.pm.LauncherApps
+import android.os.Handler
+import android.os.Looper
+import android.os.UserHandle
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.jarvis.app.JarvisApp
+import com.jarvis.app.capture.CaptureViewModel
+import com.jarvis.app.ui.HomeFocus
+import com.jarvis.app.ui.HomeScreen
+import com.jarvis.app.ui.HomeViewModel
+import com.jarvis.app.ui.missingSystems
+import com.jarvis.app.ui.theme.JarvisColors
+import java.time.ZonedDateTime
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Home pressed: how many times so far, and whether he was already home (then it goes back to HOME). */
+data class HomePress(val count: Int = 0, val alreadyHome: Boolean = false)
+
+private const val JARVIS_PAGE = 0
+private const val HOME_PAGE = 1
+private const val HOME_PAGES = 2
+
+/** How far a finger travels to pull the drawer all the way open. */
+private val PULL = 300.dp
+
+/** A swipe down this far, or this fast, is a swipe down. */
+private val SHADE_PULL = 48.dp
+private const val FLICK_PX_PER_S = 1400f
+
+/** Past this much of the way, letting go finishes opening the drawer. */
+private const val OPEN_AT = 0.3f
+
+/** Pulled down this far, letting go closes it. */
+private const val CLOSE_BELOW = 0.72f
+
+private val OPEN_SPRING = spring<Float>(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+private val CLOSE_SPRING = spring<Float>(dampingRatio = 1f, stiffness = Spring.StiffnessMedium)
+
+/**
+ * Jarvis as the phone's home screen, v8 (2026-09-25: "borrow some inspiration
+ * from the One UI launcher and Apple's … the launcher currently just feels like
+ * an app plastered on the home screen … horizontal app drawer … make our
+ * launcher top tier").
+ *
+ * Two pages over his wallpaper, the way every phone's home works:
+ *  - HOME, where the Home button lands ([HomePage]): the time, the ring around
+ *    the one thing, one line of what waits or what Jarvis noticed, FOR NOW;
+ *  - JARVIS, one swipe right: the whole day — the HUD ([HomeScreen]) as it was.
+ * Under both, the page dashes, the dock and the one field (search, or tell Jarvis).
+ *
+ * Gestures, not buttons. Up anywhere on HOME pulls the drawer with the finger,
+ * down pulls the notification shade (or the search, if he prefers), a hold on an
+ * app is its shortcuts, a hold on the wallpaper is the wallpaper and the layout.
+ * The wallpaper slides with the pages; icons carry their notification counts;
+ * an app opens out of its own icon; the phone's apps are re-read the moment one
+ * is installed or removed. The first time, one card says all of this.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePress: HomePress) {
+    val context = LocalContext.current
+    val app = context.applicationContext as JarvisApp
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val haptics = LocalHapticFeedback.current
+    val travel = with(density) { PULL.toPx() }
+    val shadePull = with(density) { SHADE_PULL.toPx() }
+    val iconPx = with(density) { 56.dp.roundToPx() }
+    val shortcutPx = with(density) { 36.dp.roundToPx() }
+
+    // --- the phone's apps, and what he chose --------------------------------------------
+    var reloads by remember { mutableIntStateOf(0) }
+    var loadedAt by remember { mutableLongStateOf(0L) }
+    var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
+    var dock by remember { mutableStateOf(AppCatalog.dock(context)) }
+    var hidden by remember { mutableStateOf(AppCatalog.hidden(context)) }
+    var order by remember { mutableStateOf(AppCatalog.order(context)) }
+    var swipeDown by remember { mutableStateOf(AppCatalog.swipeDown(context)) }
+    var forNow by remember { mutableStateOf(AppCatalog.forNow(context)) }
+    var guide by remember { mutableStateOf(!AppCatalog.guideSeen(context)) }
+    var editing by remember { mutableStateOf(false) }
+    var suggestions by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
+    val badges by Badges.counts.collectAsState()
+    val resumes = rememberResumes()
+
+    LaunchedEffect(reloads) {
+        apps = AppCatalog.load(context, iconPx)
+        loadedAt = System.currentTimeMillis()
+    }
+    // Minutes of use move the drawer's order; a quarter of an hour is soon enough to re-read them.
+    LaunchedEffect(resumes) { if (loadedAt > 0 && System.currentTimeMillis() - loadedAt > 15 * 60_000L) reloads++ }
+    // An app installed, removed or updated shows at once, as on any launcher.
+    WatchPackages { reloads++ }
+
+    val dockApps = remember(apps, dock, hidden) { AppCatalog.dockApps(apps, dock, hidden) }
+    val drawerApps = remember(apps, hidden, order) { AppCatalog.drawerApps(apps, hidden, order) }
+    val hiddenApps = remember(apps, hidden) { apps.filter { it.key in hidden } }
+
+    // FOR NOW: worked out again when the dock or what is hidden changes, and otherwise every ten
+    // minutes (the hour moves on) — a return home sooner than that keeps the row it has.
+    val suggested = remember { longArrayOf(0L, 0L) } // when, and for which inputs
+    LaunchedEffect(apps, dockApps, hidden, forNow, resumes) {
+        if (!forNow || apps.isEmpty()) {
+            suggestions = emptyList()
+            return@LaunchedEffect
+        }
+        val byPackage = apps.filter { it.key !in hidden }.associateBy { it.packageName }
+        val exclude = dockApps.map { it.packageName }.toSet() + hiddenApps.map { it.packageName } + context.packageName
+        val inputs = (exclude.hashCode() * 31L + byPackage.keys.hashCode())
+        val age = System.currentTimeMillis() - suggested[0]
+        if (inputs == suggested[1] && age < Suggestions.EVERY_MS) delay(Suggestions.EVERY_MS - age)
+        while (true) {
+            val row = runCatching { Suggestions.load(context, app.container.database, ZonedDateTime.now(), exclude) }.getOrDefault(emptyList())
+            suggestions = row.mapNotNull { byPackage[it.packageName] }
+            suggested[0] = System.currentTimeMillis()
+            suggested[1] = inputs
+            delay(Suggestions.EVERY_MS)
+        }
+    }
+
+    // --- Jarvis: the same view model the JARVIS page reads -------------------------------
+    val homeVm: HomeViewModel = viewModel(factory = viewModelFactory { initializer { HomeViewModel(app.container) } })
+    val home by homeVm.state.collectAsState()
+    var systems by remember { mutableStateOf(missingSystems(context)) }
+    LaunchedEffect(resumes) { systems = missingSystems(context) }
+    val focus = remember { HomeFocus() }
+    val told by capture.state.collectAsState()
+
+    // --- the drawer: 0 closed, 1 open, anything between is a finger on the glass ----------
+    val drawer = remember { Animatable(0f) }
+    val drawerShown by remember { derivedStateOf { drawer.value > 0.001f } }
+    var showHidden by remember { mutableStateOf(false) }
+    var wantSearch by remember { mutableStateOf(false) }
+    val searchFocus = remember { FocusRequester() }
+
+    fun openDrawer(search: Boolean = false) {
+        wantSearch = search
+        scope.launch { drawer.animateTo(1f, OPEN_SPRING) }
+    }
+
+    fun closeDrawer(animated: Boolean = true) {
+        keyboard?.hide()
+        focusManager.clearFocus()
+        showHidden = false
+        wantSearch = false
+        if (told.saved == null) capture.onTextChange("")
+        scope.launch { if (animated) drawer.animateTo(0f, CLOSE_SPRING) else drawer.snapTo(0f) }
+    }
+
+    // Opened from the drawer, the app grows out of its icon; the drawer folds away behind it.
+    fun launched() {
+        scope.launch {
+            delay(450)
+            closeDrawer(animated = false)
+        }
+    }
+
+    val pager = rememberPagerState(initialPage = HOME_PAGE) { HOME_PAGES }
+    // The wallpaper slides with the pages, as it does behind any launcher.
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.currentPage + pager.currentPageOffsetFraction }.collect { HomeSystem.scrollWallpaper(context, view.windowToken, it, HOME_PAGES) }
+    }
+
+    // Home pressed: close whatever is open; pressed while already home, back to HOME.
+    LaunchedEffect(homePress) {
+        if (homePress.count == 0) return@LaunchedEffect
+        editing = false
+        if (drawer.value > 0f) closeDrawer()
+        if (homePress.alreadyHome) pager.animateScrollToPage(HOME_PAGE)
+    }
+
+    // Told Jarvis something from the search: the line says what it did, then the drawer goes.
+    LaunchedEffect(told.saved) {
+        if (told.saved != null) {
+            delay(1600)
+            if (drawer.value > 0f) closeDrawer()
+            capture.onTextChange("")
+        }
+    }
+
+    BackHandler(enabled = editing || drawerShown || pager.currentPage != HOME_PAGE) {
+        when {
+            editing -> editing = false
+            showHidden -> showHidden = false
+            drawerShown && told.text.isNotEmpty() -> capture.onTextChange("")
+            drawerShown -> closeDrawer()
+            else -> scope.launch { pager.animateScrollToPage(HOME_PAGE) }
+        }
+    }
+
+    val actions =
+        AppActions(
+            open = { entry, from ->
+                AppCatalog.launch(context, entry, from, view)
+                if (drawer.value > 0f) launched()
+            },
+            pin = { entry, pin ->
+                val current = AppCatalog.dockApps(apps, dock, hidden).map { it.key }
+                dock = if (pin) (current + entry.key).distinct().takeLast(AppCatalog.DOCK_SIZE) else current - entry.key
+                AppCatalog.setDock(context, dock)
+            },
+            hide = { entry, hide ->
+                hidden = if (hide) hidden + entry.key else hidden - entry.key
+                AppCatalog.setHidden(context, hidden)
+            },
+            pinned = { entry -> dockApps.any { it.key == entry.key } },
+            hidden = { entry -> entry.key in hidden },
+            badge = { entry -> badges[entry.packageName] ?: 0 },
+            shortcuts = { entry -> AppCatalog.shortcuts(context, entry, shortcutPx) },
+            startShortcut = { s ->
+                AppCatalog.startShortcut(context, s)
+                if (drawer.value > 0f) launched()
+            },
+            info = { entry -> AppCatalog.details(context, entry) },
+            uninstall = { entry -> AppCatalog.uninstall(context, entry) },
+        )
+
+    // Up pulls the drawer with the finger; down is the shade (or the search). HOME and the dock only:
+    // on the JARVIS page a vertical swipe scrolls the day.
+    var pull by remember { mutableFloatStateOf(0f) }
+    val homeDrag =
+        Modifier.draggable(
+            orientation = Orientation.Vertical,
+            state =
+                rememberDraggableState { delta ->
+                    pull += delta
+                    if (pull < 0f) scope.launch { drawer.snapTo((-pull / travel).coerceIn(0f, 1f)) }
+                },
+            onDragStarted = { pull = 0f },
+            onDragStopped = { velocity ->
+                val down = pull > 0f
+                val far = pull > shadePull
+                pull = 0f
+                if (down) {
+                    drawer.snapTo(0f)
+                    if (far || velocity > FLICK_PX_PER_S) {
+                        when (swipeDown) {
+                            AppCatalog.SwipeDown.SHADE -> if (!HomeSystem.expandShade(context)) openDrawer(search = true)
+                            AppCatalog.SwipeDown.SEARCH -> openDrawer(search = true)
+                        }
+                    }
+                } else if (drawer.value > OPEN_AT || velocity < -FLICK_PX_PER_S) {
+                    drawer.animateTo(1f, OPEN_SPRING, initialVelocity = -velocity / travel)
+                } else {
+                    drawer.animateTo(0f, CLOSE_SPRING, initialVelocity = -velocity / travel)
+                }
+            },
+        )
+    // Down on the drawer puts it away, with the finger — unless he is typing a search.
+    val drawerDrag =
+        Modifier.draggable(
+            orientation = Orientation.Vertical,
+            enabled = told.text.isEmpty() && !showHidden,
+            state = rememberDraggableState { delta -> scope.launch { drawer.snapTo((drawer.value - delta / travel).coerceIn(0f, 1f)) } },
+            onDragStopped = { velocity -> if (drawer.value < CLOSE_BELOW || velocity > FLICK_PX_PER_S) closeDrawer() else drawer.animateTo(1f, OPEN_SPRING) },
+        )
+
+    Box(Modifier.fillMaxSize().drawBehind { homeScrim(jarvis = (1f - (pager.currentPage + pager.currentPageOffsetFraction)).coerceIn(0f, 1f)) }) {
+        Column(
+            Modifier.fillMaxSize().graphicsLayer {
+                // As the drawer comes up, home steps back: it fades and shrinks a touch.
+                val p = drawer.value.coerceIn(0f, 1f)
+                alpha = (1f - p * 1.5f).coerceIn(0f, 1f)
+                scaleX = 1f - 0.05f * p
+                scaleY = 1f - 0.05f * p
+            },
+        ) {
+            HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { page ->
+                if (page == JARVIS_PAGE) {
+                    Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                        HomeScreen(
+                            onOpenSettings = onOpenSettings,
+                            // A message worth a deadline: its words go into the search, read as a line for Jarvis.
+                            onCapture = { text ->
+                                capture.onTextChange(text)
+                                openDrawer(search = true)
+                            },
+                            translucent = true,
+                            focus = focus,
+                        )
+                    }
+                } else {
+                    HomePage(
+                        state = home,
+                        systems = systems,
+                        suggestions = if (forNow) suggestions else emptyList(),
+                        actions = actions,
+                        onAnswer = { homeVm.answerClass(it) },
+                        onJarvis = { needs ->
+                            if (needs) focus.needs = true
+                            scope.launch { pager.animateScrollToPage(JARVIS_PAGE) }
+                        },
+                        onOpenSettings = onOpenSettings,
+                        modifier =
+                            Modifier.fillMaxSize()
+                                .statusBarsPadding()
+                                .then(homeDrag)
+                                .pointerInput(Unit) {
+                                    detectTapGestures(onLongPress = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        editing = true
+                                    })
+                                },
+                    )
+                }
+            }
+            HomeBottom(HOME_PAGES, pager.currentPage, dockApps, actions, onDrawer = { openDrawer() }, onSearch = { openDrawer(search = true) }, modifier = homeDrag)
+        }
+
+        if (drawerShown) {
+            val matched = remember(told.text, drawerApps) { found(drawerApps, told.text).isNotEmpty() }
+            AppDrawer(
+                apps = drawerApps,
+                hiddenApps = hiddenApps,
+                order = order,
+                actions = actions,
+                query = told.text,
+                onQuery = { capture.onTextChange(it) },
+                tell = TellLine.of(told.text, told.parse, matched),
+                saved = told.saved,
+                onTell = {
+                    keyboard?.hide()
+                    capture.commit(context)
+                },
+                onOrder = {
+                    order = it
+                    AppCatalog.setOrder(context, it)
+                },
+                onHomeOptions = {
+                    closeDrawer()
+                    editing = true
+                },
+                focus = searchFocus,
+                onFocused = {},
+                showHidden = showHidden,
+                onShowHidden = { showHidden = it },
+                modifier =
+                    Modifier.fillMaxSize()
+                        .drawBehind { drawRect(JarvisColors.Background.copy(alpha = 0.94f * drawer.value.coerceIn(0f, 1f))) }
+                        .graphicsLayer {
+                            val p = drawer.value.coerceIn(0f, 1f)
+                            alpha = p
+                            translationY = (1f - p) * travel * 0.35f
+                        }
+                        .then(drawerDrag),
+            )
+            // Opened from the search: the cursor goes in the field, and only then the keyboard.
+            LaunchedEffect(wantSearch) {
+                if (wantSearch) {
+                    delay(60)
+                    runCatching { searchFocus.requestFocus() }
+                    keyboard?.show()
+                    wantSearch = false
+                }
+            }
+        }
+
+        if (editing) {
+            HomeOptions(
+                order = order,
+                onOrder = {
+                    order = it
+                    AppCatalog.setOrder(context, it)
+                },
+                swipeDown = swipeDown,
+                onSwipeDown = {
+                    swipeDown = it
+                    AppCatalog.setSwipeDown(context, it)
+                },
+                forNow = forNow,
+                onForNow = {
+                    forNow = it
+                    AppCatalog.setForNow(context, it)
+                },
+                onWallpaper = {
+                    editing = false
+                    HomeSystem.pickWallpaper(context)
+                },
+                onJarvisSettings = {
+                    editing = false
+                    onOpenSettings()
+                },
+                onHomeApp = {
+                    editing = false
+                    HomeSystem.chooseHomeApp(context)
+                },
+                onDismiss = { editing = false },
+            )
+        }
+
+        if (guide && !drawerShown) {
+            Guide(onDone = {
+                guide = false
+                AppCatalog.markGuideSeen(context)
+            })
+        }
+    }
+}
+
+/**
+ * The dark over his wallpaper (v8). On HOME only where words sit — the top and
+ * the dock — so the picture is the home screen; as the JARVIS page comes in
+ * ([jarvis] toward 1) the wallpaper steps back, because that page is for reading.
+ */
+fun DrawScope.homeScrim(jarvis: Float) {
+    val bg = JarvisColors.Background
+    drawRect(Brush.verticalGradient(0f to bg.copy(alpha = 0.52f), 0.3f to bg.copy(alpha = 0.12f), 0.6f to bg.copy(alpha = 0.12f), 1f to bg.copy(alpha = 0.7f)))
+    if (jarvis > 0f) drawRect(bg.copy(alpha = 0.82f * jarvis))
+}
+
+/** The bottom of home, the same on both pages: which page, his five apps, the one field. */
+@Composable
+fun HomeBottom(pages: Int, page: Int, dock: List<AppEntry>, actions: AppActions, onDrawer: () -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier) {
+    Column(Modifier.fillMaxWidth().then(modifier).navigationBarsPadding().padding(bottom = 10.dp)) {
+        PageDots(pages, page, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
+        Dock(dock, actions, onDrawer = onDrawer)
+        SearchPill(onClick = onSearch, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
+    }
+}
+
+/** Counts the times this screen came back to the front — home again after an app. */
+@Composable
+private fun rememberResumes(): Int {
+    val owner = LocalLifecycleOwner.current
+    var resumes by remember { mutableIntStateOf(0) }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) resumes++ }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    return resumes
+}
+
+/** Tells [onChange] the moment an app is installed, removed, updated, or its storage comes and goes. */
+@Composable
+private fun WatchPackages(onChange: () -> Unit) {
+    val context = LocalContext.current
+    val latest by rememberUpdatedState(onChange)
+    DisposableEffect(Unit) {
+        val launcher = context.getSystemService(LauncherApps::class.java)
+        val callback =
+            object : LauncherApps.Callback() {
+                override fun onPackageRemoved(packageName: String?, user: UserHandle?) = latest()
+
+                override fun onPackageAdded(packageName: String?, user: UserHandle?) = latest()
+
+                override fun onPackageChanged(packageName: String?, user: UserHandle?) = latest()
+
+                override fun onPackagesAvailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = latest()
+
+                override fun onPackagesUnavailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = latest()
+            }
+        runCatching { launcher?.registerCallback(callback, Handler(Looper.getMainLooper())) }
+        onDispose { runCatching { launcher?.unregisterCallback(callback) } }
+    }
+}
