@@ -49,7 +49,7 @@ import androidx.room.RoomDatabase
             ScheduleChangeRow::class,
         ],
     version = 9,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class JarvisDatabase : RoomDatabase() {
     abstract fun outboxDao(): OutboxDao
