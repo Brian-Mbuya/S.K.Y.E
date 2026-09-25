@@ -17,7 +17,8 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Two kinds of notification are read (v5, widened 2026-09-20); the rest are
- * ignored entirely.
+ * ignored entirely — beyond being counted, per app, for the numbers on the
+ * launcher's icons (v8, [com.jarvis.app.launcher.Badges]), which are never kept.
  *
  * An M-Pesa message becomes one `finance` row — the parsed transaction,
  * idempotent on its code, never the text. A message from a messaging app
@@ -30,6 +31,7 @@ class JarvisNotificationListener : NotificationListenerService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        badges()
         val app = applicationContext as? JarvisApp ?: return
         if (sbn.packageName == app.packageName) return
         val extras = sbn.notification.extras ?: return
@@ -144,6 +146,37 @@ class JarvisNotificationListener : NotificationListenerService() {
         if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return true
         val low = text.lowercase()
         return low.matches(Regex("""\d+ new messages( from \d+ chats)?""")) || low.startsWith("checking for new messages")
+    }
+
+    // --- the launcher's badges: what waits in the shade, counted per app, never kept ----------
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        badges()
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        badges()
+    }
+
+    override fun onListenerDisconnected() {
+        com.jarvis.app.launcher.Badges.clear()
+        super.onListenerDisconnected()
+    }
+
+    private fun badges() {
+        val active = runCatching { activeNotifications }.getOrNull() ?: return
+        com.jarvis.app.launcher.Badges.publish(
+            active.map {
+                com.jarvis.app.launcher.Badges.Posted(
+                    packageName = it.packageName,
+                    groupSummary = it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
+                    ongoing = it.isOngoing,
+                    clearable = it.isClearable,
+                    number = it.notification.number,
+                )
+            },
+        )
     }
 
     override fun onDestroy() {

@@ -113,6 +113,111 @@ kept.
   [ Tell Jarvis…                                    ]   ← the one input
 ```
 
+## v8 — the launcher (2026-09-25)
+
+Brian, with screenshots of his home: *"borrow some inspiration from the One UI
+launcher and apple launcher, i.e the drawer like using gestures for movement,
+and not making the keyboard block everything when I get into the app drawer …
+the launcher currently just feels like an app plastered on the home screen …
+horizontal app drawer … take a lot more than that to make our launcher top
+tier."*
+
+He was right about why. v7 drew the whole HUD, 80% opaque, over the
+wallpaper, with a text field fixed at the bottom and a drawer that opened with
+the keyboard up: an app, not a home. v8 keeps every piece of Jarvis and
+changes where they sit.
+
+### What One UI and iOS teach
+
+- **Home is the wallpaper.** Both keep the picture and put a few things on it:
+  a clock, a widget, a row of apps, the dock. Text keeps a soft shadow so it
+  reads on any picture.
+- **Everything is a gesture from anywhere.** One UI: up for the drawer, down
+  for the shade, hold the wallpaper for edit mode. iOS: right for Today View,
+  hold an icon for its quick actions. The finger drives the motion, and the
+  motion follows the finger.
+- **One UI's drawer is pages side to side**, a dot per page, sorted A–Z or
+  custom. One UI 7 moved its search bar to the bottom for one hand.
+- **Apple's Siri Suggestions and App Library** put the apps you open at this
+  time, in this place, in front of you without being asked.
+- **Launchers are the phone's.** Icons carry their notification counts, apps
+  open out of their icon, and a new app appears the moment it installs.
+
+### The v8 home
+
+```
+ 15:22                               ♥71 60% ● DELL        ← HOME (Home lands here)
+ TUE 06 OCT · HOSTEL · GETTING READY              ⚙          time → alarms, day → calendar
+
+                ╭───────────────╮
+                │   COSC 464    │                           ← the ring, sized to the page
+                │ 18 min to leave│                             (tap: the whole day)
+                ╰───────────────╯
+      Leave by 15:40 — 17 min to SRP B01A
+      [ I'M GOING ]      [ SKIP ]
+  ◆ NEEDS YOU · 2              a decision, a setting        ← one line (tap: JARVIS, opened)
+
+  FOR NOW ─────────────────────────                         ← apps for this hour, here
+  [Classroom] [Docs] [Drive] [Spotify] [Notes]
+                    ▬ ▬▬▬                                   ← two pages: JARVIS · HOME
+  ( Phone  Messages  WhatsApp³  Camera  Chrome  ⠿ )         ← the dock, badges
+  ( › Search apps, or tell Jarvis              )            ← opens the drawer's search
+```
+
+Swipe right from HOME and the JARVIS page is the v7 HUD, whole: the rail, the
+ring, hunches, NEEDS YOU, TODAY, the signals, HEARD, the week. The wallpaper
+steps back behind it, since that page is for reading. Principle 1 holds more
+strictly than before: HOME leads with one thing, and everything else is one
+gesture away.
+
+| Gesture | Does |
+|---|---|
+| Swipe up anywhere on HOME, or on the dock | The drawer, following the finger; let go past 30% (or flick) and it opens |
+| Swipe down on HOME | The notification shade (`EXPAND_STATUS_BAR`, a normal permission), or the search if he picks that |
+| Swipe right / left | JARVIS ↔ HOME; the wallpaper slides with them |
+| Tap the ring / NEEDS YOU | The JARVIS page (with NEEDS YOU open) |
+| Hold an app | Its own shortcuts (Android lets only the home app read them), pin, hide, info, uninstall |
+| Hold the wallpaper | HOME options: wallpaper, Jarvis settings, the way back to the phone's own launcher, drawer order, what swipe down does, FOR NOW on/off |
+| Home button | Closes what is open; pressed while home, back to HOME |
+| Back | Clears the search, closes the drawer, returns to HOME, never leaves home |
+
+**The drawer** is One UI's: a grid of pages (five across, as many rows as
+fit), a dash per page, and his order, by use (the default) or A–Z. The search
+is at the bottom, where the thumb already is. The keyboard never comes up
+unless he taps it. Results sit on the field, the one Enter opens is ringed, a
+typo still finds the app ("whatsap"), and with no app of that name, the web
+and the Play Store. What he types is also a line for Jarvis. The row above
+the field says what Enter would do (`REMINDER · 17:00 · “call mum”`,
+`TIMER · 20 min`) through the capture parser and the closed command list,
+which are the same two ways in as before, with no new one. Swipe down anywhere
+puts the drawer away.
+
+**FOR NOW** is Siri Suggestions without a model (substrate rule 20): each
+time an app came to the front in the last three weeks, it votes for itself.
+The vote is weighted by nearness to this time of day, the same kind of day,
+the same place, and a week's half-life, and an app needs about two such opens
+to show. It is read on demand from usage access and never stored.
+
+### Not in this pass, and why
+
+- **Widgets from other apps** (an `AppWidgetHost`): the biggest remaining
+  gap with One UI. It is safe to add, but it needs a device to get the bind
+  and resize flows right. It is next, if he wants it.
+- **Folders, drag-and-drop to the dock, icon packs**: the dock takes pins
+  from the long-press menu, and the drawer orders itself by use, which
+  covers most of what folders are for.
+- **Double-tap to lock**: a third-party launcher can only do it with a
+  device-admin grant or an accessibility service. The accessibility route
+  is rejected permanently (ADR 0007), and device admin is a heavy grant for
+  one gesture.
+- **Replacing the lock screen**: Android lets no app do this.
+
+### Sources (v8)
+
+- One UI 7's drawer search at the bottom: [Neowin](https://www.neowin.net/news/leaked-one-ui-7-app-drawer-shows-a-new-bottom-search-bar/); [Android Police — hidden One UI 7 features](https://www.androidpolice.com/hidden-one-ui-7-features-you-probably-missed/); [Samsung Community on search placement](https://us.community.samsung.com/t5/Suggestions/The-search-results-in-the-app-drawer-require-repositioning/td-p/3092184)
+- Siri Suggestions and the App Library: [Apple — Siri Suggestions on iPhone](https://support.apple.com/guide/iphone/about-siri-suggestions-iph6f94af287/ios); [iDownloadBlog — the App Library's suggested apps](https://www.idownloadblog.com/2020/07/30/recently-installed-iphone-apps-siri-suggested-apps-app-library-tutorial/)
+- Swipe down for the shade on Android homes: [Android Police — Samsung's launcher adds it](https://www.androidpolice.com/2017/08/31/samsungs-touchwiz-home-launcher-adds-swipe-gesture-open-notifications-panel/); `EXPAND_STATUS_BAR` is `protectionLevel="normal"` in AOSP's `core/res/AndroidManifest.xml`, and `StatusBarManagerService.expandNotificationsPanel()` checks only that permission.
+
 ## Palette (techy orange)
 
 | Token | Hex | Means |

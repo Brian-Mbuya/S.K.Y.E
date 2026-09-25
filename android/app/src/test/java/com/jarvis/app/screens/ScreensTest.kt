@@ -9,7 +9,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.jarvis.app.brain.BlockWeek
 import com.jarvis.app.brain.ClassWeek
-import com.jarvis.app.brain.FaceModel
 import com.jarvis.app.brain.InterventionAction
 import com.jarvis.app.brain.MoneyWeek
 import com.jarvis.app.brain.SleepWeek
@@ -205,24 +204,74 @@ class ScreensTest {
         ) { compose.onNodeWithText("REVIEW").performClick() }
     }
 
+    /**
+     * The watch face (v2): the week, drawn around the corner where oraimo puts its
+     * clock. A sample week in his shapes; on the wrist the watch draws the time in
+     * that corner, and a stand-in shows the whole.
+     */
     @Test
     fun `the watch face`() {
         val context = org.robolectric.RuntimeEnvironment.getApplication()
         val words = androidx.core.content.res.ResourcesCompat.getFont(context, com.jarvis.app.R.font.chakra_petch_bold) ?: android.graphics.Typeface.SANS_SERIF
         val data = androidx.core.content.res.ResourcesCompat.getFont(context, com.jarvis.app.R.font.share_tech_mono_regular) ?: android.graphics.Typeface.MONOSPACE
-        val face = FaceModel("JARVIS · TUE 06", "PHONE 60%", false, "COSC 464", "16:00 · SRP B01A", "LEAVE 15:40", 0.56, "TODAY KSH 180 / 300")
-        val image = WatchFaceRenderer.render(face, words, data)
-        save("watch-face", image)
-        // On the wrist the watch draws its own clock in the clear band; a stand-in shows the whole.
-        val onWrist = image.copy(Bitmap.Config.ARGB_8888, true)
+        fun slot(code: String, weekday: Int, start: String, venue: String) = com.jarvis.app.data.local.CachedSlot("$code-$weekday-$start", "c", code, code, weekday, start, start, venue, "Africa/Nairobi")
+        val week =
+            listOf(
+                slot("COSC 461", 0, "08:00", "SRP R403"),
+                slot("COSC 434", 0, "14:00", "SRP B01A"),
+                slot("COSC 464", 1, "16:00", "SRP B01A"),
+                slot("COSC 451", 2, "09:00", "LT 2"),
+                slot("COSC 472", 3, "10:00", "SGT1"),
+                slot("COSC 428", 3, "14:00", "LAB 4"),
+                slot("COSC 461", 4, "08:00", "SRP R403"),
+                slot("COSC 451", 4, "11:00", "LT 2"),
+            )
+        val cat = listOf(com.jarvis.app.data.local.CachedAssessment("a1", "COSC 472", "CAT", null, "2026-10-08", "10:00", null))
+        for (corner in com.jarvis.app.brain.ClockCorner.values()) {
+            val face = com.jarvis.app.brain.WatchFace.model(week, emptyList(), cat, java.time.LocalDate.of(2026, 10, 6), corner)
+            val image = WatchFaceRenderer.render(face, words, data)
+            val suffix = if (corner == com.jarvis.app.brain.ClockCorner.TOP_RIGHT) "" else "-bottom"
+            save("watch-face$suffix", image)
+            // On the wrist oraimo draws its clock in the corner left clear; a stand-in shows the whole.
+            val onWrist = image.copy(Bitmap.Config.ARGB_8888, true)
+            val clock =
+                android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFFF5EEE7.toInt()
+                    textSize = 46f
+                    typeface = words
+                    textAlign = android.graphics.Paint.Align.RIGHT
+                }
+            val y = if (corner == com.jarvis.app.brain.ClockCorner.TOP_RIGHT) 70f else 272f
+            Canvas(onWrist).drawText("15:22", onWrist.width - 20f, y, clock)
+            save("watch-face$suffix-on-wrist", onWrist)
+        }
+    }
+
+    /** The lock screen's picture (2026-09-25): a Thursday with a CAT, at the phone's size; the phone draws its clock at the top. */
+    @Test
+    fun `the lock screen`() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val words = androidx.core.content.res.ResourcesCompat.getFont(context, com.jarvis.app.R.font.chakra_petch_semibold) ?: android.graphics.Typeface.SANS_SERIF
+        val data = androidx.core.content.res.ResourcesCompat.getFont(context, com.jarvis.app.R.font.share_tech_mono_regular) ?: android.graphics.Typeface.MONOSPACE
+        fun slot(code: String, weekday: Int, start: String, venue: String) = com.jarvis.app.data.local.CachedSlot("$code-$weekday-$start", "c", code, code, weekday, start, start, venue, "Africa/Nairobi")
+        val week =
+            listOf(
+                slot("COSC 472", 3, "10:00", "SGT1"),
+                slot("COSC 428", 3, "14:00", "LAB 4"),
+                slot("COSC 461", 4, "08:00", "SRP R403"),
+            )
+        val cat = listOf(com.jarvis.app.data.local.CachedAssessment("a1", "COSC 472", "CAT", null, "2026-10-08", "10:00", null))
+        val face = com.jarvis.app.brain.LockFaces.model(week, emptyList(), cat, java.time.LocalDate.of(2026, 10, 8))
+        val picture = com.jarvis.app.surfaces.LockScreen.render(face, 1080, 2400, words, data)
+        // The phone's own clock, as a stand-in, where the lock screen draws it.
         val clock =
             android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                 color = 0xFFF5EEE7.toInt()
-                textSize = 58f
-                typeface = words
+                textSize = 230f
+                typeface = android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.NORMAL)
                 textAlign = android.graphics.Paint.Align.CENTER
             }
-        Canvas(onWrist).drawText("15:22", onWrist.width / 2f, 168f, clock)
-        save("watch-face-on-wrist", onWrist)
+        Canvas(picture).drawText("07:12", 540f, 560f, clock)
+        save("lock-screen", picture)
     }
 }
