@@ -70,4 +70,70 @@ class ClassChangesTest {
         val extra = ClassChanges.apply(slots, monday.plusDays(5), listOf(row(ScheduleChange.Kind.EXTRA, "COSC 472", monday.plusDays(5), "09:00", "BSR401")))
         assertEquals(1, extra.count { it.weekday == 5 && it.courseCode == "COSC 472" })
     }
+
+    // --- 2026-09-25, Brian's EB1/CS/23 group, as it was written ------------------------------
+
+    /** Friday 25 September: COSC 451 in the morning; COSC 472 meets on Tuesdays, so Friday's is an extra. */
+    private val friday = LocalDate.of(2026, 9, 25)
+    private val fridaySlots = slots + CachedSlot("f", "c4", "COSC 451", "AI", 4, "07:00", "10:00", "BSL 303", "Africa/Nairobi")
+
+    private fun row(id: Long, kind: ScheduleChange.Kind, unit: String, date: LocalDate, time: String? = null, venue: String? = null) =
+        ScheduleChangeRow(id = id, unit = unit, kind = kind.name, date = date.toString(), time = time, venue = venue, source = "EB1/CS/23", excerpt = "x", confidence = 0.8, status = ScheduleChangeRow.ACCEPTED, createdAt = 0, decidedAt = 0)
+
+    @Test
+    fun `a room is read whatever its building, and a new start with a room is a move`() {
+        // Yesterday's list made today's 10:00 COSC 472 an extra class he accepted.
+        val accepted = listOf(row(7, ScheduleChange.Kind.EXTRA, "COSC 472", friday, "10:00", "BSR 403"))
+        val known = ClassChanges.withExtras(fridaySlots, accepted, friday)
+        val venue = ClassChanges.detect("EB1/CS/23", "Cosc 472 venue will be SGT1 ....10AM", known, friday)!!
+        assertEquals(ScheduleChange.Kind.VENUE, venue.kind)
+        assertEquals("SGT1", venue.venue)
+        assertEquals("today, the extra class — not Tuesday", friday, venue.date)
+        assertEquals("COSC 472 today in SGT1?", venue.headline(friday))
+
+        val moved = ClassChanges.detect("EB1/CS/23", "Cosc 451  lab 4 ....... from 7:20 am", known, friday)!!
+        assertEquals(ScheduleChange.Kind.MOVED, moved.kind)
+        assertEquals(LocalTime.of(7, 20), moved.time)
+        assertEquals("LAB 4", moved.venue)
+
+        // A room with a space or a dash; his own rooms in his own spelling; never a unit code or a time.
+        assertEquals("SGT 1", ClassChanges.detect("g", "COSC 434 venue: sgt 1", slots, monday)!!.venue)
+        assertEquals("LT 2", ClassChanges.detect("g", "COSC 434 will be in LT-2 today", slots, monday)!!.venue)
+        assertEquals("SRP R403", ClassChanges.detect("g", "COSC 434 venue changed to srpr403", slots, monday)!!.venue)
+        assertNull(ClassChanges.detect("g", "COSC 434 venue same as COSC 435 at 10am", slots, monday)?.venue)
+    }
+
+    @Test
+    fun `a room said about an extra class moves the extra class`() {
+        val accepted =
+            listOf(
+                row(7, ScheduleChange.Kind.EXTRA, "COSC 472", friday, "10:00", "BSR 403"),
+                row(8, ScheduleChange.Kind.VENUE, "COSC 472", friday, "10:00", "SGT1"),
+                row(9, ScheduleChange.Kind.MOVED, "COSC 451", friday, "07:20", "LAB 4"),
+            )
+        val day = ClassChanges.apply(fridaySlots, friday, accepted).filter { it.weekday == 4 }
+        assertEquals("SGT1", day.single { it.courseCode == "COSC 472" }.venue)
+        val lab = day.single { it.courseCode == "COSC 451" }
+        assertEquals(Triple("07:20", "10:20", "LAB 4"), Triple(lab.startTime, lab.endTime, lab.venue))
+        // Other days keep their own classes.
+        assertEquals(1, ClassChanges.apply(fridaySlots, friday, accepted).count { it.weekday == 1 })
+    }
+
+    @Test
+    fun `a change is as loud as its class is near`() {
+        val zone = java.time.ZoneId.of("Africa/Nairobi")
+        val venue = row(8, ScheduleChange.Kind.VENUE, "COSC 472", friday, "10:00", "SGT1").copy(status = ScheduleChangeRow.PROPOSED)
+        fun at(h: Int, m: Int = 0) = friday.atTime(h, m).atZone(zone)
+        val soon = InterventionEngine.forChange(venue, at(7, 45), fridaySlots)
+        assertEquals(Urgency.URGENT, soon.urgency)
+        assertEquals("COSC 472 today in SGT1?", soon.title)
+        assertTrue(soon.body.endsWith(" · class at 10:00"))
+        assertEquals(Urgency.HIGH, InterventionEngine.forChange(venue, at(6, 0), fridaySlots).urgency)
+        assertEquals(Urgency.NORMAL, InterventionEngine.forChange(venue, at(6, 0).minusDays(1), fridaySlots).urgency)
+        assertTrue(InterventionEngine.forChange(venue, at(6, 0).minusDays(1), fridaySlots).title.contains("tomorrow"))
+        // Past its class by more than half an hour: not urgent any more.
+        assertEquals(Urgency.HIGH, InterventionEngine.forChange(venue, at(10, 45), fridaySlots).urgency)
+        // No clock known: the old card.
+        assertEquals(Urgency.NORMAL, InterventionEngine.forChange(venue).urgency)
+    }
 }

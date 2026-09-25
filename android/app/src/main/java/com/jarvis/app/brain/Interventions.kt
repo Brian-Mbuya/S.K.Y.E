@@ -304,8 +304,18 @@ object InterventionEngine {
 
     // --- timetable changes from messages --------------------------------------------------
 
-    /** A proposed change as a card: the headline, where it came from, Accept / Ignore. */
-    fun forChange(row: com.jarvis.app.data.local.ScheduleChangeRow): Intervention {
+    /** A change to a class starting within this long is urgent: said now, whatever he is doing. */
+    const val CHANGE_URGENT_HOURS = 3L
+
+    /**
+     * A proposed change as a card: the headline, where it came from, Accept /
+     * Ignore — and as loud as the class is near (2026-09-25: "how am I supposed
+     * to know what happened if it's urgent, like within an hour"). A change to a
+     * class starting within [CHANGE_URGENT_HOURS] is URGENT: it interrupts and
+     * stays until answered, and it is said again when a change heard the night
+     * before comes within reach. Later today is HIGH; any other day, a card.
+     */
+    fun forChange(row: com.jarvis.app.data.local.ScheduleChangeRow, now: ZonedDateTime? = null, slots: List<com.jarvis.app.data.local.CachedSlot> = emptyList()): Intervention {
         val change =
             ScheduleChange(
                 kind = ScheduleChange.Kind.valueOf(row.kind),
@@ -317,22 +327,44 @@ object InterventionEngine {
                 excerpt = row.excerpt,
                 confidence = row.confidence,
             )
+        val startsAt = now?.let { changeStart(change, slots, it) }
+        val today = now != null && change.date == now.toLocalDate()
+        val soon = startsAt != null && now != null && startsAt.isAfter(now.minusMinutes(30)) && startsAt.isBefore(now.plusHours(CHANGE_URGENT_HOURS))
+        val (level, urgency) =
+            when {
+                soon -> 3 to Urgency.URGENT
+                today -> 2 to Urgency.HIGH
+                else -> 1 to Urgency.NORMAL
+            }
+        val at = startsAt?.takeIf { today }?.let { " · class at ${it.format(CLOCK)}" } ?: ""
         return Intervention(
             id = "change:${row.id}",
             type = Intervention.TYPE_CHANGE,
             eventId = row.unit,
             status = row.status.uppercase(),
-            level = 1,
-            urgency = Urgency.NORMAL,
-            title = change.headline,
-            body = "From ${row.source}: \u201c${row.excerpt}\u201d",
-            startsAt = null,
+            level = level,
+            urgency = urgency,
+            title = change.headline(now?.toLocalDate()),
+            body = "From ${row.source}: \u201c${row.excerpt}\u201d$at",
+            startsAt = startsAt,
             leaveAt = null,
             destination = row.venue,
             currentPlace = null,
             actions = listOf(InterventionAction.ACCEPT, InterventionAction.IGNORE),
             outcome = null,
         )
+    }
+
+    /** When the class a change is about starts: the time it names, else that day's slot for the unit. */
+    fun changeStart(change: ScheduleChange, slots: List<com.jarvis.app.data.local.CachedSlot>, now: ZonedDateTime): ZonedDateTime? {
+        val time =
+            change.time
+                ?: slots
+                    .filter { it.courseCode.equals(change.unit, ignoreCase = true) && it.weekday == change.date.dayOfWeek.value - 1 }
+                    .mapNotNull { runCatching { java.time.LocalTime.parse(it.startTime) }.getOrNull() }
+                    .minOrNull()
+                ?: return null
+        return change.date.atTime(time).atZone(now.zone)
     }
 
     // --- the morning brief ------------------------------------------------------------------
