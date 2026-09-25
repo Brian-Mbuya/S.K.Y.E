@@ -77,8 +77,12 @@ data class Row(
     val tentative: Boolean = false,
 )
 
-/** One message Jarvis read, as the HEARD section shows it. */
-data class Heard(val id: String, val kind: String, val summary: String, val source: String, val time: String, val text: String, val via: String)
+/**
+ * One message Jarvis read, as the HEARD section shows it. HEARD is the log, not a second
+ * place to decide: [outcome] says what became of the word ("on your home", "accepted",
+ * "replaced", "expired"), and the card itself is where he answers it.
+ */
+data class Heard(val id: String, val kind: String, val summary: String, val source: String, val time: String, val text: String, val via: String, val outcome: String = "")
 
 /** The watch at a glance: chosen, linked, what it reads. */
 data class WatchTile(val chosen: Boolean = false, val linked: Boolean = false, val battery: Int? = null, val hr: Int? = null, val canLink: Boolean = false)
@@ -99,7 +103,15 @@ data class Alert(
     /** Set on an intervention: the buttons under the card. */
     val actions: List<InterventionAction> = emptyList(),
     val intervention: Boolean = false,
-)
+    /** How loud: a change he must act on soon is shown open at the top of both pages, never folded. */
+    val urgency: Urgency = Urgency.NORMAL,
+    /** Why it is here and this loud ([com.jarvis.app.brain.Consequence]): for "why", never the message. */
+    val why: List<String> = emptyList(),
+) {
+    /** A timetable change he must act on soon: open under the ring, on HOME and on the JARVIS page. */
+    val pressing: Boolean
+        get() = intervention && action == Intervention.TYPE_CHANGE && urgency >= Urgency.HIGH
+}
 
 /** A Wi-Fi the phone has dwelt on, waiting for one tap to be a place. */
 data class NewPlace(val ssid: String, val minutes: Long, val hasFix: Boolean)
@@ -185,6 +197,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private var workouts: List<com.jarvis.app.data.local.WorkoutRow> = emptyList()
     private var heardRows: List<com.jarvis.app.data.local.HeardMessage> = emptyList()
     private var maybes: List<com.jarvis.app.data.local.ScheduleChangeRow> = emptyList()
+    /** Every word about a class from yesterday on, by id: what became of each, for HEARD. */
+    private var words: Map<Long, com.jarvis.app.data.local.ScheduleChangeRow> = emptyMap()
     private var health: List<Pair<String, String>> = emptyList()
 
     private suspend fun auth() = "Bearer ${container.settings.token.first()}"
@@ -235,6 +249,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList()).filter {
                 it.kind == com.jarvis.app.brain.ScheduleChange.Kind.EVENT.name && it.time != null && it.date >= now.toLocalDate().toString()
             }
+        words = runCatching { db.scheduleChangeDao().from(now.toLocalDate().minusDays(1).toString()) }.getOrDefault(emptyList()).associateBy { it.id }
         val recoveryLog =
             listOf(EventType.RECOVERY_ESCALATED, EventType.RECOVERY_VERIFIED, EventType.RECOVERY_CLEARED).flatMap { t ->
                 runCatching { db.eventDao().ofType(t, nowMs - 24L * 60 * 60_000L) }.getOrDefault(emptyList())
@@ -493,6 +508,19 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         return rows.sortedWith(compareBy<Row> { it.at == null }.thenBy { it.at })
     }
 
+    /** What became of a word that raised a card, in two words. */
+    private fun outcomeOf(ref: String?): String {
+        val id = ref?.takeIf { it.startsWith("change:") }?.removePrefix("change:")?.toLongOrNull() ?: return ""
+        return when (words[id]?.status) {
+            com.jarvis.app.data.local.ScheduleChangeRow.PROPOSED -> "waiting on you"
+            com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED -> "accepted"
+            com.jarvis.app.data.local.ScheduleChangeRow.IGNORED -> "ignored"
+            com.jarvis.app.data.local.ScheduleChangeRow.SUPERSEDED -> "replaced by a later word"
+            com.jarvis.app.data.local.ScheduleChangeRow.EXPIRED -> "expired unanswered"
+            else -> ""
+        }
+    }
+
     /** What Jarvis read, newest first — only what needed or said something. */
     private fun heardLines(now: ZonedDateTime): List<Heard> {
         val clock = DateTimeFormatter.ofPattern("HH:mm")
@@ -511,6 +539,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     time = java.time.Instant.ofEpochMilli(h.at).atZone(now.zone).format(clock),
                     text = h.text,
                     via = h.via,
+                    outcome = outcomeOf(h.ref),
                 )
             }
     }
@@ -580,9 +609,14 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     /** The interventions that speak, then the nudges from the phone's own rules. */
     private fun buildAlerts(ctx: JarvisContext): List<Alert> {
+        // An event read off a group for today is its "maybe" row in TODAY, with Add / Ignore
+        // there: the same question as a card as well would be asked twice.
+        val today = ctx.now.toLocalDate().toString()
+        val maybeToday = maybes.filter { it.date == today }.map { "change:${it.id}" }.toSet()
         val interventions =
             ctx.interventions
                 .filter { it.speaks && it.type != Intervention.TYPE_BRIEF && it.id !in dismissed && answered[it.id] == null && !(it.type == Intervention.TYPE_CLASS && it.status in HERO_STATES.map { s -> s.name }) && !(it.type == Intervention.TYPE_ROUTINE && it.level < 3) }
+                .filter { it.id !in maybeToday }
                 .map {
                     Alert(
                         id = it.id,
@@ -592,9 +626,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                         warn = it.urgency == Urgency.HIGH || it.urgency == Urgency.URGENT,
                         actions = it.actions.filter { a -> a != InterventionAction.DISMISS },
                         intervention = true,
+                        urgency = it.urgency,
+                        why = it.why,
                     )
                 }
-                .sortedBy { if (it.action == Intervention.TYPE_CHANGE) 0 else 1 }
+                // The change he must act on soonest first, then the other changes, then the rest.
+                .sortedWith(compareBy<Alert>({ if (it.action == Intervention.TYPE_CHANGE) 0 else 1 }, { -it.urgency.ordinal }))
         // A nag repeats every half hour; the screen shows it once, the latest —
         // and only while it is still true (a 01:28 bedtime nag is not news at 09:06).
         val nowMs = ctx.now.toInstant().toEpochMilli()

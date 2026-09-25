@@ -172,7 +172,7 @@ data class ScheduleChangeRow(
     val source: String,
     val excerpt: String,
     val confidence: Double,
-    /** proposed / accepted / ignored. */
+    /** proposed / accepted / ignored — or superseded (a later word replaced it) / expired (its class was over unanswered). */
     val status: String,
     val createdAt: Long,
     val decidedAt: Long?,
@@ -181,6 +181,12 @@ data class ScheduleChangeRow(
         const val PROPOSED = "proposed"
         const val ACCEPTED = "accepted"
         const val IGNORED = "ignored"
+
+        /** A later word about the same class and day replaced it before he answered (2026-09-25). */
+        const val SUPERSEDED = "superseded"
+
+        /** Its class came and went while it waited for an answer: history, not a card (2026-09-25). */
+        const val EXPIRED = "expired"
     }
 }
 
@@ -198,12 +204,27 @@ interface ScheduleChangeDao {
     @Query("SELECT * FROM schedule_changes WHERE unit = :unit AND kind = :kind AND date = :date AND status != 'ignored'")
     suspend fun allSame(unit: String, kind: String, date: String): List<ScheduleChangeRow>
 
+    /** Every word about this unit's day, in any state: what a new one repeats, replaces or contradicts. */
+    @Query("SELECT * FROM schedule_changes WHERE unit = :unit AND date = :date ORDER BY createdAt")
+    suspend fun about(unit: String, date: String): List<ScheduleChangeRow>
+
+    /** Every word about a day from [fromDate] on, in any state — the cards and their history. */
+    @Query("SELECT * FROM schedule_changes WHERE date >= :fromDate ORDER BY createdAt")
+    suspend fun from(fromDate: String): List<ScheduleChangeRow>
+
+    /** Proposals about days before [date]: their class is over, so they are history. */
+    @Query("UPDATE schedule_changes SET status = 'expired', decidedAt = :at WHERE status = 'proposed' AND date < :date")
+    suspend fun expireBefore(date: String, at: Long): Int
+
     @Query("SELECT * FROM schedule_changes WHERE id = :id") suspend fun byId(id: Long): ScheduleChangeRow?
 
     @Query("UPDATE schedule_changes SET status = :status, decidedAt = :at WHERE id = :id")
     suspend fun decide(id: Long, status: String, at: Long)
 
     @Query("DELETE FROM schedule_changes WHERE createdAt < :beforeMillis") suspend fun prune(beforeMillis: Long)
+
+    /** Words about days long gone: kept a while for "what changed", then let go. */
+    @Query("DELETE FROM schedule_changes WHERE date < :beforeDate") suspend fun pruneBefore(beforeDate: String)
 }
 
 @Entity(tableName = "workouts")

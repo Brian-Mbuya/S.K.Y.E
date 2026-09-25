@@ -29,6 +29,9 @@ object Deliveries {
     fun decide(rec: Reconciled, owed: Boolean, policy: () -> PolicyVerdict): Delivery {
         val iv = rec.intervention
         if (iv.resolved || !iv.speaks) return Delivery(false, null, null)
+        // LOW is a card he sees when he looks, never a push (2026-09-25): a change for next
+        // Thursday has nothing to ask of him today. It is pushed when it grows louder.
+        if (iv.urgency == Urgency.LOW) return Delivery(false, null, null)
         if (!rec.notify && !owed) return Delivery(false, null, null)
         val v = policy()
         return when (v.verdict) {

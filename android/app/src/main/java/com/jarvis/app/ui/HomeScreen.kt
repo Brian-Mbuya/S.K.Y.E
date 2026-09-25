@@ -84,6 +84,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.JarvisApp
 import com.jarvis.app.brain.ExerciseLine
 import com.jarvis.app.brain.InterventionAction
+import com.jarvis.app.brain.Urgency
 import com.jarvis.app.data.sync.Reachability
 import com.jarvis.app.data.sync.ServerFeatures
 import com.jarvis.app.sensors.Money
@@ -315,6 +316,8 @@ fun HomeContent(state: HomeUiState, systems: List<SystemItem>, actions: HomeActi
 
             // A decision waits on him (a proposal, an adjustment); anything else Jarvis noticed is a hunch.
             val waiting = needs(state, systems)
+            // A change he must act on soon is never folded: open, here, with its answers.
+            waiting.pressing.forEach { alert -> AlertRow(alert, onAnswer = { actions.answer(alert, it) }) { actions.dismiss(alert) } }
             val hunches = waiting.hunches
             if (hunches.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
@@ -420,6 +423,11 @@ class HomeFocus {
 
 /** Everything that waits on him, split the way the home screen shows it ([needs]). */
 internal data class Waiting(
+    /**
+     * A timetable change he must act on soon ([Alert.pressing]): never folded, it is shown
+     * open under the ring on both pages, and it is not counted again in NEEDS YOU.
+     */
+    val pressing: List<Alert>,
     /** Alerts that ask for a decision (a proposal, an adjustment). */
     val decisions: List<Alert>,
     /** Everything else Jarvis noticed — one line, the rest a tap away. */
@@ -434,10 +442,11 @@ internal data class Waiting(
 
 /** NEEDS YOU, worked out once for every surface that shows it: the JARVIS page and the launcher's HOME. */
 internal fun needs(state: HomeUiState, systems: List<SystemItem>): Waiting {
-    val (decisions, hunches) = state.alerts.partition { alert -> alert.actions.any { it == InterventionAction.ACCEPT || it == InterventionAction.ADJUST } }
+    val (pressing, rest) = state.alerts.partition { it.pressing }
+    val (decisions, hunches) = rest.partition { alert -> alert.actions.any { it == InterventionAction.ACCEPT || it == InterventionAction.ADJUST } }
     val broken = state.health.map { (check, problem) -> SystemItem("health:$check", healthTitle(check), problem.replaceFirstChar { it.uppercase() } + ".") }
     val count = systems.size + broken.size + decisions.size + (if (state.newPlace != null) 1 else 0)
-    return Waiting(decisions, hunches, systems + broken, count, needsSummary(decisions.size, systems.size + broken.size, state.newPlace != null))
+    return Waiting(pressing, decisions, hunches, systems + broken, count, needsSummary(decisions.size, systems.size + broken.size, state.newPlace != null))
 }
 
 /** The Dell link as the rail says it: DELL, LOCAL, ALONE (a normal day), or NO LINK — and its colour. */
@@ -895,8 +904,8 @@ private fun Bar(label: String, pace: Pace, band: String) {
 // --- alerts and proposals -------------------------------------------------------------------
 
 @Composable
-private fun AlertRow(alert: Alert, onAnswer: (InterventionAction) -> Unit, onDismiss: () -> Unit) {
-    val tint = if (alert.warn) JarvisColors.Warn else if (alert.intervention) JarvisColors.Accent else JarvisColors.Danger
+internal fun AlertRow(alert: Alert, onAnswer: (InterventionAction) -> Unit, onDismiss: () -> Unit) {
+    val tint = if (alert.urgency == Urgency.URGENT) JarvisColors.Danger else if (alert.warn) JarvisColors.Warn else if (alert.intervention) JarvisColors.Accent else JarvisColors.Danger
     Column(
         Modifier.fillMaxWidth()
             .padding(top = 8.dp)
@@ -1187,7 +1196,7 @@ private fun HeardRow(h: Heard) {
         Column(Modifier.weight(1f)) {
             Text(h.summary, fontSize = 14.sp, lineHeight = 19.sp, color = JarvisColors.Text)
             Text(
-                listOfNotNull(h.source.takeIf { it.isNotBlank() }, h.time, "read by the Dell".takeIf { h.via == "model" }).joinToString(" · "),
+                listOfNotNull(h.source.takeIf { it.isNotBlank() }, h.time, "read by the Dell".takeIf { h.via == "model" }, h.outcome.takeIf { it.isNotBlank() }).joinToString(" · "),
                 fontSize = 10.5.sp,
                 fontFamily = JarvisType.Data,
                 color = JarvisColors.TextFaint,

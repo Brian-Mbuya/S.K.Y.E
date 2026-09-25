@@ -111,8 +111,10 @@ object MessageIntake {
         var summary = ""
         var ref: String? = null
 
+        val refs = mutableListOf<String>()
         if (notices.isNotEmpty()) {
-            apply(app, notices, title, text, today, nowMs, done, notes)
+            apply(app, notices, title, text, today, nowMs, done, notes, refs)
+            ref = refs.firstOrNull()
             val top = notices.first()
             kind =
                 when (top.action) {
@@ -126,6 +128,13 @@ object MessageIntake {
             val confirmed = MessageReader.confirmation(line, slots, units, now, history)
             val event = if (confirmed == null) MessageReader.event(line, units, now) else null
             val moved = if (confirmed == null && event?.event == null && !pasted) followUpMovedAnEvent(app, line, today, nowMs) else null
+            // "COSC 434 venue TBA": no room to propose, but he should not just walk to the usual one.
+            val unsettledWhat = if (confirmed == null && event?.event == null && moved == null) Consequence.unsettled(line.text) else null
+            val unsettled =
+                unsettledWhat?.let {
+                    val unit = ClassChanges.unitOf(line.text, units) ?: ClassChanges.unitOf(title, units)
+                    unit?.let { u -> Consequence.occurrence(u, slots, now, com.jarvis.app.capture.CaptureParser.parse(text, today, units)?.date) }
+                }
             when {
                 confirmed != null -> {
                     kind = MessageReader.Kind.CONFIRM
@@ -138,7 +147,16 @@ object MessageIntake {
                     kind = MessageReader.Kind.EVENT
                     summary = event.summary
                     ref = event.ref
-                    ClassChangeIntake.propose(app, event.event)?.let { done += event.summary }
+                    val p = ClassChangeIntake.propose(app, event.event, nowMs)
+                    if (p.carded) done += event.summary else summary = p.line(today).also { notes += it }
+                }
+                unsettled != null && unsettledWhat != null -> {
+                    kind = MessageReader.Kind.CHANGE
+                    val day = if (unsettled.start.toLocalDate() == today) "" else " " + unsettled.start.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH)
+                    summary = "${unsettled.code}$day ${"%02d:%02d".format(unsettled.start.hour, unsettled.start.minute)}: $unsettledWhat not settled yet"
+                    ref = "class:${unsettled.code}:${unsettled.start.toLocalDate()}"
+                    EventLog.record(db, EventType.CLASS_UNSETTLED, ref, mapOf("by" to (line.sender ?: line.convoTitle), "in" to line.convoTitle, "what" to unsettledWhat, "text" to line.text.take(80)), at = nowMs)
+                    notes += summary
                 }
                 moved != null -> {
                     val (day, name) = moved
@@ -170,7 +188,7 @@ object MessageIntake {
             }
             SensorWorker.enqueue(app)
             Log.i(TAG, "captured from message: ${done.joinToString(" · ")}")
-        } else if (kind == MessageReader.Kind.CONFIRM) {
+        } else if (kind == MessageReader.Kind.CONFIRM || kind == MessageReader.Kind.CHANGE) {
             SensorWorker.enqueue(app)
         }
         if (notes.isNotEmpty()) Log.i(TAG, "read: ${notes.joinToString(" · ")}")
@@ -200,7 +218,18 @@ object MessageIntake {
     }
 
     /** The notices [MessageIntel] found, each created as what it is. */
-    private suspend fun apply(app: JarvisApp, notices: List<MessageIntel.Notice>, title: String, text: String, today: LocalDate, nowMs: Long, done: MutableList<String>, notes: MutableList<String>) {
+    private suspend fun apply(
+        app: JarvisApp,
+        notices: List<MessageIntel.Notice>,
+        title: String,
+        text: String,
+        today: LocalDate,
+        nowMs: Long,
+        done: MutableList<String>,
+        notes: MutableList<String>,
+        /** The cards it raised ("change:12"), so HEARD can say what became of the word. */
+        refs: MutableList<String>,
+    ) {
         val container = app.container
         val db = container.database
         val zone = ZoneId.systemDefault()
@@ -216,11 +245,20 @@ object MessageIntake {
                 MessageIntel.Action.NOTE -> notes += n.title
                 MessageIntel.Action.SCHEDULE_CHANGE -> {
                     val change = n.change
-                    if (change != null) {
-                        ClassChangeIntake.propose(app, change)?.let { done += it.headline.removeSuffix("?") }
-                    } else if (!scheduleHandled) {
-                        ClassChangeIntake.handle(app, title, text, today)?.let { done += it.headline.removeSuffix("?") }
-                        scheduleHandled = true
+                    val proposed =
+                        when {
+                            change != null -> ClassChangeIntake.propose(app, change, nowMs)
+                            !scheduleHandled -> ClassChangeIntake.handle(app, title, text, today, nowMs).also { scheduleHandled = true }
+                            else -> null
+                        }
+                    // A card is something done; a word that changed nothing is said back, and why.
+                    proposed?.let { p ->
+                        if (p.carded) {
+                            done += p.line(today)
+                            refs += "change:${p.id}"
+                        } else {
+                            notes += p.line(today)
+                        }
                     }
                 }
                 MessageIntel.Action.ASSESSMENT -> {
@@ -337,8 +375,12 @@ object MessageIntake {
                 "cancel", "move", "venue" -> if (unit != null && unit in unitsOf(app) && meetsOn(app, unit, date ?: today)) {
                     val k = when (out.kind.lowercase(Locale.ROOT)) { "cancel" -> ScheduleChange.Kind.CANCELLED; "move" -> ScheduleChange.Kind.MOVED; else -> ScheduleChange.Kind.VENUE }
                     if (k != ScheduleChange.Kind.MOVED || time != null) {
-                        ClassChangeIntake.propose(app, ScheduleChange(k, unit, date ?: today, time, out.venue, source, heard.text.take(160), out.confidence.coerceAtMost(0.7)))
-                        kind = MessageReader.Kind.CHANGE
+                        val p = ClassChangeIntake.propose(app, ScheduleChange(k, unit, date ?: today, time, out.venue, source, heard.text.take(160), out.confidence.coerceAtMost(0.7)))
+                        // A reading that changed nothing (said already, a class over) stays out of HEARD's list.
+                        if (p.carded) {
+                            kind = MessageReader.Kind.CHANGE
+                            ref = "change:${p.id}"
+                        }
                     }
                 }
                 "event" -> if (time != null) {
