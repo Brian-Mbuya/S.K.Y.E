@@ -54,6 +54,11 @@ class ReminderReceiver : BroadcastReceiver() {
         // Snooze — with or without a page. Classes and deadlines stay
         // notifications.
         if (kind == "reminder") {
+            // In class nothing rings (2026-09-25): the wrist buzzes and says it, the shade keeps it.
+            if (ClassMode.inClassNow(context)) {
+                ClassMode.quietReminder(context, id, title, body)
+                return
+            }
             AlarmService.ring(context, id, title, body, AlarmService.MODE_ALARM)
             return
         }

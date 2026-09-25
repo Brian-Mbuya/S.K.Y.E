@@ -189,6 +189,17 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
     // --- the drawer: 0 closed, 1 open, anything between is a finger on the glass ----------
     val drawer = remember { Animatable(0f) }
     val drawerShown by remember { derivedStateOf { drawer.value > 0.001f } }
+    // The drawer is composed ahead of time and kept (off-screen when closed): composing ~35
+    // icons as the finger started the swipe was the stutter at the start of every pull.
+    var drawerReady by remember { mutableStateOf(false) }
+    LaunchedEffect(apps.isNotEmpty()) {
+        if (apps.isNotEmpty() && !drawerReady) {
+            delay(1200)
+            drawerReady = true
+        }
+    }
+    // Bumped on each close, so the drawer opens on its first page again.
+    var closes by remember { mutableIntStateOf(0) }
     var showHidden by remember { mutableStateOf(false) }
     var wantSearch by remember { mutableStateOf(false) }
     val searchFocus = remember { FocusRequester() }
@@ -204,7 +215,10 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
         showHidden = false
         wantSearch = false
         if (told.saved == null) capture.onTextChange("")
-        scope.launch { if (animated) drawer.animateTo(0f, CLOSE_SPRING) else drawer.snapTo(0f) }
+        scope.launch {
+            if (animated) drawer.animateTo(0f, CLOSE_SPRING) else drawer.snapTo(0f)
+            closes++
+        }
     }
 
     // Opened from the drawer, the app grows out of its icon; the drawer folds away behind it.
@@ -248,7 +262,10 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
         }
     }
 
-    val actions =
+    // One set of actions for the life of the screen — each lambda reads the current state — so an
+    // icon is not recomposed every time anything on the home screen changes.
+    val dockNow by rememberUpdatedState(dockApps)
+    val actions = remember {
         AppActions(
             open = { entry, from ->
                 AppCatalog.launch(context, entry, from, view)
@@ -263,7 +280,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                 hidden = if (hide) hidden + entry.key else hidden - entry.key
                 AppCatalog.setHidden(context, hidden)
             },
-            pinned = { entry -> dockApps.any { it.key == entry.key } },
+            pinned = { entry -> dockNow.any { it.key == entry.key } },
             hidden = { entry -> entry.key in hidden },
             badge = { entry -> badges[entry.packageName] ?: 0 },
             shortcuts = { entry -> AppCatalog.shortcuts(context, entry, shortcutPx) },
@@ -274,6 +291,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
             info = { entry -> AppCatalog.details(context, entry) },
             uninstall = { entry -> AppCatalog.uninstall(context, entry) },
         )
+    }
 
     // Up pulls the drawer with the finger; down is the shade (or the search). HOME and the dock only:
     // on the JARVIS page a vertical swipe scrolls the day.
@@ -351,6 +369,10 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                             scope.launch { pager.animateScrollToPage(JARVIS_PAGE) }
                         },
                         onOpenSettings = onOpenSettings,
+                        onSpeak = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            com.jarvis.app.speech.Voice.sayStatus(context)
+                        },
                         modifier =
                             Modifier.fillMaxSize()
                                 .statusBarsPadding()
@@ -367,7 +389,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
             HomeBottom(HOME_PAGES, pager.currentPage, dockApps, actions, onDrawer = { openDrawer() }, onSearch = { openDrawer(search = true) }, modifier = homeDrag)
         }
 
-        if (drawerShown) {
+        if (drawerReady || drawerShown) {
             val matched = remember(told.text, drawerApps) { found(drawerApps, told.text).isNotEmpty() }
             AppDrawer(
                 apps = drawerApps,
@@ -394,13 +416,15 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                 onFocused = {},
                 showHidden = showHidden,
                 onShowHidden = { showHidden = it },
+                resetKey = closes,
                 modifier =
                     Modifier.fillMaxSize()
                         .drawBehind { drawRect(JarvisColors.Background.copy(alpha = 0.94f * drawer.value.coerceIn(0f, 1f))) }
                         .graphicsLayer {
                             val p = drawer.value.coerceIn(0f, 1f)
                             alpha = p
-                            translationY = (1f - p) * travel * 0.35f
+                            // Closed, it waits below the screen — composed, drawn nowhere, touched by nothing.
+                            translationY = if (p <= 0.001f) size.height else (1f - p) * travel * 0.35f
                         }
                         // A tap on the drawer's empty space stays in the drawer — it only puts the keyboard
                         // away — and never reaches the home screen under it, even while the swipe is off.

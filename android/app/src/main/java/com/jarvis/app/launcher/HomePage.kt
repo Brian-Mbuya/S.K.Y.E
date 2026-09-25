@@ -1,7 +1,9 @@
 package com.jarvis.app.launcher
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -55,6 +57,7 @@ import com.jarvis.app.ui.theme.JarvisType
  *  - FOR NOW: the apps he opens at this hour, on this kind of day, here.
  * The dock and the search sit under it, owned by the launcher, on both pages.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomePage(
     state: HomeUiState,
@@ -66,6 +69,8 @@ fun HomePage(
     onJarvis: (needs: Boolean) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    /** A hold on the ring: where things stand, said out loud. */
+    onSpeak: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val waiting = needs(state, systems)
@@ -94,7 +99,7 @@ fun HomePage(
                             center = middle,
                         )
                     }
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onJarvis(false) },
+                    .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onLongClick = onSpeak, onClick = { onJarvis(false) }),
             ) {
                 Core(state.nextUp, state.ring, state.readLine, onAnswer, ringSize = ring)
             }

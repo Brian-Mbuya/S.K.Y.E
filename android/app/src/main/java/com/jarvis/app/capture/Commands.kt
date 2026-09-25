@@ -20,6 +20,9 @@ sealed interface Command {
     /** "what's next" — read only. */
     data object WhatsNext : Command { override val tier = CommandTier.READ }
 
+    /** "status", "brief me" — where things stand, said out loud (2026-09-25). Read only. */
+    data object Status : Command { override val tier = CommandTier.READ }
+
     /** "snooze" — the reminder ringing, or the alert on show. */
     data object Snooze : Command { override val tier = CommandTier.WRITE }
 
@@ -60,6 +63,7 @@ object Commands {
     private val TRAILING = Regex("""\s*(?:please|thanks|thank you)?[.!?]*$""")
     private val HAS_TIME = Regex("""\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b\d{1,2}:\d{2}\b|\b(?:today|tonight|tomorrow|morning|afternoon|evening|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""")
 
+    private val STATUS = Regex("""^(?:status(?: report)?|brief me|briefing|how(?:'s| is) my day\??|what'?s my status\??|good morning(?: jarvis)?)$""")
     private val WHATS_NEXT = Regex("""^(?:what'?s|whats|what is)\s+next\??$|^next\??$|^what now\??$""")
     private val SNOOZE = Regex("""^snooze(?:\s+(?:it|that|this))?$|^not now$""")
     private val DONE = Regex("""^(?:done|i'?m done|did it|i'?m going|going)$""")
@@ -87,6 +91,7 @@ object Commands {
         val s = normalize(line)
         if (s.isEmpty()) return Command.Capture(line.trim())
         if (WHATS_NEXT.matches(s)) return Command.WhatsNext
+        if (STATUS.matches(s)) return Command.Status
         if (SNOOZE.matches(s)) return Command.Snooze
         if (DONE.matches(s)) return Command.Done
         for (t in TIMER) {
@@ -124,6 +129,7 @@ object Commands {
                 put("tier", JsonPrimitive(c.tier.name))
                 when (c) {
                     Command.WhatsNext -> put("command", JsonPrimitive("whats_next"))
+                    Command.Status -> put("command", JsonPrimitive("status"))
                     Command.Snooze -> put("command", JsonPrimitive("snooze"))
                     Command.Done -> put("command", JsonPrimitive("done"))
                     Command.FindWatch -> put("command", JsonPrimitive("find_watch"))
@@ -149,6 +155,7 @@ object Commands {
         fun int(k: String): Int? = (o[k] as? JsonPrimitive)?.intOrNull
         return when (str("command")) {
             "whats_next" -> Command.WhatsNext
+            "status" -> Command.Status
             "snooze" -> Command.Snooze
             "done" -> Command.Done
             "find_watch" -> Command.FindWatch

@@ -4,6 +4,13 @@ The top section is what ships as the "What's new" release notes for the next
 wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
+## Get ready, class mode, and a voice (2026-09-25)
+- "Get ready" now reaches you when it's time to start preparing, not only "Time to leave". It used to wait whenever you were busy on the phone, so it never showed.
+- The watch buzzes for Jarvis's alerts and your reminders, not just the wake alarm, and shows what each one is. It uses the same buzz as "find my watch", the command confirmed on your watch.
+- Class mode: during a class your phone goes to vibrate by itself and back to ring when the class ends (only if Jarvis switched it). Reminders don't ring in class: the watch buzzes and the shade keeps them quietly. Jarvis's own alerts arrive silently. Settings → ALARMS → Class mode.
+- Jarvis speaks, using your phone's own offline voice (British if the phone has it). You get a short morning brief when you turn off the wake alarm (the day's classes, a CAT coming up, battery, money). Hold the ring on HOME, or type "status", for a status report. Pressing alerts are said in your earbuds, never in class. Turn it off in Settings → ALARMS → Jarvis speaks.
+- The home screen is smoother: the ring and top bar no longer redraw every frame, the background texture draws in one pass, and the app drawer is ready before you swipe up.
+
 ## Jarvis Home (2026-09-25)
 - Your home screen feels like a real home screen now. Your wallpaper shows, with the time, the ring around what's next, and FOR NOW: the apps you usually open at this hour, in this place. The whole day is one swipe right, on Jarvis's page.
 - Swipe up anywhere for every app. The drawer follows your finger and shows your apps in pages side to side, like One UI, with a dash for each page. The apps you use most come first, or A to Z if you prefer.

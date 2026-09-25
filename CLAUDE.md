@@ -228,6 +228,15 @@ re-litigate them:
   stays true until redrawn: the face is the week's classes, rooms and tests, with the clock's
   corner kept clear; the lock picture (opt-in; off clears it back to his wallpaper) is today,
   what's next and the week's tests. Nothing live (battery, leave now, money) is baked in.
+- **Class mode and Jarvis's voice (2026-09-25).** Brian: "make sure not to ring when in class … just
+  buzz since I'm always wearing it … make him more like fictional Jarvis before the GPU". In class
+  (the state machine, the fused reading, or today's timetable less a skipped class) the ringer goes to
+  vibrate (back to ring only if Jarvis switched it and it is untouched), his reminders buzz the wrist
+  instead of ringing, and Jarvis's alerts post to a silent channel. The wrist's buzz is FIND_WATCH, the
+  only verified command. "Get ready" is HIGH so it is not held behind a game. **Spoken output moved
+  ahead of v4 at his ask:** the phone's offline TTS says fixed templates (`brain/Briefing`) at three
+  moments (morning brief after the wake alarm, a status report on request, pressing alerts in his
+  earbuds), never in class. Voice *input* and a wake word stay v4.
 - **Full Context Mode is ADR 0012, status *proposed* (2026-09-15).** Until Brian
   accepts it the 7D boundary is unchanged: no upload mode permits raw content.
   Do not widen `app/context/policy.py` ahead of that decision; when it is
@@ -348,7 +357,8 @@ re-litigate them:
   the Sunday weekly review, money forward (runway, Fuliza as a deadline) and the revision-gap
   heads-up before a CAT; then the launcher as a home (v8: HOME + the JARVIS page, One UI's
   paged drawer, gestures, shortcuts, badges, FOR NOW), the week as the watch face, and today on the lock
-  screen. 397 JVM tests; see
+  screen; then class mode, "get ready" that lands, the wrist buzzing for every alert, and a voice.
+  403 JVM tests; see
   `docs/INTELLIGENCE_SUBSTRATE.md` and ADR 0013. **Device run still owed.**
 - **v4:** voice, earbud triggers, Windows OS agent, local Qwen3, proactivity.
 
