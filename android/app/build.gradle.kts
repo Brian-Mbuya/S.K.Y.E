@@ -76,6 +76,12 @@ android {
     }
 }
 
+// Room writes each version's schema here (app/schemas/<db>/<version>.json), kept in the
+// repo: the shape every migration is written against and tested from.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 // The screen renderings are pictures, not checks: they run only when asked
 // (`-Pscreens`, the Screens workflow), so the ordinary test run stays quick.
 tasks.withType<Test>().configureEach {
