@@ -62,9 +62,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -676,7 +678,7 @@ private fun BigButton(label: String, primary: Boolean, modifier: Modifier = Modi
         modifier
             .height(44.dp)
             .clip(RoundedCornerShape(3.dp))
-            .then(if (primary) Modifier.background(JarvisColors.Accent) else Modifier.border(1.dp, JarvisColors.Hairline, RoundedCornerShape(3.dp)))
+            .then(if (primary) Modifier.background(JarvisColors.Accent) else Modifier.background(JarvisColors.Background.copy(alpha = 0.45f)).border(1.dp, JarvisColors.Hairline, RoundedCornerShape(3.dp)))
             .clickable { onClick() },
         contentAlignment = Alignment.Center,
     ) {
@@ -686,12 +688,12 @@ private fun BigButton(label: String, primary: Boolean, modifier: Modifier = Modi
 
 /** What Jarvis noticed, one line: the first hunch and its reason a tap away; the rest behind "+N". */
 @Composable
-internal fun HunchLine(first: Alert, open: Boolean, more: Int, onToggle: () -> Unit) {
+internal fun HunchLine(first: Alert, open: Boolean, more: Int, onWallpaper: Boolean = false, onToggle: () -> Unit) {
     Row(
         Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(3.dp))
-            .background(JarvisColors.Surface)
-            .border(1.dp, JarvisColors.HairlineSoft, RoundedCornerShape(3.dp))
+            .clip(RoundedCornerShape(if (onWallpaper) 14.dp else 3.dp))
+            .background(if (onWallpaper) JarvisColors.Background.copy(alpha = 0.62f) else JarvisColors.Surface)
+            .border(1.dp, if (onWallpaper) JarvisColors.Text.copy(alpha = 0.1f) else JarvisColors.HairlineSoft, RoundedCornerShape(if (onWallpaper) 14.dp else 3.dp))
             .clickable { onToggle() }
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -711,13 +713,20 @@ internal fun HunchLine(first: Alert, open: Boolean, more: Int, onToggle: () -> U
 
 /** NEEDS YOU · N — what only he can decide or switch on, folded to one line. */
 @Composable
-internal fun NeedsYouLine(count: Int, open: Boolean, what: String, onToggle: () -> Unit) {
+internal fun NeedsYouLine(count: Int, open: Boolean, what: String, onWallpaper: Boolean = false, onToggle: () -> Unit) {
+    // On his wallpaper the words keep a shadow and more ink, so they read on any picture.
+    val shadow = if (onWallpaper) Shadow(Color.Black.copy(alpha = 0.7f), Offset(0f, 1.5f), 6f) else null
     Row(Modifier.fillMaxWidth().padding(top = 10.dp).clickable { onToggle() }.padding(vertical = 8.dp, horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).rotate(45f).border(1.5.dp, JarvisColors.Warn))
         Spacer(Modifier.width(10.dp))
-        Text("NEEDS YOU · $count", fontSize = 12.sp, fontFamily = JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Warn)
+        Text("NEEDS YOU · $count", style = TextStyle(fontSize = 12.sp, fontFamily = JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Warn, shadow = shadow))
         Spacer(Modifier.weight(1f))
-        Text(if (open) "fold" else what, fontSize = 13.sp, color = JarvisColors.TextFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            if (open) "fold" else what,
+            style = TextStyle(fontSize = 13.sp, color = if (onWallpaper) JarvisColors.Text.copy(alpha = 0.82f) else JarvisColors.TextFaint, shadow = shadow),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -970,7 +979,7 @@ fun HudButton(label: String, primary: Boolean, onClick: () -> Unit) {
         color = if (primary) JarvisColors.OnAccent else JarvisColors.Text,
         modifier =
             Modifier.clip(RoundedCornerShape(3.dp))
-                .then(if (primary) Modifier.background(JarvisColors.Accent) else Modifier.border(1.dp, JarvisColors.Hairline, RoundedCornerShape(3.dp)))
+                .then(if (primary) Modifier.background(JarvisColors.Accent) else Modifier.background(JarvisColors.Background.copy(alpha = 0.45f)).border(1.dp, JarvisColors.Hairline, RoundedCornerShape(3.dp)))
                 .clickable { onClick() }
                 .padding(horizontal = 16.dp, vertical = 10.dp),
     )

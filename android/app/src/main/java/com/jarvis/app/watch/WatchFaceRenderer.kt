@@ -1,5 +1,6 @@
 package com.jarvis.app.watch
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -7,30 +8,51 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
+import com.jarvis.app.brain.ClockCorner
 import com.jarvis.app.brain.FaceModel
+import com.jarvis.app.brain.FaceRow
 import com.jarvis.app.brain.WatchFace
+import com.jarvis.app.notifications.NotificationChannels
 import java.io.File
 
 /**
- * Paints a [FaceModel] as the Watch 5 Max's 240 × 296 custom background (§17
- * step 1), in the instrument look of `scripts/watch/make_jarvis_face.py`:
- * graphite, hairlines, coral only for the frame's brackets, the live dot and the
- * leave time. The middle band stays clear — the watch draws its clock there.
+ * Paints a [FaceModel] as the Watch 5 Max's 240 × 296 custom background (v2,
+ * 2026-09-25), in the phone's techy orange: a warm-black ground, a hairline
+ * frame with orange brackets, the data face for what is measured.
  *
- * Getting it onto the wrist today is one share: oraimo health → Watch faces →
- * Custom → this image. Jarvis pushing it on its own waits on JieLi RCSP
+ * oraimo's custom dial draws its own clock over the picture, top right or
+ * bottom right — so that corner stays empty, and "JARVIS · WEEK OF 05 OCT"
+ * sits beside it. The week's classes take the rest, one line each, sized down
+ * until every one fits (never cut off); the week's tests are marked, and said
+ * again at the foot.
+ *
+ * Getting it onto the wrist is one share: oraimo health → Watch faces → Custom
+ * → this image. Jarvis pushing it on its own waits on JieLi RCSP
  * (docs/JARVIS_ON_WATCH.md), which is not in this build.
  */
 object WatchFaceRenderer {
     // The v7 palette (techy orange): the same tokens as the phone's theme.
-    private const val GRAPHITE = 0xFF070605.toInt()
-    private const val CORAL = 0xFFFF7A1A.toInt()
+    private const val GROUND = 0xFF070605.toInt()
+    private const val ORANGE = 0xFFFF7A1A.toInt()
+    private const val ORANGE_HOT = 0xFFFFA24D.toInt()
     private const val HAIRLINE = 0xFF3A2C22.toInt()
     private const val TEXT = 0xFFF5EEE7.toInt()
-    private const val MUTED = 0xFF8A8076.toInt()
+    private const val MUTED = 0xFFABA197.toInt()
+    private const val FAINT = 0xFF8A8076.toInt()
 
-    @Volatile private var lastSaved: FaceModel? = null
+    private const val PREFS = "jarvis_face"
+
+    /** The corner oraimo's clock takes: this much of the width, this much of the height. */
+    const val CLOCK_W = 124f
+    const val CLOCK_H = 112f
+
+    private const val MARGIN = 22f
+
+    /** Largest to smallest: the first size at which every class fits is the one used. */
+    private val SIZES = listOf(14f, 13f, 12f, 11f)
 
     /** [words] and [data] are the phone's faces (Chakra Petch, Share Tech Mono); the platform's stand in without them. */
     fun render(m: FaceModel, words: Typeface = Typeface.SANS_SERIF, data: Typeface = Typeface.MONOSPACE): Bitmap {
@@ -38,63 +60,179 @@ object WatchFaceRenderer {
         val h = WatchFace.HEIGHT.toFloat()
         val bmp = Bitmap.createBitmap(WatchFace.WIDTH, WatchFace.HEIGHT, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(GRAPHITE)
+        c.drawColor(GROUND)
+        frame(c, w, h)
+
+        fun paint(size: Float, color: Int, face: Typeface = data, bold: Boolean = false, right: Boolean = false) =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = color
+                textSize = size
+                typeface = Typeface.create(face, if (bold) Typeface.BOLD else Typeface.NORMAL)
+                textAlign = if (right) Paint.Align.RIGHT else Paint.Align.LEFT
+                letterSpacing = if (face == data) 0.06f else 0f
+            }
+
+        // Beside the clock: who, and which week (so a face from last week says so).
+        val top = m.corner == ClockCorner.TOP_RIGHT
+        val band = if (top) 0f else h - CLOCK_H
+        c.drawCircle(MARGIN + 3f, band + 33f, 3.5f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ORANGE })
+        c.drawText("JARVIS", MARGIN + 12f, band + 37f, paint(11f, MUTED))
+        c.drawText("WEEK OF", MARGIN, band + 60f, paint(10f, FAINT))
+        c.drawText(m.week.removePrefix("WEEK OF ").trim(), MARGIN, band + 83f, paint(19f, TEXT, words, bold = true))
+
+        // The week: everything but the clock's band, full width.
+        val area = if (top) RectF(MARGIN, CLOCK_H + 10f, w - MARGIN, h - MARGIN) else RectF(MARGIN, MARGIN, w - MARGIN, h - CLOCK_H - 8f)
+        val tests = m.tests.take(MAX_TESTS)
+        val fit = fit(m.rows, tests.size, area, data)
+        val size = fit.size
+        val line = size * LINE
+        val cw = paint(size, TEXT).measureText("0")
+        val unitCols = (m.rows.maxOfOrNull { it.unit.length } ?: 3).coerceAtLeast(3)
+        val timeX = area.left + 4 * cw
+        val unitX = area.left + 10 * cw
+        val venueX = unitX + (unitCols + 1) * cw
+        val venueCols = ((area.right - venueX) / cw).toInt().coerceAtLeast(0)
+        var y = area.top + size
+        if (fit.rows.isEmpty()) {
+            c.drawText("NO CLASSES THIS WEEK", area.left, y, paint(12f, MUTED))
+        }
+        val hair = Paint().apply {
+            color = HAIRLINE
+            strokeWidth = 1f
+        }
+        fit.rows.forEachIndexed { i, r ->
+            if (r.day.isNotEmpty() && i > 0) c.drawLine(area.left, y - size - 1f, area.right, y - size - 1f, hair)
+            if (r.day.isNotEmpty()) c.drawText(r.day, area.left, y, paint(size, ORANGE))
+            c.drawText(r.time, timeX, y, paint(size, TEXT))
+            c.drawText(r.unit, unitX, y, paint(size, if (r.test) ORANGE_HOT else TEXT, bold = r.test))
+            if (venueCols > 0) c.drawText(r.venue.take(venueCols), venueX, y, paint(size, MUTED))
+            // A test that day: a mark in the margin, where the eye starts the line.
+            if (r.test) c.drawCircle(area.left - 8f, y - size * 0.35f, 2.5f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ORANGE })
+            y += line
+        }
+        if (fit.more > 0) {
+            c.drawText("+${fit.more} MORE", area.left, y, paint(size, FAINT))
+        }
+        // The week's tests at the foot, in the accent.
+        var ty = area.bottom - (tests.size - 1) * size * TEST_LINE
+        for (t in tests) {
+            c.drawText(t, area.left, ty, paint(size * 0.95f, ORANGE))
+            ty += size * TEST_LINE
+        }
+        return bmp
+    }
+
+    private const val LINE = 1.34f
+    private const val TEST_LINE = 1.3f
+    private const val MAX_TESTS = 2
+
+    /** The classes drawn, the text size, and how many did not fit (said as "+N MORE"). */
+    private data class Fit(val rows: List<FaceRow>, val size: Float, val more: Int)
+
+    /**
+     * The largest size at which every class fits the area — height, and the
+     * widest line's width. At the smallest, whatever still does not fit is
+     * counted rather than cut mid-line.
+     */
+    private fun fit(rows: List<FaceRow>, tests: Int, area: RectF, face: Typeface): Fit {
+        fun capacity(size: Float): Int {
+            val testH = if (tests > 0) tests * size * TEST_LINE + 6f else 0f
+            return ((area.height() - testH) / (size * LINE)).toInt().coerceAtLeast(1)
+        }
+        val unitCols = (rows.maxOfOrNull { it.unit.length } ?: 3).coerceAtLeast(3)
+        val venueCols = rows.maxOfOrNull { it.venue.length } ?: 0
+        val chars = 10 + unitCols + 1 + venueCols
+        for (size in SIZES) {
+            val cw = Paint().apply {
+                textSize = size
+                typeface = face
+                letterSpacing = 0.06f
+            }.measureText("0")
+            if (rows.size <= capacity(size) && chars * cw <= area.width()) return Fit(rows, size, 0)
+        }
+        val size = SIZES.last()
+        val cap = capacity(size)
+        return if (rows.size <= cap) Fit(rows, size, 0) else Fit(rows.take(cap - 1), size, rows.size - (cap - 1))
+    }
+
+    private fun frame(c: Canvas, w: Float, h: Float) {
         val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-        // The frame: a hairline box, coral brackets at the corners.
         val inset = 10f
         line.color = HAIRLINE
         line.strokeWidth = 1f
         c.drawRoundRect(RectF(inset, inset, w - inset, h - inset), 10f, 10f, line)
-        line.color = CORAL
+        line.color = ORANGE
         line.strokeWidth = 2f
         val arm = 18f
         for ((x, y, dx, dy) in listOf(Quad(inset, inset, 1f, 1f), Quad(w - inset, inset, -1f, 1f), Quad(inset, h - inset, 1f, -1f), Quad(w - inset, h - inset, -1f, -1f))) {
             c.drawLine(x, y, x + dx * arm, y, line)
             c.drawLine(x, y, x, y + dy * arm, line)
         }
-        val mono = data
-        fun text(s: String, x: Float, y: Float, size: Float, color: Int, face: Typeface = mono, bold: Boolean = false, right: Boolean = false) {
-            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                this.color = color
-                textSize = size
-                typeface = Typeface.create(face, if (bold) Typeface.BOLD else Typeface.NORMAL)
-                textAlign = if (right) Paint.Align.RIGHT else Paint.Align.LEFT
-                letterSpacing = if (face == mono) 0.08f else 0f
-            }
-            c.drawText(s, x, y, p)
-        }
-        // The kicker, with the live dot.
-        val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (m.alert) CORAL else MUTED }
-        c.drawCircle(26f, 33f, 3.5f, dot)
-        text(m.kicker, 36f, 37f, 11f, MUTED)
-        text(m.status, w - 22f, 56f, 10f, if (m.alert) CORAL else MUTED, right = true)
-        // What is next — above the clock band.
-        text(m.nextTitle, 22f, 80f, 18f, TEXT, words, bold = true)
-        text(m.nextDetail, 22f, 98f, 11f, MUTED, data)
-        m.leave?.let { text(it, 22f, 206f, 14f, CORAL, bold = true) }
-        // The day arc along the foot: how much of the waking day has gone.
-        line.color = HAIRLINE
-        line.strokeWidth = 3f
-        c.drawLine(22f, 236f, w - 22f, 236f, line)
-        line.color = CORAL
-        c.drawLine(22f, 236f, 22f + (w - 44f) * m.dayProgress.toFloat(), 236f, line)
-        if (m.footer.isNotBlank()) text(m.footer, 22f, 260f, 10f, MUTED)
-        return bmp
     }
+
+    // --- keeping it, sharing it ---------------------------------------------------------
 
     /** Where the face is kept: the app's cache, shared through the FileProvider. */
     fun file(context: Context): File = File(File(context.cacheDir, "watch").apply { mkdirs() }, "jarvis_face.png")
 
-    /** Redraw the face if what it says has changed; true when a new image was written. */
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Where he put the clock in oraimo's editor; the face keeps that corner clear. */
+    fun corner(context: Context): ClockCorner =
+        runCatching { ClockCorner.valueOf(prefs(context).getString("corner", null) ?: ClockCorner.TOP_RIGHT.name) }.getOrDefault(ClockCorner.TOP_RIGHT)
+
+    fun setCorner(context: Context, corner: ClockCorner) {
+        prefs(context).edit().putString("corner", corner.name).apply()
+    }
+
+    /**
+     * Redraw the face if what it says has changed — a new week, a timetable
+     * change, an accepted room — and remember that it has, across restarts, so
+     * [nudgeIfDue] can say so once. True when a new image was written.
+     */
     fun refresh(context: Context, m: FaceModel): Boolean {
-        if (m == lastSaved && file(context).exists()) return false
+        val key = m.toString().hashCode()
         val f = file(context)
+        if (prefs(context).getInt("key", 0) == key && f.exists()) return false
         val words = runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, com.jarvis.app.R.font.chakra_petch_bold) }.getOrNull() ?: Typeface.SANS_SERIF
         val data = runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, com.jarvis.app.R.font.share_tech_mono_regular) }.getOrNull() ?: Typeface.MONOSPACE
         runCatching { f.outputStream().use { render(m, words, data).compress(Bitmap.CompressFormat.PNG, 100, it) } }.getOrElse { return false }
-        lastSaved = m
+        prefs(context).edit().putInt("key", key).putBoolean("pending", true).apply()
         return true
     }
+
+    /**
+     * The face on his wrist is a picture he shared; when the one Jarvis has drawn
+     * says something different, one quiet notification says so — in the day,
+     * once, never more than daily — and a tap shares it. Only once he uses the
+     * face ([markShared]) or has a watch linked.
+     */
+    fun nudgeIfDue(context: Context, hour: Int, watchLinked: Boolean, nowMs: Long = System.currentTimeMillis()) {
+        val p = prefs(context)
+        if (!p.getBoolean("pending", false)) return
+        if (!(watchLinked || p.getLong("shared_at", 0L) > 0L)) return
+        if (hour !in 8..20 || nowMs - p.getLong("nudged_at", 0L) < 20 * 60 * 60_000L) return
+        val open = PendingIntent.getActivity(context, 0x4A46, shareIntent(context), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n =
+            NotificationCompat.Builder(context, NotificationChannels.FACE)
+                .setSmallIcon(com.jarvis.app.R.drawable.ic_stat_jarvis)
+                .setContentTitle("This week's watch face is ready")
+                .setContentText("Your classes and rooms as they stand. Tap to share it to oraimo health → Custom.")
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .build()
+        runCatching { NotificationManagerCompat.from(context).notify(NOTIFY_ID, n) }
+            .onSuccess { p.edit().putLong("nudged_at", nowMs).putBoolean("pending", false).apply() }
+    }
+
+    /** He shared the face: nothing is pending any more, and later ones may be offered. */
+    fun markShared(context: Context) {
+        prefs(context).edit().putLong("shared_at", System.currentTimeMillis()).putBoolean("pending", false).apply()
+        runCatching { NotificationManagerCompat.from(context).cancel(NOTIFY_ID) }
+    }
+
+    private const val NOTIFY_ID = 0x4A46
 
     /** "Share" the face — pick oraimo health, then Watch faces → Custom. */
     fun shareIntent(context: Context): Intent {

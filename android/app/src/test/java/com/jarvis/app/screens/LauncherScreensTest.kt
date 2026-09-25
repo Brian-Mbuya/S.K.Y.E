@@ -138,6 +138,21 @@ class LauncherScreensTest {
             app("Jarvis", "com.jarvis.app", 0xFFFF7A1A, 200),
             app("Carlcare", "com.transsion.carlcare", 0xFF1976D2),
             app("Canva", "com.canva.editor", 0xFF00C4CC),
+            app("Meet", "com.google.android.apps.tachyon", 0xFF00897B),
+            app("Keep", "com.google.android.keep", 0xFFFBBC04),
+            app("Sheets", "com.google.android.apps.docs.editors.sheets", 0xFF0F9D58),
+            app("Slides", "com.google.android.apps.docs.editors.slides", 0xFFF4B400),
+            app("Bolt", "ee.mtakso.client", 0xFF34D186),
+            app("Uber", "com.ubercab", 0xFF000000),
+            app("Equity", "ke.co.equitybank.equitel", 0xFFA32A29),
+            app("My Safaricom", "com.safaricom.mysafaricom", 0xFF4CAF50),
+            app("TikTok", "com.zhiliaoapp.musically", 0xFF111111),
+            app("LinkedIn", "com.linkedin.android", 0xFF0A66C2),
+            app("Snapchat", "com.snapchat.android", 0xFFFFFC00),
+            app("Duolingo", "com.duolingo", 0xFF58CC02),
+            app("Netflix", "com.netflix.mediaclient", 0xFFE50914),
+            app("Termux", "com.termux", 0xFF1E1E1E),
+            app("Tecno Care", "com.transsion.phonemaster", 0xFF00A0E9),
         )
     }
 

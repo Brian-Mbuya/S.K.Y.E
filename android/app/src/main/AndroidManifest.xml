@@ -63,6 +63,8 @@
     <!-- A swipe down on the home screen pulls the notification shade, as on any
          Android home (v8). An ordinary permission; nothing is asked of him. -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- The lock screen's picture, when he turns it on (2026-09-25). Ordinary; nothing is asked. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
     <application
         android:name=".JarvisApp"

@@ -149,7 +149,17 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
     Jarvis, but only through the capture parser and the closed command list
     (`TellLine`), shown before Enter — no new way in.
 
-## Invariants pinned by tests (392 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
+21. **A picture carries only what stays true until it is redrawn.** The watch
+    face and the lock screen's picture are still images the phone or the watch
+    keeps (oraimo draws a clock over the face; the phone draws its clock and
+    notifications over the lock picture). So neither shows anything live: the
+    face is the week's classes with rooms and tests (`WatchFace`), the lock
+    picture is today's classes, what's next and the week's tests (`LockFaces`),
+    both with accepted changes applied. Each is redrawn only when its model
+    changes (fingerprint kept across restarts), and the lock picture is opt-in.
+    Turning it off clears it back to his own wallpaper.
+
+## Invariants pinned by tests (397 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
 
 - Watch: stale watch data is never current; the newest witness wins; connected
   means the link (`WatchFusionTest`); a stale BLE attempt is torn down and
@@ -204,6 +214,11 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
   (`BadgesTest`); the drawer's order, pages and search are stable, and a
   used app wins a tie (`DrawerPagesTest`); a few letters stay an app search,
   a time or a command is a line for Jarvis (`TellLineTest`).
+- Pictures: the face is the whole week and the same all week; accepted rooms,
+  moves, extras and cancellations are on it; tests are marked on their class;
+  unit prefixes go only when all units share one (`WatchFaceTest`). The lock
+  picture is today, the next class day and the week's tests, a test marked only
+  on its own day (`LockFaceTest`).
 - The loop end to end on one Tuesday (`LoopTest`).
 
 ## Honest backlog

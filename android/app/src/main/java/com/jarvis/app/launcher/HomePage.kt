@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -76,14 +77,21 @@ fun HomePage(
             Spacer(Modifier.weight(1f))
             Box(
                 Modifier.fillMaxWidth()
-                    // A soft dark behind the ring, so it reads on any wallpaper.
+                    // A soft dark behind the ring, so it reads on any wallpaper: a disc that fades to
+                    // nothing at its own edge, centred on the ring — never a box with corners.
                     .drawBehind {
-                        drawRect(
+                        val middle = Offset(size.width / 2f, 16.dp.toPx() + ring.toPx() / 2f)
+                        val radius = size.width * 0.62f
+                        drawCircle(
                             Brush.radialGradient(
-                                listOf(JarvisColors.Background.copy(alpha = 0.66f), JarvisColors.Background.copy(alpha = 0.34f), Color.Transparent),
-                                center = center,
-                                radius = size.maxDimension * 0.62f,
+                                0f to JarvisColors.Background.copy(alpha = 0.68f),
+                                0.55f to JarvisColors.Background.copy(alpha = 0.4f),
+                                1f to Color.Transparent,
+                                center = middle,
+                                radius = radius,
                             ),
+                            radius = radius,
+                            center = middle,
                         )
                     }
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onJarvis(false) },
@@ -92,10 +100,10 @@ fun HomePage(
             }
             // One line under it: what waits on him first — it needs him — else what Jarvis noticed.
             when {
-                waiting.count > 0 -> NeedsYouLine(waiting.count, open = false, what = waiting.summary) { onJarvis(true) }
+                waiting.count > 0 -> NeedsYouLine(waiting.count, open = false, what = waiting.summary, onWallpaper = true) { onJarvis(true) }
                 waiting.hunches.isNotEmpty() -> {
                     Spacer(Modifier.height(12.dp))
-                    HunchLine(waiting.hunches.first(), open = false, more = waiting.hunches.size - 1) { onJarvis(false) }
+                    HunchLine(waiting.hunches.first(), open = false, more = waiting.hunches.size - 1, onWallpaper = true) { onJarvis(false) }
                 }
             }
             Spacer(Modifier.weight(1f))

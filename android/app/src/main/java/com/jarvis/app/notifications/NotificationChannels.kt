@@ -31,6 +31,9 @@ object NotificationChannels {
 
     /** The live line in the shade and on the lock screen — what is next — silent (2026-09-23). */
     const val HUD = "jarvis_hud"
+
+    /** "This week's watch face is ready" — once per new face, silent (2026-09-25). */
+    const val FACE = "watch_face"
     private val RETIRED = listOf("alarms", "jarvis", "urgent", "study_plan", "daily_brief", "reviews")
 
     private enum class Sound { NONE, CHIME, SILENT, SILENT_NO_BYPASS }
@@ -49,6 +52,7 @@ object NotificationChannels {
             Def(DEADLINES, "Deadlines", NotificationManager.IMPORTANCE_DEFAULT),
             Def(QUIET, "Jarvis running (watch link)", NotificationManager.IMPORTANCE_MIN, Sound.SILENT_NO_BYPASS),
             Def(HUD, "Jarvis — what's next", NotificationManager.IMPORTANCE_LOW, Sound.SILENT_NO_BYPASS),
+            Def(FACE, "Watch face ready", NotificationManager.IMPORTANCE_LOW, Sound.SILENT_NO_BYPASS),
         )
 
     /** Idempotent: creating an existing channel does not reset the user's choices. */
