@@ -7,8 +7,14 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.jarvis.app.brain.BlockWeek
+import com.jarvis.app.brain.ClassWeek
 import com.jarvis.app.brain.FaceModel
 import com.jarvis.app.brain.InterventionAction
+import com.jarvis.app.brain.MoneyWeek
+import com.jarvis.app.brain.SleepWeek
+import com.jarvis.app.brain.WeekReview
+import com.jarvis.app.brain.WeeklyReview
 import com.jarvis.app.data.sync.ConnectionStatus
 import com.jarvis.app.data.sync.Reachability
 import com.jarvis.app.ui.Alert
@@ -23,6 +29,7 @@ import com.jarvis.app.ui.Ring
 import com.jarvis.app.ui.Row
 import com.jarvis.app.ui.SystemItem
 import com.jarvis.app.ui.WatchTile
+import com.jarvis.app.ui.WeekCard
 import com.jarvis.app.ui.theme.JarvisTheme
 import com.jarvis.app.watch.WatchFaceRenderer
 import java.io.File
@@ -83,7 +90,8 @@ class ScreensTest {
 
     private val classSoon =
         HomeUiState(
-            kicker = "Tue 06 Oct · 15:22 · Hostel · Getting ready",
+            clock = "15:22",
+            kicker = "TUE 06 OCT · HOSTEL · GETTING READY",
             battery = com.jarvis.app.sensors.BatteryReading(0, 60, false),
             watchHr = 71,
             nextUp =
@@ -97,7 +105,7 @@ class ScreensTest {
                     kind = Commitment.Kind.CLASS,
                     actions = listOf(InterventionAction.GOING, InterventionAction.SKIP),
                 ),
-            ring = Ring(0.8f, "18", "TO LEAVE"),
+            ring = Ring(0.8f, "18", "MIN TO LEAVE"),
             alerts =
                 listOf(
                     Alert("n1", "CHARGE_BEFORE_LEAVING", "Charge before you go — 60% won't last to 20:00", "60% now — at your usual 8%/hr about 5% by 20:00, when your last class ends", warn = false),
@@ -143,7 +151,8 @@ class ScreensTest {
         render(
             "home-quiet-evening",
             HomeUiState(
-                kicker = "Tue 06 Oct · 20:12 · Hostel · Studying",
+                clock = "20:12",
+                kicker = "TUE 06 OCT · HOSTEL · STUDYING",
                 battery = com.jarvis.app.sensors.BatteryReading(0, 41, true),
                 watchHr = 64,
                 nextUp = NextUp("NOW", "Revision", "until 21:30", "COSC 472 · CAT Thu", "Seen in study apps since 20:02 — it counts. Then wind down at 21:30.", live = true, kind = Commitment.Kind.ROUTINE),
@@ -160,12 +169,60 @@ class ScreensTest {
             ),
         )
 
+    /** Sunday evening: the week just gone, opened — the review is a sample in his shapes, not his week. */
+    @Test
+    fun `home, sunday evening with the week open`() {
+        val review =
+            WeekReview(
+                from = java.time.LocalDate.of(2026, 10, 4),
+                to = java.time.LocalDate.of(2026, 10, 10),
+                classes = ClassWeek(attended = 8, missed = 1, skipped = 0, late = 2, unseen = 1, missedCodes = listOf("COSC 461")),
+                gym = BlockWeek(2, 3),
+                revision = BlockWeek(4, 6),
+                money = MoneyWeek(1120.0, 1000.0, "shops" to 640.0, listOf("KPLC" to 2000.0)),
+                sleep = SleepWeek(412, 5, 480),
+                moved = "Revision: seen on 4 of 6 days, up from 2 of 6 the week before",
+                ahead = listOf("COSC 472 CAT — Thursday 10:00", "Thursday is the fullest: 3 classes and a deadline", "Dev Club briefing — Wednesday 17:00"),
+            )
+        render(
+            "home-sunday-week",
+            HomeUiState(
+                clock = "18:40",
+                kicker = "SUN 11 OCT · HOSTEL · FREE",
+                battery = com.jarvis.app.sensors.BatteryReading(0, 74, false),
+                watchHr = 66,
+                nextUp = NextUp("TOMORROW", "COSC 461", "08:00", "SRP R403 · 08:00–10:00", "Up at 06:30 — leave by 07:40.", live = false, kind = Commitment.Kind.CLASS),
+                week = WeekCard(WeeklyReview.headline(review), WeeklyReview.lines(review)),
+                today =
+                    listOf(
+                        Row("r1", "20:00", "Revision — COSC 472 CAT Thu", "until 21:30 · when you usually revise", "", fixed = true, at = null, routine = true),
+                        Row("w1", "21:30", "Wind down", "tomorrow ready", "", fixed = true, at = null, routine = true),
+                    ),
+                status = ConnectionStatus(Reachability.ONLINE, staleForMillis = 0L, pendingWrites = 0),
+                watch = WatchTile(chosen = true, linked = true, battery = 71, hr = 66),
+                placeTile = PlaceTile("HOSTEL", 12, "wifi"),
+            ),
+        ) { compose.onNodeWithText("REVIEW").performClick() }
+    }
+
     @Test
     fun `the watch face`() {
         val context = org.robolectric.RuntimeEnvironment.getApplication()
         val words = androidx.core.content.res.ResourcesCompat.getFont(context, com.jarvis.app.R.font.chakra_petch_bold) ?: android.graphics.Typeface.SANS_SERIF
         val data = androidx.core.content.res.ResourcesCompat.getFont(context, com.jarvis.app.R.font.share_tech_mono_regular) ?: android.graphics.Typeface.MONOSPACE
         val face = FaceModel("JARVIS · TUE 06", "PHONE 60%", false, "COSC 464", "16:00 · SRP B01A", "LEAVE 15:40", 0.56, "TODAY KSH 180 / 300")
-        save("watch-face", WatchFaceRenderer.render(face, words, data))
+        val image = WatchFaceRenderer.render(face, words, data)
+        save("watch-face", image)
+        // On the wrist the watch draws its own clock in the clear band; a stand-in shows the whole.
+        val onWrist = image.copy(Bitmap.Config.ARGB_8888, true)
+        val clock =
+            android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFFF5EEE7.toInt()
+                textSize = 58f
+                typeface = words
+                textAlign = android.graphics.Paint.Align.CENTER
+            }
+        Canvas(onWrist).drawText("15:22", onWrist.width / 2f, 168f, clock)
+        save("watch-face-on-wrist", onWrist)
     }
 }

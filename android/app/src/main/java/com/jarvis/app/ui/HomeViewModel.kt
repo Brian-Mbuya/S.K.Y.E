@@ -105,6 +105,9 @@ data class Alert(
 data class NewPlace(val ssid: String, val minutes: Long, val hasFix: Boolean)
 
 data class HomeUiState(
+    /** "15:22" — the clock at the edge of the rail. */
+    val clock: String = "",
+    /** "TUE 06 OCT · HOSTEL · GETTING READY" — the rail's line under it ([Headlines.kicker]). */
     val kicker: String = "",
     val battery: BatteryReading? = null,
     /** Live heart rate off the watch, for the top telemetry when it is reading. */
@@ -150,7 +153,12 @@ data class HomeUiState(
     val ring: Ring? = null,
     /** What the watchdog could not fix by itself, as (check, what is wrong) — for the SYSTEMS card. */
     val health: List<Pair<String, String>> = emptyList(),
+    /** Sunday evening: the week just gone, as one line and the review under it ([com.jarvis.app.brain.WeeklyReview]). */
+    val week: WeekCard? = null,
 )
+
+/** The week in one line ("Classes 9/10 · Gym 2/3 · …") and the review a tap under it. */
+data class WeekCard(val headline: String, val lines: List<String>)
 
 /**
  * The one screen, rendered from [JarvisContext] (pre-LLM upgrade §1, §7).
@@ -319,7 +327,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val candidate = candidates.firstOrNull()
         _state.value =
             _state.value.copy(
-                kicker = Headlines.kicker(now, ctx.place) + " · " + RoutineEngine.label(ctx.state).uppercase(),
+                clock = now.format(DateTimeFormatter.ofPattern("HH:mm")),
+                kicker = Headlines.kicker(now, ctx.place, RoutineEngine.label(ctx.state)),
                 battery = ctx.battery,
                 // Telemetry shows a pulse only while it still describes him (≤20 min old).
                 watchHr = ctx.freshHeartRate,
@@ -350,6 +359,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 placeTile = PlaceTile(ctx.place, ctx.fix?.accuracyM, if (ctx.place == null) "unknown" else ""),
                 ring = ring(ctx, commitments),
                 health = health,
+                week =
+                    ctx.lastWeek
+                        ?.takeIf { com.jarvis.app.brain.WeeklyReview.isReviewTime(now) }
+                        ?.let { WeekCard(com.jarvis.app.brain.WeeklyReview.headline(it), com.jarvis.app.brain.WeeklyReview.lines(it)) },
                 status =
                     ConnectionStatus.from(
                         rows = statusRows,
@@ -516,7 +529,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             val leave = cls.leaveAt.takeIf { it.isAfter(now) }
             val target = leave ?: cls.start
             val mins = java.time.Duration.between(now, target).toMinutes().coerceAtLeast(0)
-            return Ring((1f - mins / 90f).coerceIn(0f, 1f), mins.toString(), if (leave != null) "TO LEAVE" else "TO START")
+            return Ring((1f - mins / 90f).coerceIn(0f, 1f), mins.toString(), if (leave != null) "MIN TO LEAVE" else "MIN TO START")
         }
         val live = commitments.firstOrNull { it.isLive(now) && it.kind == Commitment.Kind.CLASS }
         if (live != null && live.end != null) {

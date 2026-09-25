@@ -497,14 +497,21 @@ object Headlines {
         return "Then " + sameDay.joinToString(", ") { "${lower(phrase(it))} at ${it.start.withZoneSameInstant(now.zone).format(CLOCK)}" } + "."
     }
 
-    /** "SUNDAY · 10:26 · HOSTEL" — the kicker above the headline. */
-    fun kicker(now: ZonedDateTime, place: String?): String =
+    /**
+     * "SUN 20 SEP · HOSTEL · GETTING READY" — the rail under the clock: the day,
+     * the place, what he is doing. The clock stands on its own line at the edge;
+     * this line has the width to itself, so nothing in it is cut short (v7 first
+     * rendered with the clock in it, and "Getting ready" read "GE…").
+     */
+    fun kicker(now: ZonedDateTime, place: String?, doing: String? = null): String =
         listOfNotNull(
-                now.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH).uppercase(Locale.ENGLISH),
-                now.format(CLOCK),
+                now.format(RAIL_DAY).uppercase(Locale.ENGLISH),
                 place?.uppercase(Locale.ROOT)?.replace('_', ' '),
+                doing?.takeIf { it.isNotBlank() }?.uppercase(Locale.ENGLISH),
             )
             .joinToString(" · ")
+
+    private val RAIL_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE dd MMM", Locale.ENGLISH)
 
     private val WORDS = listOf("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 

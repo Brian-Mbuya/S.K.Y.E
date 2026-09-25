@@ -106,6 +106,11 @@ data class JarvisContext(
     val nextActivity: ActivityForecast? = null,
     /** What Jarvis holds in mind, by kind, with how strongly ([Memory.beliefs]) — filled for the model boundary. */
     val memory: List<Belief> = emptyList(),
+    // --- the week ([WeeklyReview]) — on the phone only: its "ahead" names his calendar ---
+    /** The last complete week (Sunday to Saturday) against its plan, what moved, and the week ahead's pressure. */
+    val lastWeek: WeekReview? = null,
+    /** This week so far. */
+    val thisWeek: WeekReview? = null,
 ) {
     val gymLive: Boolean
         get() = routineToday.any { it.key == "gym" && it.end != null && !it.start.isAfter(now) && it.end.isAfter(now) }

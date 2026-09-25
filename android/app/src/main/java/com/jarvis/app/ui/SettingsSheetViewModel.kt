@@ -56,6 +56,10 @@ data class SettingsSheetState(
     // what Jarvis has learned, and from how much
     val learned: List<String> = emptyList(),
     val eventCount: Int = 0,
+    // the week: the one just gone, and this one so far ([com.jarvis.app.brain.WeeklyReview])
+    val lastWeek: List<String> = emptyList(),
+    val lastWeekLabel: String = "",
+    val thisWeek: List<String> = emptyList(),
     // the watch, behind its seam
     val watchLabel: String = "",
     // connection
@@ -331,7 +335,20 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
                     com.jarvis.app.brain.ResponseModel.summary(com.jarvis.app.brain.ResponseModel.episodes(events, zone, now)) +
                     accuracy + relations
             val count = runCatching { db.eventDao().count() }.getOrDefault(0)
-            _state.update { it.copy(learned = learned, eventCount = count, watchLabel = container.watch.label) }
+            // The week, from the same context the home screen reads.
+            val ctx = runCatching { container.context.build(java.time.ZonedDateTime.now(zone)) }.getOrNull()
+            val lastWeek = ctx?.lastWeek
+            val span = java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH)
+            _state.update {
+                it.copy(
+                    learned = learned,
+                    eventCount = count,
+                    watchLabel = container.watch.label,
+                    lastWeek = lastWeek?.let { w -> com.jarvis.app.brain.WeeklyReview.lines(w) }.orEmpty(),
+                    lastWeekLabel = lastWeek?.let { w -> "${w.from.format(span)} – ${w.to.format(span)}" }.orEmpty(),
+                    thisWeek = ctx?.thisWeek?.let { w -> com.jarvis.app.brain.WeeklyReview.lines(w) }.orEmpty(),
+                )
+            }
         }
     }
 

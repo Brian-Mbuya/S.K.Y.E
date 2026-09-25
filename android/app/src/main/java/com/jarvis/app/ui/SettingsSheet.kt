@@ -430,6 +430,21 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 }
             }
 
+            // --- the week: the one just gone against its plan, and this one so far ----------
+            Group("WEEK", state.lastWeekLabel.ifBlank { "not enough yet" }, open = open["WEEK"] == true, onToggle = { open["WEEK"] = open["WEEK"] != true }) {
+                if (state.lastWeek.isEmpty() && state.thisWeek.isEmpty()) {
+                    Text("Nothing seen yet — the review fills in from the classes, gym, revision, M-Pesa and nights the phone keeps.", fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextFaint)
+                }
+                if (state.lastWeek.isNotEmpty()) {
+                    Text("LAST WEEK", fontSize = 11.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 2.dp, bottom = 2.dp))
+                    state.lastWeek.forEach { line -> Text(line, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 3.dp)) }
+                }
+                if (state.thisWeek.isNotEmpty()) {
+                    Text("THIS WEEK SO FAR", fontSize = 11.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
+                    state.thisWeek.forEach { line -> Text(line, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 3.dp)) }
+                }
+            }
+
             // --- what Jarvis has learned -------------------------------------------------
             Group("LEARNED", "${state.eventCount} events", open = open["LEARNED"] == true, onToggle = { open["LEARNED"] = open["LEARNED"] != true }) {
                 state.learned.forEach { line ->

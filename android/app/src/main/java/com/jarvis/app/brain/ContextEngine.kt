@@ -72,6 +72,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
 
         // --- derived, first: the changes he accepted bend the timetable everywhere ---------
         val changes = runCatching { db.scheduleChangeDao().accepted(now.toLocalDate().toString()) }.getOrDefault(emptyList())
+        // The weekly review looks back two weeks: the changes that bent those.
+        val pastChanges = runCatching { db.scheduleChangeDao().accepted(now.toLocalDate().minusDays(21).toString()) }.getOrDefault(changes)
         val proposed = runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList())
         val todaySlots = ClassChanges.apply(slots, now.toLocalDate(), changes)
 
@@ -130,7 +132,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val busyByDay = (reminderBusy.keys + calendarBusy.keys).associateWith { d -> reminderBusy[d].orEmpty() + calendarBusy[d].orEmpty() }
         // How revision really goes, from the days already judged (§5.5): when he actually
         // revises is where the planner puts it, when that time is free.
-        val revisionHabit = runCatching { Recurring.habit(db.eventDao().ofType(EventType.BLOCK_JUDGED, nowMs - 120L * 86_400_000L), now.zone) }.getOrNull()
+        val judged = runCatching { db.eventDao().ofType(EventType.BLOCK_JUDGED, nowMs - 120L * 86_400_000L) }.getOrDefault(emptyList())
+        val revisionHabit = runCatching { Recurring.habit(judged, now.zone) }.getOrNull()
         val plan = PlanInputs(focus, choreDoneOn, gymDoneDates, assessmentsAhead, busyByDay, revisionAt = revisionHabit?.usualWindow?.first)
         val plannedToday =
             RoutinePlanner.day(
@@ -186,11 +189,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
 
         // --- money -----------------------------------------------------------------------
         val budgets = store.budgets.first()
-        val money =
-            if (store.isEnabled(Sensor.MPESA)) {
-                val ledger = runCatching { db.ledgerDao().since(nowMs - 60L * 24 * 60 * 60_000L) }.getOrDefault(emptyList())
-                if (ledger.isEmpty()) null else Money.summary(ledger, now, budgets)
-            } else null
+        val ledger = if (store.isEnabled(Sensor.MPESA)) runCatching { db.ledgerDao().since(nowMs - 60L * 24 * 60 * 60_000L) }.getOrDefault(emptyList()) else null
+        val money = ledger?.takeIf { it.isNotEmpty() }?.let { Money.summary(it, now, budgets) }
 
         // --- derived ---------------------------------------------------------------------
         val travel = runCatching { db.travelDao().recent() }.getOrDefault(emptyList())
@@ -340,7 +340,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 )
             }
         val stateLog = runCatching { db.eventDao().ofType(EventType.INTERVENTION_STATE, nowMs - 120L * 86_400_000L) }.getOrDefault(emptyList())
-        val gymHabit = runCatching { Forecasts.routine(classLog + stateLog, db.workoutDao().recent(120), now.zone) }.getOrNull()
+        val workouts = runCatching { db.workoutDao().recent(120) }.getOrDefault(emptyList())
+        val gymHabit = runCatching { Forecasts.routine(classLog + stateLog, workouts, now.zone) }.getOrNull()
         // --- sessions: the day as stretches (§10), and what usually comes next ---------------
         val (sessions, nextActivity) =
             runCatching {
@@ -374,7 +375,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 )
             }.getOrDefault(emptyList())
 
-        return JarvisContext(
+        val ctx = JarvisContext(
             now = now,
             place = resolved?.place,
             placeAt = resolved?.at,
@@ -420,6 +421,12 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             predictionAccuracy = accuracy,
             sessions = sessions,
             nextActivity = nextActivity,
+        )
+        // --- the week: the one just gone against its plan, and this one so far ---------------
+        val week = WeekInputs(now.zone, now.toLocalDate(), slots, pastChanges, classLog, stateLog + judged, workouts, routine, ledger, budgets, watchNights)
+        return ctx.copy(
+            lastWeek = runCatching { WeeklyReview.lastWeek(week, com.jarvis.app.ui.Headlines.upcoming(ctx), now) }.getOrNull()?.takeIf { !it.empty },
+            thisWeek = runCatching { WeeklyReview.thisWeek(week) }.getOrNull()?.takeIf { !it.empty },
         )
     }
 
