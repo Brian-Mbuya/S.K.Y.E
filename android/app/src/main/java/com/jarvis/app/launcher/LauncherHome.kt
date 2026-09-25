@@ -402,6 +402,14 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                             alpha = p
                             translationY = (1f - p) * travel * 0.35f
                         }
+                        // A tap on the drawer's empty space stays in the drawer — it only puts the keyboard
+                        // away — and never reaches the home screen under it, even while the swipe is off.
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = {
+                                keyboard?.hide()
+                                focusManager.clearFocus()
+                            })
+                        }
                         .then(drawerDrag),
             )
             // Opened from the search: the cursor goes in the field, and only then the keyboard.
