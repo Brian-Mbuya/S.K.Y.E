@@ -210,7 +210,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 fix = fix,
                 spots = spots,
                 habitOf = { slot -> Forecasts.habit(departures, slot.code, slot.start) },
-                departedAtOf = { id -> classLog.filter { it.refId == id && EventFields.string(it, "state") == ClassState.TRAVELLING.name }.minOfOrNull { it.at } },
+                departedAtOf = { id -> classLog.filter { it.refId == id && EventFields.string(it, "state") == ClassState.TRAVELLING.name }.minByOrNull { it.at }?.let { Forecasts.departedAt(it) } },
                 attendanceOf = { code -> Forecasts.attendance(Forecasts.record(classLog, code)) },
             )
         val partial =

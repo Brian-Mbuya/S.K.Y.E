@@ -182,4 +182,22 @@ class ForecastsTest {
         assertTrue(Forecasts.confidence(1000, 0) <= 0.95)
         assertEquals(1, Forecasts.mad(listOf(15, 17, 18, 20)))
     }
+
+    @Test
+    fun `a departure is when he started moving, not when a tick noticed`() {
+        val tick = tue(5, 15, 45).toInstant().toEpochMilli()
+        val stillHome = tue(5, 15, 30).toInstant().toEpochMilli()
+        val walking = tue(5, 15, 41).toInstant().toEpochMilli()
+        assertEquals(walking to "motion", Forecasts.leftAt(tick, stillHome, "WALKING" to walking))
+        // Motion before the last tick that still had him at home was a walk round the house.
+        assertEquals(tick to "tick", Forecasts.leftAt(tick, stillHome, "WALKING" to tue(5, 15, 20).toInstant().toEpochMilli()))
+        // Standing still is not leaving; and no motion reading at all leaves the tick.
+        assertEquals(tick to "tick", Forecasts.leftAt(tick, stillHome, "STATIONARY" to walking))
+        assertEquals(tick to "tick", Forecasts.leftAt(tick, stillHome, null))
+        // The habit reads the refined time where a row has it, the tick where it does not.
+        val start = tue(5, 16, 0)
+        val refined = EventRow(at = tick, type = EventType.CLASS_STATE, refId = "class:COSC 464:${start.toLocalDate()}", context = EventLog.json(mapOf("state" to "TRAVELLING", "start" to start.toInstant().toEpochMilli(), "leftAt" to walking)), outcome = null)
+        assertEquals(19, Forecasts.departures(listOf(refined)) { startOf(it) }.single().leadMinutes)
+        assertEquals(15, Forecasts.departures(listOf(refined.copy(context = EventLog.json(mapOf("state" to "TRAVELLING", "start" to start.toInstant().toEpochMilli()))))) { startOf(it) }.single().leadMinutes)
+    }
 }

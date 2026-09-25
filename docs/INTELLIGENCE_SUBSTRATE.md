@@ -59,34 +59,39 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
    its state moves on — and a tick that held anything books an exact wake-up
    five minutes on, so the word lands when the game ends, not at the next
    quarter-hour. Before this, a held alert was lost for good.
-6. **Forecasts move when Jarvis speaks, never facts.** A habitual late start
+6. **A departure is when he started moving.** The tick that notices a move
+   can be fifteen minutes after it; a TRAVELLING row now records `leftAt`,
+   Activity Recognition's start of motion when it falls after the last tick
+   that still had him at the old place (`Forecasts.leftAt`, basis named), so
+   habits, the arrival ETA and the ledger's verdicts are not biased late.
+7. **Forecasts move when Jarvis speaks, never facts.** A habitual late start
    brings the "get ready" forward (≤ 20 min); the leave time stays the plan.
    Past his usual departure and still home, the alert gets louder before the
    plan's "leave now".
-7. **Every guess is scored.** `PredictionLedger` writes CREATED → CONFIRMED /
+8. **Every guess is scored.** `PredictionLedger` writes CREATED → CONFIRMED /
    WRONG per kind; LEARNED shows each kind's hit rate.
-8. **Memory is derived, not stored.** Beliefs are recomputed from windowed
+9. **Memory is derived, not stored.** Beliefs are recomputed from windowed
    evidence each time; a pattern's confidence halves every 21 days unseen, so a
    dropped habit fades and weak evidence never hardens into a fact.
-9. **Associations are said as associations.** Spearman over ≥ 14 shared days,
+10. **Associations are said as associations.** Spearman over ≥ 14 shared days,
    |ρ| ≥ 0.4 and |t| ≥ 2.1, with the numbers, ending "— an association, not a
    cause." Nothing medical is inferred. A day's spend is counted as his budget
    counts it (reversals netted, one-offs out) and only on days the ledger holds
    a message — a gap in the SMS history is not a day he spent nothing.
-10. **Self-healing is bounded.** At most three tries an hour per recovery with a
+11. **Self-healing is bounded.** At most three tries an hour per recovery with a
     doubling backoff, verified by the problem being gone, escalated at most
     every six hours, cleared when it goes away. Nothing retries for ever.
-11. **The model boundary carries no raw data.** `toJson()` has no Wi-Fi name,
+12. **The model boundary carries no raw data.** `toJson()` has no Wi-Fi name,
     no coordinates, no message text (pinned by `SurfacesTest`), and keeps
     observed, inferred (`assessment`), predicted (`predicted`), `sessions` and
     `memory` apart.
-12. **One day on every surface.** The home screen, the wrist, the widget and
+13. **One day on every surface.** The home screen, the wrist, the widget and
     the watch face read `Headlines.upcoming(ctx)`, whose today is the
     context's replanned `routineToday` — a moved block shows where it went and
     why — and lead with the same commitment (`Headlines.lead`). Until
     2026-09-24 each surface planned today afresh, no replan reached them, and
     the face picked its own "next" (a class or nothing, never the gym).
-13. **A window is a window.** Usage minutes "in the last 30 min" are cut from
+14. **A window is a window.** Usage minutes "in the last 30 min" are cut from
     the usage events (`sensors/UsageWindow`); `queryUsageStats` had returned
     the day's whole bucket, so every half-hour figure was minutes since about
     03:00 and study looked continuous from mid-morning. Readings carry
@@ -94,12 +99,12 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
     front (for attention) is the one in front in the last minute, however long
     ago it opened — not the last one opened in ten minutes, which missed any
     game longer than that.
-14. **No Room schema change in this pass.** The database still falls back to a
+15. **No Room schema change in this pass.** The database still falls back to a
     destructive migration; a schema change would wipe the event log the whole
     loop learns from. New state lives in events (new type strings), DataStore
     keys and in-memory values.
 
-## Invariants pinned by tests (352 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
+## Invariants pinned by tests (353 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
 
 - Watch: stale watch data is never current; the newest witness wins; connected
   means the link (`WatchFusionTest`); a stale BLE attempt is torn down and
