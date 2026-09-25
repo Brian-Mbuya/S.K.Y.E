@@ -99,7 +99,7 @@ class WatchLinkService : Service() {
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
                 .setShowWhen(false)
-                .setColor(0xFFFF2E4D.toInt())
+                .setColor(0xFFFF7A1A.toInt())
                 .setContentIntent(open)
                 .build()
         }

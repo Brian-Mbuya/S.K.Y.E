@@ -82,6 +82,37 @@ data class JarvisContext(
     val assessment: Assessment = Assessment.unknown(),
     /** Walking minutes between his named places, off the map ([PlaceAreas.priors]). */
     val travelPriors: Map<Pair<String, String>, Int> = emptyMap(),
+    /** The app in front, a call, audio, the ringer — what the attention read uses. Stays on the phone. */
+    val device: DeviceSignals = DeviceSignals(),
+    /** Whether now is a useful time to speak ([AttentionModel]), with its evidence. */
+    val attention: Assessed<AttentionState> = Assessed(AttentionState.INTERRUPTIBLE, 0.0, Provenance.INFERRED),
+    // --- predicted: forecasts, never facts (§5) -------------------------------------
+    /** Where he will probably go next from here ([Predictor.nextPlace]); null on thin evidence. */
+    val nextPlace: Predictor.PlacePrediction? = null,
+    /** How the gym block tends to go, from its own record. */
+    val gymHabit: RoutineHabit? = null,
+    /** His calendars' events, next two weeks — on the phone only: not in [toJson], not sent to the Dell. */
+    val calendar: List<CalendarEvent> = emptyList(),
+    /** Today's revision block against the sittings the phone saw ([Recurring]). */
+    val revision: RevisionToday? = null,
+    /** How revision tends to go — seen, how late, how long, when — from the days judged. */
+    val revisionHabit: RoutineHabit? = null,
+    /** The revision days judged lately, as (day, seen) ([Recurring.days]). */
+    val revisionDays: List<Pair<java.time.LocalDate, Boolean>> = emptyList(),
+    /** How each kind of prediction has fared against reality. */
+    val predictionAccuracy: List<Accuracy> = emptyList(),
+    // --- sessions: the day as stretches, not events (§10) -----------------------------
+    /** Last night and today, as sessions (sleep, trips, classes, gym, study). */
+    val sessions: List<Session> = emptyList(),
+    /** What he will probably do next, from the sequence of his sessions. */
+    val nextActivity: ActivityForecast? = null,
+    /** What Jarvis holds in mind, by kind, with how strongly ([Memory.beliefs]) — filled for the model boundary. */
+    val memory: List<Belief> = emptyList(),
+    // --- the week ([WeeklyReview]) — on the phone only: its "ahead" names his calendar ---
+    /** The last complete week (Sunday to Saturday) against its plan, what moved, and the week ahead's pressure. */
+    val lastWeek: WeekReview? = null,
+    /** This week so far. */
+    val thisWeek: WeekReview? = null,
 ) {
     val gymLive: Boolean
         get() = routineToday.any { it.key == "gym" && it.end != null && !it.start.isAfter(now) && it.end.isAfter(now) }
@@ -95,6 +126,32 @@ data class JarvisContext(
 
     val classIntervention: Intervention?
         get() = interventions.firstOrNull { it.type == Intervention.TYPE_CLASS }
+
+    private val nowMs: Long
+        get() = now.toInstant().toEpochMilli()
+
+    /** Where the watch stands with the phone (§18), from what it said and when. */
+    val watchPresence: Assessed<WatchPresence>
+        get() = WatchFusion.presence(watch, nowMs)
+
+    /** A heart rate that still describes now, from either witness — or null. */
+    val freshHeartRate: Int?
+        get() = WatchFusion.freshHeartRate(watch, nowMs)
+
+    /** When he will probably set off for the next class, by his habit. */
+    val departureForecast: Assessed<ZonedDateTime>?
+        get() = nextClass?.let { Forecasts.departure(it) }
+
+    /** When he will probably get there, once he has set off. */
+    val arrivalForecast: Assessed<ZonedDateTime>?
+        get() = nextClass?.let { Forecasts.arrival(it, it.departedAt) }
+
+    /**
+     * The phone may not be where he is: the watch link dropped and the phone
+     * has sat still and untouched since. Null when nothing says either way.
+     */
+    val phoneLeftBehind: Assessed<Boolean>?
+        get() = WatchFusion.phoneLeftBehind(watch, nowMs, lastInteractiveAt, assessment.movement.value == Movement.STATIONARY || assessment.movement.value == Movement.UNKNOWN)
 
     /** The rules' view of the same facts — [com.jarvis.app.sensors.LocalJarvis] reads this. */
     fun situation(): Situation =
@@ -114,6 +171,10 @@ data class JarvisContext(
             wake = wake,
             lastInteractiveAt = lastInteractiveAt,
             nagsEnabled = nagsEnabled,
+            leaveAt = nextClass?.takeIf { it.state in setOf(ClassState.UPCOMING, ClassState.PREPARE, ClassState.LEAVE_NOW) && it.leaveAt.isAfter(now) }?.leaveAt,
+            assessments = plan.assessments,
+            revisionDays = revisionDays,
+            revisionSeenToday = revision?.seen != null,
         )
 
     /**
@@ -165,9 +226,14 @@ data class JarvisContext(
                     JsonObject(
                         mapOf(
                             "connected" to JsonPrimitive(watch.connected),
+                            "presence" to assessed(watchPresence.value.name, watchPresence),
+                            "worn" to (WatchFusion.worn(watch, nowMs)?.let { assessed(it.value.toString(), it) } ?: JsonNull),
                             "battery" to n(watch.batteryPct),
-                            "heartRate" to n(watch.heartRate),
+                            // Only a pulse that still describes now; its age says how fresh.
+                            "heartRate" to n(freshHeartRate),
+                            "heartRateAgeMin" to n(watch.heartRateAt?.let { (nowMs - it) / 60_000L }),
                             "steps" to n(watch.stepsToday),
+                            "phoneLeftBehind" to (phoneLeftBehind?.let { assessed(it.value.toString(), it) } ?: JsonNull),
                         ),
                     ),
                 // The fused read — a model reasons over this, never re-derives it. Each carries confidence + provenance.
@@ -178,7 +244,113 @@ data class JarvisContext(
                             "movement" to assessed(assessment.movement.value.name, assessment.movement),
                             "sleep" to assessed(assessment.sleep.value.name, assessment.sleep),
                             "availability" to assessed(assessment.availability.value.name, assessment.availability),
+                            "attention" to assessed(attention.value.name, attention),
                         ),
+                    ),
+                // Forecasts, kept apart from what was observed and what was inferred: each
+                // says how sure it is and how many samples it rests on (§4, §5).
+                "predicted" to
+                    JsonObject(
+                        buildMap {
+                            put(
+                                "nextPlace",
+                                nextPlace?.let {
+                                    JsonObject(
+                                        mapOf(
+                                            "value" to JsonPrimitive(it.place),
+                                            "confidence" to JsonPrimitive((it.confidence * 100).toInt() / 100.0),
+                                            "basis" to JsonPrimitive(Provenance.PREDICTED.name),
+                                            "why" to JsonArray(it.why.map { w -> JsonPrimitive(w) }),
+                                            "samples" to JsonPrimitive(it.samples),
+                                        ),
+                                    )
+                                } ?: JsonNull,
+                            )
+                            put("departure", departureForecast?.let { assessed(it.value.format(clock), it) } ?: JsonNull)
+                            put("arrival", arrivalForecast?.let { assessed(it.value.format(clock), it) } ?: JsonNull)
+                            put("attendance", nextClass?.attendance?.let { assessed("${(it.value * 100).toInt()}%", it) } ?: JsonNull)
+                            put(
+                                "gym",
+                                gymHabit?.let { g ->
+                                    JsonObject(
+                                        mapOf(
+                                            "started" to JsonPrimitive(g.started),
+                                            "decided" to JsonPrimitive(g.decided),
+                                            "startDelayMin" to n(g.startDelayMinutes),
+                                            "durationMin" to n(g.durationMinutes),
+                                            "bestHour" to n(g.bestHour),
+                                        ),
+                                    )
+                                } ?: JsonNull,
+                            )
+                            put(
+                                "revision",
+                                revisionHabit?.takeIf { it.decided >= Recurring.MIN_JUDGED }?.let { r ->
+                                    JsonObject(
+                                        mapOf(
+                                            "seen" to JsonPrimitive(r.started),
+                                            "judged" to JsonPrimitive(r.decided),
+                                            "startDelayMin" to n(r.startDelayMinutes),
+                                            "durationMin" to n(r.durationMinutes),
+                                            "usualWindow" to (r.usualWindow?.let { (a, b) -> JsonPrimitive("$a–$b") } ?: JsonNull),
+                                            "basis" to JsonPrimitive("study apps or the library, as seen by the phone"),
+                                        ),
+                                    )
+                                } ?: JsonNull,
+                            )
+                            put("accuracy", JsonObject(predictionAccuracy.associate { it.kind to JsonPrimitive("${it.right}/${it.total}" + (it.meanErrorMinutes?.let { e -> " ±${e}m" } ?: "")) }))
+                            put(
+                                "nextActivity",
+                                nextActivity?.let { a ->
+                                    JsonObject(
+                                        mapOf(
+                                            "value" to JsonPrimitive(a.token),
+                                            "confidence" to JsonPrimitive((a.confidence * 100).toInt() / 100.0),
+                                            "basis" to JsonPrimitive(Provenance.PREDICTED.name),
+                                            "why" to JsonArray(a.why.map { JsonPrimitive(it) }),
+                                            "samples" to JsonPrimitive(a.samples),
+                                            "startsAfterMin" to n(a.startsAfterMinutes),
+                                            "durationMin" to n(a.durationMinutes),
+                                        ),
+                                    )
+                                } ?: JsonNull,
+                            )
+                        },
+                    ),
+                // What Jarvis believes, by kind (fact / preference / pattern / prediction / outcome / episode),
+                // with how strongly after ageing and how much evidence — derived, never stored as a verdict.
+                "memory" to
+                    JsonArray(
+                        memory.map { b ->
+                            JsonObject(
+                                buildMap {
+                                    put("kind", JsonPrimitive(b.kind.name))
+                                    put("statement", JsonPrimitive(b.statement))
+                                    put("confidence", JsonPrimitive((b.decayed(now.toInstant().toEpochMilli()) * 100).toInt() / 100.0))
+                                    b.samples?.let { put("samples", JsonPrimitive(it)) }
+                                    b.lastObserved?.let { put("lastObserved", JsonPrimitive(java.time.Instant.ofEpochMilli(it).atZone(now.zone).toLocalDate().toString())) }
+                                    put("source", JsonPrimitive(b.source))
+                                },
+                            )
+                        },
+                    ),
+                // The day as stretches with a beginning and an end — observed or inferred, each says which.
+                "sessions" to
+                    JsonArray(
+                        sessions.map { se ->
+                            JsonObject(
+                                buildMap {
+                                    put("kind", JsonPrimitive(se.kind.name))
+                                    put("start", JsonPrimitive(java.time.Instant.ofEpochMilli(se.start).atZone(now.zone).format(clock)))
+                                    put("end", se.end?.let { JsonPrimitive(java.time.Instant.ofEpochMilli(it).atZone(now.zone).format(clock)) } ?: JsonNull)
+                                    put("basis", JsonPrimitive(se.basis.name))
+                                    put("confidence", JsonPrimitive((se.confidence * 100).toInt() / 100.0))
+                                    put("why", JsonArray(se.why.map { JsonPrimitive(it) }))
+                                    se.place?.let { put("place", JsonPrimitive(it)) }
+                                    if (se.phases.isNotEmpty()) put("phases", JsonArray(se.phases.map { ph -> JsonPrimitive("${java.time.Instant.ofEpochMilli(ph.at).atZone(now.zone).format(clock)} ${ph.name}" + (ph.detail?.let { d -> " $d" } ?: "")) }))
+                                },
+                            )
+                        },
                     ),
             )
         )
@@ -186,11 +358,13 @@ data class JarvisContext(
 
     private fun assessed(value: String, a: Assessed<*>): JsonObject =
         JsonObject(
-            mapOf(
-                "value" to JsonPrimitive(value),
-                "confidence" to JsonPrimitive((a.confidence * 100).toInt() / 100.0),
-                "basis" to JsonPrimitive(a.basis.name),
-                "why" to JsonArray(a.why.map { JsonPrimitive(it) }),
-            ),
+            buildMap {
+                put("value", JsonPrimitive(value))
+                put("confidence", JsonPrimitive((a.confidence * 100).toInt() / 100.0))
+                put("basis", JsonPrimitive(a.basis.name))
+                put("why", JsonArray(a.why.map { JsonPrimitive(it) }))
+                a.at?.let { put("at", JsonPrimitive(java.time.Instant.ofEpochMilli(it).atZone(now.zone).toOffsetDateTime().toString())) }
+                a.samples?.let { put("samples", JsonPrimitive(it)) }
+            },
         )
 }

@@ -171,10 +171,8 @@ re-litigate them:
   today's plan and upcoming reminders only, AES/GCM via the Android Keystore.
   The key never leaves the phone, so this defends against a dead Dell, not a lost
   phone; off-device recovery would need a user passphrase and is deliberately
-  not implied. Room still uses `fallbackToDestructiveMigration` — justified in
-  the `JarvisDatabase` docstring (the schema only moves when an APK installs, and
-  the APK arrives over the air from the Dell, so the user was online moments
-  before). Real migrations are owed once an instrumented test can prove one.
+  not implied. Room no longer wipes on a schema change from version 9 on — see
+  the migrations decision below.
 - **Proactivity is on (ambient pivot, 2026-09-19; was opt-in in 7G).** The documented
   default is `PROACTIVE_ENABLED=1`; the gates, not the flag, are what keep him quiet.
   The code default stays false so a test database never nudges anyone. Originally:
@@ -192,6 +190,28 @@ re-litigate them:
   call produces a flat provider payload; strict Pydantic validation happens in
   Jarvis. The signed preview is user-bound and expires after 30 minutes. Confirm
   writes are idempotent by client event ID.
+- **One interrupt policy (ADR 0013, 2026-09-24).** Interventions and nudges both go
+  through `brain/Policy` (ACT / WAIT / SUPPRESS, the rule named); it only holds back and
+  gates the push, never the pull. A held intervention is owed (`InterventionDeferred`),
+  not lost. A held nudge is a card locally and `DO_NOTHING` with `suppressed_by =
+  "attention"` to the Dell. Forecasts move *when* Jarvis speaks, never a fact.
+- **Room keeps his data from version 9 (2026-09-25; was "no schema change", 2026-09-24).**
+  The phone's learning (event log, travel, interventions, workouts, ledger, readings) lives
+  only in Room, so the old "the next sync refills it" reason for wiping is gone. Schemas are
+  exported to `android/app/schemas/` (the Screens workflow commits them); every step up from
+  `JarvisDatabase.FIRST_KEPT` needs its `Migration` in `MIGRATIONS`, and `SchemaGuardTest`
+  fails CI otherwise. Only pre-9 databases (no schema kept) and downgrades are wiped. The
+  first real migration also brings `room-testing`'s MigrationTestHelper under Robolectric.
+- **Calendars are read on the phone and stay there (2026-09-25).** Brian: "link it
+  with calendars, google accounts". Android's `CalendarContract` holds every calendar
+  his Google account syncs, so Jarvis reads it with `READ_CALENDAR` — no OAuth, no
+  network, works with the Dell down. Events are commitments (`Commitment.Kind.EVENT`);
+  busy ones block planning. Titles never go to the Dell or into `toJson()`; widening
+  that is a decision, not a refactor.
+- **v7 interface: techy orange, one ring (2026-09-25).** Research and principles in
+  `docs/design/JARVIS_INTERFACE.md`; Chakra Petch + Share Tech Mono bundled (OFL,
+  licences in `assets/licenses`). The home screen leads with one thing; the rest is at
+  the edge or a tap away. Do not grow it back into a dashboard.
 - **Full Context Mode is ADR 0012, status *proposed* (2026-09-15).** Until Brian
   accepts it the 7D boundary is unchanged: no upload mode permits raw content.
   Do not widen `app/context/policy.py` ahead of that decision; when it is
@@ -297,6 +317,21 @@ re-litigate them:
   every engine. Naming a file means the question contains its whole name; its pages rank first.
   Benchmark: `evals.rag run --retrieval-only [--scan-all]`; no reranker (the eval does not ask for one).
 - [ ] **M9** — topic ratings (Elo/Bayesian) — **gated: only once ≥100 verified attempts exist**.
+- [x] **The loop (2026-09-24, phone)** — perceive → understand → predict → plan → act →
+  observe → learn → replan, deterministic, no model: watch readings by measured time,
+  attention + one interrupt policy + owed deliveries, every interruption's outcome learned,
+  departure / arrival / attendance / gym forecasts that move the heads-up, next place v2,
+  sessions + next activity, a prediction ledger, the watch as a node (link policy, buttons
+  by moment, sampling, face), a bounded watchdog, a command language with the closed JSON
+  form a model must use, memory by kind with decay, associations. Second pass: every
+  surface reads the replanned day, usage windows cut from events (the old ones were
+  whole-day buckets), revision observed/judged/learned and steering the plan (§5.5),
+  spend in associations, FEE1 evidence capture, a watchdog over the senses and the ground
+  (location, usage access, home screen, storage, database, Health Connect), "charge before you go",
+  his calendars, the v7 techy-orange interface (rendered in CI: `docs/design/screens/`) and
+  the Sunday weekly review, money forward (runway, Fuliza as a deadline) and the revision-gap
+  heads-up before a CAT. 372 JVM tests; see
+  `docs/INTELLIGENCE_SUBSTRATE.md` and ADR 0013. **Device run still owed.**
 - **v4:** voice, earbud triggers, Windows OS agent, local Qwen3, proactivity.
 
 **Fork to decide:** if the academic module is the FYP, run **M5→M6→M7 before finishing M4b**

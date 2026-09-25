@@ -5,6 +5,9 @@ import com.jarvis.app.data.local.EventRow
 import com.jarvis.app.data.local.JarvisDatabase
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
 
 /** The vocabulary of the event store. A string, not an enum, so a newer build's events still read. */
 object EventType {
@@ -58,6 +61,16 @@ object EventType {
     const val SLEEP_CANDIDATE = "SleepCandidate"
     const val WAKE_CANDIDATE = "WakeCandidate"
     const val INTERVENTION_SUPPRESSED = "InterventionSuppressed"
+
+    /** The policy held an intervention for a better moment; it is still owed (refId is the intervention). */
+    const val INTERVENTION_DEFERRED = "InterventionDeferred"
+
+    /**
+     * A non-class, non-budget intervention changed state (the gym block, the brief,
+     * a proposed change). These were logged as [CLASS_STATE] until 2026-09-24, which
+     * put gym outcomes into the class tally.
+     */
+    const val INTERVENTION_STATE = "InterventionState"
     const val PREDICTION_CREATED = "PredictionCreated"
     const val PREDICTION_CONFIRMED = "PredictionConfirmed"
     const val PREDICTION_WRONG = "PredictionWrong"
@@ -69,6 +82,37 @@ object EventType {
 
     /** A message was read and given a kind (refId is the message id). */
     const val MESSAGE_READ = "MessageRead"
+
+    // Self-healing (brain/Watchdog.kt): refId is the RecoveryAction, context names the check.
+    const val RECOVERY_ATTEMPTED = "RecoveryAttempted"
+    const val RECOVERY_VERIFIED = "RecoveryVerified"
+    const val RECOVERY_FAILED = "RecoveryFailed"
+    /** Told him: it needs him, or the attempts did not fix it (refId is the check). */
+    const val RECOVERY_ESCALATED = "RecoveryEscalated"
+    /** An escalated problem is gone, whatever fixed it. */
+    const val RECOVERY_CLEARED = "RecoveryCleared"
+
+    /** A typed (or, later, a model's) command was carried out; refId is its name, never its words. */
+    const val COMMAND_RUN = "CommandRun"
+    /** A recurring block judged against what was observed, once, when its day was done (§5.5). */
+    const val BLOCK_JUDGED = "BlockJudged"
+}
+
+/**
+ * Reads the small JSON snapshot an [EventRow] carries. One reader for every
+ * engine that learns from the log, so a malformed row is skipped the same way
+ * everywhere. Pure.
+ */
+object EventFields {
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
+    fun obj(row: EventRow): JsonObject? = row.context?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+
+    fun string(row: EventRow, key: String): String? = (obj(row)?.get(key) as? JsonPrimitive)?.contentOrNull
+
+    fun double(row: EventRow, key: String): Double? = (obj(row)?.get(key) as? JsonPrimitive)?.doubleOrNull
+
+    fun long(row: EventRow, key: String): Long? = (obj(row)?.get(key) as? JsonPrimitive)?.longOrNull
 }
 
 /**
@@ -94,8 +138,18 @@ object EventLog {
     ) {
         runCatching {
             db.eventDao().put(EventRow(at = at, type = type, refId = refId, context = json(context).takeIf { context.isNotEmpty() }, outcome = outcome))
-        }.onFailure { Log.w(TAG, "could not record $type", it) }
+        }.onFailure {
+            Log.w(TAG, "could not record $type", it)
+            refused.addLast(System.currentTimeMillis())
+            while (refused.size > 100) refused.pollFirst()
+        }
     }
+
+    /** When writes were refused, oldest first — the watchdog's database check (§20). */
+    private val refused = java.util.concurrent.ConcurrentLinkedDeque<Long>()
+
+    /** How many writes the database refused since [sinceMs]. */
+    fun refusedSince(sinceMs: Long): Int = refused.count { it >= sinceMs }
 
     suspend fun prune(db: JarvisDatabase, now: Long = System.currentTimeMillis()) {
         runCatching { db.eventDao().prune(now - KEEP_DAYS * 86_400_000L) }

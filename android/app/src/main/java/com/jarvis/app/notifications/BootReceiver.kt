@@ -42,6 +42,8 @@ class BootReceiver : BroadcastReceiver() {
                 ReminderSyncWorker.enqueue(context)
                 // After a reboot the watch link comes back by itself.
                 runCatching { com.jarvis.app.watch.WatchLinkService.ensure(context) }
+                // And the watchdog looks over what a reboot tends to break.
+                com.jarvis.app.sensors.SelfHealing.run(context, app.container, com.jarvis.app.sensors.SelfHealing.FROM_BOOT)
             } catch (e: Exception) {
                 Log.w(ReminderScheduler.TAG, "rebuild after ${intent.action} failed", e)
             } finally {

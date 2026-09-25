@@ -31,6 +31,7 @@ data class FreshSignals(
     val place: String? = null,
     val screenOn: Boolean? = null,
     val screenOnMinutes: Int? = null,
+    val device: DeviceSignals? = null,
 )
 
 /**
@@ -71,6 +72,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
 
         // --- derived, first: the changes he accepted bend the timetable everywhere ---------
         val changes = runCatching { db.scheduleChangeDao().accepted(now.toLocalDate().toString()) }.getOrDefault(emptyList())
+        // The weekly review looks back two weeks: the changes that bent those.
+        val pastChanges = runCatching { db.scheduleChangeDao().accepted(now.toLocalDate().minusDays(21).toString()) }.getOrDefault(changes)
         val proposed = runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList())
         val todaySlots = ClassChanges.apply(slots, now.toLocalDate(), changes)
 
@@ -109,7 +112,13 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 val kind = if (d.kind.equals("cat", ignoreCase = true)) "CAT" else d.kind.replaceFirstChar { it.uppercase() }
                 date.atTime(time) to "${d.courseCode} $kind"
             }.filter { !it.first.toLocalDate().isBefore(now.toLocalDate()) }
-        val busyByDay =
+        // His calendars (Google, synced to the phone): what someone else put in his day. Read here,
+        // kept here — the planner keeps revision and chores off the busy ones.
+        val calendar =
+            runCatching { CalendarEvents.relevant(com.jarvis.app.sensors.Calendars.read(appContext, nowMs - 12L * 60 * 60_000L, nowMs + 15L * 86_400_000L, now.zone), slots, now) }
+                .getOrDefault(emptyList())
+        val calendarBusy = CalendarEvents.busyByDay(calendar, now.zone)
+        val reminderBusy =
             reminders
                 .filter { it.kind == "reminder" }
                 .groupBy { java.time.Instant.ofEpochMilli(it.fireAt).atZone(now.zone).toLocalDate() }
@@ -120,19 +129,59 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                         start to minOf(start.plusMinutes(if (online) 70 else 15), LocalTime.of(23, 59))
                     }
                 }
-        val plan = PlanInputs(focus, choreDoneOn, gymDoneDates, assessmentsAhead, busyByDay)
+        val busyByDay = (reminderBusy.keys + calendarBusy.keys).associateWith { d -> reminderBusy[d].orEmpty() + calendarBusy[d].orEmpty() }
+        // How revision really goes, from the days already judged (§5.5): when he actually
+        // revises is where the planner puts it, when that time is free.
+        val judged = runCatching { db.eventDao().ofType(EventType.BLOCK_JUDGED, nowMs - 120L * 86_400_000L) }.getOrDefault(emptyList())
+        val revisionHabit = runCatching { Recurring.habit(judged, now.zone) }.getOrNull()
+        val plan = PlanInputs(focus, choreDoneOn, gymDoneDates, assessmentsAhead, busyByDay, revisionAt = revisionHabit?.usualWindow?.first)
         val plannedToday =
             RoutinePlanner.day(
                 routine, todaySlots, now.toLocalDate(), now.zone, focus, choreDoneOn, gymDoneDates, now.toLocalDate(),
-                assessments = assessmentsAhead, busyExtra = busyByDay[now.toLocalDate()].orEmpty(),
+                assessments = assessmentsAhead, busyExtra = busyByDay[now.toLocalDate()].orEmpty(), revisionAt = plan.revisionAt,
             )
         // Recovery (§8): a flexible block that slipped past reschedules around the
         // fixed classes, and the move explains itself. Gym keeps its own cycle.
-        val classesToday = runCatching { ScheduleEngine.today(todaySlots, now).map { it.start to it.end } }.getOrDefault(emptyList())
+        // Fixed for the replan: the classes, and today's calendar events that show him busy.
+        val classesToday =
+            runCatching { ScheduleEngine.today(todaySlots, now).map { it.start to it.end } }.getOrDefault(emptyList()) +
+                calendar.filter { it.busy && !it.allDay && it.start.toLocalDate() == now.toLocalDate() }.map { it.start to it.end }
         val choreDoneKeys = choreDoneOn.filterValues { it == now.toLocalDate() }.keys.map { "chore:$it" }.toSet()
         // A moved block must be over by wind-down (else tonight's bedtime), not the latest bedtime.
         val dayEnd = routine.windDown ?: RoutinePlanner.bedtime(routine, slots, now.toLocalDate(), now.zone) ?: routine.bedtimeLatest ?: java.time.LocalTime.of(22, 0)
-        val routineToday = AdaptivePlan.replan(plannedToday, classesToday, now, choreDoneKeys, dayEnd).first
+        // Receding horizon (§23): what is visibly running over right now pushes the flexible
+        // blocks it overlaps at once — a class still in its room after its end, a gym session
+        // not yet finished — instead of waiting for their windows to pass.
+        val sessionToday = runCatching { db.workoutDao().byDate(now.toLocalDate().toString()) }.getOrNull()
+        val occupied =
+            buildList {
+                ScheduleEngine.today(todaySlots, now).lastOrNull { !it.end.isAfter(now) && now.isBefore(it.end.plusMinutes(60)) }?.let { ended ->
+                    val room = ended.venue?.let { v -> runCatching { store.learnedVenues() }.getOrDefault(emptyMap())[VenueBook.key(v)] }
+                    val inRoom = VenueBook.inRoom(room, fix, nowMs) ?: (resolved?.place?.uppercase() == "LECTURE_HALL")
+                    if (inRoom) add(AdaptivePlan.Occupied(ended.start, now.plusMinutes(10), "${ended.code} ran over"))
+                }
+                sessionToday?.takeIf { it.startedAt != null && it.endedAt == null }?.let { w ->
+                    add(AdaptivePlan.Occupied(java.time.Instant.ofEpochMilli(w.startedAt!!).atZone(now.zone), now.plusMinutes(15), "the gym session is still going"))
+                }
+            }
+        // Today's sittings, observed (study apps, a long library stay): a revision block
+        // that was sat is done — the replan stops chasing it round the evening.
+        val dayStartMs = now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()
+        val studyMinutesToday =
+            runCatching { db.readingDao().since("screen", dayStartMs) }.getOrDefault(emptyList())
+                .mapNotNull { row -> runCatching { Json.parseToJsonElement(row.json) as JsonObject }.getOrNull()?.let { row.at to it } }
+                .let { studyMinutes(it) }
+        val studyToday =
+            runCatching { Sessions.study(SessionInputs(nowMs, now.zone, db.eventDao().ofType(EventType.PLACE_CHANGED, dayStartMs), emptyList(), emptyList(), study = studyMinutesToday)) }
+                .getOrDefault(emptyList())
+        // No usage readings today (no access, the screen sensor off): nothing could be seen, so nothing is judged.
+        val revision =
+            Recurring.today(
+                plannedToday.firstOrNull { it.key == Recurring.KEY_REVISION }, studyToday, now.toLocalDate().atTime(dayEnd).atZone(now.zone), nowMs,
+                measurable = studyMinutesToday.isNotEmpty(),
+            )
+        val doneKeys = choreDoneKeys + setOfNotNull(Recurring.KEY_REVISION.takeIf { revision?.seen != null })
+        val routineToday = AdaptivePlan.replan(plannedToday, classesToday, now, doneKeys, dayEnd, occupied).first
         val workout = RoutinePlanner.workoutOn(routine, now.toLocalDate(), gymDoneDates, now.toLocalDate())?.first
         val session = runCatching { db.workoutDao().byDate(now.toLocalDate().toString()) }.getOrNull()
         val ticks = session?.let { csv(it.completed) } ?: runCatching { store.gymDone(now.toLocalDate()).first() }.getOrDefault(emptySet())
@@ -140,11 +189,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
 
         // --- money -----------------------------------------------------------------------
         val budgets = store.budgets.first()
-        val money =
-            if (store.isEnabled(Sensor.MPESA)) {
-                val ledger = runCatching { db.ledgerDao().since(nowMs - 60L * 24 * 60 * 60_000L) }.getOrDefault(emptyList())
-                if (ledger.isEmpty()) null else Money.summary(ledger, now, budgets)
-            } else null
+        val ledger = if (store.isEnabled(Sensor.MPESA)) runCatching { db.ledgerDao().since(nowMs - 60L * 24 * 60 * 60_000L) }.getOrDefault(emptyList()) else null
+        val money = ledger?.takeIf { it.isNotEmpty() }?.let { Money.summary(it, now, budgets) }
 
         // --- derived ---------------------------------------------------------------------
         val travel = runCatching { db.travelDao().recent() }.getOrDefault(emptyList())
@@ -156,6 +202,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val placeLog = placeLog(db, nowMs)
         val responses =
             runCatching { db.interventionDao().open() }.getOrDefault(emptyList()).mapNotNull { row -> row.response?.let { row.id to it } }.toMap()
+        // The class log, for his habits: when he really sets off, and how each unit goes.
+        val classLog = runCatching { db.eventDao().ofType(EventType.CLASS_STATE, nowMs - 120L * 86_400_000L) }.getOrDefault(emptyList())
+        val departures = Forecasts.departures(classLog) { row -> Forecasts.startOf(row, slots, now.zone) }
         val nextClass =
             ScheduleEngine.current(
                 slots = todaySlots,
@@ -165,11 +214,14 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 travelHistory = travel,
                 responses = responses,
                 departurePlaceOf = { slot -> placeAround(placeLog, slot.start.minusMinutes(60).toInstant().toEpochMilli()) },
-                prepareMinutes = BehaviorAnalytics.prepareMinutes(runCatching { db.eventDao().ofType(EventType.CLASS_STATE, nowMs - 60L * 86_400_000L) }.getOrDefault(emptyList())),
+                prepareMinutes = BehaviorAnalytics.prepareMinutes(classLog.filter { it.at >= nowMs - 60L * 86_400_000L }),
                 priors = priors,
                 venues = venues,
                 fix = fix,
                 spots = spots,
+                habitOf = { slot -> Forecasts.habit(departures, slot.code, slot.start) },
+                departedAtOf = { id -> classLog.filter { it.refId == id && EventFields.string(it, "state") == ClassState.TRAVELLING.name }.minByOrNull { it.at }?.let { Forecasts.departedAt(it) } },
+                attendanceOf = { code -> Forecasts.attendance(Forecasts.record(classLog, code)) },
             )
         val partial =
             JarvisContext(
@@ -200,12 +252,15 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         // watch already say so: at a gym, heart rate up, or moving since it
         // began. Then Jarvis stops nagging without a tap (GymConfirm).
         val gymItem = routineToday.firstOrNull { it.key == "gym" }
-        val gymTapped = ticks.isNotEmpty() || skips.isNotEmpty()
+        // Started by a tick, a skip — or by saying so ("start gym"), which stamps the session.
+        val gymTapped = ticks.isNotEmpty() || skips.isNotEmpty() || session?.startedAt != null
         val gymStepsWindow =
             if (gymItem != null && !gymTapped && !now.isBefore(gymItem.start)) {
                 runCatching { HealthConnect.stepsBetween(appContext, gymItem.start.toInstant(), now.toInstant()) }.getOrNull()
             } else null
-        val gymStarted = gymTapped || GymConfirm.active(resolved?.place, snapshot?.heartRate, snapshot?.heartRateAt, gymStepsWindow, nowMs)
+        // Either witness's newest pulse: the link's own reading was never consulted here.
+        val watchState = runCatching { container.watch.state() }.getOrDefault(com.jarvis.app.watch.WatchState())
+        val gymStarted = gymTapped || GymConfirm.active(resolved?.place, watchState.heartRate, watchState.heartRateAt, gymStepsWindow, nowMs)
 
         // Who said today's classes are on — "Silvia confirmed it at 15:22".
         val confirmations =
@@ -229,7 +284,6 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 money?.let { InterventionEngine.forBudget("week", it.week, "from-${Money.weekStart(now).toLocalDate()}") },
             )
 
-        val watchState = runCatching { container.watch.state() }.getOrDefault(com.jarvis.app.watch.WatchState())
         val wake = RoutinePlanner.wakeTime(routine, todaySlots, now.toLocalDate(), now.zone)
         val bedtime = RoutinePlanner.bedtime(routine, slots, night, now.zone)
         val observedMotion = runCatching { store.motion.first() }.getOrNull()
@@ -245,9 +299,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                     lastInteractiveAt = lastInteractive,
                     screenOnMinutes = screenOnMinutes,
                     charging = battery?.charging,
-                    watchConnected = watchState.connected,
+                    watchConnected = watchState.heartRate != null,
                     heartRate = watchState.heartRate,
-                    watchSeenAt = watchState.lastSeenAt,
+                    heartRateAt = watchState.heartRateAt,
                     classState = nextClass?.state,
                     gymActive = partial.gymLive,
                     gymConfirmed = gymStarted,
@@ -260,7 +314,68 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 ),
             )
 
-        return JarvisContext(
+        // Whether now is a useful time to speak: the fused read, the device, the watch,
+        // and how he has been answering Jarvis this last hour.
+        val device = fresh.device ?: runCatching { Sensors.device(appContext, screenOn, nowMs) }.getOrDefault(DeviceSignals())
+        val lastTouch =
+            listOf(EventType.APP_OPENED, EventType.INTERVENTION_RESPONSE, EventType.NOTIFICATION_OPENED)
+                .mapNotNull { type -> runCatching { db.eventDao().ofType(type, nowMs - 10 * 60_000L) }.getOrNull()?.lastOrNull()?.at }
+                .maxOrNull()
+        val recentDismissals =
+            runCatching { db.eventDao().ofType(EventType.NOTIFICATION_DISMISSED, nowMs - 60 * 60_000L).size }.getOrDefault(0) +
+                runCatching { db.eventDao().ofType(EventType.INTERVENTION_RESPONSE, nowMs - 60 * 60_000L).count { it.outcome == "dismissed" } }.getOrDefault(0)
+        val leftBehind = WatchFusion.phoneLeftBehind(watchState, nowMs, lastInteractive, assessment.movement.value == Movement.STATIONARY || assessment.movement.value == Movement.UNKNOWN)
+        val attention = AttentionModel.read(AttentionInputs(nowMs, assessment, screenOn, lastInteractive, device, lastTouch, recentDismissals, leftBehind))
+
+        // --- predicted: where next, how the gym goes, how the forecasts have fared ------
+        val moves = runCatching { Predictor.transitionsFromEvents(db.eventDao().ofType(EventType.PLACE_CHANGED, nowMs - 60L * 86_400_000L)) }.getOrDefault(emptyList())
+        val nextPlace =
+            resolved?.place?.let { here ->
+                // A class soon, from somewhere off campus: the timetable votes for campus (a tie-breaker only).
+                val due = nextClass?.takeIf { !PlaceAreas.onCampus(here) && it.state in setOf(ClassState.UPCOMING, ClassState.PREPARE, ClassState.LEAVE_NOW) && it.start.isBefore(now.plusHours(3)) }
+                Predictor.nextPlace(
+                    moves, here, now,
+                    previous = moves.lastOrNull { it.to == here }?.from,
+                    expected = due?.let { "CAMPUS" to "${it.code} at ${it.start.format(CLOCK)}" },
+                )
+            }
+        val stateLog = runCatching { db.eventDao().ofType(EventType.INTERVENTION_STATE, nowMs - 120L * 86_400_000L) }.getOrDefault(emptyList())
+        val workouts = runCatching { db.workoutDao().recent(120) }.getOrDefault(emptyList())
+        val gymHabit = runCatching { Forecasts.routine(classLog + stateLog, workouts, now.zone) }.getOrNull()
+        // --- sessions: the day as stretches (§10), and what usually comes next ---------------
+        val (sessions, nextActivity) =
+            runCatching {
+                val since = nowMs - 14L * 86_400_000L
+                val sessionEvents =
+                    classLog.filter { it.at >= since } + stateLog.filter { it.at >= since } +
+                        listOf(EventType.GYM_EXERCISE, EventType.ARRIVED_PLACE, EventType.LEFT_PLACE, EventType.PLACE_CHANGED).flatMap { db.eventDao().ofType(it, since) }
+                val screenRows = db.readingDao().since("screen", since)
+                val parsed = screenRows.mapNotNull { row -> runCatching { Json.parseToJsonElement(row.json) as JsonObject }.getOrNull()?.let { row.at to it } }
+                val all =
+                    Sessions.detect(
+                        SessionInputs(
+                            nowMs = nowMs,
+                            zone = now.zone,
+                            events = sessionEvents,
+                            travel = travel.filter { it.departedAt >= since },
+                            workouts = db.workoutDao().recent(30),
+                            nights = watchNights,
+                            screen = parsed.mapNotNull { (at, o) -> o["screen_on"]?.jsonPrimitive?.content?.toBooleanStrictOrNull()?.let { at to it } },
+                            study = studyMinutes(parsed),
+                            slots = slots,
+                        ),
+                    )
+                val lastNight = now.toLocalDate().minusDays(1).atTime(18, 0).atZone(now.zone).toInstant().toEpochMilli()
+                all.filter { (it.end ?: nowMs) >= lastNight && it.start <= nowMs } to NextActivity.predict(all, now)
+            }.getOrDefault(emptyList<Session>() to null)
+        val accuracy =
+            runCatching {
+                PredictionLedger.accuracy(
+                    db.eventDao().ofType(EventType.PREDICTION_CONFIRMED, nowMs - 60L * 86_400_000L) + db.eventDao().ofType(EventType.PREDICTION_WRONG, nowMs - 60L * 86_400_000L),
+                )
+            }.getOrDefault(emptyList())
+
+        val ctx = JarvisContext(
             now = now,
             place = resolved?.place,
             placeAt = resolved?.at,
@@ -296,6 +411,23 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             nagsEnabled = store.nagsEnabled.first(),
             assessment = assessment,
             travelPriors = priors,
+            device = device,
+            attention = attention,
+            nextPlace = nextPlace,
+            gymHabit = gymHabit,
+            revision = revision,
+            revisionHabit = revisionHabit,
+            revisionDays = Recurring.days(judged).filter { it.first.isAfter(now.toLocalDate().minusDays(15)) },
+            calendar = calendar,
+            predictionAccuracy = accuracy,
+            sessions = sessions,
+            nextActivity = nextActivity,
+        )
+        // --- the week: the one just gone against its plan, and this one so far ---------------
+        val week = WeekInputs(now.zone, now.toLocalDate(), slots, pastChanges, classLog, stateLog + judged, workouts, routine, ledger, budgets, watchNights)
+        return ctx.copy(
+            lastWeek = runCatching { WeeklyReview.lastWeek(week, com.jarvis.app.ui.Headlines.upcoming(ctx), now) }.getOrNull()?.takeIf { !it.empty },
+            thisWeek = runCatching { WeeklyReview.thisWeek(week) }.getOrNull()?.takeIf { !it.empty },
         )
     }
 
@@ -315,6 +447,17 @@ class ContextEngine(private val container: AppContainer, private val appContext:
     private fun csv(raw: String): Set<Int> = raw.split(',').mapNotNull { it.trim().toIntOrNull() }.toSet()
 
     /** Drain readings from the last week, today excluded — a baseline that includes today judges nothing. */
+    /**
+     * Minutes in study apps per screen reading — only readings cut from the usage
+     * events (`usage_basis = events`). Older ones held the day's whole bucket, not
+     * the half hour, and would read a whole afternoon as studying.
+     */
+    private fun studyMinutes(readings: List<Pair<Long, JsonObject>>): List<Pair<Long, Int>> =
+        readings.mapNotNull { (at, o) ->
+            if (o["usage_basis"]?.jsonPrimitive?.content != com.jarvis.app.sensors.Sensors.USAGE_BASIS_EVENTS) return@mapNotNull null
+            o["study_screen_minutes_30m"]?.jsonPrimitive?.content?.toIntOrNull()?.let { at to it }
+        }
+
     private suspend fun drainHistory(db: com.jarvis.app.data.local.JarvisDatabase, nowMs: Long): List<Double> =
         runCatching { db.readingDao().since("device", nowMs - 7L * 24 * 60 * 60_000L) }
             .getOrDefault(emptyList())

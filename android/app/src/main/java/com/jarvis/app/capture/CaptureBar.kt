@@ -29,7 +29,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -100,22 +99,22 @@ fun CaptureBar(vm: CaptureViewModel) {
         Spacer(Modifier.height(4.dp))
         Row(
             Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(2.dp))
-                .background(JarvisColors.Surface2)
-                .border(1.dp, JarvisColors.Hairline, RoundedCornerShape(2.dp))
+                .clip(RoundedCornerShape(3.dp))
+                .background(JarvisColors.Surface)
+                .border(1.dp, JarvisColors.Hairline, RoundedCornerShape(3.dp))
                 .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("›", color = JarvisColors.Accent, fontSize = 18.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(end = 8.dp))
+            Text("›", color = JarvisColors.Accent, fontSize = 18.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, modifier = Modifier.padding(end = 8.dp))
             Box(Modifier.weight(1f)) {
                 if (state.text.isEmpty()) {
-                    Text("Tell Jarvis anything…", color = JarvisColors.TextFaint, fontSize = 15.sp)
+                    Text("Tell Jarvis…", color = JarvisColors.TextFaint, fontSize = 15.sp)
                 }
                 BasicTextField(
                     value = state.text,
                     onValueChange = vm::onTextChange,
                     singleLine = true,
-                    textStyle = TextStyle(color = JarvisColors.Text, fontSize = 15.sp),
+                    textStyle = TextStyle(color = JarvisColors.Text, fontSize = 15.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Words),
                     cursorBrush = SolidColor(JarvisColors.Accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { vm.commit(context) }),
@@ -126,7 +125,7 @@ fun CaptureBar(vm: CaptureViewModel) {
             val live = state.parse != null
             Box(
                 Modifier.size(38.dp)
-                    .clip(RoundedCornerShape(2.dp))
+                    .clip(RoundedCornerShape(3.dp))
                     .background(if (live) JarvisColors.Accent else JarvisColors.Surface3)
                     .clickable(enabled = live) { vm.commit(context) },
                 contentAlignment = Alignment.Center,
@@ -148,7 +147,7 @@ private fun Chip(text: String) {
         text,
         color = JarvisColors.TextMuted,
         fontSize = 11.sp,
-        fontFamily = FontFamily.Monospace,
+        fontFamily = com.jarvis.app.ui.theme.JarvisType.Data,
         modifier =
             Modifier.border(1.dp, JarvisColors.Hairline, RoundedCornerShape(2.dp))
                 .padding(horizontal = 8.dp, vertical = 1.dp),

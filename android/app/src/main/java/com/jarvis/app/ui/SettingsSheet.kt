@@ -430,6 +430,25 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 }
             }
 
+            // --- the week: the one just gone against its plan, and this one so far ----------
+            Group("WEEK", state.lastWeekLabel.ifBlank { "not enough yet" }, open = open["WEEK"] == true, onToggle = { open["WEEK"] = open["WEEK"] != true }) {
+                if (state.lastWeek.isEmpty() && state.thisWeek.isEmpty()) {
+                    Text("Nothing seen yet — the review fills in from the classes, gym, revision, M-Pesa and nights the phone keeps.", fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextFaint)
+                }
+                if (state.lastWeek.isNotEmpty()) {
+                    Text("LAST WEEK", fontSize = 11.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 2.dp, bottom = 2.dp))
+                    state.lastWeek.forEach { line -> Text(line, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 3.dp)) }
+                }
+                if (state.weekAhead.isNotEmpty()) {
+                    Text("THE WEEK AHEAD", fontSize = 11.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
+                    state.weekAhead.forEach { line -> Text(line, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.Text, modifier = Modifier.padding(vertical = 3.dp)) }
+                }
+                if (state.thisWeek.isNotEmpty()) {
+                    Text("THIS WEEK SO FAR", fontSize = 11.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
+                    state.thisWeek.forEach { line -> Text(line, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 3.dp)) }
+                }
+            }
+
             // --- what Jarvis has learned -------------------------------------------------
             Group("LEARNED", "${state.eventCount} events", open = open["LEARNED"] == true, onToggle = { open["LEARNED"] = open["LEARNED"] != true }) {
                 state.learned.forEach { line ->
@@ -865,6 +884,26 @@ private fun WatchGroup(app: JarvisApp) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SmallButton("Raise to wake on", accent = false) { app.container.watch.setRaiseToWake(true); bleStatus = "Watch: raise to wake on." }
         SmallButton("Off", accent = false) { app.container.watch.setRaiseToWake(false); bleStatus = "Watch: raise to wake off." }
+    }
+    // The Jarvis face: today's state as the watch's custom background (docs/JARVIS_ON_WATCH.md, L3).
+    Text("JARVIS FACE", fontSize = 11.sp, letterSpacing = 1.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 10.dp))
+    Text(
+        "Today's next class, leave time and battery, drawn around the watch's own clock. Share it to oraimo health, then Watch faces → Custom. Jarvis pushing it itself waits on the JieLi channel.",
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        color = JarvisColors.TextFaint,
+        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+    )
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SmallButton("Share today's face", accent = false) {
+            scope.launch {
+                runCatching {
+                    val now = app.container.context.build()
+                    com.jarvis.app.watch.WatchFaceRenderer.refresh(app, com.jarvis.app.brain.WatchFace.model(now))
+                    app.startActivity(com.jarvis.app.watch.WatchFaceRenderer.shareIntent(app))
+                }.onFailure { bleStatus = "Could not draw the face: ${it.message}" }
+            }
+        }
     }
     // What the link has been doing — the same lines the Dell sees in the snapshot.
     val journal = app.container.watch.journal()

@@ -12,26 +12,21 @@ package com.jarvis.app.brain
  *    *about that activity*, or HIGH-urgency ones, may interrupt; the laundry
  *    reminder waits.
  *
+ * Since 2026-09-24 this is the assessment-only view of [Policy] — the one
+ * decision about interrupting — with no device signals, no learned landing
+ * rate and no density. The sensor worker calls [Policy] with all of them.
+ *
  * This gates the *push* (the notification), not the pull (a card he sees when he
- * opens the app). A suppressed intervention is recorded as an outcome so the
- * learning layer can see "made irrelevant by context".
+ * opens the app).
  */
 object Interruptions {
-    fun ok(intervention: Intervention, a: Assessment): Boolean {
-        if (intervention.urgency == Urgency.URGENT) return true
+    fun ok(intervention: Intervention, a: Assessment): Boolean = verdict(intervention, a).acts
 
-        if (a.sleep.value == SleepState.ASLEEP && a.sleep.confidence >= 0.55) return false
-
-        if (a.availability.value == Availability.OCCUPIED) {
-            if (intervention.urgency == Urgency.HIGH) return true
-            return when (a.activity.value) {
-                Activity.IN_CLASS, Activity.TRAVELLING -> intervention.type == Intervention.TYPE_CLASS
-                Activity.EXERCISING -> intervention.type == Intervention.TYPE_ROUTINE
-                else -> true
-            }
-        }
-        return true
-    }
+    fun verdict(intervention: Intervention, a: Assessment): PolicyVerdict =
+        Policy.decide(
+            Proposal(intervention.type, intervention.urgency, aboutActivity = Policy.aboutActivity(intervention.type, a.activity.value)),
+            AttentionModel.read(AttentionInputs(nowMs = 0L, assessment = a, screenOn = null, lastInteractiveAt = null)),
+        )
 
     /** Why it was held, for the event log and the "why did Jarvis…" trace. */
     fun reason(a: Assessment): String =

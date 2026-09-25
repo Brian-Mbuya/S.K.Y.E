@@ -38,6 +38,14 @@ data class Situation(
     val wake: LocalTime? = null,
     val lastInteractiveAt: Long? = null,
     val nagsEnabled: Boolean = true,
+    /** When he must leave for the next class today (the schedule's leave time), while that is still ahead. */
+    val leaveAt: ZonedDateTime? = null,
+    /** Assessments ahead, as (when, "COSC 472 CAT") — the planner's own list. */
+    val assessments: List<Pair<java.time.LocalDateTime, String>> = emptyList(),
+    /** Revision days judged lately, as (day, seen) ([com.jarvis.app.brain.Recurring.days]). */
+    val revisionDays: List<Pair<java.time.LocalDate, Boolean>> = emptyList(),
+    /** A sitting that counts for today's revision block has been seen already. */
+    val revisionSeenToday: Boolean = false,
 )
 
 /**
@@ -100,6 +108,23 @@ object LocalJarvis {
     const val WAKE_GRACE_MIN = 20L
     const val OVERNIGHT_CHARGE_BELOW_PCT = 70
 
+    /** "Charge before you leave" is said in the hour before leaving, not earlier. */
+    const val LEAVE_SOON_MIN = 60L
+
+    /** A revision gap is looked for this many days ahead of a CAT or exam … */
+    const val TEST_AHEAD_DAYS = 3L
+
+    /** … over this many days before today, of which at least [TEST_MIN_JUDGED] were judged. */
+    const val TEST_LOOKBACK_DAYS = 3L
+    const val TEST_MIN_JUDGED = 2
+
+    /** Said in the afternoon, while the evening can still be planned — once a day at most, by the per-action cooldown. */
+    val TEST_SAY_FROM: LocalTime = LocalTime.of(16, 0)
+    val TEST_SAY_UNTIL: LocalTime = LocalTime.of(20, 0)
+
+    /** What is revised for — a CAT, an exam, a test, a quiz; not an assignment. */
+    private val TESTED = Regex("\\b(CAT|exam|test|quiz)\\b", RegexOption.IGNORE_CASE)
+
     /**
      * How long a spoken nudge stays true enough to show (2026-09-23). At 09:06
      * the home still carried "Bedtime was 22:10 — 198 min ago. Phone down." —
@@ -115,6 +140,8 @@ object LocalJarvis {
             "CHARGE_NOW" -> 45L
             "UNPLUG" -> 60L
             "CHARGE_OVERNIGHT" -> 90L
+            "CHARGE_BEFORE_LEAVING" -> 60L
+            "CAT_AT_RISK" -> 4 * 60L
             "UNUSUAL_DRAIN" -> 180L
             "FINANCIAL_WARNING" -> 12 * 60L
             else -> 120L
@@ -133,8 +160,39 @@ object LocalJarvis {
         // one state and one text for the screen, the notification and the
         // watch. What stays here is the balance floor — money he does not have.
         s.money?.let { out += balanceFloor(it) }
+        revisionGap(s)?.let { out += it }
         if (s.nagsEnabled) out += routineNags(s)
         return out
+    }
+
+    /**
+     * A CAT or exam in the next [TEST_AHEAD_DAYS] days, and no revision seen on
+     * any of the recent days it was planned (2026-09-25). "Seen" is what the
+     * phone can see — study apps, a long stay at the library — so the words say
+     * "seen", and a stretch the phone could not see (fewer than [TEST_MIN_JUDGED]
+     * judged days) says nothing. Said in the afternoon, so tonight's block can
+     * still be for it; a sitting seen today already is enough.
+     */
+    private fun revisionGap(s: Situation): Candidate? {
+        val t = s.now.toLocalTime()
+        if (t < TEST_SAY_FROM || t >= TEST_SAY_UNTIL || s.revisionSeenToday) return null
+        val today = s.now.toLocalDate()
+        val (at, what) =
+            s.assessments
+                .filter { (a, w) -> TESTED.containsMatchIn(w) && a.toLocalDate().isAfter(today) && !a.toLocalDate().isAfter(today.plusDays(TEST_AHEAD_DAYS)) }
+                .minByOrNull { it.first } ?: return null
+        val recent = s.revisionDays.filter { (d, _) -> d.isBefore(today) && !d.isBefore(today.minusDays(TEST_LOOKBACK_DAYS)) }.distinctBy { it.first }
+        if (recent.size < TEST_MIN_JUDGED || recent.any { it.second }) return null
+        val days = java.time.temporal.ChronoUnit.DAYS.between(today, at.toLocalDate())
+        val day = if (days == 1L) "tomorrow" else at.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
+        return Candidate(
+            "CAT_AT_RISK",
+            if (days == 1L) 0.75 else 0.65,
+            listOf(
+                "$what $day at ${at.toLocalTime()}",
+                "no revision seen on the last ${recent.size} days it was planned (study apps or the library)",
+            ),
+        )
     }
 
     // --- the routine's nags -----------------------------------------------------------
@@ -231,6 +289,7 @@ object LocalJarvis {
                     repeatMinutes = if (s.nagsEnabled) (if (urgent) CHARGE_URGENT_NAG_MIN else CHARGE_NAG_MIN) else null,
                 )
         }
+        chargeBeforeLeaving(s, b)?.let { out += it }
         if (drain != null && drain > 0 && !b.charging && s.drainHistory.size >= DRAIN_BASELINE_READINGS) {
             val usual = median(s.drainHistory)
             if (usual > 0 && drain >= DRAIN_RATIO * usual) {
@@ -239,6 +298,36 @@ object LocalJarvis {
             }
         }
         return out
+    }
+
+    /**
+     * Anticipation (2026-09-24, §33): he leaves for class within the hour, from a
+     * place he charges at, and at his usual drain the phone would be under
+     * [CHARGE_BELOW_PCT] before his last class ends. Said once, while the charger
+     * is still within reach — not at 18 % in the lecture hall. Rests on his own
+     * drain history ([DRAIN_BASELINE_READINGS] days or more) and the timetable;
+     * without them it says nothing.
+     */
+    private fun chargeBeforeLeaving(s: Situation, b: BatteryReading): Candidate? {
+        if (b.charging || b.pct <= CHARGE_BELOW_PCT) return null // CHARGE_NOW speaks for that
+        val leave = s.leaveAt ?: return null
+        if (java.time.Duration.between(s.now, leave).toMinutes() !in 0..LEAVE_SOON_MIN) return null
+        val place = s.place?.uppercase() ?: return null
+        if (place !in s.knownSockets) return null
+        if (s.drainHistory.size < DRAIN_BASELINE_READINGS) return null
+        val usual = median(s.drainHistory).takeIf { it > 0 } ?: return null
+        val until = classesToday(s).filter { it.end.isAfter(leave) }.maxOfOrNull { it.end } ?: return null
+        val projected = (b.pct - usual * java.time.Duration.between(s.now, until).toMinutes() / 60.0).toInt()
+        if (projected >= CHARGE_BELOW_PCT) return null
+        val clock = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+        return Candidate(
+            "CHARGE_BEFORE_LEAVING",
+            if (projected <= URGENT_BELOW_PCT) 0.8 else 0.7,
+            listOf(
+                "${b.pct}% now — at your usual ${usual.toInt()}%/hr about ${maxOf(projected, 0)}% by ${until.format(clock)}, when your last class ends",
+                "you leave at ${leave.format(clock)}; the charger is here",
+            ),
+        )
     }
 
     private fun screen(s: Situation): List<Candidate> {

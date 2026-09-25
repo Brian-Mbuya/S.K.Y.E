@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="updates" path="updates/" />
+    <!-- The Jarvis watch face, shared to the oraimo app (WatchFaceRenderer). -->
+    <cache-path name="watch" path="watch/" />
 </paths>

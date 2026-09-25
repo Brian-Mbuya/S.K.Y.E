@@ -65,6 +65,10 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
     @Volatile private var heartRate: Int? = null
     @Volatile private var heartRateAt: Long? = null
     @Volatile private var lastSeenAt: Long? = null
+    @Volatile private var offWristAt: Long? = null
+    @Volatile private var linkLostAt: Long? = null
+    /** Health Connect's step count and when the phone read it, for the FEE1 comparison. */
+    @Volatile private var healthSteps: Pair<Int, Long>? = null
     @Volatile private var chunk = Moyoung.DEFAULT_CHUNK
 
     private val ops = ArrayDeque<() -> Unit>()
@@ -127,7 +131,7 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                             }
                             BluetoothAdapter.STATE_ON -> {
                                 note("bluetooth on — redialling")
-                                attempts = 0
+                                attempts = LinkPolicy.attemptsAfter(LinkPolicy.AdapterChange.ON, attempts)
                                 if (wanted || store.watchMacBlocking() != null) start()
                             }
                         }
@@ -153,29 +157,40 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         publish()
     }
 
-    /** Connect to the chosen watch and keep the link alive; a no-op with no watch or permission. */
+    /**
+     * Connect to the chosen watch and keep the link alive; a no-op with no watch
+     * or permission. When to dial, how, and when to give up on an attempt are
+     * [LinkPolicy]'s — pinned on the JVM; this only does what it says.
+     */
     @SuppressLint("MissingPermission")
     fun start() {
-        if (!hasBlePermission()) return
-        val mac = store.watchMacBlocking() ?: return // never connect until he chooses a watch
-        wanted = true
-        val mgr = manager() ?: return
-        val adapter = mgr.adapter?.takeIf { it.isEnabled } ?: return // off: STATE_ON redials
+        val permission = hasBlePermission()
+        val mac = if (permission) store.watchMacBlocking() else null // never connect until he chooses a watch
+        if (mac != null) wanted = true
+        val mgr = manager()
+        val adapter = mgr?.adapter?.takeIf { it.isEnabled }
+        // The device the system is already talking to (the oraimo app's link) carries the right
+        // address type and connects at once; the bare address is the fallback.
+        val shared =
+            if (mac != null && mgr != null && adapter != null && !connected) {
+                runCatching { mgr.getConnectedDevices(BluetoothProfile.GATT) }.getOrNull().orEmpty().firstOrNull { it.address.equals(mac, ignoreCase = true) }
+            } else null
         val now = System.currentTimeMillis()
-        if (gatt != null) {
-            // An attempt in flight, or a live link: leave it — unless it has gone stale.
-            val patience = if (autoMode) AUTO_PATIENCE_MS else DIRECT_PATIENCE_MS
-            if (connected || now - attemptAt < patience) return
+        val step =
+            LinkPolicy.next(
+                LinkPolicy.Facts(
+                    permission = permission, watchChosen = mac != null, bluetoothOn = adapter != null, handleOpen = gatt != null,
+                    connected = connected, attemptAt = attemptAt, backgroundMode = autoMode, attempts = attempts,
+                    sharedLink = shared != null, nowMs = now,
+                ),
+            )
+        val dial = step as? LinkPolicy.Step.Dial ?: return
+        if (dial.teardownFirst) {
             note("no link after ${(now - attemptAt) / 1000}s (${if (autoMode) "background" else "direct"}) — retrying")
             teardown()
         }
-        // The device the system is already talking to (the oraimo app's link) carries the right
-        // address type and connects at once; the bare address is the fallback.
-        val shared = runCatching { mgr.getConnectedDevices(BluetoothProfile.GATT) }.getOrNull().orEmpty().firstOrNull { it.address.equals(mac, ignoreCase = true) }
-        val device = shared ?: runCatching { adapter.getRemoteDevice(mac) }.getOrNull() ?: return
-        // Direct first (fast, fails in ~30 s if the watch is not there); after two misses, a
-        // background connect that waits for the watch to come in range.
-        autoMode = shared == null && attempts >= 2
+        val device = shared ?: runCatching { adapter!!.getRemoteDevice(mac) }.getOrNull() ?: return
+        autoMode = dial.background
         attempts++
         attemptAt = now
         note("dialling ${if (shared != null) "via the shared link" else "by address"}, ${if (autoMode) "background" else "direct"} (try $attempts)")
@@ -188,6 +203,17 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
     fun stop() {
         wanted = false
         teardown()
+    }
+
+    /**
+     * The watchdog's recovery for a link that stayed down: drop whatever handle
+     * is left, forget the misses, dial fresh. Bounded by the watchdog, not here.
+     */
+    fun relink() {
+        note("watchdog: relinking")
+        teardown()
+        attempts = 0
+        start()
     }
 
     enum class Outcome { CONNECTING, NO_BLUETOOTH, NO_PERMISSION, NOT_FOUND }
@@ -288,16 +314,30 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
 
     override suspend fun state(): WatchState {
         // Auto-connect once he has chosen a watch; merge live BLE (battery, heart
-        // rate) with the Health Connect snapshot (steps, sleep) — the fusion.
+        // rate) with the Health Connect snapshot (steps, sleep). Each reading keeps
+        // the time it was measured: the snapshot's own `at` is when the phone read
+        // Health Connect, which says nothing about the watch (2026-09-24).
         if (gatt == null && runCatching { store.watchMac.first() }.getOrNull() != null) start()
         val snap = runCatching { store.healthSnapshot.first() }.getOrNull()
+        snap?.steps?.let { healthSteps = it to snap.at }
+        val hr =
+            com.jarvis.app.brain.WatchFusion.latest(
+                heartRate?.let { bpm -> heartRateAt?.let { com.jarvis.app.brain.WatchFusion.Sample(bpm, it, "ble") } },
+                snap?.heartRate?.let { bpm -> snap.heartRateAt?.let { com.jarvis.app.brain.WatchFusion.Sample(bpm, it, "health") } },
+            )
         return WatchState(
-            connected = connected || snap != null,
+            connected = connected && ready,
             name = "Oraimo Watch 5 Max",
             batteryPct = battery,
-            lastSeenAt = listOfNotNull(lastSeenAt, snap?.at).maxOrNull(),
+            lastSeenAt = lastSeenAt,
             stepsToday = snap?.steps,
-            heartRate = heartRate ?: snap?.heartRate,
+            heartRate = hr?.bpm,
+            heartRateAt = hr?.at,
+            heartRateSource = hr?.source,
+            offWristAt = offWristAt,
+            linkLostAt = linkLostAt,
+            bluetoothOn = adapter() != null,
+            healthReadAt = snap?.at,
         )
     }
 
@@ -305,8 +345,8 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
     val linked: Boolean
         get() = connected && ready
 
-    override fun supports(action: WatchAction): Boolean =
-        action == WatchAction.FIND_PHONE || action == WatchAction.ACKNOWLEDGE || action == WatchAction.SNOOZE
+    /** What the Watch 5 Max's buttons can honestly do for Jarvis ([WatchControls.SUPPORTED]). */
+    override fun supports(action: WatchAction): Boolean = action in WatchControls.SUPPORTED
 
     /** Push a Jarvis line to the wrist as a notification. */
     override suspend fun show(intervention: Intervention) {
@@ -338,8 +378,36 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
 
     fun buzz() = send(Moyoung.findWatch())
 
+    /** When Jarvis last asked the watch for a reading ([com.jarvis.app.brain.WatchSampling] spaces the asks). */
+    @Volatile var lastHrRequestAt: Long? = null
+        private set
+
     /** Ask the watch to measure heart rate now; the reply lands via [callback]. */
-    fun requestHeartRate() = send(Moyoung.triggerHeartRate())
+    fun requestHeartRate() {
+        lastHrRequestAt = System.currentTimeMillis()
+        send(Moyoung.triggerHeartRate())
+        gatt?.let { if (connected && ready) readSteps(it) }
+    }
+
+    /**
+     * Evidence for the step layout (§13): FEE1 read raw on connect and beside
+     * each pulse request, noted with the candidate parse and Health Connect's
+     * count. A read changes nothing on the watch; nothing here reaches the context.
+     */
+    @SuppressLint("MissingPermission")
+    private fun readSteps(g: BluetoothGatt) {
+        enqueue {
+            val c = g.getService(Moyoung.SERVICE)?.getCharacteristic(Moyoung.STEPS)
+            if (c == null || !runCatching { g.readCharacteristic(c) }.getOrDefault(false)) opDone()
+        }
+    }
+
+    private fun noteSteps(raw: ByteArray) {
+        val frame = Moyoung.stepsCandidate(raw)
+        // java.time, not [clock]: this runs on the Bluetooth thread, and SimpleDateFormat is not thread-safe.
+        val health = healthSteps?.let { (n, at) -> "health connect $n (${java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).toLocalTime().withSecond(0).withNano(0)})" } ?: "health connect —"
+        note("fee1 ${Moyoung.hex(raw)} → if steps/m/kcal: ${frame?.let { "${it.steps} / ${it.distanceM ?: "?"} / ${it.kcal ?: "?"}" } ?: "too short"} · $health")
+    }
 
     // --- GATT plumbing ---------------------------------------------------------------------
 
@@ -440,11 +508,15 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                     connected = true
                     ready = false
                     attempts = 0
+                    linkLostAt = null
                     mark()
                     // A bigger MTU means fewer fragments; the watch may say no (it
                     // ran at 23 from the Dell) and discovery follows either way.
                     if (runCatching { g.requestMtu(REQUESTED_MTU) }.getOrDefault(false) != true) runCatching { g.discoverServices() }
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                    // A drop with Bluetooth still on is what walking away from the phone
+                    // looks like (WatchFusion.phoneLeftBehind); an adapter going down is not.
+                    if (connected && adapter() != null) linkLostAt = System.currentTimeMillis()
                     connected = false
                     ready = false
                     publish()
@@ -457,7 +529,7 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                     // Reconnect after a pause that grows with each miss (5 s … 60 s), so a
                     // watch that refuses a second link can't spin us in a loop.
                     if (wanted) {
-                        val wait = (5_000L shl attempts.coerceAtMost(4)).coerceAtMost(60_000L)
+                        val wait = LinkPolicy.redialDelayMs(attempts)
                         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if (wanted && gatt == null) start() }, wait)
                     }
                 }
@@ -471,6 +543,9 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
 
             override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
                 note("services ${if (g.getService(Moyoung.SERVICE) != null) "found" else "MISSING the watch service"} (status $status)")
+                // Read-only discovery (§17 step 3): what the watch exposes, JieLi's RCSP channel
+                // included. Nothing is written to it — the face transfer needs its auth first.
+                runCatching { note("gatt: " + WatchDiscovery.describe(g.services.map { it.uuid })) }
                 // Enable the channels the watch pushes on, then read the battery.
                 enableNotify(g, Moyoung.SERVICE, Moyoung.DATA_IN)
                 enableNotify(g, Moyoung.HEART_RATE_SERVICE, Moyoung.HEART_RATE_MEASUREMENT)
@@ -479,17 +554,18 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                     val c = g.getService(Moyoung.BATTERY_SERVICE)?.getCharacteristic(Moyoung.BATTERY_LEVEL)
                     if (c == null) opDone() else g.readCharacteristic(c)
                 }
+                readSteps(g)
                 ready = true
                 flushWaiting()
             }
 
             @Suppress("DEPRECATION")
             override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
-                if (c.uuid == Moyoung.BATTERY_LEVEL) {
-                    Moyoung.batteryLevel(c.value ?: ByteArray(0))?.let { battery = it }
-                    mark()
-                }
-                opDone()
+                read(c.uuid, c.value ?: ByteArray(0), status)
+            }
+
+            override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+                read(c.uuid, value, status)
             }
 
             @Suppress("DEPRECATION")
@@ -510,12 +586,32 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
             }
         }
 
+    private fun read(uuid: java.util.UUID, value: ByteArray, status: Int) {
+        val ok = status == BluetoothGatt.GATT_SUCCESS
+        when (uuid) {
+            Moyoung.BATTERY_LEVEL -> {
+                if (ok) Moyoung.batteryLevel(value)?.let { battery = it }
+                mark()
+            }
+            Moyoung.STEPS -> if (ok) noteSteps(value) else note("fee1 read refused (status $status)")
+        }
+        opDone()
+    }
+
     private fun handle(uuid: java.util.UUID, value: ByteArray) {
         when (uuid) {
             Moyoung.DATA_IN ->
                 for (packet in synchronized(reassembler) { reassembler.push(value) }) {
                     when (val reply = Moyoung.parse(packet)) {
-                        is Moyoung.Reply.HeartRate -> reply.bpm?.let { setHr(it) }
+                        is Moyoung.Reply.HeartRate ->
+                            when {
+                                reply.bpm != null -> setHr(reply.bpm)
+                                // "Not worn" is evidence too: the last pulse no longer describes him.
+                                reply.notWorn -> {
+                                    offWristAt = System.currentTimeMillis()
+                                    mark()
+                                }
+                            }
                         is Moyoung.Reply.Unknown, null -> Unit
                         else -> {
                             mark()
@@ -562,9 +658,5 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         private const val REQUESTED_MTU = 247
         private const val MAX_WAITING = 8
         private const val OP_TIMEOUT_MS = 1_500L
-        /** A direct connect that has not landed in this long has failed. */
-        private const val DIRECT_PATIENCE_MS = 45_000L
-        /** A background connect waits for the watch to come in range; after this, start over. */
-        private const val AUTO_PATIENCE_MS = 10 * 60_000L
     }
 }

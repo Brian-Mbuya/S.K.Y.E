@@ -220,8 +220,11 @@ object Moyoung {
 
     /** What the watch said back, or did. */
     sealed interface Reply {
-        /** A measured heart rate, or null when the watch reports no reading (not on the wrist). */
-        data class HeartRate(val bpm: Int?) : Reply
+        /**
+         * A measured heart rate, or null when the watch has no reading. [notWorn]
+         * is the watch's own 0xFF: it is not on a wrist (verified live, 22 Sep).
+         */
+        data class HeartRate(val bpm: Int?, val notWorn: Boolean = false) : Reply
 
         /** The "find my phone" button — Jarvis answers with what is next. */
         data object FindPhone : Reply
@@ -246,8 +249,10 @@ object Moyoung {
         val cmd = data[4].toInt() and 0xFF
         val payload = if (data.size > 5) data.copyOfRange(5, data.size) else ByteArray(0)
         return when (cmd) {
-            CMD_TRIGGER_HEART_RATE, CMD_TIMED_HEART_RATE ->
-                Reply.HeartRate(payload.firstOrNull()?.let { it.toInt() and 0xFF }?.takeIf { it in 1..250 })
+            CMD_TRIGGER_HEART_RATE, CMD_TIMED_HEART_RATE -> {
+                val raw = payload.firstOrNull()?.let { it.toInt() and 0xFF }
+                Reply.HeartRate(raw?.takeIf { it in 1..250 }, notWorn = raw == 0xFF)
+            }
             CMD_FIND_PHONE -> Reply.FindPhone
             CMD_NOTIFY_PHONE_OPERATION -> {
                 val code = payload.firstOrNull()?.toInt()?.and(0xFF) ?: -1
@@ -261,6 +266,22 @@ object Moyoung {
 
     /** The standard Battery Level characteristic (0..100), from its single byte. */
     fun batteryLevel(raw: ByteArray): Int? = raw.firstOrNull()?.let { (it.toInt() and 0xFF).coerceIn(0, 100) }
+
+    /** One read of [STEPS], as the candidate layout would have it. */
+    data class StepsFrame(val steps: Int, val distanceM: Int?, val kcal: Int?)
+
+    /**
+     * FEE1 read raw (2026-09-24). Its layout is **not verified on this watch**:
+     * this is the MoYoung layout Gadgetbridge reads — steps, metres, kcal as
+     * three little-endian 24-bit numbers. It is logged beside Health Connect's
+     * count and used for nothing else until a device run shows the two agree.
+     */
+    fun stepsCandidate(raw: ByteArray): StepsFrame? {
+        fun u24(i: Int): Int? = if (raw.size >= i + 3) (raw[i].toInt() and 0xFF) or ((raw[i + 1].toInt() and 0xFF) shl 8) or ((raw[i + 2].toInt() and 0xFF) shl 16) else null
+        return u24(0)?.let { StepsFrame(it, u24(3), u24(6)) }
+    }
+
+    fun hex(raw: ByteArray): String = raw.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
 
     /** The standard Heart Rate Measurement characteristic (0x2A37): flags byte, then 8- or 16-bit BPM. */
     fun heartRateMeasurement(raw: ByteArray): Int? {

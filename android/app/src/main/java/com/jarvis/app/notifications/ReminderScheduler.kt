@@ -48,6 +48,20 @@ class ReminderScheduler(private val context: Context) {
         )
     }
 
+    /**
+     * Whether this reminder's alarm is armed right now — asked without
+     * creating one (FLAG_NO_CREATE). A reboot, a force-stop or a crash clears
+     * alarms silently; the watchdog uses this to notice and re-arm.
+     */
+    fun isArmed(event: ReminderEventEntity): Boolean {
+        val intent =
+            Intent(context, ReminderReceiver::class.java).apply {
+                action = ACTION_FIRE
+                data = android.net.Uri.parse("jarvis://reminder/${event.id}")
+            }
+        return PendingIntent.getBroadcast(context, event.alarmId, intent, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE) != null
+    }
+
     /** Whether the OS will honour an exact alarm right now. */
     fun canScheduleExact(): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

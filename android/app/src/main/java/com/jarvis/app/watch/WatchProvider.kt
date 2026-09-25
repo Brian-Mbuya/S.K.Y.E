@@ -2,16 +2,33 @@ package com.jarvis.app.watch
 
 import com.jarvis.app.brain.Intervention
 
-/** What the phone knows about the watch, if there is one. */
+/**
+ * What the phone knows about the watch, if there is one. Every reading keeps
+ * the time it was *measured*; nothing here says "now" on its own — ask
+ * [com.jarvis.app.brain.WatchFusion] whether a reading still describes him.
+ */
 data class WatchState(
+    /** Jarvis's own BLE link is up — not "some watch data exists somewhere". */
     val connected: Boolean = false,
     val name: String? = null,
     val batteryPct: Int? = null,
-    /** Epoch millis of the last thing heard from it. */
+    /** Epoch millis of the last thing heard over the link itself. */
     val lastSeenAt: Long? = null,
-    /** Steps today, heart rate, sleep — whatever the watch is willing to say. */
+    /** Steps today, as Health Connect last had them. */
     val stepsToday: Int? = null,
     val heartRate: Int? = null,
+    /** When [heartRate] was measured (the sample's own time, not the read). */
+    val heartRateAt: Long? = null,
+    /** "ble" for the link, "health" for Health Connect. */
+    val heartRateSource: String? = null,
+    /** The last time the watch answered a heart-rate request with "not worn". */
+    val offWristAt: Long? = null,
+    /** When the link last dropped with the phone's Bluetooth still on. */
+    val linkLostAt: Long? = null,
+    /** The phone's Bluetooth adapter, when known. */
+    val bluetoothOn: Boolean? = null,
+    /** When Health Connect was last read — a read, never proof the watch was near. */
+    val healthReadAt: Long? = null,
 )
 
 /** The quick actions a watch could send back (§17). A provider says which it supports. */
