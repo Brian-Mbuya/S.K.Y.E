@@ -1,93 +1,114 @@
 package com.jarvis.app.brain
 
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
+/** Where the watch draws its own clock on a custom face — the face keeps that corner clear. */
+enum class ClockCorner {
+    TOP_RIGHT,
+    BOTTOM_RIGHT,
+}
+
+/** One class on the face; the day is named on its first class only, as a timetable prints it. */
+data class FaceRow(
+    /** "MON" on the day's first class, "" after it. */
+    val day: String,
+    /** "08:00". */
+    val time: String,
+    /** "461" — or "COSC 461" when his units do not all share one prefix. */
+    val unit: String,
+    /** "SRP R403", as the timetable or an accepted change says. */
+    val venue: String,
+    /** A CAT, exam, test or quiz in this unit on this day. */
+    val test: Boolean = false,
+)
+
 /**
- * What a Jarvis watch face says, as plain values (2026-09-24, §17 step 1).
- * The Watch 5 Max's custom face is a 240 × 296 background the watch draws its
- * own clock over (the layout reply 0x39 carries the size); the middle band is
- * left clear for those digits. The renderer paints this model; the model is
- * read off the same [JarvisContext] as the home screen, the shade and the
- * music-screen status line, so the wrist never disagrees with the phone.
+ * What a Jarvis watch face says (v2, 2026-09-25).
+ *
+ * Brian: "won't it just be a static image on the watch". It is: oraimo's custom
+ * dial keeps the picture until another is shared and draws only its own clock
+ * over it (top right or bottom right — he chooses there, and [corner] follows).
+ * So the face carries what stays true all week — the week's classes with their
+ * rooms, as he accepted any change, and the tests in it. Anything live (the
+ * battery, "leave now", money, an alert) goes stale on a picture; it reaches the
+ * wrist as a notification instead. A new face is only drawn when the week, the
+ * timetable or an accepted change makes the old one wrong.
  */
 data class FaceModel(
-    /** "JARVIS · TUE 06". */
-    val kicker: String,
-    /** "PHONE 64%", "PHONE 14% · CHARGE". */
-    val status: String,
-    /** The phone is low, or something is live: the coral dot and a warm status. */
-    val alert: Boolean,
-    /** "COSC 464", or the live alert's title. */
-    val nextTitle: String,
-    /** "16:00 · SRP B01A". */
-    val nextDetail: String,
-    /** "LEAVE 15:40", when there is a trip to make. */
-    val leave: String?,
-    /** How much of the waking day has gone, 0–1: the arc along the bottom. */
-    val dayProgress: Double,
-    /** One quiet line at the foot: today's spend, or what usually comes next. */
-    val footer: String,
+    /** "WEEK OF 05 OCT" — so a face shared last week says so. */
+    val week: String,
+    /** The week's classes, Monday first. */
+    val rows: List<FaceRow>,
+    /** The week's tests, one short line each: "CAT 472 · THU 10:00". */
+    val tests: List<String>,
+    val corner: ClockCorner = ClockCorner.TOP_RIGHT,
 )
 
 object WatchFace {
     const val WIDTH = 240
     const val HEIGHT = 296
 
-    private val CLOCK = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
-    private val DAY = DateTimeFormatter.ofPattern("EEE dd", Locale.ENGLISH)
-    private val WHEN = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.ENGLISH)
+    /** What counts as a test on the face (an assignment is a deadline, not a sitting). */
+    private val TESTS = setOf("cat", "exam", "test", "quiz")
 
-    fun model(ctx: JarvisContext): FaceModel {
-        val now = ctx.now
-        val live = ctx.interventions.filter { it.speaks && it.type != Intervention.TYPE_BRIEF }.maxByOrNull { it.urgency.ordinal * 10 + it.level }
-        // The same lead as the home screen, the wrist and the widget (Headlines.lead): until
-        // 2026-09-24 the face chose its own — the next class or nothing — and missed the gym.
-        val lead = runCatching { com.jarvis.app.ui.Headlines.lead(com.jarvis.app.ui.Headlines.upcoming(ctx), now) }.getOrNull()
-        val cls = ctx.nextClass?.takeIf { it.end.isAfter(now) && lead?.kind == com.jarvis.app.ui.Commitment.Kind.CLASS && lead.title == it.code }
-        val battery = ctx.battery
-        val low = battery != null && !battery.charging && battery.pct <= 20
-        val status =
-            when {
-                battery == null -> "PHONE —"
-                low -> "PHONE ${battery.pct}% · CHARGE"
-                battery.charging -> "PHONE ${battery.pct}% +"
-                else -> "PHONE ${battery.pct}%"
-            }
-        val (title, detail) =
-            when {
-                live != null -> live.title to live.body
-                // Absolute times: the face is a picture redrawn each tick, so "in 20 min" would go stale.
-                lead != null -> {
-                    val at =
-                        when {
-                            lead.isLive(now) -> lead.end?.let { "until ${it.format(CLOCK)}" }
-                            lead.start.toLocalDate() != now.toLocalDate() -> lead.start.format(WHEN)
-                            else -> lead.start.format(CLOCK)
-                        }
-                    val title = if (lead.kind == com.jarvis.app.ui.Commitment.Kind.REMINDER) "“${lead.title}”" else lead.title
-                    title to listOfNotNull(at, lead.venue?.replace('_', ' ')).joinToString(" · ")
+    fun isTest(kind: String): Boolean = kind.trim().lowercase() in TESTS
+
+    private val WEEK = DateTimeFormatter.ofPattern("dd MMM", Locale.ENGLISH)
+    private val DAY = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)
+    private val CODE = Regex("""^([A-Za-z]+)\s*-?\s*(\d+[A-Za-z]?)$""")
+
+    fun model(ctx: JarvisContext, corner: ClockCorner = ClockCorner.TOP_RIGHT): FaceModel = model(ctx.slots, ctx.changes, ctx.deadlines, ctx.now.toLocalDate(), corner)
+
+    fun model(
+        slots: List<com.jarvis.app.data.local.CachedSlot>,
+        changes: List<com.jarvis.app.data.local.ScheduleChangeRow>,
+        deadlines: List<com.jarvis.app.data.local.CachedAssessment>,
+        today: LocalDate,
+        corner: ClockCorner = ClockCorner.TOP_RIGHT,
+    ): FaceModel {
+        val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val days = (0L..6L).map { monday.plusDays(it) }
+        val week = days.associateWith { day ->
+            // The day as he will live it: the timetable with what he accepted (a room, a time, a
+            // cancellation, an extra class) — the same rule as every other surface.
+            ClassChanges.apply(slots, day, changes)
+                .filter { it.weekday == day.dayOfWeek.value - 1 }
+                .sortedBy { runCatching { LocalTime.parse(it.startTime) }.getOrNull() ?: LocalTime.MIDNIGHT }
+        }
+        val tests =
+            deadlines
+                .filter { isTest(it.kind) }
+                .mapNotNull { a -> runCatching { LocalDate.parse(a.assessmentDate) }.getOrNull()?.let { it to a } }
+                .filter { (date, _) -> date in days }
+                .sortedWith(compareBy({ it.first }, { it.second.dueTime ?: "" }))
+        // "461" reads faster than "COSC 461" on a wrist — when every unit is COSC, say only the number.
+        val prefixes = week.values.flatten().mapNotNull { CODE.matchEntire(it.courseCode.trim())?.groupValues?.get(1)?.uppercase() }.toSet()
+        fun unit(code: String): String {
+            val m = CODE.matchEntire(code.trim()) ?: return code.trim().uppercase().take(10)
+            return if (prefixes.size == 1) m.groupValues[2].uppercase() else "${m.groupValues[1].uppercase()} ${m.groupValues[2].uppercase()}"
+        }
+        val rows =
+            days.flatMap { day ->
+                week[day].orEmpty().mapIndexed { i, s ->
+                    FaceRow(
+                        day = if (i == 0) day.format(DAY).uppercase() else "",
+                        time = s.startTime.take(5),
+                        unit = unit(s.courseCode),
+                        venue = s.venue?.replace('_', ' ')?.trim()?.uppercase()?.take(10).orEmpty(),
+                        test = tests.any { (date, a) -> date == day && a.courseCode.equals(s.courseCode, ignoreCase = true) },
+                    )
                 }
-                else -> "Nothing planned" to "Jarvis is watching the day"
             }
-        val leave = cls?.takeIf { it.state in setOf(ClassState.UPCOMING, ClassState.PREPARE, ClassState.LEAVE_NOW) && it.leaveAt.isAfter(now) }?.let { "LEAVE ${it.leaveAt.format(CLOCK)}" }
-        val wake = ctx.wake ?: java.time.LocalTime.of(6, 0)
-        val bed = ctx.bedtime ?: java.time.LocalTime.of(23, 0)
-        val span = java.time.Duration.between(wake, bed).toMinutes().let { if (it <= 0) it + 24 * 60 else it }.toDouble()
-        val gone = java.time.Duration.between(wake, now.toLocalTime()).toMinutes().let { if (it < 0) it + 24 * 60 else it }.toDouble()
-        val footer =
-            ctx.money?.let { m -> "TODAY KSh ${m.today.spentKes.toInt()} / ${m.today.budgetKes.toInt()}" }
-                ?: ctx.nextActivity?.takeIf { it.confidence >= 0.6 }?.let { "NEXT, USUALLY: ${it.token.lowercase().replace("travel→", "to ")}" }
-                ?: ""
-        return FaceModel(
-            kicker = "JARVIS · ${now.format(DAY).uppercase()}",
-            status = status,
-            alert = low || (live != null && live.urgency >= Urgency.HIGH),
-            nextTitle = title.take(22),
-            nextDetail = detail.take(34),
-            leave = leave,
-            dayProgress = (gone / span).coerceIn(0.0, 1.0),
-            footer = footer.take(30),
-        )
+        val testLines =
+            tests.map { (date, a) ->
+                val at = listOfNotNull(date.format(DAY).uppercase(), a.dueTime?.take(5)).joinToString(" ")
+                "${a.kind.uppercase().take(5)} ${unit(a.courseCode)} · $at"
+            }
+        return FaceModel(week = "WEEK OF ${monday.format(WEEK).uppercase()}", rows = rows, tests = testLines, corner = corner)
     }
 }

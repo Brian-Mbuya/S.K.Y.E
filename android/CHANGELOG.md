@@ -13,6 +13,8 @@ set; keep entries short and user-facing.
 - Apps open out of their own icon, and a newly installed app shows up straight away.
 - Hold the wallpaper to change it, choose the drawer order and what swipe down does, or turn FOR NOW off. The way back to your phone's own launcher is there too.
 - The first time, one card shows every gesture.
+- The watch face is now this week's timetable: each class with its room (including room changes you accepted) and the week's CAT or exam. It used to show things like battery and budget alerts, which were out of date the moment it went on the watch, since a shared face is a still picture. It keeps clear the corner where the watch draws its clock (top right or bottom right, your pick in Settings → Watch), and text is resized instead of cut off. When the week or a room changes, one quiet notification says a new face is ready, and a tap shares it.
+- Jarvis on the lock screen (Settings → LOCK SCREEN, off until you turn it on): today's classes and rooms, what's next and the week's tests, as the lock screen's picture, below the phone's clock. Turning it off gives the lock screen your own wallpaper back.
 
 ## The loop (2026-09-24)
 - Class changes from the groups: any room is understood ("venue will be SGT1"), a new start time said with a room is kept ("lab 4 from 7:20"), and a change to an extra class applies to it. A change to a class in the next three hours now rings like an alarm-level alert with Accept / Ignore; later today it is a loud notification.
