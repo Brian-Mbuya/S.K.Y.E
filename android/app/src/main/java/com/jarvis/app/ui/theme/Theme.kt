@@ -1,6 +1,7 @@
 package com.jarvis.app.ui.theme
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -8,55 +9,68 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.jarvis.app.R
 
 /**
- * The Jarvis palette, v6 (2026-09-23): "a new futuristic techy minimal look …
- * like an extension of the apps' UI".
+ * The Jarvis palette, v7 (2026-09-25): techy orange.
  *
- * Taken from the phone it lives on. His wallpaper is near-black with red-pink
- * crosshairs and a dot matrix; so is Jarvis now — one signal colour, the same
- * crosshair as the only ornament, and the phone's own typeface for words (so
- * Jarvis reads like part of the phone, not an app dropped onto it). Monospace
- * is for what is measured: times, counts, telemetry.
+ * Brian: "theme is techy orange … Iron Man's JARVIS, Alexa, Muse." The
+ * research and the principles are in `docs/design/JARVIS_INTERFACE.md`.
  *
- * One accent, and it always means *you, now*: the live thing, the next thing,
- * the button that does it. Mint says linked/good, amber says watch it, the
- * orange-red says over. Everything else is ink on black.
+ * One accent, and it still always means *you, now*: the lead, the ring, the
+ * button that does it. Cyan (the workshop holograms, orange's complement)
+ * says linked / fine; amber says watch it; red says over. Everything else is
+ * warm ink on warm black — the ground is tinted toward the accent so the
+ * orange sits in it rather than on it.
  *
  * Dark only, deliberately: a private assistant used at night and in lecture
- * halls; a light variant would be a second design nobody asked for.
+ * halls.
  */
 object JarvisColors {
-    val Accent = Color(0xFFFF2E63)
-    val AccentHot = Color(0xFFFF5C87)
-    val AccentDeep = Color(0xFFB0173F)
-    val OnAccent = Color(0xFF16040A)
-    val Glow = Color(0x40FF2E63)
+    val Accent = Color(0xFFFF7A1A)
+    val AccentHot = Color(0xFFFFA24D)
+    val AccentDeep = Color(0xFFB34700)
+    val OnAccent = Color(0xFF1A0C02)
+    val Glow = Color(0x40FF7A1A)
 
-    val Background = Color(0xFF060609)
-    val Surface = Color(0xFF0C0C11)
-    val Surface2 = Color(0xFF121218)
-    val Surface3 = Color(0xFF1B1B23)
+    val Background = Color(0xFF070605)
+    val Surface = Color(0xFF0F0C0A)
+    val Surface2 = Color(0xFF16120F)
+    val Surface3 = Color(0xFF1F1915)
 
-    val Hairline = Color(0x2EFFFFFF)
-    val HairlineSoft = Color(0x14FFFFFF)
+    val Hairline = Color(0xFF3A2C22)
+    val HairlineSoft = Color(0xFF2B211A)
 
-    val Text = Color(0xFFF1F1F4)
-    val TextMuted = Color(0xFFA3A3B0)
-    val TextFaint = Color(0xFF6E6E7C)
+    val Text = Color(0xFFF5EEE7)
+    val TextMuted = Color(0xFFABA197)
+    val TextFaint = Color(0xFF8A8076)
 
-    val Ok = Color(0xFF3EE0A0)
+    val Ok = Color(0xFF35E0D0)
     val Warn = Color(0xFFFFC04D)
-    val Danger = Color(0xFFFF6A3D)
+    val Danger = Color(0xFFFF4530)
 }
 
-/** Type: the phone's own face for words; mono for what is measured. */
+/**
+ * Type, v7: Chakra Petch for words — squared, technical, still readable at 13 sp
+ * — and Share Tech Mono for anything measured (times, counts, telemetry). Both
+ * are SIL Open Font License faces, bundled (licences under `assets/licenses`),
+ * so the look does not depend on the phone's own font.
+ */
 object JarvisType {
-    val Words: FontFamily = FontFamily.Default
-    val Data: FontFamily = FontFamily.Monospace
+    val Words: FontFamily =
+        FontFamily(
+            Font(R.font.chakra_petch_regular, FontWeight.Normal),
+            Font(R.font.chakra_petch_medium, FontWeight.Medium),
+            Font(R.font.chakra_petch_semibold, FontWeight.SemiBold),
+            Font(R.font.chakra_petch_bold, FontWeight.Bold),
+        )
+    val Data: FontFamily = FontFamily(Font(R.font.share_tech_mono_regular, FontWeight.Normal))
 }
 
 /** Spacing and radii, in one place, so screens stop inventing their own. */
@@ -68,8 +82,8 @@ object JarvisSpacing {
 }
 
 /**
- * The crosshair brackets — the one ornament, drawn just inside the bounds.
- * The same mark his wallpaper is made of.
+ * The crosshair brackets — drawn just inside the bounds. Kept from v6 for the
+ * few places that frame a proposal.
  */
 fun Modifier.brackets(color: Color, len: Dp = 12.dp, stroke: Dp = 1.2.dp): Modifier =
     this.drawBehind {
@@ -88,8 +102,8 @@ fun Modifier.brackets(color: Color, len: Dp = 12.dp, stroke: Dp = 1.2.dp): Modif
         drawLine(color, Offset(w - i, h - i), Offset(w - i, h - l), s)
     }
 
-/** A faint dot matrix, for the one panel that is "live" — texture, not decoration. */
-fun Modifier.dotMatrix(color: Color = Color(0x10FFFFFF), step: Dp = 10.dp, radius: Dp = 0.9.dp): Modifier =
+/** A faint dot matrix — the HUD's ground texture. */
+fun Modifier.dotMatrix(color: Color = Color(0x12FF7A1A), step: Dp = 14.dp, radius: Dp = 0.9.dp): Modifier =
     this.drawBehind {
         val st = step.toPx()
         val r = radius.toPx()
@@ -140,7 +154,30 @@ private val DarkScheme =
         onError = JarvisColors.OnAccent,
     )
 
+/** Every Material text style in Chakra Petch, so a bare `Text` is already in the look. */
+private val JarvisTypography: Typography =
+    Typography().let { t ->
+        fun TextStyle.words() = copy(fontFamily = JarvisType.Words)
+        t.copy(
+            displayLarge = t.displayLarge.words(),
+            displayMedium = t.displayMedium.words(),
+            displaySmall = t.displaySmall.words(),
+            headlineLarge = t.headlineLarge.words(),
+            headlineMedium = t.headlineMedium.words(),
+            headlineSmall = t.headlineSmall.words(),
+            titleLarge = t.titleLarge.words(),
+            titleMedium = t.titleMedium.words(),
+            titleSmall = t.titleSmall.words(),
+            bodyLarge = t.bodyLarge.words(),
+            bodyMedium = t.bodyMedium.words(),
+            bodySmall = t.bodySmall.words(),
+            labelLarge = t.labelLarge.words(),
+            labelMedium = t.labelMedium.words(),
+            labelSmall = t.labelSmall.words(),
+        )
+    }
+
 @Composable
 fun JarvisTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = DarkScheme, content = content)
+    MaterialTheme(colorScheme = DarkScheme, typography = JarvisTypography, content = content)
 }

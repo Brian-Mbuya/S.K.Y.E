@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -94,23 +95,25 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * The one screen, v6 (2026-09-23): "strip the UI and give it a new futuristic
- * techy minimal look with all the features in their perfect place".
+ * The one screen, v7 (2026-09-25): techy orange, one focus — "the launcher
+ * sucks", and the brief's §24: what matters right now, not a dashboard. The
+ * research and principles are in `docs/design/JARVIS_INTERFACE.md`.
  *
  * Top to bottom, in the order a glance asks:
- *  - the telemetry line — day, time, place, heart, power, link: is Jarvis alive;
- *  - SYSTEMS, only while something Jarvis needs is switched off;
- *  - NOW — the one thing that matters, with a ring counting down to it;
- *  - the signals — watch, place, money — three tiles, each a tap deep;
- *  - what needs an answer (alerts, proposals);
- *  - TODAY as a timeline (an event read off a group shows as "maybe");
- *  - NEXT — tomorrow and what is due;
- *  - HEARD — what Jarvis read in the groups, in one line each;
- *  - one line from Jarvis.
+ *  - the status rail — day, time, place, heart, power, the Dell link (or the
+ *    phone alone): the periphery, small;
+ *  - the core — one ring around the one thing: its countdown, what and where,
+ *    the consequence in a breath, the answers when an alert speaks; the ring is
+ *    also Jarvis's state (steady, or pulsing while it speaks);
+ *  - one hunch — what Jarvis noticed, its reason a tap away;
+ *  - NEEDS YOU · N — decisions, a place to name, settings that are off: one
+ *    line that opens one queue;
+ *  - TODAY — the next few, "+N more", tomorrow and ahead a tap away;
+ *  - the signals — watch, place, money — each a tap deep;
+ *  - HEARD folded to one line; a footer line from Jarvis.
  *
- * The capture bar sits under it, owned by the activity. The live line in the
- * shade, the widget and the quick-settings tile say the same things outside
- * the app, from the same context.
+ * The dock and the capture bar sit under it, owned by the activity. The shade,
+ * the widget, the watch and its face say the same things from the same context.
  */
 @Composable
 fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, translucent: Boolean = false) {
@@ -238,55 +241,83 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
 
     val gym = GymActions(onDone = { vm.gymMark(it, done = true) }, onSkip = { vm.gymMark(it, done = false) }, onUndo = vm::gymUndo)
     var moneyOpen by remember { mutableStateOf(false) }
+    // Everything past the core is a tap deep: the periphery earns the centre (v7).
+    var needsOpen by remember { mutableStateOf(false) }
+    var hunchesOpen by remember { mutableStateOf(false) }
+    var dayOpen by remember { mutableStateOf(false) }
+    var aheadOpen by remember { mutableStateOf(false) }
+    var heardOpen by remember { mutableStateOf(false) }
 
-    Box(Modifier.fillMaxSize().background(if (translucent) Color.Transparent else JarvisColors.Background)) {
+    Box(Modifier.fillMaxSize().background(if (translucent) Color.Transparent else JarvisColors.Background).dotMatrix()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
-            TopBar(onOpenSettings)
-            Telemetry(state)
-            // What is off (grants), then what broke and the watchdog could not fix by itself.
-            val broken = state.health.map { (check, problem) -> SystemItem("health:$check", healthTitle(check), problem.replaceFirstChar { it.uppercase() } + ".") }
-            if (systems.isNotEmpty() || broken.isNotEmpty()) SystemsCard(systems + broken, onFix = ::fix)
+            // The periphery: the day, the time, and every system's state — small.
+            StatusRail(state, onOpenSettings)
 
-            // NOW — the one thing.
-            state.nextUp?.let { NowPanel(it, state.ring, onAnswer = vm::answerClass) } ?: ClearPanel(state)
+            // The core: the one thing that matters now, its countdown, and Jarvis's state — the ring.
+            Core(state.nextUp, state.ring, state.readLine, onAnswer = vm::answerClass)
 
-            // The signals, a tap deep each.
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                WatchTile(state.watch, Modifier.weight(1f).fillMaxHeight()) { if (!state.watch.chosen) linkWatch() else onOpenSettings() }
-                PlaceTileView(state.placeTile, Modifier.weight(1f).fillMaxHeight()) { onOpenSettings() }
-                MoneyTile(state.money, Modifier.weight(1f).fillMaxHeight()) { moneyOpen = !moneyOpen }
+            // A decision waits on him (a proposal, an adjustment); anything else Jarvis noticed is a hunch.
+            val (decisions, hunches) = state.alerts.partition { alert -> alert.actions.any { it == InterventionAction.ACCEPT || it == InterventionAction.ADJUST } }
+            if (hunches.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                HunchLine(hunches.first(), open = hunchesOpen, more = hunches.size - 1) { hunchesOpen = !hunchesOpen }
+                if (hunchesOpen) hunches.forEach { alert -> AlertRow(alert, onAnswer = { vm.answer(alert, it) }) { vm.dismiss(alert) } }
             }
-            if (moneyOpen) state.money?.let { MoneyDetail(it, state.moneyDayLine, state.moneyWeekLine) }
 
-            state.newPlace?.let { NewPlaceCard(it, onName = { place -> vm.namePlace(it.ssid, place) }, onDecline = { vm.declinePlace(it.ssid) }) }
-            state.alerts.forEach { alert -> AlertRow(alert, onAnswer = { vm.answer(alert, it) }) { vm.dismiss(alert) } }
+            // NEEDS YOU: what only he can decide or switch on, in one place (Muse's rule).
+            val broken = state.health.map { (check, problem) -> SystemItem("health:$check", healthTitle(check), problem.replaceFirstChar { it.uppercase() } + ".") }
+            val needs = systems.size + broken.size + decisions.size + (if (state.newPlace != null) 1 else 0)
+            if (needs > 0) {
+                NeedsYouLine(needs, open = needsOpen, what = needsSummary(decisions.size, systems.size + broken.size, state.newPlace != null)) { needsOpen = !needsOpen }
+                if (needsOpen) {
+                    decisions.forEach { alert -> AlertRow(alert, onAnswer = { vm.answer(alert, it) }) { vm.dismiss(alert) } }
+                    state.newPlace?.let { NewPlaceCard(it, onName = { place -> vm.namePlace(it.ssid, place) }, onDecline = { vm.declinePlace(it.ssid) }) }
+                    if (systems.isNotEmpty() || broken.isNotEmpty()) SystemsCard(systems + broken, onFix = ::fix)
+                }
+            }
 
-            // TODAY — the day, as a timeline.
-            Section("TODAY")
+            // TODAY — the next few, the rest a tap away.
+            Section("TODAY", trailing = if (state.today.size > TODAY_SHOWN && !dayOpen) "+${state.today.size - TODAY_SHOWN}" else "")
             if (state.todayNote.isNotBlank()) Faint(state.todayNote)
             if (state.today.isEmpty() && state.todayNote.isBlank()) Faint("Nothing left today.")
-            state.today.forEachIndexed { index, row ->
+            val shown = if (dayOpen) state.today else state.today.take(TODAY_SHOWN)
+            shown.forEachIndexed { index, row ->
                 TimelineRow(
                     row,
-                    last = index == state.today.lastIndex,
+                    last = index == shown.lastIndex,
                     onTick = vm::completeTask,
                     gym = gym,
                     onHold = { r -> if (r.reminderId != null) removing = r else if (r.taskId != null) skipping = r },
                     onMaybe = { maybe = it },
                 )
             }
-
-            // NEXT — tomorrow and what is due, compact.
             val coming = state.tomorrow + state.ahead
-            Section("NEXT", trailing = state.tomorrowNote)
-            if (coming.isEmpty()) Faint("Nothing set — a free stretch.")
-            coming.take(7).forEach { CompactRow(it) }
-            if (state.aheadMore > 0) Faint("+${state.aheadMore} more in the next two weeks")
+            MoreLine(
+                listOfNotNull(
+                    ("+${state.today.size - TODAY_SHOWN} more today" to { dayOpen = true }).takeIf { state.today.size > TODAY_SHOWN && !dayOpen },
+                    ((if (aheadOpen) "Hide what's next" else "Tomorrow & ahead ›") to { aheadOpen = !aheadOpen }).takeIf { coming.isNotEmpty() },
+                ),
+            )
 
-            // HEARD — what Jarvis read in the groups.
+            // NEXT — tomorrow and what is due, compact, when asked for.
+            if (aheadOpen) {
+                Section("NEXT", trailing = state.tomorrowNote)
+                coming.take(7).forEach { CompactRow(it) }
+                if (state.aheadMore > 0) Faint("+${state.aheadMore} more in the next two weeks")
+            }
+
+            // The signals, a tap deep each.
+            Row(Modifier.fillMaxWidth().padding(top = 18.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WatchTile(state.watch, Modifier.weight(1f).fillMaxHeight()) { if (!state.watch.chosen) linkWatch() else onOpenSettings() }
+                PlaceTileView(state.placeTile, Modifier.weight(1f).fillMaxHeight()) { onOpenSettings() }
+                MoneyTile(state.money, Modifier.weight(1f).fillMaxHeight()) { moneyOpen = !moneyOpen }
+            }
+            if (moneyOpen) state.money?.let { MoneyDetail(it, state.moneyDayLine, state.moneyWeekLine) }
+
+            // HEARD — what Jarvis read in the groups, folded to one line.
             if (state.heard.isNotEmpty()) {
-                Section("HEARD", trailing = "${state.heard.size} today")
-                state.heard.forEach { HeardRow(it) }
+                MoreLine(listOf((if (heardOpen) "Hide what was heard" else "Heard ${state.heard.size} in the groups today ›") to { heardOpen = !heardOpen }))
+                if (heardOpen) state.heard.forEach { HeardRow(it) }
             }
 
             // JARVIS — one line, and the state of the link to the Dell.
@@ -294,7 +325,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 Section("JARVIS")
                 if (state.jarvisLine.isNotBlank()) Text(state.jarvisLine, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 6.dp))
                 when {
-                    state.needsToken -> Note("Not connected to the Dell yet — set its address and token behind the gear. Jarvis still runs here.", JarvisColors.Warn)
+                    state.needsToken -> Note("Not connected to the Dell yet — set its address and token behind the gear. Jarvis runs here on its own.", JarvisColors.Warn)
                     state.serverMissing.isNotEmpty() -> Note(ServerFeatures.describe(state.serverMissing), JarvisColors.Warn)
                     state.status.pendingWrites > 0 -> Note("${state.status.pendingWrites} waiting to reach the Dell — they will, when it is back.", JarvisColors.TextFaint)
                 }
@@ -319,59 +350,57 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
     }
 }
 
-// --- the top -----------------------------------------------------------------------------
+// --- the periphery ------------------------------------------------------------------------
 
+/** Items of TODAY shown before "+N more": the next few, not the whole day. */
+private const val TODAY_SHOWN = 4
+
+/**
+ * The status rail (v7): the pulse, the day and time, and every system's state
+ * at the edge — heart, power, the Dell link — with the gear. Small until one of
+ * them needs him; then it is a line under the core instead.
+ */
 @Composable
-private fun TopBar(onOpenSettings: () -> Unit) {
+private fun StatusRail(state: HomeUiState, onOpenSettings: () -> Unit) {
     val pulse = rememberInfiniteTransition(label = "alive").animateFloat(0.35f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Reverse), label = "alive")
-    Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).alpha(pulse.value).clip(CircleShape).background(JarvisColors.Accent))
-        Spacer(Modifier.width(10.dp))
-        Text("J A R V I S", fontFamily = JarvisType.Data, fontSize = 12.sp, letterSpacing = 1.sp, color = JarvisColors.Text, modifier = Modifier.weight(1f))
-        Box(Modifier.size(36.dp).clip(CircleShape).clickable { onOpenSettings() }, contentAlignment = Alignment.Center) {
-            Icon(JarvisIcons.Settings, contentDescription = "Settings", tint = JarvisColors.TextMuted, modifier = Modifier.size(20.dp))
-        }
-    }
-}
-
-/** Day · time · place · state on the left; heart, power and the Dell link on the right. Every glyph is live. */
-@Composable
-private fun Telemetry(state: HomeUiState) {
     val link = state.status.reachability
     val (linkLabel, linkTint) =
         when {
             state.needsToken -> "NO LINK" to JarvisColors.TextFaint
             link == Reachability.ONLINE -> "DELL" to JarvisColors.Ok
             link == Reachability.DEGRADED -> "LOCAL" to JarvisColors.Warn
-            else -> "OFFLINE" to JarvisColors.TextFaint
+            // The phone alone is a normal day, not an error.
+            else -> "ALONE" to JarvisColors.TextFaint
         }
-    Row(
-        Modifier.fillMaxWidth().padding(top = 6.dp).border(1.dp, JarvisColors.HairlineSoft, RoundedCornerShape(2.dp)).padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(7.dp).alpha(pulse.value).clip(CircleShape).background(JarvisColors.Accent))
+        Spacer(Modifier.width(9.dp))
         Text(
-            state.kicker.uppercase().replace(" · ", "  /  "),
-            fontSize = 10.sp,
+            state.kicker.uppercase().replace(" · ", "  "),
+            fontSize = 11.sp,
             fontFamily = JarvisType.Data,
             color = JarvisColors.TextMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        state.watchHr?.let { Readout("♥$it", JarvisColors.Accent) }
+        state.watchHr?.let { Readout("♥$it", JarvisColors.TextMuted) }
         state.battery?.let { b ->
             Readout("${b.pct}%${if (b.charging) "+" else ""}", if (b.charging) JarvisColors.Ok else if (b.pct <= 20) JarvisColors.Danger else JarvisColors.TextMuted)
         }
         if (state.status.pendingWrites > 0) Readout("⇅${state.status.pendingWrites}", JarvisColors.TextFaint)
-        Box(Modifier.size(5.dp).clip(CircleShape).background(linkTint))
+        Box(Modifier.size(6.dp).clip(CircleShape).background(linkTint))
         Spacer(Modifier.width(5.dp))
-        Text(linkLabel, fontSize = 9.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.sp, color = linkTint)
+        Text(linkLabel, fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 1.sp, color = linkTint)
+        Box(Modifier.padding(start = 4.dp).size(40.dp).clip(CircleShape).clickable { onOpenSettings() }, contentAlignment = Alignment.Center) {
+            Icon(JarvisIcons.Settings, contentDescription = "Settings", tint = JarvisColors.TextMuted, modifier = Modifier.size(19.dp))
+        }
     }
 }
 
 @Composable
 private fun Readout(text: String, tint: Color) {
-    Text(text, fontSize = 10.sp, fontFamily = JarvisType.Data, color = tint, modifier = Modifier.padding(end = 9.dp))
+    Text(text, fontSize = 11.sp, fontFamily = JarvisType.Data, color = tint, modifier = Modifier.padding(end = 9.dp))
 }
 
 // --- SYSTEMS ------------------------------------------------------------------------------
@@ -423,109 +452,193 @@ fun missingSystems(context: Context): List<SystemItem> {
 @Composable
 private fun SystemsCard(items: List<SystemItem>, onFix: (SystemItem) -> Unit) {
     Column(
-        Modifier.fillMaxWidth().padding(top = 10.dp).background(JarvisColors.Surface).brackets(JarvisColors.Warn.copy(alpha = 0.7f), len = 9.dp).padding(horizontal = 14.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(3.dp)).background(JarvisColors.Surface).border(1.dp, JarvisColors.Warn.copy(alpha = 0.45f), RoundedCornerShape(3.dp)).padding(horizontal = 14.dp, vertical = 11.dp),
     ) {
-        Text("SYSTEMS · ${items.size} OFF", fontSize = 9.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = JarvisColors.Warn)
+        Text("SYSTEMS · ${items.size} OFF", fontSize = 10.5.sp, fontFamily = JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Warn)
         items.forEach { item ->
             Row(Modifier.fillMaxWidth().clickable { onFix(item) }.padding(top = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(item.title, fontSize = 14.sp, color = JarvisColors.Text)
-                    Text(item.detail, fontSize = 11.5.sp, color = JarvisColors.TextFaint)
+                    Text(item.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = JarvisColors.Text)
+                    Text(item.detail, fontSize = 12.5.sp, color = JarvisColors.TextFaint)
                 }
-                Text("ENABLE", fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 1.sp, color = JarvisColors.Accent)
+                Text("FIX", fontSize = 11.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = JarvisColors.Accent)
             }
         }
     }
 }
 
-// --- NOW ----------------------------------------------------------------------------------
+// --- the core -------------------------------------------------------------------------------
 
+/**
+ * The core (v7): one ring, the one thing. The arc is the countdown (to leave, to
+ * the start, what is left of it); the ring is also Jarvis's state — steady and
+ * dim when all is well, pulsing when an alert is speaking. Inside: what, where,
+ * how long. Under it: the consequence in a breath, and the answers when there
+ * are any. With nothing ahead, the ring rests and says so.
+ */
 @Composable
-private fun NowPanel(next: NextUp, ring: Ring?, onAnswer: (InterventionAction) -> Unit) {
-    val live = next.live
-    Column(
+private fun Core(next: NextUp?, ring: Ring?, readLine: String, onAnswer: (InterventionAction) -> Unit) {
+    val speaking = next?.actions?.isNotEmpty() == true
+    val live = next?.live == true
+    val beat = rememberInfiniteTransition(label = "core").animateFloat(0.45f, 1f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "core")
+    val arc =
+        when {
+            speaking || live -> JarvisColors.Accent
+            next != null -> JarvisColors.Accent.copy(alpha = 0.75f)
+            else -> JarvisColors.Accent.copy(alpha = 0.35f)
+        }
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(236.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val c = Offset(size.width / 2, size.height / 2)
+                val r = size.minDimension / 2
+                val hair = 1.dp.toPx()
+                drawCircle(JarvisColors.HairlineSoft, r - hair, c, style = Stroke(hair))
+                // The countdown: the track, then the part of the wait that is gone.
+                val rArc = r - 12.dp.toPx()
+                val stroke = 3.dp.toPx()
+                val topLeft = Offset(c.x - rArc, c.y - rArc)
+                val arcSize = Size(rArc * 2, rArc * 2)
+                drawArc(JarvisColors.HairlineSoft, -90f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
+                val sweep = 360f * (ring?.progress?.coerceIn(0.02f, 1f) ?: if (next == null) 1f else 0f)
+                val a = if (speaking) beat.value else 1f
+                drawArc(arc.copy(alpha = arc.alpha * a), -90f, sweep, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+                if (ring != null) {
+                    val end = Math.toRadians((sweep - 90f).toDouble())
+                    val tip = Offset(c.x + rArc * Math.cos(end).toFloat(), c.y + rArc * Math.sin(end).toFloat())
+                    if (speaking) drawCircle(JarvisColors.Glow, 9.dp.toPx() * a, tip)
+                    drawCircle(JarvisColors.AccentHot, 4.dp.toPx(), tip)
+                }
+                // The bezel: sixty ticks, the quarters longer — a watch's face, not decoration.
+                val rTick = r - 24.dp.toPx()
+                for (i in 0 until 60) {
+                    val ang = Math.toRadians(i * 6.0 - 90.0)
+                    val quarter = i % 15 == 0
+                    val len = (if (quarter) 7.dp else 3.5.dp).toPx()
+                    val cos = Math.cos(ang).toFloat()
+                    val sin = Math.sin(ang).toFloat()
+                    drawLine(
+                        if (quarter) JarvisColors.TextFaint else JarvisColors.Hairline,
+                        Offset(c.x + rTick * cos, c.y + rTick * sin),
+                        Offset(c.x + (rTick - len) * cos, c.y + (rTick - len) * sin),
+                        hair,
+                    )
+                }
+                drawCircle(JarvisColors.Surface3, r - 40.dp.toPx(), c, style = Stroke(hair))
+            }
+            Column(Modifier.width(168.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                val label = next?.label ?: "ALL CLEAR"
+                Text(label.uppercase(), fontSize = 10.5.sp, fontFamily = JarvisType.Data, letterSpacing = 2.5.sp, color = if (speaking || live) JarvisColors.Accent else JarvisColors.TextMuted, maxLines = 1)
+                val title = next?.title ?: "Clear"
+                Text(
+                    title,
+                    fontSize = if (title.length > 12) 22.sp else 30.sp,
+                    lineHeight = if (title.length > 12) 26.sp else 34.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = JarvisColors.Text,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                val meta = next?.meta ?: ""
+                if (meta.isNotBlank()) Text(meta, fontSize = 12.5.sp, fontFamily = JarvisType.Data, color = JarvisColors.TextMuted, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                when {
+                    ring != null ->
+                        Text("${ring.value} ${ring.unit.lowercase()}", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp, color = if (speaking || live) JarvisColors.Accent else JarvisColors.AccentHot, modifier = Modifier.padding(top = 6.dp))
+                    next != null && next.whenText.isNotBlank() ->
+                        Text(next.whenText, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = JarvisColors.AccentHot, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+        }
+        val consequence = next?.consequence?.takeIf { it.isNotBlank() } ?: readLine.ifBlank { if (next == null) "Nothing asks anything of you right now." else "" }
+        if (consequence.isNotBlank()) {
+            Text(consequence, fontSize = 14.sp, lineHeight = 20.sp, color = JarvisColors.TextMuted, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
+        }
+        if (speaking) {
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                next!!.actions.forEach { action -> BigButton(action.label, primary = action == InterventionAction.GOING, modifier = Modifier.weight(1f)) { onAnswer(action) } }
+            }
+        }
+    }
+}
+
+/** A full-height answer under the core: 44 dp, the accent when it is the thing to do. */
+@Composable
+private fun BigButton(label: String, primary: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .height(44.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .then(if (primary) Modifier.background(JarvisColors.Accent) else Modifier.border(1.dp, JarvisColors.Hairline, RoundedCornerShape(3.dp)))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label.uppercase(), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp, color = if (primary) JarvisColors.OnAccent else JarvisColors.Text)
+    }
+}
+
+/** What Jarvis noticed, one line: the first hunch and its reason a tap away; the rest behind "+N". */
+@Composable
+private fun HunchLine(first: Alert, open: Boolean, more: Int, onToggle: () -> Unit) {
+    Row(
         Modifier.fillMaxWidth()
-            .padding(top = 12.dp)
-            .background(JarvisColors.Surface2)
-            .then(if (live) Modifier.dotMatrix(JarvisColors.Accent.copy(alpha = 0.06f)) else Modifier)
-            .brackets(if (live) JarvisColors.Accent else JarvisColors.Accent.copy(alpha = 0.55f), len = 14.dp, stroke = 1.5.dp)
-            .padding(horizontal = 16.dp, vertical = 15.dp),
+            .clip(RoundedCornerShape(3.dp))
+            .background(JarvisColors.Surface)
+            .border(1.dp, JarvisColors.HairlineSoft, RoundedCornerShape(3.dp))
+            .clickable { onToggle() }
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (live) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(JarvisColors.Accent))
-                        Spacer(Modifier.width(7.dp))
-                    }
-                    Text(next.label, fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 2.sp, color = if (live) JarvisColors.Accent else JarvisColors.TextMuted)
-                }
-                Spacer(Modifier.height(10.dp))
-                Text(next.title, fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.Light, color = JarvisColors.Text)
-                if (next.meta.isNotBlank()) Text(next.meta, fontSize = 12.5.sp, fontFamily = JarvisType.Data, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 4.dp))
-                if (next.whenText.isNotBlank() && ring == null) {
-                    Text(next.whenText, fontSize = 12.5.sp, fontFamily = JarvisType.Data, color = if (live) JarvisColors.Accent else JarvisColors.TextMuted, modifier = Modifier.padding(top = 2.dp))
-                }
-            }
-            ring?.let { CountRing(it, live) }
-        }
-        if (next.consequence.isNotBlank()) {
-            Spacer(Modifier.height(10.dp))
-            Text(next.consequence, fontSize = 13.5.sp, lineHeight = 19.sp, color = JarvisColors.Text.copy(alpha = 0.82f))
-        }
-        if (next.actions.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                next.actions.forEach { action -> HudButton(action.label, primary = action == InterventionAction.GOING) { onAnswer(action) } }
-            }
-        }
+        Text("▸", fontSize = 14.sp, color = if (first.warn) JarvisColors.Warn else JarvisColors.Accent, modifier = Modifier.padding(end = 10.dp))
+        Text(first.title, fontSize = 14.sp, lineHeight = 19.sp, color = JarvisColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(
+            if (open) "FOLD" else if (more > 0) "+$more" else "WHY",
+            fontSize = 11.sp,
+            fontFamily = JarvisType.Data,
+            letterSpacing = 1.5.sp,
+            color = JarvisColors.Accent,
+            modifier = Modifier.padding(start = 10.dp),
+        )
     }
 }
 
-/** Minutes to the next thing (or left in this one), as a ring. */
+/** NEEDS YOU · N — what only he can decide or switch on, folded to one line. */
 @Composable
-private fun CountRing(ring: Ring, live: Boolean) {
-    Box(Modifier.padding(start = 12.dp).size(68.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val stroke = 3.dp.toPx()
-            val inset = stroke / 2 + 1f
-            val arcSize = Size(size.width - 2 * inset, size.height - 2 * inset)
-            drawArc(JarvisColors.Surface3, -90f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
-            drawArc(
-                if (live) JarvisColors.Accent else JarvisColors.Accent.copy(alpha = 0.85f),
-                -90f,
-                360f * ring.progress.coerceIn(0.02f, 1f),
-                false,
-                Offset(inset, inset),
-                arcSize,
-                style = Stroke(stroke, cap = StrokeCap.Round),
-            )
-            // Four ticks at the quarters — the crosshair again.
-            val c = Offset(size.width / 2, size.height / 2)
-            val r = size.width / 2
-            for (a in listOf(0.0, 90.0, 180.0, 270.0)) {
-                val rad = Math.toRadians(a)
-                val outer = Offset(c.x + (r + 3f) * Math.cos(rad).toFloat(), c.y + (r + 3f) * Math.sin(rad).toFloat())
-                val inner = Offset(c.x + (r - 5f) * Math.cos(rad).toFloat(), c.y + (r - 5f) * Math.sin(rad).toFloat())
-                drawLine(JarvisColors.TextFaint, inner, outer, 1.dp.toPx())
-            }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(ring.value, fontSize = 19.sp, fontFamily = JarvisType.Data, color = JarvisColors.Text)
-            Text(ring.unit, fontSize = 7.sp, fontFamily = JarvisType.Data, letterSpacing = 0.8.sp, color = JarvisColors.TextFaint)
-        }
+private fun NeedsYouLine(count: Int, open: Boolean, what: String, onToggle: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp).clickable { onToggle() }.padding(vertical = 8.dp, horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).rotate(45f).border(1.5.dp, JarvisColors.Warn))
+        Spacer(Modifier.width(10.dp))
+        Text("NEEDS YOU · $count", fontSize = 12.sp, fontFamily = JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Warn)
+        Spacer(Modifier.weight(1f))
+        Text(if (open) "fold" else what, fontSize = 13.sp, color = JarvisColors.TextFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
+/** "a class change, a place" — what is waiting, in the fewest words. */
+private fun needsSummary(decisions: Int, systems: Int, place: Boolean): String =
+    listOfNotNull(
+        when (decisions) {
+            0 -> null
+            1 -> "a decision"
+            else -> "$decisions decisions"
+        },
+        "a place".takeIf { place },
+        when (systems) {
+            0 -> null
+            1 -> "a setting"
+            else -> "$systems settings"
+        },
+    ).joinToString(", ")
+
+/** One or two quiet links under a section: "+2 more today", "Tomorrow & ahead ›". */
 @Composable
-private fun ClearPanel(state: HomeUiState) {
-    Column(
-        Modifier.fillMaxWidth().padding(top = 12.dp).background(JarvisColors.Surface2).brackets(JarvisColors.Accent.copy(alpha = 0.4f), len = 14.dp).padding(horizontal = 16.dp, vertical = 15.dp),
-    ) {
-        Text("NOW", fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.TextFaint)
-        Spacer(Modifier.height(10.dp))
-        Text("Clear", fontSize = 32.sp, fontWeight = FontWeight.Light, color = JarvisColors.Text)
-        Text(state.readLine.ifBlank { "Nothing asks anything of you right now." }, fontSize = 13.sp, lineHeight = 18.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 4.dp))
+private fun MoreLine(links: List<Pair<String, () -> Unit>>) {
+    if (links.isEmpty()) return
+    Row(Modifier.fillMaxWidth().padding(start = TIME_COLUMN + 26.dp, top = 2.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        links.forEach { (text, onClick) ->
+            Text(text, fontSize = 13.sp, color = JarvisColors.Accent, modifier = Modifier.clickable { onClick() }.padding(vertical = 8.dp))
+        }
     }
 }
 
@@ -533,8 +646,8 @@ private fun ClearPanel(state: HomeUiState) {
 
 @Composable
 private fun Tile(label: String, modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
-    Column(modifier.background(JarvisColors.Surface).border(1.dp, JarvisColors.HairlineSoft, RoundedCornerShape(2.dp)).clickable { onClick() }.padding(horizontal = 10.dp, vertical = 9.dp)) {
-        Text(label, fontSize = 8.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = JarvisColors.TextFaint)
+    Column(modifier.clip(RoundedCornerShape(3.dp)).background(JarvisColors.Surface).border(1.dp, JarvisColors.HairlineSoft, RoundedCornerShape(3.dp)).clickable { onClick() }.padding(horizontal = 10.dp, vertical = 9.dp)) {
+        Text(label, fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.TextFaint)
         Spacer(Modifier.height(5.dp))
         content()
     }
@@ -549,7 +662,7 @@ private fun WatchTile(w: WatchTile, modifier: Modifier, onClick: () -> Unit) {
                 w.chosen -> "SEARCHING" to JarvisColors.Warn
                 else -> "LINK" to JarvisColors.Accent
             }
-        Text(word, fontSize = 13.sp, fontFamily = JarvisType.Data, color = tint)
+        Text(word, fontSize = 14.sp, fontFamily = JarvisType.Data, color = tint)
         Text(
             listOfNotNull(w.hr?.let { "♥$it" }, w.battery?.let { "$it%" }).joinToString(" · ").ifBlank { if (w.chosen) "Oraimo" else "tap to link" },
             fontSize = 10.5.sp,
@@ -632,14 +745,16 @@ private fun AlertRow(alert: Alert, onAnswer: (InterventionAction) -> Unit, onDis
     Column(
         Modifier.fillMaxWidth()
             .padding(top = 8.dp)
+            .clip(RoundedCornerShape(3.dp))
             .background(JarvisColors.Surface)
+            .border(1.dp, JarvisColors.HairlineSoft, RoundedCornerShape(3.dp))
             .drawBehind { drawRect(tint, size = Size(2.dp.toPx(), size.height)) }
-            .padding(start = 13.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 14.dp, end = 10.dp, top = 11.dp, bottom = 11.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
-                Text(alert.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text, lineHeight = 18.sp)
-                if (alert.detail.isNotBlank()) Text(alert.detail, fontSize = 12.sp, lineHeight = 16.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 3.dp))
+                Text(alert.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = JarvisColors.Text, lineHeight = 19.sp)
+                if (alert.detail.isNotBlank()) Text(alert.detail, fontSize = 13.sp, lineHeight = 18.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 3.dp))
             }
             Text("✕", fontSize = 13.sp, color = JarvisColors.TextFaint, modifier = Modifier.clickable { onDismiss() }.padding(start = 12.dp))
         }
@@ -677,18 +792,16 @@ private val SKIP_REASONS = listOf("forgot", "busy", "too tired", "already done",
 
 // --- sections -------------------------------------------------------------------------------
 
-/** "+ TODAY ———————" — the crosshair as the section mark. */
+/** "TODAY ———————" — the section's name in the HUD's mono, and a hairline. */
 @Composable
 private fun Section(title: String, trailing: String = "") {
     Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("+", fontSize = 12.sp, fontFamily = JarvisType.Data, color = JarvisColors.Accent)
-        Spacer(Modifier.width(7.dp))
-        Text(title, fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 2.2.sp, color = JarvisColors.TextMuted)
+        Text(title, fontSize = 11.sp, fontFamily = JarvisType.Data, letterSpacing = 2.5.sp, color = JarvisColors.TextFaint)
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f).height(1.dp).background(JarvisColors.HairlineSoft))
         if (trailing.isNotBlank()) {
             Spacer(Modifier.width(10.dp))
-            Text(trailing, fontSize = 10.sp, fontFamily = JarvisType.Data, color = JarvisColors.TextFaint)
+            Text(trailing, fontSize = 11.sp, fontFamily = JarvisType.Data, color = JarvisColors.TextFaint)
         }
     }
 }
@@ -707,15 +820,15 @@ private fun Note(text: String, tint: Color) {
 fun HudButton(label: String, primary: Boolean, onClick: () -> Unit) {
     Text(
         label.uppercase(),
-        fontSize = 11.sp,
-        fontFamily = JarvisType.Data,
+        fontSize = 12.5.sp,
+        fontWeight = FontWeight.SemiBold,
         letterSpacing = 1.2.sp,
         color = if (primary) JarvisColors.OnAccent else JarvisColors.Text,
         modifier =
-            Modifier.clip(RoundedCornerShape(2.dp))
-                .background(if (primary) JarvisColors.Accent else JarvisColors.Surface3)
+            Modifier.clip(RoundedCornerShape(3.dp))
+                .then(if (primary) Modifier.background(JarvisColors.Accent) else Modifier.border(1.dp, JarvisColors.Hairline, RoundedCornerShape(3.dp)))
                 .clickable { onClick() }
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
     )
 }
 
@@ -773,7 +886,7 @@ private fun TimelineRow(row: Row, last: Boolean, onTick: (String) -> Unit, gym: 
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).then(tap)) {
         Text(
             row.time.ifBlank { "·" },
-            fontSize = 11.5.sp,
+            fontSize = 12.5.sp,
             fontFamily = JarvisType.Data,
             color = if (row.live) JarvisColors.Accent else JarvisColors.TextFaint,
             modifier = Modifier.width(TIME_COLUMN).padding(top = 9.dp),
@@ -805,7 +918,8 @@ private fun TimelineRow(row: Row, last: Boolean, onTick: (String) -> Unit, gym: 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     row.title,
-                    fontSize = 14.5.sp,
+                    fontSize = 15.sp,
+                    fontWeight = if (row.live) FontWeight.SemiBold else FontWeight.Normal,
                     color = when {
                         row.tentative -> JarvisColors.TextMuted
                         allDone -> JarvisColors.TextMuted
@@ -821,7 +935,7 @@ private fun TimelineRow(row: Row, last: Boolean, onTick: (String) -> Unit, gym: 
                 } else if (row.pill.isNotBlank()) {
                     Text(
                         row.pill.uppercase(),
-                        fontSize = 9.sp,
+                        fontSize = 10.sp,
                         fontFamily = JarvisType.Data,
                         letterSpacing = 1.sp,
                         color = when {
@@ -833,7 +947,7 @@ private fun TimelineRow(row: Row, last: Boolean, onTick: (String) -> Unit, gym: 
                     )
                 }
             }
-            if (row.meta.isNotBlank()) Text(row.meta, fontSize = 11.5.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 1.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (row.meta.isNotBlank()) Text(row.meta, fontSize = 12.5.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 1.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (row.tentative) Text("read off the group · tap to add", fontSize = 10.5.sp, fontFamily = JarvisType.Data, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 2.dp))
             if (hasChecklist && expanded) {
                 Spacer(Modifier.height(6.dp))

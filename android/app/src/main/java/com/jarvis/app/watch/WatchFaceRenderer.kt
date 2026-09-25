@@ -23,15 +23,17 @@ import java.io.File
  * (docs/JARVIS_ON_WATCH.md), which is not in this build.
  */
 object WatchFaceRenderer {
-    private const val GRAPHITE = 0xFF0B0A09.toInt()
-    private const val CORAL = 0xFFFF7A4D.toInt()
-    private const val HAIRLINE = 0xFF3A2C24.toInt()
-    private const val TEXT = 0xFFE8E1DA.toInt()
-    private const val MUTED = 0xFF8C8076.toInt()
+    // The v7 palette (techy orange): the same tokens as the phone's theme.
+    private const val GRAPHITE = 0xFF070605.toInt()
+    private const val CORAL = 0xFFFF7A1A.toInt()
+    private const val HAIRLINE = 0xFF3A2C22.toInt()
+    private const val TEXT = 0xFFF5EEE7.toInt()
+    private const val MUTED = 0xFF8A8076.toInt()
 
     @Volatile private var lastSaved: FaceModel? = null
 
-    fun render(m: FaceModel): Bitmap {
+    /** [words] and [data] are the phone's faces (Chakra Petch, Share Tech Mono); the platform's stand in without them. */
+    fun render(m: FaceModel, words: Typeface = Typeface.SANS_SERIF, data: Typeface = Typeface.MONOSPACE): Bitmap {
         val w = WatchFace.WIDTH.toFloat()
         val h = WatchFace.HEIGHT.toFloat()
         val bmp = Bitmap.createBitmap(WatchFace.WIDTH, WatchFace.HEIGHT, Bitmap.Config.ARGB_8888)
@@ -50,7 +52,7 @@ object WatchFaceRenderer {
             c.drawLine(x, y, x + dx * arm, y, line)
             c.drawLine(x, y, x, y + dy * arm, line)
         }
-        val mono = Typeface.MONOSPACE
+        val mono = data
         fun text(s: String, x: Float, y: Float, size: Float, color: Int, face: Typeface = mono, bold: Boolean = false, right: Boolean = false) {
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 this.color = color
@@ -67,8 +69,8 @@ object WatchFaceRenderer {
         text(m.kicker, 36f, 37f, 11f, MUTED)
         text(m.status, w - 22f, 56f, 10f, if (m.alert) CORAL else MUTED, right = true)
         // What is next — above the clock band.
-        text(m.nextTitle, 22f, 80f, 18f, TEXT, Typeface.SANS_SERIF, bold = true)
-        text(m.nextDetail, 22f, 98f, 11f, MUTED, Typeface.SANS_SERIF)
+        text(m.nextTitle, 22f, 80f, 18f, TEXT, words, bold = true)
+        text(m.nextDetail, 22f, 98f, 11f, MUTED, data)
         m.leave?.let { text(it, 22f, 206f, 14f, CORAL, bold = true) }
         // The day arc along the foot: how much of the waking day has gone.
         line.color = HAIRLINE
@@ -87,7 +89,9 @@ object WatchFaceRenderer {
     fun refresh(context: Context, m: FaceModel): Boolean {
         if (m == lastSaved && file(context).exists()) return false
         val f = file(context)
-        runCatching { f.outputStream().use { render(m).compress(Bitmap.CompressFormat.PNG, 100, it) } }.getOrElse { return false }
+        val words = runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, com.jarvis.app.R.font.chakra_petch_bold) }.getOrNull() ?: Typeface.SANS_SERIF
+        val data = runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, com.jarvis.app.R.font.share_tech_mono_regular) }.getOrNull() ?: Typeface.MONOSPACE
+        runCatching { f.outputStream().use { render(m, words, data).compress(Bitmap.CompressFormat.PNG, 100, it) } }.getOrElse { return false }
         lastSaved = m
         return true
     }
