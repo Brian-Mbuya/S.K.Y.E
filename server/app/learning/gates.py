@@ -43,6 +43,9 @@ ACTIONS = (
     "WAKE_UP",
     "WIND_DOWN",
     "CHARGE_OVERNIGHT",
+    # Anticipation (2026-09-24): leaving soon, and at the usual drain the phone
+    # would be low before the day's last class ends. Decided on the phone.
+    "CHARGE_BEFORE_LEAVING",
 )
 
 # Topics where being wrong costs more than being silent, so the bar is higher.

@@ -38,6 +38,8 @@ data class Situation(
     val wake: LocalTime? = null,
     val lastInteractiveAt: Long? = null,
     val nagsEnabled: Boolean = true,
+    /** When he must leave for the next class today (the schedule's leave time), while that is still ahead. */
+    val leaveAt: ZonedDateTime? = null,
 )
 
 /**
@@ -100,6 +102,9 @@ object LocalJarvis {
     const val WAKE_GRACE_MIN = 20L
     const val OVERNIGHT_CHARGE_BELOW_PCT = 70
 
+    /** "Charge before you leave" is said in the hour before leaving, not earlier. */
+    const val LEAVE_SOON_MIN = 60L
+
     /**
      * How long a spoken nudge stays true enough to show (2026-09-23). At 09:06
      * the home still carried "Bedtime was 22:10 — 198 min ago. Phone down." —
@@ -115,6 +120,7 @@ object LocalJarvis {
             "CHARGE_NOW" -> 45L
             "UNPLUG" -> 60L
             "CHARGE_OVERNIGHT" -> 90L
+            "CHARGE_BEFORE_LEAVING" -> 60L
             "UNUSUAL_DRAIN" -> 180L
             "FINANCIAL_WARNING" -> 12 * 60L
             else -> 120L
@@ -231,6 +237,7 @@ object LocalJarvis {
                     repeatMinutes = if (s.nagsEnabled) (if (urgent) CHARGE_URGENT_NAG_MIN else CHARGE_NAG_MIN) else null,
                 )
         }
+        chargeBeforeLeaving(s, b)?.let { out += it }
         if (drain != null && drain > 0 && !b.charging && s.drainHistory.size >= DRAIN_BASELINE_READINGS) {
             val usual = median(s.drainHistory)
             if (usual > 0 && drain >= DRAIN_RATIO * usual) {
@@ -239,6 +246,36 @@ object LocalJarvis {
             }
         }
         return out
+    }
+
+    /**
+     * Anticipation (2026-09-24, §33): he leaves for class within the hour, from a
+     * place he charges at, and at his usual drain the phone would be under
+     * [CHARGE_BELOW_PCT] before his last class ends. Said once, while the charger
+     * is still within reach — not at 18 % in the lecture hall. Rests on his own
+     * drain history ([DRAIN_BASELINE_READINGS] days or more) and the timetable;
+     * without them it says nothing.
+     */
+    private fun chargeBeforeLeaving(s: Situation, b: BatteryReading): Candidate? {
+        if (b.charging || b.pct <= CHARGE_BELOW_PCT) return null // CHARGE_NOW speaks for that
+        val leave = s.leaveAt ?: return null
+        if (java.time.Duration.between(s.now, leave).toMinutes() !in 0..LEAVE_SOON_MIN) return null
+        val place = s.place?.uppercase() ?: return null
+        if (place !in s.knownSockets) return null
+        if (s.drainHistory.size < DRAIN_BASELINE_READINGS) return null
+        val usual = median(s.drainHistory).takeIf { it > 0 } ?: return null
+        val until = classesToday(s).filter { it.end.isAfter(leave) }.maxOfOrNull { it.end } ?: return null
+        val projected = (b.pct - usual * java.time.Duration.between(s.now, until).toMinutes() / 60.0).toInt()
+        if (projected >= CHARGE_BELOW_PCT) return null
+        val clock = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+        return Candidate(
+            "CHARGE_BEFORE_LEAVING",
+            if (projected <= URGENT_BELOW_PCT) 0.8 else 0.7,
+            listOf(
+                "${b.pct}% now — at your usual ${usual.toInt()}%/hr about ${maxOf(projected, 0)}% by ${until.format(clock)}, when your last class ends",
+                "you leave at ${leave.format(clock)}; the charger is here",
+            ),
+        )
     }
 
     private fun screen(s: Situation): List<Candidate> {

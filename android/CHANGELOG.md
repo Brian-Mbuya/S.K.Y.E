@@ -9,6 +9,7 @@ set; keep entries short and user-facing.
 - It learns what works: every alert is scored by what you did next, and alerts that usually go unheard at a given hour wait for a better one.
 - "Get ready" comes earlier if you usually leave late for that class, says when you usually set off, and gets louder if your usual time passes and you are still home.
 - On the way, the card says when you will get there.
+- Before you leave for class, Jarvis tells you to charge if, at your usual drain, the phone would run low before your last class ends — while the charger is still in reach.
 - When a class runs over or a block's time passes, the home screen, the watch and the widget all show the day as Jarvis re-planned it, and say why a block moved.
 - Study time is measured properly: the "last half hour" screen figures were whole-day totals, and time on the Jarvis home screen counted as studying.
 - Revision is noticed: when the phone sees you studying (study apps or the library) the revision block counts as done and stops moving. After a week, LEARNED shows how revision goes, and the plan puts it when you actually revise.
