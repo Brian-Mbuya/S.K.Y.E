@@ -157,6 +157,11 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
             if (res.values.all { it }) scope.launch { runCatching { app.container.watch.pair() }; vm.load() }
         }
     val background = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { systems = missingSystems(context) }
+    val calendars =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            systems = missingSystems(context)
+            vm.load()
+        }
     val location =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
             systems = missingSystems(context)
@@ -173,6 +178,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 if (!has(context, Manifest.permission.ACCESS_FINE_LOCATION)) location.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                 else if (Build.VERSION.SDK_INT >= 29) background.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
             "messages" -> runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            "calendar" -> calendars.launch(Manifest.permission.READ_CALENDAR)
             "battery" ->
                 runCatching {
                     context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -441,6 +447,9 @@ fun missingSystems(context: Context): List<SystemItem> {
     }
     if (!NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)) {
         out += SystemItem("messages", "Read the groups", "Notification access, so class groups are read for you.")
+    }
+    if (!has(context, Manifest.permission.READ_CALENDAR)) {
+        out += SystemItem("calendar", "Your calendars", "So your Google Calendar events count as commitments — read on the phone, never sent.")
     }
     val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
     if (pm != null && !pm.isIgnoringBatteryOptimizations(context.packageName)) {

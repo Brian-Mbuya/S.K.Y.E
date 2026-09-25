@@ -56,6 +56,8 @@ data class Commitment(
     val exercises: List<String> = emptyList(),
     /** The routine item's key — "gym", "revision" — so a day can pick which to show; a reminder's row id. */
     val key: String? = null,
+    /** A calendar event with no hours (a birthday, a holiday): on its day, never the thing "now". */
+    val allDay: Boolean = false,
 ) {
     enum class Kind {
         CLASS,
@@ -63,6 +65,8 @@ data class Commitment(
         DEADLINE,
         /** From the routine: gym, meals, revision, wind-down, sleep. */
         ROUTINE,
+        /** From his calendars (Google, synced to the phone): what someone else put in his day. */
+        EVENT,
     }
 
     /** Happening at this moment: started, and not yet over. */
@@ -215,7 +219,27 @@ object Headlines {
      * wrist and the widget all read this, so they cannot disagree about the day.
      */
     fun upcoming(ctx: com.jarvis.app.brain.JarvisContext): List<Commitment> =
-        upcoming(ctx.slots, ctx.reminders, ctx.deadlines, ctx.now, ctx.routine, ctx.place, ctx.changes, ctx.plan, today = ctx.routineToday)
+        (upcoming(ctx.slots, ctx.reminders, ctx.deadlines, ctx.now, ctx.routine, ctx.place, ctx.changes, ctx.plan, today = ctx.routineToday) + calendar(ctx.calendar, ctx.slots, ctx.now))
+            .sortedBy { it.start }
+
+    /**
+     * His calendars' events as commitments: what someone else put in his day.
+     * A class his calendar repeats is left to the timetable; an all-day event
+     * sits on its day without hours, so it is never the thing "now".
+     */
+    fun calendar(events: List<com.jarvis.app.brain.CalendarEvent>, slots: List<CachedSlot>, now: ZonedDateTime): List<Commitment> =
+        com.jarvis.app.brain.CalendarEvents.relevant(events, slots, now).map { e ->
+            Commitment(
+                kind = Commitment.Kind.EVENT,
+                title = e.title.ifBlank { "(no title)" },
+                start = e.start,
+                end = if (e.allDay) null else e.end,
+                venue = e.location?.takeIf { it.isNotBlank() },
+                note = e.calendar,
+                key = "calendar:${e.id}:${e.start.toEpochSecond()}",
+                allDay = e.allDay,
+            )
+        }
 
     /** Every commitment from now on, soonest first. */
     fun upcoming(
@@ -342,6 +366,7 @@ object Headlines {
             Commitment.Kind.ROUTINE -> listOfNotNull(span, c.venue?.lowercase()?.replace('_', ' ')).joinToString(" · ")
             Commitment.Kind.REMINDER -> "Reminder"
             Commitment.Kind.DEADLINE -> "Due ${whenLabel(c.start, now)}"
+            Commitment.Kind.EVENT -> listOfNotNull(c.venue, if (c.allDay) "all day" else span).joinToString(" · ")
         }
     }
 
@@ -412,7 +437,7 @@ object Headlines {
         val until = now.toLocalDate().plusDays(days + 1)
         return commitments.filter {
             val day = it.start.withZoneSameInstant(now.zone).toLocalDate()
-            !day.isBefore(from) && day.isBefore(until) && (it.kind == Commitment.Kind.DEADLINE || it.kind == Commitment.Kind.REMINDER)
+            !day.isBefore(from) && day.isBefore(until) && (it.kind == Commitment.Kind.DEADLINE || it.kind == Commitment.Kind.REMINDER || it.kind == Commitment.Kind.EVENT)
         }
     }
 
@@ -459,6 +484,7 @@ object Headlines {
                     else next.note?.let { it.replaceFirstChar { c -> c.uppercase() } + "." } ?: ""
                 Commitment.Kind.DEADLINE -> "Due ${whenLabel(next.start, now)}."
                 Commitment.Kind.REMINDER -> ""
+                Commitment.Kind.EVENT -> next.venue?.let { "At $it." } ?: ""
             }
         val day = next.start.withZoneSameInstant(now.zone).toLocalDate()
         return listOf(first, thenLine(rest, day, now)).filter { it.isNotBlank() }.joinToString(" ")

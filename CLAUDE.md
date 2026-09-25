@@ -200,6 +200,16 @@ re-litigate them:
 - **No Room schema change until real migrations exist (2026-09-24).** The database still
   migrates destructively and would wipe the event log the loop learns from; new state is
   new event types, DataStore keys, or in memory.
+- **Calendars are read on the phone and stay there (2026-09-25).** Brian: "link it
+  with calendars, google accounts". Android's `CalendarContract` holds every calendar
+  his Google account syncs, so Jarvis reads it with `READ_CALENDAR` — no OAuth, no
+  network, works with the Dell down. Events are commitments (`Commitment.Kind.EVENT`);
+  busy ones block planning. Titles never go to the Dell or into `toJson()`; widening
+  that is a decision, not a refactor.
+- **v7 interface: techy orange, one ring (2026-09-25).** Research and principles in
+  `docs/design/JARVIS_INTERFACE.md`; Chakra Petch + Share Tech Mono bundled (OFL,
+  licences in `assets/licenses`). The home screen leads with one thing; the rest is at
+  the edge or a tap away. Do not grow it back into a dashboard.
 - **Full Context Mode is ADR 0012, status *proposed* (2026-09-15).** Until Brian
   accepts it the 7D boundary is unchanged: no upload mode permits raw content.
   Do not widen `app/context/policy.py` ahead of that decision; when it is
@@ -315,7 +325,8 @@ re-litigate them:
   surface reads the replanned day, usage windows cut from events (the old ones were
   whole-day buckets), revision observed/judged/learned and steering the plan (§5.5),
   spend in associations, FEE1 evidence capture, a watchdog over the senses and the ground
-  (location, usage access, home screen, storage, database, Health Connect), "charge before you go". 354 JVM tests; see
+  (location, usage access, home screen, storage, database, Health Connect), "charge before you go",
+  his calendars, and the v7 techy-orange interface. 357 JVM tests; see
   `docs/INTELLIGENCE_SUBSTRATE.md` and ADR 0013. **Device run still owed.**
 - **v4:** voice, earbud triggers, Windows OS agent, local Qwen3, proactivity.
 
