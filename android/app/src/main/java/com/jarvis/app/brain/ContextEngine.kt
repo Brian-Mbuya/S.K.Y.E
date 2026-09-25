@@ -110,7 +110,13 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 val kind = if (d.kind.equals("cat", ignoreCase = true)) "CAT" else d.kind.replaceFirstChar { it.uppercase() }
                 date.atTime(time) to "${d.courseCode} $kind"
             }.filter { !it.first.toLocalDate().isBefore(now.toLocalDate()) }
-        val busyByDay =
+        // His calendars (Google, synced to the phone): what someone else put in his day. Read here,
+        // kept here — the planner keeps revision and chores off the busy ones.
+        val calendar =
+            runCatching { CalendarEvents.relevant(com.jarvis.app.sensors.Calendars.read(appContext, nowMs - 12L * 60 * 60_000L, nowMs + 15L * 86_400_000L, now.zone), slots, now) }
+                .getOrDefault(emptyList())
+        val calendarBusy = CalendarEvents.busyByDay(calendar, now.zone)
+        val reminderBusy =
             reminders
                 .filter { it.kind == "reminder" }
                 .groupBy { java.time.Instant.ofEpochMilli(it.fireAt).atZone(now.zone).toLocalDate() }
@@ -121,6 +127,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                         start to minOf(start.plusMinutes(if (online) 70 else 15), LocalTime.of(23, 59))
                     }
                 }
+        val busyByDay = (reminderBusy.keys + calendarBusy.keys).associateWith { d -> reminderBusy[d].orEmpty() + calendarBusy[d].orEmpty() }
         // How revision really goes, from the days already judged (§5.5): when he actually
         // revises is where the planner puts it, when that time is free.
         val revisionHabit = runCatching { Recurring.habit(db.eventDao().ofType(EventType.BLOCK_JUDGED, nowMs - 120L * 86_400_000L), now.zone) }.getOrNull()
@@ -132,7 +139,10 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             )
         // Recovery (§8): a flexible block that slipped past reschedules around the
         // fixed classes, and the move explains itself. Gym keeps its own cycle.
-        val classesToday = runCatching { ScheduleEngine.today(todaySlots, now).map { it.start to it.end } }.getOrDefault(emptyList())
+        // Fixed for the replan: the classes, and today's calendar events that show him busy.
+        val classesToday =
+            runCatching { ScheduleEngine.today(todaySlots, now).map { it.start to it.end } }.getOrDefault(emptyList()) +
+                calendar.filter { it.busy && !it.allDay && it.start.toLocalDate() == now.toLocalDate() }.map { it.start to it.end }
         val choreDoneKeys = choreDoneOn.filterValues { it == now.toLocalDate() }.keys.map { "chore:$it" }.toSet()
         // A moved block must be over by wind-down (else tonight's bedtime), not the latest bedtime.
         val dayEnd = routine.windDown ?: RoutinePlanner.bedtime(routine, slots, now.toLocalDate(), now.zone) ?: routine.bedtimeLatest ?: java.time.LocalTime.of(22, 0)
@@ -406,6 +416,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             gymHabit = gymHabit,
             revision = revision,
             revisionHabit = revisionHabit,
+            calendar = calendar,
             predictionAccuracy = accuracy,
             sessions = sessions,
             nextActivity = nextActivity,

@@ -91,6 +91,8 @@ data class JarvisContext(
     val nextPlace: Predictor.PlacePrediction? = null,
     /** How the gym block tends to go, from its own record. */
     val gymHabit: RoutineHabit? = null,
+    /** His calendars' events, next two weeks — on the phone only: not in [toJson], not sent to the Dell. */
+    val calendar: List<CalendarEvent> = emptyList(),
     /** Today's revision block against the sittings the phone saw ([Recurring]). */
     val revision: RevisionToday? = null,
     /** How revision tends to go — seen, how late, how long, when — from the days judged. */

@@ -21,7 +21,7 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
 
 | Stage | Where | What it does | Status |
 |---|---|---|---|
-| Perceive | `sensors/SensorWorker`, `Sensors`, `MotionSensor`, `HealthConnect`, `watch/BleWatchProvider` | Battery, place (Wi-Fi → named spot → history), screen, foreground app, call/ringer/audio, Activity Recognition, Health Connect sleep/steps/HR, the watch over BLE. Every reading keeps the time it was **measured**. | DONE |
+| Perceive | `sensors/SensorWorker`, `Sensors`, `MotionSensor`, `HealthConnect`, `Calendars`, `watch/BleWatchProvider` | Battery, place (Wi-Fi → named spot → history), screen, foreground app, call/ringer/audio, Activity Recognition, Health Connect sleep/steps/HR, his calendars (Google, synced to the phone — `CalendarContract`, no sign-in, no Dell), the watch over BLE. Every reading keeps the time it was **measured**. | DONE |
 | Understand | `brain/Assessment` (movement, sleep, activity, availability), `brain/WatchFusion` (presence, worn, phone-left-behind), `brain/Attention` | Fused reads, each `Assessed<T>` with confidence, provenance (OBSERVED / INFERRED / PREDICTED), evidence, measurement time and sample count. An inference never becomes a fact. | DONE |
 | Sessions | `brain/Sessions` | The day as stretches: SLEEP (watch night observed / screen-dark inferred), TRAVEL, CLASS, GYM (arrived → started → exercises with rest → finished → left), STUDY. | DONE |
 | Predict | `brain/Predictor` (next place v2), `brain/Forecasts` (departure, arrival, attendance, gym record), `brain/Recurring` (revision), `NextActivity` | Counts and medians over his own log, recency-weighted, with backoff scopes and sample floors. Each forecast is `PREDICTED`, never a fact. Revision is judged once a day against the sittings the phone saw (study apps, a long library stay): seen rate, start delay against the plan, length, and when it actually happens. | DONE / EXPERIMENTAL until enough days are logged |
@@ -99,12 +99,17 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
     front (for attention) is the one in front in the last minute, however long
     ago it opened — not the last one opened in ten minutes, which missed any
     game longer than that.
-15. **No Room schema change in this pass.** The database still falls back to a
+15. **His calendars stay on the phone.** Events are read from Android's copy
+    of his Google calendars and become commitments (`Kind.EVENT`) on every
+    surface; the busy ones keep revision and chores off them. Titles are never
+    in `toJson()` or the Dell's snapshot. A class his calendar repeats is left
+    to the timetable; an all-day event is never the thing "now".
+16. **No Room schema change in this pass.** The database still falls back to a
     destructive migration; a schema change would wipe the event log the whole
     loop learns from. New state lives in events (new type strings), DataStore
     keys and in-memory values.
 
-## Invariants pinned by tests (354 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
+## Invariants pinned by tests (357 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
 
 - Watch: stale watch data is never current; the newest witness wins; connected
   means the link (`WatchFusionTest`); a stale BLE attempt is torn down and
@@ -136,6 +141,9 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
   sat block is not chased; the verdict waits for the day and is never made
   on a day nothing could be seen; the habit needs five days; the plan uses
   the learned time only when it is free (`RecurringTest`).
+- Calendars: a class the calendar repeats is not said twice; only timed busy
+  events block the planner; an all-day event is never "now"; a live event
+  leads (`CalendarEventsTest`).
 - Surfaces: every surface shows the replanned day (`SurfacesTest`); a usage
   window counts only its own half hour, and Jarvis is not a study app
   (`UsageWindowTest`).

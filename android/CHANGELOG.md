@@ -5,6 +5,7 @@ wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
 ## The loop (2026-09-24)
+- Your Google Calendar is in Jarvis: its events show with your classes and plans (all-day ones on their day), revision and chores are never planned on top of busy ones, and a class you also keep in your calendar is not shown twice. Read on the phone — it works with no internet, and nothing from your calendar is sent anywhere. Allow it once from NEEDS YOU.
 - A new look — techy orange. The home screen leads with one ring around the one thing that matters now: its countdown, where, and what to do. Everything else is small at the edge or a tap away: one "Jarvis noticed" line, one NEEDS YOU line for decisions and settings, the next few things today.
 - Jarvis picks its moment: nothing ordinary interrupts a class, a call, a game or sleep, and what it held back comes once you are free — it is not lost.
 - It learns what works: every alert is scored by what you did next, and alerts that usually go unheard at a given hour wait for a better one.

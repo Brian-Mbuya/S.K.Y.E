@@ -411,7 +411,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private fun row(ctx: JarvisContext, c: Commitment, dated: Boolean = false, today: Boolean = false): Row {
         val now = ctx.now
         val local = c.start.withZoneSameInstant(now.zone)
-        val when_ = "${local.dayOfMonth} ${local.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)} ${Headlines.clock(c.start, now)}"
+        val when_ = "${local.dayOfMonth} ${local.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)}" + if (c.allDay) "" else " ${Headlines.clock(c.start, now)}"
         val cls = ctx.nextClass?.takeIf { today && c.kind == Commitment.Kind.CLASS && it.code == c.title && it.start.toLocalDate() == local.toLocalDate() }
         val meta =
             if (dated) "$when_ · ${Headlines.inDays(c.start, now)}"
@@ -427,13 +427,21 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                                 c.exercises.takeIf { it.isNotEmpty() && !today }?.let { "${it.size} exercises" },
                             )
                             .joinToString(" · ")
+                    // From his calendar: where, until when, and which calendar it came from.
+                    Commitment.Kind.EVENT ->
+                        listOfNotNull(c.venue, c.end?.let { "until ${Headlines.clock(it, now)}" }, c.note).joinToString(" · ")
                     else -> ""
                 }
         val gym = today && c.key == "gym" && ctx.workout != null
         val lines = if (gym) GymSession.lines(ctx.workout!!, ctx.gymTicks, ctx.gymSkips) else emptyList()
         return Row(
             id = "${c.kind}:${c.key ?: c.title}:${c.start.toEpochSecond()}",
-            time = if (dated) local.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) else Headlines.clock(c.start, now),
+            time =
+                when {
+                    dated -> local.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)
+                    c.allDay -> "all day"
+                    else -> Headlines.clock(c.start, now)
+                },
             title = c.title,
             meta = meta,
             pill =
