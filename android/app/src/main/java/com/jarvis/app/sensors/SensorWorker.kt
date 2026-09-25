@@ -227,8 +227,14 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             com.jarvis.app.watch.WatchLinkService.hud(applicationContext, title, text)
         }
         runCatching { com.jarvis.app.surfaces.Surfaces.publish(applicationContext, ctx) }
-        // The face, kept current so a share is always today's.
-        runCatching { com.jarvis.app.watch.WatchFaceRenderer.refresh(applicationContext, com.jarvis.app.brain.WatchFace.model(ctx)) }
+        // The face, kept current so a share is always this week's — and said once, quietly, when it changes.
+        runCatching {
+            val face = com.jarvis.app.watch.WatchFaceRenderer
+            face.refresh(applicationContext, com.jarvis.app.brain.WatchFace.model(ctx, face.corner(applicationContext)))
+            face.nudgeIfDue(applicationContext, zoned.hour, container.watch.configured())
+        }
+        // The lock screen's picture, when he turned it on: redrawn only when today's classes say something new.
+        runCatching { com.jarvis.app.surfaces.LockScreen.refresh(applicationContext, com.jarvis.app.brain.LockFaces.model(ctx)) }
         // Ask the watch for a reading only when it would settle something (§14).
         runCatching {
             val plan =

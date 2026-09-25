@@ -283,12 +283,20 @@ What changed, and what each part's status is (DONE / PARTIAL / EXPERIMENTAL / RE
 - **The wrist hears the nudges — DONE.** Pushed battery/sleep/money nudges go
   to the wrist too (only interventions did); the status line adds a dying
   phone: "JARVIS · leave 15:40 · phone 12%".
-- **Jarvis face, step 1 — DONE.** `brain/WatchFace` + `watch/WatchFaceRenderer`
-  draw today's state (next class, leave time, phone, the day's arc, today's
-  spend) as the 240×296 background, clear in the middle for the watch's clock,
-  in the same look as `scripts/watch/make_jarvis_face.py`. Kept current by the
-  worker; Settings → Watch → "Share today's face" → oraimo health → Watch faces
-  → Custom.
+- **Jarvis face, step 1 — DONE, redrawn as v2 (2026-09-25).** A shared face is a
+  picture the watch keeps until the next share, and oraimo's custom dial draws only
+  its clock over it (top right or bottom right, his choice in its editor). v1 baked
+  live state into it (the phone's battery, "leave 15:40", an alert, today's spend),
+  and all of that was stale within the hour: his wrist showed "Over this week's
+  budge…", cut off. v2 (`brain/WatchFace` + `watch/WatchFaceRenderer`) carries only
+  what stays true all week: the week's classes with their rooms (accepted changes
+  applied), the week's tests marked and said at the foot, and "WEEK OF 05 OCT" so
+  a stale face says so. The clock's corner is left empty (Settings → Watch → Clock
+  on the watch), and text is sized down until every class fits. Nothing is cut off,
+  and what doesn't fit is counted. The worker redraws it only when it would say
+  something new, and a new face gets one quiet notification ("This week's watch face
+  is ready"), a tap to share. Settings → Watch → "Share this week's face" →
+  oraimo health → Watch faces → Custom.
 - **Discovery, step 3 — DONE (read-only).** Each link writes the services the
   watch exposes to the link log, naming `ae00 (JieLi RCSP)` when present. Nothing
   is written to it.

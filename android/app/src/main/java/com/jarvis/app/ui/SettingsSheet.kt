@@ -461,6 +461,35 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 WatchGroup(app)
             }
 
+            // --- the lock screen (2026-09-25) ----------------------------------------------
+            var lockOn by remember { mutableStateOf(com.jarvis.app.surfaces.LockScreen.enabled(app)) }
+            Group("LOCK SCREEN", if (lockOn) "today's classes" else "your wallpaper", open = open["LOCK SCREEN"] == true, onToggle = { open["LOCK SCREEN"] = open["LOCK SCREEN"] != true }) {
+                Text(
+                    "Android lets no app replace the lock screen — its clock, notifications and shortcuts stay the phone's. What Jarvis can do is draw " +
+                        "the lock screen's picture: today's classes with their rooms, what's next and the week's tests, low on the screen where the clock isn't. " +
+                        "It is redrawn only when that changes. Off gives the lock screen your home wallpaper back. If the phone rotates lock-screen pictures " +
+                        "(a magazine or carousel lock screen), turn that off or it will cover this.",
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = JarvisColors.TextFaint,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                ToggleRow("Jarvis on the lock screen", if (lockOn) "Today's classes as the lock-screen picture" else "Off — the lock screen shows your own wallpaper", lockOn) {
+                    lockOn = !lockOn
+                    if (lockOn) com.jarvis.app.surfaces.LockScreen.enable(app) else com.jarvis.app.surfaces.LockScreen.disable(app)
+                    // Draw it now rather than at the next tick.
+                    if (lockOn) com.jarvis.app.sensors.SensorWorker.enqueue(app)
+                }
+                // The live line in the shade shows on the lock screen too, when the phone allows it.
+                Text(
+                    "The live \"what's next\" line also shows on the lock screen: Android settings → Notifications → Lock screen → show all.",
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = JarvisColors.TextFaint,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+
             // --- the app ---------------------------------------------------------------
             Group("APP", "${BuildConfig.VERSION_NAME}", open = open["APP"] == true, onToggle = { open["APP"] = open["APP"] != true }) {
                 val updateState by app.container.updates.state.collectAsState()
@@ -885,22 +914,35 @@ private fun WatchGroup(app: JarvisApp) {
         SmallButton("Raise to wake on", accent = false) { app.container.watch.setRaiseToWake(true); bleStatus = "Watch: raise to wake on." }
         SmallButton("Off", accent = false) { app.container.watch.setRaiseToWake(false); bleStatus = "Watch: raise to wake off." }
     }
-    // The Jarvis face: today's state as the watch's custom background (docs/JARVIS_ON_WATCH.md, L3).
+    // The Jarvis face (v2, 2026-09-25): the week, as the watch's custom background (docs/JARVIS_ON_WATCH.md, L3).
     Text("JARVIS FACE", fontSize = 11.sp, letterSpacing = 1.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 10.dp))
     Text(
-        "Today's next class, leave time and battery, drawn around the watch's own clock. Share it to oraimo health, then Watch faces → Custom. Jarvis pushing it itself waits on the JieLi channel.",
+        "The face is a picture the watch keeps until you share another — only its clock moves. So it carries what stays true all week: " +
+            "your classes with their rooms (changes you accepted included) and the week's CAT or exam. Share it to oraimo health → Watch faces → Custom, " +
+            "and put the clock where you tell Jarvis below. When the week or a room changes, Jarvis draws the new one and says so once.",
         fontSize = 12.sp,
         lineHeight = 16.sp,
         color = JarvisColors.TextFaint,
         modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
     )
+    var corner by remember { mutableStateOf(com.jarvis.app.watch.WatchFaceRenderer.corner(app)) }
+    Text("CLOCK ON THE WATCH", fontSize = 10.sp, letterSpacing = 1.5.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 4.dp))
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SmallButton("Share today's face", accent = false) {
+        for ((label, value) in listOf("Top right" to com.jarvis.app.brain.ClockCorner.TOP_RIGHT, "Bottom right" to com.jarvis.app.brain.ClockCorner.BOTTOM_RIGHT)) {
+            SmallButton(if (corner == value) "● $label" else label, accent = corner == value) {
+                corner = value
+                com.jarvis.app.watch.WatchFaceRenderer.setCorner(app, value)
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SmallButton("Share this week's face", accent = false) {
             scope.launch {
                 runCatching {
                     val now = app.container.context.build()
-                    com.jarvis.app.watch.WatchFaceRenderer.refresh(app, com.jarvis.app.brain.WatchFace.model(now))
+                    com.jarvis.app.watch.WatchFaceRenderer.refresh(app, com.jarvis.app.brain.WatchFace.model(now, corner))
                     app.startActivity(com.jarvis.app.watch.WatchFaceRenderer.shareIntent(app))
+                    com.jarvis.app.watch.WatchFaceRenderer.markShared(app)
                 }.onFailure { bleStatus = "Could not draw the face: ${it.message}" }
             }
         }

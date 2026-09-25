@@ -212,6 +212,22 @@ re-litigate them:
   `docs/design/JARVIS_INTERFACE.md`; Chakra Petch + Share Tech Mono bundled (OFL,
   licences in `assets/licenses`). The home screen leads with one thing; the rest is at
   the edge or a tap away. Do not grow it back into a dashboard.
+- **Launcher v8: a home, not an app on the home (2026-09-25).** Brian: "borrow from One UI
+  and Apple … horizontal app drawer … top tier". HOME (the wallpaper, the time, the ring, one
+  line, FOR NOW) is where the Home button lands; the v7 HUD is the JARVIS page, one swipe
+  right. The drawer is One UI's (pages side to side, search at the bottom, no keyboard until
+  tapped); gestures from anywhere (up: drawer, down: shade, hold: shortcuts / options). FOR NOW
+  is a weighted count of his app opens (time, day kind, place, recency), read on demand, never
+  stored; badges are counts in memory. The search is also a line for Jarvis, only through the
+  capture parser and the closed command list. Research and gestures in
+  `docs/design/JARVIS_INTERFACE.md` § v8. Compose UI is type-checked locally against Compose
+  Multiplatform 1.7 (Maven Central) when Google Maven is out of reach; CI stays the gate.
+- **Watch face and lock screen are pictures (2026-09-25).** A shared face stays on the
+  watch until the next share (oraimo draws only its clock over it), and Android lets an app
+  set the lock screen's wallpaper, not replace the lock screen. So both show only what
+  stays true until redrawn: the face is the week's classes, rooms and tests, with the clock's
+  corner kept clear; the lock picture (opt-in; off clears it back to his wallpaper) is today,
+  what's next and the week's tests. Nothing live (battery, leave now, money) is baked in.
 - **Full Context Mode is ADR 0012, status *proposed* (2026-09-15).** Until Brian
   accepts it the 7D boundary is unchanged: no upload mode permits raw content.
   Do not widen `app/context/policy.py` ahead of that decision; when it is
@@ -330,7 +346,9 @@ re-litigate them:
   (location, usage access, home screen, storage, database, Health Connect), "charge before you go",
   his calendars, the v7 techy-orange interface (rendered in CI: `docs/design/screens/`) and
   the Sunday weekly review, money forward (runway, Fuliza as a deadline) and the revision-gap
-  heads-up before a CAT. 372 JVM tests; see
+  heads-up before a CAT; then the launcher as a home (v8: HOME + the JARVIS page, One UI's
+  paged drawer, gestures, shortcuts, badges, FOR NOW), the week as the watch face, and today on the lock
+  screen. 397 JVM tests; see
   `docs/INTELLIGENCE_SUBSTRATE.md` and ADR 0013. **Device run still owed.**
 - **v4:** voice, earbud triggers, Windows OS agent, local Qwen3, proactivity.
 
