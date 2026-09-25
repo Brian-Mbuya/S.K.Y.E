@@ -246,6 +246,51 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
     }
 
     val gym = GymActions(onDone = { vm.gymMark(it, done = true) }, onSkip = { vm.gymMark(it, done = false) }, onUndo = vm::gymUndo)
+    HomeContent(
+        state = state,
+        systems = systems,
+        translucent = translucent,
+        actions =
+            HomeActions(
+                openSettings = onOpenSettings,
+                fix = { fix(it) },
+                linkWatch = { linkWatch() },
+                answerClass = { vm.answerClass(it) },
+                answer = { alert, action -> vm.answer(alert, action) },
+                dismiss = { vm.dismiss(it) },
+                namePlace = { ssid, place -> vm.namePlace(ssid, place) },
+                declinePlace = { vm.declinePlace(it) },
+                tick = { vm.completeTask(it) },
+                hold = { r -> if (r.reminderId != null) removing = r else if (r.taskId != null) skipping = r },
+                maybe = { maybe = it },
+                gym = gym,
+            ),
+    )
+}
+
+/**
+ * Everything the home screen can do, as callbacks, so [HomeContent] renders
+ * from its state alone — the launcher wires them to the view model; previews
+ * and the screen renderings in CI leave them empty.
+ */
+class HomeActions(
+    val openSettings: () -> Unit = {},
+    val fix: (SystemItem) -> Unit = {},
+    val linkWatch: () -> Unit = {},
+    val answerClass: (InterventionAction) -> Unit = {},
+    val answer: (Alert, InterventionAction) -> Unit = { _, _ -> },
+    val dismiss: (Alert) -> Unit = {},
+    val namePlace: (String, String) -> Unit = { _, _ -> },
+    val declinePlace: (String) -> Unit = {},
+    val tick: (String) -> Unit = {},
+    val hold: (Row) -> Unit = {},
+    val maybe: (Row) -> Unit = {},
+    val gym: GymActions = GymActions({}, {}, {}),
+)
+
+/** The home screen as a picture of [state]: no view model, no services — the same UI the launcher shows. */
+@Composable
+fun HomeContent(state: HomeUiState, systems: List<SystemItem>, actions: HomeActions, translucent: Boolean = false) {
     var moneyOpen by remember { mutableStateOf(false) }
     // Everything past the core is a tap deep: the periphery earns the centre (v7).
     var needsOpen by remember { mutableStateOf(false) }
@@ -257,17 +302,17 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
     Box(Modifier.fillMaxSize().background(if (translucent) Color.Transparent else JarvisColors.Background).dotMatrix()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
             // The periphery: the day, the time, and every system's state — small.
-            StatusRail(state, onOpenSettings)
+            StatusRail(state, actions.openSettings)
 
             // The core: the one thing that matters now, its countdown, and Jarvis's state — the ring.
-            Core(state.nextUp, state.ring, state.readLine, onAnswer = vm::answerClass)
+            Core(state.nextUp, state.ring, state.readLine, onAnswer = actions.answerClass)
 
             // A decision waits on him (a proposal, an adjustment); anything else Jarvis noticed is a hunch.
             val (decisions, hunches) = state.alerts.partition { alert -> alert.actions.any { it == InterventionAction.ACCEPT || it == InterventionAction.ADJUST } }
             if (hunches.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
                 HunchLine(hunches.first(), open = hunchesOpen, more = hunches.size - 1) { hunchesOpen = !hunchesOpen }
-                if (hunchesOpen) hunches.forEach { alert -> AlertRow(alert, onAnswer = { vm.answer(alert, it) }) { vm.dismiss(alert) } }
+                if (hunchesOpen) hunches.forEach { alert -> AlertRow(alert, onAnswer = { actions.answer(alert, it) }) { actions.dismiss(alert) } }
             }
 
             // NEEDS YOU: what only he can decide or switch on, in one place (Muse's rule).
@@ -276,9 +321,9 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
             if (needs > 0) {
                 NeedsYouLine(needs, open = needsOpen, what = needsSummary(decisions.size, systems.size + broken.size, state.newPlace != null)) { needsOpen = !needsOpen }
                 if (needsOpen) {
-                    decisions.forEach { alert -> AlertRow(alert, onAnswer = { vm.answer(alert, it) }) { vm.dismiss(alert) } }
-                    state.newPlace?.let { NewPlaceCard(it, onName = { place -> vm.namePlace(it.ssid, place) }, onDecline = { vm.declinePlace(it.ssid) }) }
-                    if (systems.isNotEmpty() || broken.isNotEmpty()) SystemsCard(systems + broken, onFix = ::fix)
+                    decisions.forEach { alert -> AlertRow(alert, onAnswer = { actions.answer(alert, it) }) { actions.dismiss(alert) } }
+                    state.newPlace?.let { NewPlaceCard(it, onName = { place -> actions.namePlace(it.ssid, place) }, onDecline = { actions.declinePlace(it.ssid) }) }
+                    if (systems.isNotEmpty() || broken.isNotEmpty()) SystemsCard(systems + broken, onFix = actions.fix)
                 }
             }
 
@@ -291,10 +336,10 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 TimelineRow(
                     row,
                     last = index == shown.lastIndex,
-                    onTick = vm::completeTask,
-                    gym = gym,
-                    onHold = { r -> if (r.reminderId != null) removing = r else if (r.taskId != null) skipping = r },
-                    onMaybe = { maybe = it },
+                    onTick = actions.tick,
+                    gym = actions.gym,
+                    onHold = actions.hold,
+                    onMaybe = actions.maybe,
                 )
             }
             val coming = state.tomorrow + state.ahead
@@ -314,8 +359,8 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
 
             // The signals, a tap deep each.
             Row(Modifier.fillMaxWidth().padding(top = 18.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                WatchTile(state.watch, Modifier.weight(1f).fillMaxHeight()) { if (!state.watch.chosen) linkWatch() else onOpenSettings() }
-                PlaceTileView(state.placeTile, Modifier.weight(1f).fillMaxHeight()) { onOpenSettings() }
+                WatchTile(state.watch, Modifier.weight(1f).fillMaxHeight()) { if (!state.watch.chosen) actions.linkWatch() else actions.openSettings() }
+                PlaceTileView(state.placeTile, Modifier.weight(1f).fillMaxHeight()) { actions.openSettings() }
                 MoneyTile(state.money, Modifier.weight(1f).fillMaxHeight()) { moneyOpen = !moneyOpen }
             }
             if (moneyOpen) state.money?.let { MoneyDetail(it, state.moneyDayLine, state.moneyWeekLine) }
