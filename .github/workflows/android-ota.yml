@@ -31,8 +31,12 @@ jobs:
 
       - name: Prepare release version
         run: |
-          echo "VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
-          echo "VERSION_NAME=0.1.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          # One scheme with the Dell's own build (scripts/stage-android-release.sh):
+          # minutes since 2024-01-01 UTC. It only rises, whichever machine builds —
+          # the two used to count different things (run number here, commits there),
+          # so the Dell's 100245 sat above every CI build and Android refused them all.
+          echo "VERSION_CODE=$(( ($(date -u +%s) - 1704067200) / 60 ))" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=0.2.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
           echo "PUBLISHED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
           # Only a build of main is a release. A workflow_dispatch run on
           # another ref produces an artifact that must never be mistaken

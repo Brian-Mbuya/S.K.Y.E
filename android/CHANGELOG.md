@@ -5,6 +5,7 @@ wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
 ## The loop (2026-09-24)
+- Updates reach the phone again: the Dell's own builds and GitHub's now share one version number that only goes up.
 - Updates keep what Jarvis has learned about you — your habits, trips, money history and alerts are no longer at risk of being wiped when an update changes how they are stored.
 - A CAT or exam in the next three days and no revision seen lately (study apps or the library): Jarvis says so once, in the afternoon, while tonight's revision can still be for it. If you revised where the phone can't see, ignore it — it only says what it saw.
 - Money, forward: tap the money tile to see how long what you have lasts at your usual day's spending ("KSh 1,240 lasts to about Thursday") — worked out from your own M-Pesa days, not a budget. When Fuliza is owed, its due date is a deadline in your day like any other, and a partial repayment now lowers what Jarvis shows as owed.
