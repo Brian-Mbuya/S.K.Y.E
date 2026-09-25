@@ -74,7 +74,10 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val changes = runCatching { db.scheduleChangeDao().accepted(now.toLocalDate().toString()) }.getOrDefault(emptyList())
         // The weekly review looks back two weeks: the changes that bent those.
         val pastChanges = runCatching { db.scheduleChangeDao().accepted(now.toLocalDate().minusDays(21).toString()) }.getOrDefault(changes)
-        val proposed = runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList())
+        // Open proposals about today on; one about a day gone is history (the worker expires it).
+        val proposed = runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList()).filter { it.date >= now.toLocalDate().toString() }
+        // Every word about those days, in any state: what each card replaced or contradicts.
+        val words = runCatching { db.scheduleChangeDao().from(now.toLocalDate().toString()) }.getOrDefault(emptyList())
         val todaySlots = ClassChanges.apply(slots, now.toLocalDate(), changes)
 
         // --- routine ---------------------------------------------------------------------
@@ -262,25 +265,42 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val watchState = runCatching { container.watch.state() }.getOrDefault(com.jarvis.app.watch.WatchState())
         val gymStarted = gymTapped || GymConfirm.active(resolved?.place, watchState.heartRate, watchState.heartRateAt, gymStepsWindow, nowMs)
 
-        // Who said today's classes are on — "Silvia confirmed it at 15:22".
-        val confirmations =
-            runCatching { db.eventDao().ofType(EventType.CLASS_CONFIRMED, now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli() - 86_400_000L) }
+        // Who said today's classes are on ("Silvia confirmed it at 15:22"), and whose room or
+        // time is not settled yet ("Venue not settled — Kelvin at 12:10"): both ride on the class card.
+        val since = now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli() - 86_400_000L
+        fun said(e: com.jarvis.app.data.local.EventRow, key: String) = runCatching { Json.parseToJsonElement(e.context ?: "{}") as JsonObject }.getOrNull()?.get(key)?.jsonPrimitive?.content
+        val confirmedAt =
+            runCatching { db.eventDao().ofType(EventType.CLASS_CONFIRMED, since) }
+                .getOrDefault(emptyList())
+                .mapNotNull { e -> e.refId?.let { it to (e.at to "${said(e, "by") ?: "The group"} confirmed it at ${java.time.Instant.ofEpochMilli(e.at).atZone(now.zone).format(CLOCK)}") } }
+                .toMap()
+        val unsettled =
+            runCatching { db.eventDao().ofType(EventType.CLASS_UNSETTLED, since) }
                 .getOrDefault(emptyList())
                 .mapNotNull { e ->
-                    val by = runCatching { Json.parseToJsonElement(e.context ?: "{}") as JsonObject }.getOrNull()?.get("by")?.jsonPrimitive?.content
-                    e.refId?.let { it to "${by ?: "The group"} confirmed it at ${java.time.Instant.ofEpochMilli(e.at).atZone(now.zone).format(CLOCK)}" }
+                    val what = said(e, "what") ?: "venue"
+                    e.refId?.let { it to (e.at to "${what.replaceFirstChar { c -> c.uppercase() }} not settled — ${said(e, "by") ?: "the group"} at ${java.time.Instant.ofEpochMilli(e.at).atZone(now.zone).format(CLOCK)}; check before you go.") }
                 }
                 .toMap()
+        val classWord = { id: String ->
+            listOfNotNull(confirmedAt[id], unsettled[id]).sortedBy { it.first }.joinToString(" ") { it.second }.ifBlank { null }
+        }
+        val leaveFor = { start: ZonedDateTime -> ScheduleEngine.leaveAt(start, resolved?.place, travel, priors) }
         val interventions =
             rhythm.map { InterventionEngine.forAdjustment(it) } +
-            // A change is as loud as its class is near; the day's classes include the extra ones he accepted.
+            // A change is as loud as its consequence is near (Consequence): his leave time for the
+            // class it touches, whether the word is sure, and what else was said about that class.
             proposed.map { row ->
-                val day = runCatching { java.time.LocalDate.parse(row.date) }.getOrNull()
-                InterventionEngine.forChange(row, now, day?.let { ClassChanges.apply(slots, it, changes) } ?: slots)
+                InterventionEngine.forChange(
+                    row, now, slots, changes,
+                    siblings = words.filter { it.id != row.id && Consequence.sameUnit(it.unit, row.unit) && it.date == row.date },
+                    confirmed = confirmedAt["class:${row.unit}:${row.date}"],
+                    leaveAt = leaveFor,
+                )
             } +
             listOfNotNull(
                 InterventionEngine.forBrief(partial),
-                nextClass?.let { InterventionEngine.forClass(it, resolved?.place, now, confirmations[it.id]) },
+                nextClass?.let { InterventionEngine.forClass(it, resolved?.place, now, classWord(it.id)) },
                 gymItem?.let {
                     InterventionEngine.forRoutine(it, resolved?.place, now, started = gymStarted)
                 },

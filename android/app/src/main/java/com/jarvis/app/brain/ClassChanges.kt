@@ -107,6 +107,11 @@ object ClassChanges {
                 else -> return null
             }
         val date = resolveDate(parsed?.date, unit, slots, today, kind)
+        // "Moved to Thursday 2pm" for a unit that does not meet on Thursdays is a class on a day
+        // he has none — an extra one. As a move it bent nothing (there was no Thursday class to move).
+        if (kind == ScheduleChange.Kind.MOVED && parsed?.date != null && slots.none { it.courseCode.equals(unit, ignoreCase = true) && it.weekday == date.dayOfWeek.value - 1 }) {
+            kind = ScheduleChange.Kind.EXTRA
+        }
         // A room and a start that is not the class's own ("lab 4 … from 7:20 am", 2026-09-25):
         // the class moved as well as changing rooms — the 7:20 was being dropped.
         if (kind == ScheduleChange.Kind.VENUE && time != null) {
@@ -146,6 +151,9 @@ object ClassChanges {
         val compact = low.replace(" ", "")
         return slots.mapNotNull { it.venue }.firstOrNull { v -> v.length >= 3 && compact.contains(v.replace(" ", "").lowercase(Locale.ROOT)) }
     }
+
+    /** The unit of his a line names: "COSC 434", "cosc434", or a bare "434" when only one of his units ends so. */
+    fun unitOf(text: String, units: Set<String>): String? = unitIn(text.lowercase(Locale.ROOT), units.map { it.uppercase(Locale.ROOT) }.toSet())
 
     /** A unit code the phone knows, written any of the ways people write it. */
     private fun unitIn(low: String, units: Set<String>): String? {
@@ -191,6 +199,21 @@ object ClassChanges {
      * day it means (2026-09-25: "venue will be SGT1" was about today's extra
      * COSC 472, whose regular day is Tuesday).
      */
+    /** A stored word as the change it said; null for a row this build cannot read. */
+    fun fromRow(row: ScheduleChangeRow): ScheduleChange? =
+        runCatching {
+            ScheduleChange(
+                kind = ScheduleChange.Kind.valueOf(row.kind),
+                unit = row.unit,
+                date = LocalDate.parse(row.date),
+                time = row.time?.let { LocalTime.parse(it) },
+                venue = row.venue,
+                source = row.source,
+                excerpt = row.excerpt,
+                confidence = row.confidence,
+            )
+        }.getOrNull()
+
     fun withExtras(slots: List<CachedSlot>, accepted: List<ScheduleChangeRow>, today: LocalDate): List<CachedSlot> =
         slots + (0L..6L).flatMap { d -> apply(slots, today.plusDays(d), accepted).filter { it.id.startsWith("extra:") } }
 

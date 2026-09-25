@@ -386,6 +386,10 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
         }
         interventionDao.prune(nowMs - 30L * 24 * 60 * 60_000L)
+        // Proposals whose class came and went unanswered are history, not cards; words about days
+        // two months gone are let go (they were never pruned before 2026-09-25).
+        runCatching { com.jarvis.app.brain.ClassChangeIntake.expire(db, zoned) }
+        runCatching { db.scheduleChangeDao().pruneBefore(zoned.toLocalDate().minusDays(60).toString()) }
 
         // --- predictions, made then judged (§5): the next place, and the class's -------
         // departure and arrival. Each kind is judged by its own rule, so accuracy is
