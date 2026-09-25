@@ -48,6 +48,7 @@ object NudgeNotifier {
             "WIND_DOWN" to "Wind down",
             "CHARGE_OVERNIGHT" to "Charger, for the night",
             "CHARGE_BEFORE_LEAVING" to "Charge before you go",
+            "CAT_AT_RISK" to "Revision gap",
         )
 
     fun show(context: Context, id: String, action: String, reasons: List<String>, urgent: Boolean) {

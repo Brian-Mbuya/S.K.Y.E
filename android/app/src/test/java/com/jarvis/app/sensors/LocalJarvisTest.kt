@@ -165,4 +165,33 @@ class LocalJarvisTest {
         // Already low is CHARGE_NOW's to say, not this.
         assertEquals("CHARGE_NOW", LocalJarvis.decide(s.copy(battery = battery.copy(pct = 18)), emptyList()).action)
     }
+
+    @Test
+    fun `a CAT two days off with no revision seen lately is said in the afternoon`() {
+        val at = noon.withHour(17) // Monday 17:00
+        val today = at.toLocalDate()
+        val cat = today.plusDays(2).atTime(10, 0) to "COSC 472 CAT" // Wednesday
+        val judged = listOf(today.minusDays(3) to false, today.minusDays(2) to false, today.minusDays(1) to false)
+        val s = situation(now = at).copy(assessments = listOf(cat), revisionDays = judged)
+        val c = LocalJarvis.propose(s).single { it.action == "CAT_AT_RISK" }
+        assertEquals(listOf("COSC 472 CAT Wednesday at 10:00", "no revision seen on the last 3 days it was planned (study apps or the library)"), c.reasons)
+        assertEquals("CAT_AT_RISK", LocalJarvis.decide(s, emptyList()).action)
+        fun silent(x: Situation) = LocalJarvis.propose(x).none { it.action == "CAT_AT_RISK" }
+        // A sitting seen on one of those days, or already today: nothing to say.
+        assertTrue(silent(s.copy(revisionDays = judged.mapIndexed { i, (d, _) -> d to (i == 1) })))
+        assertTrue(silent(s.copy(revisionSeenToday = true)))
+        // One judged day is too little for the phone to have seen anything: silence, not a guess.
+        assertTrue(silent(s.copy(revisionDays = judged.takeLast(1))))
+        // An assignment is not revised for; a CAT today, or a week off, is not this.
+        assertTrue(silent(s.copy(assessments = listOf(cat.first to "COSC 472 Assignment"))))
+        assertTrue(silent(s.copy(assessments = listOf(today.atTime(18, 0) to "COSC 472 CAT"))))
+        assertTrue(silent(s.copy(assessments = listOf(today.plusDays(6).atTime(10, 0) to "COSC 472 CAT"))))
+        // Only while the evening can still be planned.
+        assertTrue(silent(s.copy(now = at.withHour(10))))
+        assertTrue(silent(s.copy(now = at.withHour(21))))
+        assertEquals(
+            "COSC 461 Exam tomorrow at 09:00",
+            LocalJarvis.propose(s.copy(assessments = listOf(today.plusDays(1).atTime(9, 0) to "COSC 461 Exam"))).single { it.action == "CAT_AT_RISK" }.reasons[0],
+        )
+    }
 }

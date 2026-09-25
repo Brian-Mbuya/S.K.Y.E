@@ -84,6 +84,20 @@ class OutcomesTest {
     }
 
     @Test
+    fun `a revision gap is closed by a sitting that evening, dated by the sitting not the verdict`() {
+        val spoke = ev(t(21, 17, 0), EventType.JARVIS_SPOKE, "d3", mapOf("action" to "CAT_AT_RISK"))
+        // Judged at 23:50, the sitting itself from 20:05.
+        val judged = ev(t(21, 23, 50), EventType.BLOCK_JUDGED, "revision:2026-09-21", mapOf("key" to "revision", "seen" to true, "startedAt" to t(21, 20, 5)))
+        val e = only(listOf(spoke, judged), t(22, 0, 30))
+        assertEquals(Outcome.ACTED, e.outcome)
+        assertEquals(3 * 60 * 60_000L + 5 * 60_000L, e.latencyMs)
+        // Not seen: still open that evening, ignored once its twelve hours pass.
+        val unseen = ev(t(21, 23, 50), EventType.BLOCK_JUDGED, "revision:2026-09-21", mapOf("key" to "revision", "seen" to false))
+        assertEquals(Outcome.SHOWN, only(listOf(spoke, unseen), t(21, 23, 55)).outcome)
+        assertEquals(Outcome.IGNORED, only(listOf(spoke, unseen), t(22, 5, 1)).outcome)
+    }
+
+    @Test
     fun `held back is made irrelevant and teaches nothing about timing`() {
         val e = only(listOf(ev(t(21, 9, 0), EventType.INTERVENTION_SUPPRESSED, "routine:gym:2026-09-21", mapOf("reason" to "busy"))), t(21, 12, 0))
         assertEquals(Outcome.MADE_IRRELEVANT, e.outcome)

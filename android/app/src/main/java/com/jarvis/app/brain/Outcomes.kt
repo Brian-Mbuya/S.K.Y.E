@@ -76,7 +76,7 @@ object ResponseModel {
         listOf(
             EventType.INTERVENTION_SHOWN, EventType.INTERVENTION_RESPONSE, EventType.INTERVENTION_SUPPRESSED,
             EventType.INTERVENTION_DEFERRED, EventType.CLASS_STATE, EventType.INTERVENTION_STATE, EventType.JARVIS_SPOKE,
-            EventType.NOTIFICATION_DISMISSED, EventType.CHARGING_STARTED, EventType.SCREEN_OFF,
+            EventType.NOTIFICATION_DISMISSED, EventType.CHARGING_STARTED, EventType.SCREEN_OFF, EventType.BLOCK_JUDGED,
         )
 
     /** How long after being said an interruption can still be credited, by kind. */
@@ -84,6 +84,8 @@ object ResponseModel {
         when {
             kind == "CLASS" -> 3 * 60 * 60_000L
             kind == "ROUTINE" -> 2 * 60 * 60_000L
+            // Revision happens in the evening, not within the hour.
+            kind == "NUDGE:CAT_AT_RISK" -> 12 * 60 * 60_000L
             kind.startsWith("NUDGE:") -> 60 * 60_000L
             else -> 60 * 60_000L
         }
@@ -124,6 +126,12 @@ object ResponseModel {
         // --- the phone's nudges ------------------------------------------------------
         val charges = sorted.filter { it.type == EventType.CHARGING_STARTED }.map { it.at }
         val screensOff = sorted.filter { it.type == EventType.SCREEN_OFF }.map { it.at }
+        // A revision sitting, by the verdict's own start: the day is judged at its end, the sitting dated.
+        val sittings =
+            sorted
+                .filter { it.type == EventType.BLOCK_JUDGED && EventFields.string(it, "seen") == "true" }
+                .mapNotNull { EventFields.long(it, "startedAt") }
+                .sorted()
         for (spoke in sorted.filter { it.type == EventType.JARVIS_SPOKE && it.refId != null }) {
             val action = EventFields.string(spoke, "action") ?: continue
             val kind = "NUDGE:$action"
@@ -134,6 +142,7 @@ object ResponseModel {
                 when (action) {
                     "CHARGE_NOW", "CHARGE_OVERNIGHT", "CHARGE_BEFORE_LEAVING" -> charges.firstOrNull { it >= spoke.at && it < until }
                     "SLEEP_NOW", "WIND_DOWN", "TAKE_A_BREAK" -> screensOff.firstOrNull { it >= spoke.at && it < spoke.at + 20 * 60_000L }
+                    "CAT_AT_RISK" -> sittings.firstOrNull { it >= spoke.at && it < until }
                     else -> null
                 }
             val outcome =

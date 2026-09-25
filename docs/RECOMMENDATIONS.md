@@ -48,10 +48,11 @@ quiet. Ranked by payoff per minute.
 3. ~~**A weekly review, Sunday evening**~~ — **built (2026-09-25):** the LAST
    WEEK line on Sunday from 16:00 and Settings → WEEK. Read it; it is the
    review Jarvis *can* do. Its lines only get richer as the logs fill in.
-4. **CAT and exam preparation plans** — Muse's "goals into plans": from each
-   deadline and your revision habit, spread revision blocks backwards with the
-   spaced-repetition scheduler the Dell already has (FSRS), and say when a
-   CAT is at risk.
+4. **CAT and exam preparation plans** — Muse's "goals into plans". **Half
+   built (2026-09-25):** each day's revision already aims at the nearest
+   assessment, and Jarvis now says when a CAT is at risk (no revision seen
+   before it). Still to do: spread blocks backwards over the days before a CAT
+   with the spaced-repetition scheduler the Dell already has (FSRS).
 5. ~~**Money forward, not just back**~~ — **built (2026-09-25):** how long what
    you have lasts at your usual day (money detail, and the week ahead when it
    runs out inside it), and Fuliza due dates as deadlines. Next step when there

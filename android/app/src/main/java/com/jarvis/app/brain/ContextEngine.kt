@@ -417,6 +417,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             gymHabit = gymHabit,
             revision = revision,
             revisionHabit = revisionHabit,
+            revisionDays = Recurring.days(judged).filter { it.first.isAfter(now.toLocalDate().minusDays(15)) },
             calendar = calendar,
             predictionAccuracy = accuracy,
             sessions = sessions,
