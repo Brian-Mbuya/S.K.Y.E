@@ -31,9 +31,9 @@ quiet. Ranked by payoff per minute.
   start walking; if you're usually late for a unit, the heads-up comes
   earlier for it. Being on time is the fastest way to make the alerts
   quieter.
-- **Look at LEARNED on Sundays** (Settings). Habits, how often each forecast was
-  right, and how your days relate are all there with their sample sizes. A
-  two-minute weekly read is the review Jarvis cannot do for you yet.
+- **Read LAST WEEK on Sunday evening** (home, from 16:00; Settings → WEEK any
+  day), then LEARNED. Planned against done, what moved, what is coming, and
+  your habits with their sample sizes — a two-minute read that closes the loop.
 
 ## 3. What to build next (my ranking)
 
@@ -45,10 +45,9 @@ quiet. Ranked by payoff per minute.
    why this pass added no tables. Migrations unblock a task's created and due
    time (per-task completion forecasts), a durable deferral queue, and
    keeping the calendar and the event log across updates.
-3. **A weekly review, Sunday evening** — deterministic: what was planned vs what
-   happened (classes attended, gym sessions, revision seen, spend vs budget),
-   the one pattern that moved, and next week's pressure points. JARVIS's
-   "reports" trait.
+3. ~~**A weekly review, Sunday evening**~~ — **built (2026-09-25):** the LAST
+   WEEK line on Sunday from 16:00 and Settings → WEEK. Read it; it is the
+   review Jarvis *can* do. Its lines only get richer as the logs fill in.
 4. **CAT and exam preparation plans** — Muse's "goals into plans": from each
    deadline and your revision habit, spread revision blocks backwards with the
    spaced-repetition scheduler the Dell already has (FSRS), and say when a

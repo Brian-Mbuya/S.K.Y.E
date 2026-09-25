@@ -122,10 +122,10 @@ class HeadlineTest {
     }
 
     @Test
-    fun `the kicker is the day the time and the place`() {
-        assertEquals("SUNDAY · 10:26 · HOSTEL", Headlines.kicker(sunday, "HOSTEL"))
-        assertEquals("SUNDAY · 10:26", Headlines.kicker(sunday, null))
-        assertEquals("SUNDAY · 10:26 · LECTURE HALL", Headlines.kicker(sunday, "LECTURE_HALL"))
+    fun `the kicker is the day, the place and what he is doing — the clock stands apart`() {
+        assertEquals("SUN 20 SEP · HOSTEL", Headlines.kicker(sunday, "HOSTEL"))
+        assertEquals("SUN 20 SEP", Headlines.kicker(sunday, null))
+        assertEquals("SUN 20 SEP · LECTURE HALL · GETTING READY", Headlines.kicker(sunday, "LECTURE_HALL", "Getting ready"))
     }
 
     @Test

@@ -5,6 +5,9 @@ wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
 ## The loop (2026-09-24)
+- Sunday evening, a LAST WEEK line on the home screen: classes attended, gym sessions, revision, spending against your budget and sleep — each as done of planned. Tap it for the review: what changed most on the week before, and what is coming (deadlines, your fullest day, calendar events). Settings → WEEK shows it any day, with this week so far. A class the phone never saw is "not seen", never "missed".
+- The top of the home screen no longer cuts words short: the clock stands at the edge with your heart rate, battery and the Dell link; the day, the place and what you are doing have the line under it.
+- The ring says "18 min to leave", not "18 to leave". The money tile is labelled MONEY.
 - Your Google Calendar is in Jarvis: its events show with your classes and plans (all-day ones on their day), revision and chores are never planned on top of busy ones, and a class you also keep in your calendar is not shown twice. Read on the phone — it works with no internet, and nothing from your calendar is sent anywhere. Allow it once from NEEDS YOU.
 - A new look — techy orange. The home screen leads with one ring around the one thing that matters now: its countdown, where, and what to do. Everything else is small at the edge or a tap away: one "Jarvis noticed" line, one NEEDS YOU line for decisions and settings, the next few things today.
 - Jarvis picks its moment: nothing ordinary interrupts a class, a call, a game or sleep, and what it held back comes once you are free — it is not lost.

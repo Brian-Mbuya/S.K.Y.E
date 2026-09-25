@@ -104,12 +104,23 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
     surface; the busy ones keep revision and chores off them. Titles are never
     in `toJson()` or the Dell's snapshot. A class his calendar repeats is left
     to the timetable; an all-day event is never the thing "now".
-16. **No Room schema change in this pass.** The database still falls back to a
+17. **The week is looked back on, never scored.** `WeeklyReview` reads the
+    last complete Sunday-to-Saturday week (the week his budget uses) from what
+    the phone already keeps — the class log, the gym block's states, the
+    revision verdicts, the ledger, the watch's nights — against its plan. A
+    class that left no trace is "not seen by the phone", never "missed"; a week
+    with no M-Pesa message has no money line; sleep needs three nights. "Moved"
+    is the one measure that changed most against the week before, compared only
+    when both weeks have enough behind them and said as a change, never a
+    reason; "ahead" names the coming week's deadlines, its fullest day and the
+    events others put in it. The home screen shows it on Sunday from 16:00;
+    Settings → WEEK always. It is not in `toJson()`: "ahead" names his calendar.
+18. **No Room schema change in this pass.** The database still falls back to a
     destructive migration; a schema change would wipe the event log the whole
     loop learns from. New state lives in events (new type strings), DataStore
     keys and in-memory values.
 
-## Invariants pinned by tests (357 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
+## Invariants pinned by tests (365 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
 
 - Watch: stale watch data is never current; the newest witness wins; connected
   means the link (`WatchFusionTest`); a stale BLE attempt is torn down and
@@ -144,6 +155,10 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
 - Calendars: a class the calendar repeats is not said twice; only timed busy
   events block the planner; an all-day event is never "now"; a live event
   leads (`CalendarEventsTest`).
+- The week: a class never seen is not a class missed; money is counted as the
+  budget counts it and a silent week has no line; sleep needs three nights;
+  only a big enough change with enough behind it "moved"; the week ahead
+  names each deadline and the fullest day (`WeeklyReviewTest`).
 - Surfaces: every surface shows the replanned day (`SurfacesTest`); a usage
   window counts only its own half hour, and Jarvis is not a study app
   (`UsageWindowTest`).
@@ -180,3 +195,9 @@ no androidx dependency and was compiled and tested on the JVM against the
 real sources (Room annotations stubbed, `android.*` from Robolectric's
 `android-all` jar on Maven Central). CI (`assembleDebug` + `testDebugUnitTest`)
 stays the gate for everything.
+
+The screens are seen the same way: `ScreensTest` draws the real Compose home
+screen and the watch face under Robolectric (native graphics) with sample
+states, and a push whose commit message says `[screens]` has the Screens
+workflow commit the PNGs to `docs/design/screens/`. That message must not quote
+GitHub's skip marker — GitHub honours it anywhere in a message and runs nothing.

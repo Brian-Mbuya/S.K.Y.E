@@ -326,7 +326,8 @@ re-litigate them:
   whole-day buckets), revision observed/judged/learned and steering the plan (§5.5),
   spend in associations, FEE1 evidence capture, a watchdog over the senses and the ground
   (location, usage access, home screen, storage, database, Health Connect), "charge before you go",
-  his calendars, and the v7 techy-orange interface. 357 JVM tests; see
+  his calendars, the v7 techy-orange interface (rendered in CI: `docs/design/screens/`) and
+  the Sunday weekly review. 365 JVM tests; see
   `docs/INTELLIGENCE_SUBSTRATE.md` and ADR 0013. **Device run still owed.**
 - **v4:** voice, earbud triggers, Windows OS agent, local Qwen3, proactivity.
 

@@ -298,6 +298,7 @@ fun HomeContent(state: HomeUiState, systems: List<SystemItem>, actions: HomeActi
     var dayOpen by remember { mutableStateOf(false) }
     var aheadOpen by remember { mutableStateOf(false) }
     var heardOpen by remember { mutableStateOf(false) }
+    var weekOpen by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().background(if (translucent) Color.Transparent else JarvisColors.Background).dotMatrix()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
@@ -326,6 +327,9 @@ fun HomeContent(state: HomeUiState, systems: List<SystemItem>, actions: HomeActi
                     if (systems.isNotEmpty() || broken.isNotEmpty()) SystemsCard(systems + broken, onFix = actions.fix)
                 }
             }
+
+            // Sunday evening: the week just gone, one line; the review a tap under it.
+            state.week?.let { WeekLine(it, open = weekOpen) { weekOpen = !weekOpen } }
 
             // TODAY — the next few, the rest a tap away.
             Section("TODAY", trailing = if (state.today.size > TODAY_SHOWN && !dayOpen) "+${state.today.size - TODAY_SHOWN}" else "")
@@ -423,28 +427,37 @@ private fun StatusRail(state: HomeUiState, onOpenSettings: () -> Unit) {
             // The phone alone is a normal day, not an error.
             else -> "ALONE" to JarvisColors.TextFaint
         }
-    Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(7.dp).alpha(pulse.value).clip(CircleShape).background(JarvisColors.Accent))
-        Spacer(Modifier.width(9.dp))
-        Text(
-            state.kicker.uppercase().replace(" · ", "  "),
-            fontSize = 11.sp,
-            fontFamily = JarvisType.Data,
-            color = JarvisColors.TextMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        state.watchHr?.let { Readout("♥$it", JarvisColors.TextMuted) }
-        state.battery?.let { b ->
-            Readout("${b.pct}%${if (b.charging) "+" else ""}", if (b.charging) JarvisColors.Ok else if (b.pct <= 20) JarvisColors.Danger else JarvisColors.TextMuted)
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp)) {
+        // The edge: the pulse and the clock, then heart, power, the link and the gear.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(7.dp).alpha(pulse.value).clip(CircleShape).background(JarvisColors.Accent))
+            Spacer(Modifier.width(9.dp))
+            Text(state.clock, fontSize = 15.sp, fontFamily = JarvisType.Data, letterSpacing = 1.sp, color = JarvisColors.Text, maxLines = 1)
+            Spacer(Modifier.weight(1f))
+            state.watchHr?.let { Readout("♥$it", JarvisColors.TextMuted) }
+            state.battery?.let { b ->
+                Readout("${b.pct}%${if (b.charging) "+" else ""}", if (b.charging) JarvisColors.Ok else if (b.pct <= 20) JarvisColors.Danger else JarvisColors.TextMuted)
+            }
+            if (state.status.pendingWrites > 0) Readout("⇅${state.status.pendingWrites}", JarvisColors.TextFaint)
+            Box(Modifier.size(6.dp).clip(CircleShape).background(linkTint))
+            Spacer(Modifier.width(5.dp))
+            Text(linkLabel, fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 1.sp, color = linkTint)
+            Box(Modifier.padding(start = 4.dp).size(40.dp).clip(CircleShape).clickable { onOpenSettings() }, contentAlignment = Alignment.Center) {
+                Icon(JarvisIcons.Settings, contentDescription = "Settings", tint = JarvisColors.TextMuted, modifier = Modifier.size(19.dp))
+            }
         }
-        if (state.status.pendingWrites > 0) Readout("⇅${state.status.pendingWrites}", JarvisColors.TextFaint)
-        Box(Modifier.size(6.dp).clip(CircleShape).background(linkTint))
-        Spacer(Modifier.width(5.dp))
-        Text(linkLabel, fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 1.sp, color = linkTint)
-        Box(Modifier.padding(start = 4.dp).size(40.dp).clip(CircleShape).clickable { onOpenSettings() }, contentAlignment = Alignment.Center) {
-            Icon(JarvisIcons.Settings, contentDescription = "Settings", tint = JarvisColors.TextMuted, modifier = Modifier.size(19.dp))
+        // Under it, the width to itself: the day, the place, what he is doing.
+        if (state.kicker.isNotBlank()) {
+            Text(
+                state.kicker.uppercase(),
+                fontSize = 10.5.sp,
+                fontFamily = JarvisType.Data,
+                letterSpacing = 1.5.sp,
+                color = JarvisColors.TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 16.dp, end = 4.dp),
+            )
         }
     }
 }
@@ -669,6 +682,35 @@ private fun NeedsYouLine(count: Int, open: Boolean, what: String, onToggle: () -
     }
 }
 
+/**
+ * The week just gone (Sunday evening): each measure as done/of in the data face,
+ * the review — what it rests on, what moved, what is ahead — a tap under it.
+ */
+@Composable
+private fun WeekLine(week: WeekCard, open: Boolean, onToggle: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth()
+            .padding(top = 10.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(JarvisColors.Surface)
+            .border(1.dp, JarvisColors.HairlineSoft, RoundedCornerShape(3.dp))
+            .clickable { onToggle() }
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("LAST WEEK", fontSize = 11.sp, fontFamily = JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Accent)
+            Spacer(Modifier.weight(1f))
+            Text(if (open) "FOLD" else "REVIEW", fontSize = 11.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = JarvisColors.Accent)
+        }
+        Text(week.headline, fontSize = 13.sp, lineHeight = 19.sp, fontFamily = JarvisType.Data, color = JarvisColors.Text, modifier = Modifier.padding(top = 6.dp))
+        if (open) {
+            week.lines.forEach { line ->
+                Text(line, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 7.dp))
+            }
+        }
+    }
+}
+
 /** "a class change, a place" — what is waiting, in the fewest words. */
 private fun needsSummary(decisions: Int, systems: Int, place: Boolean): String =
     listOfNotNull(
@@ -740,7 +782,7 @@ private fun PlaceTileView(p: PlaceTile, modifier: Modifier, onClick: () -> Unit)
 
 @Composable
 private fun MoneyTile(money: MoneySummary?, modifier: Modifier, onClick: () -> Unit) {
-    Tile("WEEK", modifier, onClick) {
+    Tile("MONEY", modifier, onClick) {
         if (money == null) {
             Text("—", fontSize = 13.sp, fontFamily = JarvisType.Data, color = JarvisColors.TextFaint)
             Text("no M-Pesa yet", fontSize = 10.5.sp, color = JarvisColors.TextFaint)
