@@ -16,8 +16,11 @@
 # whose signer changed — from https://<dell>/app/update/latest.apk. Every
 # build after that arrives over the air.
 #
-# Version: 100000 + the commit count, so it is monotonic with pushes and does
-# not collide with CI's run-number scheme for a long while.
+# Version: minutes since 2024-01-01 UTC — the same scheme as CI's wireless
+# release (.github/workflows/android-ota.yml), so whichever machine builds, the
+# newer build has the higher code. (It was 100000 + the commit count here and
+# 100000 + the run number in CI: the Dell's 100245 outranked every CI build,
+# and Android never installs a lower code over a higher one.)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -53,8 +56,8 @@ export JARVIS_KEY_PASS="$(grep '^keyPassword=' "$CREDENTIALS" | cut -d= -f2-)"
 # --- the build --------------------------------------------------------------------
 count="$(git rev-list --count HEAD)"
 sha="$(git rev-parse HEAD)"
-export JARVIS_VERSION_CODE=$((100000 + count))
-export JARVIS_VERSION_NAME="0.1.${count}"
+export JARVIS_VERSION_CODE=$(( ($(date -u +%s) - 1704067200) / 60 ))
+export JARVIS_VERSION_NAME="0.2.local.${count}"
 echo "==> Building ${JARVIS_VERSION_NAME} (${JARVIS_VERSION_CODE}) from ${sha:0:12}"
 (cd android && ./gradlew --no-daemon -q :app:assembleRelease 2>&1 | grep -v -E '^\s*$|^Warning: SDK processing' || true)
 unsigned="android/app/build/outputs/apk/release/app-release-unsigned.apk"
