@@ -60,4 +60,13 @@ class UsageWindowTest {
         assertEquals("social", Sensors.categoryOf("com.whatsapp"))
         assertEquals("other", Sensors.categoryOf("com.supercell.clashofclans"))
     }
+
+    @Test
+    fun `the app in front now is the one in the last minute, however long ago it opened`() {
+        // A game opened 40 minutes ago and still going: the old ten-minute look saw nothing.
+        val marks = listOf(resumed("com.supercell.clashofclans", 40))
+        assertEquals("com.supercell.clashofclans", UsageWindow.lastInFront(marks, end - min, end))
+        // The screen went off two minutes ago: nothing is in front.
+        assertNull(UsageWindow.lastInFront(marks + off(2), end - min, end))
+    }
 }

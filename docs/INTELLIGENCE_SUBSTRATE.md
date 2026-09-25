@@ -90,13 +90,16 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
     the usage events (`sensors/UsageWindow`); `queryUsageStats` had returned
     the day's whole bucket, so every half-hour figure was minutes since about
     03:00 and study looked continuous from mid-morning. Readings carry
-    `usage_basis = events`; older ones are not read as study.
+    `usage_basis = events`; older ones are not read as study. The app in
+    front (for attention) is the one in front in the last minute, however long
+    ago it opened — not the last one opened in ten minutes, which missed any
+    game longer than that.
 14. **No Room schema change in this pass.** The database still falls back to a
     destructive migration; a schema change would wipe the event log the whole
     loop learns from. New state lives in events (new type strings), DataStore
     keys and in-memory values.
 
-## Invariants pinned by tests (351 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
+## Invariants pinned by tests (352 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
 
 - Watch: stale watch data is never current; the newest witness wins; connected
   means the link (`WatchFusionTest`); a stale BLE attempt is torn down and

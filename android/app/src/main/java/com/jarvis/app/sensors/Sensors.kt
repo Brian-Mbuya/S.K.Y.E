@@ -156,19 +156,7 @@ object Sensors {
         if (!usageAccessGranted(context)) return null
         val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
         val start = nowMillis - windowMinutes * 60_000L
-        // From well before the window: an app already in front when it opened resumed earlier.
-        val events = runCatching { manager.queryEvents(start - USAGE_LOOKBACK_MILLIS, nowMillis) }.getOrNull() ?: return null
-        val marks = mutableListOf<UsageMark>()
-        val event = UsageEvents.Event()
-        while (events.hasNextEvent()) {
-            events.getNextEvent(event)
-            @Suppress("DEPRECATION")
-            when (event.eventType) {
-                UsageEvents.Event.MOVE_TO_FOREGROUND -> marks += UsageMark(event.timeStamp, event.packageName, front = true)
-                UsageEvents.Event.MOVE_TO_BACKGROUND -> marks += UsageMark(event.timeStamp, event.packageName, front = false)
-                UsageEvents.Event.SCREEN_NON_INTERACTIVE, UsageEvents.Event.DEVICE_SHUTDOWN -> marks += UsageMark(event.timeStamp, null, front = false)
-            }
-        }
+        val marks = usageMarks(manager, start, nowMillis) ?: return null
         val byCategory = UsageWindow.millisByPackage(marks, start, nowMillis).entries.groupBy({ categoryOf(it.key) }, { it.value }).mapValues { it.value.sum() }
         val minutes = { key: String -> ((byCategory[key] ?: 0L) / 60_000L).toInt() }
         val map = mutableMapOf<String, JsonPrimitive>()
@@ -181,6 +169,26 @@ object Sensors {
             map["foreground_category"] = JsonPrimitive(categoryOf(it))
         }
         return JsonObject(map)
+    }
+
+    /**
+     * The front-of-screen changes from well before [from] to [to]: an app already
+     * in front when the window opened was resumed earlier, and must be seen.
+     */
+    private fun usageMarks(manager: UsageStatsManager, from: Long, to: Long): List<UsageMark>? {
+        val events = runCatching { manager.queryEvents(from - USAGE_LOOKBACK_MILLIS, to) }.getOrNull() ?: return null
+        val marks = mutableListOf<UsageMark>()
+        val event = UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            @Suppress("DEPRECATION")
+            when (event.eventType) {
+                UsageEvents.Event.MOVE_TO_FOREGROUND -> marks += UsageMark(event.timeStamp, event.packageName, front = true)
+                UsageEvents.Event.MOVE_TO_BACKGROUND -> marks += UsageMark(event.timeStamp, event.packageName, front = false)
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE, UsageEvents.Event.DEVICE_SHUTDOWN -> marks += UsageMark(event.timeStamp, null, front = false)
+            }
+        }
+        return marks
     }
 
     /** Marks a usage reading cut from the events — a real window, not a day's bucket. */
@@ -337,18 +345,17 @@ object Sensors {
     }
 
     /** The package that last came to the front in the last ten minutes; null without usage access. */
+    /**
+     * The app in front now: the one in front during the last minute, however
+     * long ago it opened. It was the last app *opened* in the past ten minutes
+     * until 2026-09-24, so a game started twelve minutes earlier read as nothing
+     * and the attention model thought he was free.
+     */
     private fun foregroundApp(context: Context, nowMillis: Long): String? {
         if (!usageAccessGranted(context)) return null
         val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
-        val events = runCatching { manager.queryEvents(nowMillis - 10 * 60_000L, nowMillis) }.getOrNull() ?: return null
-        val event = UsageEvents.Event()
-        var last: String? = null
-        while (events.hasNextEvent()) {
-            events.getNextEvent(event)
-            @Suppress("DEPRECATION")
-            if (event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) last = event.packageName
-        }
-        return last
+        val marks = usageMarks(manager, nowMillis - 60_000L, nowMillis) ?: return null
+        return UsageWindow.lastInFront(marks, nowMillis - 60_000L, nowMillis)
     }
 
     fun has(context: Context, permission: String): Boolean =
