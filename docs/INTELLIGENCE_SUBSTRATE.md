@@ -104,7 +104,7 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
     surface; the busy ones keep revision and chores off them. Titles are never
     in `toJson()` or the Dell's snapshot. A class his calendar repeats is left
     to the timetable; an all-day event is never the thing "now".
-17. **The week is looked back on, never scored.** `WeeklyReview` reads the
+16. **The week is looked back on, never scored.** `WeeklyReview` reads the
     last complete Sunday-to-Saturday week (the week his budget uses) from what
     the phone already keeps — the class log, the gym block's states, the
     revision verdicts, the ledger, the watch's nights — against its plan. A
@@ -115,7 +115,7 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
     reason; "ahead" names the coming week's deadlines, its fullest day and the
     events others put in it. The home screen shows it on Sunday from 16:00;
     Settings → WEEK always. It is not in `toJson()`: "ahead" names his calendar.
-18. **Money forward is a forecast from his own days.** `Money.runway`: what he
+17. **Money forward is a forecast from his own days.** `Money.runway`: what he
     has after Fuliza, at the median of what the budget counts on each of the
     last 14 days the ledger holds a message (seven or more) — never a budget he
     was given, and a gap in the SMS history is not a day of no spending. It is
@@ -124,17 +124,19 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
     names (`Headlines.fuliza`), so the day and the week are planned knowing it;
     a partial repayment, whose message does not restate what is owed, lowers it
     by what was paid.
-19. **A revision gap is said from what was seen, not assumed.** `CAT_AT_RISK`:
+18. **A revision gap is said from what was seen, not assumed.** `CAT_AT_RISK`:
     a CAT, exam, test or quiz in the next three days, and no revision seen on
     any of the recent days it was planned — at least two judged days, so a
     stretch the phone could not see says nothing. Said between 16:00 and 20:00,
     while tonight's block can still be for it, through the same gates as every
     nudge; a sitting seen today already is enough. It counts as ACTED when a
     sitting is seen within twelve hours, dated by the sitting, not the verdict.
-20. **No Room schema change in this pass.** The database still falls back to a
-    destructive migration; a schema change would wipe the event log the whole
-    loop learns from. New state lives in events (new type strings), DataStore
-    keys and in-memory values.
+19. **His data survives an update (from Room version 9).** Nothing in this
+    pass changed the schema; new state lives in events (new type strings),
+    DataStore keys and in-memory values. The next schema change must bring its
+    migration: schemas are exported and kept (`android/app/schemas/`), and
+    `SchemaGuardTest` fails CI on a version bump without its migration. Only a
+    database from before version 9 is still wiped on upgrade.
 
 ## Invariants pinned by tests (372 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
 
@@ -205,7 +207,9 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
   one-off task has only the overall completion rate (`BehaviorAnalytics`): a
   forecast per task needs its created and due time on the phone, which
   `cached_tasks` lacks, and adding them is a Room schema change (see below).
-- **Real Room migrations** — still owed, and the reason this pass added no tables.
+- **Room migrations** — the ground is laid (schemas exported, the guard in CI,
+  nothing kept is wiped); the first real migration and its MigrationTestHelper
+  test come with the first table that needs one.
 - **A device run.** All of this passes the JVM suite and CI's full Android
   build; none of it has been watched on the phone yet.
 

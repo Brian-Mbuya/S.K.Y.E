@@ -41,10 +41,10 @@ quiet. Ranked by payoff per minute.
    passes the JVM suite and CI's build, but none of it has been watched on
    the phone. A week of logs will settle the FEE1 step layout, show whether
    the attention thresholds are right, and turn the learners on.
-2. **Real Room migrations.** The database still migrates destructively, which is
-   why this pass added no tables. Migrations unblock a task's created and due
-   time (per-task completion forecasts), a durable deferral queue, and
-   keeping the calendar and the event log across updates.
+2. **Room migrations — ground laid (2026-09-25).** An update no longer wipes
+   what the phone learned: schemas are kept, and CI refuses a schema bump
+   without its migration. What migrations now unblock: a task's created and
+   due time (per-task completion forecasts) and a durable deferral queue.
 3. ~~**A weekly review, Sunday evening**~~ — **built (2026-09-25):** the LAST
    WEEK line on Sunday from 16:00 and Settings → WEEK. Read it; it is the
    review Jarvis *can* do. Its lines only get richer as the logs fill in.

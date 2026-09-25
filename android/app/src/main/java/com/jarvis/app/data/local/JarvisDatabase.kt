@@ -2,26 +2,29 @@ package com.jarvis.app.data.local
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 
 /**
  * Room is the app's single source of truth. Entities grow per feature.
  *
- * **On destructive migration.** The builder still falls back to wiping this
- * database when the schema moves, which looks wrong for a store whose whole
- * job is surviving the server. It is a deliberate trade for now: a hand-written
- * migration that does not exactly match the entities does not degrade, it
- * throws on first open and the app will not start — and the only way to verify
- * one is to run it on a device, which CI cannot do.
+ * **Migrations keep his data (2026-09-25).** Until version [FIRST_KEPT] the
+ * builder wiped the database whenever the schema moved, on the grounds that the
+ * first sync after an update refills everything. That stopped being true when
+ * the phone began to learn: the event log, travel history, interventions,
+ * workouts, the M-Pesa ledger and the readings live only here, and nothing
+ * refills them. So from [FIRST_KEPT] on:
  *
- * The trade is acceptable because of *when* a schema change lands. The schema
- * only moves when a new APK is installed, and the APK arrives over the air from
- * the Dell — so the user was necessarily online moments before, and the first
- * sync after launch refills everything. The case this cache exists for (the
- * Dell is dead) cannot coincide with the case that empties it (an update
- * downloaded from the Dell).
+ * - every version's schema is exported to `app/schemas/` and kept in the repo
+ *   (the Screens workflow commits what the compiler writes);
+ * - every step up from [FIRST_KEPT] has its [Migration] in [MIGRATIONS], written
+ *   against those exported schemas — `SchemaGuardTest` fails CI on a version
+ *   bump without one, so a missing migration never reaches the phone;
+ * - only a database still on a version before [FIRST_KEPT] is wiped on upgrade
+ *   (no schema of those versions was kept to migrate from), and a downgrade is
+ *   wiped.
  *
- * Real migrations are still owed, and should land with the first instrumented
- * test that can prove one.
+ * The first real migration brings `room-testing`'s MigrationTestHelper, run
+ * under Robolectric against the exported schemas — this container has no device.
  */
 @Database(
     entities =
@@ -48,7 +51,7 @@ import androidx.room.RoomDatabase
             WorkoutRow::class,
             ScheduleChangeRow::class,
         ],
-    version = 9,
+    version = JarvisDatabase.VERSION,
     exportSchema = true,
 )
 abstract class JarvisDatabase : RoomDatabase() {
@@ -83,4 +86,18 @@ abstract class JarvisDatabase : RoomDatabase() {
     abstract fun workoutDao(): WorkoutDao
 
     abstract fun scheduleChangeDao(): ScheduleChangeDao
+
+    companion object {
+        /** The schema version. Bumping it needs its migration in [MIGRATIONS] and its exported schema kept. */
+        const val VERSION = 9
+
+        /** The first version whose data is kept: every step from here up has a migration. */
+        const val FIRST_KEPT = 9
+
+        /** One per step since [FIRST_KEPT] — (v − 1 → v) — in order. */
+        val MIGRATIONS: Array<Migration> = arrayOf()
+
+        /** The versions still wiped on upgrade: those from before migrations were kept. */
+        fun wipedFrom(): IntArray = (1 until FIRST_KEPT).toList().toIntArray()
+    }
 }

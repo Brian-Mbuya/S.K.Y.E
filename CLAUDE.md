@@ -171,10 +171,8 @@ re-litigate them:
   today's plan and upcoming reminders only, AES/GCM via the Android Keystore.
   The key never leaves the phone, so this defends against a dead Dell, not a lost
   phone; off-device recovery would need a user passphrase and is deliberately
-  not implied. Room still uses `fallbackToDestructiveMigration` — justified in
-  the `JarvisDatabase` docstring (the schema only moves when an APK installs, and
-  the APK arrives over the air from the Dell, so the user was online moments
-  before). Real migrations are owed once an instrumented test can prove one.
+  not implied. Room no longer wipes on a schema change from version 9 on — see
+  the migrations decision below.
 - **Proactivity is on (ambient pivot, 2026-09-19; was opt-in in 7G).** The documented
   default is `PROACTIVE_ENABLED=1`; the gates, not the flag, are what keep him quiet.
   The code default stays false so a test database never nudges anyone. Originally:
@@ -197,9 +195,13 @@ re-litigate them:
   gates the push, never the pull. A held intervention is owed (`InterventionDeferred`),
   not lost. A held nudge is a card locally and `DO_NOTHING` with `suppressed_by =
   "attention"` to the Dell. Forecasts move *when* Jarvis speaks, never a fact.
-- **No Room schema change until real migrations exist (2026-09-24).** The database still
-  migrates destructively and would wipe the event log the loop learns from; new state is
-  new event types, DataStore keys, or in memory.
+- **Room keeps his data from version 9 (2026-09-25; was "no schema change", 2026-09-24).**
+  The phone's learning (event log, travel, interventions, workouts, ledger, readings) lives
+  only in Room, so the old "the next sync refills it" reason for wiping is gone. Schemas are
+  exported to `android/app/schemas/` (the Screens workflow commits them); every step up from
+  `JarvisDatabase.FIRST_KEPT` needs its `Migration` in `MIGRATIONS`, and `SchemaGuardTest`
+  fails CI otherwise. Only pre-9 databases (no schema kept) and downgrades are wiped. The
+  first real migration also brings `room-testing`'s MigrationTestHelper under Robolectric.
 - **Calendars are read on the phone and stay there (2026-09-25).** Brian: "link it
   with calendars, google accounts". Android's `CalendarContract` holds every calendar
   his Google account syncs, so Jarvis reads it with `READ_CALENDAR` — no OAuth, no
