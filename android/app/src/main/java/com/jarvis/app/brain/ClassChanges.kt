@@ -35,17 +35,25 @@ data class ScheduleChange(
 
     /** "COSC 434 on Monday: cancelled" — the card's one line. */
     val headline: String
-        get() {
-            val day = date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)
-            return when (kind) {
-                Kind.CANCELLED -> "$unit $day: no class?"
-                Kind.MOVED -> "$unit $day moved to ${time?.toString() ?: "?"}${venue?.let { " in $it" } ?: ""}?"
-                Kind.VENUE -> "$unit $day in ${venue ?: "?"}?"
-                Kind.EXTRA -> "Extra $unit $day at ${time?.toString() ?: "?"}${venue?.let { " in $it" } ?: ""}?"
-                Kind.ASSESSMENT -> "$unit CAT/test $day${time?.let { " at $it" } ?: ""}?"
-                Kind.EVENT -> "Add $unit, $day ${time?.toString() ?: ""}${venue?.let { " at $it" } ?: ""}?".replace("  ", " ")
+        get() = headline(null)
+
+    /** The card's line, with "today" / "tomorrow" in place of the day's name when [today] says so. */
+    fun headline(today: LocalDate?): String {
+        val day =
+            when (date) {
+                today -> "today"
+                today?.plusDays(1) -> "tomorrow"
+                else -> date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)
             }
+        return when (kind) {
+            Kind.CANCELLED -> "$unit $day: no class?"
+            Kind.MOVED -> "$unit $day moved to ${time?.toString() ?: "?"}${venue?.let { " in $it" } ?: ""}?"
+            Kind.VENUE -> "$unit $day in ${venue ?: "?"}?"
+            Kind.EXTRA -> "Extra $unit $day at ${time?.toString() ?: "?"}${venue?.let { " in $it" } ?: ""}?"
+            Kind.ASSESSMENT -> "$unit CAT/test $day${time?.let { " at $it" } ?: ""}?"
+            Kind.EVENT -> "Add $unit, $day ${time?.toString() ?: ""}${venue?.let { " at $it" } ?: ""}?".replace("  ", " ")
         }
+    }
 }
 
 /**
@@ -62,6 +70,18 @@ object ClassChanges {
     private val UNIT = Regex("""\b([a-z]{3,4})\s?-?\s?(\d{3})\b""")
     private val BARE_UNIT = Regex("""\b(\d{3})\b""")
     private val ROOM = Regex("""\b((?:srp|bsl|bsr|lt|lh|elh|msb|csb|lab)\s?[a-z]?\d{1,4}[a-z]?)\b""")
+
+    /** A room's shape: a few letters, then a number — "SGT1", "SGT 1", "LT-2", "SRP B01A". */
+    private const val ROOM_SHAPE = """([a-z]{1,5}\s?-?\s?[a-z]?\d{1,4}[a-z]?)"""
+
+    /**
+     * A room named by what is said around it, whatever its building
+     * (2026-09-25: "Cosc 472 venue will be SGT1 ....10AM" was missed because
+     * SGT was not on the list of buildings).
+     */
+    private val ROOM_AFTER_CUE =
+        Regex("""\b(?:venue|room|hall)\s*(?:is|will be|shall be|has been|changed to|moved to|now|:|-|=)?\s*(?:changed to|moved to|now|at|in)?\s*""" + ROOM_SHAPE + """\b""")
+    private val ROOM_AFTER_IN = Regex("""\b(?:meet in|be in|now in|moved to|shifted to|in)\s+""" + ROOM_SHAPE + """\b""")
     private val CANCEL = Regex("""\b(no (?:class|lecture|lesson|session)|cancel+ed|cancel|not (?:be )?(?:coming|there|in|available|happening|holding)|won'?t (?:be|make it|hold)|will not (?:be|hold)|off today|is off|postponed|no lec\b|hakuna (?:class|lecture|darasa|lec)|(?:class|lecture|lec) haiko|haiko|haitakuwa|imeahirishwa)""")
     private val MOVE = Regex("""\b(moved|shifted|rescheduled|pushed|changed|instead|starts? at|will (?:now )?be at|now at)\b""")
     private val VENUE = Regex("""\b(venue|room|hall|lab|meet in|(?:we(?:'ll| will)|will|now) be in|shifted to|is in)\b""")
@@ -75,18 +95,24 @@ object ClassChanges {
         val unit = unitIn(low, units) ?: unitIn(title.lowercase(Locale.ROOT), units) ?: return null
         val parsed = CaptureParser.parse(text, today, units)
         val time = parsed?.time
-        val venue = ROOM.find(low)?.groupValues?.get(1)?.uppercase(Locale.ROOT)?.replace(Regex("""\s+"""), " ")
-        val kind =
+        val venue = room(low, slots, units)
+        var kind =
             when {
                 EXTRA.containsMatchIn(low) && time != null -> ScheduleChange.Kind.EXTRA
                 ASSESS.containsMatchIn(low) && (time != null || parsed?.date != null) -> ScheduleChange.Kind.ASSESSMENT
                 CANCEL.containsMatchIn(low) && !(MOVE.containsMatchIn(low) && time != null) -> ScheduleChange.Kind.CANCELLED
                 MOVE.containsMatchIn(low) && time != null -> ScheduleChange.Kind.MOVED
-                VENUE.containsMatchIn(low) && venue != null -> ScheduleChange.Kind.VENUE
+                (VENUE.containsMatchIn(low) || ROOM_AFTER_CUE.containsMatchIn(low)) && venue != null -> ScheduleChange.Kind.VENUE
                 CANCEL.containsMatchIn(low) -> ScheduleChange.Kind.CANCELLED
                 else -> return null
             }
         val date = resolveDate(parsed?.date, unit, slots, today, kind)
+        // A room and a start that is not the class's own ("lab 4 … from 7:20 am", 2026-09-25):
+        // the class moved as well as changing rooms — the 7:20 was being dropped.
+        if (kind == ScheduleChange.Kind.VENUE && time != null) {
+            val usual = slots.filter { it.courseCode.equals(unit, ignoreCase = true) && it.weekday == date.dayOfWeek.value - 1 }.mapNotNull { runCatching { LocalTime.parse(it.startTime) }.getOrNull() }
+            if (usual.isNotEmpty() && time !in usual) kind = ScheduleChange.Kind.MOVED
+        }
         val confidence = if (unitIn(low, units) != null) 0.8 else 0.6
         return ScheduleChange(
             kind = kind,
@@ -98,6 +124,27 @@ object ClassChanges {
             excerpt = sentence(text, low, unit),
             confidence = confidence,
         )
+    }
+
+    /**
+     * The room a message names: one said after a cue ("venue will be SGT1", "in
+     * LT2"), else one of the known buildings, else a room from his timetable
+     * written without its space. Never a unit code or a clock time.
+     */
+    private fun room(low: String, slots: List<CachedSlot>, units: Set<String>): String? {
+        val prefixes = units.map { it.substringBefore(' ').lowercase(Locale.ROOT) }.toSet()
+        fun ok(raw: String): String? {
+            val letters = raw.takeWhile { it.isLetter() }
+            if (letters in prefixes) return null
+            val tidy = raw.uppercase(Locale.ROOT).replace(Regex("""\s*-\s*|\s+"""), " ").trim()
+            // His timetable's spelling when it is one of his rooms.
+            return slots.mapNotNull { it.venue }.firstOrNull { it.replace(" ", "").equals(tidy.replace(" ", ""), ignoreCase = true) } ?: tidy
+        }
+        ROOM_AFTER_CUE.findAll(low).firstNotNullOfOrNull { ok(it.groupValues[1]) }?.let { return it }
+        ROOM_AFTER_IN.findAll(low).firstNotNullOfOrNull { ok(it.groupValues[1]) }?.let { return it }
+        ROOM.find(low)?.groupValues?.get(1)?.let { ok(it) }?.let { return it }
+        val compact = low.replace(" ", "")
+        return slots.mapNotNull { it.venue }.firstOrNull { v -> v.length >= 3 && compact.contains(v.replace(" ", "").lowercase(Locale.ROOT)) }
     }
 
     /** A unit code the phone knows, written any of the ways people write it. */
@@ -138,6 +185,15 @@ object ClassChanges {
         return (hit ?: text).trim().take(160)
     }
 
+    /**
+     * The timetable plus the extra classes he accepted for the coming week, each
+     * as a slot on its own weekday — so a message about an extra class finds the
+     * day it means (2026-09-25: "venue will be SGT1" was about today's extra
+     * COSC 472, whose regular day is Tuesday).
+     */
+    fun withExtras(slots: List<CachedSlot>, accepted: List<ScheduleChangeRow>, today: LocalDate): List<CachedSlot> =
+        slots + (0L..6L).flatMap { d -> apply(slots, today.plusDays(d), accepted).filter { it.id.startsWith("extra:") } }
+
     // --- applying what he accepted ----------------------------------------------------------
 
     /**
@@ -149,27 +205,28 @@ object ClassChanges {
         val today = accepted.filter { it.status == ScheduleChangeRow.ACCEPTED && it.date == date.toString() }
         if (today.isEmpty()) return slots
         val weekday = date.dayOfWeek.value - 1
-        val out = mutableListOf<CachedSlot>()
-        for (slot in slots) {
-            if (slot.weekday != weekday) {
-                out += slot
-                continue
+        // The day's classes: the timetable's and the extra ones — a room or a time
+        // said later applies to both (2026-09-25: "venue will be SGT1" could never
+        // reach the extra 10:00 COSC 472 that a class list had added).
+        val extras =
+            today.filter { it.kind == ScheduleChange.Kind.EXTRA.name && it.time != null }.mapNotNull { c ->
+                val base = slots.firstOrNull { it.courseCode.equals(c.unit, ignoreCase = true) } ?: return@mapNotNull null
+                val start = LocalTime.parse(c.time)
+                base.copy(id = "extra:${c.id}", weekday = weekday, startTime = start.toString(), endTime = start.plusHours(2).toString(), venue = c.venue ?: base.venue)
             }
-            val changes = today.filter { it.unit.equals(slot.courseCode, ignoreCase = true) }
+        val out = slots.filter { it.weekday != weekday }.toMutableList()
+        for (slot in slots.filter { it.weekday == weekday } + extras) {
+            // What was said after it: an extra class's own row is how it came to be, not a change to it.
+            val changes = today.filter { it.unit.equals(slot.courseCode, ignoreCase = true) && "extra:${it.id}" != slot.id }
             if (changes.any { it.kind == ScheduleChange.Kind.CANCELLED.name }) continue
             var s = slot
-            changes.firstOrNull { it.kind == ScheduleChange.Kind.MOVED.name && it.time != null }?.let { c ->
+            changes.lastOrNull { it.kind == ScheduleChange.Kind.MOVED.name && it.time != null }?.let { c ->
                 val start = LocalTime.parse(c.time)
                 val length = java.time.Duration.between(LocalTime.parse(slot.startTime), LocalTime.parse(slot.endTime))
                 s = s.copy(startTime = start.toString(), endTime = start.plus(length).toString(), venue = c.venue ?: s.venue)
             }
-            changes.firstOrNull { it.kind == ScheduleChange.Kind.VENUE.name && it.venue != null }?.let { c -> s = s.copy(venue = c.venue) }
+            changes.lastOrNull { it.kind == ScheduleChange.Kind.VENUE.name && it.venue != null }?.let { c -> s = s.copy(venue = c.venue) }
             out += s
-        }
-        for (c in today.filter { it.kind == ScheduleChange.Kind.EXTRA.name && it.time != null }) {
-            val base = slots.firstOrNull { it.courseCode.equals(c.unit, ignoreCase = true) } ?: continue
-            val start = LocalTime.parse(c.time)
-            out += base.copy(id = "extra:${c.id}", weekday = weekday, startTime = start.toString(), endTime = start.plusHours(2).toString(), venue = c.venue ?: base.venue)
         }
         // An event he added: on the day's timeline like a class — get ready, leave by — for two hours.
         for (c in today.filter { it.kind == ScheduleChange.Kind.EVENT.name && it.time != null }) {

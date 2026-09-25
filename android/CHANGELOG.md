@@ -5,6 +5,7 @@ wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
 ## The loop (2026-09-24)
+- Class changes from the groups: any room is understood ("venue will be SGT1"), a new start time said with a room is kept ("lab 4 from 7:20"), and a change to an extra class applies to it. A change to a class in the next three hours now rings like an alarm-level alert with Accept / Ignore; later today it is a loud notification.
 - Updates reach the phone again: the Dell's own builds and GitHub's now share one version number that only goes up.
 - Updates keep what Jarvis has learned about you — your habits, trips, money history and alerts are no longer at risk of being wiped when an update changes how they are stored.
 - A CAT or exam in the next three days and no revision seen lately (study apps or the library): Jarvis says so once, in the afternoon, while tonight's revision can still be for it. If you revised where the phone can't see, ignore it — it only says what it saw.
