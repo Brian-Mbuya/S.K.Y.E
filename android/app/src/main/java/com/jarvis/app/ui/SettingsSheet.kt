@@ -261,6 +261,26 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                     lineHeight = 17.sp,
                     color = JarvisColors.TextFaint,
                 )
+                // Class mode (2026-09-25): nothing rings in class; the wrist buzzes instead.
+                var classMode by remember { mutableStateOf(com.jarvis.app.notifications.ClassMode.enabled(context)) }
+                ToggleRow(
+                    "Class mode",
+                    if (classMode) "In class the phone goes to vibrate, reminders buzz the watch instead of ringing, and it switches back when class ends" else "Off — the phone rings in class like anywhere else",
+                    classMode,
+                ) {
+                    classMode = !classMode
+                    com.jarvis.app.notifications.ClassMode.setEnabled(context, classMode)
+                }
+                // Jarvis speaks (2026-09-25): the phone's own offline voice, British when it has one.
+                var speaks by remember { mutableStateOf(com.jarvis.app.speech.Voice.enabled(context)) }
+                ToggleRow(
+                    "Jarvis speaks",
+                    if (speaks) "A morning brief when you turn the wake alarm off, a status report when you hold the ring or type \"status\", and pressing alerts in your earbuds — never in class" else "Off — Jarvis stays silent",
+                    speaks,
+                ) {
+                    speaks = !speaks
+                    com.jarvis.app.speech.Voice.setEnabled(context, speaks)
+                }
             }
 
             // --- places ----------------------------------------------------------------

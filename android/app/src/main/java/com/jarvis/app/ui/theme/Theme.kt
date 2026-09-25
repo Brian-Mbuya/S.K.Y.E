@@ -6,9 +6,12 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PointMode
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -102,20 +105,26 @@ fun Modifier.brackets(color: Color, len: Dp = 12.dp, stroke: Dp = 1.2.dp): Modif
         drawLine(color, Offset(w - i, h - i), Offset(w - i, h - l), s)
     }
 
-/** A faint dot matrix — the HUD's ground texture. */
+/**
+ * A faint dot matrix — the HUD's ground texture. The points are worked out once
+ * per size and drawn in one call: a circle each, a long page is thousands of
+ * draw calls a frame, and the launcher felt it.
+ */
 fun Modifier.dotMatrix(color: Color = Color(0x12FF7A1A), step: Dp = 14.dp, radius: Dp = 0.9.dp): Modifier =
-    this.drawBehind {
+    this.drawWithCache {
         val st = step.toPx()
-        val r = radius.toPx()
+        val points = ArrayList<Offset>()
         var y = st / 2
         while (y < size.height) {
             var x = st / 2
             while (x < size.width) {
-                drawCircle(color, r, Offset(x, y))
+                points += Offset(x, y)
                 x += st
             }
             y += st
         }
+        val width = radius.toPx() * 2
+        onDrawBehind { drawPoints(points, PointMode.Points, color, strokeWidth = width, cap = StrokeCap.Round) }
     }
 
 /** A dashed hairline — for what might happen (a proposal), not what will. */

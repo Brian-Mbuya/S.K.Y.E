@@ -34,6 +34,8 @@ class InterventionEngineTest {
         val prepare = InterventionEngine.forClass(event(at(12, 10), "HOME"), "HOME", at(12, 10))!!
         assertEquals(1, prepare.level)
         assertEquals("Get ready for COSC 434", prepare.title)
+        // Pressing, like "leave now": an ordinary line waited whenever he was on the phone (2026-09-25).
+        assertEquals(Urgency.HIGH, prepare.urgency)
         assertEquals("Leave by 12:25 — 25 min from home, SRP R403 at 13:00.", prepare.body)
         assertEquals(listOf(InterventionAction.GOING, InterventionAction.SKIP), prepare.actions)
 

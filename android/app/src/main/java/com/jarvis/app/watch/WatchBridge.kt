@@ -129,6 +129,17 @@ class WatchBridge(private val app: JarvisApp) {
         lastStatusAt = now
     }
 
+    /**
+     * An alert went out (2026-09-25): the wrist buzzes and says it — the buzz is the
+     * one command verified on his watch, and he always wears it. Ordinary
+     * nothing-to-do lines are said without the buzz.
+     */
+    fun onIntervention(title: String, body: String, buzz: Boolean) {
+        if (!watch.configured()) return
+        watch.tell(title, body)
+        if (buzz) watch.buzz()
+    }
+
     /** A reminder is ringing on the phone: the wrist buzzes and says which. */
     fun onAlarmRinging(title: String, body: String) {
         if (!watch.configured()) return

@@ -40,6 +40,11 @@ object CommandRunner {
             when (command) {
                 is Command.Capture -> null
                 Command.WhatsNext -> WatchLine.whatsNext(container.context.build())
+                // Where things stand, said out loud when he lets Jarvis speak — and shown either way.
+                Command.Status ->
+                    com.jarvis.app.brain.Briefing.status(container.context.build()).also {
+                        if (com.jarvis.app.speech.Voice.enabled(app)) com.jarvis.app.speech.Voice.say(app, it)
+                    }
                 Command.Snooze -> {
                     val ringing = AlarmService.ringing.value
                     val live = WatchControls.live(container.context.build().interventions)

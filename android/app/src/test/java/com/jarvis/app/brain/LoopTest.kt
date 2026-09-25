@@ -70,26 +70,15 @@ class LoopTest {
         // The departure forecast is written into the ledger as the state is entered.
         PredictionLedger.classStep(at1517, ClassState.PREPARE, log, ms(15, 17)).forEach { record(it.type, it.refId, ms(15, 17) + it.offsetMs, it.context) }
 
-        // --- act, 15:17: he is in a game — the heads-up is held, and owed ----------------------
+        // --- act, 15:17: he is in a game — "get ready" is pressing (2026-09-25), so it is said
+        // anyway and the wrist buzzes. Held while he played, it only ever reached him as "time to
+        // leave". (Held-then-owed is still how ordinary lines behave: DeliveryTest.)
         val gaming = attention(true, "com.supercell.clashofclans", assessment(), ms(15, 17))
         assertEquals(AttentionState.MILDLY_OCCUPIED, gaming.value)
         val first = InterventionEngine.reconcile(prepare, null, at(15, 17))
-        val held = Deliveries.decide(first, owed = false) { Policy.decide(Deliveries.proposal(prepare, assessment()), gaming) }
-        assertFalse(held.notify)
-        assertEquals(EventType.INTERVENTION_DEFERRED, held.record)
-        record(EventType.INTERVENTION_DEFERRED, prepare.id, ms(15, 17), mapOf("status" to "PREPARE", "attention" to gaming.value.name))
-        val row: InterventionRow = first.row
-
-        // --- act, 15:30: out of the game — nothing new to reconcile, but it is owed: said now ----
-        val browsing = attention(true, "com.android.chrome", assessment(), ms(15, 30))
-        val at1530 = InterventionEngine.forClass(event(at(15, 30), "HOSTEL"), "HOSTEL", at(15, 30))!!
-        val again = InterventionEngine.reconcile(at1530, row, at(15, 30))
-        assertFalse("reconcile alone would have lost it", again.notify)
-        val owed = Deliveries.owed(log.filter { it.refId == prepare.id }, "PREPARE")
-        assertTrue(owed)
-        val said = Deliveries.decide(again, owed) { Policy.decide(Deliveries.proposal(at1530, assessment()), browsing) }
+        val said = Deliveries.decide(first, owed = false) { Policy.decide(Deliveries.proposal(prepare, assessment()), gaming) }
         assertTrue(said.notify)
-        record(EventType.INTERVENTION_SHOWN, prepare.id, ms(15, 30), mapOf("status" to "PREPARE", "attention" to browsing.value.name))
+        record(EventType.INTERVENTION_SHOWN, prepare.id, ms(15, 17), mapOf("status" to "PREPARE", "attention" to gaming.value.name))
 
         // --- observe, 15:41: he set off ----------------------------------------------------------
         record(EventType.CLASS_STATE, prepare.id, ms(15, 41), mapOf("state" to "TRAVELLING", "start" to ms(16, 0)))
@@ -100,8 +89,8 @@ class LoopTest {
         // --- learn: the alert is an experiment with a result; the forecast is judged -------------
         val episode = ResponseModel.episodes(log, zone, ms(16, 30)).single { it.id == prepare.id }
         assertEquals(Outcome.ACTED, episode.outcome)
-        assertEquals("AVAILABLE", episode.attention)
-        assertEquals(11 * 60_000L, episode.latencyMs)
+        assertEquals("MILDLY_OCCUPIED", episode.attention)
+        assertEquals(24 * 60_000L, episode.latencyMs)
         val accuracy = PredictionLedger.accuracy(log).single { it.kind == PredictionKind.DEPARTURE }
         assertEquals(1, accuracy.right)
         assertTrue(going.body().contains("There about 15:51"))
