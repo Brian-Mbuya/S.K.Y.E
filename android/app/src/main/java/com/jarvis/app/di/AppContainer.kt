@@ -50,7 +50,10 @@ class AppContainer(context: Context) {
 
     val database: JarvisDatabase =
         Room.databaseBuilder(context.applicationContext, JarvisDatabase::class.java, "jarvis.db")
-            .fallbackToDestructiveMigration()
+            // His learning lives only here: every step since FIRST_KEPT migrates (SchemaGuardTest).
+            .addMigrations(*JarvisDatabase.MIGRATIONS)
+            .fallbackToDestructiveMigrationFrom(*JarvisDatabase.wipedFrom())
+            .fallbackToDestructiveMigrationOnDowngrade()
             .build()
 
     /** Writes made while the server was unreachable, replayed when it is back. */
