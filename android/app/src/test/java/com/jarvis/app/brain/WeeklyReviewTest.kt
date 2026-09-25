@@ -133,12 +133,12 @@ class WeeklyReviewTest {
         val last = WeekReview(day(4), day(10), ClassWeek(2, 2, 0, 0, 0, listOf("COSC 461")), null, BlockWeek(3, 3), MoneyWeek(1400.0, 1000.0, null, emptyList()), null)
         val before = WeekReview(day(4).minusWeeks(1), day(3), ClassWeek(4, 0, 0, 0, 0, emptyList()), null, BlockWeek(1, 3), MoneyWeek(1300.0, 1000.0, null, emptyList()), null)
         // Classes fell by half, revision rose by two thirds; spending moved by less than 15 % of the budget.
-        assertEquals("Revision: seen on 3 of 3 days, up from 1 of 3 the week before", WeeklyReview.moved(last, before))
+        assertEquals("revision seen on 3 of 3 days, up from 1 of 3 the week before", WeeklyReview.moved(last, before))
         // Small moves, or too little behind them, are not news.
         val thin = before.copy(classes = ClassWeek(1, 0, 0, 0, 0, emptyList()), revision = BlockWeek(3, 3), money = MoneyWeek(1350.0, 1000.0, null, emptyList()))
         assertNull(WeeklyReview.moved(last, thin))
         assertEquals(
-            "Spending: KSh 1,400, KSh 500 more than the week before",
+            "spending KSh 1,400, KSh 500 more than the week before",
             WeeklyReview.moved(last.copy(classes = null, revision = null), before.copy(money = MoneyWeek(900.0, 1000.0, null, emptyList()))),
         )
     }
@@ -177,7 +177,7 @@ class WeeklyReviewTest {
                 revision = BlockWeek(2, 3),
                 money = MoneyWeek(300.0, 1000.0, "shops" to 300.0, listOf("KPLC" to 5000.0)),
                 sleep = SleepWeek(410, 4, 480),
-                moved = "Revision: seen on 2 of 3 days, up from 0 of 3 the week before",
+                moved = "revision seen on 2 of 3 days, up from 0 of 3 the week before",
                 ahead = listOf("COSC 472 CAT — Thursday 14:00"),
             )
         assertEquals("Classes 1/2 · Gym 2/3 · Revision 2/3 · KSh 300/1,000 · Sleep 6 h 50", WeeklyReview.headline(review))
@@ -188,8 +188,7 @@ class WeeklyReviewTest {
                 "Revision: seen on 2 of 3 planned days (study apps or the library)",
                 "Spent KSh 300 of KSh 1,000 — most on shops (KSh 300); set apart: KSh 5,000 to KPLC",
                 "Sleep: 6 h 50 a night over 4 nights (you aim for 8 h)",
-                "Moved: Revision: seen on 2 of 3 days, up from 0 of 3 the week before",
-                "Ahead: COSC 472 CAT — Thursday 14:00",
+                "Moved most: revision seen on 2 of 3 days, up from 0 of 3 the week before",
             ),
             WeeklyReview.lines(review),
         )
@@ -197,6 +196,19 @@ class WeeklyReviewTest {
         assertFalse(WeeklyReview.isReviewTime(now.withHour(15).withMinute(59)))
         assertFalse(WeeklyReview.isReviewTime(now.plusDays(1)))
         assertTrue(WeekReview(day(4), day(10), null, null, null, null, null).empty)
+    }
+
+    @Test
+    fun `the week ahead says when the money runs out inside it`() {
+        fun out(code: String, d: Int, kes: Double, balance: Double? = null) = LedgerRow(code, ms(day(d), 12), "buygoods", "out", kes, null, balance, null, null, null)
+        val days = listOf(100.0, 150.0, 200.0, 0.0, 250.0, 180.0, 120.0, 160.0)
+        fun ledger(balance: Double) = days.mapIndexed { i, kes -> out("A$i", 3 + i, kes, balance.takeIf { i == days.lastIndex }) }
+        assertEquals(
+            "Money: at your usual KSh 155 a day, KSh 600 lasts to about Wednesday (8 days of M-Pesa).",
+            WeeklyReview.runsOut(inputs(ledger = ledger(600.0)), now),
+        )
+        assertNull("it lasts the week", WeeklyReview.runsOut(inputs(ledger = ledger(2000.0)), now))
+        assertNull("no ledger", WeeklyReview.runsOut(inputs(), now))
     }
 
     @Test

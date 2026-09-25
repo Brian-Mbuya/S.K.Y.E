@@ -367,7 +367,7 @@ fun HomeContent(state: HomeUiState, systems: List<SystemItem>, actions: HomeActi
                 PlaceTileView(state.placeTile, Modifier.weight(1f).fillMaxHeight()) { actions.openSettings() }
                 MoneyTile(state.money, Modifier.weight(1f).fillMaxHeight()) { moneyOpen = !moneyOpen }
             }
-            if (moneyOpen) state.money?.let { MoneyDetail(it, state.moneyDayLine, state.moneyWeekLine) }
+            if (moneyOpen) state.money?.let { MoneyDetail(it, state.moneyDayLine, state.moneyWeekLine, state.moneyRunwayLine) }
 
             // HEARD — what Jarvis read in the groups, folded to one line.
             if (state.heard.isNotEmpty()) {
@@ -702,10 +702,17 @@ private fun WeekLine(week: WeekCard, open: Boolean, onToggle: () -> Unit) {
             Spacer(Modifier.weight(1f))
             Text(if (open) "FOLD" else "REVIEW", fontSize = 11.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = JarvisColors.Accent)
         }
-        Text(week.headline, fontSize = 13.sp, lineHeight = 19.sp, fontFamily = JarvisType.Data, color = JarvisColors.Text, modifier = Modifier.padding(top = 6.dp))
+        // Each measure keeps together: the line breaks only between them.
+        Text(week.headline.split(" · ").joinToString(" · ") { it.replace(' ', '\u00A0') }, fontSize = 13.sp, lineHeight = 19.sp, fontFamily = JarvisType.Data, color = JarvisColors.Text, modifier = Modifier.padding(top = 6.dp))
         if (open) {
             week.lines.forEach { line ->
                 Text(line, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 7.dp))
+            }
+            if (week.ahead.isNotEmpty()) {
+                Text("THE WEEK AHEAD", fontSize = 11.sp, fontFamily = JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 12.dp))
+                week.ahead.forEach { line ->
+                    Text(line, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.Text, modifier = Modifier.padding(top = 6.dp))
+                }
             }
         }
     }
@@ -799,7 +806,7 @@ private fun MoneyTile(money: MoneySummary?, modifier: Modifier, onClick: () -> U
 }
 
 @Composable
-private fun MoneyDetail(money: MoneySummary, dayLine: String, weekLine: String) {
+private fun MoneyDetail(money: MoneySummary, dayLine: String, weekLine: String, runwayLine: String = "") {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).background(JarvisColors.Surface).padding(horizontal = 12.dp, vertical = 10.dp).animateContentSize()) {
         val have = money.position.effectiveKes
         val fuliza = money.position.fulizaOutstandingKes
@@ -810,6 +817,8 @@ private fun MoneyDetail(money: MoneySummary, dayLine: String, weekLine: String) 
                 else -> "${Money.format(have)} on M-Pesa"
             }
         Text(position, fontSize = 13.sp, fontFamily = JarvisType.Data, color = if (have != null && have < 200) JarvisColors.Warn else JarvisColors.Text)
+        // A forecast from his own days, said as one.
+        if (runwayLine.isNotBlank()) Text(runwayLine, fontSize = 12.sp, lineHeight = 17.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 4.dp))
         Bar("TODAY", money.today, dayLine)
         Bar("WEEK · SUN–SAT", money.week, weekLine)
         if (money.oneOffs.isNotEmpty()) {

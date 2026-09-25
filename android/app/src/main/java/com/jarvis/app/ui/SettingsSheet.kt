@@ -439,6 +439,10 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                     Text("LAST WEEK", fontSize = 11.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 2.dp, bottom = 2.dp))
                     state.lastWeek.forEach { line -> Text(line, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 3.dp)) }
                 }
+                if (state.weekAhead.isNotEmpty()) {
+                    Text("THE WEEK AHEAD", fontSize = 11.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
+                    state.weekAhead.forEach { line -> Text(line, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.Text, modifier = Modifier.padding(vertical = 3.dp)) }
+                }
                 if (state.thisWeek.isNotEmpty()) {
                     Text("THIS WEEK SO FAR", fontSize = 11.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
                     state.thisWeek.forEach { line -> Text(line, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 3.dp)) }

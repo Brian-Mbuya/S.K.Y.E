@@ -115,12 +115,21 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
     reason; "ahead" names the coming week's deadlines, its fullest day and the
     events others put in it. The home screen shows it on Sunday from 16:00;
     Settings → WEEK always. It is not in `toJson()`: "ahead" names his calendar.
-18. **No Room schema change in this pass.** The database still falls back to a
+18. **Money forward is a forecast from his own days.** `Money.runway`: what he
+    has after Fuliza, at the median of what the budget counts on each of the
+    last 14 days the ledger holds a message (seven or more) — never a budget he
+    was given, and a gap in the SMS history is not a day of no spending. It is
+    said in the money detail and, when it runs out inside the coming week, in
+    the week ahead. Fuliza owed is a deadline on the day Safaricom's message
+    names (`Headlines.fuliza`), so the day and the week are planned knowing it;
+    a partial repayment, whose message does not restate what is owed, lowers it
+    by what was paid.
+19. **No Room schema change in this pass.** The database still falls back to a
     destructive migration; a schema change would wipe the event log the whole
     loop learns from. New state lives in events (new type strings), DataStore
     keys and in-memory values.
 
-## Invariants pinned by tests (365 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
+## Invariants pinned by tests (370 JVM tests; `MessageIntelTest` and `CaptureTimingTest` run in CI only)
 
 - Watch: stale watch data is never current; the newest witness wins; connected
   means the link (`WatchFusionTest`); a stale BLE attempt is torn down and
@@ -159,6 +168,10 @@ owed), **EXPERIMENTAL** (built, waiting on real data to prove it),
   budget counts it and a silent week has no line; sleep needs three nights;
   only a big enough change with enough behind it "moved"; the week ahead
   names each deadline and the fullest day (`WeeklyReviewTest`).
+- Money forward: the runway rests on seven or more ledger days and says
+  nothing with nothing left; a partial repayment lowers Fuliza owed, a full
+  one clears it and its date; Fuliza owed is a deadline on its day
+  (`MoneyForwardTest`).
 - Surfaces: every surface shows the replanned day (`SurfacesTest`); a usage
   window counts only its own half hour, and Jarvis is not a study app
   (`UsageWindowTest`).

@@ -219,8 +219,25 @@ object Headlines {
      * wrist and the widget all read this, so they cannot disagree about the day.
      */
     fun upcoming(ctx: com.jarvis.app.brain.JarvisContext): List<Commitment> =
-        (upcoming(ctx.slots, ctx.reminders, ctx.deadlines, ctx.now, ctx.routine, ctx.place, ctx.changes, ctx.plan, today = ctx.routineToday) + calendar(ctx.calendar, ctx.slots, ctx.now))
-            .sortedBy { it.start }
+        (
+            upcoming(ctx.slots, ctx.reminders, ctx.deadlines, ctx.now, ctx.routine, ctx.place, ctx.changes, ctx.plan, today = ctx.routineToday) +
+                calendar(ctx.calendar, ctx.slots, ctx.now) + fuliza(ctx.money?.position, ctx.now)
+        ).sortedBy { it.start }
+
+    /**
+     * Fuliza owed, on the day Safaricom's own message says it is due: a deadline
+     * like any other, so the day and the week are planned knowing it. Nothing
+     * owed, or no date in the messages, is no deadline.
+     */
+    fun fuliza(position: com.jarvis.app.sensors.Position?, now: ZonedDateTime): List<Commitment> {
+        val owed = position?.fulizaOutstandingKes?.takeIf { it >= 0.01 } ?: return emptyList()
+        val due = position.fulizaDue?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return emptyList()
+        val at = due.atTime(23, 59).atZone(now.zone)
+        if (at.isBefore(now)) return emptyList()
+        return listOf(
+            Commitment(kind = Commitment.Kind.DEADLINE, title = "Repay Fuliza ${com.jarvis.app.sensors.Money.format(owed)}", start = at, end = null, venue = null, key = "fuliza:$due"),
+        )
+    }
 
     /**
      * His calendars' events as commitments: what someone else put in his day.

@@ -136,6 +136,8 @@ data class HomeUiState(
     /** The band line under each budget bar — the same words the notification used. */
     val moneyDayLine: String = "",
     val moneyWeekLine: String = "",
+    /** How long what he has lasts at his own pace ([com.jarvis.app.sensors.Money.runway]) — a forecast. */
+    val moneyRunwayLine: String = "",
     /** Today's messages a rule found worth a line. */
     val messages: List<ImportantMessageDto> = emptyList(),
     /** What Jarvis can currently do, and how stale what it is showing is. */
@@ -157,8 +159,8 @@ data class HomeUiState(
     val week: WeekCard? = null,
 )
 
-/** The week in one line ("Classes 9/10 · Gym 2/3 · …") and the review a tap under it. */
-data class WeekCard(val headline: String, val lines: List<String>)
+/** The week in one line ("Classes 9/10 · Gym 2/3 · …"), the review a tap under it, and the week ahead. */
+data class WeekCard(val headline: String, val lines: List<String>, val ahead: List<String> = emptyList())
 
 /**
  * The one screen, rendered from [JarvisContext] (pre-LLM upgrade §1, §7).
@@ -346,6 +348,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 money = ctx.money,
                 moneyDayLine = ctx.money?.let { InterventionEngine.budgetLine("day", it.today) } ?: "",
                 moneyWeekLine = ctx.money?.let { InterventionEngine.budgetLine("week", it.week) } ?: "",
+                moneyRunwayLine = ctx.money?.runway?.let { com.jarvis.app.sensors.Money.runwayLine(it, now.toLocalDate()) } ?: "",
                 messages = messages,
                 heard = heardLines(now),
                 watch =
@@ -362,7 +365,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 week =
                     ctx.lastWeek
                         ?.takeIf { com.jarvis.app.brain.WeeklyReview.isReviewTime(now) }
-                        ?.let { WeekCard(com.jarvis.app.brain.WeeklyReview.headline(it), com.jarvis.app.brain.WeeklyReview.lines(it)) },
+                        ?.let { WeekCard(com.jarvis.app.brain.WeeklyReview.headline(it), com.jarvis.app.brain.WeeklyReview.lines(it), it.ahead) },
                 status =
                     ConnectionStatus.from(
                         rows = statusRows,

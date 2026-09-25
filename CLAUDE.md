@@ -327,7 +327,7 @@ re-litigate them:
   spend in associations, FEE1 evidence capture, a watchdog over the senses and the ground
   (location, usage access, home screen, storage, database, Health Connect), "charge before you go",
   his calendars, the v7 techy-orange interface (rendered in CI: `docs/design/screens/`) and
-  the Sunday weekly review. 365 JVM tests; see
+  the Sunday weekly review, and money forward (runway, Fuliza as a deadline). 370 JVM tests; see
   `docs/INTELLIGENCE_SUBSTRATE.md` and ADR 0013. **Device run still owed.**
 - **v4:** voice, earbud triggers, Windows OS agent, local Qwen3, proactivity.
 
