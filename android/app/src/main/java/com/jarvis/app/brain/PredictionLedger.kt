@@ -111,7 +111,7 @@ object PredictionLedger {
      * and predict the arrival. On arriving (ARRIVED / IN_CLASS): judge the
      * arrival, by [arrivedAt] when the place log saw it, else now.
      */
-    fun classStep(event: ClassEvent, enteredState: ClassState?, log: List<EventRow>, nowMs: Long, arrivedAt: Long? = null): List<LedgerEntry> {
+    fun classStep(event: ClassEvent, enteredState: ClassState?, log: List<EventRow>, nowMs: Long, arrivedAt: Long? = null, departedAt: Long? = null): List<LedgerEntry> {
         if (enteredState == null) return emptyList()
         val out = mutableListOf<LedgerEntry>()
         fun made(kind: String) = log.any { it.type == EventType.PREDICTION_CREATED && kindOf(it) == kind && EventFields.string(it, "about") == event.id }
@@ -123,7 +123,8 @@ object PredictionLedger {
                 }
             }
             ClassState.TRAVELLING -> {
-                val departed = event.departedAt ?: nowMs
+                // The refined departure (Forecasts.leftAt) when the worker has it, not the tick that noticed.
+                val departed = departedAt ?: event.departedAt ?: nowMs
                 open(log, PredictionKind.DEPARTURE, event.id)?.let { out += judge(it, PredictionKind.DEPARTURE, event.id, departed) }
                 val eta = Forecasts.arrival(event, departed)
                 if (eta != null && !made(PredictionKind.ARRIVAL)) out += created(PredictionKind.ARRIVAL, event.id, eta).copy(offsetMs = 1)

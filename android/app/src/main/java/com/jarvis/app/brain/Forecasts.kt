@@ -83,9 +83,32 @@ object Forecasts {
             .mapNotNull { (id, rows) ->
                 val first = rows.minByOrNull { it.at } ?: return@mapNotNull null
                 val start = startOf(first) ?: return@mapNotNull null
-                Departure(id, id.split(':').getOrNull(1) ?: return@mapNotNull null, start, first.at).takeIf { it.leadMinutes in 0..180 }
+                Departure(id, id.split(':').getOrNull(1) ?: return@mapNotNull null, start, departedAt(first)).takeIf { it.leadMinutes in 0..180 }
             }
             .sortedBy { it.leftAt }
+
+    /** When he left, by a TRAVELLING row: its refined "leftAt" where recorded (from 2026-09-24), else the tick. */
+    fun departedAt(row: EventRow): Long = EventFields.long(row, "leftAt") ?: row.at
+
+    /** Motion this long before the tick that noticed the move can still be the move. */
+    const val MOTION_LOOKBACK_MS = 30 * 60_000L
+
+    private val MOVING = setOf("WALKING", "VEHICLE", "EXERCISE")
+
+    /**
+     * When he really left, for a class he is now on his way to (2026-09-24). The
+     * tick that notices a move can be fifteen minutes after it, which made every
+     * departure look late and the habit with it. Activity Recognition stamps the
+     * moment he started moving: that moment is the departure when it falls after
+     * the last tick that still had him at the old place ([stillThereAt]) and
+     * within [MOTION_LOOKBACK_MS]. Otherwise the tick, as before. Returns the
+     * time and its basis ("motion" / "tick").
+     */
+    fun leftAt(tickAt: Long, stillThereAt: Long?, motion: Pair<String, Long>?): Pair<Long, String> {
+        val (label, at) = motion ?: return tickAt to "tick"
+        val fits = label in MOVING && stillThereAt != null && at > stillThereAt && at <= tickAt && tickAt - at <= MOTION_LOOKBACK_MS
+        return if (fits) at to "motion" else tickAt to "tick"
+    }
 
     /**
      * When a logged class started: the event's own "start" where it was recorded

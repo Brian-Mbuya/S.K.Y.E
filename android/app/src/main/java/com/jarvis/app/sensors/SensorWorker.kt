@@ -302,6 +302,9 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // Anything held this tick is weighed again in minutes, not at the next quarter-hour.
         var heldAnything = decision.speaks && !pushed
         val classEntered = mutableMapOf<String, com.jarvis.app.brain.ClassState>()
+        // When he really left (Activity Recognition's start of motion), for a class now TRAVELLING.
+        val classLeftAt = mutableMapOf<String, Long>()
+        val motion = runCatching { store.motion.first() }.getOrNull()
         for (intervention in ctx.interventions) {
             val existing = interventionDao.byId(intervention.id)
             val result = InterventionEngine.reconcile(intervention, existing, zoned)
@@ -318,9 +321,16 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                         else -> EventType.INTERVENTION_STATE
                     }
                 // "start" makes each row self-describing for the habits (Forecasts.startOf).
+                val left =
+                    if (type == EventType.CLASS_STATE && intervention.status == com.jarvis.app.brain.ClassState.TRAVELLING.name) {
+                        com.jarvis.app.brain.Forecasts.leftAt(nowMs, previousPlace?.second, motion).also { classLeftAt[intervention.id] = it.first }
+                    } else null
                 EventLog.record(
                     db, type, intervention.id,
-                    mapOf("state" to intervention.status, "place" to ctx.place, "level" to result.row.level, "start" to intervention.startsAt?.toInstant()?.toEpochMilli()),
+                    mapOf(
+                        "state" to intervention.status, "place" to ctx.place, "level" to result.row.level, "start" to intervention.startsAt?.toInstant()?.toEpochMilli(),
+                        "leftAt" to left?.first, "leftBasis" to left?.second,
+                    ),
                     outcome = intervention.outcome, at = nowMs,
                 )
             }
@@ -370,7 +380,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     if (entered == com.jarvis.app.brain.ClassState.ARRIVED || entered == com.jarvis.app.brain.ClassState.IN_CLASS) {
                         db.eventDao().ofType(EventType.ARRIVED_PLACE, cls.departedAt ?: (nowMs - 3 * 60 * 60_000L)).firstOrNull { com.jarvis.app.brain.PlaceAreas.onCampus(it.refId) }?.at
                     } else null
-                entries += com.jarvis.app.brain.PredictionLedger.classStep(cls, entered, predictionLog, nowMs, arrivedAt)
+                entries += com.jarvis.app.brain.PredictionLedger.classStep(cls, entered, predictionLog, nowMs, arrivedAt, departedAt = classLeftAt[cls.id])
             }
             // What comes after the latest session, judged when the next one begins.
             entries += com.jarvis.app.brain.PredictionLedger.activityStep(predictionLog, ctx.sessions.filter { it.start <= nowMs }.maxByOrNull { it.start }) { ctx.nextActivity }
