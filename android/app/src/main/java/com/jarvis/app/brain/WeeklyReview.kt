@@ -125,7 +125,14 @@ object WeeklyReview {
         val from = weekOf(i.today).minusWeeks(1)
         val last = week(from, from.plusDays(6), i)
         val before = week(from.minusWeeks(1), from.minusDays(1), i)
-        return last.copy(moved = moved(last, before), ahead = ahead(commitments, now))
+        return last.copy(moved = moved(last, before), ahead = ahead(commitments, now) + listOfNotNull(runsOut(i, now)))
+    }
+
+    /** The money, when at his usual pace it runs out inside the coming week ([Money.runway]). */
+    fun runsOut(i: WeekInputs, now: ZonedDateTime): String? {
+        val r = i.ledger?.let { Money.runway(it, now, i.budgets) } ?: return null
+        if (r.days >= 7) return null
+        return "Money: " + Money.runwayLine(r, now.toLocalDate()).replaceFirstChar { it.lowercase() }
     }
 
     /** The week so far, up to today. */
@@ -241,34 +248,34 @@ object WeeklyReview {
         if (ca != null && cb != null && ca.decided >= MIN_COMPARED && cb.decided >= MIN_COMPARED) {
             val ra = ca.attended.toDouble() / ca.decided
             val rb = cb.attended.toDouble() / cb.decided
-            if (abs(ra - rb) >= MIN_RATE_MOVE) moves += abs(ra - rb) to "Classes: attended ${ca.attended} of ${ca.decided}, ${way(ra > rb)} from ${cb.attended} of ${cb.decided} the week before"
+            if (abs(ra - rb) >= MIN_RATE_MOVE) moves += abs(ra - rb) to "classes attended ${ca.attended} of ${ca.decided}, ${way(ra > rb)} from ${cb.attended} of ${cb.decided} the week before"
         }
         val ga = last.gym
         val gb = before.gym
         if (ga != null && gb != null && ga.done != gb.done) {
             val scale = maxOf(ga.of, gb.of, 1).toDouble()
-            moves += abs(ga.done - gb.done) / scale to "Gym: ${sessions(ga.done)}, ${way(ga.done > gb.done)} from ${gb.done} the week before"
+            moves += abs(ga.done - gb.done) / scale to "gym: ${sessions(ga.done)}, ${way(ga.done > gb.done)} from ${gb.done} the week before"
         }
         val va = last.revision
         val vb = before.revision
         if (va != null && vb != null && va.of >= MIN_COMPARED && vb.of >= MIN_COMPARED) {
             val ra = va.done.toDouble() / va.of
             val rb = vb.done.toDouble() / vb.of
-            if (abs(ra - rb) >= MIN_RATE_MOVE) moves += abs(ra - rb) to "Revision: seen on ${va.done} of ${va.of} days, ${way(ra > rb)} from ${vb.done} of ${vb.of} the week before"
+            if (abs(ra - rb) >= MIN_RATE_MOVE) moves += abs(ra - rb) to "revision seen on ${va.done} of ${va.of} days, ${way(ra > rb)} from ${vb.done} of ${vb.of} the week before"
         }
         val ma = last.money
         val mb = before.money
         if (ma != null && mb != null && ma.budgetKes > 0) {
             val change = ma.spentKes - mb.spentKes
             if (abs(change) >= MIN_SPEND_MOVE * ma.budgetKes) {
-                moves += abs(change) / ma.budgetKes to "Spending: ${Money.format(ma.spentKes)}, ${Money.format(abs(change))} ${if (change > 0) "more" else "less"} than the week before"
+                moves += abs(change) / ma.budgetKes to "spending ${Money.format(ma.spentKes)}, ${Money.format(abs(change))} ${if (change > 0) "more" else "less"} than the week before"
             }
         }
         val sa = last.sleep
         val sb = before.sleep
         if (sa != null && sb != null && abs(sa.averageMinutes - sb.averageMinutes) >= MIN_SLEEP_MOVE_MINUTES) {
             val change = sa.averageMinutes - sb.averageMinutes
-            moves += abs(change) / 60.0 to "Sleep: ${hours(sa.averageMinutes)} a night, ${abs(change)} min ${if (change > 0) "more" else "less"} than the week before"
+            moves += abs(change) / 60.0 to "sleep ${hours(sa.averageMinutes)} a night, ${abs(change)} min ${if (change > 0) "more" else "less"} than the week before"
         }
         return moves.maxByOrNull { it.first }?.second
     }
@@ -299,7 +306,7 @@ object WeeklyReview {
             r.sleep?.let { "Sleep ${hours(it.averageMinutes)}" },
         ).joinToString(" · ")
 
-    /** The review, one line per measure, each with what it rests on. */
+    /** The week looked back on, one line per measure with what it rests on, then what moved most; [WeekReview.ahead] is apart. */
     fun lines(r: WeekReview): List<String> {
         val out = mutableListOf<String>()
         r.classes?.let { c ->
@@ -323,8 +330,7 @@ object WeeklyReview {
                 }
         }
         r.sleep?.let { s -> out += "Sleep: ${hours(s.averageMinutes)} a night over ${s.nights} nights" + (s.targetMinutes?.let { " (you aim for ${hours(it)})" } ?: "") }
-        r.moved?.let { out += "Moved: $it" }
-        out += r.ahead.map { "Ahead: $it" }
+        r.moved?.let { out += "Moved most: $it" }
         return out
     }
 

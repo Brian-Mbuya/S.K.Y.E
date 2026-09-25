@@ -5,6 +5,7 @@ wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
 ## The loop (2026-09-24)
+- Money, forward: tap the money tile to see how long what you have lasts at your usual day's spending ("KSh 1,240 lasts to about Thursday") — worked out from your own M-Pesa days, not a budget. When Fuliza is owed, its due date is a deadline in your day like any other, and a partial repayment now lowers what Jarvis shows as owed.
 - Sunday evening, a LAST WEEK line on the home screen: classes attended, gym sessions, revision, spending against your budget and sleep — each as done of planned. Tap it for the review: what changed most on the week before, and what is coming (deadlines, your fullest day, calendar events). Settings → WEEK shows it any day, with this week so far. A class the phone never saw is "not seen", never "missed".
 - The top of the home screen no longer cuts words short: the clock stands at the edge with your heart rate, battery and the Dell link; the day, the place and what you are doing have the line under it.
 - The ring says "18 min to leave", not "18 to leave". The money tile is labelled MONEY.

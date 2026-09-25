@@ -181,7 +181,7 @@ class ScreensTest {
                 revision = BlockWeek(4, 6),
                 money = MoneyWeek(1120.0, 1000.0, "shops" to 640.0, listOf("KPLC" to 2000.0)),
                 sleep = SleepWeek(412, 5, 480),
-                moved = "Revision: seen on 4 of 6 days, up from 2 of 6 the week before",
+                moved = "revision seen on 4 of 6 days, up from 2 of 6 the week before",
                 ahead = listOf("COSC 472 CAT — Thursday 10:00", "Thursday is the fullest: 3 classes and a deadline", "Dev Club briefing — Wednesday 17:00"),
             )
         render(
@@ -192,7 +192,7 @@ class ScreensTest {
                 battery = com.jarvis.app.sensors.BatteryReading(0, 74, false),
                 watchHr = 66,
                 nextUp = NextUp("TOMORROW", "COSC 461", "08:00", "SRP R403 · 08:00–10:00", "Up at 06:30 — leave by 07:40.", live = false, kind = Commitment.Kind.CLASS),
-                week = WeekCard(WeeklyReview.headline(review), WeeklyReview.lines(review)),
+                week = WeekCard(WeeklyReview.headline(review), WeeklyReview.lines(review), review.ahead),
                 today =
                     listOf(
                         Row("r1", "20:00", "Revision — COSC 472 CAT Thu", "until 21:30 · when you usually revise", "", fixed = true, at = null, routine = true),

@@ -59,6 +59,7 @@ data class SettingsSheetState(
     // the week: the one just gone, and this one so far ([com.jarvis.app.brain.WeeklyReview])
     val lastWeek: List<String> = emptyList(),
     val lastWeekLabel: String = "",
+    val weekAhead: List<String> = emptyList(),
     val thisWeek: List<String> = emptyList(),
     // the watch, behind its seam
     val watchLabel: String = "",
@@ -346,6 +347,7 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
                     watchLabel = container.watch.label,
                     lastWeek = lastWeek?.let { w -> com.jarvis.app.brain.WeeklyReview.lines(w) }.orEmpty(),
                     lastWeekLabel = lastWeek?.let { w -> "${w.from.format(span)} – ${w.to.format(span)}" }.orEmpty(),
+                    weekAhead = lastWeek?.ahead.orEmpty(),
                     thisWeek = ctx?.thisWeek?.let { w -> com.jarvis.app.brain.WeeklyReview.lines(w) }.orEmpty(),
                 )
             }

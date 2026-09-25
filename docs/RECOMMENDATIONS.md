@@ -52,9 +52,10 @@ quiet. Ranked by payoff per minute.
    deadline and your revision habit, spread revision blocks backwards with the
    spaced-repetition scheduler the Dell already has (FSRS), and say when a
    CAT is at risk.
-5. **Money forward, not just back** — a month-end projection from your own pace
-   ("at this rate, KSh 1,200 short by the 28th") and Fuliza due dates as
-   commitments.
+5. ~~**Money forward, not just back**~~ — **built (2026-09-25):** how long what
+   you have lasts at your usual day (money detail, and the week ahead when it
+   runs out inside it), and Fuliza due dates as deadlines. Next step when there
+   is data: flag the day a bill-sized payment usually lands.
 6. **The day on the wrist** — the watch protocol has calendar-entry commands;
    verified on the watch with you present, today's classes and events could
    sit in the watch's own calendar, readable with the phone in the bag.
