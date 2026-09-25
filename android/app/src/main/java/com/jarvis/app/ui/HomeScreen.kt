@@ -53,9 +53,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -469,7 +469,8 @@ private fun StatusRail(state: HomeUiState, onOpenSettings: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp)) {
         // The edge: the pulse and the clock, then heart, power, the link and the gear.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(7.dp).alpha(pulse.value).clip(CircleShape).background(JarvisColors.Accent))
+            // Read in the layer, not the composition: the dot redraws; the rail does not recompose every frame.
+            Box(Modifier.size(7.dp).graphicsLayer { alpha = pulse.value }.clip(CircleShape).background(JarvisColors.Accent))
             Spacer(Modifier.width(9.dp))
             Text(state.clock, fontSize = 15.sp, fontFamily = JarvisType.Data, letterSpacing = 1.sp, color = JarvisColors.Text, maxLines = 1)
             Spacer(Modifier.weight(1f))
@@ -588,7 +589,8 @@ internal fun Core(next: NextUp?, ring: Ring?, readLine: String, onAnswer: (Inter
     val k = (ringSize.value / 236f).coerceIn(0.72f, 1f)
     val speaking = next?.actions?.isNotEmpty() == true
     val live = next?.live == true
-    val beat = rememberInfiniteTransition(label = "core").animateFloat(0.45f, 1f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "core")
+    // The breath runs only while an alert speaks: a resting ring asks for no frames at all.
+    val beat = if (speaking) rememberInfiniteTransition(label = "core").animateFloat(0.45f, 1f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "core") else null
     val arc =
         when {
             speaking || live -> JarvisColors.Accent
@@ -609,7 +611,7 @@ internal fun Core(next: NextUp?, ring: Ring?, readLine: String, onAnswer: (Inter
                 val arcSize = Size(rArc * 2, rArc * 2)
                 drawArc(JarvisColors.HairlineSoft, -90f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
                 val sweep = 360f * (ring?.progress?.coerceIn(0.02f, 1f) ?: if (next == null) 1f else 0f)
-                val a = if (speaking) beat.value else 1f
+                val a = beat?.value ?: 1f
                 drawArc(arc.copy(alpha = arc.alpha * a), -90f, sweep, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
                 if (ring != null) {
                     val end = Math.toRadians((sweep - 90f).toDouble())

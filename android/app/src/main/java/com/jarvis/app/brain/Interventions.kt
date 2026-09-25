@@ -156,9 +156,12 @@ object InterventionEngine {
                 if (usualPassed(event, now)) {
                     // His usual moment has gone by and he is still where he was: say it
                     // again, a notch louder, before the plan's own "leave now" (§6).
-                    make(event.state, 2, Urgency.NORMAL, "Past your usual time for ${event.code}", "You usually set off by ${usual!!.format(CLOCK)}. Leave by ${event.leaveAt.format(CLOCK)} — $trip, $where at $at.$said", going)
+                    make(event.state, 2, Urgency.HIGH, "Past your usual time for ${event.code}", "You usually set off by ${usual!!.format(CLOCK)}. Leave by ${event.leaveAt.format(CLOCK)} — $trip, $where at $at.$said", going)
                 } else {
-                    make(event.state, 1, Urgency.NORMAL, "Get ready for ${event.code}", "Leave by ${event.leaveAt.format(CLOCK)} — $trip, $where at $at.$habit$said", going)
+                    // Pressing, like "leave now" (2026-09-25: "not just time to leave but also start
+                    // preparing"): as an ordinary line it waited whenever he was on the phone, so
+                    // only "time to leave" ever reached him. In class the delivery goes quiet.
+                    make(event.state, 1, Urgency.HIGH, "Get ready for ${event.code}", "Leave by ${event.leaveAt.format(CLOCK)} — $trip, $where at $at.$habit$said", going)
                 }
             ClassState.LEAVE_NOW ->
                 make(event.state, 2, Urgency.HIGH, "Time to leave", "${event.code} at $at, $where · $trip.$said", going)

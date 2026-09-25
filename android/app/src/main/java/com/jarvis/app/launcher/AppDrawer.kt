@@ -27,6 +27,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +78,8 @@ fun AppDrawer(
     modifier: Modifier = Modifier,
     showHidden: Boolean = false,
     onShowHidden: (Boolean) -> Unit = {},
+    /** Changes each time the drawer closes: it opens on its first page again. */
+    resetKey: Int = 0,
 ) {
     var menu by remember { mutableStateOf(false) }
     val matches = remember(query, apps) { found(apps, query) }
@@ -124,7 +127,7 @@ fun AppDrawer(
             when {
                 showHidden -> Hidden(hiddenApps, actions, onDone = { onShowHidden(false) })
                 searching -> Results(query, matches, tell, actions, onTell)
-                else -> Pages(apps, actions)
+                else -> Pages(apps, actions, resetKey)
             }
         }
 
@@ -158,12 +161,13 @@ private fun OrderItem(label: String, on: Boolean, onClick: () -> Unit) {
 /** The pages: a fixed grid each, as many as his apps need, a dash for each under them. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Pages(apps: List<AppEntry>, actions: AppActions) {
+private fun Pages(apps: List<AppEntry>, actions: AppActions, resetKey: Int = 0) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val dots = 26.dp
         val (columns, rows) = DrawerPages.grid(maxWidth.value, (maxHeight - dots).value)
         val pages = DrawerPages.pages(apps, columns * rows)
         val pager = rememberPagerState { pages.size }
+        LaunchedEffect(resetKey) { if (pager.currentPage != 0) pager.scrollToPage(0) }
         Column(Modifier.fillMaxSize()) {
             HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { page ->
                 Grid(pages.getOrElse(page) { emptyList() }, columns, rows, actions)
