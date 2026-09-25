@@ -8,73 +8,8 @@ import com.jarvis.app.brain.EventLog
 import com.jarvis.app.brain.EventType
 import com.jarvis.app.brain.JarvisContext
 import com.jarvis.app.notifications.AlarmService
-import com.jarvis.app.ui.Commitment
-import com.jarvis.app.ui.Headlines
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-
-/**
- * What the wrist says, in words that fit it (pure: pinned on the JVM).
- *
- * The music screen has two lines, forty characters each; a notification is a
- * glance. Both are read off the same [JarvisContext] as the home screen, so the
- * watch can never disagree with the phone.
- */
-object WatchLine {
-    private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
-
-    /** (track, artist) for the music screen: the next thing, and what it asks of him. */
-    fun status(ctx: JarvisContext): Pair<String, String> {
-        ctx.classIntervention?.takeIf { it.speaks }?.let { iv ->
-            return iv.title.take(40) to listOfNotNull(iv.eventId, iv.startsAt?.format(CLOCK), iv.destination).joinToString(" · ").take(40)
-        }
-        val card = card(ctx) ?: return "Nothing planned" to "JARVIS"
-        val track = listOf(card.title, card.whenText).filter { it.isNotBlank() }.joinToString(" · ").take(40)
-        val leave = ctx.nextClass?.takeIf { card.kind == Commitment.Kind.CLASS && it.code == card.title }?.leaveAt?.takeIf { it.isAfter(ctx.now) }
-        val artist =
-            when {
-                leave != null -> "JARVIS · leave ${leave.format(CLOCK)}"
-                card.meta.isNotBlank() && card.kind != Commitment.Kind.REMINDER -> "JARVIS · ${card.meta}"
-                else -> "JARVIS"
-            }
-        return track to artist.take(40)
-    }
-
-    /**
-     * (title, text) for the live line in the shade and on the lock screen: the
-     * alert when one is speaking, else the next thing and what it asks of him.
-     */
-    fun hud(ctx: JarvisContext): Pair<String, String> {
-        ctx.classIntervention?.takeIf { it.speaks }?.let { iv -> return iv.title to iv.body }
-        val card = card(ctx) ?: return "Nothing planned" to "Jarvis is keeping an eye on the time, the place and the groups."
-        val title = listOf(card.title, card.whenText).filter { it.isNotBlank() }.joinToString(" · ")
-        val leave = ctx.nextClass?.takeIf { card.kind == Commitment.Kind.CLASS && it.code == card.title }?.leaveAt?.takeIf { it.isAfter(ctx.now) }
-        val text =
-            listOfNotNull(
-                leave?.let { "leave ${it.format(CLOCK)}" },
-                card.meta.takeIf { it.isNotBlank() && card.kind != Commitment.Kind.REMINDER },
-                card.consequence.takeIf { it.isNotBlank() && leave == null },
-            ).joinToString(" · ")
-        return title to text.ifBlank { "Nothing else asked of you." }
-    }
-
-    /** "What's next?" — the answer to the find-my-phone button, one breath long. */
-    fun whatsNext(ctx: JarvisContext): String {
-        val card = card(ctx) ?: return "Nothing planned. Tell Jarvis on the phone."
-        val head = if (card.live) "Now: ${card.title}, ${card.whenText}." else "Next: ${card.title} ${card.whenText}."
-        return listOf(head, card.meta.takeIf { it.isNotBlank() && card.kind == Commitment.Kind.CLASS }?.let { "$it." }, card.consequence.takeIf { it.isNotBlank() })
-            .filterNotNull()
-            .joinToString(" ")
-            .take(150)
-    }
-
-    private fun card(ctx: JarvisContext) =
-        runCatching {
-            val commitments = Headlines.upcoming(ctx.slots, ctx.reminders, ctx.deadlines, ctx.now, ctx.routine, ctx.place, ctx.changes, ctx.plan)
-            Headlines.nextUp(commitments, ctx.now, ctx.place, ctx.nextClass?.leaveAt)
-        }.getOrNull()?.takeIf { it.kind != null || it.live }
-}
 
 /**
  * Jarvis on the wrist without new firmware (2026-09-23).
@@ -106,25 +41,66 @@ class WatchBridge(private val app: JarvisApp) {
         scope.launch { watch.events.collect { runCatching { handle(it) }.onFailure { e -> Log.w(TAG, "watch event failed", e) } } }
     }
 
+    @Volatile private var lastFindPhoneAt: Long? = null
+
+    /**
+     * A button on the wrist, as a Jarvis command: what it means is decided by
+     * [WatchControls] from the moment (an alarm ringing, music playing, the
+     * intervention on show); this only carries it out and logs it.
+     */
     private suspend fun handle(event: Moyoung.Reply) {
         val db = app.container.database
         val ringing = AlarmService.ringing.value
-        when (event) {
-            is Moyoung.Reply.PhoneOperation -> {
-                val op = event.operation
-                if (ringing != null && op in setOf(Moyoung.Operation.PLAY_PAUSE, Moyoung.Operation.PLAY, Moyoung.Operation.PAUSE)) {
-                    AlarmService.stop(app)
-                    EventLog.record(db, EventType.WATCH_ACTION, ringing, mapOf("button" to op?.name, "did" to "dismiss"))
-                } else if (ringing != null && op == Moyoung.Operation.PREVIOUS) {
-                    AlarmService.snooze(app)
-                    EventLog.record(db, EventType.WATCH_ACTION, ringing, mapOf("button" to op.name, "did" to "snooze"))
-                } else if (op == Moyoung.Operation.NEXT) {
-                    answer("next")
-                }
+        val now = System.currentTimeMillis()
+        val moment = ControlMoment(ringing, musicPlaying(), lastContext?.let { WatchControls.live(it.interventions) }, lastFindPhoneAt, now)
+        if (event == Moyoung.Reply.FindPhone) lastFindPhoneAt = now
+        val button = (event as? Moyoung.Reply.PhoneOperation)?.operation?.name ?: event::class.simpleName
+        when (val command = WatchControls.map(event, moment)) {
+            WatchCommand.DismissAlarm -> {
+                AlarmService.stop(app)
+                EventLog.record(db, EventType.WATCH_ACTION, ringing, mapOf("button" to button, "did" to "dismiss"))
             }
-            Moyoung.Reply.FindPhone -> answer("find_phone")
-            Moyoung.Reply.WeatherRequest -> lastContext?.let { pushStatus(it, force = true) }
-            else -> Unit
+            WatchCommand.SnoozeAlarm -> {
+                AlarmService.snooze(app)
+                EventLog.record(db, EventType.WATCH_ACTION, ringing, mapOf("button" to button, "did" to "snooze"))
+            }
+            is WatchCommand.Answer -> {
+                // The one place an answer is written — the same as a tap on the notification.
+                com.jarvis.app.notifications.InterventionReceiver.respond(app, command.interventionId, command.response)
+                EventLog.record(db, EventType.WATCH_ACTION, command.interventionId, mapOf("button" to button, "did" to command.response))
+                watch.tell("Jarvis", if (command.response == "snoozed") "Not now — noted." else "Got it.")
+            }
+            WatchCommand.WhatsNext -> answer(button ?: "next")
+            WatchCommand.RingPhone -> {
+                lastFindPhoneAt = null
+                AlarmService.ring(app, FIND_PHONE_ID, "Here", "The watch asked for the phone.", AlarmService.MODE_FIND)
+                EventLog.record(db, EventType.WATCH_ACTION, FIND_PHONE_ID, mapOf("button" to button, "did" to "ring_phone"))
+            }
+            is WatchCommand.Media -> {
+                media(command.key)
+                EventLog.record(db, EventType.WATCH_ACTION, "media", mapOf("button" to button, "did" to command.key.name.lowercase()))
+            }
+            WatchCommand.RefreshStatus -> lastContext?.let { pushStatus(it, force = true) }
+            is WatchCommand.Unsupported -> EventLog.record(db, EventType.WATCH_ACTION, "unsupported", mapOf("button" to button, "did" to "unsupported", "what" to command.what))
+            WatchCommand.Ignore -> Unit
+        }
+    }
+
+    /** A real media key for whatever is playing, or the music volume. */
+    private fun media(key: MediaKey) {
+        val audio = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        fun press(code: Int) {
+            runCatching {
+                audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
+                audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
+            }
+        }
+        when (key) {
+            MediaKey.PLAY_PAUSE -> press(android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            MediaKey.NEXT -> press(android.view.KeyEvent.KEYCODE_MEDIA_NEXT)
+            MediaKey.PREVIOUS -> press(android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            MediaKey.VOLUME_UP -> runCatching { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, 0) }
+            MediaKey.VOLUME_DOWN -> runCatching { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0) }
         }
     }
 
@@ -166,5 +142,6 @@ class WatchBridge(private val app: JarvisApp) {
     companion object {
         private const val TAG = "jarvis.watch.bridge"
         private const val STATUS_REFRESH_MS = 30 * 60_000L
+        const val FIND_PHONE_ID = "find-phone"
     }
 }

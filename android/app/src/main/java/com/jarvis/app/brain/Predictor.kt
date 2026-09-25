@@ -47,13 +47,48 @@ object Predictor {
         return out
     }
 
+    /**
+     * The same transitions, from the event store: every [EventType.PLACE_CHANGED]
+     * names the place he came from. Events are kept 120 days where place readings
+     * are kept 14 — the reading-based history silently capped "30 days of
+     * evidence" at two weeks (2026-09-24).
+     */
+    fun transitionsFromEvents(events: List<com.jarvis.app.data.local.EventRow>): List<Transition> =
+        events
+            .filter { it.type == EventType.PLACE_CHANGED && it.refId != null }
+            .sortedBy { it.at }
+            .mapNotNull { e ->
+                val from = EventFields.string(e, "from")
+                val to = e.refId!!
+                if (from == null || from.equals(to, ignoreCase = true) || from == "UNKNOWN" || to == "UNKNOWN") null else Transition(from, to, e.at)
+            }
+
     /** How many distinct moves we have from [from] — the "do we know this state" gate. */
     fun samplesFrom(transitions: List<Transition>, from: String): Int = transitions.count { it.from == from }
 
+    /** Recent moves count more: a move three weeks old weighs half a move today. */
+    const val HALF_LIFE_DAYS = 21.0
+
+    /** The timetable's vote for where a class is, as pseudo-moves — a tie-breaker, never a prediction alone. */
+    const val PRIOR_WEIGHT = 1.5
+
+    private fun weekend(d: java.time.DayOfWeek) = d == java.time.DayOfWeek.SATURDAY || d == java.time.DayOfWeek.SUNDAY
+
     /**
-     * The most likely next place from [from] at this time of day, or null when
-     * the evidence is too thin to be worth saying. Prefers same-daypart history,
-     * falls back to all-day; needs [minSamples] moves and a clear favourite.
+     * The most likely next place from [from], or null when the evidence is too
+     * thin to be worth saying (§5.1). Deterministic statistics only:
+     *
+     *  - the most specific history with [minSamples] moves wins — same kind of
+     *    day (weekday / weekend) and part of the day, then the part of the day,
+     *    then every move from here;
+     *  - recent moves weigh more ([HALF_LIFE_DAYS]);
+     *  - with [previous] (where he was before [from]) an order-2 table
+     *    (previous → from → next) is used when it is at least as sure;
+     *  - [expected] — where the timetable says he is due (a class soon) — adds
+     *    [PRIOR_WEIGHT] pseudo-moves to that place, but only once the real moves
+     *    alone clear the sample floor, and it is named in the evidence.
+     *
+     * A favourite needs [minShare] of the (weighted) moves.
      */
     fun nextPlace(
         transitions: List<Transition>,
@@ -61,25 +96,58 @@ object Predictor {
         now: ZonedDateTime,
         minSamples: Int = 4,
         minShare: Double = 0.4,
+        previous: String? = null,
+        expected: Pair<String, String>? = null,
     ): PlacePrediction? {
         if (from.isBlank()) return null
+        val nowMs = now.toInstant().toEpochMilli()
         val bucket = daypart(now.toLocalTime())
-        val sameBucket = transitions.filter { it.from == from && daypart(java.time.Instant.ofEpochMilli(it.at).atZone(now.zone).toLocalTime()) == bucket }
-        val pool = if (sameBucket.size >= minSamples) sameBucket else transitions.filter { it.from == from }
-        if (pool.size < minSamples) return null
+        val weekendNow = weekend(now.dayOfWeek)
+        fun local(t: Transition) = java.time.Instant.ofEpochMilli(t.at).atZone(now.zone)
+        val here = transitions.filter { it.from == from }
+        val sameDaypart = here.filter { daypart(local(it).toLocalTime()) == bucket }
+        val sameDay = sameDaypart.filter { weekend(local(it).dayOfWeek) == weekendNow }
+        val dayWord = if (weekendNow) "weekend" else "weekday"
+        val (pool, scope) =
+            listOf(
+                sameDay to "on $dayWord ${bucket.name.lowercase()}s",
+                sameDaypart to "on ${bucket.name.lowercase()}s",
+                here to "overall",
+            ).firstOrNull { it.first.size >= minSamples } ?: return null
 
-        val counts = pool.groupingBy { it.to }.eachCount()
-        val (place, count) = counts.maxByOrNull { it.value } ?: return null
-        val share = count.toDouble() / pool.size
+        fun weight(t: Transition): Double = Math.pow(0.5, ((nowMs - t.at).coerceAtLeast(0L) / 86_400_000.0) / HALF_LIFE_DAYS)
+
+        fun best(rows: List<Transition>, withPrior: Boolean): Triple<String, Double, Int>? {
+            val weights = rows.groupBy { it.to }.mapValues { (_, r) -> r.sumOf { weight(it) } }.toMutableMap()
+            if (withPrior && expected != null) weights[expected.first] = (weights[expected.first] ?: 0.0) + PRIOR_WEIGHT
+            val total = weights.values.sum().takeIf { it > 0 } ?: return null
+            val (place, w) = weights.maxByOrNull { it.value } ?: return null
+            return Triple(place, w / total, rows.count { it.to == place })
+        }
+
+        // Order 2: where he came from before [from] sharpens where he goes next.
+        val second =
+            previous?.let { prev ->
+                val chains = mutableListOf<Transition>()
+                val sorted = transitions.sortedBy { it.at }
+                for (i in 1 until sorted.size) {
+                    val a = sorted[i - 1]
+                    val b = sorted[i]
+                    if (a.to == b.from && b.from == from && a.from == prev && b.at - a.at <= 12 * 60 * 60_000L) chains += b
+                }
+                chains.takeIf { it.size >= minSamples }
+            }
+        val first = best(pool, withPrior = true) ?: return null
+        val order2 = second?.let { best(it, withPrior = true) }
+        val (place, share, count) = if (order2 != null && order2.second >= first.second) order2 else first
         if (share < minShare) return null
-
-        val scope = if (pool === sameBucket || sameBucket.size >= minSamples) "on ${bucket.name.lowercase()}s" else "overall"
-        return PlacePrediction(
-            place = place,
-            confidence = share,
-            samples = pool.size,
-            why = listOf("$count of ${pool.size} times from ${from.lowercase()} $scope went to ${place.lowercase()}"),
-        )
+        val usedPool = if (order2 != null && order2.second >= first.second) second else pool
+        val why = mutableListOf<String>()
+        why +=
+            if (usedPool === second) "$count of ${usedPool.size} times from ${from.lowercase()} after ${previous?.lowercase()} went to ${place.lowercase()}"
+            else "$count of ${usedPool.size} times from ${from.lowercase()} $scope went to ${place.lowercase()}"
+        if (expected != null && expected.first == place) why += expected.second
+        return PlacePrediction(place = place, confidence = share, samples = usedPool.size, why = why)
     }
 
     /** The verdict once reality is known — used to record CONFIRMED vs WRONG. */

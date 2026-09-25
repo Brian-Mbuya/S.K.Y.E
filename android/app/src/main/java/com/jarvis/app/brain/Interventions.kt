@@ -141,10 +141,25 @@ object InterventionEngine {
                 outcome = outcome,
             )
         val going = listOf(InterventionAction.GOING, InterventionAction.SKIP)
+        // His own habit, when there is one: when he usually sets off, and what that costs.
+        val usual = event.usualDeparture
+        val habit =
+            when {
+                usual == null -> ""
+                (event.lateAtUsualMinutes ?: 0) > 0 -> " You usually set off at ${usual.format(CLOCK)} — ${event.lateAtUsualMinutes} min late for this."
+                event.slipMinutes > 0 -> " You usually set off at ${usual.format(CLOCK)}."
+                else -> ""
+            }
         return when (event.state) {
             ClassState.UPCOMING -> null
             ClassState.PREPARE ->
-                make(event.state, 1, Urgency.NORMAL, "Get ready for ${event.code}", "Leave by ${event.leaveAt.format(CLOCK)} — $trip, $where at $at.$said", going)
+                if (usualPassed(event, now)) {
+                    // His usual moment has gone by and he is still where he was: say it
+                    // again, a notch louder, before the plan's own "leave now" (§6).
+                    make(event.state, 2, Urgency.NORMAL, "Past your usual time for ${event.code}", "You usually set off by ${usual!!.format(CLOCK)}. Leave by ${event.leaveAt.format(CLOCK)} — $trip, $where at $at.$said", going)
+                } else {
+                    make(event.state, 1, Urgency.NORMAL, "Get ready for ${event.code}", "Leave by ${event.leaveAt.format(CLOCK)} — $trip, $where at $at.$habit$said", going)
+                }
             ClassState.LEAVE_NOW ->
                 make(event.state, 2, Urgency.HIGH, "Time to leave", "${event.code} at $at, $where · $trip.$said", going)
             ClassState.RUNNING_LATE ->
@@ -157,8 +172,16 @@ object InterventionEngine {
                     else "${event.code} started at $at, $where — ${here?.let { "still at $it" } ?: "not there yet"}.",
                     going,
                 )
-            ClassState.TRAVELLING ->
-                make(event.state, 5, Urgency.NONE, "On the way", "${event.code} at $at, $where.", listOf(InterventionAction.SKIP))
+            ClassState.TRAVELLING -> {
+                // Where the trip should land, by his own trips: a forecast, said as one.
+                val eta = Forecasts.arrival(event, event.departedAt)?.value
+                val arrive =
+                    eta?.let {
+                        val late = java.time.Duration.between(event.start, it).toMinutes()
+                        " There about ${it.format(CLOCK)}" + (if (late > 0) ", $late min after it starts." else ".")
+                    } ?: ""
+                make(event.state, 5, Urgency.NONE, "On the way", "${event.code} at $at, $where.$arrive", listOf(InterventionAction.SKIP))
+            }
             ClassState.ARRIVED ->
                 make(event.state, 5, Urgency.NONE, "At destination", "${event.code} at $at, $where.", emptyList())
             ClassState.IN_CLASS ->
@@ -170,6 +193,19 @@ object InterventionEngine {
             ClassState.DONE ->
                 make(event.state, 5, Urgency.NONE, "${event.code} done", "Ended ${event.end.format(CLOCK)}.", emptyList(), outcome = "completed")
         }
+    }
+
+    /**
+     * His usual departure for this class has passed by more than its usual
+     * scatter, and the plan's own "leave now" is still at least ten minutes off
+     * — so there is time a reminder can still buy. Otherwise "leave now" covers it.
+     */
+    fun usualPassed(event: ClassEvent, now: ZonedDateTime): Boolean {
+        val usual = event.usualDeparture ?: return false
+        val habit = event.habit ?: return false
+        if (event.state != ClassState.PREPARE) return false
+        val grace = maxOf(5, habit.spreadMinutes).toLong()
+        return !now.isBefore(usual.plusMinutes(grace)) && java.time.Duration.between(now, event.leaveAt).toMinutes() >= 10
     }
 
     // --- routine blocks he committed to (gym) --------------------------------------------

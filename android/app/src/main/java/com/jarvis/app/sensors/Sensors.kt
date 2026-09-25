@@ -146,56 +146,68 @@ object Sensors {
     /**
      * Minutes per category in the last [windowMinutes], plus the foreground
      * app. Published on the `screen` source next to the on/off reading.
+     *
+     * Cut from the usage *events* ([UsageWindow]): `queryUsageStats` returned
+     * today's whole daily bucket, so until 2026-09-24 these "30 minute" numbers
+     * were minutes since about 03:00. `usage_basis = events` marks the readings
+     * that are real windows, for the phone and the Dell alike.
      */
-    fun readUsage(context: Context, windowMinutes: Int = 30): JsonObject? {
+    fun readUsage(context: Context, windowMinutes: Int = 30, nowMillis: Long = System.currentTimeMillis()): JsonObject? {
         if (!usageAccessGranted(context)) return null
         val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
-        val end = System.currentTimeMillis()
-        val start = end - windowMinutes * 60_000L
-        val stats = manager.queryUsageStats(UsageStatsManager.INTERVAL_BEST, start, end) ?: return null
-        val byCategory = mutableMapOf<String, Long>()
-        var foreground: String? = null
-        var latest = 0L
-        for (row in stats) {
-            val used = row.totalTimeInForeground
-            if (used <= 0) continue
-            val category = categoryOf(row.packageName)
-            byCategory[category] = (byCategory[category] ?: 0L) + used
-            if (row.lastTimeUsed > latest) {
-                latest = row.lastTimeUsed
-                foreground = row.packageName
-            }
-        }
+        val start = nowMillis - windowMinutes * 60_000L
+        val marks = usageMarks(manager, start, nowMillis) ?: return null
+        val byCategory = UsageWindow.millisByPackage(marks, start, nowMillis).entries.groupBy({ categoryOf(it.key) }, { it.value }).mapValues { it.value.sum() }
         val minutes = { key: String -> ((byCategory[key] ?: 0L) / 60_000L).toInt() }
         val map = mutableMapOf<String, JsonPrimitive>()
         map["screen_minutes_${windowMinutes}m"] = JsonPrimitive(minutes("social") + minutes("study") + minutes("other"))
         map["social_screen_minutes_${windowMinutes}m"] = JsonPrimitive(minutes("social"))
         map["study_screen_minutes_${windowMinutes}m"] = JsonPrimitive(minutes("study"))
-        foreground?.let {
+        map["usage_basis"] = JsonPrimitive(USAGE_BASIS_EVENTS)
+        UsageWindow.lastInFront(marks, start, nowMillis)?.let {
             map["foreground_app"] = JsonPrimitive(it)
             map["foreground_category"] = JsonPrimitive(categoryOf(it))
         }
         return JsonObject(map)
     }
 
-    private val SOCIAL =
-        listOf(
-            "whatsapp", "instagram", "facebook", "tiktok", "twitter", "com.twitter", "x.android",
-            "snapchat", "telegram", "reddit", "youtube", "netflix", "discord", "threads",
-        )
-    private val STUDY =
-        listOf(
-            "moodle", "docs.editors", "com.google.android.apps.docs", "drive", "pdf", "acrobat",
-            "xodo", "notion", "obsidian", "anki", "com.jarvis.app", "classroom", "readera",
-        )
-
-    /** A coarse category by package name. Deterministic and editable in one place. */
-    fun categoryOf(packageName: String): String {
-        val p = packageName.lowercase()
-        if (SOCIAL.any { p.contains(it) }) return "social"
-        if (STUDY.any { p.contains(it) }) return "study"
-        return "other"
+    /**
+     * The front-of-screen changes from well before [from] to [to]: an app already
+     * in front when the window opened was resumed earlier, and must be seen.
+     */
+    private fun usageMarks(manager: UsageStatsManager, from: Long, to: Long): List<UsageMark>? {
+        val events = runCatching { manager.queryEvents(from - USAGE_LOOKBACK_MILLIS, to) }.getOrNull() ?: return null
+        val marks = mutableListOf<UsageMark>()
+        val event = UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            @Suppress("DEPRECATION")
+            when (event.eventType) {
+                UsageEvents.Event.MOVE_TO_FOREGROUND -> marks += UsageMark(event.timeStamp, event.packageName, front = true)
+                UsageEvents.Event.MOVE_TO_BACKGROUND -> marks += UsageMark(event.timeStamp, event.packageName, front = false)
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE, UsageEvents.Event.DEVICE_SHUTDOWN -> marks += UsageMark(event.timeStamp, null, front = false)
+            }
+        }
+        return marks
     }
+
+    /** Marks a usage reading cut from the events — a real window, not a day's bucket. */
+    const val USAGE_BASIS_EVENTS = "events"
+    private const val USAGE_LOOKBACK_MILLIS = 4 * 60 * 60_000L
+
+    /**
+     * A coarse category by package name, from the same list the attention
+     * model reads ([com.jarvis.app.brain.AttentionModel.focusOf]) so "study" means
+     * one thing. Video counts as social here, as it always has for the Dell.
+     * Jarvis itself is the launcher, not a study app (it was one until 2026-09-24,
+     * from the study-tower days, so every look at the home screen was "study").
+     */
+    fun categoryOf(packageName: String): String =
+        when (com.jarvis.app.brain.AttentionModel.focusOf(packageName)) {
+            com.jarvis.app.brain.AppFocus.SOCIAL, com.jarvis.app.brain.AppFocus.VIDEO -> "social"
+            com.jarvis.app.brain.AppFocus.STUDY -> "study"
+            else -> "other"
+        }
 
     // --- Screen -------------------------------------------------------------------
     /** How far back to look for the last time the screen went dark. */
@@ -299,6 +311,51 @@ object Sensors {
             map["power_save"] = JsonPrimitive(pm?.isPowerSaveMode == true)
         }
         return JsonObject(map)
+    }
+
+    /**
+     * What the attention read needs from the device (2026-09-24): the app in
+     * front while the screen is on, a live call, audio and the ringer. All of
+     * it stays on the phone. Cheap: the usage query spans ten minutes.
+     */
+    fun device(context: Context, screenOn: Boolean?, nowMillis: Long = System.currentTimeMillis()): com.jarvis.app.brain.DeviceSignals {
+        val audio = runCatching { context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager }.getOrNull()
+        val inCall = audio?.let { runCatching { it.mode == android.media.AudioManager.MODE_IN_CALL || it.mode == android.media.AudioManager.MODE_IN_COMMUNICATION }.getOrNull() }
+        @Suppress("DEPRECATION")
+        val headset = audio?.let { runCatching { it.isWiredHeadsetOn || it.isBluetoothA2dpOn }.getOrNull() }
+        val ringer =
+            audio?.let {
+                runCatching {
+                    when (it.ringerMode) {
+                        android.media.AudioManager.RINGER_MODE_SILENT -> "silent"
+                        android.media.AudioManager.RINGER_MODE_VIBRATE -> "vibrate"
+                        else -> "normal"
+                    }
+                }.getOrNull()
+            }
+        val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return com.jarvis.app.brain.DeviceSignals(
+            foregroundApp = if (screenOn == true) foregroundApp(context, nowMillis) else null,
+            inCall = inCall,
+            musicActive = audio?.let { runCatching { it.isMusicActive }.getOrNull() },
+            headset = headset,
+            ringer = ringer,
+            powerSave = power?.let { runCatching { it.isPowerSaveMode }.getOrNull() },
+        )
+    }
+
+    /** The package that last came to the front in the last ten minutes; null without usage access. */
+    /**
+     * The app in front now: the one in front during the last minute, however
+     * long ago it opened. It was the last app *opened* in the past ten minutes
+     * until 2026-09-24, so a game started twelve minutes earlier read as nothing
+     * and the attention model thought he was free.
+     */
+    private fun foregroundApp(context: Context, nowMillis: Long): String? {
+        if (!usageAccessGranted(context)) return null
+        val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
+        val marks = usageMarks(manager, nowMillis - 60_000L, nowMillis) ?: return null
+        return UsageWindow.lastInFront(marks, nowMillis - 60_000L, nowMillis)
     }
 
     fun has(context: Context, permission: String): Boolean =

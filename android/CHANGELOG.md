@@ -4,7 +4,31 @@ The top section is what ships as the "What's new" release notes for the next
 wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
-## Latest
+## The loop (2026-09-24)
+- Updates keep what Jarvis has learned about you — your habits, trips, money history and alerts are no longer at risk of being wiped when an update changes how they are stored.
+- A CAT or exam in the next three days and no revision seen lately (study apps or the library): Jarvis says so once, in the afternoon, while tonight's revision can still be for it. If you revised where the phone can't see, ignore it — it only says what it saw.
+- Money, forward: tap the money tile to see how long what you have lasts at your usual day's spending ("KSh 1,240 lasts to about Thursday") — worked out from your own M-Pesa days, not a budget. When Fuliza is owed, its due date is a deadline in your day like any other, and a partial repayment now lowers what Jarvis shows as owed.
+- Sunday evening, a LAST WEEK line on the home screen: classes attended, gym sessions, revision, spending against your budget and sleep — each as done of planned. Tap it for the review: what changed most on the week before, and what is coming (deadlines, your fullest day, calendar events). Settings → WEEK shows it any day, with this week so far. A class the phone never saw is "not seen", never "missed".
+- The top of the home screen no longer cuts words short: the clock stands at the edge with your heart rate, battery and the Dell link; the day, the place and what you are doing have the line under it.
+- The ring says "18 min to leave", not "18 to leave". The money tile is labelled MONEY.
+- Your Google Calendar is in Jarvis: its events show with your classes and plans (all-day ones on their day), revision and chores are never planned on top of busy ones, and a class you also keep in your calendar is not shown twice. Read on the phone — it works with no internet, and nothing from your calendar is sent anywhere. Allow it once from NEEDS YOU.
+- A new look — techy orange. The home screen leads with one ring around the one thing that matters now: its countdown, where, and what to do. Everything else is small at the edge or a tap away: one "Jarvis noticed" line, one NEEDS YOU line for decisions and settings, the next few things today.
+- Jarvis picks its moment: nothing ordinary interrupts a class, a call, a game or sleep, and what it held back comes once you are free — it is not lost.
+- It learns what works: every alert is scored by what you did next, and alerts that usually go unheard at a given hour wait for a better one.
+- "Get ready" comes earlier if you usually leave late for that class, says when you usually set off, and gets louder if your usual time passes and you are still home.
+- On the way, the card says when you will get there.
+- Before you leave for class, Jarvis tells you to charge if, at your usual drain, the phone would run low before your last class ends — while the charger is still in reach.
+- When a class runs over or a block's time passes, the home screen, the watch and the widget all show the day as Jarvis re-planned it, and say why a block moved.
+- Study time is measured properly: the "last half hour" screen figures were whole-day totals, and time on the Jarvis home screen counted as studying.
+- Revision is noticed: when the phone sees you studying (study apps or the library) the revision block counts as done and stops moving. After a week, LEARNED shows how revision goes, and the plan puts it when you actually revise.
+- The watch: its buttons control your music again, play answers the alert on screen, find-my-phone pressed twice rings the phone, and a stale heart rate is never shown as live.
+- Type "timer 20", "what's next", "open whatsapp", "take me home" or "find my watch" in the bar, and it is done.
+- Jarvis watches its own machinery: a dead watch link, missed background checks, stuck syncs and unarmed alarms are fixed on their own, and only said on SYSTEMS if that fails.
+- SYSTEMS also says, with a button to fix it, when location or usage access is off, when Jarvis stops being your home screen, when storage is nearly full or its records can't be saved, and when watch health data stops arriving while you wear the watch.
+- Settings → Watch → "Share today's face": today's class and leave time as a watch face.
+- LEARNED shows your habits, how often each forecast was right, and how your days relate — sleep, the gym, running late, spending — as associations, not causes.
+
+## Earlier
 - Settings now shows what the update check actually found: installed and available version, channel, backend version, when the last check succeeded, and whether the server is missing features this app needs. A failed or stale check says so instead of "up to date".
 - Long jobs survive the app. Work that outgrows a single reply is queued, keeps its progress across a close-and-reopen, and posts the answer back into the same chat.
 - Jarvis now tells you what he is doing while you wait — "Searching your notes", "Running get_next_class", "Writing the reply" — instead of just "thinking".

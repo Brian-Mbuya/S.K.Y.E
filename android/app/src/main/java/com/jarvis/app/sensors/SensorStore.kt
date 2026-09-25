@@ -35,9 +35,6 @@ enum class Sensor(val key: String, val source: String, val title: String, val de
     MESSAGES("messages", "notifications", "Messages", "WhatsApp, SMS, Telegram — for what matters"),
 }
 
-/** A spot on the map the owner named. Within [radiusM] of it, he is there. */
-data class NamedSpot(val label: String, val lat: Double, val lon: Double, val radiusM: Int, val place: String)
-
 /**
  * What the sensors remember between runs: which are on, the last battery
  * reading a rate is computed against, the place tables, the last place seen,
@@ -249,6 +246,7 @@ class SensorStore(private val context: Context) {
     // --- the wrist (2026-09-23) -------------------------------------------------------
 
     private val brainUploadKey = longPreferencesKey("brain_upload_at")
+    private val homeSeenKey = longPreferencesKey("home_seen_at")
     private val placeFixesKey = stringPreferencesKey("place_fixes")
 
     /**
@@ -316,6 +314,13 @@ class SensorStore(private val context: Context) {
 
     suspend fun setBrainUploadAt(millis: Long) {
         context.sensorStore.edit { it[brainUploadKey] = millis }
+    }
+
+    /** When Jarvis was last seen as the default home app — the watchdog's launcher check. */
+    suspend fun homeSeenAt(): Long? = context.sensorStore.data.map { it[homeSeenKey] }.first()
+
+    suspend fun setHomeSeenAt(millis: Long) {
+        context.sensorStore.edit { it[homeSeenKey] = millis }
     }
 
     private val wristStatusKey = booleanPreferencesKey("wrist_status_line")
@@ -436,17 +441,4 @@ class SensorStore(private val context: Context) {
                 }
             }
             .toString()
-}
-
-/** Great-circle distance, enough for "am I within 150 m of the spot I named". */
-object Geo {
-    fun distanceM(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
-        val r = 6_371_000.0
-        val dLat = Math.toRadians(lat2 - lat1)
-        val dLon = Math.toRadians(lon2 - lon1)
-        val a =
-            Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-                Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2)
-        return 2 * r * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
-    }
 }

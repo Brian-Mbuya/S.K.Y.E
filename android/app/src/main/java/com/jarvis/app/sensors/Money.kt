@@ -58,7 +58,25 @@ data class MoneySummary(
     val oneOffs: List<Triple<String, String?, Double>>,
     val byKindThisWeek: Map<String, Double>,
     val transactionsKnown: Int,
+    /** How long what he has lasts at his own pace — a forecast; null on too few days. */
+    val runway: Runway? = null,
 )
+
+/**
+ * What he has after Fuliza, at his usual day's spending (2026-09-25): a
+ * forecast from his own ledger, never a budget he was given. [perDayKes] is the
+ * median of what the budget counts on each of the last [Money.RUNWAY_LOOKBACK_DAYS]
+ * days the ledger holds a message ([samples] of them) — a gap in the SMS
+ * history is not a day he spent nothing.
+ */
+data class Runway(val perDayKes: Double, val haveKes: Double, val samples: Int) {
+    /** Days it lasts at that pace. */
+    val days: Double
+        get() = if (perDayKes <= 0) Double.POSITIVE_INFINITY else haveKes / perDayKes
+
+    /** The day it runs out, counting today as the first. */
+    fun until(today: java.time.LocalDate): java.time.LocalDate = today.plusDays(kotlin.math.floor(days).toLong())
+}
 
 object Money {
     const val ONE_OFF_MULTIPLE = 10.0
@@ -76,9 +94,17 @@ object Money {
                 balance = it
                 balanceAt = row.at
             }
-            row.fulizaOutstandingKes?.let {
-                fuliza = it
+            val stated = row.fulizaOutstandingKes
+            if (stated != null) {
+                fuliza = stated
                 due = row.fulizaDue
+            } else if (row.kind == "fuliza_repay" && fuliza > 0) {
+                // A partial repayment's message does not restate what is owed: take off what was paid.
+                fuliza = maxOf(0.0, fuliza - row.amountKes)
+                if (fuliza < 0.01) {
+                    fuliza = 0.0
+                    due = null
+                }
             }
             if (row.kind == "fuliza" && row.amountKes > 0) {
                 balance = 0.0
@@ -167,14 +193,61 @@ object Money {
         val dayElapsed = (now.toInstant().toEpochMilli() - dayStart.toInstant().toEpochMilli()) / 86_400_000.0
         val weekElapsed = (now.toInstant().toEpochMilli() - weekStart.toInstant().toEpochMilli()) / (7 * 86_400_000.0)
         val byKind = counted.groupBy { it.kind }.mapValues { (_, v) -> v.sumOf { it.amountKes } }
+        val position = position(rows)
         return MoneySummary(
-            position = position(rows),
+            position = position,
             today = Pace(todayRows.sumOf { it.amountKes }, budgets.dailyKes, dayElapsed.coerceIn(0.0, 1.0)),
             week = Pace(counted.sumOf { it.amountKes }, budgets.weeklyKes, weekElapsed.coerceIn(0.0, 1.0)),
             oneOffs = oneOffs.map { Triple(it.kind, it.counterparty, it.amountKes) },
             byKindThisWeek = byKind.entries.sortedByDescending { it.value }.associate { it.key to it.value },
             transactionsKnown = rows.size,
+            runway = runway(rows, now, budgets, position),
         )
+    }
+
+    /** Days looked back on for his usual day's spending. */
+    const val RUNWAY_LOOKBACK_DAYS = 14L
+
+    /** Days with an M-Pesa message needed before the runway is said. */
+    const val RUNWAY_MIN_DAYS = 7
+
+    /**
+     * How long what he has after Fuliza lasts at his usual day's spending, from
+     * the whole days before today the ledger holds a message. Null when he has
+     * nothing left (the balance floor says that), on fewer than [RUNWAY_MIN_DAYS]
+     * days, or when his usual day costs nothing.
+     */
+    fun runway(rows: List<LedgerRow>, now: ZonedDateTime, budgets: Budgets, position: Position = position(rows)): Runway? {
+        val have = position.effectiveKes?.takeIf { it > 0 } ?: return null
+        val today = now.toLocalDate()
+        val from = today.minusDays(RUNWAY_LOOKBACK_DAYS)
+        fun day(row: LedgerRow) = java.time.Instant.ofEpochMilli(row.at).atZone(now.zone).toLocalDate()
+        val days = rows.map { day(it) }.filter { !it.isBefore(from) && it.isBefore(today) }.toSet()
+        if (days.size < RUNWAY_MIN_DAYS) return null
+        val reversed = reversedCodes(rows)
+        val oneOffAbove = budgets.dailyKes * ONE_OFF_MULTIPLE
+        val counted = rows.filter { isSpend(it) && it.code !in reversed && it.amountKes < oneOffAbove }.groupBy { day(it) }
+        val perDay = days.map { d -> counted[d].orEmpty().sumOf { it.amountKes } }.sorted()
+        val median = if (perDay.size % 2 == 1) perDay[perDay.size / 2] else (perDay[perDay.size / 2 - 1] + perDay[perDay.size / 2]) / 2
+        if (median <= 0) return null
+        return Runway(median, have, days.size)
+    }
+
+    /**
+     * "At your usual KSh 180 a day, KSh 1,240 lasts to about Wednesday (12 days of M-Pesa)."
+     * Past a fortnight it says only that it lasts the fortnight.
+     */
+    fun runwayLine(r: Runway, today: java.time.LocalDate): String {
+        val until = r.until(today)
+        val day =
+            when {
+                r.days < 1 -> "today"
+                until == today.plusDays(1) -> "tomorrow"
+                r.days < 7 -> until.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
+                else -> "${until.dayOfMonth} ${until.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)}"
+            }
+        val lasts = if (r.days >= 14) "lasts more than two weeks" else "lasts to about $day"
+        return "At your usual ${format(r.perDayKes)} a day, ${format(r.haveKes)} $lasts (${r.samples} days of M-Pesa)."
     }
 
     /** A ledger row from a parsed transaction. */

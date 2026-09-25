@@ -69,12 +69,35 @@ android {
         compose = true
         buildConfig = true
     }
+    // The screen renderings (src/test/.../screens) run Compose under Robolectric and
+    // need the app's resources — the bundled fonts above all.
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+}
+
+// Room writes each version's schema here (app/schemas/<db>/<version>.json), kept in the
+// repo: the shape every migration is written against and tested from.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+// The screen renderings are pictures, not checks: they run only when asked
+// (`-Pscreens`, the Screens workflow), so the ordinary test run stays quick.
+tasks.withType<Test>().configureEach {
+    if (!project.hasProperty("screens")) exclude("com/jarvis/app/screens/**")
 }
 
 dependencies {
     // JVM unit tests. The update decision is plain Kotlin precisely so it
     // can be proved here rather than on a device.
     testImplementation(libs.junit)
+    // Render the launcher's screens on the JVM (the Screens workflow): Robolectric runs
+    // Android there, Compose's test rule draws and captures, its manifest hosts the activity.
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

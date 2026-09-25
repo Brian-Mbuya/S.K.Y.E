@@ -49,7 +49,7 @@ object Surfaces {
             }
         val lines =
             runCatching {
-                Headlines.upcoming(ctx.slots, ctx.reminders, ctx.deadlines, ctx.now, ctx.routine, ctx.place, ctx.changes, ctx.plan)
+                Headlines.upcoming(ctx)
                     .filter { it.start.isAfter(ctx.now) && it.kind != Commitment.Kind.ROUTINE }
                     .drop(1)
                     .take(3)

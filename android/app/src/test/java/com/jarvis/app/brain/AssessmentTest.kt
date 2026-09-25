@@ -112,6 +112,38 @@ class AssessmentTest {
     }
 
     @Test
+    fun `stillness reported hours ago still holds — a transition lasts until the next one`() {
+        // Activity Recognition reports transitions: "still" at 13:00, nothing since, is still at 16:00.
+        val now = at(16, 0)
+        val perc = p(now, place = "LIBRARY", idleMin = 50).copy(observedMotion = Movement.STATIONARY, observedMotionAt = ms(now, 180))
+        val a = Assessor.assess(perc)
+        assertEquals(Movement.STATIONARY, a.movement.value)
+        assertEquals(Provenance.OBSERVED, a.movement.basis)
+        assertTrue("belief fades with age", a.movement.confidence < 0.9)
+        assertEquals(ms(now, 180), a.movement.at)
+    }
+
+    @Test
+    fun `stillness past its hold, or overtaken by a place change, is not believed`() {
+        val now = at(16, 0)
+        val old = Assessor.assess(p(now, place = "LIBRARY", idleMin = 50).copy(observedMotion = Movement.STATIONARY, observedMotionAt = ms(now, 5 * 60)))
+        assertNotEquals(Provenance.OBSERVED, old.movement.basis)
+        val moved = Assessor.assess(p(now, place = "TOWN", placeAt = ms(now, 20), idleMin = 50).copy(observedMotion = Movement.STATIONARY, observedMotionAt = ms(now, 90)))
+        assertNotEquals(Provenance.OBSERVED, moved.movement.basis)
+    }
+
+    @Test
+    fun `a heart rate is judged by when it was measured, not when it was read`() {
+        val now = at(2, 0)
+        // A resting pulse from the afternoon must not add "resting heart rate" to tonight's sleep read.
+        val stale = Assessor.assess(p(now, place = "HOME", idleMin = 70, charging = true, watchConnected = true, heartRate = 55, watchSeenAt = ms(now, 10 * 60)))
+        val none = Assessor.assess(p(now, place = "HOME", idleMin = 70, charging = true))
+        assertEquals("a ten-hour-old pulse adds nothing", none.sleep.confidence, stale.sleep.confidence, 1e-9)
+        val fresh = Assessor.assess(p(now, place = "HOME", idleMin = 70, charging = true, watchConnected = true, heartRate = 55, watchSeenAt = ms(now, 5)))
+        assertTrue("a fresh resting pulse is evidence", fresh.sleep.confidence > stale.sleep.confidence)
+    }
+
+    @Test
     fun `weak evidence yields unknown, not a confident guess`() {
         val a = Assessor.assess(p(at(15, 0), place = null, idleMin = 30))
         assertTrue(a.activity.value == Activity.UNKNOWN || a.activity.confidence < 0.6)

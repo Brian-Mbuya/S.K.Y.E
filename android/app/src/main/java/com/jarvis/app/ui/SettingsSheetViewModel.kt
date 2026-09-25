@@ -56,6 +56,11 @@ data class SettingsSheetState(
     // what Jarvis has learned, and from how much
     val learned: List<String> = emptyList(),
     val eventCount: Int = 0,
+    // the week: the one just gone, and this one so far ([com.jarvis.app.brain.WeeklyReview])
+    val lastWeek: List<String> = emptyList(),
+    val lastWeekLabel: String = "",
+    val weekAhead: List<String> = emptyList(),
+    val thisWeek: List<String> = emptyList(),
     // the watch, behind its seam
     val watchLabel: String = "",
     // connection
@@ -302,9 +307,50 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
             val events = runCatching { db.eventDao().since(now - 90L * 86_400_000L) }.getOrDefault(emptyList())
             val travel = runCatching { db.travelDao().recent() }.getOrDefault(emptyList())
             val workouts = runCatching { db.workoutDao().recent(60) }.getOrDefault(emptyList())
-            val learned = com.jarvis.app.brain.BehaviorAnalytics.summary(events, travel, workouts, java.time.ZoneId.systemDefault())
+            val zone = java.time.ZoneId.systemDefault()
+            // What he learned about his day, then what Jarvis learned about being heard.
+            val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+            val departures = com.jarvis.app.brain.Forecasts.departures(events) { row -> com.jarvis.app.brain.Forecasts.startOf(row, slots, zone) }
+            val codes = slots.map { it.courseCode }.distinct()
+            val records = codes.map { com.jarvis.app.brain.Forecasts.record(events, it) }
+            val gym = com.jarvis.app.brain.Forecasts.routine(events, workouts, zone)
+            // How each kind of forecast has fared against what happened.
+            val accuracy =
+                com.jarvis.app.brain.PredictionLedger.accuracy(events).map { a ->
+                    "Predicted ${a.kind}: right ${a.right} of ${a.total}" + (a.meanErrorMinutes?.let { ", typically off by $it min" } ?: "")
+                }
+            // How his days relate — each said as an association, never a cause.
+            val nights = runCatching { container.sensors.healthSnapshot.first()?.nights }.getOrNull().orEmpty()
+            val ledger = if (container.sensors.isEnabled(Sensor.MPESA)) runCatching { db.ledgerDao().since(now - 120L * 86_400_000L) }.getOrDefault(emptyList()) else emptyList()
+            val budgets = runCatching { container.sensors.budgets.first() }.getOrDefault(Budgets())
+            val relations =
+                com.jarvis.app.brain.Associations.find(
+                    com.jarvis.app.brain.Associations.features(
+                        nights, events, departures, zone, java.time.LocalDate.now(zone),
+                        ledger = ledger, oneOffAbove = budgets.dailyKes * com.jarvis.app.sensors.Money.ONE_OFF_MULTIPLE,
+                    ),
+                ).map { it.statement }
+            val learned =
+                com.jarvis.app.brain.BehaviorAnalytics.summary(events, travel, workouts, zone) +
+                    com.jarvis.app.brain.Forecasts.summary(departures, records, gym, com.jarvis.app.brain.Recurring.habit(events, zone)) +
+                    com.jarvis.app.brain.ResponseModel.summary(com.jarvis.app.brain.ResponseModel.episodes(events, zone, now)) +
+                    accuracy + relations
             val count = runCatching { db.eventDao().count() }.getOrDefault(0)
-            _state.update { it.copy(learned = learned, eventCount = count, watchLabel = container.watch.label) }
+            // The week, from the same context the home screen reads.
+            val ctx = runCatching { container.context.build(java.time.ZonedDateTime.now(zone)) }.getOrNull()
+            val lastWeek = ctx?.lastWeek
+            val span = java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH)
+            _state.update {
+                it.copy(
+                    learned = learned,
+                    eventCount = count,
+                    watchLabel = container.watch.label,
+                    lastWeek = lastWeek?.let { w -> com.jarvis.app.brain.WeeklyReview.lines(w) }.orEmpty(),
+                    lastWeekLabel = lastWeek?.let { w -> "${w.from.format(span)} – ${w.to.format(span)}" }.orEmpty(),
+                    weekAhead = lastWeek?.ahead.orEmpty(),
+                    thisWeek = ctx?.thisWeek?.let { w -> com.jarvis.app.brain.WeeklyReview.lines(w) }.orEmpty(),
+                )
+            }
         }
     }
 

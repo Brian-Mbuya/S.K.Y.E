@@ -43,6 +43,12 @@ ACTIONS = (
     "WAKE_UP",
     "WIND_DOWN",
     "CHARGE_OVERNIGHT",
+    # Anticipation (2026-09-24): leaving soon, and at the usual drain the phone
+    # would be low before the day's last class ends. Decided on the phone.
+    "CHARGE_BEFORE_LEAVING",
+    # A CAT or exam within three days and no revision seen on the recent days it
+    # was planned (2026-09-25). Decided on the phone, from what it observed.
+    "CAT_AT_RISK",
 )
 
 # Topics where being wrong costs more than being silent, so the bar is higher.

@@ -6,18 +6,21 @@ permissions. See [`CLAUDE.md`](CLAUDE.md) for the working agreement,
 [`docs/architecture.md`](docs/architecture.md) for infrastructure decisions, and
 [`docs/permissions.md`](docs/permissions.md) for the trust model.
 
-**Status: M5 complete** — the backend now includes JWT auth, the model/tool/policy
-loop, structured memory, reminders, sensitive-action confirmation, courses,
-timetables, assessments, and a deterministic grade calculator. Timetable imports
-use a preview/confirm flow and never write model output before user confirmation.
-The Android M4b skeleton builds and connects; its offline sync/screens/FCM remain.
+**Status (2026-09-24): v5 — a life assistant, not a chatbot.** The phone decides
+on its own: one context of what is happening, a fused read with confidence and
+provenance, forecasts from his own log, one interrupt policy that learns what
+lands, a bounded watchdog, and the Oraimo watch as a node — all deterministic,
+no model on any path a human waits on. The Dell (FastAPI + Postgres) is the
+record, reads the messages, and holds the phone's hourly snapshot. The plan is
+[`docs/JARVIS_V5.md`](docs/JARVIS_V5.md); the loop is
+[`docs/INTELLIGENCE_SUBSTRATE.md`](docs/INTELLIGENCE_SUBSTRATE.md).
 
 ## Monorepo layout
 
 ```text
 server/        FastAPI backend + readiness page (Python 3.12, uv)
 android/       Kotlin + Compose app        (M4b, in progress)
-home-agent/    Dell LAN MCP server         (v4)
+home-agent/    Dell LAN MCP server         (v4, not created yet)
 shared/        Cross-cutting assets (prompts, schemas)
 docs/          Design + operational docs
 docker/        Compose stack: server + Postgres/pgvector + backups

@@ -1,0 +1,101 @@
+package com.jarvis.app.brain
+
+/** What the policy says about one thing that could be said now. */
+enum class Verdict {
+    /** Say it now. */
+    ACT,
+
+    /** Not now — it is still owed, and is weighed again at the next tick. */
+    WAIT,
+
+    /** Never mind: it no longer needs saying. */
+    SUPPRESS,
+}
+
+/** A policy verdict with the rule that produced it and the reads it weighed. */
+data class PolicyVerdict(val verdict: Verdict, val reason: String, val trail: List<String>) {
+    val acts: Boolean get() = verdict == Verdict.ACT
+}
+
+/**
+ * Something Jarvis could say, as the policy sees it: what kind of thing
+ * (the response model's key), how pressing, and how it relates to what he is
+ * doing right now.
+ */
+data class Proposal(
+    /** "CLASS", "ROUTINE", "BUDGET", "NUDGE:CHARGE_NOW" — the key the response model learns under. */
+    val kind: String,
+    val urgency: Urgency,
+    /** It is about what he is doing: the class he is heading to, the gym block he is in. */
+    val aboutActivity: Boolean = false,
+    /** What it asks for already seems to be happening (he is walking; the place has not caught up). */
+    val underway: String? = null,
+    /** A repetition he asked for ("Nag me"): the timing is his, not learned away. */
+    val nag: Boolean = false,
+)
+
+/**
+ * The one decision about interrupting (2026-09-24, §7):
+ *
+ *     what do I know → what is likely → what could I do → would it help →
+ *     am I allowed → is he attentive enough → ACT / WAIT / SUPPRESS
+ *
+ * Both of Jarvis's voices go through here — the interventions (class, gym,
+ * budget, brief) and the phone's nudges (battery, sleep, money) — so there
+ * is one rule for "not now", not two. What may be said at all (permissions,
+ * the nudge gates, confidence floors, "stop this") is decided before this
+ * and is not weakened by it: the policy only ever holds back.
+ *
+ * Deterministic and pure: the same reads give the same verdict, and the
+ * trail says which rule fired.
+ */
+object Policy {
+    /** Interruptions said in this window count toward "enough lately". */
+    const val DENSITY_WINDOW_MS = 30 * 60_000L
+
+    /** More than this many ordinary interruptions in the window, and the next ordinary one waits. */
+    const val DENSITY_LIMIT = 2
+
+    /** Below this learned landing rate, an ordinary interruption waits for a better moment. */
+    const val POOR_LANDING = 0.25
+
+    /** …but only on this much evidence. */
+    const val LEARNED_MIN_SAMPLES = 6
+
+    fun decide(p: Proposal, attention: Assessed<AttentionState>, landRate: Assessed<Double>? = null, recentInterruptions: Int = 0): PolicyVerdict {
+        val trail = mutableListOf("attention ${ResponseModel.label(attention.value)} (${pct(attention.confidence)}): ${attention.why.joinToString("; ").ifBlank { "no detail" }}")
+        landRate?.let { trail += "landing ${pct(it.value)}: ${it.why.joinToString("; ")}" }
+        fun v(verdict: Verdict, reason: String) = PolicyVerdict(verdict, reason, trail)
+
+        if (p.urgency == Urgency.NONE) return v(Verdict.SUPPRESS, "nothing to act on")
+        // Already happening: hold it one tick — the place log lags a walk by minutes.
+        p.underway?.let { if (p.urgency != Urgency.URGENT) return v(Verdict.WAIT, "already under way: $it") }
+        if (p.urgency == Urgency.URGENT) return v(Verdict.ACT, "urgent")
+
+        val high = p.urgency == Urgency.HIGH
+        when (attention.value) {
+            AttentionState.UNAVAILABLE -> return v(Verdict.WAIT, attention.why.firstOrNull() ?: "unavailable")
+            AttentionState.BUSY -> if (!(high || p.aboutActivity)) return v(Verdict.WAIT, "busy — ${attention.why.firstOrNull() ?: "occupied"}")
+            AttentionState.MILDLY_OCCUPIED ->
+                if (!(high || p.aboutActivity || p.nag)) return v(Verdict.WAIT, "occupied — ${attention.why.firstOrNull() ?: "not a good moment"}")
+            AttentionState.INTERRUPTIBLE, AttentionState.AVAILABLE, AttentionState.EXPECTING_INTERACTION -> Unit
+        }
+        if (!high && !p.nag && recentInterruptions >= DENSITY_LIMIT) {
+            return v(Verdict.WAIT, "said enough lately — $recentInterruptions interruptions in ${DENSITY_WINDOW_MS / 60_000L} min")
+        }
+        if (!high && !p.nag && landRate != null && (landRate.samples ?: 0) >= LEARNED_MIN_SAMPLES && landRate.value < POOR_LANDING) {
+            return v(Verdict.WAIT, "usually lands badly now — ${landRate.why.firstOrNull() ?: ""}".trimEnd(' ', '—'))
+        }
+        return v(Verdict.ACT, if (high) "pressing" else "a good moment")
+    }
+
+    /** Is this kind of thing about what he is doing now? */
+    fun aboutActivity(kind: String, activity: Activity): Boolean =
+        when (activity) {
+            Activity.IN_CLASS, Activity.TRAVELLING -> kind == Intervention.TYPE_CLASS
+            Activity.EXERCISING -> kind == Intervention.TYPE_ROUTINE
+            else -> false
+        }
+
+    private fun pct(c: Double) = "${(c * 100).toInt()}%"
+}

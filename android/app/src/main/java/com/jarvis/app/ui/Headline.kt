@@ -56,6 +56,8 @@ data class Commitment(
     val exercises: List<String> = emptyList(),
     /** The routine item's key — "gym", "revision" — so a day can pick which to show; a reminder's row id. */
     val key: String? = null,
+    /** A calendar event with no hours (a birthday, a holiday): on its day, never the thing "now". */
+    val allDay: Boolean = false,
 ) {
     enum class Kind {
         CLASS,
@@ -63,6 +65,8 @@ data class Commitment(
         DEADLINE,
         /** From the routine: gym, meals, revision, wind-down, sleep. */
         ROUTINE,
+        /** From his calendars (Google, synced to the phone): what someone else put in his day. */
+        EVENT,
     }
 
     /** Happening at this moment: started, and not yet over. */
@@ -183,18 +187,76 @@ object Headlines {
      * The routine says "hostel" for meals and sleep; when the phone says he
      * is at home, that is where they are.
      */
-    fun routine(routine: Routine, slots: List<CachedSlot>, now: ZonedDateTime, home: String? = null, plan: PlanInputs = PlanInputs(), changes: List<ScheduleChangeRow> = emptyList()): List<Commitment> =
+    fun routine(
+        routine: Routine,
+        slots: List<CachedSlot>,
+        now: ZonedDateTime,
+        home: String? = null,
+        plan: PlanInputs = PlanInputs(),
+        changes: List<ScheduleChangeRow> = emptyList(),
+        today: List<com.jarvis.app.sensors.RoutineItem>? = null,
+    ): List<Commitment> =
         (0L..2L).flatMap { offset ->
             val date = now.toLocalDate().plusDays(offset)
-            RoutinePlanner.day(
-                routine, ClassChanges.apply(slots, date, changes), date, now.zone, plan.focus, plan.choreDoneOn, plan.gymDoneDates, now.toLocalDate(),
-                assessments = plan.assessments, busyExtra = plan.busy[date].orEmpty(),
-            ).map { item ->
+            // Today as the context replanned it: a block moved by an overrun or a passed
+            // window shows where it went and why (until 2026-09-24 every surface planned
+            // today afresh here, and the moves reached none of them).
+            val items =
+                if (offset == 0L && today != null) today
+                else RoutinePlanner.day(
+                    routine, ClassChanges.apply(slots, date, changes), date, now.zone, plan.focus, plan.choreDoneOn, plan.gymDoneDates, now.toLocalDate(),
+                    assessments = plan.assessments, busyExtra = plan.busy[date].orEmpty(), revisionAt = plan.revisionAt,
+                )
+            items.map { item ->
                 val place = if (item.place == "HOSTEL" && home == "HOME") "HOME" else item.place
                 Commitment(Commitment.Kind.ROUTINE, item.title, item.start, item.end, place, item.note, item.exercises, item.key)
             }
         }
             .filter { it.end?.isAfter(now) ?: it.start.isAfter(now) }
+
+    /**
+     * Every commitment from now on, from the one context: the home screen, the
+     * wrist and the widget all read this, so they cannot disagree about the day.
+     */
+    fun upcoming(ctx: com.jarvis.app.brain.JarvisContext): List<Commitment> =
+        (
+            upcoming(ctx.slots, ctx.reminders, ctx.deadlines, ctx.now, ctx.routine, ctx.place, ctx.changes, ctx.plan, today = ctx.routineToday) +
+                calendar(ctx.calendar, ctx.slots, ctx.now) + fuliza(ctx.money?.position, ctx.now)
+        ).sortedBy { it.start }
+
+    /**
+     * Fuliza owed, on the day Safaricom's own message says it is due: a deadline
+     * like any other, so the day and the week are planned knowing it. Nothing
+     * owed, or no date in the messages, is no deadline.
+     */
+    fun fuliza(position: com.jarvis.app.sensors.Position?, now: ZonedDateTime): List<Commitment> {
+        val owed = position?.fulizaOutstandingKes?.takeIf { it >= 0.01 } ?: return emptyList()
+        val due = position.fulizaDue?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return emptyList()
+        val at = due.atTime(23, 59).atZone(now.zone)
+        if (at.isBefore(now)) return emptyList()
+        return listOf(
+            Commitment(kind = Commitment.Kind.DEADLINE, title = "Repay Fuliza ${com.jarvis.app.sensors.Money.format(owed)}", start = at, end = null, venue = null, key = "fuliza:$due"),
+        )
+    }
+
+    /**
+     * His calendars' events as commitments: what someone else put in his day.
+     * A class his calendar repeats is left to the timetable; an all-day event
+     * sits on its day without hours, so it is never the thing "now".
+     */
+    fun calendar(events: List<com.jarvis.app.brain.CalendarEvent>, slots: List<CachedSlot>, now: ZonedDateTime): List<Commitment> =
+        com.jarvis.app.brain.CalendarEvents.relevant(events, slots, now).map { e ->
+            Commitment(
+                kind = Commitment.Kind.EVENT,
+                title = e.title.ifBlank { "(no title)" },
+                start = e.start,
+                end = if (e.allDay) null else e.end,
+                venue = e.location?.takeIf { it.isNotBlank() },
+                note = e.calendar,
+                key = "calendar:${e.id}:${e.start.toEpochSecond()}",
+                allDay = e.allDay,
+            )
+        }
 
     /** Every commitment from now on, soonest first. */
     fun upcoming(
@@ -206,8 +268,9 @@ object Headlines {
         home: String? = null,
         changes: List<ScheduleChangeRow> = emptyList(),
         plan: PlanInputs = PlanInputs(),
+        today: List<com.jarvis.app.sensors.RoutineItem>? = null,
     ): List<Commitment> =
-        (classes(slots, now, changes) + reminders(reminders, now) + deadlines(deadlines, now) + (routine?.let { routine(it, slots, now, home, plan, changes) } ?: emptyList()))
+        (classes(slots, now, changes) + reminders(reminders, now) + deadlines(deadlines, now) + (routine?.let { routine(it, slots, now, home, plan, changes, today) } ?: emptyList()))
             .sortedBy { it.start }
 
     /**
@@ -265,8 +328,15 @@ object Headlines {
      * "in 34 min" inside the hour and "at 13:00" beyond it. The consequence
      * is the same line [compose] writes: where, when to leave, what follows.
      */
+    /**
+     * The commitment every surface leads with: the one under way, else the next.
+     * One rule for the home screen, the wrist, the widget and the watch face.
+     */
+    fun lead(commitments: List<Commitment>, now: ZonedDateTime): Commitment? =
+        commitments.firstOrNull { it.isLive(now) } ?: commitments.firstOrNull { it.start.isAfter(now) }
+
     fun nextUp(commitments: List<Commitment>, now: ZonedDateTime, place: String?, leaveAt: ZonedDateTime? = null): NextUp {
-        val live = commitments.firstOrNull { it.isLive(now) }
+        val live = lead(commitments, now)?.takeIf { it.isLive(now) }
         if (live != null) {
             val day = live.start.withZoneSameInstant(now.zone).toLocalDate()
             val rest = commitments.filter { it.start.isAfter(now) }
@@ -313,6 +383,7 @@ object Headlines {
             Commitment.Kind.ROUTINE -> listOfNotNull(span, c.venue?.lowercase()?.replace('_', ' ')).joinToString(" · ")
             Commitment.Kind.REMINDER -> "Reminder"
             Commitment.Kind.DEADLINE -> "Due ${whenLabel(c.start, now)}"
+            Commitment.Kind.EVENT -> listOfNotNull(c.venue, if (c.allDay) "all day" else span).joinToString(" · ")
         }
     }
 
@@ -383,7 +454,7 @@ object Headlines {
         val until = now.toLocalDate().plusDays(days + 1)
         return commitments.filter {
             val day = it.start.withZoneSameInstant(now.zone).toLocalDate()
-            !day.isBefore(from) && day.isBefore(until) && (it.kind == Commitment.Kind.DEADLINE || it.kind == Commitment.Kind.REMINDER)
+            !day.isBefore(from) && day.isBefore(until) && (it.kind == Commitment.Kind.DEADLINE || it.kind == Commitment.Kind.REMINDER || it.kind == Commitment.Kind.EVENT)
         }
     }
 
@@ -430,6 +501,7 @@ object Headlines {
                     else next.note?.let { it.replaceFirstChar { c -> c.uppercase() } + "." } ?: ""
                 Commitment.Kind.DEADLINE -> "Due ${whenLabel(next.start, now)}."
                 Commitment.Kind.REMINDER -> ""
+                Commitment.Kind.EVENT -> next.venue?.let { "At $it." } ?: ""
             }
         val day = next.start.withZoneSameInstant(now.zone).toLocalDate()
         return listOf(first, thenLine(rest, day, now)).filter { it.isNotBlank() }.joinToString(" ")
@@ -442,14 +514,21 @@ object Headlines {
         return "Then " + sameDay.joinToString(", ") { "${lower(phrase(it))} at ${it.start.withZoneSameInstant(now.zone).format(CLOCK)}" } + "."
     }
 
-    /** "SUNDAY · 10:26 · HOSTEL" — the kicker above the headline. */
-    fun kicker(now: ZonedDateTime, place: String?): String =
+    /**
+     * "SUN 20 SEP · HOSTEL · GETTING READY" — the rail under the clock: the day,
+     * the place, what he is doing. The clock stands on its own line at the edge;
+     * this line has the width to itself, so nothing in it is cut short (v7 first
+     * rendered with the clock in it, and "Getting ready" read "GE…").
+     */
+    fun kicker(now: ZonedDateTime, place: String?, doing: String? = null): String =
         listOfNotNull(
-                now.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH).uppercase(Locale.ENGLISH),
-                now.format(CLOCK),
+                now.format(RAIL_DAY).uppercase(Locale.ENGLISH),
                 place?.uppercase(Locale.ROOT)?.replace('_', ' '),
+                doing?.takeIf { it.isNotBlank() }?.uppercase(Locale.ENGLISH),
             )
             .joinToString(" · ")
+
+    private val RAIL_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE dd MMM", Locale.ENGLISH)
 
     private val WORDS = listOf("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 

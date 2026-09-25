@@ -70,11 +70,18 @@ class AlarmService : Service() {
             ACTION_RING -> ring(intent)
             // He answered: the unanswered count starts over.
             ACTION_SNOOZE -> {
-                current?.getStringExtra(ReminderScheduler.EXTRA_ID)?.let { answered(it); log(EventType.REMINDER_SNOOZED, it, emptyMap(), "snoozed") }
-                snooze()
+                // Finding the phone is not a reminder: it is simply silenced, and not logged as one.
+                if (current?.getStringExtra(EXTRA_MODE) == MODE_FIND) {
+                    stop()
+                } else {
+                    current?.getStringExtra(ReminderScheduler.EXTRA_ID)?.let { answered(it); log(EventType.REMINDER_SNOOZED, it, emptyMap(), "snoozed") }
+                    snooze()
+                }
             }
             ACTION_STOP -> {
-                current?.getStringExtra(ReminderScheduler.EXTRA_ID)?.let { answered(it); log(EventType.REMINDER_DISMISSED, it, emptyMap(), "dismissed") }
+                if (current?.getStringExtra(EXTRA_MODE) != MODE_FIND) {
+                    current?.getStringExtra(ReminderScheduler.EXTRA_ID)?.let { answered(it); log(EventType.REMINDER_DISMISSED, it, emptyMap(), "dismissed") }
+                }
                 stop()
             }
             else -> stopSelf()
@@ -120,12 +127,13 @@ class AlarmService : Service() {
         runCatching { startActivity(AlarmActivity.pageIntent(this, id, mode, title, body, link)) }
         // The alarm's second voice: the wrist buzzes and says which — a phone in a
         // bag still reaches him, and the watch's play button dismisses it.
-        runCatching { (applicationContext as? JarvisApp)?.container?.wrist?.onAlarmRinging(com.jarvis.app.brain.Links.strip(title), body) }
+        if (mode != MODE_FIND) runCatching { (applicationContext as? JarvisApp)?.container?.wrist?.onAlarmRinging(com.jarvis.app.brain.Links.strip(title), body) }
 
         handler.removeCallbacksAndMessages(null)
-        handler.postDelayed({ timeout(id, mode) }, RING_MINUTES * 60_000L)
+        handler.postDelayed({ timeout(id, mode) }, if (mode == MODE_FIND) FIND_RING_MS else RING_MINUTES * 60_000L)
         Log.i(TAG, "ringing $id ($mode)")
-        log(EventType.REMINDER_SHOWN, id, mapOf("mode" to mode, "title" to title))
+        // Finding the phone is not a reminder: it stays out of the reminder answer rate.
+        if (mode != MODE_FIND) log(EventType.REMINDER_SHOWN, id, mapOf("mode" to mode, "title" to title))
     }
 
     private fun log(type: String, id: String, context: Map<String, Any?>, outcome: String? = null) {
@@ -135,6 +143,10 @@ class AlarmService : Service() {
 
     /** Ten minutes is enough: snooze an alarm and ring again, up to three times; then stop. */
     private fun timeout(id: String, mode: String) {
+        if (mode == MODE_FIND) {
+            stop()
+            return
+        }
         val count = (autoSnoozes[id] ?: 0) + 1
         autoSnoozes[id] = count
         if (mode == MODE_ALARM && count <= MAX_AUTO_SNOOZES) {
@@ -300,6 +312,9 @@ class AlarmService : Service() {
         const val EXTRA_MODE = "mode"
         const val MODE_ALARM = "alarm"
         const val MODE_WAKE = "wake"
+        /** The watch asked to find the phone: a minute of sound, no reminder bookkeeping. */
+        const val MODE_FIND = "find"
+        private const val FIND_RING_MS = 60_000L
         const val NOTIFICATION_ID = 0x414C
         const val RING_MINUTES = 10L
         const val MAX_AUTO_SNOOZES = 3

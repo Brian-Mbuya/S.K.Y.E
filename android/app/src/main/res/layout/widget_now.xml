@@ -19,7 +19,7 @@
             android:layout_height="wrap_content"
             android:fontFamily="monospace"
             android:text="+ "
-            android:textColor="#FF2E63"
+            android:textColor="#FF7A1A"
             android:textSize="11sp" />
 
         <TextView
@@ -31,7 +31,7 @@
             android:letterSpacing="0.18"
             android:maxLines="1"
             android:text="NEXT"
-            android:textColor="#A3A3B0"
+            android:textColor="#ABA197"
             android:textSize="10sp" />
 
         <TextView
@@ -40,7 +40,7 @@
             android:fontFamily="monospace"
             android:letterSpacing="0.12"
             android:text="JARVIS"
-            android:textColor="#6E6E7C"
+            android:textColor="#8A8076"
             android:textSize="9sp" />
     </LinearLayout>
 
@@ -52,7 +52,7 @@
         android:ellipsize="end"
         android:maxLines="1"
         android:text="Jarvis"
-        android:textColor="#F1F1F4"
+        android:textColor="#F5EEE7"
         android:textSize="22sp" />
 
     <TextView
@@ -62,7 +62,7 @@
         android:layout_marginTop="2dp"
         android:ellipsize="end"
         android:maxLines="2"
-        android:textColor="#FF5C87"
+        android:textColor="#FFA24D"
         android:textSize="13sp" />
 
     <TextView
@@ -74,6 +74,6 @@
         android:fontFamily="monospace"
         android:lineSpacingExtra="2dp"
         android:maxLines="3"
-        android:textColor="#A3A3B0"
+        android:textColor="#ABA197"
         android:textSize="11sp" />
 </LinearLayout>

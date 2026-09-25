@@ -54,6 +54,8 @@ HEADLINES: dict[str, str] = {
     "WAKE_UP": "Up",
     "WIND_DOWN": "Wind down",
     "CHARGE_OVERNIGHT": "Charger, for the night",
+    "CHARGE_BEFORE_LEAVING": "Charge before you go",
+    "CAT_AT_RISK": "Revision gap",
 }
 
 

@@ -5,8 +5,12 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
-/** How long a trip takes and how Jarvis knows: his own trips, or a default until there are enough. */
-data class TravelEstimate(val minutes: Int, val samples: Int, val basis: String) {
+/**
+ * How long a trip takes and how Jarvis knows: his own trips, or a default until
+ * there are enough. [spreadMinutes] is how much his trips vary (median absolute
+ * deviation), when they are what the estimate rests on.
+ */
+data class TravelEstimate(val minutes: Int, val samples: Int, val basis: String, val spreadMinutes: Int? = null) {
     val learned: Boolean
         get() = samples > 0
 }
@@ -58,12 +62,12 @@ object TravelTimeEstimator {
         val pair = history.filter { PlaceAreas.area(it.fromPlace) == fromArea && PlaceAreas.area(it.toPlace) == toArea && it.minutes in 1..180 }
         val recent = at.toInstant().toEpochMilli() - RECENT_DAYS * 86_400_000L
         fun weighted(rows: List<TravelRow>): List<Int> = rows.flatMap { r -> if (r.departedAt >= recent) listOf(r.minutes, r.minutes) else listOf(r.minutes) }
-        fun capped(minutes: Int, samples: Int, basis: String): TravelEstimate =
+        fun capped(minutes: Int, samples: Int, basis: String, spread: Int): TravelEstimate =
             if (minutes > ceiling) TravelEstimate(prior ?: ceiling, samples, if (prior != null) "map (your log read ${minutes} min)" else "capped (your log read ${minutes} min)")
-            else TravelEstimate(minutes, samples, basis)
+            else TravelEstimate(minutes, samples, basis, spread)
         val slot = pair.filter { it.dayOfWeek == at.dayOfWeek.value && kotlin.math.abs(it.hour - at.hour) <= 1 }
-        if (slot.size >= MIN_SAMPLES_FOR_SLOT) return capped(median(weighted(slot)), slot.size, "same day and hour")
-        if (pair.size >= MIN_SAMPLES_FOR_PAIR) return capped(median(weighted(pair)), pair.size, "your trips")
+        if (slot.size >= MIN_SAMPLES_FOR_SLOT) return capped(median(weighted(slot)), slot.size, "same day and hour", Forecasts.mad(slot.map { it.minutes }))
+        if (pair.size >= MIN_SAMPLES_FOR_PAIR) return capped(median(weighted(pair)), pair.size, "your trips", Forecasts.mad(pair.map { it.minutes }))
         if (prior != null) return TravelEstimate(prior, 0, "map")
         return TravelEstimate(DEFAULT_MINUTES[fromArea to toArea] ?: FALLBACK_MINUTES, 0, "default")
     }

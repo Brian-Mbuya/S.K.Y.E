@@ -2,7 +2,7 @@
 <resources>
     <!-- The window theme only; Compose (Material 3) draws the actual UI. -->
     <style name="Theme.Jarvis" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#FF060609</item>
+        <item name="android:windowBackground">#FF070605</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>

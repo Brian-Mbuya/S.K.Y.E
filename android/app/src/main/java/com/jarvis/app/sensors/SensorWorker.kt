@@ -66,6 +66,9 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     override suspend fun doWork(): Result {
         val app = applicationContext as JarvisApp
         val container = app.container
+        // First, before this tick writes its heartbeat: is anything broken, and did the
+        // last recoveries work? (§20 — bounded, logged, escalated only when it fails.)
+        SelfHealing.run(applicationContext, container, SelfHealing.FROM_WORKER)
         val store = container.sensors
         val db = container.database
         val now = Instant.now()
@@ -159,36 +162,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
             for (trip in TravelTimeEstimator.transitions(log, ZonedDateTime.now().zone, after)) db.travelDao().put(trip)
 
-            // --- prediction loop (§5): a next-place guess is made, then judged. -----------
-            val sixHours = nowMs - 6 * 60 * 60_000L
-            suspend fun lastVerdictAt(): Long =
-                maxOf(
-                    db.eventDao().ofType(EventType.PREDICTION_CONFIRMED, sixHours).lastOrNull()?.at ?: 0L,
-                    db.eventDao().ofType(EventType.PREDICTION_WRONG, sixHours).lastOrNull()?.at ?: 0L,
-                )
-            val lastPred = db.eventDao().ofType(EventType.PREDICTION_CREATED, sixHours).lastOrNull()
-            val openPrediction = lastPred != null && lastPred.refId != null && lastPred.at > lastVerdictAt()
-            // Reality met the guess: record the verdict, once, on arrival.
-            if (openPrediction && previousPlace?.first != place && place != null) {
-                val correct = com.jarvis.app.brain.Predictor.wasCorrect(lastPred!!.refId!!, place)
-                EventLog.record(
-                    db,
-                    if (correct) EventType.PREDICTION_CONFIRMED else EventType.PREDICTION_WRONG,
-                    place,
-                    mapOf("predicted" to lastPred.refId, "actual" to place),
-                    at = nowMs,
-                )
-            }
-            // No guess standing? Make one from the observed transition history.
-            if (place != null && (!openPrediction || previousPlace?.first != place)) {
-                val history = db.readingDao().since("place", nowMs - 30L * 24 * 60 * 60_000L).mapNotNull { row ->
-                    runCatching { kotlinx.serialization.json.Json.parseToJsonElement(row.json) as JsonObject }.getOrNull()?.get("place")?.jsonPrimitive?.content?.let { row.at to it }
-                }
-                val guess = com.jarvis.app.brain.Predictor.nextPlace(com.jarvis.app.brain.Predictor.transitions(history), place, ZonedDateTime.now())
-                if (guess != null && !guess.place.equals(place, ignoreCase = true)) {
-                    EventLog.record(db, EventType.PREDICTION_CREATED, guess.place, mapOf("from" to place, "confidence" to guess.confidence, "samples" to guess.samples), at = nowMs)
-                }
-            }
+            // Predictions are made and judged after the context is built (PredictionLedger, below).
         }
         var screenOn: Boolean? = null
         var screenOnMinutes: Int? = null
@@ -253,54 +227,133 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             com.jarvis.app.watch.WatchLinkService.hud(applicationContext, title, text)
         }
         runCatching { com.jarvis.app.surfaces.Surfaces.publish(applicationContext, ctx) }
+        // The face, kept current so a share is always today's.
+        runCatching { com.jarvis.app.watch.WatchFaceRenderer.refresh(applicationContext, com.jarvis.app.brain.WatchFace.model(ctx)) }
+        // Ask the watch for a reading only when it would settle something (§14).
+        runCatching {
+            val plan =
+                com.jarvis.app.brain.WatchSampling.plan(
+                    com.jarvis.app.brain.SamplingFacts(
+                        nowMs = nowMs,
+                        presence = ctx.watchPresence.value,
+                        watchBatteryPct = ctx.watch.batteryPct,
+                        heartRateAt = ctx.watch.heartRateAt,
+                        lastRequestAt = container.watch.lastHrRequestAt,
+                        assessment = ctx.assessment,
+                        gymLive = ctx.gymLive,
+                        gymConfirmed = ctx.interventions.any { it.type == com.jarvis.app.brain.Intervention.TYPE_ROUTINE && it.outcome == "in_progress" },
+                        screenOn = ctx.screenOn,
+                    ),
+                )
+            if (plan.requestHeartRate) {
+                container.watch.requestHeartRate()
+                Log.i(TAG, "asked the watch for a pulse: ${plan.reason}")
+            }
+        }
+        // --- the policy's evidence: what became of everything Jarvis said -----------
+        // Every interruption is an experiment (brain/Outcomes.kt); how often each kind
+        // lands at this hour, in this attention state, is read off the log, and the
+        // policy holds an ordinary thing back when it usually lands badly now.
+        val learning =
+            com.jarvis.app.brain.ResponseModel.EVENT_TYPES.flatMap { type ->
+                runCatching { db.eventDao().ofType(type, nowMs - 45L * 24 * 60 * 60_000L) }.getOrDefault(emptyList())
+            }
+        val episodes = com.jarvis.app.brain.ResponseModel.episodes(learning, zoned.zone, nowMs)
+        val recentInterruptions =
+            learning.count { (it.type == EventType.INTERVENTION_SHOWN || it.type == EventType.JARVIS_SPOKE) && nowMs - it.at in 0..com.jarvis.app.brain.Policy.DENSITY_WINDOW_MS }
+        val daypart = com.jarvis.app.brain.Predictor.daypart(zoned.toLocalTime())
+        fun weigh(p: com.jarvis.app.brain.Proposal) =
+            com.jarvis.app.brain.Policy.decide(p, ctx.attention, com.jarvis.app.brain.ResponseModel.landRate(episodes, p.kind, zoned.hour, daypart, ctx.attention.value), recentInterruptions)
+        val attentionName = ctx.attention.value.name
+
         val history = db.decisionDao().spokenSince(nowMs - 31L * 24 * 60 * 60_000L)
         val decision = LocalJarvis.decide(situation, history)
+        // The rules say what may be said; the policy says whether now is the moment.
+        // A held nudge stays a card on the screen (the pull) and is weighed again
+        // next tick; only the push waits.
+        val nudgeVerdict = if (decision.speaks) weigh(com.jarvis.app.brain.Deliveries.proposal(decision)) else null
+        val pushed = decision.speaks && nudgeVerdict?.acts == true
         db.decisionDao().put(
             DecisionRow(
                 id = decision.id,
                 at = nowMs,
                 action = decision.action,
                 reasons = decision.reasons.joinToString("\n"),
-                spoke = decision.speaks,
-                suppressedBy = decision.suppressedBy,
+                spoke = pushed,
+                suppressedBy = if (decision.speaks && !pushed) "held:${nudgeVerdict?.reason ?: "policy"}" else decision.suppressedBy,
                 urgent = decision.urgent,
                 response = null,
                 synced = false,
             )
         )
-        if (decision.speaks) {
+        if (pushed) {
             NudgeNotifier.show(applicationContext, decision.id, decision.action, decision.reasons, decision.urgent)
-            EventLog.record(db, EventType.JARVIS_SPOKE, decision.id, mapOf("action" to decision.action, "urgent" to decision.urgent), at = nowMs)
+            // The wrist hears what the phone says (the wake alarm buzzes it on its own).
+            if (decision.action != "WAKE_UP") {
+                runCatching { container.watch.tell(NudgeNotifier.TITLES[decision.action] ?: decision.action, decision.reasons.firstOrNull().orEmpty()) }
+            }
+            EventLog.record(db, EventType.JARVIS_SPOKE, decision.id, mapOf("action" to decision.action, "urgent" to decision.urgent, "attention" to attentionName, "why" to nudgeVerdict?.reason), at = nowMs)
         }
         db.decisionDao().prune(nowMs - 45L * 24 * 60 * 60_000L)
 
         // --- the interventions: one state, one text, everywhere ---------------------
         val interventionDao = db.interventionDao()
         val liveIds = ctx.interventions.map { it.id }.toSet()
+        // Anything held this tick is weighed again in minutes, not at the next quarter-hour.
+        var heldAnything = decision.speaks && !pushed
+        val classEntered = mutableMapOf<String, com.jarvis.app.brain.ClassState>()
+        // When he really left (Activity Recognition's start of motion), for a class now TRAVELLING.
+        val classLeftAt = mutableMapOf<String, Long>()
+        val motion = runCatching { store.motion.first() }.getOrNull()
         for (intervention in ctx.interventions) {
             val existing = interventionDao.byId(intervention.id)
             val result = InterventionEngine.reconcile(intervention, existing, zoned)
             if (existing?.status != intervention.status) {
-                val type = if (intervention.type == com.jarvis.app.brain.Intervention.TYPE_BUDGET) EventType.BUDGET_BAND else EventType.CLASS_STATE
-                EventLog.record(db, type, intervention.id, mapOf("state" to intervention.status, "place" to ctx.place, "level" to result.row.level), outcome = intervention.outcome, at = nowMs)
+                if (intervention.type == com.jarvis.app.brain.Intervention.TYPE_CLASS) {
+                    runCatching { com.jarvis.app.brain.ClassState.valueOf(intervention.status) }.getOrNull()?.let { classEntered[intervention.id] = it }
+                }
+                // Each kind of intervention logs under its own type: gym and brief states
+                // were written as CLASS_STATE until 2026-09-24 and counted as classes.
+                val type =
+                    when (intervention.type) {
+                        com.jarvis.app.brain.Intervention.TYPE_BUDGET -> EventType.BUDGET_BAND
+                        com.jarvis.app.brain.Intervention.TYPE_CLASS -> EventType.CLASS_STATE
+                        else -> EventType.INTERVENTION_STATE
+                    }
+                // "start" makes each row self-describing for the habits (Forecasts.startOf).
+                val left =
+                    if (type == EventType.CLASS_STATE && intervention.status == com.jarvis.app.brain.ClassState.TRAVELLING.name) {
+                        com.jarvis.app.brain.Forecasts.leftAt(nowMs, previousPlace?.second, motion).also { classLeftAt[intervention.id] = it.first }
+                    } else null
+                EventLog.record(
+                    db, type, intervention.id,
+                    mapOf(
+                        "state" to intervention.status, "place" to ctx.place, "level" to result.row.level, "start" to intervention.startsAt?.toInstant()?.toEpochMilli(),
+                        "leftAt" to left?.first, "leftBasis" to left?.second,
+                    ),
+                    outcome = intervention.outcome, at = nowMs,
+                )
             }
             interventionDao.put(result.row)
-            if (result.notify) {
-                // Attention gate (§9): earn the interrupt against what he is doing.
-                if (com.jarvis.app.brain.Interruptions.ok(result.intervention, ctx.assessment)) {
-                    InterventionNotifier.show(applicationContext, result.intervention)
-                    EventLog.record(db, EventType.INTERVENTION_SHOWN, intervention.id, mapOf("level" to result.row.level, "status" to intervention.status), at = nowMs)
-                    runCatching { container.watch.show(result.intervention) }
-                } else {
-                    EventLog.record(
-                        db,
-                        EventType.INTERVENTION_SUPPRESSED,
-                        intervention.id,
-                        mapOf("reason" to com.jarvis.app.brain.Interruptions.reason(ctx.assessment), "level" to result.row.level),
-                        outcome = "made_irrelevant_by_context",
-                        at = nowMs,
-                    )
-                }
+            // Attention (§9): the push must be earned against what he is doing, what
+            // tends to land now and how much has been said lately. Held means owed.
+            val owed = result.intervention.speaks && !result.notify && com.jarvis.app.brain.Deliveries.owed(db.eventDao().about(intervention.id), intervention.status)
+            val delivery =
+                com.jarvis.app.brain.Deliveries.decide(result, owed) { weigh(com.jarvis.app.brain.Deliveries.proposal(result.intervention, ctx.assessment)) }
+            if (delivery.verdict?.verdict == com.jarvis.app.brain.Verdict.WAIT) heldAnything = true
+            if (delivery.notify) {
+                InterventionNotifier.show(applicationContext, result.intervention)
+                runCatching { container.watch.show(result.intervention) }
+            }
+            delivery.record?.let { type ->
+                EventLog.record(
+                    db,
+                    type,
+                    intervention.id,
+                    mapOf("level" to result.row.level, "status" to intervention.status, "attention" to attentionName, "why" to delivery.verdict?.reason),
+                    outcome = if (type == EventType.INTERVENTION_SUPPRESSED) "made_irrelevant_by_context" else null,
+                    at = nowMs,
+                )
             }
             if (result.cancel) InterventionNotifier.cancel(applicationContext, intervention.id)
         }
@@ -312,6 +365,37 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
         }
         interventionDao.prune(nowMs - 30L * 24 * 60 * 60_000L)
+
+        // --- predictions, made then judged (§5): the next place, and the class's -------
+        // departure and arrival. Each kind is judged by its own rule, so accuracy is
+        // measurable per kind and a prediction never touches a fact.
+        runCatching {
+            val predictionLog =
+                listOf(EventType.PREDICTION_CREATED, EventType.PREDICTION_CONFIRMED, EventType.PREDICTION_WRONG).flatMap { db.eventDao().ofType(it, nowMs - 24L * 60 * 60_000L) }
+            val entries = mutableListOf<com.jarvis.app.brain.LedgerEntry>()
+            if (place != null) entries += com.jarvis.app.brain.PredictionLedger.placeStep(predictionLog, previousPlace?.first, place) { ctx.nextPlace }
+            ctx.nextClass?.let { cls ->
+                val entered = classEntered[cls.id]
+                val arrivedAt =
+                    if (entered == com.jarvis.app.brain.ClassState.ARRIVED || entered == com.jarvis.app.brain.ClassState.IN_CLASS) {
+                        db.eventDao().ofType(EventType.ARRIVED_PLACE, cls.departedAt ?: (nowMs - 3 * 60 * 60_000L)).firstOrNull { com.jarvis.app.brain.PlaceAreas.onCampus(it.refId) }?.at
+                    } else null
+                entries += com.jarvis.app.brain.PredictionLedger.classStep(cls, entered, predictionLog, nowMs, arrivedAt, departedAt = classLeftAt[cls.id])
+            }
+            // What comes after the latest session, judged when the next one begins.
+            entries += com.jarvis.app.brain.PredictionLedger.activityStep(predictionLog, ctx.sessions.filter { it.start <= nowMs }.maxByOrNull { it.start }) { ctx.nextActivity }
+            for (e in entries) EventLog.record(db, e.type, e.refId, e.context, at = nowMs + e.offsetMs)
+        }
+        // --- a recurring block, judged once its day is done (§5.5) ------------------------
+        runCatching {
+            ctx.revision?.let { r ->
+                com.jarvis.app.brain.Recurring.verdict(r, nowMs)?.let { (ref, verdict) ->
+                    if (db.eventDao().ofType(EventType.BLOCK_JUDGED, nowMs - 36L * 60 * 60_000L).none { it.refId == ref }) {
+                        EventLog.record(db, EventType.BLOCK_JUDGED, ref, verdict, outcome = if (r.seen != null) "seen" else "not_seen", at = nowMs)
+                    }
+                }
+            }
+        }
         EventLog.prune(db, nowMs)
 
         // The next moment the routine or the timetable cares about, to the minute.
@@ -329,7 +413,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 if (zoned.isAfter(start)) gymTicks += zoned.plusMinutes(InterventionEngine.NAG_MINUTES)
             }
         }
-        RoutineAlarms.schedule(applicationContext, RoutineAlarms.next(situation, decision, ScheduleEngine.ticks(ctx.nextClass, zoned) + gymTicks))
+        val recheck = listOfNotNull(com.jarvis.app.brain.Deliveries.recheckAt(heldAnything, zoned))
+        RoutineAlarms.schedule(applicationContext, RoutineAlarms.next(situation, decision, ScheduleEngine.ticks(ctx.nextClass, zoned) + gymTicks + recheck))
         container.ticks.value = nowMs
         Log.i(TAG, "tick done: ${decision.action} · ${ctx.state} · ${ctx.interventions.joinToString { "${it.type}:${it.status}" }.ifBlank { "no interventions" }}")
 
@@ -341,7 +426,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 val auth = "Bearer $token"
                 container.outbox.drain(api, auth)
                 syncDecisions(container, api, auth)
-                uploadBrain(container, api, auth, ctx, nowMs)
+                uploadBrain(container, api, auth, ctx, nowMs, episodes)
             }
         } catch (e: Exception) {
             Log.i(TAG, "readings queued, server unreachable: ${e.message}")
@@ -357,14 +442,59 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
      * interventions, the alerts it would show, the money, the watch, the
      * sync state — so it can be read and debugged from the Dell.
      */
-    private suspend fun uploadBrain(container: AppContainer, api: com.jarvis.app.data.remote.JarvisApi, auth: String, ctx: com.jarvis.app.brain.JarvisContext, nowMs: Long) {
+    private suspend fun uploadBrain(
+        container: AppContainer,
+        api: com.jarvis.app.data.remote.JarvisApi,
+        auth: String,
+        ctx0: com.jarvis.app.brain.JarvisContext,
+        nowMs: Long,
+        episodes: List<com.jarvis.app.brain.Episode>,
+    ) {
         val store = container.sensors
         val last = store.brainUploadAt() ?: 0L
         if (nowMs - last < 55 * 60_000L) return
         val db = container.database
+        // Memory for the boundary: the habits, what lands, and how his days relate (§21, §22).
+        val ctx =
+            runCatching {
+                val classLog = db.eventDao().ofType(EventType.CLASS_STATE, nowMs - 120L * 24 * 60 * 60_000L)
+                val stateLog = db.eventDao().ofType(EventType.INTERVENTION_STATE, nowMs - 120L * 24 * 60 * 60_000L)
+                val departures = com.jarvis.app.brain.Forecasts.departures(classLog) { row -> com.jarvis.app.brain.Forecasts.startOf(row, ctx0.slots, ctx0.now.zone) }
+                val nights = runCatching { store.healthSnapshot.first()?.nights }.getOrNull().orEmpty()
+                val ledger = if (store.isEnabled(Sensor.MPESA)) runCatching { db.ledgerDao().since(nowMs - 120L * 24 * 60 * 60_000L) }.getOrDefault(emptyList()) else emptyList()
+                val associations =
+                    com.jarvis.app.brain.Associations.find(
+                        com.jarvis.app.brain.Associations.features(
+                            nights, classLog + stateLog, departures, ctx0.now.zone, ctx0.now.toLocalDate(),
+                            ledger = ledger, oneOffAbove = ctx0.budgets.dailyKes * Money.ONE_OFF_MULTIPLE,
+                        ),
+                    )
+                ctx0.copy(memory = com.jarvis.app.brain.Memory.beliefs(ctx0, departures, episodes, associations))
+            }.getOrDefault(ctx0)
         val clock = java.time.format.DateTimeFormatter.ofPattern("EEE HH:mm", java.util.Locale.ENGLISH)
         fun s(v: String?) = v?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull
         val decisions = runCatching { db.decisionDao().since(nowMs - 24 * 60 * 60_000L) }.getOrDefault(emptyList())
+        suspend fun newest(source: String): Long? = runCatching { db.readingDao().since(source, nowMs - 24 * 60 * 60_000L).maxOfOrNull { it.at } }.getOrNull()
+        val placeAccuracy = ctx.predictionAccuracy.firstOrNull { it.kind == com.jarvis.app.brain.PredictionKind.PLACE }
+        val healthLines =
+            com.jarvis.app.brain.Diagnostics.report(
+                now = nowMs,
+                placeAt = ctx.placeAt,
+                screenAt = newest("screen"),
+                batteryAt = newest("device"),
+                watchConnected = ctx.watch.connected,
+                watchSeenAt = com.jarvis.app.brain.WatchFusion.lastEvidenceAt(ctx.watch),
+                lastSyncAt = runCatching { db.syncStateDao().get(com.jarvis.app.data.local.SyncDomain.OUTBOX)?.lastSuccessAt }.getOrNull(),
+                eventCount = runCatching { db.eventDao().count() }.getOrDefault(0),
+                predictionCorrect = placeAccuracy?.right ?: 0,
+                predictionTotal = placeAccuracy?.total ?: 0,
+            ).map { "${it.system}: ${it.status}" }
+        val recoveryLines =
+            listOf(EventType.RECOVERY_ATTEMPTED, EventType.RECOVERY_VERIFIED, EventType.RECOVERY_FAILED, EventType.RECOVERY_ESCALATED, EventType.RECOVERY_CLEARED)
+                .flatMap { t -> runCatching { db.eventDao().ofType(t, nowMs - 24 * 60 * 60_000L) }.getOrDefault(emptyList()) }
+                .sortedBy { it.at }
+                .takeLast(20)
+                .map { "${java.time.Instant.ofEpochMilli(it.at).atZone(ctx.now.zone).format(clock)} ${it.type} ${it.refId ?: ""} ${it.context ?: ""}" }
         val debug =
             JsonObject(
                 mapOf(
@@ -388,6 +518,9 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     "travelPriors" to JsonObject(ctx.travelPriors.entries.associate { (k, v) -> "${k.first}->${k.second}" to JsonPrimitive(v) }),
                     "nextClassTravel" to s(ctx.nextClass?.let { "${it.code} ${it.state} leave ${it.leaveAt.format(clock)} (${it.travel.minutes}m, ${it.travel.basis})" }),
                     "money" to s(ctx.money?.let { "week ${it.week.spentKes} of ${it.week.budgetKes} (${"%.2f".format(it.week.elapsed)} of the week), today ${it.today.spentKes}, balance ${it.position.balanceKes}, fuliza ${it.position.fulizaOutstandingKes}" }),
+                    // Is the machinery working (Diagnostics), and what did the watchdog do about it?
+                    "health" to kotlinx.serialization.json.JsonArray(healthLines.map { JsonPrimitive(it) }),
+                    "recoveries" to kotlinx.serialization.json.JsonArray(recoveryLines.map { JsonPrimitive(it) }),
                 )
             )
         val snapshot = JsonObject(ctx.toJson() + ("debug" to debug))
@@ -453,13 +586,17 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 DecisionsBatchIn(
                     decisions =
                         pending.map {
+                            // A nudge the attention policy held is silence to the Dell — DO_NOTHING
+                            // with the gate named, its convention — and says what was held and why.
+                            val held = !it.spoke && it.action != LocalJarvis.DO_NOTHING
+                            val reasons = it.reasons.split('\n').filter { r -> r.isNotBlank() }
                             DecisionIn(
                                 id = it.id,
                                 at = Instant.ofEpochMilli(it.at).toString(),
-                                action = it.action,
-                                reasons = it.reasons.split('\n').filter { r -> r.isNotBlank() },
+                                action = if (held) LocalJarvis.DO_NOTHING else it.action,
+                                reasons = if (held) listOf("withheld ${it.action}: ${it.suppressedBy?.removePrefix("held:") ?: "policy"}") + reasons else reasons,
                                 spoke = it.spoke,
-                                suppressedBy = it.suppressedBy,
+                                suppressedBy = if (held) "attention" else it.suppressedBy,
                                 urgent = it.urgent,
                                 response = it.response,
                             )
