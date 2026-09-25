@@ -5,7 +5,9 @@ name: Screens
 # with no device, so this is how a change to it gets seen before a phone does.
 #
 # Runs only for a push whose commit message says [screens]; the pictures come
-# back as one commit on the same branch, marked [skip ci].
+# back as one commit on the same branch whose message tells CI not to run again.
+# (GitHub honours that marker anywhere in a message, so a commit that asks for
+# screens must not quote it.)
 on:
   push:
     branches: ["claude/**"]
@@ -29,13 +31,17 @@ jobs:
           java-version: "17"
           cache: gradle
 
+      # A screen that fails to draw must not cost the ones that drew.
       - name: Render the screens
+        id: render
+        continue-on-error: true
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon testDebugUnitTest -Pscreens --tests 'com.jarvis.app.screens.*'
 
       - name: Keep them with the design
         run: |
+          if ! ls app/build/screens/*.png >/dev/null 2>&1; then echo "nothing was drawn"; exit 0; fi
           mkdir -p ../docs/design/screens
           cp app/build/screens/*.png ../docs/design/screens/
           cd ..
@@ -49,4 +55,18 @@ jobs:
             git pull --rebase origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0
             sleep $((i * 5))
           done
+          exit 1
+
+      - name: Say which screens failed, and why
+        if: steps.render.outcome == 'failure'
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for path in glob.glob("app/build/test-results/testDebugUnitTest/*.xml"):
+              for case in ET.parse(path).getroot().iter("testcase"):
+                  for bad in list(case.findall("failure")) + list(case.findall("error")):
+                      print("::group::" + case.get("name"))
+                      print((bad.text or bad.get("message") or "")[:6000])
+                      print("::endgroup::")
+          PY
           exit 1

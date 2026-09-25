@@ -1,11 +1,11 @@
 package com.jarvis.app.screens
 
 import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.createComposeRule
+import android.graphics.Canvas
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import com.jarvis.app.brain.FaceModel
 import com.jarvis.app.brain.InterventionAction
@@ -46,7 +46,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w390dp-h844dp-xxhdpi", application = android.app.Application::class)
 class ScreensTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val out = File(System.getProperty("jarvis.screens.dir") ?: "build/screens").apply { mkdirs() }
 
@@ -54,14 +54,31 @@ class ScreensTest {
         File(out, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /**
+     * The clock is left to run: Compose holds an infinite animation (the ring's
+     * breath) at its start in a test, so the picture is still anyway — and a
+     * frozen clock never lets a frame be drawn.
+     */
     private fun render(name: String, state: HomeUiState, systems: List<SystemItem> = emptyList(), before: () -> Unit = {}) {
-        // The ring breathes; a still clock gives a still picture.
-        compose.mainClock.autoAdvance = false
         compose.setContent { JarvisTheme { HomeContent(state, systems, HomeActions()) } }
-        compose.mainClock.advanceTimeBy(600)
+        compose.waitForIdle()
         before()
-        compose.mainClock.advanceTimeBy(600)
-        save(name, compose.onRoot().captureToImage().asAndroidBitmap())
+        compose.waitForIdle()
+        save(name, draw(compose.activity.window.decorView))
+    }
+
+    /**
+     * The window drawn straight onto a bitmap. Compose's own captureToImage waits
+     * for a frame-commit callback that Robolectric never sends (compose-ui-test
+     * 1.7; later versions skip the wait under Robolectric) and times out.
+     */
+    private fun draw(view: View): Bitmap {
+        if (view.width == 0 || view.height == 0) {
+            val metrics = view.resources.displayMetrics
+            view.measure(View.MeasureSpec.makeMeasureSpec(metrics.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(metrics.heightPixels, View.MeasureSpec.EXACTLY))
+            view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+        }
+        return Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
     }
 
     private val classSoon =
@@ -105,12 +122,19 @@ class ScreensTest {
             placeTile = PlaceTile("HOSTEL", 12, "wifi"),
         )
 
+    private val calendarAsk = listOf(SystemItem("calendar", "Your calendars", "So your Google Calendar events count as commitments."))
+
     @Test
-    fun `home, a class soon`() = render("home-class-soon", classSoon, listOf(SystemItem("calendar", "Your calendars", "So your Google Calendar events count as commitments.")))
+    fun `home, a class soon`() = render("home-class-soon", classSoon, calendarAsk)
+
+    /** The same state on a tall screen: everything under the core at once, for the design review. */
+    @Test
+    @Config(qualifiers = "w390dp-h1400dp-xxhdpi")
+    fun `home, a class soon, the whole scroll`() = render("home-class-soon-full", classSoon, calendarAsk)
 
     @Test
     fun `home, needs you opened`() =
-        render("home-needs-you", classSoon, listOf(SystemItem("calendar", "Your calendars", "So your Google Calendar events count as commitments."))) {
+        render("home-needs-you", classSoon, calendarAsk) {
             compose.onNodeWithText("NEEDS YOU · 2").performClick()
         }
 
