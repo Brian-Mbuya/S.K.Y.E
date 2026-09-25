@@ -5,6 +5,7 @@ wireless build. Add a new `## ` heading above it when you start the next change
 set; keep entries short and user-facing.
 
 ## The loop (2026-09-24)
+- A new look — techy orange. The home screen leads with one ring around the one thing that matters now: its countdown, where, and what to do. Everything else is small at the edge or a tap away: one "Jarvis noticed" line, one NEEDS YOU line for decisions and settings, the next few things today.
 - Jarvis picks its moment: nothing ordinary interrupts a class, a call, a game or sleep, and what it held back comes once you are free — it is not lost.
 - It learns what works: every alert is scored by what you did next, and alerts that usually go unheard at a given hour wait for a better one.
 - "Get ready" comes earlier if you usually leave late for that class, says when you usually set off, and gets louder if your usual time passes and you are still home.

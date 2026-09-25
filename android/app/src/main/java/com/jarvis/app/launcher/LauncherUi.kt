@@ -54,7 +54,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.theme.JarvisType
-import com.jarvis.app.ui.theme.brackets
 
 /**
  * The dock: his five apps (pinned, or his most used until he pins), and the
@@ -73,11 +72,12 @@ fun Dock(apps: List<AppEntry>, onOpen: (AppEntry) -> Unit, onDrawer: () -> Unit)
             AppIcon(app, size = 44, modifier = Modifier.clickable { onOpen(app) })
         }
         repeat((AppCatalog.DOCK_SIZE - apps.size).coerceAtLeast(0)) { Spacer(Modifier.size(44.dp)) }
+        // Every app: the same rounded square as the icons, outlined in the accent (v7).
         Box(
-            Modifier.size(44.dp).brackets(JarvisColors.Accent, len = 9.dp).clickable { onDrawer() },
+            Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, JarvisColors.AccentDeep, RoundedCornerShape(12.dp)).clickable { onDrawer() },
             contentAlignment = Alignment.Center,
         ) {
-            Text("+", fontSize = 22.sp, fontFamily = JarvisType.Data, color = JarvisColors.Accent)
+            Text("⋯", fontSize = 20.sp, color = JarvisColors.Accent)
         }
     }
 }
