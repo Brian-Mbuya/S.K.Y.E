@@ -273,7 +273,11 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 .toMap()
         val interventions =
             rhythm.map { InterventionEngine.forAdjustment(it) } +
-            proposed.map { InterventionEngine.forChange(it) } +
+            // A change is as loud as its class is near; the day's classes include the extra ones he accepted.
+            proposed.map { row ->
+                val day = runCatching { java.time.LocalDate.parse(row.date) }.getOrNull()
+                InterventionEngine.forChange(row, now, day?.let { ClassChanges.apply(slots, it, changes) } ?: slots)
+            } +
             listOfNotNull(
                 InterventionEngine.forBrief(partial),
                 nextClass?.let { InterventionEngine.forClass(it, resolved?.place, now, confirmations[it.id]) },

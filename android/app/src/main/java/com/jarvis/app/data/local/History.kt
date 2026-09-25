@@ -194,8 +194,9 @@ interface ScheduleChangeDao {
     @Query("SELECT * FROM schedule_changes WHERE status = 'accepted' AND date >= :fromDate ORDER BY date")
     suspend fun accepted(fromDate: String): List<ScheduleChangeRow>
 
-    @Query("SELECT * FROM schedule_changes WHERE unit = :unit AND kind = :kind AND date = :date AND status != 'ignored' LIMIT 1")
-    suspend fun same(unit: String, kind: String, date: String): ScheduleChangeRow?
+    /** Every live word about this unit, kind and day — a later one can differ from the first. */
+    @Query("SELECT * FROM schedule_changes WHERE unit = :unit AND kind = :kind AND date = :date AND status != 'ignored'")
+    suspend fun allSame(unit: String, kind: String, date: String): List<ScheduleChangeRow>
 
     @Query("SELECT * FROM schedule_changes WHERE id = :id") suspend fun byId(id: Long): ScheduleChangeRow?
 

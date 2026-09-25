@@ -89,7 +89,11 @@ object MessageIntake {
             memory.add(heard(id, line, MessageReader.Kind.NOISE, ""), nowMs)
             return Result(emptyList(), emptyList())
         }
-        val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+        // The timetable with the extra classes he accepted, so a word about one of those finds its day.
+        val slots =
+            runCatching { db.academicDao().slots() }.getOrDefault(emptyList()).let { timetable ->
+                ClassChanges.withExtras(timetable, runCatching { db.scheduleChangeDao().accepted(today.toString()) }.getOrDefault(emptyList()), today)
+            }
         val courses = runCatching { db.academicDao().courses() }.getOrDefault(emptyList())
         val units = (courses.map { it.code } + slots.map { it.courseCode }).map { it.uppercase(Locale.ROOT) }.toSet()
         val history = if (pasted) emptyList() else memory.conversation(line.convo, nowMs - HISTORY_MS).map { MessageReader.Line(it.convoTitle, it.sender, it.text, it.at, it.group) }
