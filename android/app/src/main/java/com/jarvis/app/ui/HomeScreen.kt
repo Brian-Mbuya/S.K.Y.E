@@ -354,6 +354,7 @@ fun HomeContent(state: HomeUiState, systems: List<SystemItem>, actions: HomeActi
     var aheadOpen by remember { mutableStateOf(false) }
     var heardOpen by remember { mutableStateOf(false) }
     var weekOpen by remember { mutableStateOf(false) }
+    var costsOpen by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().background(if (translucent) Color.Transparent else JarvisColors.Background).dotMatrix()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
@@ -386,6 +387,9 @@ fun HomeContent(state: HomeUiState, systems: List<SystemItem>, actions: HomeActi
 
             // Sunday evening: the week just gone, one line; the review a tap under it.
             state.week?.let { WeekLine(it, open = weekOpen) { weekOpen = !weekOpen } }
+
+            // What his choices are costing him (2026-09-28): measured, with what each rests on.
+            if (state.costs.isNotEmpty()) CostsLine(state.costs, open = costsOpen) { costsOpen = !costsOpen }
 
             // TODAY — the next few, the rest a tap away.
             Section("TODAY", trailing = if (state.today.size > TODAY_SHOWN && !dayOpen) "+${state.today.size - TODAY_SHOWN}" else "")
@@ -787,6 +791,42 @@ internal fun NeedsYouLine(count: Int, open: Boolean, what: String, onWallpaper: 
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/**
+ * WHAT IT'S COSTING: the week's sleep, classes, gym, revision and phone, one line each, the
+ * worst first; the count of what is costing him now on the fold. Each says what it rests on.
+ */
+@Composable
+private fun CostsLine(lines: List<com.jarvis.app.brain.Costs.Line>, open: Boolean, onToggle: () -> Unit) {
+    val sorted = lines.sortedByDescending { it.severity }
+    val costing = lines.count { it.severity >= 2 }
+    Column(
+        Modifier.fillMaxWidth()
+            .padding(top = 10.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(JarvisColors.Surface)
+            .border(1.dp, JarvisColors.HairlineSoft, RoundedCornerShape(3.dp))
+            .clickable { onToggle() }
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("WHAT IT'S COSTING", fontSize = 11.sp, fontFamily = JarvisType.Data, letterSpacing = 2.sp, color = if (costing > 0) JarvisColors.Warn else JarvisColors.Accent)
+            Spacer(Modifier.weight(1f))
+            Text(if (open) "FOLD" else if (costing > 0) "$costing NOW" else "ON TRACK", fontSize = 11.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = JarvisColors.TextFaint)
+        }
+        if (!open) {
+            Text(sorted.first().headline, fontSize = 13.sp, lineHeight = 18.sp, color = JarvisColors.Text, modifier = Modifier.padding(top = 6.dp))
+        } else {
+            sorted.forEach { l ->
+                Column(Modifier.padding(top = 9.dp)) {
+                    Text(l.headline, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = if (l.severity >= 2) JarvisColors.Warn else JarvisColors.Text)
+                    Text(l.detail, fontSize = 12.5.sp, lineHeight = 17.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 2.dp))
+                    Text(l.basis.uppercase(), fontSize = 9.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 2.dp))
+                }
+            }
+        }
     }
 }
 

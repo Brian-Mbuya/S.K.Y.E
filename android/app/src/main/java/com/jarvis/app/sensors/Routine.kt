@@ -726,13 +726,15 @@ object RoutinePlanner {
 
         bedtime(routine, slots, day, zone)?.let { bedtime ->
             val nextWake = wakeTime(routine, slots, day.plusDays(1), zone)
+            // The hours it gives him, said with it (2026-09-28: "show me the hours I should sleep").
+            val hours = nextWake?.let { w -> java.time.Duration.between(bedtime, w).toMinutes().let { if (it <= 0) it + 24 * 60 else it }.toInt() }
             items += RoutineItem(
                 key = "sleep",
                 title = "Sleep",
                 start = at(bedtime),
                 end = null,
                 place = routine.places["sleep"],
-                note = nextWake?.let { w -> "up at " + w },
+                note = nextWake?.let { w -> listOfNotNull(hours?.let { com.jarvis.app.brain.Costs.hm(it) + " of sleep" }, "up at $w").joinToString(" · ") },
             )
         }
 

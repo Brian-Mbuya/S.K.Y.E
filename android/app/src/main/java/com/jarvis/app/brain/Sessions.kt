@@ -88,6 +88,9 @@ object Sessions {
     /** A library stay this long reads as study. */
     const val LIBRARY_STUDY_MINUTES = 30
 
+    /** Two library stays this close are one: the place flickers (library Wi-Fi, campus Wi-Fi, a fix). */
+    const val LIBRARY_GAP_MINUTES = 20L
+
     fun detect(i: SessionInputs): List<Session> = (sleep(i) + travel(i) + classes(i) + gym(i) + study(i)).sortedBy { it.start }
 
     // --- sleep ----------------------------------------------------------------------
@@ -252,18 +255,31 @@ object Sessions {
             runMinutes += minutes
         }
         close()
-        // A long stay at the library.
+        // A long stay at the library (2026-09-28: a Friday's two hours were cut in pieces each time
+        // the place flickered library → campus → library, and a piece under half an hour was dropped).
+        // Stays split by a short gap are one stay; a study-app run inside or beside one joins it.
         val changes = i.events.filter { it.type == EventType.PLACE_CHANGED }.sortedBy { it.at }
+        val stays = mutableListOf<Pair<Long, Long?>>()
         changes.forEachIndexed { idx, e ->
             if (e.refId != "LIBRARY") return@forEachIndexed
             val leftAt = changes.getOrNull(idx + 1)?.at
-            val until = leftAt ?: i.nowMs
-            val minutes = (until - e.at) / 60_000L
-            if (minutes < LIBRARY_STUDY_MINUTES) return@forEachIndexed
-            if (out.any { it.start < until && (it.end ?: i.nowMs) > e.at }) return@forEachIndexed
-            out += Session(SessionKind.STUDY, e.at, leftAt, 0.45, Provenance.INFERRED, listOf("at the library ${minutes / 60} h ${minutes % 60} min"), place = "LIBRARY")
+            val last = stays.lastOrNull()
+            if (last != null && last.second != null && e.at - last.second!! <= LIBRARY_GAP_MINUTES * 60_000L) stays[stays.lastIndex] = last.first to leftAt
+            else stays += e.at to leftAt
         }
-        return out
+        for ((start, leftAt) in stays) {
+            val until = leftAt ?: i.nowMs
+            val minutes = (until - start) / 60_000L
+            if (minutes < LIBRARY_STUDY_MINUTES) continue
+            val apps = out.filter { it.kind == SessionKind.STUDY && it.place == null && it.start < until + LIBRARY_GAP_MINUTES * 60_000L && (it.end ?: i.nowMs) > start - LIBRARY_GAP_MINUTES * 60_000L }
+            out.removeAll(apps)
+            val from = (apps.map { it.start } + start).minOrNull()!!
+            val to = if (leftAt == null && apps.none { it.end == null }) leftAt else (apps.mapNotNull { it.end } + until).maxOrNull()
+            val total = ((to ?: i.nowMs) - from) / 60_000L
+            val why = listOf("at the library ${minutes / 60} h ${minutes % 60} min") + apps.flatMap { it.why }
+            out += Session(SessionKind.STUDY, from, to, if (apps.isEmpty()) 0.45 else 0.65, if (apps.isEmpty()) Provenance.INFERRED else Provenance.OBSERVED, why + (if (total > minutes) listOf("${total / 60} h ${total % 60} min in all") else emptyList()), place = "LIBRARY")
+        }
+        return out.sortedBy { it.start }
     }
 
     private fun clock(ms: Long, zone: ZoneId): String = Instant.ofEpochMilli(ms).atZone(zone).toLocalTime().withSecond(0).withNano(0).toString()

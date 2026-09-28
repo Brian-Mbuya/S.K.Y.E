@@ -463,6 +463,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         return ctx.copy(
             lastWeek = runCatching { WeeklyReview.lastWeek(week, com.jarvis.app.ui.Headlines.upcoming(ctx), now) }.getOrNull()?.takeIf { !it.empty },
             thisWeek = runCatching { WeeklyReview.thisWeek(week) }.getOrNull()?.takeIf { !it.empty },
+            sleepNights = watchNights,
+            attendanceByUnit = slots.map { it.courseCode }.distinct().associateWith { code -> Forecasts.record(classLog, code).let { it.attended to it.decided } },
         )
     }
 

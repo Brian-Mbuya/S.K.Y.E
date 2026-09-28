@@ -113,6 +113,10 @@ data class JarvisContext(
     val lastWeek: WeekReview? = null,
     /** This week so far. */
     val thisWeek: WeekReview? = null,
+    /** The watch's nights this last fortnight: what sleep is judged on (2026-09-28). On the phone only. */
+    val sleepNights: List<com.jarvis.app.sensors.SleepNight> = emptyList(),
+    /** Each unit's record this term: (attended, decided), corrections applied. */
+    val attendanceByUnit: Map<String, Pair<Int, Int>> = emptyMap(),
 ) {
     val gymLive: Boolean
         get() = routineToday.any { it.key == "gym" && it.end != null && !it.start.isAfter(now) && it.end.isAfter(now) }
