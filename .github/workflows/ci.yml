@@ -57,3 +57,8 @@ jobs:
       # healthy one, which is how that went unnoticed.
       - name: Unit tests
         run: ./gradlew --no-daemon testDebugUnitTest
+
+      # The device checks run on the phone (docs/PHONE_SMOKE_TEST.md); CI has no phone, so it
+      # proves they compile, and a broken one is found here rather than with the phone plugged in.
+      - name: Device tests compile
+        run: ./gradlew --no-daemon assembleDebugAndroidTest

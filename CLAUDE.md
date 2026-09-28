@@ -237,6 +237,37 @@ re-litigate them:
   ahead of v4 at his ask:** the phone's offline TTS says fixed templates (`brain/Briefing`) at three
   moments (morning brief after the wake alarm, a status report on request, pressing alerts in his
   earbuds), never in class. Voice *input* and a wake word stay v4.
+- **Message → consequence (2026-09-28).** Brian: "today was a disaster … poor reading of whatsapp
+  messages". A message is read into what it *changes*, not just what it says:
+  - relevance × horizon → urgency, in `brain/Consequence`;
+  - confidence never lowers urgency: an unsure change to a class in 20 minutes is URGENT and
+    says "Unconfirmed:";
+  - intake is new / duplicate / supersedes / contradicts accepted / restates / over / not his,
+    each logged with its why;
+  - a listing's range keeps its end;
+  - the unit comes from the chat's earlier messages.
+
+  LOW is a card with no push.
+- **The seam is built before the model (2026-09-28).** `reasoning/` holds:
+  - ContextProvider (only `Boundary.view`; every `toJson()` field has an exposure tier, and
+    one that has none counts as NEVER);
+  - MemoryProvider;
+  - ReasoningProvider;
+  - ToolRegistry (typed tools, each with a tier);
+  - the closed decision contract;
+  - `DeterministicExecutor`, the only way out: RESTRICTED never runs; Rule of Two; a model's
+    write waits for a token only `confirm()` spends; FAILED is never DONE; every attempt is
+    audited.
+
+  The capture line already goes through it with `provider = null`. Adding a model means
+  implementing `ReasoningProvider`; it never means widening the executor or the boundary.
+- **His week and his places are data he states (2026-09-28).** Church (Sun 10–13), Rotaract
+  (Wed 19–21) and the gym's Saturday hours (9–13) are seeded **once** from what he said, only when
+  his routine is on, and are editable. Drift in his real arrivals becomes a proposal, never a
+  silent change. Places come from where he stands or from a Maps share. The Dell's closed place
+  vocabulary is unchanged: a custom place is sent as UNKNOWN.
+- **The Dell reading messages is his switch (2026-09-28).** Rules read messages on the phone. Only
+  what they cannot place goes to the Dell, and only while Settings → PRIVACY allows it.
 - **Full Context Mode is ADR 0012, status *proposed* (2026-09-15).** Until Brian
   accepts it the 7D boundary is unchanged: no upload mode permits raw content.
   Do not widen `app/context/policy.py` ahead of that decision; when it is
@@ -360,6 +391,20 @@ re-litigate them:
   screen; then class mode, "get ready" that lands, the wrist buzzing for every alert, and a voice.
   403 JVM tests; see
   `docs/INTELLIGENCE_SUBSTRATE.md` and ADR 0013. **Device run still owed.**
+- [x] **Pre-LLM hardening (2026-09-28, phone)**: the last deterministic pass before a model:
+  - message → consequence, and the 28 Sep WhatsApp misreads fixed;
+  - skip any class, and correct a wrong record;
+  - his week's blocks, and his own places (from Maps too);
+  - errands by place and window;
+  - COSTS (sleep hours, classes, gym, revision, phone);
+  - Room v10 with its first real migration;
+  - the seam, privacy tiers, WHY, honest self-healing;
+  - attendance judged in the ledger;
+  - the surfaces and learning audit (`docs/HARDENING_AUDIT.md`);
+  - 5 device tests.
+
+  476 unit tests (JVM + Robolectric) in CI. **Device run still owed** (`docs/PHONE_SMOKE_TEST.md` § v9). **The LLM milestone
+  has not started.**
 - **v4:** voice, earbud triggers, Windows OS agent, local Qwen3, proactivity.
 
 **Fork to decide:** if the academic module is the FYP, run **M5→M6→M7 before finishing M4b**

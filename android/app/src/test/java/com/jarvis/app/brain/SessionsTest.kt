@@ -129,6 +129,27 @@ class SessionsTest {
     }
 
     @Test
+    fun `two library hours stay one sitting through a flicker and a study app`() {
+        // Friday (2026-09-28 report): library at 10:00, the phone says campus at 10:40 for ten minutes,
+        // library again until 12:05; he had his notes app open 11:00–11:30.
+        val lib =
+            listOf(
+                ev(t(8, 10, 0), EventType.PLACE_CHANGED, "LIBRARY"),
+                ev(t(8, 10, 40), EventType.PLACE_CHANGED, "CAMPUS"),
+                ev(t(8, 10, 50), EventType.PLACE_CHANGED, "LIBRARY"),
+                ev(t(8, 12, 5), EventType.PLACE_CHANGED, "HOSTEL"),
+            )
+        val s = Sessions.study(inputs(events = lib, study = listOf(t(8, 11, 30) to 26))).single()
+        assertEquals(t(8, 10, 0), s.start)
+        assertEquals(t(8, 12, 5), s.end)
+        assertEquals("the phone saw it, not only the place", Provenance.OBSERVED, s.basis)
+        assertEquals("LIBRARY", s.place)
+        // A real break (he left for an hour) is two sittings, or one when the second is too short to count.
+        val away = lib.take(2) + listOf(ev(t(8, 11, 40), EventType.PLACE_CHANGED, "LIBRARY"), ev(t(8, 12, 30), EventType.PLACE_CHANGED, "HOSTEL"))
+        assertEquals(2, Sessions.study(inputs(events = away)).size)
+    }
+
+    @Test
     fun `next activity is learned from his own sequence, with when and how long`() {
         // Five weekday evenings: class, then the trip to the hostel 10 min later, then the gym.
         val sessions = mutableListOf<Session>()

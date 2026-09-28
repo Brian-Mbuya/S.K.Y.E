@@ -191,6 +191,36 @@ object Sensors {
         return marks
     }
 
+    /**
+     * Minutes in front of apps per day, today and the [days] before, as (total, social) — cut
+     * from the usage events like [readUsage] (2026-09-28: "too much phone usage"). Computed on
+     * demand and kept for [DAILY_TTL_MS]; null without usage access.
+     */
+    fun dailyScreen(context: Context, days: Int = 7, nowMillis: Long = System.currentTimeMillis()): Map<java.time.LocalDate, Pair<Int, Int>>? {
+        dailyCache?.takeIf { nowMillis - it.first < DAILY_TTL_MS }?.let { return it.second }
+        if (!usageAccessGranted(context)) return null
+        val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val out = mutableMapOf<java.time.LocalDate, Pair<Int, Int>>()
+        for (d in 0..days) {
+            val day = today.minusDays(d.toLong())
+            val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+            val end = minOf(nowMillis, day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
+            val marks = usageMarks(manager, start, end) ?: continue
+            val byPackage = UsageWindow.millisByPackage(marks, start, end)
+            if (byPackage.isEmpty() && d > 0) continue
+            val total = (byPackage.values.sum() / 60_000L).toInt()
+            val social = (byPackage.filterKeys { categoryOf(it) == "social" }.values.sum() / 60_000L).toInt()
+            out[day] = total to social
+        }
+        dailyCache = nowMillis to out
+        return out
+    }
+
+    private var dailyCache: Pair<Long, Map<java.time.LocalDate, Pair<Int, Int>>>? = null
+    private const val DAILY_TTL_MS = 20 * 60_000L
+
     /** Marks a usage reading cut from the events — a real window, not a day's bucket. */
     const val USAGE_BASIS_EVENTS = "events"
     private const val USAGE_LOOKBACK_MILLIS = 4 * 60 * 60_000L

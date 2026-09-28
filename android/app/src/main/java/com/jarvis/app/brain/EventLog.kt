@@ -80,6 +80,9 @@ object EventType {
     /** Someone in a class group said a class of his is on ("4pm class iko"); refId is the class occurrence. */
     const val CLASS_CONFIRMED = "ClassConfirmed"
 
+    /** Someone said a class's room or time is not settled yet ("venue TBA"): it rides on the class's card. */
+    const val CLASS_UNSETTLED = "ClassUnsettled"
+
     /** A message was read and given a kind (refId is the message id). */
     const val MESSAGE_READ = "MessageRead"
 

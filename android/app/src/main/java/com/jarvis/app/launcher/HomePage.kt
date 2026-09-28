@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.brain.InterventionAction
+import com.jarvis.app.ui.Alert
+import com.jarvis.app.ui.AlertRow
 import com.jarvis.app.ui.Core
 import com.jarvis.app.ui.HomeUiState
 import com.jarvis.app.ui.HunchLine
@@ -71,6 +73,9 @@ fun HomePage(
     modifier: Modifier = Modifier,
     /** A hold on the ring: where things stand, said out loud. */
     onSpeak: () -> Unit = {},
+    /** An answer to a pressing change shown open under the ring (Accept / Ignore), or its ✕. */
+    onAlert: (Alert, InterventionAction) -> Unit = { _, _ -> },
+    onDismissAlert: (Alert) -> Unit = {},
 ) {
     val context = LocalContext.current
     val waiting = needs(state, systems)
@@ -103,6 +108,9 @@ fun HomePage(
             ) {
                 Core(state.nextUp, state.ring, state.readLine, onAnswer, ringSize = ring)
             }
+            // A change he must act on soon is not a count behind NEEDS YOU: it is here, open, with
+            // its answers (2026-09-25: an urgent change surfaced only inside HEARD and the fold).
+            waiting.pressing.firstOrNull()?.let { alert -> AlertRow(alert, onAnswer = { onAlert(alert, it) }) { onDismissAlert(alert) } }
             // One line under it: what waits on him first — it needs him — else what Jarvis noticed.
             when {
                 waiting.count > 0 -> NeedsYouLine(waiting.count, open = false, what = waiting.summary, onWallpaper = true) { onJarvis(true) }

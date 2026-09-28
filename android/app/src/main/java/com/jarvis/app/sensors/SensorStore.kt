@@ -52,6 +52,8 @@ class SensorStore(private val context: Context) {
     private val spotsKey = stringPreferencesKey("map_places")
     private val lastPlaceKey = stringPreferencesKey("last_place")
     private val lastPlaceAtKey = longPreferencesKey("last_place_at")
+    private val saidPlaceKey = stringPreferencesKey("said_place")
+    private val saidPlaceAtKey = longPreferencesKey("said_place_at")
     private val whitelistAskedKey = booleanPreferencesKey("battery_whitelist_asked")
     private val shownNudgesKey = stringPreferencesKey("shown_nudges")
     // v2 (2026-09-23): a new key, so the first run after the ledger learned to
@@ -157,6 +159,21 @@ class SensorStore(private val context: Context) {
             val place = p[lastPlaceKey] ?: return@map null
             place to (p[lastPlaceAtKey] ?: 0L)
         }
+
+    /** Where he said he is ("I'm here", "I'm at the library"), and when: it outranks a guess for a while. */
+    val manualPlace: Flow<Pair<String, Long>?> =
+        context.sensorStore.data.map { p ->
+            val place = p[saidPlaceKey] ?: return@map null
+            place to (p[saidPlaceAtKey] ?: 0L)
+        }
+
+    suspend fun setManualPlace(place: String, atMillis: Long) {
+        context.sensorStore.edit { p ->
+            p[saidPlaceKey] = place
+            p[saidPlaceAtKey] = atMillis
+        }
+        rememberPlace(place, atMillis)
+    }
 
     suspend fun rememberPlace(place: String, atMillis: Long) {
         context.sensorStore.edit { p ->

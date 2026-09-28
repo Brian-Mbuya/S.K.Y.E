@@ -2,66 +2,148 @@ package com.jarvis.app.brain
 
 import android.util.Log
 import com.jarvis.app.JarvisApp
+import com.jarvis.app.data.local.JarvisDatabase
 import com.jarvis.app.data.local.ScheduleChangeRow
 import com.jarvis.app.sensors.SensorWorker
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 /**
- * A message arrived: does it change the timetable? Runs [ClassChanges] over
- * the notification's title and text against the units the phone knows,
- * keeps the proposal (once per unit, kind and day), and asks the worker to
- * turn it into the card and the notification with Accept / Ignore. The
- * message text is read here and not kept; only the one sentence that said
- * so is stored, as the excerpt on the card.
+ * A message arrived: does it change the timetable? This runs [ClassChanges] over the
+ * notification's title and text against the units the phone knows. It then reads what the
+ * word *means* ([Consequence.intake]):
+ *  - news becomes a proposal;
+ *  - the same news again is dropped;
+ *  - a correction replaces the open card it corrects;
+ *  - a word about a class that is already over, or that he does not have that day, is only
+ *    said back in HEARD.
+ *
+ * The worker then turns proposals into cards and notifications with Accept / Ignore, as loud
+ * as their class is near. The message text is read here and not kept. Only the one sentence
+ * that said so is stored, as the excerpt on the card.
  */
 object ClassChangeIntake {
     private const val TAG = "jarvis.changes"
 
-    suspend fun handle(app: JarvisApp, title: String, text: String, today: LocalDate = LocalDate.now()): ScheduleChange? {
+    /** What became of one word: the change, what it meant, and its row when it became a card. */
+    data class Proposed(val change: ScheduleChange, val intake: Consequence.Intake, val id: Long?) {
+        /** A card waits on him because of it. */
+        val carded: Boolean
+            get() = id != null && intake.keep
+
+        /** The HEARD line: what was read, then what Jarvis did with it. */
+        fun line(today: LocalDate): String {
+            val head = change.headline(today).removeSuffix("?")
+            val against = intake.against
+            return when (intake.outcome) {
+                Consequence.Outcome.NEW -> head
+                Consequence.Outcome.SUPERSEDES -> head + (against?.let { " — replaces “${Consequence.said(it)}”" } ?: "")
+                Consequence.Outcome.CONTRADICTS_ACCEPTED -> head + (against?.let { " — you accepted “${Consequence.said(it)}”" } ?: "")
+                Consequence.Outcome.DUPLICATE -> "$head — already heard"
+                Consequence.Outcome.RESTATES -> "$head — as planned"
+                Consequence.Outcome.OVER -> "$head — already over"
+                Consequence.Outcome.NOT_HIS -> "$head — ${intake.reading.why.firstOrNull() ?: "not a class of his"}"
+            }
+        }
+    }
+
+    suspend fun handle(app: JarvisApp, title: String, text: String, today: LocalDate = LocalDate.now(), nowMs: Long = System.currentTimeMillis()): Proposed? {
         val db = app.container.database
         val timetable = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
         if (timetable.isEmpty()) return null
         val accepted = runCatching { db.scheduleChangeDao().accepted(today.toString()) }.getOrDefault(emptyList())
         val slots = ClassChanges.withExtras(timetable, accepted, today)
         val change = ClassChanges.detect(title, text, slots, today) ?: return null
-        return propose(app, change)
+        return propose(app, change, nowMs)
     }
 
     /**
-     * Keep [change] as a proposal — once per unit, kind, day and what it says — and let the
-     * worker raise its card. A change worked out elsewhere (a listing read line
-     * by line) comes in here too, so every proposal is one kind of row.
+     * Read [change] against what is on record, and keep it as a proposal when it is news.
+     * A change worked out elsewhere comes in here too (a listing read line by line, the
+     * Dell's reading, an event poster), so every proposal passes the same checks and is one
+     * kind of row.
      */
-    suspend fun propose(app: JarvisApp, change: ScheduleChange): ScheduleChange? {
+    suspend fun propose(app: JarvisApp, change: ScheduleChange, nowMs: Long = System.currentTimeMillis()): Proposed {
         val db = app.container.database
         val dao = db.scheduleChangeDao()
-        // The same news twice is one card; a second, different word the same day
-        // ("BSR 403" … then "venue will be SGT1") is news, not a duplicate.
-        val same = dao.allSame(change.unit, change.kind.name, change.date.toString())
-        if (same.any { it.venue == change.venue && it.time == change.time?.toString() }) {
-            Log.i(TAG, "already have ${change.kind} for ${change.unit} on ${change.date}")
-            return change
-        }
-        val now = System.currentTimeMillis()
+        val now = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault())
+        val timetable = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+        val same = runCatching { dao.about(change.unit, change.date.toString()) }.getOrDefault(emptyList())
+        val accepted = runCatching { dao.accepted(change.date.toString()) }.getOrDefault(emptyList()).filter { it.date == change.date.toString() }
+        val intake = Consequence.intake(change, timetable, accepted, same, now)
         val id =
-            dao.put(
-                ScheduleChangeRow(
-                    unit = change.unit,
-                    kind = change.kind.name,
-                    date = change.date.toString(),
-                    time = change.time?.toString(),
-                    venue = change.venue,
-                    source = change.source,
-                    excerpt = change.excerpt,
-                    confidence = change.confidence,
-                    status = ScheduleChangeRow.PROPOSED,
-                    createdAt = now,
-                    decidedAt = null,
+            if (intake.keep) {
+                dao.put(
+                    ScheduleChangeRow(
+                        unit = change.unit,
+                        kind = change.kind.name,
+                        date = change.date.toString(),
+                        time = change.time?.toString(),
+                        venue = change.venue,
+                        source = change.source,
+                        excerpt = change.excerpt,
+                        confidence = change.confidence,
+                        status = ScheduleChangeRow.PROPOSED,
+                        createdAt = nowMs,
+                        decidedAt = null,
+                        endTime = change.end?.toString(),
+                    ),
                 )
-            )
-        EventLog.record(db, EventType.SCHEDULE_CHANGE, "change:$id", mapOf("unit" to change.unit, "kind" to change.kind.name, "date" to change.date.toString(), "confidence" to change.confidence), at = now)
-        Log.i(TAG, "proposed ${change.kind} for ${change.unit} on ${change.date} from ${change.source}")
-        SensorWorker.enqueue(app)
-        return change
+            } else null
+        // A correction takes the card it corrects away; so does "as usual" after "moved".
+        for (old in intake.supersede) runCatching { dao.decide(old, ScheduleChangeRow.SUPERSEDED, nowMs) }
+        // Every word is on record with what it meant: "why did Jarvis not tell me" is answerable.
+        val r = intake.reading
+        EventLog.record(
+            db,
+            EventType.SCHEDULE_CHANGE,
+            id?.let { "change:$it" },
+            mapOf(
+                "unit" to change.unit, "kind" to change.kind.name, "date" to change.date.toString(), "confidence" to r.confidence,
+                "relevance" to r.relevance.name, "horizon" to r.horizon.name, "urgency" to r.urgency.name, "surface" to r.surface.name,
+                "supersedes" to intake.supersede.joinToString(",").ifBlank { null }, "why" to r.why.joinToString("; "),
+            ),
+            outcome = intake.outcome.name.lowercase(),
+            at = nowMs,
+        )
+        Log.i(TAG, "${change.kind} for ${change.unit} on ${change.date} from ${change.source}: ${intake.outcome} (${r.why.joinToString("; ")})")
+        if (id != null || intake.supersede.isNotEmpty()) SensorWorker.enqueue(app)
+        return Proposed(change, intake, id)
+    }
+
+    /**
+     * Proposals whose class came and went unanswered: history, not cards. This takes those
+     * about days gone, then today's whose class is over. It returns how many.
+     */
+    suspend fun expire(db: JarvisDatabase, now: ZonedDateTime): Int {
+        val dao = db.scheduleChangeDao()
+        val nowMs = now.toInstant().toEpochMilli()
+        var expired = runCatching { dao.expireBefore(now.toLocalDate().toString(), nowMs) }.getOrDefault(0)
+        val timetable = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+        val accepted = runCatching { dao.accepted(now.toLocalDate().toString()) }.getOrDefault(emptyList())
+        for (row in runCatching { dao.proposed() }.getOrDefault(emptyList()).filter { it.date == now.toLocalDate().toString() }) {
+            val change = ClassChanges.fromRow(row) ?: continue
+            if (Consequence.assess(change, timetable, accepted, now).horizon == Consequence.Horizon.OVER) {
+                runCatching { dao.decide(row.id, ScheduleChangeRow.EXPIRED, nowMs) }
+                expired++
+            }
+        }
+        return expired
+    }
+
+    /**
+     * He accepted [id]: a word about the same class and day that it contradicts, whether
+     * accepted or still open, is superseded now, so the day bends one way and not two.
+     */
+    suspend fun settle(db: JarvisDatabase, id: Long, nowMs: Long) {
+        val dao = db.scheduleChangeDao()
+        val row = runCatching { dao.byId(id) }.getOrNull() ?: return
+        for (other in runCatching { dao.about(row.unit, row.date) }.getOrDefault(emptyList())) {
+            if ((other.status == ScheduleChangeRow.ACCEPTED || other.status == ScheduleChangeRow.PROPOSED) && Consequence.conflicts(row, other)) {
+                runCatching { dao.decide(other.id, ScheduleChangeRow.SUPERSEDED, nowMs) }
+            }
+        }
     }
 }

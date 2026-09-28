@@ -1,4 +1,4 @@
-# The JARVIS target (2026-09-22)
+# The JARVIS target (2026-09-22, rescored 2026-09-28)
 
 Brian's north star is Tony Stark's JARVIS: an assistant that anticipates,
 adapts, reports, and runs quietly in the background of a life. We have no
@@ -10,21 +10,21 @@ closes each gap — so "make it more like JARVIS" has a scoreboard.
 Percentages are honest and deliberately harsh: 100% would mean the film's
 version, voice and all.
 
-| JARVIS trait | What it means | Ours today | ~% | What closes the gap |
+| JARVIS trait | What it means | Ours today (2026-09-28) | ~% | What closes the gap |
 |---|---|---|---|---|
-| **Knows the schedule** | Never lets Tony miss a thing; knows where he must be | Real timetable, class states (prepare/leave/late/in-class), leave-by from his own travel medians, morning brief | **75%** | learned per-class prep time; exam calendar |
-| **Anticipates** | Acts before being asked, from patterns | Interventions fire on rules; rhythm engine now proposes plan changes from observed wake/sleep | **45%** | predict skips before they happen; suggest the free hour for the CAT due soonest |
-| **Adapts / learns** | Remembers, adjusts to how Tony actually is | Self-adjusting workout (carries missed days); rhythm proposals move wake/bedtime with the reason; event store feeds it | **50%** | adapt gym window, revision length, meal times the same way; weight recent weeks |
-| **Reports** | "Sir, you have three meetings and the board called" | Morning brief; evening day-tally line; the one screen answers what-now | **65%** | a proper end-of-day review with tomorrow's prep |
-| **Manages resources** | Power, money, systems | M-Pesa ledger, budget bands + warnings, battery/charge care | **70%** | spend forecasting to month-end; "you can afford X" |
-| **Triage & comms** | Screens what matters, drafts replies | Reads class-change messages → schedule proposals (Accept/Ignore); important-message surfacing | **40%** | draft replies; more message intents (fees, results) |
-| **Always present** | Suit, house, car, phone | One phone screen + notifications + real alarm clock; the Oraimo Max 5 now a **sensor node** — its sleep/steps/HR read through Health Connect, real sleep driving the rhythm | **40%** | the watch as a control surface (push + buttons); voice (v4) |
-| **Runs itself** | No babysitting | Offline-first, on-device decisions, exact-alarm ticks, near-zero setup | **70%** | fewer permissions; self-healing background work on Tecno |
-| **Relationship** | Dry wit, address, trust | Terse honest copy, "know why" everywhere; nothing assumed | **35%** | a voice and a consistent address once the LLM lands |
+| **Knows the schedule** | Never lets Tony miss a thing; knows where he must be | Timetable, class states, leave-by from his own travel, his week's blocks (church, Rotaract, the gym's hours), calendars, errands by place and window. Changes read from WhatsApp with their range, room and who said it. | **75%** | Held at 75 until the phone proves the 28 Sep fixes: that day showed how one misread listing breaks the whole schedule. |
+| **Anticipates** | Acts before being asked, from patterns | Heads-ups moved by his departure habit. Attendance, arrival, next place and next activity are forecast and judged. The revision gap before a CAT. Proposals from his real arrivals. | **50%** | Act on the forecasts once the ledger shows they are right (calibration, not hope) |
+| **Adapts / learns** | Remembers, adjusts to how Tony actually is | Rhythm, gym, revision and weekly blocks all propose changes, each with its reason and samples. What lands is learned per kind. | **55%** | More values learned the same way. Weight recent weeks. |
+| **Reports** | "Sir, you have three meetings and the board called" | Morning brief (spoken). COSTS: what sleep, classes, gym, revision and the phone are costing, each line with its basis. The Sunday review. WHY: what he thought, said, held, predicted, changed. | **70%** | Tomorrow's prep at night; a spoken status on request that covers the week |
+| **Manages resources** | Power, money, systems | M-Pesa ledger, budgets, runway, Fuliza as a deadline, battery and charge care, "charge before you go" | **70%** | Judge the runway forecast (see `HARDENING_AUDIT.md`) |
+| **Triage & comms** | Screens what matters, drafts replies | Messages read by rules into consequences: relevance, how sure, how soon, what it replaces, who said it. Read against the chat's earlier messages. Duplicates and restatements go quiet. | **50%** | Drafted replies and free-form understanding: the model's job, through the seam |
+| **Always present** | Suit, house, car, phone | The launcher *is* his home screen. The lock picture, the watch face as the week, the wrist buzz in class, spoken alerts in his earbuds. | **45%** | The watch as a real control surface; voice input (v4) |
+| **Runs itself** | No babysitting | Offline-first; a watchdog that detects, tries a bounded number of times, verifies, and only then says "fixed" | **70%** | Proven on the phone over weeks, not in CI |
+| **Relationship** | Dry wit, address, trust | Terse, honest copy; "why" on everything; a spoken voice from fixed templates | **40%** | Language that fits the moment: the model, once it lands |
 
-**Rough overall: ~50% of a deterministic JARVIS**, which is the ceiling
-before the P4 — the last stretch (true anticipation, natural language,
-voice, presence everywhere) is what the model and the watch buy.
+**Rough overall: ~55% of a deterministic JARVIS, and 0% of it proven on the phone yet** (see
+`PHONE_SMOKE_TEST.md`). What is left above that is mostly language and judgement, which is
+what the model buys.
 
 ## The rule underneath all of it
 
@@ -48,10 +48,43 @@ screen-log proxy in the rhythm engine. Owed still: meal times (hard to sense —
 likely stated), per-class prep time from prepare→travelling, revision actually
 done (from place=library + screen).
 
-## When the P4 arrives
+## Two pipelines, and where the model goes
 
-The deterministic engines stay — they own scheduling, alarms, money,
-permissions, the event store (JARVIS never lets a model near those). The
-model plugs into `JarvisContext.toJson()` (already the boundary) to do what
-rules can't: natural language, judgement calls, drafting, and voice. The
-body is built so the brain can be swapped in without touching the spine.
+```text
+SENSORS → LOCAL STORAGE → JARVIS CONTEXT → PREDICTION → RELEVANCE → ATTENTION POLICY
+  → INTERVENTION → SURFACE → USER OUTCOME → LEARNING          deterministic, always on
+
+LLM → REASONING → TOOL SELECTION → PROPOSAL / ACTION → DETERMINISTIC EXECUTOR
+                                                              optional, replaceable
+```
+
+The deterministic engines stay. JARVIS never lets a model near scheduling, alarms, money,
+permissions or the event store. The model plugs into the seam built for it
+(`android/.../reasoning/`, see `architecture.md`):
+- it reads the context only through the privacy boundary;
+- it answers only in the closed decision contract;
+- it acts only through the executor, which holds the tiers, the Rule of Two, confirmation and
+  the audit.
+
+It is a **replaceable reasoning layer**. Swap it, or take it out, and the spine does not
+change.
+
+## The FIFA point (2026-09-28)
+
+Brian: "FIFA's AI doesn't have an LLM and it works perfectly." That is right, and it is the
+shape Jarvis already has. Game AI is:
+- state machines (a player is attacking, defending, recovering);
+- **utility scoring** (every option is scored on a few weighted factors, and the best one is
+  taken);
+- tuned against outcomes.
+
+Jarvis's equivalents:
+- the class state machine;
+- the planner's six weighted components;
+- the consequence ladder (relevance × horizon → urgency);
+- one interrupt policy;
+- forecasts judged against what happened.
+
+The lesson to keep from games is that the game AI only reads its own world state and never
+guesses at it. For Jarvis, the equivalent is the timetable, the phone's signals and his log,
+never an assumption about his life.

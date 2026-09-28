@@ -29,6 +29,13 @@ data class Workout(
 /** A recurring chore he stated: laundry every 7 days, Saturdays, about 90 minutes. */
 data class Chore(val name: String, val everyDays: Int = 7, val day: DayOfWeek? = null, val minutes: Int = 60)
 
+/**
+ * Something he does on one day of every week (2026-09-28: "Saturday and Sunday are different
+ * from every other day, church on Sunday at 10 till one … Rotaract every Wednesday 7–9pm"). It
+ * is a commitment like a class: the day is planned around it, and nothing is put on top of it.
+ */
+data class WeeklyBlock(val name: String, val day: DayOfWeek, val start: LocalTime, val end: LocalTime, val place: String? = null)
+
 data class Routine(
     val enabled: Boolean = false,
     val gymDays: Set<DayOfWeek> = emptySet(),
@@ -51,17 +58,27 @@ data class Routine(
     val sleepHours: Double? = null,
     val places: Map<String, String> = emptyMap(),
     val chores: List<Chore> = emptyList(),
+    /** His weekly commitments: church, Rotaract, a club — each on its day, at its hours. */
+    val weekly: List<WeeklyBlock> = emptyList(),
+    /** When the gym is open, by day, where it differs ("Saturdays 9 till 1"): a gym block is only planned inside it. */
+    val gymOpen: Map<DayOfWeek, Pair<LocalTime, LocalTime>> = emptyMap(),
 ) {
+    /** The timetable with his weekly blocks in it, as the planner sees a day's fixed things. */
+    fun withWeekly(slots: List<CachedSlot>): List<CachedSlot> =
+        if (weekly.isEmpty()) slots
+        else slots + weekly.map { b -> CachedSlot("weekly:${b.name}:${b.day}", "", b.name, b.name, b.day.value - 1, b.start.toString(), b.end.toString(), b.place, "") }
+
     /**
      * The same shape [fromJson] reads, so the settings editor round-trips
      * what he typed and nothing else; a null field is left out, not defaulted.
      */
     fun toJson(): String {
         val root = mutableMapOf<String, JsonElement>()
-        if (gymDays.isNotEmpty() || gymStart != null) {
+        if (gymDays.isNotEmpty() || gymStart != null || gymOpen.isNotEmpty()) {
             val gym = mutableMapOf<String, JsonElement>()
             gym["days"] = JsonArray(gymDays.sortedBy { it.value }.map { JsonPrimitive(it.name.take(3)) })
             gymStart?.let { gym["start"] = JsonPrimitive(it.toString()) }
+            if (gymOpen.isNotEmpty()) gym["open"] = JsonObject(gymOpen.entries.sortedBy { it.key.value }.associate { (d, w) -> d.name.take(3) to JsonPrimitive("${w.first}-${w.second}") })
             gymMinutes?.let { gym["minutes"] = JsonPrimitive(it.toString()) }
             if (gymSplit.isNotEmpty() || gymCycle.isNotEmpty()) {
                 val workouts = (gymSplit.values + gymCycle).distinctBy { it.name }
@@ -124,6 +141,14 @@ data class Routine(
                     }
                 )
         }
+        if (weekly.isNotEmpty()) {
+            root["weekly"] =
+                JsonArray(
+                    weekly.map { b ->
+                        JsonObject(listOfNotNull("name" to JsonPrimitive(b.name), "day" to JsonPrimitive(b.day.name.take(3)), "start" to JsonPrimitive(b.start.toString()), "end" to JsonPrimitive(b.end.toString()), b.place?.let { "place" to JsonPrimitive(it) }).toMap())
+                    },
+                )
+        }
         return JsonObject(root).toString()
     }
 
@@ -183,6 +208,7 @@ data class Routine(
                 "night",
                 "location_rules",
                 "chores",
+                "weekly",
             ).any(json::containsKey)
             if (!configured) return Routine()
 
@@ -300,6 +326,23 @@ data class Routine(
                             ?.let { "revision" to it },
                     ).toMap(),
                 chores = chores,
+                weekly =
+                    arr(json, "weekly")?.mapNotNull { entry ->
+                        val w = entry as? JsonObject ?: return@mapNotNull null
+                        val name = str(w, "name") ?: return@mapNotNull null
+                        val day = str(w, "day")?.let { DAY_CODES[it.uppercase().take(3)] } ?: return@mapNotNull null
+                        val start = str(w, "start")?.let(::clock) ?: return@mapNotNull null
+                        val end = str(w, "end")?.let(::clock)?.takeIf { it.isAfter(start) } ?: return@mapNotNull null
+                        WeeklyBlock(name, day, start, end, str(w, "place"))
+                    } ?: emptyList(),
+                gymOpen =
+                    (gym?.get("open") as? JsonObject)?.mapNotNull { (k, v) ->
+                        val day = DAY_CODES[k.uppercase().take(3)] ?: return@mapNotNull null
+                        val (a, b) = (v as? JsonPrimitive)?.content?.split('-')?.map { it.trim() }?.takeIf { it.size == 2 } ?: return@mapNotNull null
+                        val open = clock(a) ?: return@mapNotNull null
+                        val close = clock(b)?.takeIf { it.isAfter(open) } ?: return@mapNotNull null
+                        day to (open to close)
+                    }?.toMap() ?: emptyMap(),
             )
         }
 
@@ -316,6 +359,30 @@ data class Routine(
 
         private fun clock(value: String): LocalTime? =
             runCatching { LocalTime.parse(value.trim().take(5)) }.getOrNull()
+    }
+}
+
+/**
+ * What he told Jarvis about his week on 2026-09-28, added once to a routine he already keeps:
+ * church Sundays 10–13, Rotaract Wednesdays 19–21, and the gym open 9–13 on Saturdays. Only
+ * what is missing is added. A block he later removes stays removed, because this runs once.
+ */
+object RoutineSeeds {
+    const val KEY = "seeded_2026_09_28"
+
+    val STATED =
+        listOf(
+            WeeklyBlock("Church", DayOfWeek.SUNDAY, LocalTime.of(10, 0), LocalTime.of(13, 0), "CHURCH"),
+            WeeklyBlock("Rotaract", DayOfWeek.WEDNESDAY, LocalTime.of(19, 0), LocalTime.of(21, 0), null),
+        )
+    val GYM_OPEN = mapOf(DayOfWeek.SATURDAY to (LocalTime.of(9, 0) to LocalTime.of(13, 0)))
+
+    /** [routine] with what he said and it lacks, or null when there is nothing to add (or no routine to add to). */
+    fun stated(routine: Routine): Routine? {
+        if (!routine.enabled) return null
+        val weekly = routine.weekly + STATED.filter { s -> routine.weekly.none { it.name.equals(s.name, ignoreCase = true) } }
+        val open = GYM_OPEN + routine.gymOpen
+        return routine.copy(weekly = weekly, gymOpen = open).takeIf { it != routine }
     }
 }
 
@@ -389,7 +456,7 @@ object RoutinePlanner {
         if (!routine.enabled) return null
         val baseWake = routine.wakeTarget ?: return null
 
-        val firstClass = classes(slots, day, zone).firstOrNull()?.start
+        val firstClass = classes(routine.withWeekly(slots), day, zone).firstOrNull()?.start
         var wake = baseWake
         if (firstClass != null && firstClass.minusMinutes(75) < wake) {
             wake = firstClass.minusMinutes(75)
@@ -415,22 +482,25 @@ object RoutinePlanner {
     ): Pair<LocalTime, LocalTime>? {
         if (!routine.enabled || day.dayOfWeek !in routine.gymDays) return null
 
-        val start = routine.gymStart ?: return null
+        // The gym's own hours that day, when he gave them ("Saturdays 9 till 1"): never before it opens.
+        val open = routine.gymOpen[day.dayOfWeek]
+        val start = routine.gymStart?.let { s -> if (open != null && s < open.first) open.first else s } ?: return null
         val minutes = routine.gymMinutes ?: return null
         val early = start to start.plusMinutes(minutes.toLong())
+        val closes = open?.second ?: LocalTime.of(12, 0)
 
-        val busy = classes(slots, day, zone)
-        val firstClass = busy.firstOrNull() ?: return early
+        val busy = classes(routine.withWeekly(slots), day, zone)
+        val firstClass = busy.firstOrNull() ?: return early.takeIf { open == null || it.second <= open.second }
 
-        if (firstClass.start >= early.second.plusMinutes(90)) return early
+        if (firstClass.start >= early.second.plusMinutes(90) && (open == null || early.second <= open.second)) return early
 
-        val after = firstClass.end.plusMinutes(15)
+        val after = maxOf(firstClass.end.plusMinutes(15), open?.first ?: LocalTime.MIN)
         val end = after.plusMinutes(minutes.toLong())
         val nextClass = busy.getOrNull(1)
 
         return if (
             (nextClass == null || nextClass.start >= end.plusMinutes(30)) &&
-            end <= LocalTime.of(12, 0)
+            end <= closes
         ) {
             after to end
         } else {
@@ -453,7 +523,7 @@ object RoutinePlanner {
 
         val bounds = LocalTime.of(9, 0) to LocalTime.of(21, 0)
         val blocks =
-            (classes(slots, day, zone).map { it.start to it.end } + taken)
+            (classes(routine.withWeekly(slots), day, zone).map { it.start to it.end } + taken)
                 .filter { it.second > bounds.first && it.first < bounds.second }
                 .sortedBy { it.first }
 
@@ -527,7 +597,11 @@ object RoutinePlanner {
         fun at(time: LocalTime) = day.atTime(time).atZone(zone)
 
         val items = mutableListOf<RoutineItem>()
-        val busy = classes(slots, day, zone)
+        val busy = classes(routine.withWeekly(slots), day, zone)
+        // His weekly commitments, on their day: fixed, like a class.
+        for (b in routine.weekly.filter { it.day == day.dayOfWeek }) {
+            items += RoutineItem(key = "weekly:${b.name}", title = b.name, start = at(b.start), end = at(b.end), place = b.place, note = "every ${b.day.name.lowercase().replaceFirstChar { it.uppercase() }}")
+        }
         val wake = wakeTime(routine, slots, day, zone)
         val gym = gymWindow(routine, slots, day, zone)
         val picked = workoutOn(routine, day, gymDoneDates, today)
@@ -621,7 +695,7 @@ object RoutinePlanner {
 
         // Chores: on the day he named (else Saturday), in the first free hour
         // after nine, unless it was done recently enough.
-        val busyBlocks = (classes(slots, day, zone).map { it.start to it.end } + taken + listOfNotNull(revision)).toMutableList()
+        val busyBlocks = (classes(routine.withWeekly(slots), day, zone).map { it.start to it.end } + taken + listOfNotNull(revision)).toMutableList()
         for (chore in routine.chores) {
             val wanted = chore.day ?: DayOfWeek.SATURDAY
             if (day.dayOfWeek != wanted) continue
@@ -652,13 +726,15 @@ object RoutinePlanner {
 
         bedtime(routine, slots, day, zone)?.let { bedtime ->
             val nextWake = wakeTime(routine, slots, day.plusDays(1), zone)
+            // The hours it gives him, said with it (2026-09-28: "show me the hours I should sleep").
+            val hours = nextWake?.let { w -> java.time.Duration.between(bedtime, w).toMinutes().let { if (it <= 0) it + 24 * 60 else it }.toInt() }
             items += RoutineItem(
                 key = "sleep",
                 title = "Sleep",
                 start = at(bedtime),
                 end = null,
                 place = routine.places["sleep"],
-                note = nextWake?.let { w -> "up at " + w },
+                note = nextWake?.let { w -> listOfNotNull(hours?.let { com.jarvis.app.brain.Costs.hm(it) + " of sleep" }, "up at $w").joinToString(" · ") },
             )
         }
 

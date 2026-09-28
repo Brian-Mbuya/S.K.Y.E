@@ -200,6 +200,7 @@ object RhythmAnalytics {
 
     /** Apply an accepted proposal to the routine. The one place a rhythm change is written. */
     fun apply(routine: Routine, field: String, value: String): Routine {
+        if (field == "weekly") return WeeklyHabits.apply(routine, value)
         val t = runCatching { LocalTime.parse(value) }.getOrNull() ?: return routine
         return when (field) {
             "wake" -> routine.copy(wakeTarget = t)

@@ -56,6 +56,8 @@ data class Intervention(
     val actions: List<InterventionAction>,
     /** Over: an outcome is known and nothing more will be said. */
     val outcome: String?,
+    /** Why it is as loud as it is, in words, for "why did Jarvis say that" (2026-09-25). Never shown as the message. */
+    val why: List<String> = emptyList(),
 ) {
     val resolved: Boolean
         get() = outcome != null
@@ -96,6 +98,9 @@ data class Intervention(
 
         /** A block he put in his own routine — gym today — that is due and not started. */
         const val TYPE_ROUTINE = "ROUTINE"
+
+        /** Something to do here, or before its window closes (2026-09-28). */
+        const val TYPE_ERRAND = "ERRAND"
     }
 }
 
@@ -311,35 +316,63 @@ object InterventionEngine {
     const val CHANGE_URGENT_HOURS = 3L
 
     /**
-     * A proposed change as a card: the headline, where it came from, Accept /
-     * Ignore — and as loud as the class is near (2026-09-25: "how am I supposed
-     * to know what happened if it's urgent, like within an hour"). A change to a
-     * class starting within [CHANGE_URGENT_HOURS] is URGENT: it interrupts and
-     * stays until answered, and it is said again when a change heard the night
-     * before comes within reach. Later today is HIGH; any other day, a card.
+     * A proposed change as a card, with where it came from and Accept / Ignore. It is as loud
+     * as its consequence is near ([Consequence.assess]), not as its words are loud (2026-09-25:
+     * "how am I supposed to know what happened if it's urgent, like within an hour"):
+     *  - he must act within the hour, or in a few hours, and the word is sure: URGENT. It
+     *    interrupts and stays until answered;
+     *  - later today: HIGH;
+     *  - tomorrow: an ordinary word;
+     *  - further off: a card only, never a push.
+     *
+     * An unsure word (a hedge, a model's reading, someone saying otherwise) is a step quieter
+     * and is said as unconfirmed, except when he must act now. Once its class is over it
+     * expires. That retracts the notification and closes the card.
+     *
+     * [slots] is his timetable and [accepted] the changes he took. [siblings] is every other
+     * word about the same class and day (what this one replaced or contradicts). [confirmed]
+     * is someone saying the class is on: when, and in what words.
      */
-    fun forChange(row: com.jarvis.app.data.local.ScheduleChangeRow, now: ZonedDateTime? = null, slots: List<com.jarvis.app.data.local.CachedSlot> = emptyList()): Intervention {
+    fun forChange(
+        row: com.jarvis.app.data.local.ScheduleChangeRow,
+        now: ZonedDateTime? = null,
+        slots: List<com.jarvis.app.data.local.CachedSlot> = emptyList(),
+        accepted: List<com.jarvis.app.data.local.ScheduleChangeRow> = emptyList(),
+        siblings: List<com.jarvis.app.data.local.ScheduleChangeRow> = emptyList(),
+        confirmed: Pair<Long, String>? = null,
+        leaveAt: (ZonedDateTime) -> ZonedDateTime = { it.minusMinutes(Consequence.DEFAULT_LEAD_MINUTES) },
+    ): Intervention {
         val change =
-            ScheduleChange(
-                kind = ScheduleChange.Kind.valueOf(row.kind),
-                unit = row.unit,
-                date = java.time.LocalDate.parse(row.date),
-                time = row.time?.let { java.time.LocalTime.parse(it) },
-                venue = row.venue,
-                source = row.source,
-                excerpt = row.excerpt,
-                confidence = row.confidence,
-            )
-        val startsAt = now?.let { changeStart(change, slots, it) }
-        val today = now != null && change.date == now.toLocalDate()
-        val soon = startsAt != null && now != null && startsAt.isAfter(now.minusMinutes(30)) && startsAt.isBefore(now.plusHours(CHANGE_URGENT_HOURS))
+            ClassChanges.fromRow(row)
+                ?: return Intervention("change:${row.id}", Intervention.TYPE_CHANGE, row.unit, row.status.uppercase(), 5, Urgency.NONE, row.unit, "", null, null, null, null, emptyList(), outcome = "unreadable")
+        val contest = Consequence.contest(row, siblings, confirmed)
+        val pending = siblings.filter { it.status == com.jarvis.app.data.local.ScheduleChangeRow.PROPOSED }
+        val reading = now?.let { Consequence.assess(change, slots, accepted, it, leaveAt, contest, pending) }
+        val earlier = Consequence.earlier(row, siblings)
         val (level, urgency) =
-            when {
-                soon -> 3 to Urgency.URGENT
-                today -> 2 to Urgency.HIGH
-                else -> 1 to Urgency.NORMAL
+            when (reading?.urgency) {
+                // No clock to read it against: the plain card.
+                null -> 1 to Urgency.NORMAL
+                Urgency.URGENT -> 4 to Urgency.URGENT
+                Urgency.HIGH -> 3 to Urgency.HIGH
+                Urgency.NORMAL -> 2 to Urgency.NORMAL
+                Urgency.LOW -> 1 to Urgency.LOW
+                Urgency.NONE -> 5 to Urgency.NONE
             }
-        val at = startsAt?.takeIf { today }?.let { " · class at ${it.format(CLOCK)}" } ?: ""
+        val startsAt = now?.let { n -> change.time?.let { change.date.atTime(it).atZone(n.zone) } ?: reading?.startsAt }
+        val today = now != null && change.date == now.toLocalDate()
+        val clash = reading?.why?.firstOrNull { it.startsWith("clashes with ") }?.let { " · $it" } ?: ""
+        val at = (startsAt?.takeIf { today }?.let { " · class at ${it.format(CLOCK)}" } ?: "") + clash
+        val heardAt = now?.let { java.time.Instant.ofEpochMilli(row.createdAt).atZone(it.zone) }?.takeIf { row.createdAt > 0 }
+        val lead =
+            when {
+                contest != null -> "$contest — check the group. "
+                earlier != null && earlier.status == com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED -> "Changed again: you accepted ${Consequence.said(earlier)}. "
+                earlier != null -> "Corrected: earlier word was ${Consequence.said(earlier)}. "
+                reading != null && !reading.sure -> "Not confirmed — check the group. "
+                else -> ""
+            }
+        val head = change.headline(now?.toLocalDate())
         return Intervention(
             id = "change:${row.id}",
             type = Intervention.TYPE_CHANGE,
@@ -347,14 +380,16 @@ object InterventionEngine {
             status = row.status.uppercase(),
             level = level,
             urgency = urgency,
-            title = change.headline(now?.toLocalDate()),
-            body = "From ${row.source}: \u201c${row.excerpt}\u201d$at",
+            title = if (reading != null && !reading.sure) "Unconfirmed: $head" else head,
+            body = lead + "From ${row.source}" + (heardAt?.let { " at ${it.format(CLOCK)}" } ?: "") + ": \u201c${row.excerpt}\u201d$at",
             startsAt = startsAt,
-            leaveAt = null,
+            leaveAt = reading?.actBy,
             destination = row.venue,
             currentPlace = null,
             actions = listOf(InterventionAction.ACCEPT, InterventionAction.IGNORE),
-            outcome = null,
+            // Its class came and went: the card closes and its notification is taken back.
+            outcome = if (reading?.horizon == Consequence.Horizon.OVER) "expired" else null,
+            why = reading?.why.orEmpty(),
         )
     }
 
@@ -368,6 +403,33 @@ object InterventionEngine {
                     .minOrNull()
                 ?: return null
         return change.date.atTime(time).atZone(now.zone)
+    }
+
+    // --- errands ----------------------------------------------------------------------------
+
+    /**
+     * An errand worth a word now ([Errands.due]): he is where it can be done, or its window
+     * is closing. Said once per place per day, or once as it closes. Done or Not now.
+     */
+    fun forErrand(e: com.jarvis.app.data.local.ErrandRow, why: String, now: ZonedDateTime): Intervention {
+        val closing = why.startsWith("its window")
+        return Intervention(
+            id = "errand:${e.id}",
+            type = Intervention.TYPE_ERRAND,
+            eventId = e.id,
+            status = if (closing) "CLOSING" else "HERE:${e.place}:${now.toLocalDate()}",
+            level = 1,
+            urgency = Urgency.NORMAL,
+            title = e.title,
+            body = why.replaceFirstChar { it.uppercase() } + ".",
+            startsAt = null,
+            leaveAt = null,
+            destination = e.place,
+            currentPlace = null,
+            actions = listOf(InterventionAction.DONE, InterventionAction.DISMISS),
+            outcome = null,
+            why = listOf(if (closing) "window closing" else "at the place it is for"),
+        )
     }
 
     // --- the morning brief ------------------------------------------------------------------

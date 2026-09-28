@@ -90,9 +90,16 @@ object MessageIntake {
             return Result(emptyList(), emptyList())
         }
         // The timetable with the extra classes he accepted, so a word about one of those finds its day.
+        // The timetable with the extra classes he accepted, and those a listing just proposed, so
+        // "no 10am class" finds the class the list the night before put at 10:00 (2026-09-28).
         val slots =
             runCatching { db.academicDao().slots() }.getOrDefault(emptyList()).let { timetable ->
-                ClassChanges.withExtras(timetable, runCatching { db.scheduleChangeDao().accepted(today.toString()) }.getOrDefault(emptyList()), today)
+                val accepted = runCatching { db.scheduleChangeDao().accepted(today.toString()) }.getOrDefault(emptyList())
+                val proposedExtras =
+                    runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList())
+                        .filter { it.kind == ScheduleChange.Kind.EXTRA.name && it.date >= today.toString() }
+                        .map { it.copy(status = ScheduleChangeRow.ACCEPTED) }
+                ClassChanges.withExtras(timetable, accepted + proposedExtras, today)
             }
         val courses = runCatching { db.academicDao().courses() }.getOrDefault(emptyList())
         val units = (courses.map { it.code } + slots.map { it.courseCode }).map { it.uppercase(Locale.ROOT) }.toSet()
@@ -106,13 +113,15 @@ object MessageIntake {
         val notes = mutableListOf<String>()
         val notices =
             if (slots.isEmpty() && courses.isEmpty()) emptyList()
-            else MessageIntel.read(title, text, slots, today, myUnits = courses.map { it.code }.toSet(), recentLink = remembered)
+            else MessageIntel.read(title, text, slots, today, myUnits = courses.map { it.code }.toSet(), recentLink = remembered, recent = history.asReversed().filter { nowMs - it.at <= 12 * 60 * 60_000L }.map { it.text })
         var kind = MessageReader.Kind.FYI
         var summary = ""
         var ref: String? = null
 
+        val refs = mutableListOf<String>()
         if (notices.isNotEmpty()) {
-            apply(app, notices, title, text, today, nowMs, done, notes)
+            apply(app, notices, title, text, today, nowMs, done, notes, refs)
+            ref = refs.firstOrNull()
             val top = notices.first()
             kind =
                 when (top.action) {
@@ -126,6 +135,13 @@ object MessageIntake {
             val confirmed = MessageReader.confirmation(line, slots, units, now, history)
             val event = if (confirmed == null) MessageReader.event(line, units, now) else null
             val moved = if (confirmed == null && event?.event == null && !pasted) followUpMovedAnEvent(app, line, today, nowMs) else null
+            // "COSC 434 venue TBA": no room to propose, but he should not just walk to the usual one.
+            val unsettledWhat = if (confirmed == null && event?.event == null && moved == null) Consequence.unsettled(line.text) else null
+            val unsettled =
+                unsettledWhat?.let {
+                    val unit = ClassChanges.unitOf(line.text, units) ?: ClassChanges.unitOf(title, units)
+                    unit?.let { u -> Consequence.occurrence(u, slots, now, com.jarvis.app.capture.CaptureParser.parse(text, today, units)?.date) }
+                }
             when {
                 confirmed != null -> {
                     kind = MessageReader.Kind.CONFIRM
@@ -138,7 +154,16 @@ object MessageIntake {
                     kind = MessageReader.Kind.EVENT
                     summary = event.summary
                     ref = event.ref
-                    ClassChangeIntake.propose(app, event.event)?.let { done += event.summary }
+                    val p = ClassChangeIntake.propose(app, event.event, nowMs)
+                    if (p.carded) done += event.summary else summary = p.line(today).also { notes += it }
+                }
+                unsettled != null && unsettledWhat != null -> {
+                    kind = MessageReader.Kind.CHANGE
+                    val day = if (unsettled.start.toLocalDate() == today) "" else " " + unsettled.start.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH)
+                    summary = "${unsettled.code}$day ${"%02d:%02d".format(unsettled.start.hour, unsettled.start.minute)}: $unsettledWhat not settled yet"
+                    ref = "class:${unsettled.code}:${unsettled.start.toLocalDate()}"
+                    EventLog.record(db, EventType.CLASS_UNSETTLED, ref, mapOf("by" to (line.sender ?: line.convoTitle), "in" to line.convoTitle, "what" to unsettledWhat, "text" to line.text.take(80)), at = nowMs)
+                    notes += summary
                 }
                 moved != null -> {
                     val (day, name) = moved
@@ -157,8 +182,9 @@ object MessageIntake {
         if (!pasted) {
             memory.add(heard, nowMs)
             EventLog.record(db, EventType.MESSAGE_READ, id, mapOf("kind" to kind.name, "in" to line.convoTitle), at = nowMs)
-            // What the rules could not place, but that clearly says something: the Dell's model reads it.
-            if (kind == MessageReader.Kind.FYI && MessageReader.hasSignal(line)) {
+            // What the rules could not place, but that clearly says something: the Dell's model reads it —
+            // unless he keeps his messages on the phone (Settings → Privacy).
+            if (kind == MessageReader.Kind.FYI && MessageReader.hasSignal(line) && com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) {
                 container.scope.launch { runCatching { askModel(app, heard, history, slots, units) } }
             }
         }
@@ -170,7 +196,7 @@ object MessageIntake {
             }
             SensorWorker.enqueue(app)
             Log.i(TAG, "captured from message: ${done.joinToString(" · ")}")
-        } else if (kind == MessageReader.Kind.CONFIRM) {
+        } else if (kind == MessageReader.Kind.CONFIRM || kind == MessageReader.Kind.CHANGE) {
             SensorWorker.enqueue(app)
         }
         if (notes.isNotEmpty()) Log.i(TAG, "read: ${notes.joinToString(" · ")}")
@@ -200,7 +226,18 @@ object MessageIntake {
     }
 
     /** The notices [MessageIntel] found, each created as what it is. */
-    private suspend fun apply(app: JarvisApp, notices: List<MessageIntel.Notice>, title: String, text: String, today: LocalDate, nowMs: Long, done: MutableList<String>, notes: MutableList<String>) {
+    private suspend fun apply(
+        app: JarvisApp,
+        notices: List<MessageIntel.Notice>,
+        title: String,
+        text: String,
+        today: LocalDate,
+        nowMs: Long,
+        done: MutableList<String>,
+        notes: MutableList<String>,
+        /** The cards it raised ("change:12"), so HEARD can say what became of the word. */
+        refs: MutableList<String>,
+    ) {
         val container = app.container
         val db = container.database
         val zone = ZoneId.systemDefault()
@@ -216,11 +253,20 @@ object MessageIntake {
                 MessageIntel.Action.NOTE -> notes += n.title
                 MessageIntel.Action.SCHEDULE_CHANGE -> {
                     val change = n.change
-                    if (change != null) {
-                        ClassChangeIntake.propose(app, change)?.let { done += it.headline.removeSuffix("?") }
-                    } else if (!scheduleHandled) {
-                        ClassChangeIntake.handle(app, title, text, today)?.let { done += it.headline.removeSuffix("?") }
-                        scheduleHandled = true
+                    val proposed =
+                        when {
+                            change != null -> ClassChangeIntake.propose(app, change, nowMs)
+                            !scheduleHandled -> ClassChangeIntake.handle(app, title, text, today, nowMs).also { scheduleHandled = true }
+                            else -> null
+                        }
+                    // A card is something done; a word that changed nothing is said back, and why.
+                    proposed?.let { p ->
+                        if (p.carded) {
+                            done += p.line(today)
+                            refs += "change:${p.id}"
+                        } else {
+                            notes += p.line(today)
+                        }
                     }
                 }
                 MessageIntel.Action.ASSESSMENT -> {
@@ -337,8 +383,12 @@ object MessageIntake {
                 "cancel", "move", "venue" -> if (unit != null && unit in unitsOf(app) && meetsOn(app, unit, date ?: today)) {
                     val k = when (out.kind.lowercase(Locale.ROOT)) { "cancel" -> ScheduleChange.Kind.CANCELLED; "move" -> ScheduleChange.Kind.MOVED; else -> ScheduleChange.Kind.VENUE }
                     if (k != ScheduleChange.Kind.MOVED || time != null) {
-                        ClassChangeIntake.propose(app, ScheduleChange(k, unit, date ?: today, time, out.venue, source, heard.text.take(160), out.confidence.coerceAtMost(0.7)))
-                        kind = MessageReader.Kind.CHANGE
+                        val p = ClassChangeIntake.propose(app, ScheduleChange(k, unit, date ?: today, time, out.venue, source, heard.text.take(160), out.confidence.coerceAtMost(0.7)))
+                        // A reading that changed nothing (said already, a class over) stays out of HEARD's list.
+                        if (p.carded) {
+                            kind = MessageReader.Kind.CHANGE
+                            ref = "change:${p.id}"
+                        }
                     }
                 }
                 "event" -> if (time != null) {

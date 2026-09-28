@@ -28,7 +28,8 @@ import java.util.Locale
  * Pure Kotlin so the reps' formats are pinned on the JVM.
  */
 object ClassListing {
-    data class Entry(val time: LocalTime, val unit: String, val venue: String?)
+    /** One claim: [time] is when the class starts; [end], when the rep gave a range ("10:00 AM – 1:00 PM"). */
+    data class Entry(val time: LocalTime, val unit: String, val venue: String?, val end: LocalTime? = null)
 
     enum class Verdict { NOT_MINE, MATCHES, MOVED, VENUE, EXTRA }
 
@@ -45,7 +46,7 @@ object ClassListing {
                         Verdict.EXTRA -> ScheduleChange.Kind.EXTRA
                         else -> return@mapNotNull null
                     }
-                ScheduleChange(kind, line.entry.unit, date, line.entry.time, line.entry.venue, source.take(60), excerpt.take(160), 0.75)
+                ScheduleChange(kind, line.entry.unit, date, line.entry.time, line.entry.venue, source.take(60), excerpt.take(160), 0.75, end = line.entry.end)
             }
 
         /** "COSC 464 at 16:00 is on your timetable; COSC 428 isn't one of your units." */
@@ -71,10 +72,21 @@ object ClassListing {
             }
     }
 
+    /**
+     * "10:00 AM – 1:00 PM", "10-1pm", "13:00 to 16:00": a class from its first time to its
+     * second. Read before single times, so that a range's end is never taken for a start
+     * (2026-09-28: Osborne's "10:00 AM – 1:00 PM COSC 435" became COSC 435 at 13:00, and
+     * "1:00 PM – 4:00 PM COSC 434" moved his 13:00 class to 16:00).
+     */
+    private val RANGE =
+        Regex(
+            """\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?\s*(?:–|—|-|to|till|until)\s*(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?(?![a-z0-9])""",
+            RegexOption.IGNORE_CASE,
+        )
     private val TIME = Regex("""\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)(?![a-z])|\b([01]?\d|2[0-3])[:.]([0-5]\d)\b""", RegexOption.IGNORE_CASE)
     private val UNIT = Regex("""\b([A-Za-z]{4})\s?-?\s?(\d{3})\b""")
-    // Chuka's rooms print as a block and a number: SRPR 604, SRP B01A, BSL303, SRP R403, LH 2.
-    private val VENUE = Regex("""^\W*([A-Z]{2,5}\s?[A-Z]?\d{1,4}[A-Z]?)\b""")
+    // Chuka's rooms print as a block and a number: SRPR 604, SRP B01A, BSL303, SRP R403, LH 2, S303.
+    private val VENUE = Regex("""^\W*([A-Z]{1,5}\s?[A-Z]?\d{1,4}[A-Z]?)\b""")
     private val HEADER = Regex("""\b(classes|lectures|timetable|schedule)\b""", RegexOption.IGNORE_CASE)
     private val CHANGE_WORDS =
         Regex("""\b(cancel+ed|cancel|postponed|no (?:class|lecture)|won'?t|will not|not be|moved|shifted|rescheduled|instead|make[- ]?up|cat\s?\d?|exam|quiz|test)\b""", RegexOption.IGNORE_CASE)
@@ -87,7 +99,8 @@ object ClassListing {
      * @param myUnits every unit he takes (the courses, not only the ones with
      *   slots — COSC 473 meets on no fixed slot and is still his).
      */
-    fun read(text: String, today: LocalDate, slots: List<CachedSlot>, myUnits: Set<String>): Reading? {
+    fun read(raw: String, today: LocalDate, slots: List<CachedSlot>, myUnits: Set<String>): Reading? {
+        val text = MessageText.normalize(raw)
         val prefixes = DEFAULT_PREFIXES + (myUnits + slots.map { it.courseCode }).map { it.uppercase(Locale.ROOT).substringBefore(' ') }
         // A message that cancels or moves something is a change, not a listing —
         // ClassChanges reads those, and "COSC 435 classes at 1pm are cancelled"
@@ -97,7 +110,7 @@ object ClassListing {
         if (entries.isEmpty()) return null
         // One claim is a listing only under a header that comes first ("Tomorrow classes: …").
         val header = HEADER.find(text)
-        val firstClaim = TIME.find(text)?.range?.first ?: text.length
+        val firstClaim = clocks(text).firstOrNull()?.range?.first ?: text.length
         if (entries.size < 2 && (header == null || header.range.first > firstClaim)) return null
         val date = dateOf(text, today)
         val weekday = date.dayOfWeek.value - 1
@@ -126,8 +139,10 @@ object ClassListing {
      * ([prefixes]) — "SRPR 604" is four letters and three digits too, and it is
      * a room.
      */
-    fun entries(text: String, prefixes: Set<String> = DEFAULT_PREFIXES): List<Entry> {
-        val times = TIME.findAll(text).mapNotNull { m -> timeOf(m)?.let { m.range to it } }.toList()
+    fun entries(raw: String, prefixes: Set<String> = DEFAULT_PREFIXES): List<Entry> {
+        val text = MessageText.normalize(raw)
+        val clocks = clocks(text)
+        val times = clocks.map { it.range to it.start }
         val units =
             UNIT.findAll(text)
                 .filter { it.groupValues[1].uppercase(Locale.ROOT) in prefixes }
@@ -145,6 +160,7 @@ object ClassListing {
                 if (timeFirst) times.lastOrNull { it.first.last < range.first && it.first.first > prevUnitEnd }
                 else times.firstOrNull { it.first.first > range.last && it.first.first < nextUnitAt }
             val time = found?.second ?: continue
+            val end = clocks.firstOrNull { it.range == found.first }?.end
             // The room sits right after the unit (time-first lines) or right after
             // the time (unit-first lines), before the next claim starts.
             val nextTimeAt = times.firstOrNull { it.first.first > range.last }?.first?.first ?: text.length
@@ -155,10 +171,47 @@ object ClassListing {
                 regions.firstNotNullOfOrNull { r ->
                     if (r.isEmpty()) null else VENUE.find(text.substring(r.first, r.last + 1))?.groupValues?.get(1)?.replace(Regex("""\s+"""), " ")
                 }
-            out += Entry(time, code, venue)
+            out += Entry(time, code, venue, end)
         }
         return out.distinct()
     }
+
+    /** A time on the page: where it is, when it starts, and when it ends if it was a range. */
+    private data class Clock(val range: IntRange, val start: LocalTime, val end: LocalTime?)
+
+    /** Every time in [text], ranges first and whole, in the order written. */
+    private fun clocks(text: String): List<Clock> {
+        val out = mutableListOf<Clock>()
+        for (m in RANGE.findAll(text)) {
+            val g = m.groupValues
+            // A bare "10-1" is not a range of times; one side must say am/pm or carry minutes.
+            if (g[3].isEmpty() && g[6].isEmpty() && g[2].isEmpty() && g[5].isEmpty()) continue
+            val endPm = g[6].takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)?.startsWith("p")
+            val end = clock(g[4].toInt(), g[5], endPm) ?: continue
+            // "10-1pm": a start without its own am/pm is on the end's side of noon, unless that would put it after the end.
+            val startPm =
+                g[3].takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)?.startsWith("p")
+                    ?: endPm?.let { pm -> if (pm && g[1].toInt() in 1..11 && clock(g[1].toInt(), g[2], true)?.isAfter(end) == true) false else pm }
+            val start = clock(g[1].toInt(), g[2], startPm) ?: continue
+            out += Clock(m.range, start, end.takeIf { it.isAfter(start) })
+        }
+        for (m in TIME.findAll(text)) {
+            if (out.any { m.range.first in it.range }) continue
+            timeOf(m)?.let { out += Clock(m.range, it, null) }
+        }
+        return out.sortedBy { it.range.first }
+    }
+
+    /** An hour and minutes as a time: [pm] true or false for a 12-hour clock, null for a 24-hour one. */
+    private fun clock(hour: Int, minutes: String, pm: Boolean?): LocalTime? =
+        runCatching {
+            val m = minutes.ifEmpty { "0" }.toInt()
+            when (pm) {
+                null -> LocalTime.of(hour, m)
+                true -> LocalTime.of(if (hour < 12) hour + 12 else hour, m)
+                false -> LocalTime.of(if (hour == 12) 0 else hour, m)
+            }
+        }.getOrNull()
 
     private fun timeOf(m: MatchResult): LocalTime? {
         val g = m.groupValues

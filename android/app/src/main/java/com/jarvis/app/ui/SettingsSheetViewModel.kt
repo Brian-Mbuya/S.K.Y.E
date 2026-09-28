@@ -55,6 +55,10 @@ data class SettingsSheetState(
     val nagsEnabled: Boolean = true,
     // what Jarvis has learned, and from how much
     val learned: List<String> = emptyList(),
+    /** What Jarvis reads the moment as, and why, on what (pre-LLM hardening §10). */
+    val thought: List<String> = emptyList(),
+    /** The last day: why it spoke, why it held back, what it predicted, what came of it, what it changed. */
+    val why: List<com.jarvis.app.brain.Explain.Entry> = emptyList(),
     val eventCount: Int = 0,
     // the week: the one just gone, and this one so far ([com.jarvis.app.brain.WeeklyReview])
     val lastWeek: List<String> = emptyList(),
@@ -237,6 +241,40 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
         }
     }
 
+    /** A place he names himself where he stands ("Church", "Mum's place", "Rotaract hall"), 150 m round. */
+    fun nameSpotAs(context: Context, name: String) {
+        val clean = name.trim().take(40)
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val fix =
+                _state.value.currentFix?.takeIf { com.jarvis.app.brain.PlaceResolver.goodForSpot(it, now) }
+                    ?: runCatching { Sensors.freshLocation(context) }.getOrNull()?.takeIf { com.jarvis.app.brain.PlaceResolver.goodForSpot(it, System.currentTimeMillis()) }
+            if (fix == null) {
+                _state.update { it.copy(note = "Not saved — the phone can't place you to a building yet. Step outside for a minute, or paste the place's Maps link instead.") }
+                return@launch
+            }
+            container.sensors.addSpot(NamedSpot(label = clean, lat = fix.lat, lon = fix.lon, radiusM = 150, place = com.jarvis.app.brain.MapLinks.category(clean)))
+            _state.update { it.copy(currentFix = fix, note = "Saved $clean.") }
+            SensorWorker.enqueue(context.applicationContext)
+        }
+    }
+
+    /** A place from a Google Maps link he pasted: the pin in it, or the one a short link leads to. */
+    fun addPlaceFromLink(context: Context, link: String, name: String) {
+        viewModelScope.launch {
+            val found = com.jarvis.app.places.MapLinkResolver.resolve(link)
+            if (found == null) {
+                _state.update { it.copy(note = "No position in that link — share the place itself from Maps (Share → Jarvis) or paste its full link.") }
+                return@launch
+            }
+            val label = name.trim().ifBlank { found.name ?: "Place" }.take(40)
+            container.sensors.addSpot(NamedSpot(label = label, lat = found.lat, lon = found.lon, radiusM = 150, place = com.jarvis.app.brain.MapLinks.category(label)))
+            _state.update { it.copy(note = "Saved $label.") }
+            SensorWorker.enqueue(context.applicationContext)
+        }
+    }
+
     fun forgetSpot(label: String) {
         viewModelScope.launch { container.sensors.removeSpot(label) }
     }
@@ -344,6 +382,8 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
                 it.copy(
                     learned = learned,
                     eventCount = count,
+                    thought = ctx?.let { c -> com.jarvis.app.brain.Explain.thought(c) }.orEmpty(),
+                    why = com.jarvis.app.brain.Explain.trail(events.filter { e -> e.at >= now - 24L * 60 * 60_000L }, zone),
                     watchLabel = container.watch.label,
                     lastWeek = lastWeek?.let { w -> com.jarvis.app.brain.WeeklyReview.lines(w) }.orEmpty(),
                     lastWeekLabel = lastWeek?.let { w -> "${w.from.format(span)} – ${w.to.format(span)}" }.orEmpty(),

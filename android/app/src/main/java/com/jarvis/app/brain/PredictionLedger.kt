@@ -9,6 +9,7 @@ object PredictionKind {
     const val DEPARTURE = "departure"
     const val ARRIVAL = "arrival"
     const val ACTIVITY = "activity"
+    const val ATTENDANCE = "attendance"
 }
 
 /**
@@ -121,6 +122,17 @@ object PredictionLedger {
                 if (f != null && !made(PredictionKind.DEPARTURE)) {
                     out += created(PredictionKind.DEPARTURE, event.id, f)
                 }
+                // Whether he makes it at all, from how that unit's classes went: judged by the
+                // class's own outcome (attendanceVerdicts), so the forecast earns or loses trust.
+                event.attendance?.takeIf { !made(PredictionKind.ATTENDANCE) }?.let { a ->
+                    out +=
+                        LedgerEntry(
+                            EventType.PREDICTION_CREATED,
+                            event.id,
+                            mapOf("kind" to PredictionKind.ATTENDANCE, "about" to event.id, "p" to a.value, "expected" to if (a.value >= 0.5) "attends" else "misses", "confidence" to a.confidence, "samples" to a.samples),
+                            offsetMs = 2,
+                        )
+                }
             }
             ClassState.TRAVELLING -> {
                 // The refined departure (Forecasts.leftAt) when the worker has it, not the tick that noticed.
@@ -150,6 +162,37 @@ object PredictionLedger {
         val right = abs(error) <= TIME_TOLERANCE_MIN
         return LedgerEntry(if (right) EventType.PREDICTION_CONFIRMED else EventType.PREDICTION_WRONG, about, mapOf("kind" to kind, "about" to about, "errorMin" to error))
     }
+
+    /**
+     * Each standing attendance forecast, judged once its class has an outcome: attended
+     * (in class, completed) or not (missed, skipped). A class he said never happened is no
+     * evidence either way and stays unjudged. [classStates] are CLASS_STATE rows.
+     */
+    fun attendanceVerdicts(log: List<EventRow>, classStates: List<EventRow>): List<LedgerEntry> {
+        val judged = log.filter { it.type in VERDICTS && kindOf(it) == PredictionKind.ATTENDANCE }.mapNotNull { EventFields.string(it, "about") }.toSet()
+        return log.filter { it.type == EventType.PREDICTION_CREATED && kindOf(it) == PredictionKind.ATTENDANCE }
+            .mapNotNull { made ->
+                val about = EventFields.string(made, "about") ?: made.refId ?: return@mapNotNull null
+                if (about in judged) return@mapNotNull null
+                val outcomes = classStates.filter { it.refId == about && it.at >= made.at }.mapNotNull { it.outcome }.toSet()
+                val attended =
+                    when {
+                        "cancelled" in outcomes -> return@mapNotNull null
+                        "in_class" in outcomes || "completed" in outcomes -> true
+                        "missed" in outcomes || "skipped" in outcomes -> false
+                        else -> return@mapNotNull null
+                    }
+                val expected = EventFields.string(made, "expected") == "attends"
+                val p = EventFields.double(made, "p")
+                LedgerEntry(
+                    if (attended == expected) EventType.PREDICTION_CONFIRMED else EventType.PREDICTION_WRONG,
+                    about,
+                    mapOfNotNull("kind" to PredictionKind.ATTENDANCE, "about" to about, "actual" to if (attended) "attended" else "missed", "brier" to p?.let { (it - if (attended) 1.0 else 0.0).let { d -> d * d } }),
+                )
+            }
+    }
+
+    private fun mapOfNotNull(vararg pairs: Pair<String, Any?>): Map<String, Any?> = pairs.filter { it.second != null }.toMap()
 
     // --- how each kind has done -----------------------------------------------------------
 
