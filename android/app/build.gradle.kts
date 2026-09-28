@@ -74,6 +74,9 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
+    // Room's MigrationTestHelper reads the exported schemas as assets (v10, 2026-09-28): the
+    // debug build carries them so the Robolectric migration test checks each step against them.
+    sourceSets.getByName("debug").assets.srcDir("$projectDir/schemas")
 }
 
 // Room writes each version's schema here (app/schemas/<db>/<version>.json), kept in the
@@ -95,6 +98,8 @@ dependencies {
     // Render the launcher's screens on the JVM (the Screens workflow): Robolectric runs
     // Android there, Compose's test rule draws and captures, its manifest hosts the activity.
     testImplementation(libs.robolectric)
+    // MigrationTestHelper: each Room migration is run and validated against the exported schemas.
+    testImplementation(libs.androidx.room.testing)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)

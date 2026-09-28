@@ -194,7 +194,7 @@ object Consequence {
                 }
                 ScheduleChange.Kind.EXTRA -> {
                     start = clock?.let(::at)
-                    end = start?.plusHours(ASSUMED_HOURS)
+                    end = start?.let { s -> change.end?.let(::at)?.takeIf { it.isAfter(s) } ?: s.plusHours(ASSUMED_HOURS) }
                     if (clock != null && expected.any { startOf(it)?.toLocalTime() == clock }) {
                         why += "${change.unit} at ${clock.format(CLOCK)} is already in his plan"
                         Relevance.INFORMATIONAL
