@@ -358,7 +358,8 @@ object InterventionEngine {
             }
         val startsAt = now?.let { n -> change.time?.let { change.date.atTime(it).atZone(n.zone) } ?: reading?.startsAt }
         val today = now != null && change.date == now.toLocalDate()
-        val at = startsAt?.takeIf { today }?.let { " · class at ${it.format(CLOCK)}" } ?: ""
+        val clash = reading?.why?.firstOrNull { it.startsWith("clashes with ") }?.let { " · $it" } ?: ""
+        val at = (startsAt?.takeIf { today }?.let { " · class at ${it.format(CLOCK)}" } ?: "") + clash
         val heardAt = now?.let { java.time.Instant.ofEpochMilli(row.createdAt).atZone(it.zone) }?.takeIf { row.createdAt > 0 }
         val lead =
             when {

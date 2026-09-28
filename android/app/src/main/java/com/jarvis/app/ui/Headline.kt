@@ -131,6 +131,30 @@ object Headlines {
     }
 
     /**
+     * Classes that overlap another, by key, with what they clash with ("COSC 434 at 13:00")
+     * (2026-09-28: an extra class read at the wrong time sat on top of his 13:00 class, and
+     * nothing said so). Two rows for the same unit at the same time are one class said twice.
+     */
+    fun clashes(commitments: List<Commitment>): Map<Commitment, String> {
+        val classes = commitments.filter { it.kind == Commitment.Kind.CLASS && it.end != null }
+        val out = mutableMapOf<Commitment, String>()
+        for (c in classes) {
+            val other =
+                classes.firstOrNull { d ->
+                    d !== c && d.start.isBefore(c.end) && c.start.isBefore(d.end) && !(d.title == c.title && d.start == c.start)
+                } ?: continue
+            out[c] = "${other.title} at ${other.start.format(CLOCK)}"
+        }
+        return out
+    }
+
+    /** The day's classes with a class said twice (same unit, same start) kept once. */
+    fun distinctClasses(commitments: List<Commitment>): List<Commitment> =
+        commitments.filterIndexed { i, c ->
+            c.kind != Commitment.Kind.CLASS || commitments.subList(0, i).none { d -> d.kind == Commitment.Kind.CLASS && d.title == c.title && d.start == c.start }
+        }
+
+    /**
      * Only the reminders he set. The window also holds the class and deadline
      * alarms the Dell arms on the phone; those are notifications, and the class
      * itself is already a row.
@@ -270,8 +294,7 @@ object Headlines {
         plan: PlanInputs = PlanInputs(),
         today: List<com.jarvis.app.sensors.RoutineItem>? = null,
     ): List<Commitment> =
-        (classes(slots, now, changes) + reminders(reminders, now) + deadlines(deadlines, now) + (routine?.let { routine(it, slots, now, home, plan, changes, today) } ?: emptyList()))
-            .sortedBy { it.start }
+        distinctClasses((classes(slots, now, changes) + reminders(reminders, now) + deadlines(deadlines, now) + (routine?.let { routine(it, slots, now, home, plan, changes, today) } ?: emptyList())).sortedBy { it.start })
 
     /**
      * The headline for this moment: what is next, said as a fact.

@@ -54,9 +54,11 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val wifi = if (placeOn) runCatching { Sensors.currentSsid(appContext) }.getOrNull() else null
         val fix = if (placeOn || store.isEnabled(Sensor.LOCATION)) runCatching { Sensors.lastLocation(appContext) }.getOrNull() else null
         val lastPlace = runCatching { store.lastPlace.first() }.getOrNull()
+        val saidPlace = runCatching { store.manualPlace.first() }.getOrNull()
         val resolved =
             fresh.place?.let { ResolvedPlace(it, "fresh", nowMs) }
-                ?: if (placeOn) PlaceResolver.resolve(nowMs, wifi, store.places.first(), fix, store.spots.first(), lastPlace) else null
+                ?: if (placeOn) PlaceResolver.resolve(nowMs, wifi, store.places.first(), fix, store.spots.first(), lastPlace, saidPlace)
+                else saidPlace?.takeIf { nowMs - it.second in 0..PlaceResolver.SAID_HOLD_MINUTES * 60_000L }?.let { ResolvedPlace(it.first, "you said", it.second) }
         val screen = if (fresh.screenOn == null) Sensors.readScreen(appContext, nowMs) else null
         val screenOn = fresh.screenOn ?: (screen?.get("screen_on") as? JsonPrimitive)?.content?.toBooleanStrictOrNull()
         val screenOnMinutes = fresh.screenOnMinutes ?: (screen?.get("screen_on_minutes") as? JsonPrimitive)?.content?.toIntOrNull()
@@ -203,8 +205,15 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val priors = runCatching { PlaceAreas.priors(spots + store.learnedPlaces()) }.getOrDefault(emptyMap())
         val venues = runCatching { store.learnedVenues() }.getOrDefault(emptyMap())
         val placeLog = placeLog(db, nowMs)
+        // What he said about each class: on its card, or from its row before it had one (2026-09-28:
+        // a skip for a class not yet under way was written to a card that did not exist, and lost).
+        val said =
+            runCatching { db.eventDao().ofType(EventType.INTERVENTION_RESPONSE, nowMs - 36L * 60 * 60_000L) }.getOrDefault(emptyList())
+                .filter { it.refId?.startsWith("class:") == true && it.outcome != null && it.outcome != InterventionAction.DISMISS.response }
+                .sortedBy { it.at }
+                .associate { it.refId!! to it.outcome!! }
         val responses =
-            runCatching { db.interventionDao().open() }.getOrDefault(emptyList()).mapNotNull { row -> row.response?.let { row.id to it } }.toMap()
+            said + runCatching { db.interventionDao().open() }.getOrDefault(emptyList()).mapNotNull { row -> row.response?.let { row.id to it } }.toMap()
         // The class log, for his habits: when he really sets off, and how each unit goes.
         val classLog = runCatching { db.eventDao().ofType(EventType.CLASS_STATE, nowMs - 120L * 86_400_000L) }.getOrDefault(emptyList())
         val departures = Forecasts.departures(classLog) { row -> Forecasts.startOf(row, slots, now.zone) }

@@ -73,6 +73,17 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val db = container.database
         val now = Instant.now()
         val nowMs = now.toEpochMilli()
+        // What he told Jarvis about his week (2026-09-28), added once to the routine he keeps.
+        runCatching {
+            val prefs = applicationContext.getSharedPreferences("jarvis_seeds", Context.MODE_PRIVATE)
+            val routineNow = store.routine.first()
+            // Only into a routine he keeps; until he has one, it waits.
+            if (!prefs.getBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY, false) && routineNow.enabled) {
+                com.jarvis.app.sensors.RoutineSeeds.stated(routineNow)?.let { store.setRoutineJson(it.toJson()) }
+                prefs.edit().putBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY, true).apply()
+                EventLog.record(db, EventType.RHYTHM_ADJUST, "seed:weekly", mapOf("added" to "church Sun 10-13, Rotaract Wed 19-21, gym open Sat 9-13"), outcome = "adjusted", at = nowMs)
+            }
+        }
         var reading: BatteryReading? = null
         var drain: Double? = null
 

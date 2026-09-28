@@ -238,6 +238,28 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
             dismissButton = { TextButton(onClick = { skipping = null }) { Text("Keep it", color = JarvisColors.TextMuted) } },
         )
     }
+    // A long press on a class: skip it, it's off, I'm here — or, once it is over, set the record straight.
+    var classing by remember { mutableStateOf<Row?>(null) }
+    classing?.let { row ->
+        val over = row.at?.let { at -> row.meta.substringAfter("until ", "").takeIf { it.length == 5 }?.let { runCatching { at.toLocalDate().atTime(java.time.LocalTime.parse(it)).atZone(at.zone) }.getOrNull() } ?: at.plusHours(2) }?.isBefore(java.time.ZonedDateTime.now()) == true
+        val words = if (over) listOf(HomeViewModel.ClassWord.WAS_THERE, HomeViewModel.ClassWord.DID_NOT_HAPPEN) else listOf(HomeViewModel.ClassWord.SKIP, HomeViewModel.ClassWord.CANCELLED, HomeViewModel.ClassWord.HERE)
+        AlertDialog(
+            onDismissRequest = { classing = null },
+            containerColor = JarvisColors.Surface2,
+            titleContentColor = JarvisColors.Text,
+            textContentColor = JarvisColors.TextMuted,
+            title = { Text("${row.title} · ${row.time}", fontSize = 18.sp) },
+            text = {
+                Column {
+                    Text(if (over) "Jarvis's record of it is wrong?" else "What's true about it?", fontSize = 13.sp, color = JarvisColors.TextMuted)
+                    Spacer(Modifier.height(10.dp))
+                    words.forEach { w -> Row(Modifier.padding(bottom = 6.dp)) { Chip(w.label) { vm.classWord(row, w); classing = null } } }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { classing = null }) { Text("Never mind", color = JarvisColors.TextMuted) } },
+        )
+    }
     // A "maybe" (an event read off a group): add it, or not.
     var maybe by remember { mutableStateOf<Row?>(null) }
     maybe?.let { row ->
@@ -266,7 +288,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 namePlace = { ssid, place -> vm.namePlace(ssid, place) },
                 declinePlace = { vm.declinePlace(it) },
                 tick = { vm.completeTask(it) },
-                hold = { r -> if (r.reminderId != null) removing = r else if (r.taskId != null) skipping = r },
+                hold = { r -> if (r.reminderId != null) removing = r else if (r.taskId != null) skipping = r else if (r.classId != null) classing = r },
                 maybe = { maybe = it },
                 gym = gym,
             ),
@@ -1044,7 +1066,7 @@ private fun TimelineRow(row: Row, last: Boolean, onTick: (String) -> Unit, gym: 
             row.tentative -> Modifier.clickable { onMaybe(row) }
             hasChecklist -> Modifier.clickable { expanded = !expanded }
             !row.fixed -> Modifier.combinedClickable(onClick = { onTick(row.id) }, onLongClick = { onHold(row) })
-            row.reminderId != null -> Modifier.combinedClickable(onClick = {}, onLongClick = { onHold(row) })
+            row.reminderId != null || row.classId != null -> Modifier.combinedClickable(onClick = {}, onLongClick = { onHold(row) })
             else -> Modifier
         }
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).then(tap)) {
@@ -1104,7 +1126,7 @@ private fun TimelineRow(row: Row, last: Boolean, onTick: (String) -> Unit, gym: 
                         letterSpacing = 1.sp,
                         color = when {
                             row.tentative -> JarvisColors.Accent
-                            row.pill == "due" -> JarvisColors.Danger
+                            row.pill == "due" || row.pill == "clash" -> JarvisColors.Danger
                             row.pill.startsWith("leave") || row.pill == "running late" -> JarvisColors.Accent
                             else -> JarvisColors.TextFaint
                         },

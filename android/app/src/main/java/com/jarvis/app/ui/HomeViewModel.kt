@@ -75,6 +75,11 @@ data class Row(
     val taskId: String? = null,
     /** A proposal (an event read off a group) — shown as "maybe" until he adds it. */
     val tentative: Boolean = false,
+    /** A class's occurrence id ("class:COSC 434:2026-09-28"): a long press says skip, off, here, or was there. */
+    val classId: String? = null,
+    /** Its unit and day, for "it's cancelled". */
+    val classUnit: String? = null,
+    val classDate: String? = null,
 )
 
 /**
@@ -492,12 +497,17 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             exercises = lines,
             progress = if (gym) GymSession.progress(ctx.workout!!, ctx.gymTicks) else "",
             reminderId = if (c.kind == Commitment.Kind.REMINDER) c.key else null,
+            classId = if (c.kind == Commitment.Kind.CLASS) "class:${c.title}:${local.toLocalDate()}" else null,
+            classUnit = if (c.kind == Commitment.Kind.CLASS) c.title else null,
+            classDate = if (c.kind == Commitment.Kind.CLASS) local.toLocalDate().toString() else null,
         )
     }
 
     /** What is left of today, in order — the gym row with its workout — then every pending task. */
     private fun todayRows(ctx: JarvisContext, commitments: List<Commitment>): List<Row> {
-        val rows = Headlines.today(commitments, ctx.now).map { row(ctx, it, today = true) }.toMutableList()
+        val day = Headlines.today(commitments, ctx.now)
+        val clashes = Headlines.clashes(day)
+        val rows = day.map { c -> row(ctx, c, today = true).let { r -> clashes[c]?.let { r.copy(meta = listOf(r.meta, "clashes with $it").filter { m -> m.isNotBlank() }.joinToString(" · "), pill = "clash") } ?: r } }.toMutableList()
         // An event read off a group and not yet added: "maybe", on the day it is.
         for (m in maybes.filter { it.date == ctx.now.toLocalDate().toString() }) {
             val start = runCatching { ctx.now.toLocalDate().atTime(java.time.LocalTime.parse(m.time)).atZone(ctx.now.zone) }.getOrNull() ?: continue
@@ -714,6 +724,62 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                             else -> "Dismissed. ${words(DISMISSALS_TO_STOP - count)} more and it stops."
                         }
                 )
+        }
+    }
+
+    /** What he can say about one class from its row (2026-09-28: "unable to skip"). */
+    enum class ClassWord(val label: String) {
+        SKIP("Skipping it"),
+        CANCELLED("It's cancelled"),
+        HERE("I'm here"),
+        WAS_THERE("I was there"),
+        DID_NOT_HAPPEN("It didn't happen"),
+    }
+
+    /**
+     * His word about a class, from its TODAY row. A skip or an arrival is his answer to that
+     * class, as from the card. "It's cancelled" is a change he accepts himself. "I was there"
+     * and "It didn't happen" correct a class Jarvis marked missed, so it does not count
+     * against him when attendance is learned.
+     */
+    fun classWord(row: Row, word: ClassWord) {
+        val id = row.classId ?: return
+        _state.value = _state.value.copy(toast = when (word) {
+            ClassWord.SKIP -> "Skipped ${row.title}. Jarvis won't send you to it."
+            ClassWord.CANCELLED -> "${row.title} is off for that day."
+            ClassWord.HERE -> "Noted — you're at ${row.title}."
+            ClassWord.WAS_THERE -> "Counted as attended."
+            ClassWord.DID_NOT_HAPPEN -> "Taken out of your record."
+        })
+        viewModelScope.launch {
+            val app = container.appContext as com.jarvis.app.JarvisApp
+            val db = container.database
+            val nowMs = System.currentTimeMillis()
+            when (word) {
+                ClassWord.SKIP -> runCatching { InterventionReceiver.respond(app, id, InterventionAction.SKIP.response) }
+                ClassWord.HERE -> {
+                    EventLog.record(db, EventType.CLASS_STATE, id, mapOf("state" to com.jarvis.app.brain.ClassState.ARRIVED.name, "via" to "him"), at = nowMs)
+                    container.sensors.setManualPlace("LECTURE_HALL", nowMs)
+                }
+                ClassWord.WAS_THERE -> EventLog.record(db, EventType.CLASS_STATE, id, mapOf("state" to com.jarvis.app.brain.ClassState.DONE.name, "via" to "correction"), outcome = "completed", at = nowMs)
+                ClassWord.DID_NOT_HAPPEN -> EventLog.record(db, EventType.CLASS_STATE, id, mapOf("via" to "correction"), outcome = "cancelled", at = nowMs)
+                ClassWord.CANCELLED -> {
+                    val unit = row.classUnit ?: return@launch
+                    val date = row.classDate ?: return@launch
+                    val rowId =
+                        db.scheduleChangeDao().put(
+                            com.jarvis.app.data.local.ScheduleChangeRow(
+                                unit = unit, kind = com.jarvis.app.brain.ScheduleChange.Kind.CANCELLED.name, date = date, time = null, venue = null,
+                                source = "You", excerpt = "You said it is off.", confidence = 1.0, status = com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED,
+                                createdAt = nowMs, decidedAt = nowMs,
+                            ),
+                        )
+                    com.jarvis.app.brain.ClassChangeIntake.settle(db, rowId, nowMs)
+                    EventLog.record(db, EventType.SCHEDULE_CHANGE, "change:$rowId", mapOf("unit" to unit, "kind" to "CANCELLED", "date" to date, "via" to "him"), outcome = "accepted", at = nowMs)
+                }
+            }
+            SensorWorker.enqueue(app)
+            readAndRender(ZonedDateTime.now())
         }
     }
 
