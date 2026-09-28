@@ -112,4 +112,36 @@ class PredictionLedgerTest {
         val bare = ScheduleEngine.current(listOf(slot), at(15, 20), "HOSTEL", ms(15, 20), emptyList(), departurePlaceOf = { "HOSTEL" })!!
         assertTrue(PredictionLedger.classStep(bare, ClassState.PREPARE, emptyList(), ms(15, 20)).isEmpty())
     }
+    @Test
+    fun `whether he makes the class is forecast at get-ready and judged by the class's own outcome`() {
+        val log = mutableListOf<EventRow>()
+        val record = CommitmentRecord("COSC 464", attended = 6, missed = 2, skipped = 0, late = 0)
+        val prep = ScheduleEngine.current(listOf(slot), at(15, 20), "HOSTEL", ms(15, 20), emptyList(), departurePlaceOf = { "HOSTEL" }, attendanceOf = { Forecasts.attendance(record) })!!
+        write(log, PredictionLedger.classStep(prep, ClassState.PREPARE, log, ms(15, 20)), ms(15, 20))
+        val made = log.single { PredictionLedger.kindOf(it) == PredictionKind.ATTENDANCE }
+        assertEquals("attends", EventFields.string(made, "expected"))
+        assertEquals(8L, EventFields.long(made, "samples"))
+        // Written once, however many ticks see get-ready.
+        assertTrue(PredictionLedger.classStep(prep, ClassState.LEAVE_NOW, log, ms(15, 40)).none { PredictionLedger.kindOf(rowOf(it)) == PredictionKind.ATTENDANCE })
+        // No outcome yet: no verdict.
+        assertTrue(PredictionLedger.attendanceVerdicts(log, emptyList()).isEmpty())
+        // He missed it: the forecast was wrong, with its Brier term.
+        val missed = EventRow(at = ms(16, 30), type = EventType.CLASS_STATE, refId = prep.id, context = null, outcome = "missed")
+        write(log, PredictionLedger.attendanceVerdicts(log, listOf(missed)), ms(16, 30))
+        val verdict = log.last()
+        assertEquals(EventType.PREDICTION_WRONG, verdict.type)
+        assertEquals("missed", EventFields.string(verdict, "actual"))
+        assertTrue((EventFields.double(verdict, "brier") ?: 0.0) > 0.3)
+        // Judged once.
+        assertTrue(PredictionLedger.attendanceVerdicts(log, listOf(missed)).isEmpty())
+    }
+
+    @Test
+    fun `a class he said never happened judges no attendance forecast`() {
+        val made = EventRow(at = ms(15, 20), type = EventType.PREDICTION_CREATED, refId = "class:COSC 464:2026-10-06", context = EventLog.json(mapOf("kind" to PredictionKind.ATTENDANCE, "about" to "class:COSC 464:2026-10-06", "p" to 0.8, "expected" to "attends")), outcome = null)
+        val cancelled = EventRow(at = ms(16, 0), type = EventType.CLASS_STATE, refId = "class:COSC 464:2026-10-06", context = null, outcome = "cancelled")
+        assertTrue(PredictionLedger.attendanceVerdicts(listOf(made), listOf(cancelled)).isEmpty())
+    }
+
+    private fun rowOf(e: LedgerEntry) = EventRow(at = 0, type = e.type, refId = e.refId, context = EventLog.json(e.context), outcome = null)
 }

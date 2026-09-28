@@ -612,7 +612,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val pct = (a.activity.confidence * 100).toInt()
         // A stretch under way says more than a read of the moment: "Gym session · 24 min".
         val nowMs = ctx.now.toInstant().toEpochMilli()
-        ctx.sessions.lastOrNull { it.end == null && it.kind != com.jarvis.app.brain.SessionKind.SLEEP && nowMs - it.start in 0..(6 * 60 * 60_000L) }?.let { open ->
+        // A stay read off the place log is open only while the phone still reads that place: a
+        // stale fix must not keep "Studying · 340 min" on the home after he has gone.
+        ctx.sessions.lastOrNull { it.end == null && it.kind != com.jarvis.app.brain.SessionKind.SLEEP && nowMs - it.start in 0..(6 * 60 * 60_000L) && (it.place == null || it.place == ctx.place) }?.let { open ->
             val minutes = (nowMs - open.start) / 60_000L
             val name = when (open.kind) {
                 com.jarvis.app.brain.SessionKind.GYM -> "Gym session"
@@ -643,6 +645,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             ctx.interventions
                 .filter { it.speaks && it.type != Intervention.TYPE_BRIEF && it.id !in dismissed && answered[it.id] == null && !(it.type == Intervention.TYPE_CLASS && it.status in HERO_STATES.map { s -> s.name }) && !(it.type == Intervention.TYPE_ROUTINE && it.level < 3) }
                 .filter { it.id !in maybeToday }
+                // An errand here is its TODAY row, marked HERE: the push said it; a card would say it twice.
+                .filter { it.type != Intervention.TYPE_ERRAND }
                 .map {
                     Alert(
                         id = it.id,

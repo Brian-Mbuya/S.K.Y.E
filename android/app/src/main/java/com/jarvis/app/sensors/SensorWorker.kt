@@ -421,6 +421,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
             // What comes after the latest session, judged when the next one begins.
             entries += com.jarvis.app.brain.PredictionLedger.activityStep(predictionLog, ctx.sessions.filter { it.start <= nowMs }.maxByOrNull { it.start }) { ctx.nextActivity }
+            // Whether he made the class, judged by the class's own outcome, whichever class it was.
+            entries += com.jarvis.app.brain.PredictionLedger.attendanceVerdicts(predictionLog, db.eventDao().ofType(EventType.CLASS_STATE, nowMs - 24L * 60 * 60_000L))
             for (e in entries) EventLog.record(db, e.type, e.refId, e.context, at = nowMs + e.offsetMs)
         }
         // --- a recurring block, judged once its day is done (§5.5) ------------------------
