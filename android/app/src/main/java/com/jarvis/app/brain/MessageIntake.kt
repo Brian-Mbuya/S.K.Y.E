@@ -90,9 +90,16 @@ object MessageIntake {
             return Result(emptyList(), emptyList())
         }
         // The timetable with the extra classes he accepted, so a word about one of those finds its day.
+        // The timetable with the extra classes he accepted, and those a listing just proposed, so
+        // "no 10am class" finds the class the list the night before put at 10:00 (2026-09-28).
         val slots =
             runCatching { db.academicDao().slots() }.getOrDefault(emptyList()).let { timetable ->
-                ClassChanges.withExtras(timetable, runCatching { db.scheduleChangeDao().accepted(today.toString()) }.getOrDefault(emptyList()), today)
+                val accepted = runCatching { db.scheduleChangeDao().accepted(today.toString()) }.getOrDefault(emptyList())
+                val proposedExtras =
+                    runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList())
+                        .filter { it.kind == ScheduleChange.Kind.EXTRA.name && it.date >= today.toString() }
+                        .map { it.copy(status = ScheduleChangeRow.ACCEPTED) }
+                ClassChanges.withExtras(timetable, accepted + proposedExtras, today)
             }
         val courses = runCatching { db.academicDao().courses() }.getOrDefault(emptyList())
         val units = (courses.map { it.code } + slots.map { it.courseCode }).map { it.uppercase(Locale.ROOT) }.toSet()
@@ -106,7 +113,7 @@ object MessageIntake {
         val notes = mutableListOf<String>()
         val notices =
             if (slots.isEmpty() && courses.isEmpty()) emptyList()
-            else MessageIntel.read(title, text, slots, today, myUnits = courses.map { it.code }.toSet(), recentLink = remembered)
+            else MessageIntel.read(title, text, slots, today, myUnits = courses.map { it.code }.toSet(), recentLink = remembered, recent = history.asReversed().filter { nowMs - it.at <= 12 * 60 * 60_000L }.map { it.text })
         var kind = MessageReader.Kind.FYI
         var summary = ""
         var ref: String? = null

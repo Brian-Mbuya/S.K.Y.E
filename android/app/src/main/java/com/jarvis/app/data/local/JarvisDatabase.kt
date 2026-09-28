@@ -3,6 +3,7 @@ package com.jarvis.app.data.local
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
  * Room is the app's single source of truth. Entities grow per feature.
@@ -50,6 +51,7 @@ import androidx.room.migration.Migration
             PlaceCandidateRow::class,
             WorkoutRow::class,
             ScheduleChangeRow::class,
+            ErrandRow::class,
         ],
     version = JarvisDatabase.VERSION,
     exportSchema = true,
@@ -87,15 +89,35 @@ abstract class JarvisDatabase : RoomDatabase() {
 
     abstract fun scheduleChangeDao(): ScheduleChangeDao
 
+    abstract fun errandDao(): ErrandDao
+
     companion object {
         /** The schema version. Bumping it needs its migration in [MIGRATIONS] and its exported schema kept. */
-        const val VERSION = 9
+        const val VERSION = 10
 
         /** The first version whose data is kept: every step from here up has a migration. */
         const val FIRST_KEPT = 9
 
+        /**
+         * 9 → 10 (2026-09-28): a class change keeps its end ("10:00 AM – 1:00 PM" is three
+         * hours, not the two an extra class was assumed to last), and errands — things to
+         * do at a place or within a window — get their table. Both only add; nothing kept
+         * is touched. The SQL is Room's own for these entities, checked in CI against the
+         * exported schemas by MigrationTest.
+         */
+        val MIGRATION_9_10 =
+            object : Migration(9, 10) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE `schedule_changes` ADD COLUMN `endTime` TEXT")
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `errands` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `place` TEXT, `windowStart` INTEGER, " +
+                            "`windowEnd` INTEGER, `createdAt` INTEGER NOT NULL, `doneAt` INTEGER, `nudgedAt` INTEGER, PRIMARY KEY(`id`))",
+                    )
+                }
+            }
+
         /** One per step since [FIRST_KEPT] — (v − 1 → v) — in order. */
-        val MIGRATIONS: Array<Migration> = arrayOf()
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_9_10)
 
         /** The versions still wiped on upgrade: those from before migrations were kept. */
         fun wipedFrom(): IntArray = (1 until FIRST_KEPT).toList().toIntArray()

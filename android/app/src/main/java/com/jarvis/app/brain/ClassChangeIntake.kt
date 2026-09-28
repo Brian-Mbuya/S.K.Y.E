@@ -88,6 +88,7 @@ object ClassChangeIntake {
                         status = ScheduleChangeRow.PROPOSED,
                         createdAt = nowMs,
                         decidedAt = null,
+                        endTime = change.end?.toString(),
                     ),
                 )
             } else null

@@ -22,6 +22,8 @@ data class ScheduleChange(
     /** The sentence that said so. */
     val excerpt: String,
     val confidence: Double,
+    /** When it ends, when the message gave a range ("10:00 AM – 1:00 PM"); else the class's own length, or two hours. */
+    val end: LocalTime? = null,
 ) {
     enum class Kind {
         CANCELLED,
@@ -49,7 +51,7 @@ data class ScheduleChange(
             Kind.CANCELLED -> "$unit $day: no class?"
             Kind.MOVED -> "$unit $day moved to ${time?.toString() ?: "?"}${venue?.let { " in $it" } ?: ""}?"
             Kind.VENUE -> "$unit $day in ${venue ?: "?"}?"
-            Kind.EXTRA -> "Extra $unit $day at ${time?.toString() ?: "?"}${venue?.let { " in $it" } ?: ""}?"
+            Kind.EXTRA -> "Extra $unit $day at ${time?.toString() ?: "?"}${end?.let { "–$it" } ?: ""}${venue?.let { " in $it" } ?: ""}?"
             Kind.ASSESSMENT -> "$unit CAT/test $day${time?.let { " at $it" } ?: ""}?"
             Kind.EVENT -> "Add $unit, $day ${time?.toString() ?: ""}${venue?.let { " at $it" } ?: ""}?".replace("  ", " ")
         }
@@ -82,18 +84,38 @@ object ClassChanges {
     private val ROOM_AFTER_CUE =
         Regex("""\b(?:venue|room|hall)\s*(?:is|will be|shall be|has been|changed to|moved to|now|:|-|=)?\s*(?:changed to|moved to|now|at|in)?\s*""" + ROOM_SHAPE + """\b""")
     private val ROOM_AFTER_IN = Regex("""\b(?:meet in|be in|now in|moved to|shifted to|in)\s+""" + ROOM_SHAPE + """\b""")
-    private val CANCEL = Regex("""\b(no (?:class|lecture|lesson|session)|cancel+ed|cancel|not (?:be )?(?:coming|there|in|available|happening|holding)|won'?t (?:be|make it|hold)|will not (?:be|hold)|off today|is off|postponed|no lec\b|hakuna (?:class|lecture|darasa|lec)|(?:class|lecture|lec) haiko|haiko|haitakuwa|imeahirishwa)""")
+    // "No 1pm class", "no cosc 434 class", "we won't have class" (2026-09-28: "No 1pm class cosc 434" read as group work).
+    private val CANCEL =
+        Regex(
+            """\b(no (?:\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?\s+)?(?:[a-z]{3,4}\s?-?\d{3}\s+)?(?:class(?:es)?|lecture|lesson|session|lec\b)|cancel+ed|cancel|not (?:be )?(?:coming|there|in|available|happening|holding)|won'?t (?:be|make it|hold)|won'?t have (?:a )?(?:class|lecture)|will not (?:be|hold)|will not have (?:a )?(?:class|lecture)|there(?:'s| is| will be) no (?:class|lecture)|off today|is off|postponed|hakuna (?:class|lecture|darasa|lec)|(?:class|lecture|lec) haiko|haiko|haitakuwa|imeahirishwa)""",
+        )
+    private val CLASS_WORD = Regex("""\b(class(?:es)?|lecture|lesson|session|lec)\b""")
     private val MOVE = Regex("""\b(moved|shifted|rescheduled|pushed|changed|instead|starts? at|will (?:now )?be at|now at)\b""")
     private val VENUE = Regex("""\b(venue|room|hall|lab|meet in|(?:we(?:'ll| will)|will|now) be in|shifted to|is in)\b""")
     private val EXTRA = Regex("""\b(make[- ]?up|extra (?:class|lecture|session)|additional (?:class|lecture)|double (?:class|lecture)|recovery (?:class|lecture))\b""")
     private val ASSESS = Regex("""\b(cat\s?\d?|test|quiz|exam|assignment)\b""")
 
     /** The proposal a message carries, or null when it says nothing the timetable cares about. */
-    fun detect(title: String, text: String, slots: List<CachedSlot>, today: LocalDate, source: String = title): ScheduleChange? {
+    fun detect(
+        title: String,
+        raw: String,
+        slots: List<CachedSlot>,
+        today: LocalDate,
+        source: String = title,
+        /** The conversation's lines just before this one, newest first: "it's cancelled" is about the class they named. */
+        recent: List<String> = emptyList(),
+    ): ScheduleChange? {
+        val text = MessageText.normalize(raw)
         val low = text.lowercase(Locale.ROOT)
         val units = slots.map { it.courseCode.uppercase(Locale.ROOT) }.toSet()
-        val unit = unitIn(low, units) ?: unitIn(title.lowercase(Locale.ROOT), units) ?: return null
         val parsed = CaptureParser.parse(text, today, units)
+        val named = unitIn(low, units) ?: unitIn(title.lowercase(Locale.ROOT), units)
+        // Named nowhere in the message: his class at the time it names ("no 1pm class"), else
+        // the unit the conversation was just about — read in context, and less sure for it.
+        val inferred =
+            if (named != null || !(CANCEL.containsMatchIn(low) || MOVE.containsMatchIn(low) || VENUE.containsMatchIn(low)) || !CLASS_WORD.containsMatchIn(low)) null
+            else classAt(parsed?.time, parsed?.date, slots, today) ?: recent.firstNotNullOfOrNull { r -> unitIn(MessageText.normalize(r).lowercase(Locale.ROOT), units) }?.let { it to null }
+        val unit = named ?: inferred?.first ?: return null
         val time = parsed?.time
         val venue = room(low, slots, units)
         var kind =
@@ -106,7 +128,7 @@ object ClassChanges {
                 CANCEL.containsMatchIn(low) -> ScheduleChange.Kind.CANCELLED
                 else -> return null
             }
-        val date = resolveDate(parsed?.date, unit, slots, today, kind)
+        val date = resolveDate(parsed?.date ?: inferred?.second, unit, slots, today, kind)
         // "Moved to Thursday 2pm" for a unit that does not meet on Thursdays is a class on a day
         // he has none — an extra one. As a move it bent nothing (there was no Thursday class to move).
         if (kind == ScheduleChange.Kind.MOVED && parsed?.date != null && slots.none { it.courseCode.equals(unit, ignoreCase = true) && it.weekday == date.dayOfWeek.value - 1 }) {
@@ -129,6 +151,21 @@ object ClassChanges {
             excerpt = sentence(text, low, unit),
             confidence = confidence,
         )
+    }
+
+    /**
+     * His one class at [time] on the day the message means: the day it said, else today,
+     * else tomorrow when today's has gone by. Null when no class, or more than one unit,
+     * meets then.
+     */
+    private fun classAt(time: LocalTime?, said: LocalDate?, slots: List<CachedSlot>, today: LocalDate): Pair<String, LocalDate>? {
+        time ?: return null
+        for (day in listOfNotNull(said) .ifEmpty { listOf(today, today.plusDays(1)) }) {
+            val hits = slots.filter { it.weekday == day.dayOfWeek.value - 1 && runCatching { LocalTime.parse(it.startTime) }.getOrNull() == time }.map { it.courseCode.uppercase(Locale.ROOT) }.distinct()
+            if (hits.size == 1) return hits.single() to day
+            if (hits.size > 1) return null
+        }
+        return null
     }
 
     /**
@@ -211,6 +248,7 @@ object ClassChanges {
                 source = row.source,
                 excerpt = row.excerpt,
                 confidence = row.confidence,
+                end = row.endTime?.let { LocalTime.parse(it) },
             )
         }.getOrNull()
 
@@ -235,7 +273,8 @@ object ClassChanges {
             today.filter { it.kind == ScheduleChange.Kind.EXTRA.name && it.time != null }.mapNotNull { c ->
                 val base = slots.firstOrNull { it.courseCode.equals(c.unit, ignoreCase = true) } ?: return@mapNotNull null
                 val start = LocalTime.parse(c.time)
-                base.copy(id = "extra:${c.id}", weekday = weekday, startTime = start.toString(), endTime = start.plusHours(2).toString(), venue = c.venue ?: base.venue)
+                val end = c.endTime?.let { runCatching { LocalTime.parse(it) }.getOrNull() }?.takeIf { it.isAfter(start) } ?: start.plusHours(2)
+                base.copy(id = "extra:${c.id}", weekday = weekday, startTime = start.toString(), endTime = end.toString(), venue = c.venue ?: base.venue)
             }
         val out = slots.filter { it.weekday != weekday }.toMutableList()
         for (slot in slots.filter { it.weekday == weekday } + extras) {
@@ -246,7 +285,8 @@ object ClassChanges {
             changes.lastOrNull { it.kind == ScheduleChange.Kind.MOVED.name && it.time != null }?.let { c ->
                 val start = LocalTime.parse(c.time)
                 val length = java.time.Duration.between(LocalTime.parse(slot.startTime), LocalTime.parse(slot.endTime))
-                s = s.copy(startTime = start.toString(), endTime = start.plus(length).toString(), venue = c.venue ?: s.venue)
+                val end = c.endTime?.let { runCatching { LocalTime.parse(it) }.getOrNull() }?.takeIf { it.isAfter(start) } ?: start.plus(length)
+                s = s.copy(startTime = start.toString(), endTime = end.toString(), venue = c.venue ?: s.venue)
             }
             changes.lastOrNull { it.kind == ScheduleChange.Kind.VENUE.name && it.venue != null }?.let { c -> s = s.copy(venue = c.venue) }
             out += s

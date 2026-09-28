@@ -55,6 +55,8 @@ object MessageIntel {
     /** How long before a hard deadline ("respond by 4pm", "form closes 5:45") Jarvis rings. */
     const val DEADLINE_LEAD_MINUTES = 30L
     private val CLASS_WORD = Regex("""\b(class|lecture|lesson|session)\b""")
+    private val GROUP_CHAT = Regex("""\b(group|project|team|discussion|study)\b""")
+    private val MEETING = Regex("""\b(meeting|meet up|meetup|discussion|group call|call)\b""")
     private val CAT = Regex("""\b(cat\s?\d?|\bc\.a\.t\b|test|quiz|exam|assessment)\b""")
     private val ASSIGNMENT = Regex("""\b(assignment|hand ?in|submit|submission|due|task|write[- ]?up|report)\b""")
     private val GROUP = Regex("""\b(group(?:s| work| discussion)?|presentation|present(?:ing|ations)?|demo|proposal)\b""")
@@ -68,7 +70,7 @@ object MessageIntel {
      */
     fun read(
         title: String,
-        text: String,
+        raw: String,
         slots: List<CachedSlot>,
         today: LocalDate,
         source: String = title,
@@ -76,7 +78,10 @@ object MessageIntel {
         myUnits: Set<String> = emptySet(),
         /** A meeting link seen in the same conversation a moment ago ("link, then 'we start at 11am'"). */
         recentLink: String? = null,
+        /** The conversation's lines just before this one, newest first: a message is read in its context. */
+        recent: List<String> = emptyList(),
     ): List<Notice> {
+        val text = MessageText.normalize(raw)
         val low = text.lowercase(Locale.ROOT)
         val units = slots.map { it.courseCode.uppercase(Locale.ROOT) }.toSet() + myUnits.map { it.uppercase(Locale.ROOT) }
         val out = mutableListOf<Notice>()
@@ -98,7 +103,7 @@ object MessageIntel {
         val link = LINK.find(text)?.value ?: recentLink?.takeIf { parsed?.time != null && JOIN.containsMatchIn(low) }
 
         // 1) A timetable change is the strongest signal — reuse the pinned detector.
-        ClassChanges.detect(title, text, slots, today, source)?.let { c ->
+        ClassChanges.detect(title, text, slots, today, source, recent)?.let { c ->
             val kind = when (c.kind) {
                 ScheduleChange.Kind.MOVED -> Kind.RESCHEDULE
                 ScheduleChange.Kind.CANCELLED -> Kind.CANCELLED
@@ -120,7 +125,16 @@ object MessageIntel {
         val onlineNamed = ONLINE.containsMatchIn(low) && (CLASS_WORD.containsMatchIn(low) || link != null) && (unit != null || (link != null && at != null))
         val linkedStart = link != null && parsed?.time != null && JOIN.containsMatchIn(low)
         if ((onlineNamed || linkedStart) && out.none { it.kind == Kind.RESCHEDULE || it.kind == Kind.EXTRA }) {
-            val name = unit?.let { "$it online class" } ?: "Online class"
+            // A class only when the message says class: a link in a group-work chat is the group
+            // meeting (2026-09-28: a reply in "COSC 434 GROUP WORK" became "COSC 434 online class").
+            val classSaid = CLASS_WORD.containsMatchIn(low) || Regex("""\b(lecturer|lec|lesson)\b""").containsMatchIn(low)
+            val groupChat = GROUP_CHAT.containsMatchIn(title.lowercase(Locale.ROOT)) || MEETING.containsMatchIn(low)
+            val name =
+                when {
+                    classSaid -> unit?.let { "$it online class" } ?: "Online class"
+                    groupChat -> unit?.let { "$it group meeting (online)" } ?: "Group meeting (online)"
+                    else -> "Online meeting"
+                }
             val clock = at?.toLocalTime()?.let { " at " + "%02d:%02d".format(it.hour, it.minute) } ?: ""
             out += Notice(Kind.ONLINE_CLASS, Action.REMINDER, unit, name + clock, trim(text), at, null, source.take(60), if (unit != null) 0.75 else 0.65, link = link, leadMinutes = ONLINE_LEAD_MINUTES)
         }

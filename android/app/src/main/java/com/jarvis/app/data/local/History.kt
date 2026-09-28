@@ -176,6 +176,8 @@ data class ScheduleChangeRow(
     val status: String,
     val createdAt: Long,
     val decidedAt: Long?,
+    /** "13:00" — when it ends, when the message gave a range (v10, 2026-09-28); else the class's own length. */
+    val endTime: String? = null,
 ) {
     companion object {
         const val PROPOSED = "proposed"
@@ -251,4 +253,43 @@ interface WorkoutDao {
     @Query("SELECT * FROM workouts ORDER BY date DESC LIMIT :limit") suspend fun recent(limit: Int = 30): List<WorkoutRow>
 
     @Query("DELETE FROM workouts WHERE date < :beforeDate") suspend fun prune(beforeDate: String)
+}
+
+
+/**
+ * Something to do at a place, or within a window (v10, 2026-09-28): "buy bread when in town",
+ * "renew the ID this week", "print notes at the library before Friday". Kept on the phone only;
+ * it surfaces when he arrives where it can be done, or as its window closes.
+ */
+@Entity(tableName = "errands")
+data class ErrandRow(
+    @PrimaryKey val id: String,
+    val title: String,
+    /** A place category (TOWN, LIBRARY, CAMPUS…) or a named spot; null when it is only a window. */
+    val place: String?,
+    /** Epoch millis the window opens and closes; null for "whenever I'm there". */
+    val windowStart: Long?,
+    val windowEnd: Long?,
+    val createdAt: Long,
+    val doneAt: Long?,
+    /** When Jarvis last raised it: arriving twice in an hour is one word, not two. */
+    val nudgedAt: Long?,
+)
+
+@Dao
+interface ErrandDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(row: ErrandRow)
+
+    @Query("SELECT * FROM errands WHERE doneAt IS NULL ORDER BY createdAt") suspend fun open(): List<ErrandRow>
+
+    @Query("SELECT * FROM errands WHERE id = :id") suspend fun byId(id: String): ErrandRow?
+
+    @Query("UPDATE errands SET doneAt = :at WHERE id = :id") suspend fun done(id: String, at: Long)
+
+    @Query("UPDATE errands SET nudgedAt = :at WHERE id = :id") suspend fun nudged(id: String, at: Long)
+
+    @Query("DELETE FROM errands WHERE id = :id") suspend fun delete(id: String)
+
+    /** Done ones are kept a while for "what did I get done", then let go. */
+    @Query("DELETE FROM errands WHERE doneAt IS NOT NULL AND doneAt < :beforeMillis") suspend fun prune(beforeMillis: Long)
 }
