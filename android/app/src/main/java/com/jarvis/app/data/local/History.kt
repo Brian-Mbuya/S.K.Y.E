@@ -272,7 +272,7 @@ data class ErrandRow(
     val windowEnd: Long?,
     val createdAt: Long,
     val doneAt: Long?,
-    /** When Jarvis last raised it: arriving twice in an hour is one word, not two. */
+    /** When he last said "not now" to it: it stays quiet for a while after (its push is said once per place per day anyway). */
     val nudgedAt: Long?,
 )
 

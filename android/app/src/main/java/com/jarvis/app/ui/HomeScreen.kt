@@ -260,6 +260,30 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
             dismissButton = { TextButton(onClick = { classing = null }) { Text("Never mind", color = JarvisColors.TextMuted) } },
         )
     }
+    // A tap on the place tile: where he is, in his word — the phone guesses wrong sometimes.
+    var where by remember { mutableStateOf(false) }
+    if (where) {
+        AlertDialog(
+            onDismissRequest = { where = false },
+            containerColor = JarvisColors.Surface2,
+            titleContentColor = JarvisColors.Text,
+            textContentColor = JarvisColors.TextMuted,
+            title = { Text("Where are you?", fontSize = 18.sp) },
+            text = {
+                Column {
+                    Text("Jarvis goes by your word for the next hour and a half.", fontSize = 13.sp, color = JarvisColors.TextMuted)
+                    Spacer(Modifier.height(10.dp))
+                    state.knownPlaces.chunked(3).forEach { row ->
+                        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            row.forEach { p -> Chip(p.lowercase().replace('_', ' ')) { vm.setPlace(p); where = false } }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { where = false; onOpenSettings() }) { Text("Add a place", color = JarvisColors.Accent) } },
+        )
+    }
     // A "maybe" (an event read off a group): add it, or not.
     var maybe by remember { mutableStateOf<Row?>(null) }
     maybe?.let { row ->
@@ -291,6 +315,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 hold = { r -> if (r.reminderId != null) removing = r else if (r.taskId != null) skipping = r else if (r.classId != null) classing = r },
                 maybe = { maybe = it },
                 gym = gym,
+                where = { where = true },
             ),
     )
 }
@@ -313,6 +338,8 @@ class HomeActions(
     val hold: (Row) -> Unit = {},
     val maybe: (Row) -> Unit = {},
     val gym: GymActions = GymActions({}, {}, {}),
+    /** "Where are you?": a tap on the place tile. */
+    val where: () -> Unit = {},
 )
 
 /** The home screen as a picture of [state]: no view model, no services — the same UI the launcher shows. */
@@ -393,7 +420,7 @@ fun HomeContent(state: HomeUiState, systems: List<SystemItem>, actions: HomeActi
             // The signals, a tap deep each.
             Row(Modifier.fillMaxWidth().padding(top = 18.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 WatchTile(state.watch, Modifier.weight(1f).fillMaxHeight()) { if (!state.watch.chosen) actions.linkWatch() else actions.openSettings() }
-                PlaceTileView(state.placeTile, Modifier.weight(1f).fillMaxHeight()) { actions.openSettings() }
+                PlaceTileView(state.placeTile, Modifier.weight(1f).fillMaxHeight()) { actions.where() }
                 MoneyTile(state.money, Modifier.weight(1f).fillMaxHeight()) { moneyOpen = !moneyOpen }
             }
             if (moneyOpen) state.money?.let { MoneyDetail(it, state.moneyDayLine, state.moneyWeekLine, state.moneyRunwayLine) }

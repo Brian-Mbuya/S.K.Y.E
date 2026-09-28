@@ -316,7 +316,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 // Spots on the map: where he actually is, named once, 150 m round.
                 state.spots.forEach { spot ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(spot.place.replace('_', ' '), Modifier.width(110.dp), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
+                        Text(if (spot.place in PLACES) spot.place.replace('_', ' ') else spot.label, Modifier.width(110.dp), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text, maxLines = 1)
                         Text(
                             "${"%.4f".format(spot.lat)}, ${"%.4f".format(spot.lon)} · ${spot.radiusM} m",
                             Modifier.weight(1f),
@@ -351,6 +351,25 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                         modifier = Modifier.padding(top = 6.dp),
                     )
                 }
+                // His own places (2026-09-28): church, a friend's, the Rotaract hall — here, or from Maps.
+                var ownName by remember { mutableStateOf("") }
+                var mapLink by remember { mutableStateOf("") }
+                FormLabel("YOUR OWN PLACES")
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field("Name for where you are — “Church”", ownName, Modifier.weight(1f)) { ownName = it }
+                    SmallButton("Save here", accent = true, enabled = ownName.isNotBlank()) { vm.nameSpotAs(context, ownName); ownName = "" }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field("…or a Google Maps link", mapLink, Modifier.weight(1f)) { mapLink = it }
+                    SmallButton("Add", accent = true, enabled = mapLink.isNotBlank()) { vm.addPlaceFromLink(context, mapLink, ownName); mapLink = ""; ownName = "" }
+                }
+                Text(
+                    "In Google Maps: open a place → Share → Jarvis also saves it. Your own places stay on the phone; the Dell only ever hears “UNKNOWN”.",
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    color = JarvisColors.TextFaint,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
 
 

@@ -102,6 +102,20 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         // it is none. Say so, and keep nothing.
         if (looksPasted(capture.text)) return "Read it — nothing in that message changes your timetable."
 
+        // A task for a place or a window ("when in town: buy bread", "renew the ID this week") is an
+        // errand: it waits on the phone for where or when it can be done (2026-09-28).
+        run {
+            val now = ZonedDateTime.now(zone)
+            val places = runCatching { container.sensors.spots.first().map { it.place } }.getOrDefault(emptyList()).toSet()
+            val errand = if (capture.kind == CaptureKind.TASK || capture.kind == CaptureKind.REMINDER && capture.time == null) com.jarvis.app.brain.Errands.parse(capture.text, now, places + com.jarvis.app.brain.Errands.CATEGORIES) else null
+            if (errand != null) {
+                val row = com.jarvis.app.data.local.ErrandRow(java.util.UUID.randomUUID().toString(), errand.title, errand.place, errand.windowStart, errand.windowEnd, now.toInstant().toEpochMilli(), null, null)
+                container.database.errandDao().put(row)
+                com.jarvis.app.brain.EventLog.record(container.database, com.jarvis.app.brain.EventType.TASK_CREATED, "errand:${row.id}", mapOf("place" to errand.place, "window" to (errand.windowEnd != null)))
+                com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
+                return "Errand saved — ${errand.title}" + com.jarvis.app.brain.Errands.meta(row, now).let { if (it.isBlank()) "" else " · $it" }
+            }
+        }
         val outbox = container.outbox
         val courseId = capture.unitCode?.let { units[it] }
         val label =
