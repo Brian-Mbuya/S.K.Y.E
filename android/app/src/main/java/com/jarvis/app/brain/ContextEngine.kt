@@ -54,9 +54,11 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val wifi = if (placeOn) runCatching { Sensors.currentSsid(appContext) }.getOrNull() else null
         val fix = if (placeOn || store.isEnabled(Sensor.LOCATION)) runCatching { Sensors.lastLocation(appContext) }.getOrNull() else null
         val lastPlace = runCatching { store.lastPlace.first() }.getOrNull()
+        val saidPlace = runCatching { store.manualPlace.first() }.getOrNull()
         val resolved =
             fresh.place?.let { ResolvedPlace(it, "fresh", nowMs) }
-                ?: if (placeOn) PlaceResolver.resolve(nowMs, wifi, store.places.first(), fix, store.spots.first(), lastPlace) else null
+                ?: if (placeOn) PlaceResolver.resolve(nowMs, wifi, store.places.first(), fix, store.spots.first(), lastPlace, saidPlace)
+                else saidPlace?.takeIf { nowMs - it.second in 0..PlaceResolver.SAID_HOLD_MINUTES * 60_000L }?.let { ResolvedPlace(it.first, "you said", it.second) }
         val screen = if (fresh.screenOn == null) Sensors.readScreen(appContext, nowMs) else null
         val screenOn = fresh.screenOn ?: (screen?.get("screen_on") as? JsonPrimitive)?.content?.toBooleanStrictOrNull()
         val screenOnMinutes = fresh.screenOnMinutes ?: (screen?.get("screen_on_minutes") as? JsonPrimitive)?.content?.toIntOrNull()
@@ -74,7 +76,10 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val changes = runCatching { db.scheduleChangeDao().accepted(now.toLocalDate().toString()) }.getOrDefault(emptyList())
         // The weekly review looks back two weeks: the changes that bent those.
         val pastChanges = runCatching { db.scheduleChangeDao().accepted(now.toLocalDate().minusDays(21).toString()) }.getOrDefault(changes)
-        val proposed = runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList())
+        // Open proposals about today on; one about a day gone is history (the worker expires it).
+        val proposed = runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList()).filter { it.date >= now.toLocalDate().toString() }
+        // Every word about those days, in any state: what each card replaced or contradicts.
+        val words = runCatching { db.scheduleChangeDao().from(now.toLocalDate().toString()) }.getOrDefault(emptyList())
         val todaySlots = ClassChanges.apply(slots, now.toLocalDate(), changes)
 
         // --- routine ---------------------------------------------------------------------
@@ -200,8 +205,15 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val priors = runCatching { PlaceAreas.priors(spots + store.learnedPlaces()) }.getOrDefault(emptyMap())
         val venues = runCatching { store.learnedVenues() }.getOrDefault(emptyMap())
         val placeLog = placeLog(db, nowMs)
+        // What he said about each class: on its card, or from its row before it had one (2026-09-28:
+        // a skip for a class not yet under way was written to a card that did not exist, and lost).
+        val said =
+            runCatching { db.eventDao().ofType(EventType.INTERVENTION_RESPONSE, nowMs - 36L * 60 * 60_000L) }.getOrDefault(emptyList())
+                .filter { it.refId?.startsWith("class:") == true && it.outcome != null && it.outcome != InterventionAction.DISMISS.response }
+                .sortedBy { it.at }
+                .associate { it.refId!! to it.outcome!! }
         val responses =
-            runCatching { db.interventionDao().open() }.getOrDefault(emptyList()).mapNotNull { row -> row.response?.let { row.id to it } }.toMap()
+            said + runCatching { db.interventionDao().open() }.getOrDefault(emptyList()).mapNotNull { row -> row.response?.let { row.id to it } }.toMap()
         // The class log, for his habits: when he really sets off, and how each unit goes.
         val classLog = runCatching { db.eventDao().ofType(EventType.CLASS_STATE, nowMs - 120L * 86_400_000L) }.getOrDefault(emptyList())
         val departures = Forecasts.departures(classLog) { row -> Forecasts.startOf(row, slots, now.zone) }
@@ -244,7 +256,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         // The watch's real sleep, if it is syncing, is the better witness than the screen.
         val snapshot = runCatching { store.healthSnapshot.first() }.getOrNull()
         val watchNights = snapshot?.nights.orEmpty()
-        val rhythmAll = RhythmAnalytics.proposals(routine, screenReadings, now, watchNights)
+        val placeHistory = runCatching { db.eventDao().ofType(EventType.PLACE_CHANGED, nowMs - (WeeklyHabits.WEEKS * 7L + 1) * 86_400_000L) }.getOrDefault(emptyList())
+        val rhythmAll = RhythmAnalytics.proposals(routine, screenReadings, now, watchNights) + WeeklyHabits.proposals(routine, placeHistory, now)
         val keptAt = rhythmAll.associate { it.setting to runCatching { store.adjustKeptAt(it.setting) }.getOrNull() }
         val rhythm = rhythmAll.filter { keptAt[it.setting].let { k -> k == null || nowMs - k > 7L * 86_400_000L } }
 
@@ -262,25 +275,44 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val watchState = runCatching { container.watch.state() }.getOrDefault(com.jarvis.app.watch.WatchState())
         val gymStarted = gymTapped || GymConfirm.active(resolved?.place, watchState.heartRate, watchState.heartRateAt, gymStepsWindow, nowMs)
 
-        // Who said today's classes are on — "Silvia confirmed it at 15:22".
-        val confirmations =
-            runCatching { db.eventDao().ofType(EventType.CLASS_CONFIRMED, now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli() - 86_400_000L) }
+        // Who said today's classes are on ("Silvia confirmed it at 15:22"), and whose room or
+        // time is not settled yet ("Venue not settled — Kelvin at 12:10"): both ride on the class card.
+        val since = now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli() - 86_400_000L
+        fun said(e: com.jarvis.app.data.local.EventRow, key: String) = runCatching { Json.parseToJsonElement(e.context ?: "{}") as JsonObject }.getOrNull()?.get(key)?.jsonPrimitive?.content
+        val confirmedAt =
+            runCatching { db.eventDao().ofType(EventType.CLASS_CONFIRMED, since) }
+                .getOrDefault(emptyList())
+                .mapNotNull { e -> e.refId?.let { it to (e.at to "${said(e, "by") ?: "The group"} confirmed it at ${java.time.Instant.ofEpochMilli(e.at).atZone(now.zone).format(CLOCK)}") } }
+                .toMap()
+        val unsettled =
+            runCatching { db.eventDao().ofType(EventType.CLASS_UNSETTLED, since) }
                 .getOrDefault(emptyList())
                 .mapNotNull { e ->
-                    val by = runCatching { Json.parseToJsonElement(e.context ?: "{}") as JsonObject }.getOrNull()?.get("by")?.jsonPrimitive?.content
-                    e.refId?.let { it to "${by ?: "The group"} confirmed it at ${java.time.Instant.ofEpochMilli(e.at).atZone(now.zone).format(CLOCK)}" }
+                    val what = said(e, "what") ?: "venue"
+                    e.refId?.let { it to (e.at to "${what.replaceFirstChar { c -> c.uppercase() }} not settled — ${said(e, "by") ?: "the group"} at ${java.time.Instant.ofEpochMilli(e.at).atZone(now.zone).format(CLOCK)}; check before you go.") }
                 }
                 .toMap()
+        val classWord = { id: String ->
+            listOfNotNull(confirmedAt[id], unsettled[id]).sortedBy { it.first }.joinToString(" ") { it.second }.ifBlank { null }
+        }
+        val leaveFor = { start: ZonedDateTime -> ScheduleEngine.leaveAt(start, resolved?.place, travel, priors) }
         val interventions =
             rhythm.map { InterventionEngine.forAdjustment(it) } +
-            // A change is as loud as its class is near; the day's classes include the extra ones he accepted.
+            // A change is as loud as its consequence is near (Consequence): his leave time for the
+            // class it touches, whether the word is sure, and what else was said about that class.
             proposed.map { row ->
-                val day = runCatching { java.time.LocalDate.parse(row.date) }.getOrNull()
-                InterventionEngine.forChange(row, now, day?.let { ClassChanges.apply(slots, it, changes) } ?: slots)
+                InterventionEngine.forChange(
+                    row, now, slots, changes,
+                    siblings = words.filter { it.id != row.id && Consequence.sameUnit(it.unit, row.unit) && it.date == row.date },
+                    confirmed = confirmedAt["class:${row.unit}:${row.date}"],
+                    leaveAt = leaveFor,
+                )
             } +
+            // Errands: here where it can be done, or its window closing.
+            runCatching { db.errandDao().open() }.getOrDefault(emptyList()).let { open -> Errands.due(open, resolved?.place, nowMs).map { (e, why) -> InterventionEngine.forErrand(e, why, now) } } +
             listOfNotNull(
                 InterventionEngine.forBrief(partial),
-                nextClass?.let { InterventionEngine.forClass(it, resolved?.place, now, confirmations[it.id]) },
+                nextClass?.let { InterventionEngine.forClass(it, resolved?.place, now, classWord(it.id)) },
                 gymItem?.let {
                     InterventionEngine.forRoutine(it, resolved?.place, now, started = gymStarted)
                 },
@@ -432,6 +464,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         return ctx.copy(
             lastWeek = runCatching { WeeklyReview.lastWeek(week, com.jarvis.app.ui.Headlines.upcoming(ctx), now) }.getOrNull()?.takeIf { !it.empty },
             thisWeek = runCatching { WeeklyReview.thisWeek(week) }.getOrNull()?.takeIf { !it.empty },
+            sleepNights = watchNights,
+            attendanceByUnit = slots.map { it.courseCode }.distinct().associateWith { code -> Forecasts.record(classLog, code).let { it.attended to it.decided } },
         )
     }
 

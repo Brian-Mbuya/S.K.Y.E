@@ -75,10 +75,19 @@ data class Row(
     val taskId: String? = null,
     /** A proposal (an event read off a group) — shown as "maybe" until he adds it. */
     val tentative: Boolean = false,
+    /** A class's occurrence id ("class:COSC 434:2026-09-28"): a long press says skip, off, here, or was there. */
+    val classId: String? = null,
+    /** Its unit and day, for "it's cancelled". */
+    val classUnit: String? = null,
+    val classDate: String? = null,
 )
 
-/** One message Jarvis read, as the HEARD section shows it. */
-data class Heard(val id: String, val kind: String, val summary: String, val source: String, val time: String, val text: String, val via: String)
+/**
+ * One message Jarvis read, as the HEARD section shows it. HEARD is the log, not a second
+ * place to decide: [outcome] says what became of the word ("on your home", "accepted",
+ * "replaced", "expired"), and the card itself is where he answers it.
+ */
+data class Heard(val id: String, val kind: String, val summary: String, val source: String, val time: String, val text: String, val via: String, val outcome: String = "")
 
 /** The watch at a glance: chosen, linked, what it reads. */
 data class WatchTile(val chosen: Boolean = false, val linked: Boolean = false, val battery: Int? = null, val hr: Int? = null, val canLink: Boolean = false)
@@ -99,7 +108,15 @@ data class Alert(
     /** Set on an intervention: the buttons under the card. */
     val actions: List<InterventionAction> = emptyList(),
     val intervention: Boolean = false,
-)
+    /** How loud: a change he must act on soon is shown open at the top of both pages, never folded. */
+    val urgency: Urgency = Urgency.NORMAL,
+    /** Why it is here and this loud ([com.jarvis.app.brain.Consequence]): for "why", never the message. */
+    val why: List<String> = emptyList(),
+) {
+    /** A timetable change he must act on soon: open under the ring, on HOME and on the JARVIS page. */
+    val pressing: Boolean
+        get() = intervention && action == Intervention.TYPE_CHANGE && urgency >= Urgency.HIGH
+}
 
 /** A Wi-Fi the phone has dwelt on, waiting for one tap to be a place. */
 data class NewPlace(val ssid: String, val minutes: Long, val hasFix: Boolean)
@@ -157,6 +174,10 @@ data class HomeUiState(
     val health: List<Pair<String, String>> = emptyList(),
     /** Sunday evening: the week just gone, as one line and the review under it ([com.jarvis.app.brain.WeeklyReview]). */
     val week: WeekCard? = null,
+    /** The places he can say he is at: the usual ones and his own (2026-09-28: "adjust where I am"). */
+    val knownPlaces: List<String> = emptyList(),
+    /** What his choices are costing him this week, measured ([com.jarvis.app.brain.Costs]). */
+    val costs: List<com.jarvis.app.brain.Costs.Line> = emptyList(),
 )
 
 /** The week in one line ("Classes 9/10 · Gym 2/3 · …"), the review a tap under it, and the week ahead. */
@@ -185,6 +206,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private var workouts: List<com.jarvis.app.data.local.WorkoutRow> = emptyList()
     private var heardRows: List<com.jarvis.app.data.local.HeardMessage> = emptyList()
     private var maybes: List<com.jarvis.app.data.local.ScheduleChangeRow> = emptyList()
+    /** The places he named himself (church, a friend's), for "where are you". */
+    private var ownPlaces: List<String> = emptyList()
+    /** Errands still to do (a place or a window), from the phone. */
+    private var errands: List<com.jarvis.app.data.local.ErrandRow> = emptyList()
+    /** Every word about a class from yesterday on, by id: what became of each, for HEARD. */
+    private var words: Map<Long, com.jarvis.app.data.local.ScheduleChangeRow> = emptyMap()
     private var health: List<Pair<String, String>> = emptyList()
 
     private suspend fun auth() = "Bearer ${container.settings.token.first()}"
@@ -235,6 +262,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList()).filter {
                 it.kind == com.jarvis.app.brain.ScheduleChange.Kind.EVENT.name && it.time != null && it.date >= now.toLocalDate().toString()
             }
+        words = runCatching { db.scheduleChangeDao().from(now.toLocalDate().minusDays(1).toString()) }.getOrDefault(emptyList()).associateBy { it.id }
+        errands = runCatching { db.errandDao().open() }.getOrDefault(emptyList())
+        ownPlaces = runCatching { container.sensors.spots.first() }.getOrDefault(emptyList()).map { it.place }.filter { it !in com.jarvis.app.brain.Errands.CATEGORIES }.distinct()
         val recoveryLog =
             listOf(EventType.RECOVERY_ESCALATED, EventType.RECOVERY_VERIFIED, EventType.RECOVERY_CLEARED).flatMap { t ->
                 runCatching { db.eventDao().ofType(t, nowMs - 24L * 60 * 60_000L) }.getOrDefault(emptyList())
@@ -360,6 +390,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                         canLink = container.watch.canLink(),
                     ),
                 placeTile = PlaceTile(ctx.place, ctx.fix?.accuracyM, if (ctx.place == null) "unknown" else ""),
+                knownPlaces = (com.jarvis.app.brain.Errands.CATEGORIES.toList() + ownPlaces).distinct(),
+                costs = costs(ctx),
                 ring = ring(ctx, commitments),
                 health = health,
                 week =
@@ -477,12 +509,17 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             exercises = lines,
             progress = if (gym) GymSession.progress(ctx.workout!!, ctx.gymTicks) else "",
             reminderId = if (c.kind == Commitment.Kind.REMINDER) c.key else null,
+            classId = if (c.kind == Commitment.Kind.CLASS) "class:${c.title}:${local.toLocalDate()}" else null,
+            classUnit = if (c.kind == Commitment.Kind.CLASS) c.title else null,
+            classDate = if (c.kind == Commitment.Kind.CLASS) local.toLocalDate().toString() else null,
         )
     }
 
     /** What is left of today, in order — the gym row with its workout — then every pending task. */
     private fun todayRows(ctx: JarvisContext, commitments: List<Commitment>): List<Row> {
-        val rows = Headlines.today(commitments, ctx.now).map { row(ctx, it, today = true) }.toMutableList()
+        val day = Headlines.today(commitments, ctx.now)
+        val clashes = Headlines.clashes(day)
+        val rows = day.map { c -> row(ctx, c, today = true).let { r -> clashes[c]?.let { r.copy(meta = listOf(r.meta, "clashes with $it").filter { m -> m.isNotBlank() }.joinToString(" · "), pill = "clash") } ?: r } }.toMutableList()
         // An event read off a group and not yet added: "maybe", on the day it is.
         for (m in maybes.filter { it.date == ctx.now.toLocalDate().toString() }) {
             val start = runCatching { ctx.now.toLocalDate().atTime(java.time.LocalTime.parse(m.time)).atZone(ctx.now.zone) }.getOrNull() ?: continue
@@ -490,7 +527,24 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             rows += Row(id = "maybe:${m.id}", time = Headlines.clock(start, ctx.now), title = m.unit, meta = listOfNotNull(m.venue, m.source.substringBefore(" · ")).joinToString(" · "), pill = "maybe", fixed = true, at = start, tentative = true)
         }
         for (t in ctx.tasks) rows += Row(id = t.id, time = "", title = t.title, meta = t.detail.orEmpty(), pill = "", fixed = false, at = null, taskId = t.id)
+        // Errands: open today, or waiting for a place — ticked like a task (2026-09-28).
+        for (e in com.jarvis.app.brain.Errands.onToday(errands, ctx.now)) {
+            rows += Row(id = "errand:${e.id}", time = "", title = e.title, meta = com.jarvis.app.brain.Errands.meta(e, ctx.now), pill = if (com.jarvis.app.brain.Errands.at(e, ctx.place)) "here" else "", fixed = false, at = null)
+        }
         return rows.sortedWith(compareBy<Row> { it.at == null }.thenBy { it.at })
+    }
+
+    /** What became of a word that raised a card, in two words. */
+    private fun outcomeOf(ref: String?): String {
+        val id = ref?.takeIf { it.startsWith("change:") }?.removePrefix("change:")?.toLongOrNull() ?: return ""
+        return when (words[id]?.status) {
+            com.jarvis.app.data.local.ScheduleChangeRow.PROPOSED -> "waiting on you"
+            com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED -> "accepted"
+            com.jarvis.app.data.local.ScheduleChangeRow.IGNORED -> "ignored"
+            com.jarvis.app.data.local.ScheduleChangeRow.SUPERSEDED -> "replaced by a later word"
+            com.jarvis.app.data.local.ScheduleChangeRow.EXPIRED -> "expired unanswered"
+            else -> ""
+        }
     }
 
     /** What Jarvis read, newest first — only what needed or said something. */
@@ -511,6 +565,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     time = java.time.Instant.ofEpochMilli(h.at).atZone(now.zone).format(clock),
                     text = h.text,
                     via = h.via,
+                    outcome = outcomeOf(h.ref),
                 )
             }
     }
@@ -557,7 +612,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val pct = (a.activity.confidence * 100).toInt()
         // A stretch under way says more than a read of the moment: "Gym session · 24 min".
         val nowMs = ctx.now.toInstant().toEpochMilli()
-        ctx.sessions.lastOrNull { it.end == null && it.kind != com.jarvis.app.brain.SessionKind.SLEEP && nowMs - it.start in 0..(6 * 60 * 60_000L) }?.let { open ->
+        // A stay read off the place log is open only while the phone still reads that place: a
+        // stale fix must not keep "Studying · 340 min" on the home after he has gone.
+        ctx.sessions.lastOrNull { it.end == null && it.kind != com.jarvis.app.brain.SessionKind.SLEEP && nowMs - it.start in 0..(6 * 60 * 60_000L) && (it.place == null || it.place == ctx.place) }?.let { open ->
             val minutes = (nowMs - open.start) / 60_000L
             val name = when (open.kind) {
                 com.jarvis.app.brain.SessionKind.GYM -> "Gym session"
@@ -580,9 +637,16 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     /** The interventions that speak, then the nudges from the phone's own rules. */
     private fun buildAlerts(ctx: JarvisContext): List<Alert> {
+        // An event read off a group for today is its "maybe" row in TODAY, with Add / Ignore
+        // there: the same question as a card as well would be asked twice.
+        val today = ctx.now.toLocalDate().toString()
+        val maybeToday = maybes.filter { it.date == today }.map { "change:${it.id}" }.toSet()
         val interventions =
             ctx.interventions
                 .filter { it.speaks && it.type != Intervention.TYPE_BRIEF && it.id !in dismissed && answered[it.id] == null && !(it.type == Intervention.TYPE_CLASS && it.status in HERO_STATES.map { s -> s.name }) && !(it.type == Intervention.TYPE_ROUTINE && it.level < 3) }
+                .filter { it.id !in maybeToday }
+                // An errand here is its TODAY row, marked HERE: the push said it; a card would say it twice.
+                .filter { it.type != Intervention.TYPE_ERRAND }
                 .map {
                     Alert(
                         id = it.id,
@@ -592,9 +656,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                         warn = it.urgency == Urgency.HIGH || it.urgency == Urgency.URGENT,
                         actions = it.actions.filter { a -> a != InterventionAction.DISMISS },
                         intervention = true,
+                        urgency = it.urgency,
+                        why = it.why,
                     )
                 }
-                .sortedBy { if (it.action == Intervention.TYPE_CHANGE) 0 else 1 }
+                // The change he must act on soonest first, then the other changes, then the rest.
+                .sortedWith(compareBy<Alert>({ if (it.action == Intervention.TYPE_CHANGE) 0 else 1 }, { -it.urgency.ordinal }))
         // A nag repeats every half hour; the screen shows it once, the latest —
         // and only while it is still true (a 01:28 bedtime nag is not news at 09:06).
         val nowMs = ctx.now.toInstant().toEpochMilli()
@@ -680,6 +747,103 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /** The week's costs from the one context, the watch's nights and the phone's own screen time. */
+    private fun costs(ctx: JarvisContext): List<com.jarvis.app.brain.Costs.Line> =
+        runCatching {
+            val now = ctx.now
+            val tomorrow = now.toLocalDate().plusDays(1)
+            val wake = com.jarvis.app.sensors.RoutinePlanner.wakeTime(ctx.routine, com.jarvis.app.brain.ClassChanges.apply(ctx.slots, tomorrow, ctx.changes), tomorrow, now.zone)
+            val screen = runCatching { com.jarvis.app.sensors.Sensors.dailyScreen(container.appContext) }.getOrNull().orEmpty()
+            val nextTest =
+                ctx.deadlines
+                    .filter { com.jarvis.app.brain.WatchFace.isTest(it.kind) }
+                    .mapNotNull { d -> runCatching { java.time.LocalDate.parse(d.assessmentDate) }.getOrNull()?.takeIf { !it.isBefore(now.toLocalDate()) }?.let { Headlines.deadlineTitle(d) to it } }
+                    .minByOrNull { it.second }
+            com.jarvis.app.brain.Costs.lines(
+                com.jarvis.app.brain.Costs.Inputs(
+                    now = now,
+                    sleepHours = ctx.routine.sleepHours,
+                    nights = ctx.sleepNights.filter { it.date.isAfter(now.toLocalDate().minusDays(8)) }.map { it.date to it.minutes },
+                    bedtime = ctx.bedtime,
+                    wake = wake,
+                    week = ctx.thisWeek,
+                    attendance = ctx.attendanceByUnit,
+                    screenToday = screen[now.toLocalDate()]?.first,
+                    screenDays = screen.filterKeys { it != now.toLocalDate() }.values.map { it.first },
+                    socialToday = screen[now.toLocalDate()]?.second,
+                    nextTest = nextTest,
+                ),
+            )
+        }.getOrDefault(emptyList())
+
+    /** "I'm at …": his word about where he is, which outranks the phone's guess for a while (2026-09-28). */
+    fun setPlace(place: String) {
+        _state.value = _state.value.copy(toast = "You're at ${place.lowercase().replace('_', ' ')}. Jarvis will go by that.")
+        viewModelScope.launch {
+            val nowMs = System.currentTimeMillis()
+            container.sensors.setManualPlace(place, nowMs)
+            EventLog.record(container.database, EventType.PLACE_CHANGED, place, mapOf("via" to "him"), at = nowMs)
+            SensorWorker.enqueue(container.appContext)
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /** What he can say about one class from its row (2026-09-28: "unable to skip"). */
+    enum class ClassWord(val label: String) {
+        SKIP("Skipping it"),
+        CANCELLED("It's cancelled"),
+        HERE("I'm here"),
+        WAS_THERE("I was there"),
+        DID_NOT_HAPPEN("It didn't happen"),
+    }
+
+    /**
+     * His word about a class, from its TODAY row. A skip or an arrival is his answer to that
+     * class, as from the card. "It's cancelled" is a change he accepts himself. "I was there"
+     * and "It didn't happen" correct a class Jarvis marked missed, so it does not count
+     * against him when attendance is learned.
+     */
+    fun classWord(row: Row, word: ClassWord) {
+        val id = row.classId ?: return
+        _state.value = _state.value.copy(toast = when (word) {
+            ClassWord.SKIP -> "Skipped ${row.title}. Jarvis won't send you to it."
+            ClassWord.CANCELLED -> "${row.title} is off for that day."
+            ClassWord.HERE -> "Noted — you're at ${row.title}."
+            ClassWord.WAS_THERE -> "Counted as attended."
+            ClassWord.DID_NOT_HAPPEN -> "Taken out of your record."
+        })
+        viewModelScope.launch {
+            val app = container.appContext as com.jarvis.app.JarvisApp
+            val db = container.database
+            val nowMs = System.currentTimeMillis()
+            when (word) {
+                ClassWord.SKIP -> runCatching { InterventionReceiver.respond(app, id, InterventionAction.SKIP.response) }
+                ClassWord.HERE -> {
+                    EventLog.record(db, EventType.CLASS_STATE, id, mapOf("state" to com.jarvis.app.brain.ClassState.ARRIVED.name, "via" to "him"), at = nowMs)
+                    container.sensors.setManualPlace("LECTURE_HALL", nowMs)
+                }
+                ClassWord.WAS_THERE -> EventLog.record(db, EventType.CLASS_STATE, id, mapOf("state" to com.jarvis.app.brain.ClassState.DONE.name, "via" to "correction"), outcome = "completed", at = nowMs)
+                ClassWord.DID_NOT_HAPPEN -> EventLog.record(db, EventType.CLASS_STATE, id, mapOf("via" to "correction"), outcome = "cancelled", at = nowMs)
+                ClassWord.CANCELLED -> {
+                    val unit = row.classUnit ?: return@launch
+                    val date = row.classDate ?: return@launch
+                    val rowId =
+                        db.scheduleChangeDao().put(
+                            com.jarvis.app.data.local.ScheduleChangeRow(
+                                unit = unit, kind = com.jarvis.app.brain.ScheduleChange.Kind.CANCELLED.name, date = date, time = null, venue = null,
+                                source = "You", excerpt = "You said it is off.", confidence = 1.0, status = com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED,
+                                createdAt = nowMs, decidedAt = nowMs,
+                            ),
+                        )
+                    com.jarvis.app.brain.ClassChangeIntake.settle(db, rowId, nowMs)
+                    EventLog.record(db, EventType.SCHEDULE_CHANGE, "change:$rowId", mapOf("unit" to unit, "kind" to "CANCELLED", "date" to date, "via" to "him"), outcome = "accepted", at = nowMs)
+                }
+            }
+            SensorWorker.enqueue(app)
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
     /** Add or ignore an event proposal straight from its "maybe" row. */
     fun decideMaybe(row: Row, add: Boolean) {
         val id = row.id.removePrefix("maybe:").toLongOrNull() ?: return
@@ -702,6 +866,16 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     /** Tick a task off. Written to Room first, sent through the outbox second. */
     fun completeTask(id: String) {
         if (":chore:" in id) return choreDone(id.substringAfter(":chore:").substringBeforeLast(":"))
+        if (id.startsWith("errand:")) {
+            _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id == id }, toast = "Done.")
+            viewModelScope.launch {
+                val nowMs = System.currentTimeMillis()
+                runCatching { container.database.errandDao().done(id.removePrefix("errand:"), nowMs) }
+                EventLog.record(container.database, EventType.TASK_COMPLETED, id, mapOf("place" to ctx?.place), outcome = "completed", at = nowMs)
+                readAndRender(ZonedDateTime.now())
+            }
+            return
+        }
         _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id == id })
         viewModelScope.launch {
             runCatching { container.database.taskDao().setStatus(id, "done") }

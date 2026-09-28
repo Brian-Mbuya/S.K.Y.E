@@ -21,6 +21,9 @@ android {
         targetSdk = 35
         versionCode = providers.environmentVariable("JARVIS_VERSION_CODE").orNull?.toIntOrNull() ?: 1
         versionName = providers.environmentVariable("JARVIS_VERSION_NAME").orNull ?: "0.1.0"
+        // The device checks (src/androidTest): run on the phone with `connectedDebugAndroidTest`,
+        // against the debug app (com.jarvis.app.debug), never his installed Jarvis.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -74,6 +77,11 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
+    // Room's MigrationTestHelper reads the exported schemas as assets (v10, 2026-09-28): the
+    // debug build carries them so the Robolectric migration test checks each step against them.
+    sourceSets.getByName("debug").assets.srcDir("$projectDir/schemas")
+    // On the phone the helper reads them from the test APK's own assets.
+    sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
 }
 
 // Room writes each version's schema here (app/schemas/<db>/<version>.json), kept in the
@@ -95,8 +103,15 @@ dependencies {
     // Render the launcher's screens on the JVM (the Screens workflow): Robolectric runs
     // Android there, Compose's test rule draws and captures, its manifest hosts the activity.
     testImplementation(libs.robolectric)
+    // MigrationTestHelper: each Room migration is run and validated against the exported schemas.
+    testImplementation(libs.androidx.room.testing)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
+    // Device checks (src/androidTest): AndroidJUnitRunner runs them on the phone; ext-junit is
+    // its JUnit4 runner; room-testing runs the migration on the phone's own SQLite.
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.room.testing)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

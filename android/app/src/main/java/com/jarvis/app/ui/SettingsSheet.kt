@@ -316,7 +316,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 // Spots on the map: where he actually is, named once, 150 m round.
                 state.spots.forEach { spot ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(spot.place.replace('_', ' '), Modifier.width(110.dp), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
+                        Text(if (spot.place in PLACES) spot.place.replace('_', ' ') else spot.label, Modifier.width(110.dp), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text, maxLines = 1)
                         Text(
                             "${"%.4f".format(spot.lat)}, ${"%.4f".format(spot.lon)} · ${spot.radiusM} m",
                             Modifier.weight(1f),
@@ -351,6 +351,25 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                         modifier = Modifier.padding(top = 6.dp),
                     )
                 }
+                // His own places (2026-09-28): church, a friend's, the Rotaract hall — here, or from Maps.
+                var ownName by remember { mutableStateOf("") }
+                var mapLink by remember { mutableStateOf("") }
+                FormLabel("YOUR OWN PLACES")
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field("Name for where you are — “Church”", ownName, Modifier.weight(1f)) { ownName = it }
+                    SmallButton("Save here", accent = true, enabled = ownName.isNotBlank()) { vm.nameSpotAs(context, ownName); ownName = "" }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field("…or a Google Maps link", mapLink, Modifier.weight(1f)) { mapLink = it }
+                    SmallButton("Add", accent = true, enabled = mapLink.isNotBlank()) { vm.addPlaceFromLink(context, mapLink, ownName); mapLink = ""; ownName = "" }
+                }
+                Text(
+                    "In Google Maps: open a place → Share → Jarvis also saves it. Your own places stay on the phone; the Dell only ever hears “UNKNOWN”.",
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    color = JarvisColors.TextFaint,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
 
 
@@ -476,6 +495,20 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 }
             }
 
+            // --- why: Jarvis accounting for himself (pre-LLM hardening §10) ------------------------
+            Group("WHY", "${state.why.size} in the last day", open = open["WHY"] == true, onToggle = { open["WHY"] = open["WHY"] != true }) {
+                FormLabel("WHAT I THINK IS HAPPENING")
+                state.thought.forEach { Text(it, fontSize = 12.5.sp, lineHeight = 17.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 2.dp)) }
+                com.jarvis.app.brain.Explain.Question.entries.filter { it != com.jarvis.app.brain.Explain.Question.THOUGHT }.forEach { q ->
+                    val lines = state.why.filter { it.question == q }
+                    if (lines.isNotEmpty()) {
+                        FormLabel(q.label.uppercase())
+                        lines.take(10).forEach { Text(it.line, fontSize = 12.5.sp, lineHeight = 17.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 2.dp)) }
+                    }
+                }
+                if (state.why.isEmpty()) Text("Nothing said or held in the last day.", fontSize = 12.5.sp, color = JarvisColors.TextFaint)
+            }
+
             // --- the watch ---------------------------------------------------------------
             Group("WATCH", "Oraimo Watch 5 Max", open = open["WATCH"] == true, onToggle = { open["WATCH"] = open["WATCH"] != true }) {
                 WatchGroup(app)
@@ -508,6 +541,25 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                     color = JarvisColors.TextFaint,
                     modifier = Modifier.padding(top = 6.dp),
                 )
+            }
+
+            // --- privacy: what may leave the phone for a model to read (2026-09-25) ------------
+            var dellReads by remember { mutableStateOf(com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) }
+            Group("PRIVACY", if (dellReads) "the Dell reads unclear messages" else "messages stay on the phone", open = open["PRIVACY"] == true, onToggle = { open["PRIVACY"] = open["PRIVACY"] != true }) {
+                Text(
+                    "Jarvis decides on the phone, with rules, not a model. One thing leaves for a model to read: a message the rules can't place " +
+                        "is sent, with the six lines before it and your timetable, to the Dell, whose model may be a hosted one. Off keeps every message here. " +
+                        "A reasoning model, if one is ever added, reads states, times and how sure Jarvis is; money, health and your own words only when a " +
+                        "request needs them; never where you are, your Wi-Fi, your calendar titles, contacts or messages. It never decides what Jarvis may do.",
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = JarvisColors.TextFaint,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                ToggleRow("The Dell reads unclear messages", if (dellReads) "On — only what the rules could not place" else "Off — the rules alone read your messages", dellReads) {
+                    dellReads = !dellReads
+                    com.jarvis.app.reasoning.PrivacySettings.setDellReadsMessages(app, dellReads)
+                }
             }
 
             // --- the app ---------------------------------------------------------------
@@ -583,6 +635,8 @@ private fun HowILive(routine: Routine, nags: Boolean, onSave: (Routine) -> Unit,
     var breakfast by remember(routine) { mutableStateOf(routine.breakfastAfterWakeMinutes?.toString() ?: "") }
     var supper by remember(routine) { mutableStateOf(routine.supperPrep?.toString() ?: "") }
     var chores by remember(routine) { mutableStateOf(RoutineForm.formatChores(routine)) }
+    var weekly by remember(routine) { mutableStateOf(RoutineForm.formatWeekly(routine)) }
+    var gymOpen by remember(routine) { mutableStateOf(RoutineForm.formatGymOpen(routine)) }
 
     Text(
         "Only what you write here is planned; a blank field is unknown, not assumed. Classes always come first.",
@@ -633,6 +687,7 @@ private fun HowILive(routine: Routine, nags: Boolean, onSave: (Routine) -> Unit,
         Field("Minutes", gymMinutes, Modifier.weight(1f)) { gymMinutes = it }
         Spacer(Modifier.weight(2f))
     }
+    Field("Gym hours where they differ — “Sat 9am-1pm”", gymOpen, Modifier.fillMaxWidth().padding(top = 6.dp)) { gymOpen = it }
     Field("Split — “Push: bench press 4x8, …” then “Mon push, Thu push”", split, Modifier.fillMaxWidth().padding(top = 6.dp), single = false) { split = it }
     if (cycleNote != null) {
         Text("Rotation: $cycleNote — carries a missed day to the next gym day.", fontSize = 11.5.sp, lineHeight = 15.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 4.dp))
@@ -643,6 +698,8 @@ private fun HowILive(routine: Routine, nags: Boolean, onSave: (Routine) -> Unit,
         Field("Breakfast, min after up", breakfast, Modifier.weight(1f)) { breakfast = it }
         Field("Supper from", supper, Modifier.weight(1f)) { supper = it }
     }
+    FormLabel("EVERY WEEK")
+    Field("One per line — “Church, Sun, 10am-1pm, church”, “Rotaract, Wed, 7-9pm”", weekly, Modifier.fillMaxWidth(), single = false) { weekly = it }
     FormLabel("CHORES")
     Field("One per line — “Laundry, every 7 days, Sat, 90 min”", chores, Modifier.fillMaxWidth(), single = false) { chores = it }
     Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -671,6 +728,8 @@ private fun HowILive(routine: Routine, nags: Boolean, onSave: (Routine) -> Unit,
                     sleepHours = sleepHours.trim().toDoubleOrNull(),
                     places = routine.places,
                     chores = RoutineForm.parseChores(chores),
+                    weekly = RoutineForm.parseWeekly(weekly),
+                    gymOpen = RoutineForm.parseGymOpen(gymOpen),
                 )
             )
         }

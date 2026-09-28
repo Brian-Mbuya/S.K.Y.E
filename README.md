@@ -6,20 +6,48 @@ permissions. See [`CLAUDE.md`](CLAUDE.md) for the working agreement,
 [`docs/architecture.md`](docs/architecture.md) for infrastructure decisions, and
 [`docs/permissions.md`](docs/permissions.md) for the trust model.
 
-**Status (2026-09-24): v5 — a life assistant, not a chatbot.** The phone decides
-on its own: one context of what is happening, a fused read with confidence and
-provenance, forecasts from his own log, one interrupt policy that learns what
-lands, a bounded watchdog, and the Oraimo watch as a node — all deterministic,
-no model on any path a human waits on. The Dell (FastAPI + Postgres) is the
-record, reads the messages, and holds the phone's hourly snapshot. The plan is
-[`docs/JARVIS_V5.md`](docs/JARVIS_V5.md); the loop is
-[`docs/INTELLIGENCE_SUBSTRATE.md`](docs/INTELLIGENCE_SUBSTRATE.md).
+**Status (2026-09-28): v9, the last deterministic pass before a model.** The phone decides
+on its own, with no model on any path a human waits on. It has:
+- one context of what is happening;
+- WhatsApp read into consequences (what a message changes, how sure Jarvis is, how soon it
+  matters);
+- one interrupt policy that learns what lands;
+- forecasts from his own log, each judged against what happened;
+- his week (church, Rotaract, the gym's hours) and his own places, from Maps too;
+- errands by place and by window;
+- what his choices cost (sleep, classes, gym, revision, the phone);
+- a watchdog that never calls an attempt a fix;
+- a launcher that is his home screen.
+
+The Dell (FastAPI + Postgres) is the record. It reads the messages the rules cannot place, and
+he can turn that off. The plan is [`docs/JARVIS_V5.md`](docs/JARVIS_V5.md) and the loop is
+[`docs/INTELLIGENCE_SUBSTRATE.md`](docs/INTELLIGENCE_SUBSTRATE.md). What this pass proved,
+and how, is in [`docs/PRE_LLM_UPGRADE.md`](docs/PRE_LLM_UPGRADE.md) and
+[`docs/HARDENING_AUDIT.md`](docs/HARDENING_AUDIT.md). It is proved on the JVM and in CI; the
+device checklist is [`docs/PHONE_SMOKE_TEST.md`](docs/PHONE_SMOKE_TEST.md).
+
+## Two pipelines
+
+```text
+SENSORS → LOCAL STORAGE → JARVIS CONTEXT → PREDICTION → RELEVANCE → ATTENTION POLICY
+  → INTERVENTION → SURFACE → USER OUTCOME → LEARNING          deterministic, always on
+
+LLM → REASONING → TOOL SELECTION → PROPOSAL / ACTION → DETERMINISTIC EXECUTOR
+                                                              optional, replaceable
+```
+
+The first is the whole of Jarvis today. The second is a seam with no model in it yet
+(`android/.../reasoning/`). A model reads the context only through the privacy boundary
+(`Boundary.view`), answers only in the closed decision contract, and reaches the world only
+through the executor. The executor holds the tiers, the Rule of Two, confirmation and the
+audit. A model is a replaceable reasoning layer: it never decides a permission, and Jarvis
+works the same with none. See [`docs/architecture.md`](docs/architecture.md).
 
 ## Monorepo layout
 
 ```text
 server/        FastAPI backend + readiness page (Python 3.12, uv)
-android/       Kotlin + Compose app        (M4b, in progress)
+android/       Kotlin + Compose app: the launcher, the deterministic brain, the seam
 home-agent/    Dell LAN MCP server         (v4, not created yet)
 shared/        Cross-cutting assets (prompts, schemas)
 docs/          Design + operational docs
@@ -210,3 +238,12 @@ uv run pytest -q
 ```
 
 CI runs all four on every push and pull request.
+
+The phone:
+
+```bash
+cd android
+./gradlew testDebugUnitTest          # JVM + Robolectric (the migration, the screens' logic)
+./gradlew assembleDebugAndroidTest   # the device checks compile (CI runs this too)
+./gradlew connectedDebugAndroidTest  # the device checks, on the phone over USB (debug app only)
+```

@@ -116,4 +116,48 @@ object RoutineForm {
         routine.chores.joinToString("\n") { c ->
             listOfNotNull(c.name, "every ${c.everyDays} days", c.day?.name?.take(3)?.lowercase()?.replaceFirstChar { it.uppercase() }, "${c.minutes} min").joinToString(", ")
         }
+
+    private val SPAN = Regex("""(\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?)\s*(?:-|–|—|to|till|until)\s*(\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?)""", RegexOption.IGNORE_CASE)
+
+    /** "10am-1pm", "7-9pm", "19:00 to 21:00" → the two times; a start without am/pm takes the end's side of noon when it fits. */
+    fun span(text: String): Pair<LocalTime, LocalTime>? {
+        val m = SPAN.find(text) ?: return null
+        val endRaw = m.groupValues[2].trim()
+        val end = clock(endRaw) ?: return null
+        val startRaw = m.groupValues[1].trim()
+        val endPm = endRaw.lowercase(Locale.ROOT).endsWith("pm")
+        val start =
+            if (!Regex("""am|pm""", RegexOption.IGNORE_CASE).containsMatchIn(startRaw) && endPm) {
+                clock("$startRaw pm")?.takeIf { it.isBefore(end) } ?: clock("$startRaw am")
+            } else clock(startRaw)
+        start ?: return null
+        return (start to end).takeIf { end.isAfter(start) }
+    }
+
+    /** "Church, Sun, 10am-1pm, church" — one weekly commitment per line: name, day, hours, and where, if he says. */
+    fun parseWeekly(text: String): List<WeeklyBlock> =
+        text.lines().mapNotNull { raw ->
+            val parts = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            val name = parts.firstOrNull()?.replaceFirstChar { it.uppercase() } ?: return@mapNotNull null
+            val day = parts.drop(1).firstNotNullOfOrNull { DAYS[it.lowercase(Locale.ROOT).take(3)] } ?: return@mapNotNull null
+            val hours = parts.drop(1).firstNotNullOfOrNull { span(it) } ?: return@mapNotNull null
+            val place = parts.drop(1).lastOrNull { DAYS[it.lowercase(Locale.ROOT).take(3)] == null && span(it) == null }?.uppercase(Locale.ROOT)?.replace(' ', '_')
+            WeeklyBlock(name, day, hours.first, hours.second, place)
+        }
+
+    fun formatWeekly(routine: Routine): String =
+        routine.weekly.joinToString("\n") { b ->
+            listOfNotNull(b.name, b.day.name.take(3).lowercase().replaceFirstChar { it.uppercase() }, "${b.start}-${b.end}", b.place?.lowercase()?.replace('_', ' ')).joinToString(", ")
+        }
+
+    /** "Sat 9am-1pm, Sun 10-12" — the gym's hours on the days they differ. */
+    fun parseGymOpen(text: String): Map<DayOfWeek, Pair<LocalTime, LocalTime>> =
+        text.split(',', '\n').mapNotNull { raw ->
+            val part = raw.trim()
+            val day = DAYS[part.lowercase(Locale.ROOT).take(3)] ?: return@mapNotNull null
+            span(part.drop(3))?.let { day to it }
+        }.toMap()
+
+    fun formatGymOpen(routine: Routine): String =
+        routine.gymOpen.entries.sortedBy { it.key.value }.joinToString(", ") { (d, w) -> "${d.name.take(3).lowercase().replaceFirstChar { it.uppercase() }} ${w.first}-${w.second}" }
 }

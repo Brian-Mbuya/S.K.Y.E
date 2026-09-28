@@ -58,7 +58,8 @@ object MessageReader {
 
     private val COUNT = Regex("""\s*\(\d+ messages?\)\s*""")
     private val SENDER_IN_TEXT = Regex("""^\s*~?[\s  ]*([^:\n]{1,40}?)\s*:\s+(.+)$""", RegexOption.DOT_MATCHES_ALL)
-    private val NOT_A_SENDER = Regex("""^(mentioned (all|you|your group)|\d+ new messages?)$""", RegexOption.IGNORE_CASE)
+    /** WhatsApp's labels where a name should be: "Mentioned all", "↳ You got a reply", "3 new messages". */
+    private val NOT_A_SENDER = Regex("""^(?:↳.*|mentioned (?:all|you|your group|everyone)|you got a reply|replied to you|\d+ new messages?)$""", RegexOption.IGNORE_CASE)
 
     /**
      * One line from what a notification says. WhatsApp titles a group message
@@ -71,7 +72,7 @@ object MessageReader {
     fun line(title: String, text: String, at: Long, conversationTitle: String? = null, isGroup: Boolean? = null, sender: String? = null): Line {
         val cleanTitle = title.replace(COUNT, " ").trim().trimEnd(':').trim()
         var convo = conversationTitle?.replace(COUNT, " ")?.trim()?.takeIf { it.isNotBlank() }
-        var who = sender?.let(::cleanName)?.takeIf { it.isNotBlank() }
+        var who = sender?.let(::cleanName)?.takeIf { it.isNotBlank() && !NOT_A_SENDER.matches(it) }
         var body = text.trim()
         var groupish = isGroup
         if (convo == null) {

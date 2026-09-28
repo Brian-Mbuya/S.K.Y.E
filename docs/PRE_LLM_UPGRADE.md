@@ -29,7 +29,7 @@ grew a spine.
 | Routine state (§14) | `brain/RoutineState.kt` — `RoutineEngine` | Optional only. The default `Routine` is empty/disabled; no lifestyle state is inferred from a seed. |
 | Phone as sensor (§15) | `sensors/SensorWorker.kt`, `Sensors.kt`, `SensorStore.kt` | Unchanged toggles; the worker now resolves the place by rule, records candidates and trips, logs events, builds the context, decides, reconciles interventions, arms the next exact tick (`RoutineAlarms` + `ScheduleEngine.ticks`). |
 | Watch (§16–17) | `watch/WatchProvider.kt`, `BleWatchProvider.kt`, `WatchBridge.kt`, `LinkPolicy.kt`, `WatchControls.kt`; `brain/WatchFusion.kt`, `WatchSampling.kt`, `WatchFace.kt` | The Oraimo over BLE (MoYoung) merged with Health Connect, each reading with its measured time; presence; buttons as Jarvis's by moment; sampling on demand; a face. Superseded the `NoWatch` / `OraimoWatch` seam of this round (2026-09-22/23). See `docs/JARVIS_ON_WATCH.md`. |
-| Storage (§19) | Room v9 | `events`, `travel_history`, `interventions`, `place_candidates`, `workouts` added; `schedule_changes` in v9. Destructive migration still (see `JarvisDatabase`) — which is why the 2026-09-24 pass added no tables. |
+| Storage (§19) | Room v10 | `events`, `travel_history`, `interventions`, `place_candidates`, `workouts`; `schedule_changes` in v9; `schedule_changes.endTime` and `errands` in v10. **Kept from v9 on** by real migrations (`MIGRATION_9_10`, run by `MigrationTest` in CI and `DeviceMigrationTest` on the phone); only pre-9 databases and downgrades are wiped. |
 | Attention and the interrupt (2026-09-24) | `brain/Attention.kt`, `brain/Policy.kt`, `brain/Delivery.kt` | One ACT / WAIT / SUPPRESS decision for interventions and nudges alike; a held intervention is owed. ADR 0013. |
 | Self-healing (2026-09-24) | `brain/Watchdog.kt`, `sensors/SelfHealing.kt` | Missed worker, dead watch link, stuck outbox, unarmed alarms — bounded recovery, verified, escalated to SYSTEMS. |
 | Commands (2026-09-24) | `capture/Commands.kt`, `capture/CommandRunner.kt` | "what's next", "timer 20", "open whatsapp", "take me home", "find my watch"… and the closed JSON form a model must use. |
@@ -157,6 +157,33 @@ phone); the watch as a control surface (the seam names the Max 5, the BLE
 side is empty); cleaning/laundry beyond chores as blocks; sleep from
 observed screen-off times rather than stated hours.
 
+## The hardening pass (2026-09-28): the last deterministic pass before a model
+
+The brief was: make the deterministic Jarvis complete, reliable and testable, and ready for a
+model to plug into, without adding one. It came in on the day WhatsApp misreads nearly cost
+Brian his classes. What was built, and where:
+
+| Responsibility | Component | Notes |
+|---|---|---|
+| Message → consequence | `brain/Consequence.kt`, `ClassChangeIntake.kt` | Relevance (unrelated / informational / potentially relevant / changes a commitment) × horizon (over / now / soon / today / tomorrow / later) → urgency. Confidence and urgency are separate: an unsure change to a class in 20 minutes is still URGENT, and says "Unconfirmed:". Intake outcomes: new, duplicate, supersedes, contradicts accepted, restates, over, not his. Each one is logged with its reason. |
+| Reading WhatsApp | `brain/MessageText.kt`, `ClassListing.kt`, `ClassChanges.kt`, `MessageIntel.kt`, `MessageReader.kt` | Glued text is split. A time range keeps its start *and* end (the 28 Sep bug read "1-4pm" as a 16:00 start). One-letter rooms (S303) are read. "No 1pm class" is a cancellation. A group-work chat's meeting is not an online class. The unit is read from earlier messages in the same chat. Odd senders ("↳", "mentioned everyone") are not people. |
+| Timetable integrity | `ContextEngine`, `HomeViewModel` | Skip any class, including one hours away: the skip is read from the event log. Clashes show as a pill. Supersession, not duplication. Correcting a record: "I was there", "It didn't happen". "Where are you?" holds for 90 minutes. |
+| His week | `sensors/Routine.kt` (`WeeklyBlock`, `gymOpen`), `RoutineSeeds`, `brain/WeeklyHabits.kt` | Church Sunday 10–13, Rotaract Wednesday 19–21, and gym Saturday 9–13 are seeded **once, from what he said** (and only when his routine is on), and editable under EVERY WEEK. After ≥4 weeks with ≥15 min of drift, his real arrivals become a proposal. |
+| Places and errands | `brain/MapLinks.kt`, `places/SharePlaceActivity.kt`, `brain/Errands.kt` | Name a place where he stands, or share it from Google Maps. Errands can be tied to a place ("buy bread in town") or a window ("by Friday", "this weekend", "between 2 and 4pm"). A place errand is one push and a HERE row, never a card as well. |
+| Consequences | `brain/Costs.kt` | What sleep, classes, gym, revision and the phone are costing him, each with its basis, and only on enough data. The hours he should sleep, and "in bed by" for tonight. |
+| The seam | `reasoning/` | ContextProvider, MemoryProvider, ReasoningProvider, ToolRegistry, ActionExecutor, and the closed decision contract. Tested with a fake provider (`SeamTest`). See `architecture.md`. |
+| Privacy | `reasoning/Exposure.kt`, `PrivacySettings.kt` | Every `toJson()` field has an exposure tier. A leak refuses the whole view. Whether the Dell reads unclear messages is his switch. |
+| Honest self-healing | `brain/Watchdog.kt`, `sensors/SelfHealing.kt` | Detect → bounded attempts → verify on the next run → escalate. An attempt is never reported as a fix. A stale update check is caught. |
+| Observability | `brain/Explain.kt`, Settings → WHY | What he thought, why he spoke or held back, what he predicted and how it went, what he changed. Read off the log, never made up afterwards. |
+| Learning loop | `brain/PredictionLedger.kt` | Attendance joins departure, arrival, place and activity as forecasts judged against what happened. Every learned value's source, samples, window, confidence and fallback is in `HARDENING_AUDIT.md`. |
+
+**Proven on:**
+- 476 unit tests in CI (JVM and Robolectric, the migration test among them);
+- CI's build;
+- the device tests compiling in CI.
+
+**Not proven on:** the phone. `PHONE_SMOKE_TEST.md` § v9 is the list.
+
 ## Not done, deliberately
 
 - Snooze 5/30, Skip and "Can't do it" on the alarm notification (three
@@ -167,4 +194,4 @@ observed screen-off times rather than stated hours.
 - A user-facing routine editor — routine support is now intentionally empty until the owner supplies one.
 - Uploading `JarvisContext.toJson()` to the Dell's `context_snapshots` — the
   boundary exists; the decisions carry their reasons meanwhile.
-- Real Room migrations (still destructive, as before).
+- ~~Real Room migrations~~: done in v10 (2026-09-28).

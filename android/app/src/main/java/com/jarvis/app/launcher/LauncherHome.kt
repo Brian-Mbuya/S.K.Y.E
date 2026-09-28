@@ -373,6 +373,8 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             com.jarvis.app.speech.Voice.sayStatus(context)
                         },
+                        onAlert = { alert, action -> homeVm.answer(alert, action) },
+                        onDismissAlert = { homeVm.dismiss(it) },
                         modifier =
                             Modifier.fillMaxSize()
                                 .statusBarsPadding()

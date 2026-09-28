@@ -172,15 +172,23 @@ data class ScheduleChangeRow(
     val source: String,
     val excerpt: String,
     val confidence: Double,
-    /** proposed / accepted / ignored. */
+    /** proposed / accepted / ignored — or superseded (a later word replaced it) / expired (its class was over unanswered). */
     val status: String,
     val createdAt: Long,
     val decidedAt: Long?,
+    /** "13:00" — when it ends, when the message gave a range (v10, 2026-09-28); else the class's own length. */
+    val endTime: String? = null,
 ) {
     companion object {
         const val PROPOSED = "proposed"
         const val ACCEPTED = "accepted"
         const val IGNORED = "ignored"
+
+        /** A later word about the same class and day replaced it before he answered (2026-09-25). */
+        const val SUPERSEDED = "superseded"
+
+        /** Its class came and went while it waited for an answer: history, not a card (2026-09-25). */
+        const val EXPIRED = "expired"
     }
 }
 
@@ -198,12 +206,27 @@ interface ScheduleChangeDao {
     @Query("SELECT * FROM schedule_changes WHERE unit = :unit AND kind = :kind AND date = :date AND status != 'ignored'")
     suspend fun allSame(unit: String, kind: String, date: String): List<ScheduleChangeRow>
 
+    /** Every word about this unit's day, in any state: what a new one repeats, replaces or contradicts. */
+    @Query("SELECT * FROM schedule_changes WHERE unit = :unit AND date = :date ORDER BY createdAt")
+    suspend fun about(unit: String, date: String): List<ScheduleChangeRow>
+
+    /** Every word about a day from [fromDate] on, in any state — the cards and their history. */
+    @Query("SELECT * FROM schedule_changes WHERE date >= :fromDate ORDER BY createdAt")
+    suspend fun from(fromDate: String): List<ScheduleChangeRow>
+
+    /** Proposals about days before [date]: their class is over, so they are history. */
+    @Query("UPDATE schedule_changes SET status = 'expired', decidedAt = :at WHERE status = 'proposed' AND date < :date")
+    suspend fun expireBefore(date: String, at: Long): Int
+
     @Query("SELECT * FROM schedule_changes WHERE id = :id") suspend fun byId(id: Long): ScheduleChangeRow?
 
     @Query("UPDATE schedule_changes SET status = :status, decidedAt = :at WHERE id = :id")
     suspend fun decide(id: Long, status: String, at: Long)
 
     @Query("DELETE FROM schedule_changes WHERE createdAt < :beforeMillis") suspend fun prune(beforeMillis: Long)
+
+    /** Words about days long gone: kept a while for "what changed", then let go. */
+    @Query("DELETE FROM schedule_changes WHERE date < :beforeDate") suspend fun pruneBefore(beforeDate: String)
 }
 
 @Entity(tableName = "workouts")
@@ -230,4 +253,43 @@ interface WorkoutDao {
     @Query("SELECT * FROM workouts ORDER BY date DESC LIMIT :limit") suspend fun recent(limit: Int = 30): List<WorkoutRow>
 
     @Query("DELETE FROM workouts WHERE date < :beforeDate") suspend fun prune(beforeDate: String)
+}
+
+
+/**
+ * Something to do at a place, or within a window (v10, 2026-09-28): "buy bread when in town",
+ * "renew the ID this week", "print notes at the library before Friday". Kept on the phone only;
+ * it surfaces when he arrives where it can be done, or as its window closes.
+ */
+@Entity(tableName = "errands")
+data class ErrandRow(
+    @PrimaryKey val id: String,
+    val title: String,
+    /** A place category (TOWN, LIBRARY, CAMPUS…) or a named spot; null when it is only a window. */
+    val place: String?,
+    /** Epoch millis the window opens and closes; null for "whenever I'm there". */
+    val windowStart: Long?,
+    val windowEnd: Long?,
+    val createdAt: Long,
+    val doneAt: Long?,
+    /** When he last said "not now" to it: it stays quiet for a while after (its push is said once per place per day anyway). */
+    val nudgedAt: Long?,
+)
+
+@Dao
+interface ErrandDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(row: ErrandRow)
+
+    @Query("SELECT * FROM errands WHERE doneAt IS NULL ORDER BY createdAt") suspend fun open(): List<ErrandRow>
+
+    @Query("SELECT * FROM errands WHERE id = :id") suspend fun byId(id: String): ErrandRow?
+
+    @Query("UPDATE errands SET doneAt = :at WHERE id = :id") suspend fun done(id: String, at: Long)
+
+    @Query("UPDATE errands SET nudgedAt = :at WHERE id = :id") suspend fun nudged(id: String, at: Long)
+
+    @Query("DELETE FROM errands WHERE id = :id") suspend fun delete(id: String)
+
+    /** Done ones are kept a while for "what did I get done", then let go. */
+    @Query("DELETE FROM errands WHERE doneAt IS NOT NULL AND doneAt < :beforeMillis") suspend fun prune(beforeMillis: Long)
 }
