@@ -157,4 +157,16 @@ class WatchdogTest {
         assertTrue("two days is a sync that has not run yet", Watchdog.examine(stalled.copy(newestNight = today.minusDays(2))).isEmpty())
         assertTrue("not worn: no nights to sync", Watchdog.examine(stalled.copy(watchLastSeenAt = null)).isEmpty())
     }
+
+    @Test
+    fun `an update check that failed is asked again, and a Dell that is behind is his to fix`() {
+        val failed = Watchdog.examine(facts().copy(updateOutcome = "CHECK_FAILED", updateCheckedAt = facts().nowMs - 30L * 60 * 60_000L)).single()
+        assertEquals(HealthCheck.UPDATES, failed.check)
+        assertEquals(RecoveryAction.RECHECK_UPDATES, failed.action)
+        assertTrue(failed.problem, failed.problem.contains("has not succeeded for 30 h"))
+        val behind = Watchdog.examine(facts().copy(updateOutcome = "SERVER_BEHIND")).single()
+        assertEquals(RecoveryAction.NONE, behind.action)
+        assertTrue(Watchdog.examine(facts().copy(updateOutcome = "CURRENT")).isEmpty())
+        assertTrue("never checked is not a fault", Watchdog.examine(facts().copy(updateOutcome = "NEVER_CHECKED")).isEmpty())
+    }
 }

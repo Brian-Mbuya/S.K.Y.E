@@ -55,6 +55,10 @@ data class SettingsSheetState(
     val nagsEnabled: Boolean = true,
     // what Jarvis has learned, and from how much
     val learned: List<String> = emptyList(),
+    /** What Jarvis reads the moment as, and why, on what (pre-LLM hardening §10). */
+    val thought: List<String> = emptyList(),
+    /** The last day: why it spoke, why it held back, what it predicted, what came of it, what it changed. */
+    val why: List<com.jarvis.app.brain.Explain.Entry> = emptyList(),
     val eventCount: Int = 0,
     // the week: the one just gone, and this one so far ([com.jarvis.app.brain.WeeklyReview])
     val lastWeek: List<String> = emptyList(),
@@ -378,6 +382,8 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
                 it.copy(
                     learned = learned,
                     eventCount = count,
+                    thought = ctx?.let { c -> com.jarvis.app.brain.Explain.thought(c) }.orEmpty(),
+                    why = com.jarvis.app.brain.Explain.trail(events.filter { e -> e.at >= now - 24L * 60 * 60_000L }, zone),
                     watchLabel = container.watch.label,
                     lastWeek = lastWeek?.let { w -> com.jarvis.app.brain.WeeklyReview.lines(w) }.orEmpty(),
                     lastWeekLabel = lastWeek?.let { w -> "${w.from.format(span)} – ${w.to.format(span)}" }.orEmpty(),

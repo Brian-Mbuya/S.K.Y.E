@@ -495,6 +495,20 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 }
             }
 
+            // --- why: Jarvis accounting for himself (pre-LLM hardening §10) ------------------------
+            Group("WHY", "${state.why.size} in the last day", open = open["WHY"] == true, onToggle = { open["WHY"] = open["WHY"] != true }) {
+                FormLabel("WHAT I THINK IS HAPPENING")
+                state.thought.forEach { Text(it, fontSize = 12.5.sp, lineHeight = 17.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 2.dp)) }
+                com.jarvis.app.brain.Explain.Question.entries.filter { it != com.jarvis.app.brain.Explain.Question.THOUGHT }.forEach { q ->
+                    val lines = state.why.filter { it.question == q }
+                    if (lines.isNotEmpty()) {
+                        FormLabel(q.label.uppercase())
+                        lines.take(10).forEach { Text(it.line, fontSize = 12.5.sp, lineHeight = 17.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 2.dp)) }
+                    }
+                }
+                if (state.why.isEmpty()) Text("Nothing said or held in the last day.", fontSize = 12.5.sp, color = JarvisColors.TextFaint)
+            }
+
             // --- the watch ---------------------------------------------------------------
             Group("WATCH", "Oraimo Watch 5 Max", open = open["WATCH"] == true, onToggle = { open["WATCH"] = open["WATCH"] != true }) {
                 WatchGroup(app)

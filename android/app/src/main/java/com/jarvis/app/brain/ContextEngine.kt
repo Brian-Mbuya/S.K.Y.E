@@ -256,7 +256,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         // The watch's real sleep, if it is syncing, is the better witness than the screen.
         val snapshot = runCatching { store.healthSnapshot.first() }.getOrNull()
         val watchNights = snapshot?.nights.orEmpty()
-        val rhythmAll = RhythmAnalytics.proposals(routine, screenReadings, now, watchNights)
+        val placeHistory = runCatching { db.eventDao().ofType(EventType.PLACE_CHANGED, nowMs - (WeeklyHabits.WEEKS * 7L + 1) * 86_400_000L) }.getOrDefault(emptyList())
+        val rhythmAll = RhythmAnalytics.proposals(routine, screenReadings, now, watchNights) + WeeklyHabits.proposals(routine, placeHistory, now)
         val keptAt = rhythmAll.associate { it.setting to runCatching { store.adjustKeptAt(it.setting) }.getOrNull() }
         val rhythm = rhythmAll.filter { keptAt[it.setting].let { k -> k == null || nowMs - k > 7L * 86_400_000L } }
 
