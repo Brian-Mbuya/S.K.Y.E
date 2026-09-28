@@ -1,5 +1,147 @@
 # Phone smoke test — Spark 10 Pro
 
+## v9: the pre-LLM hardening checklist (2026-09-28)
+
+Everything in the 2026-09-28 pass was proved on the JVM, under Robolectric, or in CI. **None of
+it has run on the phone yet.** This list is the device half. Run it after `main` has published
+the build and the Dell has synced it (Settings → Check for updates names a newer version).
+
+Write down the date, the version code, and pass or fail per line. Take a screenshot of any
+failure. A failure is a bug report, never a "probably fine".
+
+### A. The update keeps his data (Room 9 → 10)
+
+1. **Update over the installed Jarvis.** Do not uninstall first.
+   - Expect: HEARD still lists earlier messages, travel times still read "learned", and WEEK
+     still shows the week so far.
+   - If they are empty, the migration wiped instead of migrating. Stop and report it: that is
+     the one failure that loses data.
+2. **The device tests** (optional; needs a computer with the Android SDK and USB debugging on).
+   - Run `cd android && ./gradlew connectedDebugAndroidTest`.
+   - Expect 5 passing:
+     - the 9 → 10 migration on the phone's own SQLite;
+     - the Keystore-sealed recovery snapshot reads back;
+     - a damaged snapshot is refused;
+     - Jarvis resolves as a home app;
+     - a Maps share reaches him.
+   - They install `com.jarvis.app.debug` beside his Jarvis and never touch his app or data.
+
+### B. The launcher feels like a phone
+
+3. **Home button.** Settings → Apps → Default apps → Home app → Jarvis. Home from any app lands
+   on HOME. Pressed on the JARVIS page, it goes back to HOME.
+4. **Back.** It closes the drawer or the page first, and never leaves home.
+5. **The drawer.**
+   - Swipe up to open it. Pages go side to side, search sits at the bottom, and the keyboard
+     comes only when search is tapped.
+   - Install or uninstall any app. The drawer updates without a restart.
+6. **Holding an app** gives its shortcuts, App info and Uninstall.
+7. **Swiping down** anywhere on home opens the notification shade.
+8. **Cold start.** Reboot with the Dell switched off. Home draws with the day on it within a
+   second or two, from Room.
+9. **Badges.** An app with unread notifications shows a count.
+
+### C. WhatsApp → consequence → surface (what went wrong on 28 Sep)
+
+10. **A listing.** The group posts "COSC 435 1-4pm S303" and "COSC 434 4-6pm SRPR 403".
+    - Expect HEARD: COSC 435 **13:00–16:00** in S303, and COSC 434 **16:00–18:00**.
+    - It is wrong if COSC 434 reads 16:00 as its start and 435's end became a start.
+11. **"No 1pm class cosc 434"** is a cancellation card, not "group work".
+12. **A group-work chat saying "meeting online at 8"** reads as "COSC 434 group meeting
+    (online)", not as an online class with a 07:50 alarm.
+13. **The same message twice** makes one card. HEARD marks the second one "duplicate".
+14. **Urgency follows time.** A change to a class 20 minutes away pushes loudly (URGENT). A change
+    for next week is a card with no push. An unsure reading says "Unconfirmed:".
+15. **Privacy.** Settings → PRIVACY → "The Dell reads unclear messages" off. Messages the rules
+    cannot place now stay unread, and nothing is sent.
+
+### D. Classes
+
+16. **Skip any class** from TODAY, even one hours away. It leaves the hero, and no "leave now"
+    comes for it.
+17. **Correct a wrong record.** Tap a class marked missed and choose "I was there" or "It didn't
+    happen". WEEK and COSTS change to match.
+18. **Where are you?**
+    - When the GPS is wrong, tap the class and choose "I'm here", or say where you are. The class
+      moves to in class.
+    - What you said holds for 90 minutes, unless the phone clearly sees you somewhere else.
+19. **Class mode.** In class, the ringer goes to vibrate and reminders buzz the watch. After
+    class the ringer comes back, but only if Jarvis was the one who switched it.
+
+### E. Places and errands
+
+20. **Maps.** In Google Maps: Share → "Save place in Jarvis". It shows up under YOUR OWN PLACES
+    with its name.
+    - A short link (maps.app.goo.gl) needs the network. Offline, expect "No position in that
+      link…" and nothing saved, never a wrong pin.
+21. **Here.** Settings → YOUR OWN PLACES → name where you are standing.
+22. **A place errand.** Type "buy a charger in town" in the line on home.
+    - It becomes a row in TODAY.
+    - Arriving in town gives **one** push, and the row shows HERE.
+    - There is **no** NEEDS YOU card for it.
+23. **A window errand.** "print the notes by Friday" sits in TODAY until Friday and speaks once
+    as the window closes.
+
+### F. His week
+
+24. **Weekly blocks.**
+    - Sunday church (10–13) and Wednesday Rotaract (19–21) are in TODAY on their days, and
+      nothing is planned over them.
+    - On Saturday, gym is only planned 9–13.
+25. **Editing them.** Settings → EVERY WEEK: change a time and TODAY follows.
+26. **Proposals.** After four weeks of arriving 15 minutes or more off a block's time, a
+    proposal (Adjust / Keep) appears. It never appears before then.
+
+### G. Consequences
+
+27. **COSTS.**
+    - Sleep: the line appears only after 3 measured nights. "In bed by" comes from the wake
+      time.
+    - Classes, gym and revision are counted against what was planned.
+    - Phone: the line appears only after 4 days of screen time, and only when today is an hour
+      or more over the usual.
+
+### H. Honesty when things break
+
+28. **Dell off for an hour.**
+    - Home still draws everything.
+    - Settings health shows the sync failing.
+    - The update check says it couldn't check. It must **not** say "up to date".
+29. **WHY** (Settings) lists:
+    - what Jarvis thought;
+    - why he spoke and why he held back;
+    - what he predicted and how it turned out;
+    - what he changed.
+
+    A fix he only attempted reads "tried, it did not take". It never reads "fixed".
+
+### Launcher adoption: what is there and what is not (audit, 2026-09-28)
+
+**There:**
+- the HOME role, with Home returning to HOME;
+- Back swallowed;
+- the wallpaper behind home;
+- One UI's paged drawer with search;
+- live package add and remove (`LauncherApps.Callback`);
+- dock pins and hidden apps;
+- app shortcuts, App info and Uninstall;
+- notification badges;
+- gestures (up: drawer, down: shade, hold: options);
+- a cold start from Room that needs no network.
+
+**Not there, and why:**
+- **Third-party widgets.** Home leads with one thing (the v7/v8 decision). Hosting widgets
+  would grow it back into a dashboard. Jarvis's own widget sits on other launchers.
+- **Folders and icon packs.** Not asked for. The drawer is alphabetical and searched.
+- **Work-profile apps.** Only this user's apps are listed. Brian has no work profile.
+
+---
+
+## History: the chat-era checks (0.1.x)
+
+The checks below come from before v5, when chat and the study tower were mounted. They apply
+again only if the tower is remounted.
+
 Run **after** `main` has published an APK and the host has been deployed. Doing
 it before either means testing the old build against the old backend, which is
 how "it looks fine" was reached last time.
