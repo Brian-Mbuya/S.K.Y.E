@@ -176,6 +176,8 @@ data class HomeUiState(
     val week: WeekCard? = null,
     /** The places he can say he is at: the usual ones and his own (2026-09-28: "adjust where I am"). */
     val knownPlaces: List<String> = emptyList(),
+    /** What his choices are costing him this week, measured ([com.jarvis.app.brain.Costs]). */
+    val costs: List<com.jarvis.app.brain.Costs.Line> = emptyList(),
 )
 
 /** The week in one line ("Classes 9/10 · Gym 2/3 · …"), the review a tap under it, and the week ahead. */
@@ -389,6 +391,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     ),
                 placeTile = PlaceTile(ctx.place, ctx.fix?.accuracyM, if (ctx.place == null) "unknown" else ""),
                 knownPlaces = (com.jarvis.app.brain.Errands.CATEGORIES.toList() + ownPlaces).distinct(),
+                costs = costs(ctx),
                 ring = ring(ctx, commitments),
                 health = health,
                 week =
@@ -739,6 +742,35 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 )
         }
     }
+
+    /** The week's costs from the one context, the watch's nights and the phone's own screen time. */
+    private fun costs(ctx: JarvisContext): List<com.jarvis.app.brain.Costs.Line> =
+        runCatching {
+            val now = ctx.now
+            val tomorrow = now.toLocalDate().plusDays(1)
+            val wake = com.jarvis.app.sensors.RoutinePlanner.wakeTime(ctx.routine, com.jarvis.app.brain.ClassChanges.apply(ctx.slots, tomorrow, ctx.changes), tomorrow, now.zone)
+            val screen = runCatching { com.jarvis.app.sensors.Sensors.dailyScreen(container.appContext) }.getOrNull().orEmpty()
+            val nextTest =
+                ctx.deadlines
+                    .filter { com.jarvis.app.brain.WatchFace.isTest(it.kind) }
+                    .mapNotNull { d -> runCatching { java.time.LocalDate.parse(d.assessmentDate) }.getOrNull()?.takeIf { !it.isBefore(now.toLocalDate()) }?.let { Headlines.deadlineTitle(d) to it } }
+                    .minByOrNull { it.second }
+            com.jarvis.app.brain.Costs.lines(
+                com.jarvis.app.brain.Costs.Inputs(
+                    now = now,
+                    sleepHours = ctx.routine.sleepHours,
+                    nights = ctx.sleepNights.filter { it.date.isAfter(now.toLocalDate().minusDays(8)) }.map { it.date to it.minutes },
+                    bedtime = ctx.bedtime,
+                    wake = wake,
+                    week = ctx.thisWeek,
+                    attendance = ctx.attendanceByUnit,
+                    screenToday = screen[now.toLocalDate()]?.first,
+                    screenDays = screen.filterKeys { it != now.toLocalDate() }.values.map { it.first },
+                    socialToday = screen[now.toLocalDate()]?.second,
+                    nextTest = nextTest,
+                ),
+            )
+        }.getOrDefault(emptyList())
 
     /** "I'm at …": his word about where he is, which outranks the phone's guess for a while (2026-09-28). */
     fun setPlace(place: String) {
