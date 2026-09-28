@@ -6,6 +6,59 @@ This document records the *infrastructure* decisions. See
 [`permissions.md`](permissions.md) for the trust/policy model and
 [`../CLAUDE.md`](../CLAUDE.md) for the working agreement.
 
+## The two pipelines (2026-09-28)
+
+```text
+SENSORS → LOCAL STORAGE → JARVIS CONTEXT → PREDICTION → RELEVANCE → ATTENTION POLICY
+  → INTERVENTION → SURFACE → USER OUTCOME → LEARNING          deterministic, always on
+
+LLM → REASONING → TOOL SELECTION → PROPOSAL / ACTION → DETERMINISTIC EXECUTOR
+                                                              optional, replaceable
+```
+
+The first pipeline is Jarvis. It runs on the phone, with no network and no model. Paths are
+under `android/app/src/main/java/com/jarvis/app/`.
+
+| Stage | Where | What it owns |
+|---|---|---|
+| Sensors | `sensors/`, `watch/`, the notification listener | Place, battery, screen, usage, the watch's readings, message notifications |
+| Local storage | `data/local/` (Room v10; data is kept across schema changes from v9) | The event log, schedule changes, errands, travel, readings. Authoritative on the phone. |
+| Jarvis context | `brain/ContextEngine` → `brain/JarvisContext` | The one answer to "what is happening". Nothing else recomputes it. |
+| Prediction | `brain/Forecasts`, `Predictor`, `Sessions` | Departure, arrival, attendance, next place, next activity, each with samples and confidence |
+| Relevance | `brain/Consequence`, `MessageIntel`, `ClassChanges` | What a message changes, how sure Jarvis is, how soon it bites: relevance × horizon → urgency |
+| Attention policy | `brain/Attention`, `brain/Policy` | ACT / WAIT / SUPPRESS with the rule named. It only holds back or gates the push, never the pull. |
+| Intervention | `brain/Interventions`, `Delivery` | One text for the screen, the notification and the watch |
+| Surface | `launcher/`, `ui/`, notifications, the watch face, the lock picture | HOME, the JARVIS page, TODAY, NEEDS YOU, HEARD, COSTS, WHY |
+| User outcome | `INTERVENTION_RESPONSE`, class states, `brain/Outcomes` | What he did, not what he tapped |
+| Learning | `ResponseModel`, `Rhythm`, `WeeklyHabits`, `Recurring`, `PredictionLedger` | What lands, his real rhythm and arrivals, and every forecast judged. Changes to his routine are **proposals**. |
+
+The second pipeline is a seam (`reasoning/`) with **no model in it yet**. Every part of it
+exists and is tested with a fake provider (`SeamTest`):
+
+- **Context.** `ContextProvider` gives `Boundary.view(grant)`. Every field of
+  `JarvisContext.toJson()` has an exposure tier: SAFE, ON_NEED, SENSITIVE or NEVER. An
+  unclassified field is NEVER. A leak refuses the whole view; nothing is stripped.
+- **Memory.** `MemoryProvider` gives read-only beliefs, by kind and strength.
+- **Tools.** `ToolRegistry` (`JarvisTools`) is a typed spec per tool, with a tier (READ /
+  WRITE / DEVICE / SENSITIVE / RESTRICTED). It is the same closed command list the capture
+  line runs.
+- **Contract.** A provider answers in the closed contract: respond / act / propose / clarify /
+  noop / refuse / uncertain. Anything else is a refusal.
+- **Executor.** `DeterministicExecutor` is the only way out:
+  - RESTRICTED never runs;
+  - a turn that read someone else's words is capped at READ (the Rule of Two);
+  - a model's write waits for a confirmation token that only `confirm()` spends;
+  - `propose()` always waits for him;
+  - idempotency is per tool;
+  - FAILED is never reported as DONE;
+  - every attempt is audited (`COMMAND_RUN`).
+
+**The LLM is a replaceable reasoning layer, never an authority.** Permissions, scheduling,
+reminders, money and the event log stay deterministic, and Jarvis is whole with
+`provider = null`. The Dell has its own seam for server-side calls
+(`BrainProvider` → Instructor → LiteLLM, models by role in the `models` table), behind the same
+kind of policy engine (`app/permissions`).
+
 ## Hosting & deployment
 
 **Primary host: a Dell OptiPlex on the home LAN.** Not a cloud provider.
@@ -84,6 +137,12 @@ Design consequences (see CLAUDE.md non-negotiable #7):
   exactly this reason).
 
 ## Trust boundary — message ingestion (forward-looking)
+
+*2026-09-28:* message notifications are read **on the phone, by rules**
+(`brain/MessageReader`, `MessageIntel`, `ClassChanges`). Only a message the rules could not
+place goes to the Dell. That hand-off is a switch Brian owns (Settings → PRIVACY → "The Dell
+reads unclear messages"): with it off, messages never leave the phone. The design below still
+holds for whatever reaches a model.
 
 Scheduled *after* M4c (confirmation flow), not before. When Jarvis reads incoming
 phone messages (SMS / WhatsApp / M-Pesa via Android
