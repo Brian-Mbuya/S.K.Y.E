@@ -214,6 +214,17 @@ object Consequence {
                 }
             }
 
+        // What it lands on: another class of his at the same time (an extra class, or a move).
+        if (relevance == Relevance.CHANGES_COMMITMENT && start != null && end != null && change.kind in setOf(ScheduleChange.Kind.EXTRA, ScheduleChange.Kind.MOVED)) {
+            val movedFrom = if (change.kind == ScheduleChange.Kind.MOVED) touched else null
+            val newStart = clock?.let(::at) ?: start
+            val newEnd = if (change.kind == ScheduleChange.Kind.MOVED && touched != null) newStart.plus(Duration.between(startOf(touched)!!, endOf(touched)!!)) else end
+            ClassChanges.apply(timetable, change.date, accepted)
+                .filter { it.weekday == weekday && it !== movedFrom && !(sameUnit(it.courseCode, change.unit) && movedFrom != null) }
+                .firstOrNull { s -> val a = startOf(s); val b = endOf(s); a != null && b != null && a.isBefore(newEnd) && newStart.isBefore(b) && !(sameUnit(s.courseCode, change.unit) && a == newStart) }
+                ?.let { other -> why += "clashes with ${other.courseCode} at ${startOf(other)!!.format(CLOCK)}" }
+        }
+
         // When he must act: leave for it (a leave time never after the start).
         val actBy = start?.let { s -> leaveAt(s).let { l -> if (l.isAfter(s)) s else l } }
         val today = now.toLocalDate()

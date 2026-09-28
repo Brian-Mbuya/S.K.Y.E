@@ -172,6 +172,9 @@ object PlaceResolver {
     /** How long the last place stands on rough evidence alone (a fix that covers it, nothing sharper). */
     const val ROUGH_HOLD_MINUTES = 180L
 
+    /** How long his own word about where he is outranks the phone's guess (2026-09-28: "I arrive late sometimes"). */
+    const val SAID_HOLD_MINUTES = 90L
+
     fun resolve(
         now: Long,
         wifi: String?,
@@ -179,9 +182,20 @@ object PlaceResolver {
         fix: Sensors.Fix?,
         spots: List<NamedSpot>,
         lastPlace: Pair<String, Long>?,
+        /** Where he said he is, and when. */
+        said: Pair<String, Long>? = null,
     ): ResolvedPlace? {
         val fresh = fix != null && now - fix.atMillis <= FIX_MINUTES * 60_000L
         val sharp = fresh && fix!!.accuracyM in 1..SPOT_ACCURACY_M
+        // His word stands for a while. It gives way only to a network or a sharp fix that puts him in another area
+        // entirely (he said "library" and has since walked home), never to a guess within the same area.
+        said?.takeIf { (_, at) -> now - at in 0..SAID_HOLD_MINUTES * 60_000L }?.let { (place, at) ->
+            val byWifi = wifi?.let { wifiPlaces[it] }
+            val bySpot =
+                if (sharp) spots.map { it to Geo.distanceM(fix!!.lat, fix.lon, it.lat, it.lon) }.filter { (sp, d) -> d <= sp.radiusM + fix!!.accuracyM.coerceAtMost(50) }.minByOrNull { it.second }?.first?.place else null
+            val elsewhere = listOfNotNull(byWifi, bySpot).firstOrNull { PlaceAreas.area(it) != PlaceAreas.area(place) }
+            if (elsewhere == null) return ResolvedPlace(place, "you said", at)
+        }
         // The nearest spot a sharp fix falls in — not the first one named. Two
         // spots on one campus (CAMPUS, LIBRARY) overlap; the closer is the one.
         val spotHit =

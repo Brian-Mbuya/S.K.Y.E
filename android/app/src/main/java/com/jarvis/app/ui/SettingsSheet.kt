@@ -602,6 +602,8 @@ private fun HowILive(routine: Routine, nags: Boolean, onSave: (Routine) -> Unit,
     var breakfast by remember(routine) { mutableStateOf(routine.breakfastAfterWakeMinutes?.toString() ?: "") }
     var supper by remember(routine) { mutableStateOf(routine.supperPrep?.toString() ?: "") }
     var chores by remember(routine) { mutableStateOf(RoutineForm.formatChores(routine)) }
+    var weekly by remember(routine) { mutableStateOf(RoutineForm.formatWeekly(routine)) }
+    var gymOpen by remember(routine) { mutableStateOf(RoutineForm.formatGymOpen(routine)) }
 
     Text(
         "Only what you write here is planned; a blank field is unknown, not assumed. Classes always come first.",
@@ -652,6 +654,7 @@ private fun HowILive(routine: Routine, nags: Boolean, onSave: (Routine) -> Unit,
         Field("Minutes", gymMinutes, Modifier.weight(1f)) { gymMinutes = it }
         Spacer(Modifier.weight(2f))
     }
+    Field("Gym hours where they differ — “Sat 9am-1pm”", gymOpen, Modifier.fillMaxWidth().padding(top = 6.dp)) { gymOpen = it }
     Field("Split — “Push: bench press 4x8, …” then “Mon push, Thu push”", split, Modifier.fillMaxWidth().padding(top = 6.dp), single = false) { split = it }
     if (cycleNote != null) {
         Text("Rotation: $cycleNote — carries a missed day to the next gym day.", fontSize = 11.5.sp, lineHeight = 15.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 4.dp))
@@ -662,6 +665,8 @@ private fun HowILive(routine: Routine, nags: Boolean, onSave: (Routine) -> Unit,
         Field("Breakfast, min after up", breakfast, Modifier.weight(1f)) { breakfast = it }
         Field("Supper from", supper, Modifier.weight(1f)) { supper = it }
     }
+    FormLabel("EVERY WEEK")
+    Field("One per line — “Church, Sun, 10am-1pm, church”, “Rotaract, Wed, 7-9pm”", weekly, Modifier.fillMaxWidth(), single = false) { weekly = it }
     FormLabel("CHORES")
     Field("One per line — “Laundry, every 7 days, Sat, 90 min”", chores, Modifier.fillMaxWidth(), single = false) { chores = it }
     Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -690,6 +695,8 @@ private fun HowILive(routine: Routine, nags: Boolean, onSave: (Routine) -> Unit,
                     sleepHours = sleepHours.trim().toDoubleOrNull(),
                     places = routine.places,
                     chores = RoutineForm.parseChores(chores),
+                    weekly = RoutineForm.parseWeekly(weekly),
+                    gymOpen = RoutineForm.parseGymOpen(gymOpen),
                 )
             )
         }

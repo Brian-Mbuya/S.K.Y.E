@@ -167,6 +167,8 @@ object WeeklyReview {
             val rows = log[id].orEmpty()
             val outcomes = rows.mapNotNull { it.outcome }.toSet()
             when {
+                // He said it never happened: not a class he had, so not one he missed.
+                "cancelled" in outcomes -> Unit
                 "in_class" in outcomes || "completed" in outcomes -> {
                     attended++
                     if (rows.any { EventFields.string(it, "state") == ClassState.RUNNING_LATE.name }) late++

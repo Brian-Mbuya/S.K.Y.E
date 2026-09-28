@@ -196,6 +196,8 @@ object Forecasts {
         for ((_, rows) in byClass) {
             val outcomes = rows.mapNotNull { it.outcome }.toSet()
             when {
+                // He said it never happened (a class Jarvis had at the wrong time): no evidence either way.
+                "cancelled" in outcomes -> Unit
                 "in_class" in outcomes || "completed" in outcomes -> {
                     attended++
                     if (rows.any { EventFields.string(it, "state") == ClassState.RUNNING_LATE.name }) late++

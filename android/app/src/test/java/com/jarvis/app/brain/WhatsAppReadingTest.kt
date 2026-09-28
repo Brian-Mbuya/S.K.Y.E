@@ -130,4 +130,25 @@ class WhatsAppReadingTest {
         assertNull(all.sender)
         assertNotNull(MessageReader.line("EB1/CS/23", "hi", 0, conversationTitle = "EB1/CS/23", isGroup = true, sender = "Osborne").sender)
     }
+
+    // --- what it lands on ------------------------------------------------------------------
+
+    @Test
+    fun `an extra class on top of another is said to clash, and a class said twice is one row`() {
+        val zone = java.time.ZoneId.of("Africa/Nairobi")
+        // Last night's misread: 435 at 13:00 on Monday, on top of 434.
+        val wrong = ScheduleChange(ScheduleChange.Kind.EXTRA, "COSC 435", monday, LocalTime.of(13, 0), "S303", "EB1/CS/23: Osborne", "x", 0.75)
+        val r = Consequence.assess(wrong, week, emptyList(), monday.atTime(8, 0).atZone(zone))
+        assertTrue(r.why.toString(), r.why.contains("clashes with COSC 434 at 13:00"))
+        // Read right, it ends as 434 begins: no clash.
+        val right = wrong.copy(time = LocalTime.of(10, 0), end = LocalTime.of(13, 0))
+        assertFalse(Consequence.assess(right, week, emptyList(), monday.atTime(8, 0).atZone(zone)).why.any { it.startsWith("clashes") })
+
+        val at = { h: Int -> monday.atTime(h, 0).atZone(zone) }
+        val c434 = com.jarvis.app.ui.Commitment(com.jarvis.app.ui.Commitment.Kind.CLASS, "COSC 434", at(13), at(16), "SRP R403")
+        val c435 = com.jarvis.app.ui.Commitment(com.jarvis.app.ui.Commitment.Kind.CLASS, "COSC 435", at(13), at(15), "BSL303")
+        val clashes = com.jarvis.app.ui.Headlines.clashes(listOf(c434, c435))
+        assertEquals("COSC 435 at 13:00", clashes[c434])
+        assertEquals(1, com.jarvis.app.ui.Headlines.distinctClasses(listOf(c434, c434.copy(venue = "SRPR 403"))).size)
+    }
 }
