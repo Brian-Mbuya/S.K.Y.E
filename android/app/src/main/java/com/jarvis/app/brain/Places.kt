@@ -22,6 +22,11 @@ object PlaceAreas {
 
     fun onCampus(place: String?): Boolean = area(place) == "CAMPUS"
 
+    /** The Dell's closed place vocabulary (app/context/policy.py). A place he named himself goes as UNKNOWN. */
+    val DELL_PLACES = setOf("HOME", "CAMPUS", "LECTURE_HALL", "LIBRARY", "HOSTEL", "GYM", "TOWN", "UNKNOWN")
+
+    fun forDell(place: String): String = place.uppercase().takeIf { it in DELL_PLACES } ?: "UNKNOWN"
+
     /**
      * Minutes to walk between two parts of campus while the class venue's own
      * position is not learned yet. It was 5 (2026-09-23 morning); that evening

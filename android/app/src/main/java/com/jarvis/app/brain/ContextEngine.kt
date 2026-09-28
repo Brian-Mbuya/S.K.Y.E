@@ -307,6 +307,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                     leaveAt = leaveFor,
                 )
             } +
+            // Errands: here where it can be done, or its window closing.
+            runCatching { db.errandDao().open() }.getOrDefault(emptyList()).let { open -> Errands.due(open, resolved?.place, nowMs).map { (e, why) -> InterventionEngine.forErrand(e, why, now) } } +
             listOfNotNull(
                 InterventionEngine.forBrief(partial),
                 nextClass?.let { InterventionEngine.forClass(it, resolved?.place, now, classWord(it.id)) },

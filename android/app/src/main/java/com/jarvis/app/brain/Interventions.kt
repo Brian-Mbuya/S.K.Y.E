@@ -98,6 +98,9 @@ data class Intervention(
 
         /** A block he put in his own routine — gym today — that is due and not started. */
         const val TYPE_ROUTINE = "ROUTINE"
+
+        /** Something to do here, or before its window closes (2026-09-28). */
+        const val TYPE_ERRAND = "ERRAND"
     }
 }
 
@@ -400,6 +403,33 @@ object InterventionEngine {
                     .minOrNull()
                 ?: return null
         return change.date.atTime(time).atZone(now.zone)
+    }
+
+    // --- errands ----------------------------------------------------------------------------
+
+    /**
+     * An errand worth a word now ([Errands.due]): he is where it can be done, or its window
+     * is closing. Said once per place per day, or once as it closes. Done or Not now.
+     */
+    fun forErrand(e: com.jarvis.app.data.local.ErrandRow, why: String, now: ZonedDateTime): Intervention {
+        val closing = why.startsWith("its window")
+        return Intervention(
+            id = "errand:${e.id}",
+            type = Intervention.TYPE_ERRAND,
+            eventId = e.id,
+            status = if (closing) "CLOSING" else "HERE:${e.place}:${now.toLocalDate()}",
+            level = 1,
+            urgency = Urgency.NORMAL,
+            title = e.title,
+            body = why.replaceFirstChar { it.uppercase() } + ".",
+            startsAt = null,
+            leaveAt = null,
+            destination = e.place,
+            currentPlace = null,
+            actions = listOf(InterventionAction.DONE, InterventionAction.DISMISS),
+            outcome = null,
+            why = listOf(if (closing) "window closing" else "at the place it is for"),
+        )
     }
 
     // --- the morning brief ------------------------------------------------------------------

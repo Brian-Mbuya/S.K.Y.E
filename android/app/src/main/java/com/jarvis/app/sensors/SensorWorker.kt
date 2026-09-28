@@ -150,7 +150,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 store.rememberPlace(place, nowMs)
                 val features = JsonObject(mapOf("place" to JsonPrimitive(place)))
                 db.readingDao().put(ReadingRow(source = "place", at = nowMs, json = features.toString()))
-                queue(container, "place", "place", features, now)
+                // The Dell takes a closed list of places: his own (a church, a friend's) go as UNKNOWN, never by name.
+                queue(container, "place", "place", JsonObject(mapOf("place" to JsonPrimitive(com.jarvis.app.brain.PlaceAreas.forDell(place)))), now)
             }
             if (previousPlace?.first != place && place != null) {
                 EventLog.record(db, EventType.PLACE_CHANGED, place, mapOf("from" to previousPlace?.first, "basis" to resolved?.basis), at = nowMs)

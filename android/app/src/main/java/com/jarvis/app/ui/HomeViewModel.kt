@@ -174,6 +174,8 @@ data class HomeUiState(
     val health: List<Pair<String, String>> = emptyList(),
     /** Sunday evening: the week just gone, as one line and the review under it ([com.jarvis.app.brain.WeeklyReview]). */
     val week: WeekCard? = null,
+    /** The places he can say he is at: the usual ones and his own (2026-09-28: "adjust where I am"). */
+    val knownPlaces: List<String> = emptyList(),
 )
 
 /** The week in one line ("Classes 9/10 · Gym 2/3 · …"), the review a tap under it, and the week ahead. */
@@ -202,6 +204,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private var workouts: List<com.jarvis.app.data.local.WorkoutRow> = emptyList()
     private var heardRows: List<com.jarvis.app.data.local.HeardMessage> = emptyList()
     private var maybes: List<com.jarvis.app.data.local.ScheduleChangeRow> = emptyList()
+    /** The places he named himself (church, a friend's), for "where are you". */
+    private var ownPlaces: List<String> = emptyList()
+    /** Errands still to do (a place or a window), from the phone. */
+    private var errands: List<com.jarvis.app.data.local.ErrandRow> = emptyList()
     /** Every word about a class from yesterday on, by id: what became of each, for HEARD. */
     private var words: Map<Long, com.jarvis.app.data.local.ScheduleChangeRow> = emptyMap()
     private var health: List<Pair<String, String>> = emptyList()
@@ -255,6 +261,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 it.kind == com.jarvis.app.brain.ScheduleChange.Kind.EVENT.name && it.time != null && it.date >= now.toLocalDate().toString()
             }
         words = runCatching { db.scheduleChangeDao().from(now.toLocalDate().minusDays(1).toString()) }.getOrDefault(emptyList()).associateBy { it.id }
+        errands = runCatching { db.errandDao().open() }.getOrDefault(emptyList())
+        ownPlaces = runCatching { container.sensors.spots.first() }.getOrDefault(emptyList()).map { it.place }.filter { it !in com.jarvis.app.brain.Errands.CATEGORIES }.distinct()
         val recoveryLog =
             listOf(EventType.RECOVERY_ESCALATED, EventType.RECOVERY_VERIFIED, EventType.RECOVERY_CLEARED).flatMap { t ->
                 runCatching { db.eventDao().ofType(t, nowMs - 24L * 60 * 60_000L) }.getOrDefault(emptyList())
@@ -380,6 +388,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                         canLink = container.watch.canLink(),
                     ),
                 placeTile = PlaceTile(ctx.place, ctx.fix?.accuracyM, if (ctx.place == null) "unknown" else ""),
+                knownPlaces = (com.jarvis.app.brain.Errands.CATEGORIES.toList() + ownPlaces).distinct(),
                 ring = ring(ctx, commitments),
                 health = health,
                 week =
@@ -515,6 +524,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             rows += Row(id = "maybe:${m.id}", time = Headlines.clock(start, ctx.now), title = m.unit, meta = listOfNotNull(m.venue, m.source.substringBefore(" · ")).joinToString(" · "), pill = "maybe", fixed = true, at = start, tentative = true)
         }
         for (t in ctx.tasks) rows += Row(id = t.id, time = "", title = t.title, meta = t.detail.orEmpty(), pill = "", fixed = false, at = null, taskId = t.id)
+        // Errands: open today, or waiting for a place — ticked like a task (2026-09-28).
+        for (e in com.jarvis.app.brain.Errands.onToday(errands, ctx.now)) {
+            rows += Row(id = "errand:${e.id}", time = "", title = e.title, meta = com.jarvis.app.brain.Errands.meta(e, ctx.now), pill = if (com.jarvis.app.brain.Errands.at(e, ctx.place)) "here" else "", fixed = false, at = null)
+        }
         return rows.sortedWith(compareBy<Row> { it.at == null }.thenBy { it.at })
     }
 
@@ -727,6 +740,18 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /** "I'm at …": his word about where he is, which outranks the phone's guess for a while (2026-09-28). */
+    fun setPlace(place: String) {
+        _state.value = _state.value.copy(toast = "You're at ${place.lowercase().replace('_', ' ')}. Jarvis will go by that.")
+        viewModelScope.launch {
+            val nowMs = System.currentTimeMillis()
+            container.sensors.setManualPlace(place, nowMs)
+            EventLog.record(container.database, EventType.PLACE_CHANGED, place, mapOf("via" to "him"), at = nowMs)
+            SensorWorker.enqueue(container.appContext)
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
     /** What he can say about one class from its row (2026-09-28: "unable to skip"). */
     enum class ClassWord(val label: String) {
         SKIP("Skipping it"),
@@ -805,6 +830,16 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     /** Tick a task off. Written to Room first, sent through the outbox second. */
     fun completeTask(id: String) {
         if (":chore:" in id) return choreDone(id.substringAfter(":chore:").substringBeforeLast(":"))
+        if (id.startsWith("errand:")) {
+            _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id == id }, toast = "Done.")
+            viewModelScope.launch {
+                val nowMs = System.currentTimeMillis()
+                runCatching { container.database.errandDao().done(id.removePrefix("errand:"), nowMs) }
+                EventLog.record(container.database, EventType.TASK_COMPLETED, id, mapOf("place" to ctx?.place), outcome = "completed", at = nowMs)
+                readAndRender(ZonedDateTime.now())
+            }
+            return
+        }
         _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id == id })
         viewModelScope.launch {
             runCatching { container.database.taskDao().setStatus(id, "done") }

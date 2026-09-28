@@ -157,6 +157,11 @@ class InterventionReceiver : BroadcastReceiver() {
                 SensorWorker.enqueue(app)
                 return
             }
+            // An errand: Done ticks it; Not now keeps it quiet for a while.
+            if (id.startsWith("errand:")) {
+                val errandId = id.removePrefix("errand:")
+                if (response == InterventionAction.DONE.response) runCatching { db.errandDao().done(errandId, now) } else runCatching { db.errandDao().nudged(errandId, now) }
+            }
             runCatching { db.interventionDao().respond(id, response, now) }
             EventLog.record(db, EventType.INTERVENTION_RESPONSE, id, mapOf("response" to response), outcome = response, at = now)
             InterventionNotifier.cancel(app, id)
