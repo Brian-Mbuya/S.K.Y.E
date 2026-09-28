@@ -74,7 +74,7 @@ object Explain {
                             "accepted", "ignored" -> Question.CHANGED to "${at(e)} you ${e.outcome} a timetable change"
                             else -> null
                         }
-                    EventType.PREDICTION_CREATED -> Question.PREDICTED to "${at(e)} ${EventFields.string(e, "kind")?.lowercase() ?: "a prediction"}: ${e.refId ?: EventFields.string(e, "about") ?: "?"}" + (EventFields.double(e, "confidence")?.let { " · ${(it * 100).toInt()}%" } ?: "") + (EventFields.long(e, "samples")?.let { " on $it" } ?: "")
+                    EventType.PREDICTION_CREATED -> Question.PREDICTED to "${at(e)} ${EventFields.string(e, "kind")?.lowercase() ?: "a prediction"}: ${e.refId?.takeIf { it.startsWith("class:") }?.let { r -> what(r) + (EventFields.string(e, "expected")?.takeIf { PredictionLedger.kindOf(e) == PredictionKind.ATTENDANCE }?.let { x -> " — $x" } ?: "") } ?: e.refId ?: EventFields.string(e, "about") ?: "?"}" + (EventFields.double(e, "confidence")?.let { " · ${(it * 100).toInt()}%" } ?: "") + (EventFields.long(e, "samples")?.let { " on $it" } ?: "")
                     EventType.PREDICTION_CONFIRMED -> Question.AFTER to "${at(e)} ${EventFields.string(e, "kind")?.lowercase() ?: "a prediction"} came true"
                     EventType.PREDICTION_WRONG -> Question.AFTER to "${at(e)} ${EventFields.string(e, "kind")?.lowercase() ?: "a prediction"} was wrong" + (EventFields.string(e, "actual")?.let { " — it was $it" } ?: "")
                     EventType.INTERVENTION_RESPONSE -> Question.AFTER to "${at(e)} you said ${e.outcome ?: "something"} to ${what(e.refId)}"
