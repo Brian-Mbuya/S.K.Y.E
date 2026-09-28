@@ -111,6 +111,8 @@ object SelfHealing {
             dbCheck = dbCheck(container, now),
             newestNight = runCatching { store.healthSnapshot.first()?.nights?.maxOfOrNull { it.date } }.getOrNull(),
             today = java.time.LocalDate.now(),
+            updateOutcome = runCatching { container.updates.state.value.report?.outcome?.name }.getOrNull(),
+            updateCheckedAt = runCatching { container.updates.state.value.report?.lastCheckMillis }.getOrNull(),
         )
     }
 
@@ -157,6 +159,8 @@ object SelfHealing {
             // being installed, the face being written). All of it is made again on demand.
             RecoveryAction.FREE_CACHE ->
                 context.cacheDir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 10 * 60_000L }?.forEach { it.deleteRecursively() }
+            // Ask again; the next run reads the new verdict, and only a real answer clears it.
+            RecoveryAction.RECHECK_UPDATES -> container.updates.check()
             RecoveryAction.NONE -> Unit
         }
     }

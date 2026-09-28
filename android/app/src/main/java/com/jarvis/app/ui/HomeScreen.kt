@@ -588,6 +588,7 @@ internal fun healthTitle(check: String): String =
         "STORAGE" -> "Storage"
         "DATABASE" -> "Jarvis's records"
         "HEALTH_SYNC" -> "Watch health data"
+        "UPDATES" -> "Updates"
         else -> check.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
 

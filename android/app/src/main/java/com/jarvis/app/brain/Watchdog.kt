@@ -3,10 +3,10 @@ package com.jarvis.app.brain
 import com.jarvis.app.data.local.EventRow
 
 /** A part of Jarvis the watchdog keeps an eye on. */
-enum class HealthCheck { WORKER, WATCH_LINK, SYNC, REMINDER_ALARMS, NOTIFICATIONS, EXACT_ALARMS, LOCATION, USAGE_ACCESS, HOME, STORAGE, DATABASE, HEALTH_SYNC }
+enum class HealthCheck { WORKER, WATCH_LINK, SYNC, REMINDER_ALARMS, NOTIFICATIONS, EXACT_ALARMS, LOCATION, USAGE_ACCESS, HOME, STORAGE, DATABASE, HEALTH_SYNC, UPDATES }
 
 /** What the watchdog can do about a problem on its own. NONE means only he can fix it. */
-enum class RecoveryAction { RESCHEDULE_WORKER, RELINK_WATCH, DRAIN_OUTBOX, REARM_REMINDERS, FREE_CACHE, NONE }
+enum class RecoveryAction { RESCHEDULE_WORKER, RELINK_WATCH, DRAIN_OUTBOX, REARM_REMINDERS, FREE_CACHE, RECHECK_UPDATES, NONE }
 
 /** Everything the watchdog reads — plain values, gathered by the Android side. */
 data class HealthFacts(
@@ -46,6 +46,9 @@ data class HealthFacts(
     /** The newest night Health Connect has delivered, and today's date. */
     val newestNight: java.time.LocalDate? = null,
     val today: java.time.LocalDate? = null,
+    /** The update check's verdict ([com.jarvis.app.updates.UpdateDiagnosis.Outcome] name) and when it last succeeded. */
+    val updateOutcome: String? = null,
+    val updateCheckedAt: Long? = null,
 )
 
 /** One problem found now, and what would fix it. */
@@ -167,6 +170,15 @@ object Watchdog {
         if (f.watchChosen && worn && f.newestNight != null && f.today != null && java.time.temporal.ChronoUnit.DAYS.between(f.newestNight, f.today) >= HEALTH_STALE_DAYS) {
             val day = "${f.newestNight.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)} ${f.newestNight.dayOfMonth}"
             out += Finding(HealthCheck.HEALTH_SYNC, "no night from Health Connect since $day though the watch is worn — is oraimo health syncing?", RecoveryAction.NONE)
+        }
+        // Updates (2026-09-28: "check for update says it's up to date" while the Dell had stopped
+        // publishing): a check that failed or went stale is tried again; a server that is behind or
+        // on the wrong channel is the Dell's to fix, and said so.
+        when (f.updateOutcome) {
+            "CHECK_FAILED", "STALE_CACHE" ->
+                out += Finding(HealthCheck.UPDATES, "the update check has not succeeded" + (f.updateCheckedAt?.let { " for ${minutes(f.nowMs - it)}" } ?: "") + " — Jarvis can't tell whether a newer build exists", RecoveryAction.RECHECK_UPDATES)
+            "SERVER_BEHIND", "WRONG_CHANNEL" ->
+                out += Finding(HealthCheck.UPDATES, "the Dell serves an older or non-release build — run the release sync on the Dell", RecoveryAction.NONE)
         }
         return out
     }
