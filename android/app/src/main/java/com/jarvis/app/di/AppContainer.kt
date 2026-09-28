@@ -84,6 +84,33 @@ class AppContainer(context: Context) {
     /** The moment the worker last decided, so an open screen re-renders at once. */
     val ticks = kotlinx.coroutines.flow.MutableStateFlow(0L)
 
+    /**
+     * The one door every requested action goes through (pre-LLM hardening §8–§9): typed
+     * commands today, a model's calls if one is ever plugged in. Policy, repeats and the
+     * audit live here, in code.
+     */
+    val executor: com.jarvis.app.reasoning.ActionExecutor by lazy {
+        com.jarvis.app.reasoning.DeterministicExecutor(
+            com.jarvis.app.reasoning.JarvisTools,
+            com.jarvis.app.reasoning.AppToolEffects(appContext as com.jarvis.app.JarvisApp),
+            com.jarvis.app.reasoning.AppAudit(database),
+        )
+    }
+
+    /**
+     * The LLM seam with no model in it: [com.jarvis.app.reasoning.Reasoning] runs the rules,
+     * then the executor. A provider would read only [com.jarvis.app.reasoning.Boundary]'s
+     * view. None is plugged in, and Jarvis is whole without one.
+     */
+    val reasoning: com.jarvis.app.reasoning.Reasoning by lazy {
+        com.jarvis.app.reasoning.Reasoning(
+            context = { grant -> com.jarvis.app.reasoning.Boundary.view(this.context.build(), grant, secrets = listOf(settings.token.first())) },
+            registry = com.jarvis.app.reasoning.JarvisTools,
+            executor = executor,
+            provider = null,
+        )
+    }
+
     private val json = Json { ignoreUnknownKeys = true }
 
     // Nothing here waits on a model any more, but a timetable PDF upload over

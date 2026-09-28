@@ -175,8 +175,9 @@ object MessageIntake {
         if (!pasted) {
             memory.add(heard, nowMs)
             EventLog.record(db, EventType.MESSAGE_READ, id, mapOf("kind" to kind.name, "in" to line.convoTitle), at = nowMs)
-            // What the rules could not place, but that clearly says something: the Dell's model reads it.
-            if (kind == MessageReader.Kind.FYI && MessageReader.hasSignal(line)) {
+            // What the rules could not place, but that clearly says something: the Dell's model reads it —
+            // unless he keeps his messages on the phone (Settings → Privacy).
+            if (kind == MessageReader.Kind.FYI && MessageReader.hasSignal(line) && com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) {
                 container.scope.launch { runCatching { askModel(app, heard, history, slots, units) } }
             }
         }

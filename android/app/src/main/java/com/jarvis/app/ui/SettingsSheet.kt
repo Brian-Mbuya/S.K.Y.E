@@ -510,6 +510,25 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 )
             }
 
+            // --- privacy: what may leave the phone for a model to read (2026-09-25) ------------
+            var dellReads by remember { mutableStateOf(com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) }
+            Group("PRIVACY", if (dellReads) "the Dell reads unclear messages" else "messages stay on the phone", open = open["PRIVACY"] == true, onToggle = { open["PRIVACY"] = open["PRIVACY"] != true }) {
+                Text(
+                    "Jarvis decides on the phone, with rules, not a model. One thing leaves for a model to read: a message the rules can't place " +
+                        "is sent, with the six lines before it and your timetable, to the Dell, whose model may be a hosted one. Off keeps every message here. " +
+                        "A reasoning model, if one is ever added, reads states, times and how sure Jarvis is; money, health and your own words only when a " +
+                        "request needs them; never where you are, your Wi-Fi, your calendar titles, contacts or messages. It never decides what Jarvis may do.",
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = JarvisColors.TextFaint,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                ToggleRow("The Dell reads unclear messages", if (dellReads) "On — only what the rules could not place" else "Off — the rules alone read your messages", dellReads) {
+                    dellReads = !dellReads
+                    com.jarvis.app.reasoning.PrivacySettings.setDellReadsMessages(app, dellReads)
+                }
+            }
+
             // --- the app ---------------------------------------------------------------
             Group("APP", "${BuildConfig.VERSION_NAME}", open = open["APP"] == true, onToggle = { open["APP"] = open["APP"] != true }) {
                 val updateState by app.container.updates.state.collectAsState()

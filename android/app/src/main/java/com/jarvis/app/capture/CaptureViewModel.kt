@@ -70,11 +70,13 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         val capture = _state.value.parse ?: return
         val text = _state.value.text
         viewModelScope.launch {
-            // A command ("open whatsapp", "timer 20", "what's next") is done, not saved;
-            // anything else — or an "open" that names no app — is captured as before.
+            // A command ("open whatsapp", "timer 20", "what's next") is done, not saved —
+            // through the seam: the rules, then the executor, no model. Anything else, or an
+            // "open" that names no app, is captured as before.
             val label =
                 withContext(Dispatchers.IO) {
-                    runCatching { CommandRunner.run(context, Commands.parse(text)) }.getOrNull() ?: save(capture, context)
+                    val result = runCatching { container.reasoning.turn(text) }.getOrNull()?.result
+                    if (result == null || result.status == com.jarvis.app.reasoning.ToolResult.Status.NOT_A_TOOL) save(capture, context) else result.message
                 }
             _state.value = CaptureUiState(saved = label)
         }
