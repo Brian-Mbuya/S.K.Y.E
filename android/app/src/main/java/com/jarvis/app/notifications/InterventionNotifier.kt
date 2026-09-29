@@ -20,10 +20,7 @@ import com.jarvis.app.brain.Intervention
 import com.jarvis.app.brain.InterventionAction
 import com.jarvis.app.brain.Urgency
 import com.jarvis.app.sensors.SensorWorker
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 
 /**
  * Renders an [Intervention] as a notification (§5, §7) — the same title
@@ -104,18 +101,12 @@ class InterventionReceiver : BroadcastReceiver() {
         val id = intent.getStringExtra(EXTRA_ID) ?: return
         val response = intent.getStringExtra(EXTRA_RESPONSE) ?: return
         InterventionNotifier.cancel(context, id)
-        val pending = goAsync()
         val app = context.applicationContext as JarvisApp
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                respond(app, id, response)
-            } finally {
-                pending.finish()
-            }
-        }
+        goAsyncBounded(TAG) { respond(app, id, response) }
     }
 
     companion object {
+        private const val TAG = "jarvis.interventions"
         const val ACTION_RESPOND = "com.jarvis.app.action.INTERVENTION_RESPOND"
         const val EXTRA_ID = "id"
         const val EXTRA_RESPONSE = "response"

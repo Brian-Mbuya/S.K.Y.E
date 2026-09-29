@@ -151,6 +151,12 @@ class UpdateManager(
                 }
             _state.value = UpdateUiState(available = update, report = report, message = "")
         } catch (exc: Exception) {
+            // Cancelled is not failed (2026-09-29): a tick replaced mid-check filed "Job was
+            // cancelled" as a failed check, and the watchdog chased it all morning.
+            if (exc is kotlinx.coroutines.CancellationException) {
+                _state.value = _state.value.copy(checking = false, message = "")
+                throw exc
+            }
             // A failed check is its own state, never silence and never "up to
             // date". Whatever was on screen before is replaced by the reason.
             _state.value =

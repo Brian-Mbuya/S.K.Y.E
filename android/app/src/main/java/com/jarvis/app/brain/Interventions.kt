@@ -123,7 +123,7 @@ object InterventionEngine {
     fun forClass(event: ClassEvent, place: String?, now: ZonedDateTime, confirmed: String? = null): Intervention? {
         val where = event.venue ?: "campus"
         // "Silvia confirmed it at 15:22." — someone in the class group said it is on (2026-09-23).
-        val said = confirmed?.let { " $it." } ?: ""
+        val said = confirmed?.let { " ${it.trimEnd('.', ' ')}." } ?: ""
         val at = event.start.format(CLOCK)
         val from = event.departurePlace?.lowercase()?.replace('_', ' ') ?: "here"
         val trip = "${event.travel.minutes} min from $from"

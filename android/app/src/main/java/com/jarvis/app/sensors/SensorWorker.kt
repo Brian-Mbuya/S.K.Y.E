@@ -33,6 +33,7 @@ import java.time.ZonedDateTime
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
@@ -64,16 +65,57 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     }
 
     override suspend fun doWork(): Result {
+        val startedAt = System.currentTimeMillis()
+        return try {
+            TICK.withLock { tick() }
+        } finally {
+            rerunIfAskedSince(applicationContext, startedAt)
+        }
+    }
+
+    /**
+     * One tick, in phases (2026-09-29). As one function this was 25,322 dex code units, past
+     * what Android compiles, like the context build it calls; each phase is its own small
+     * function now. The order is the same: heal, sense, decide, speak, learn, schedule, sync.
+     */
+    private suspend fun tick(): Result {
         val app = applicationContext as JarvisApp
         val container = app.container
         // First, before this tick writes its heartbeat: is anything broken, and did the
         // last recoveries work? (§20 — bounded, logged, escalated only when it fails.)
         SelfHealing.run(applicationContext, container, SelfHealing.FROM_WORKER)
-        val store = container.sensors
-        val db = container.database
         val now = Instant.now()
         val nowMs = now.toEpochMilli()
-        // What he told Jarvis about his week (2026-09-28), added once to the routine he keeps.
+        seedWeekly(container, nowMs)
+        val (reading, drain) = senseBattery(container, now, nowMs)
+        val sensed = sensePlace(container, now, nowMs, reading)
+        val (screenOn, screenOnMinutes) = senseScreen(container, now, nowMs)
+        housekeeping(container, now, nowMs)
+
+        // --- decide, here, from the one context ------------------------------------
+        val zoned = ZonedDateTime.now()
+        val ctx = container.context.build(zoned, FreshSignals(battery = reading, drainPctPerHour = drain, place = sensed.place, screenOn = screenOn, screenOnMinutes = screenOnMinutes))
+        val situation = ctx.situation()
+        val inClass = surfaces(container, ctx, zoned, nowMs)
+        val policy = policy(container, ctx, zoned, nowMs)
+        val (decision, heldNudge) = nudge(container, ctx, situation, policy, nowMs)
+        val spoke = interventions(container, ctx, zoned, nowMs, policy, inClass, sensed.previousPlace)
+        // Proposals whose class came and went unanswered are history, not cards; words about days
+        // two months gone are let go (they were never pruned before 2026-09-25).
+        runCatching { com.jarvis.app.brain.ClassChangeIntake.expire(container.database, zoned) }
+        runCatching { container.database.scheduleChangeDao().pruneBefore(zoned.toLocalDate().minusDays(60).toString()) }
+        judge(container, ctx, nowMs, sensed, spoke)
+        EventLog.prune(container.database, nowMs)
+        scheduleNext(ctx, zoned, situation, decision, heldNudge || spoke.held)
+        container.ticks.value = nowMs
+        Log.i(TAG, "tick done: ${decision.action} · ${ctx.state} · ${ctx.interventions.joinToString { "${it.type}:${it.status}" }.ifBlank { "no interventions" }}")
+        tellDell(container, ctx, nowMs, policy.episodes)
+        return Result.success()
+    }
+
+    /** What he told Jarvis about his week (2026-09-28), added once to the routine he keeps. */
+    private suspend fun seedWeekly(container: AppContainer, nowMs: Long) {
+        val store = container.sensors
         runCatching {
             val prefs = applicationContext.getSharedPreferences("jarvis_seeds", Context.MODE_PRIVATE)
             val routineNow = store.routine.first()
@@ -81,31 +123,38 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             if (!prefs.getBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY, false) && routineNow.enabled) {
                 com.jarvis.app.sensors.RoutineSeeds.stated(routineNow)?.let { store.setRoutineJson(it.toJson()) }
                 prefs.edit().putBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY, true).apply()
-                EventLog.record(db, EventType.RHYTHM_ADJUST, "seed:weekly", mapOf("added" to "church Sun 10-13, Rotaract Wed 19-21, gym open Sat 9-13"), outcome = "adjusted", at = nowMs)
+                EventLog.record(container.database, EventType.RHYTHM_ADJUST, "seed:weekly", mapOf("added" to "church Sun 10-13, Rotaract Wed 19-21, gym open Sat 9-13"), outcome = "adjusted", at = nowMs)
             }
         }
-        var reading: BatteryReading? = null
-        var drain: Double? = null
+    }
 
-        if (store.isEnabled(Sensor.BATTERY)) {
-            readBattery(applicationContext)?.let { current ->
-                reading = current
-                val previous = store.previousReading()
-                drain = Battery.drainPctPerHour(previous, current)
-                val fullSince =
-                    if (current.charging && current.pct >= 100) store.fullSince() ?: current.atMillis else null
-                if (previous != null && previous.charging != current.charging) {
-                    EventLog.record(db, if (current.charging) EventType.CHARGING_STARTED else EventType.CHARGING_STOPPED, null, mapOf("pct" to current.pct), at = nowMs)
-                }
-                if (previous != null && current.pct <= LocalJarvis.CHARGE_BELOW_PCT && previous.pct > LocalJarvis.CHARGE_BELOW_PCT && !current.charging) {
-                    EventLog.record(db, EventType.BATTERY_LOW, null, mapOf("pct" to current.pct), at = nowMs)
-                }
-                store.remember(current, fullSince, drain)
-                val features = Battery.features(current, drain, Battery.pluggedFullMinutes(fullSince, current.atMillis))
-                db.readingDao().put(ReadingRow(source = "device", at = nowMs, json = features.toString()))
-                queue(container, "device", "battery", features, now)
-            }
+    private suspend fun senseBattery(container: AppContainer, now: Instant, nowMs: Long): Pair<BatteryReading?, Double?> {
+        val store = container.sensors
+        val db = container.database
+        if (!store.isEnabled(Sensor.BATTERY)) return null to null
+        val current = readBattery(applicationContext) ?: return null to null
+        val previous = store.previousReading()
+        val drain = Battery.drainPctPerHour(previous, current)
+        val fullSince =
+            if (current.charging && current.pct >= 100) store.fullSince() ?: current.atMillis else null
+        if (previous != null && previous.charging != current.charging) {
+            EventLog.record(db, if (current.charging) EventType.CHARGING_STARTED else EventType.CHARGING_STOPPED, null, mapOf("pct" to current.pct), at = nowMs)
         }
+        if (previous != null && current.pct <= LocalJarvis.CHARGE_BELOW_PCT && previous.pct > LocalJarvis.CHARGE_BELOW_PCT && !current.charging) {
+            EventLog.record(db, EventType.BATTERY_LOW, null, mapOf("pct" to current.pct), at = nowMs)
+        }
+        store.remember(current, fullSince, drain)
+        val features = Battery.features(current, drain, Battery.pluggedFullMinutes(fullSince, current.atMillis))
+        db.readingDao().put(ReadingRow(source = "device", at = nowMs, json = features.toString()))
+        queue(container, "device", "battery", features, now)
+        return current to drain
+    }
+
+    private class Sensed(val previousPlace: Pair<String, Long>?, val place: String?)
+
+    private suspend fun sensePlace(container: AppContainer, now: Instant, nowMs: Long, reading: BatteryReading?): Sensed {
+        val store = container.sensors
+        val db = container.database
         val previousPlace = store.lastPlace.first()
         // A class close enough to matter gets one fresh fix — and so does a last
         // fix too rough or too old to name a building (2026-09-23: the place
@@ -122,77 +171,87 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         if (store.isEnabled(Sensor.LOCATION) && fix != null) {
             queue(container, "location", "location", fix.features(nowMs), now)
         }
-        var place: String? = null
-        if (store.isEnabled(Sensor.PLACE)) {
-            // The Wi-Fi name he named, then a spot he named, then recent history.
-            // The name is looked up and forgotten; the category is what is published.
-            val wifi = Sensors.currentSsid(applicationContext)
-            val wifiPlaces = store.places.first()
-            val resolved = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, store.spots.first(), previousPlace)
-            place = resolved?.place
-            // On a Wi-Fi he named, with a sharp fix: learn where that place is.
-            if (place != null && resolved.basis == "wifi" && fix != null && fix.accuracyM in 1..50 && nowMs - fix.atMillis <= 10 * 60_000L) {
-                runCatching { store.learnPlaceFix(place, fix.lat, fix.lon) }
+        if (!store.isEnabled(Sensor.PLACE)) return Sensed(previousPlace, null)
+        // The Wi-Fi name he named, then a spot he named, then recent history.
+        // The name is looked up and forgotten; the category is what is published.
+        val wifi = Sensors.currentSsid(applicationContext)
+        val wifiPlaces = store.places.first()
+        val resolved = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, store.spots.first(), previousPlace)
+        val place = resolved?.place
+        // On a Wi-Fi he named, with a sharp fix: learn where that place is.
+        if (place != null && resolved.basis == "wifi" && fix != null && fix.accuracyM in 1..50 && nowMs - fix.atMillis <= 10 * 60_000L) {
+            runCatching { store.learnPlaceFix(place, fix.lat, fix.lon) }
+        }
+        if (fix != null) learnVenue(container, fix, place, nowMs)
+        if (place != null && resolved.basis != "history") {
+            store.rememberPlace(place, nowMs)
+            val features = JsonObject(mapOf("place" to JsonPrimitive(place)))
+            db.readingDao().put(ReadingRow(source = "place", at = nowMs, json = features.toString()))
+            // The Dell takes a closed list of places: his own (a church, a friend's) go as UNKNOWN, never by name.
+            queue(container, "place", "place", JsonObject(mapOf("place" to JsonPrimitive(com.jarvis.app.brain.PlaceAreas.forDell(place)))), now)
+        }
+        if (previousPlace?.first != place && place != null) {
+            EventLog.record(db, EventType.PLACE_CHANGED, place, mapOf("from" to previousPlace?.first, "basis" to resolved?.basis), at = nowMs)
+            previousPlace?.first?.let { EventLog.record(db, EventType.LEFT_PLACE, it, mapOf("to" to place), at = nowMs) }
+            EventLog.record(db, EventType.ARRIVED_PLACE, place, mapOf("from" to previousPlace?.first), at = nowMs)
+        }
+        // A network he has not named: worth asking about once he has dwelt on it.
+        if (wifi != null && wifi !in wifiPlaces) {
+            val existing = db.placeCandidateDao().byName(wifi)
+            val row = PlaceResolver.candidate(existing, wifi, fix, nowMs)
+            db.placeCandidateDao().put(row)
+            if (PlaceResolver.worthAsking(row, nowMs) && (existing == null || !PlaceResolver.worthAsking(existing, nowMs))) {
+                EventLog.record(db, EventType.PLACE_CANDIDATE, wifi, mapOf("samples" to row.samples), at = nowMs)
             }
-            // A class running now, and a sharp fix away from his other places: that is where its room is.
-            if (fix != null) {
-                runCatching {
-                    val zoned = ZonedDateTime.now()
-                    val slots = db.academicDao().slots()
-                    val running = ScheduleEngine.today(slots, zoned).firstOrNull { it.venue != null && !zoned.isBefore(it.start.plusMinutes(10)) && zoned.isBefore(it.end.minusMinutes(10)) }
-                    val onCampus = place == null || com.jarvis.app.brain.PlaceAreas.onCampus(place)
-                    if (running != null && onCampus && com.jarvis.app.brain.VenueBook.learnable(fix, nowMs, running = true, spots = store.spots.first())) {
-                        store.learnVenueFix(com.jarvis.app.brain.VenueBook.key(running.venue!!), "${running.code}:${running.start.toLocalDate()}", fix.lat, fix.lon)
-                    }
-                }
-            }
-            if (place != null && resolved.basis != "history") {
-                store.rememberPlace(place, nowMs)
-                val features = JsonObject(mapOf("place" to JsonPrimitive(place)))
-                db.readingDao().put(ReadingRow(source = "place", at = nowMs, json = features.toString()))
-                // The Dell takes a closed list of places: his own (a church, a friend's) go as UNKNOWN, never by name.
-                queue(container, "place", "place", JsonObject(mapOf("place" to JsonPrimitive(com.jarvis.app.brain.PlaceAreas.forDell(place)))), now)
-            }
-            if (previousPlace?.first != place && place != null) {
-                EventLog.record(db, EventType.PLACE_CHANGED, place, mapOf("from" to previousPlace?.first, "basis" to resolved?.basis), at = nowMs)
-                previousPlace?.first?.let { EventLog.record(db, EventType.LEFT_PLACE, it, mapOf("to" to place), at = nowMs) }
-                EventLog.record(db, EventType.ARRIVED_PLACE, place, mapOf("from" to previousPlace?.first), at = nowMs)
-            }
-            // A network he has not named: worth asking about once he has dwelt on it.
-            if (wifi != null && wifi !in wifiPlaces) {
-                val existing = db.placeCandidateDao().byName(wifi)
-                val row = PlaceResolver.candidate(existing, wifi, fix, nowMs)
-                db.placeCandidateDao().put(row)
-                if (PlaceResolver.worthAsking(row, nowMs) && (existing == null || !PlaceResolver.worthAsking(existing, nowMs))) {
-                    EventLog.record(db, EventType.PLACE_CANDIDATE, wifi, mapOf("samples" to row.samples), at = nowMs)
-                }
-            }
-            // Trips, from the place log, for "leave by".
-            val after = db.travelDao().lastDepartedAt() ?: 0L
-            val log = db.readingDao().since("place", maxOf(after - 4 * 60 * 60_000L, nowMs - 7L * 24 * 60 * 60_000L)).mapNotNull { row ->
-                runCatching { kotlinx.serialization.json.Json.parseToJsonElement(row.json) as JsonObject }.getOrNull()?.get("place")?.jsonPrimitive?.content?.let { row.at to it }
-            }
-            for (trip in TravelTimeEstimator.transitions(log, ZonedDateTime.now().zone, after)) db.travelDao().put(trip)
+        }
+        // Trips, from the place log, for "leave by".
+        val after = db.travelDao().lastDepartedAt() ?: 0L
+        val log = db.readingDao().since("place", maxOf(after - 4 * 60 * 60_000L, nowMs - 7L * 24 * 60 * 60_000L)).mapNotNull { row ->
+            runCatching { kotlinx.serialization.json.Json.parseToJsonElement(row.json) as JsonObject }.getOrNull()?.get("place")?.jsonPrimitive?.content?.let { row.at to it }
+        }
+        for (trip in TravelTimeEstimator.transitions(log, ZonedDateTime.now().zone, after)) db.travelDao().put(trip)
+        // Predictions are made and judged after the context is built (PredictionLedger, below).
+        return Sensed(previousPlace, place)
+    }
 
-            // Predictions are made and judged after the context is built (PredictionLedger, below).
-        }
-        var screenOn: Boolean? = null
-        var screenOnMinutes: Int? = null
-        if (store.isEnabled(Sensor.SCREEN)) {
-            val screen = Sensors.readScreen(applicationContext, nowMs)
-            screenOn = (screen["screen_on"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull()
-            val wasOn = db.readingDao().since("screen", nowMs - 60 * 60_000L).lastOrNull()?.let { row ->
-                runCatching { kotlinx.serialization.json.Json.parseToJsonElement(row.json) as JsonObject }.getOrNull()?.get("screen_on")?.jsonPrimitive?.content?.toBooleanStrictOrNull()
+    /** A class running now, and a sharp fix away from his other places: that is where its room is. */
+    private suspend fun learnVenue(container: AppContainer, fix: Sensors.Fix, place: String?, nowMs: Long) {
+        val store = container.sensors
+        runCatching {
+            val zoned = ZonedDateTime.now()
+            val slots = container.database.academicDao().slots()
+            val running = ScheduleEngine.today(slots, zoned).firstOrNull { it.venue != null && !zoned.isBefore(it.start.plusMinutes(10)) && zoned.isBefore(it.end.minusMinutes(10)) }
+            val onCampus = place == null || com.jarvis.app.brain.PlaceAreas.onCampus(place)
+            if (running != null && onCampus && com.jarvis.app.brain.VenueBook.learnable(fix, nowMs, running = true, spots = store.spots.first())) {
+                store.learnVenueFix(com.jarvis.app.brain.VenueBook.key(running.venue!!), "${running.code}:${running.start.toLocalDate()}", fix.lat, fix.lon)
             }
-            if (screenOn != null && wasOn != null && wasOn != screenOn) {
-                EventLog.record(db, if (screenOn) EventType.SCREEN_ON else EventType.SCREEN_OFF, null, emptyMap(), at = nowMs)
-            }
-            screenOnMinutes = (screen["screen_on_minutes"] as? JsonPrimitive)?.content?.toIntOrNull()
-            val usage = Sensors.readUsage(applicationContext) ?: JsonObject(emptyMap())
-            val features = JsonObject(screen + usage)
-            db.readingDao().put(ReadingRow(source = "screen", at = nowMs, json = features.toString()))
-            queue(container, "screen", "screen", features, now)
         }
+    }
+
+    private suspend fun senseScreen(container: AppContainer, now: Instant, nowMs: Long): Pair<Boolean?, Int?> {
+        val store = container.sensors
+        val db = container.database
+        if (!store.isEnabled(Sensor.SCREEN)) return null to null
+        val screen = Sensors.readScreen(applicationContext, nowMs)
+        val screenOn = (screen["screen_on"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull()
+        val wasOn = db.readingDao().since("screen", nowMs - 60 * 60_000L).lastOrNull()?.let { row ->
+            runCatching { kotlinx.serialization.json.Json.parseToJsonElement(row.json) as JsonObject }.getOrNull()?.get("screen_on")?.jsonPrimitive?.content?.toBooleanStrictOrNull()
+        }
+        if (screenOn != null && wasOn != null && wasOn != screenOn) {
+            EventLog.record(db, if (screenOn) EventType.SCREEN_ON else EventType.SCREEN_OFF, null, emptyMap(), at = nowMs)
+        }
+        val screenOnMinutes = (screen["screen_on_minutes"] as? JsonPrimitive)?.content?.toIntOrNull()
+        val usage = Sensors.readUsage(applicationContext) ?: JsonObject(emptyMap())
+        val features = JsonObject(screen + usage)
+        db.readingDao().put(ReadingRow(source = "screen", at = nowMs, json = features.toString()))
+        queue(container, "screen", "screen", features, now)
+        return screenOn to screenOnMinutes
+    }
+
+    /** M-Pesa's daily backfill, the passive extras, pruning, and the watch's health data. */
+    private suspend fun housekeeping(container: AppContainer, now: Instant, nowMs: Long) {
+        val store = container.sensors
+        val db = container.database
         if (store.isEnabled(Sensor.MPESA)) {
             // The inbox holds months of history: read it once a day, idempotent
             // on the transaction codes, so the ledger is never weeks behind.
@@ -223,11 +282,14 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 Log.i(TAG, "health: ${snapshot.nights.size} nights, steps=${snapshot.steps}, hr=${snapshot.heartRate}")
             }
         }
+    }
 
-        // --- decide, here, from the one context ------------------------------------
-        val zoned = ZonedDateTime.now()
-        val ctx = container.context.build(zoned, FreshSignals(battery = reading, drainPctPerHour = drain, place = place, screenOn = screenOn, screenOnMinutes = screenOnMinutes))
-        val situation = ctx.situation()
+    /**
+     * Everything outside the app that shows the context — class mode, the wrist, the HUD line,
+     * the widget and tile, the watch face, the lock picture — and the watch's pulse on demand.
+     * Returns whether he is in class now.
+     */
+    private suspend fun surfaces(container: AppContainer, ctx: com.jarvis.app.brain.JarvisContext, zoned: ZonedDateTime, nowMs: Long): Boolean {
         // Class mode (2026-09-25): in class the ringer goes to vibrate and back after, and nothing
         // rings — today's windows are kept for the reminder alarms, which fire without a context.
         val gone = ctx.nextClass?.takeIf { it.state == com.jarvis.app.brain.ClassState.SKIPPED || it.state == com.jarvis.app.brain.ClassState.MISSED }?.start?.toInstant()?.toEpochMilli()
@@ -275,10 +337,30 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 Log.i(TAG, "asked the watch for a pulse: ${plan.reason}")
             }
         }
-        // --- the policy's evidence: what became of everything Jarvis said -----------
-        // Every interruption is an experiment (brain/Outcomes.kt); how often each kind
-        // lands at this hour, in this attention state, is read off the log, and the
-        // policy holds an ordinary thing back when it usually lands badly now.
+        return inClass
+    }
+
+    /**
+     * The policy's evidence: what became of everything Jarvis said. Every interruption is an
+     * experiment (brain/Outcomes.kt); how often each kind lands at this hour, in this attention
+     * state, is read off the log, and the policy holds an ordinary thing back when it usually
+     * lands badly now.
+     */
+    private class TickPolicy(
+        val episodes: List<com.jarvis.app.brain.Episode>,
+        private val ctx: com.jarvis.app.brain.JarvisContext,
+        private val hour: Int,
+        private val daypart: com.jarvis.app.brain.Predictor.Daypart,
+        private val recentInterruptions: Int,
+    ) {
+        val attentionName: String = ctx.attention.value.name
+
+        fun weigh(p: com.jarvis.app.brain.Proposal) =
+            com.jarvis.app.brain.Policy.decide(p, ctx.attention, com.jarvis.app.brain.ResponseModel.landRate(episodes, p.kind, hour, daypart, ctx.attention.value), recentInterruptions)
+    }
+
+    private suspend fun policy(container: AppContainer, ctx: com.jarvis.app.brain.JarvisContext, zoned: ZonedDateTime, nowMs: Long): TickPolicy {
+        val db = container.database
         val learning =
             com.jarvis.app.brain.ResponseModel.EVENT_TYPES.flatMap { type ->
                 runCatching { db.eventDao().ofType(type, nowMs - 45L * 24 * 60 * 60_000L) }.getOrDefault(emptyList())
@@ -286,17 +368,25 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val episodes = com.jarvis.app.brain.ResponseModel.episodes(learning, zoned.zone, nowMs)
         val recentInterruptions =
             learning.count { (it.type == EventType.INTERVENTION_SHOWN || it.type == EventType.JARVIS_SPOKE) && nowMs - it.at in 0..com.jarvis.app.brain.Policy.DENSITY_WINDOW_MS }
-        val daypart = com.jarvis.app.brain.Predictor.daypart(zoned.toLocalTime())
-        fun weigh(p: com.jarvis.app.brain.Proposal) =
-            com.jarvis.app.brain.Policy.decide(p, ctx.attention, com.jarvis.app.brain.ResponseModel.landRate(episodes, p.kind, zoned.hour, daypart, ctx.attention.value), recentInterruptions)
-        val attentionName = ctx.attention.value.name
+        return TickPolicy(episodes, ctx, zoned.hour, com.jarvis.app.brain.Predictor.daypart(zoned.toLocalTime()), recentInterruptions)
+    }
 
+    /**
+     * The rules say what may be said; the policy says whether now is the moment. A held nudge
+     * stays a card on the screen (the pull) and is weighed again next tick; only the push waits.
+     * Returns the decision and whether a nudge was held.
+     */
+    private suspend fun nudge(
+        container: AppContainer,
+        ctx: com.jarvis.app.brain.JarvisContext,
+        situation: Situation,
+        policy: TickPolicy,
+        nowMs: Long,
+    ): Pair<Decision, Boolean> {
+        val db = container.database
         val history = db.decisionDao().spokenSince(nowMs - 31L * 24 * 60 * 60_000L)
         val decision = LocalJarvis.decide(situation, history)
-        // The rules say what may be said; the policy says whether now is the moment.
-        // A held nudge stays a card on the screen (the pull) and is weighed again
-        // next tick; only the push waits.
-        val nudgeVerdict = if (decision.speaks) weigh(com.jarvis.app.brain.Deliveries.proposal(decision)) else null
+        val nudgeVerdict = if (decision.speaks) policy.weigh(com.jarvis.app.brain.Deliveries.proposal(decision)) else null
         val pushed = decision.speaks && nudgeVerdict?.acts == true
         db.decisionDao().put(
             DecisionRow(
@@ -317,77 +407,46 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             if (decision.action != "WAKE_UP") {
                 runCatching { container.watch.tell(NudgeNotifier.TITLES[decision.action] ?: decision.action, decision.reasons.firstOrNull().orEmpty()) }
             }
-            EventLog.record(db, EventType.JARVIS_SPOKE, decision.id, mapOf("action" to decision.action, "urgent" to decision.urgent, "attention" to attentionName, "why" to nudgeVerdict?.reason), at = nowMs)
+            EventLog.record(db, EventType.JARVIS_SPOKE, decision.id, mapOf("action" to decision.action, "urgent" to decision.urgent, "attention" to policy.attentionName, "why" to nudgeVerdict?.reason), at = nowMs)
         }
         db.decisionDao().prune(nowMs - 45L * 24 * 60 * 60_000L)
+        return decision to (decision.speaks && !pushed)
+    }
 
-        // --- the interventions: one state, one text, everywhere ---------------------
+    /** What the interventions did this tick: anything held, and the class states entered. */
+    private class Spoke(
+        val held: Boolean,
+        val classEntered: Map<String, com.jarvis.app.brain.ClassState>,
+        /** When he really left (Activity Recognition's start of motion), for a class now TRAVELLING. */
+        val classLeftAt: Map<String, Long>,
+    )
+
+    /** The interventions: one state, one text, everywhere. */
+    private suspend fun interventions(
+        container: AppContainer,
+        ctx: com.jarvis.app.brain.JarvisContext,
+        zoned: ZonedDateTime,
+        nowMs: Long,
+        policy: TickPolicy,
+        inClass: Boolean,
+        previousPlace: Pair<String, Long>?,
+    ): Spoke {
+        val db = container.database
         val interventionDao = db.interventionDao()
         val liveIds = ctx.interventions.map { it.id }.toSet()
         // Anything held this tick is weighed again in minutes, not at the next quarter-hour.
-        var heldAnything = decision.speaks && !pushed
+        var heldAnything = false
         val classEntered = mutableMapOf<String, com.jarvis.app.brain.ClassState>()
-        // When he really left (Activity Recognition's start of motion), for a class now TRAVELLING.
         val classLeftAt = mutableMapOf<String, Long>()
-        val motion = runCatching { store.motion.first() }.getOrNull()
+        val motion = runCatching { container.sensors.motion.first() }.getOrNull()
         for (intervention in ctx.interventions) {
             val existing = interventionDao.byId(intervention.id)
             val result = InterventionEngine.reconcile(intervention, existing, zoned)
             if (existing?.status != intervention.status) {
-                if (intervention.type == com.jarvis.app.brain.Intervention.TYPE_CLASS) {
-                    runCatching { com.jarvis.app.brain.ClassState.valueOf(intervention.status) }.getOrNull()?.let { classEntered[intervention.id] = it }
-                }
-                // Each kind of intervention logs under its own type: gym and brief states
-                // were written as CLASS_STATE until 2026-09-24 and counted as classes.
-                val type =
-                    when (intervention.type) {
-                        com.jarvis.app.brain.Intervention.TYPE_BUDGET -> EventType.BUDGET_BAND
-                        com.jarvis.app.brain.Intervention.TYPE_CLASS -> EventType.CLASS_STATE
-                        else -> EventType.INTERVENTION_STATE
-                    }
-                // "start" makes each row self-describing for the habits (Forecasts.startOf).
-                val left =
-                    if (type == EventType.CLASS_STATE && intervention.status == com.jarvis.app.brain.ClassState.TRAVELLING.name) {
-                        com.jarvis.app.brain.Forecasts.leftAt(nowMs, previousPlace?.second, motion).also { classLeftAt[intervention.id] = it.first }
-                    } else null
-                EventLog.record(
-                    db, type, intervention.id,
-                    mapOf(
-                        "state" to intervention.status, "place" to ctx.place, "level" to result.row.level, "start" to intervention.startsAt?.toInstant()?.toEpochMilli(),
-                        "leftAt" to left?.first, "leftBasis" to left?.second,
-                    ),
-                    outcome = intervention.outcome, at = nowMs,
-                )
+                logState(db, ctx, intervention, result, nowMs, previousPlace, motion, classEntered, classLeftAt)
             }
             interventionDao.put(result.row)
-            // Attention (§9): the push must be earned against what he is doing, what
-            // tends to land now and how much has been said lately. Held means owed.
-            val owed = result.intervention.speaks && !result.notify && com.jarvis.app.brain.Deliveries.owed(db.eventDao().about(intervention.id), intervention.status)
-            val delivery =
-                com.jarvis.app.brain.Deliveries.decide(result, owed) { weigh(com.jarvis.app.brain.Deliveries.proposal(result.intervention, ctx.assessment)) }
-            if (delivery.verdict?.verdict == com.jarvis.app.brain.Verdict.WAIT) heldAnything = true
-            if (delivery.notify) {
-                // In class the phone stays silent and the wrist carries it (2026-09-25).
-                InterventionNotifier.show(applicationContext, result.intervention, quiet = inClass)
-                runCatching {
-                    val iv = result.intervention
-                    container.wrist.onIntervention(iv.title, iv.body, buzz = iv.urgency >= com.jarvis.app.brain.Urgency.NORMAL)
-                    // In his earbuds, what is pressing is also said (2026-09-25) — never in class.
-                    if (!inClass && iv.urgency >= com.jarvis.app.brain.Urgency.HIGH && com.jarvis.app.speech.Voice.enabled(applicationContext) && com.jarvis.app.speech.Voice.inEars(applicationContext)) {
-                        com.jarvis.app.speech.Voice.say(applicationContext, com.jarvis.app.brain.Briefing.alert(iv.title, iv.body))
-                    }
-                }
-            }
-            delivery.record?.let { type ->
-                EventLog.record(
-                    db,
-                    type,
-                    intervention.id,
-                    mapOf("level" to result.row.level, "status" to intervention.status, "attention" to attentionName, "why" to delivery.verdict?.reason),
-                    outcome = if (type == EventType.INTERVENTION_SUPPRESSED) "made_irrelevant_by_context" else null,
-                    at = nowMs,
-                )
-            }
+            if (deliver(container, ctx, intervention, result, nowMs, policy, inClass)) heldAnything = true
             if (result.cancel) InterventionNotifier.cancel(applicationContext, intervention.id)
         }
         // Anything open that the context no longer produces is over: resolved without a word.
@@ -398,26 +457,106 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
         }
         interventionDao.prune(nowMs - 30L * 24 * 60 * 60_000L)
-        // Proposals whose class came and went unanswered are history, not cards; words about days
-        // two months gone are let go (they were never pruned before 2026-09-25).
-        runCatching { com.jarvis.app.brain.ClassChangeIntake.expire(db, zoned) }
-        runCatching { db.scheduleChangeDao().pruneBefore(zoned.toLocalDate().minusDays(60).toString()) }
+        return Spoke(heldAnything, classEntered, classLeftAt)
+    }
 
-        // --- predictions, made then judged (§5): the next place, and the class's -------
-        // departure and arrival. Each kind is judged by its own rule, so accuracy is
-        // measurable per kind and a prediction never touches a fact.
+    /** A state change, logged under its own kind (gym and brief states were written as CLASS_STATE until 2026-09-24). */
+    private suspend fun logState(
+        db: com.jarvis.app.data.local.JarvisDatabase,
+        ctx: com.jarvis.app.brain.JarvisContext,
+        intervention: com.jarvis.app.brain.Intervention,
+        result: com.jarvis.app.brain.Reconciled,
+        nowMs: Long,
+        previousPlace: Pair<String, Long>?,
+        motion: Pair<String, Long>?,
+        classEntered: MutableMap<String, com.jarvis.app.brain.ClassState>,
+        classLeftAt: MutableMap<String, Long>,
+    ) {
+        if (intervention.type == com.jarvis.app.brain.Intervention.TYPE_CLASS) {
+            runCatching { com.jarvis.app.brain.ClassState.valueOf(intervention.status) }.getOrNull()?.let { classEntered[intervention.id] = it }
+        }
+        val type =
+            when (intervention.type) {
+                com.jarvis.app.brain.Intervention.TYPE_BUDGET -> EventType.BUDGET_BAND
+                com.jarvis.app.brain.Intervention.TYPE_CLASS -> EventType.CLASS_STATE
+                else -> EventType.INTERVENTION_STATE
+            }
+        // "start" makes each row self-describing for the habits (Forecasts.startOf).
+        val left =
+            if (type == EventType.CLASS_STATE && intervention.status == com.jarvis.app.brain.ClassState.TRAVELLING.name) {
+                com.jarvis.app.brain.Forecasts.leftAt(nowMs, previousPlace?.second, motion).also { classLeftAt[intervention.id] = it.first }
+            } else null
+        EventLog.record(
+            db, type, intervention.id,
+            mapOf(
+                "state" to intervention.status, "place" to ctx.place, "level" to result.row.level, "start" to intervention.startsAt?.toInstant()?.toEpochMilli(),
+                "leftAt" to left?.first, "leftBasis" to left?.second,
+            ),
+            outcome = intervention.outcome, at = nowMs,
+        )
+    }
+
+    /**
+     * Attention (§9): the push must be earned against what he is doing, what tends to land now
+     * and how much has been said lately. Held means owed. Returns whether it was held.
+     */
+    private suspend fun deliver(
+        container: AppContainer,
+        ctx: com.jarvis.app.brain.JarvisContext,
+        intervention: com.jarvis.app.brain.Intervention,
+        result: com.jarvis.app.brain.Reconciled,
+        nowMs: Long,
+        policy: TickPolicy,
+        inClass: Boolean,
+    ): Boolean {
+        val db = container.database
+        val owed = result.intervention.speaks && !result.notify && com.jarvis.app.brain.Deliveries.owed(db.eventDao().about(intervention.id), intervention.status)
+        val delivery =
+            com.jarvis.app.brain.Deliveries.decide(result, owed) { policy.weigh(com.jarvis.app.brain.Deliveries.proposal(result.intervention, ctx.assessment)) }
+        if (delivery.notify) {
+            // In class the phone stays silent and the wrist carries it (2026-09-25).
+            InterventionNotifier.show(applicationContext, result.intervention, quiet = inClass)
+            runCatching {
+                val iv = result.intervention
+                container.wrist.onIntervention(iv.title, iv.body, buzz = iv.urgency >= com.jarvis.app.brain.Urgency.NORMAL)
+                // In his earbuds, what is pressing is also said (2026-09-25) — never in class.
+                if (!inClass && iv.urgency >= com.jarvis.app.brain.Urgency.HIGH && com.jarvis.app.speech.Voice.enabled(applicationContext) && com.jarvis.app.speech.Voice.inEars(applicationContext)) {
+                    com.jarvis.app.speech.Voice.say(applicationContext, com.jarvis.app.brain.Briefing.alert(iv.title, iv.body))
+                }
+            }
+        }
+        delivery.record?.let { type ->
+            EventLog.record(
+                db,
+                type,
+                intervention.id,
+                mapOf("level" to result.row.level, "status" to intervention.status, "attention" to policy.attentionName, "why" to delivery.verdict?.reason),
+                outcome = if (type == EventType.INTERVENTION_SUPPRESSED) "made_irrelevant_by_context" else null,
+                at = nowMs,
+            )
+        }
+        return delivery.verdict?.verdict == com.jarvis.app.brain.Verdict.WAIT
+    }
+
+    /**
+     * Predictions, made then judged (§5): the next place, and the class's departure and arrival.
+     * Each kind is judged by its own rule, so accuracy is measurable per kind and a prediction
+     * never touches a fact. Then a recurring block, judged once its day is done (§5.5).
+     */
+    private suspend fun judge(container: AppContainer, ctx: com.jarvis.app.brain.JarvisContext, nowMs: Long, sensed: Sensed, spoke: Spoke) {
+        val db = container.database
         runCatching {
             val predictionLog =
                 listOf(EventType.PREDICTION_CREATED, EventType.PREDICTION_CONFIRMED, EventType.PREDICTION_WRONG).flatMap { db.eventDao().ofType(it, nowMs - 24L * 60 * 60_000L) }
             val entries = mutableListOf<com.jarvis.app.brain.LedgerEntry>()
-            if (place != null) entries += com.jarvis.app.brain.PredictionLedger.placeStep(predictionLog, previousPlace?.first, place) { ctx.nextPlace }
+            if (sensed.place != null) entries += com.jarvis.app.brain.PredictionLedger.placeStep(predictionLog, sensed.previousPlace?.first, sensed.place) { ctx.nextPlace }
             ctx.nextClass?.let { cls ->
-                val entered = classEntered[cls.id]
+                val entered = spoke.classEntered[cls.id]
                 val arrivedAt =
                     if (entered == com.jarvis.app.brain.ClassState.ARRIVED || entered == com.jarvis.app.brain.ClassState.IN_CLASS) {
                         db.eventDao().ofType(EventType.ARRIVED_PLACE, cls.departedAt ?: (nowMs - 3 * 60 * 60_000L)).firstOrNull { com.jarvis.app.brain.PlaceAreas.onCampus(it.refId) }?.at
                     } else null
-                entries += com.jarvis.app.brain.PredictionLedger.classStep(cls, entered, predictionLog, nowMs, arrivedAt, departedAt = classLeftAt[cls.id])
+                entries += com.jarvis.app.brain.PredictionLedger.classStep(cls, entered, predictionLog, nowMs, arrivedAt, departedAt = spoke.classLeftAt[cls.id])
             }
             // What comes after the latest session, judged when the next one begins.
             entries += com.jarvis.app.brain.PredictionLedger.activityStep(predictionLog, ctx.sessions.filter { it.start <= nowMs }.maxByOrNull { it.start }) { ctx.nextActivity }
@@ -425,7 +564,6 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             entries += com.jarvis.app.brain.PredictionLedger.attendanceVerdicts(predictionLog, db.eventDao().ofType(EventType.CLASS_STATE, nowMs - 24L * 60 * 60_000L))
             for (e in entries) EventLog.record(db, e.type, e.refId, e.context, at = nowMs + e.offsetMs)
         }
-        // --- a recurring block, judged once its day is done (§5.5) ------------------------
         runCatching {
             ctx.revision?.let { r ->
                 com.jarvis.app.brain.Recurring.verdict(r, nowMs)?.let { (ref, verdict) ->
@@ -435,12 +573,15 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 }
             }
         }
-        EventLog.prune(db, nowMs)
+    }
 
-        // The next moment the routine or the timetable cares about, to the minute.
-        // The gym block earns its own exact ticks — the heads-up, the start, and
-        // a nag point while it is due and unstarted — so "gym in 8 min" fires on
-        // time even with the app closed, not at the next quarter-hour.
+    /**
+     * The next moment the routine or the timetable cares about, to the minute. The gym block
+     * earns its own exact ticks — the heads-up, the start, and a nag point while it is due and
+     * unstarted — so "gym in 8 min" fires on time even with the app closed, not at the next
+     * quarter-hour.
+     */
+    private fun scheduleNext(ctx: com.jarvis.app.brain.JarvisContext, zoned: ZonedDateTime, situation: Situation, decision: Decision, heldAnything: Boolean) {
         val gymTicks = mutableListOf<ZonedDateTime>()
         ctx.routineToday.firstOrNull { it.key == "gym" }?.let { gym ->
             val start = gym.start
@@ -454,10 +595,10 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
         val recheck = listOfNotNull(com.jarvis.app.brain.Deliveries.recheckAt(heldAnything, zoned))
         RoutineAlarms.schedule(applicationContext, RoutineAlarms.next(situation, decision, ScheduleEngine.ticks(ctx.nextClass, zoned) + gymTicks + recheck))
-        container.ticks.value = nowMs
-        Log.i(TAG, "tick done: ${decision.action} · ${ctx.state} · ${ctx.interventions.joinToString { "${it.type}:${it.status}" }.ifBlank { "no interventions" }}")
+    }
 
-        // --- and tell the Dell, if it is there --------------------------------------
+    /** And tell the Dell, if it is there. */
+    private suspend fun tellDell(container: AppContainer, ctx: com.jarvis.app.brain.JarvisContext, nowMs: Long, episodes: List<com.jarvis.app.brain.Episode>) {
         try {
             val token = container.settings.token.first()
             if (token.isNotBlank()) {
@@ -468,9 +609,9 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 uploadBrain(container, api, auth, ctx, nowMs, episodes)
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             Log.i(TAG, "readings queued, server unreachable: ${e.message}")
         }
-        return Result.success()
     }
 
     /**
@@ -597,6 +738,10 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         const val TAG = "jarvis.sensors"
         private const val PERIODIC = "jarvis-sensors"
         private const val ONE_SHOT = "jarvis-sensors-now"
+        private const val ONE_SHOT_AGAIN = "jarvis-sensors-again"
+
+        /** One tick at a time: the periodic and a one-shot used to interleave their reads and writes. */
+        private val TICK = kotlinx.coroutines.sync.Mutex()
 
         /** The current battery state from the sticky broadcast; null if the OS has none yet. */
         fun readBattery(context: Context): BatteryReading? {
@@ -664,11 +809,32 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
          * the quota is spent it falls back to ordinary work rather than failing.
          */
         fun enqueue(context: Context) {
+            requestedAt = System.currentTimeMillis()
             val request =
                 OneTimeWorkRequestBuilder<SensorWorker>()
                     .setExpedited(androidx.work.OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                     .build()
-            WorkManager.getInstance(context).enqueueUniqueWork(ONE_SHOT, ExistingWorkPolicy.REPLACE, request)
+            // KEEP, never REPLACE (2026-09-29): REPLACE cancelled the tick already running, half-way
+            // through the context build, every time a tap or an alarm asked for a fresh one — and a
+            // cancellation landing in that build aborted the whole process on his phone (Android 13's
+            // interpreter, 00:23). A request that arrives mid-tick is kept by [requestedAt] instead:
+            // the running tick sees it at the end and runs once more.
+            WorkManager.getInstance(context).enqueueUniqueWork(ONE_SHOT, ExistingWorkPolicy.KEEP, request)
+        }
+
+        /** When a fresh tick was last asked for; a tick that started before it runs again once it ends. */
+        @Volatile private var requestedAt = 0L
+
+        /** Called by a finishing tick: asked for again while it ran? Then one more, never a pile. */
+        internal fun rerunIfAskedSince(context: Context, startedAt: Long) {
+            if (requestedAt > startedAt) {
+                val request =
+                    OneTimeWorkRequestBuilder<SensorWorker>()
+                        .setExpedited(androidx.work.OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                        .build()
+                // Appended, not kept: when the finishing tick is itself this one, the rerun follows it.
+                WorkManager.getInstance(context).enqueueUniqueWork(ONE_SHOT_AGAIN, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+            }
         }
 
         fun cancel(context: Context) {

@@ -16,9 +16,7 @@ import com.google.android.gms.location.ActivityTransitionRequest
 import com.google.android.gms.location.ActivityTransitionResult
 import com.google.android.gms.location.DetectedActivity
 import com.jarvis.app.JarvisApp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import com.jarvis.app.notifications.goAsyncBounded
 
 /**
  * Real motion, OBSERVED (2026-09-22, §25): the Activity Recognition Transition
@@ -84,13 +82,6 @@ class MotionReceiver : BroadcastReceiver() {
         val latest = result.transitionEvents.lastOrNull() ?: return
         val label = MotionSensor.label(latest.activityType) ?: return
         val app = context.applicationContext as? JarvisApp ?: return
-        val pending = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                app.container.sensors.setMotion(label, System.currentTimeMillis())
-            } finally {
-                pending.finish()
-            }
-        }
+        goAsyncBounded("jarvis.motion") { app.container.sensors.setMotion(label, System.currentTimeMillis()) }
     }
 }

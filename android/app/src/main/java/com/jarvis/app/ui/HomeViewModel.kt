@@ -80,6 +80,8 @@ data class Row(
     /** Its unit and day, for "it's cancelled". */
     val classUnit: String? = null,
     val classDate: String? = null,
+    /** A CAT, an assignment, a project: ticked when handed in, held to set its due date. */
+    val coursework: Boolean = false,
 )
 
 /**
@@ -178,6 +180,10 @@ data class HomeUiState(
     val knownPlaces: List<String> = emptyList(),
     /** What his choices are costing him this week, measured ([com.jarvis.app.brain.Costs]). */
     val costs: List<com.jarvis.app.brain.Costs.Line> = emptyList(),
+    /** The CATs, assignments and projects open, dated or not (2026-09-29): nowhere else they sink. */
+    val coursework: List<Row> = emptyList(),
+    /** HOME's line for them: "2 CATS OPEN · COSC 435 · COSC 434". */
+    val courseworkLine: String = "",
 )
 
 /** The week in one line ("Classes 9/10 · Gym 2/3 · …"), the review a tap under it, and the week ahead. */
@@ -368,6 +374,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 alerts = buildAlerts(ctx),
                 newPlace = candidate?.let { NewPlace(it.ssid, (it.lastSeenAt - it.firstSeenAt) / 60_000L, it.lat != null) },
                 today = todayRows(ctx, commitments),
+                coursework = courseworkRows(ctx),
+                courseworkLine = com.jarvis.app.brain.CourseworkBook.homeLine(ctx.coursework, now.toLocalDateTime()).orEmpty(),
                 todayNote = ctx.classIntervention?.takeIf { it.outcome == "missed" || it.outcome == "skipped" }?.let { "${it.title} — ${it.body.replaceFirstChar { c -> c.lowercase() }}" } ?: "",
                 tomorrow = Headlines.tomorrow(commitments, now).map { row(ctx, it) },
                 tomorrowNote = wake?.let { "up at ${it.format(DateTimeFormatter.ofPattern("HH:mm"))}" } ?: "",
@@ -526,12 +534,70 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             if (start.plusHours(2).isBefore(ctx.now)) continue
             rows += Row(id = "maybe:${m.id}", time = Headlines.clock(start, ctx.now), title = m.unit, meta = listOfNotNull(m.venue, m.source.substringBefore(" · ")).joinToString(" · "), pill = "maybe", fixed = true, at = start, tentative = true)
         }
-        for (t in ctx.tasks) rows += Row(id = t.id, time = "", title = t.title, meta = t.detail.orEmpty(), pill = "", fixed = false, at = null, taskId = t.id)
+        // Coursework has its own section; the rest of his tasks close the day.
+        for (t in ctx.tasks.filterNot { com.jarvis.app.brain.CourseworkBook.isCoursework(it.title) }) rows += Row(id = t.id, time = "", title = t.title, meta = t.detail.orEmpty(), pill = "", fixed = false, at = null, taskId = t.id)
         // Errands: open today, or waiting for a place — ticked like a task (2026-09-28).
         for (e in com.jarvis.app.brain.Errands.onToday(errands, ctx.now)) {
             rows += Row(id = "errand:${e.id}", time = "", title = e.title, meta = com.jarvis.app.brain.Errands.meta(e, ctx.now), pill = if (com.jarvis.app.brain.Errands.at(e, ctx.place)) "here" else "", fixed = false, at = null)
         }
         return rows.sortedWith(compareBy<Row> { it.at == null }.thenBy { it.at })
+    }
+
+    /** The coursework open, due first: the day shown when there is one, "open" when there is none yet. */
+    private fun courseworkRows(ctx: JarvisContext): List<Row> {
+        val now = ctx.now.toLocalDateTime()
+        return ctx.coursework.map { c ->
+            val due = c.due
+            val soon = due != null && !due.isBefore(now) && java.time.temporal.ChronoUnit.HOURS.between(now, due) <= 48
+            Row(
+                id = c.taskId ?: "coursework:${c.assessmentId}",
+                time = due?.dayOfWeek?.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) ?: "open",
+                title = c.title,
+                meta = com.jarvis.app.brain.CourseworkBook.meta(c, now),
+                pill =
+                    when {
+                        due == null -> "no date"
+                        due.isBefore(now) -> "overdue"
+                        soon -> "due"
+                        else -> ""
+                    },
+                fixed = c.taskId == null,
+                at = due?.atZone(ctx.now.zone),
+                taskId = c.taskId,
+                coursework = true,
+            )
+        }
+    }
+
+    /**
+     * "When is it due?": the date he gives becomes a dated assessment (queued for the Dell, and
+     * kept here at once so it shows with the Dell down), and the evening before and the day
+     * itself ring ([com.jarvis.app.brain.CourseworkBook.reminderMoments]).
+     */
+    fun setCourseworkDue(row: Row, date: java.time.LocalDate) {
+        val c = ctx?.coursework?.firstOrNull { it.taskId != null && it.taskId == row.taskId } ?: return
+        val dayName = "${date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)} ${date.dayOfMonth} ${date.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)}"
+        _state.value = _state.value.copy(toast = "${c.unit} ${c.label}: due $dayName. Jarvis will remind you.")
+        viewModelScope.launch {
+            val db = container.database
+            val zone = ZoneId.systemDefault()
+            val courses = runCatching { db.academicDao().courses() }.getOrDefault(emptyList())
+            val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+            val courseId = courses.firstOrNull { it.code.equals(c.unit, ignoreCase = true) }?.id ?: slots.firstOrNull { it.courseCode.equals(c.unit, ignoreCase = true) }?.courseId
+            val kind = if (c.isCat) "CAT" else "assignment"
+            if (courseId != null) {
+                container.outbox.queueAssessment(com.jarvis.app.data.remote.AssessmentCreate(courseId = courseId, kind = kind, title = c.title, assessmentDate = date.toString(), notes = c.brief.take(200)))
+            }
+            // Here at once, Dell or no Dell; the Dell's own copy replaces it at the next sync.
+            runCatching { db.academicDao().putAssessments(listOf(com.jarvis.app.data.local.CachedAssessment("local:${c.taskId}", c.unit, kind, c.title, date.toString(), null, null))) }
+            for (at in com.jarvis.app.brain.CourseworkBook.reminderMoments(date.atTime(23, 59), java.time.LocalDateTime.now())) {
+                val words = if (at.toLocalDate() == date) "${c.title} is due today" else "${c.title} is due tomorrow"
+                runCatching { LocalReminders.add(container, container.appContext, words, at.atZone(zone)) }
+            }
+            EventLog.record(db, EventType.TASK_CREATED, c.taskId, mapOf("due" to date.toString(), "what" to "coursework_due"), outcome = "dated")
+            drainOutbox()
+            readAndRender(ZonedDateTime.now())
+        }
     }
 
     /** What became of a word that raised a card, in two words. */
@@ -876,7 +942,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             }
             return
         }
-        _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id == id })
+        _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id == id }, coursework = _state.value.coursework.filterNot { it.id == id })
         viewModelScope.launch {
             runCatching { container.database.taskDao().setStatus(id, "done") }
             EventLog.record(container.database, EventType.TASK_COMPLETED, id, mapOf("place" to ctx?.place, "state" to ctx?.state?.name), outcome = "completed")
@@ -888,7 +954,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     /** A task he is not doing, and why — structured, for the record. */
     fun skipTask(id: String, reason: String) {
-        _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id == id }, toast = "Skipped — $reason.")
+        _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id == id }, coursework = _state.value.coursework.filterNot { it.id == id }, toast = "Skipped — $reason.")
         viewModelScope.launch {
             runCatching { container.database.taskDao().setStatus(id, "skipped") }
             EventLog.record(container.database, EventType.TASK_SKIPPED, id, mapOf("reason" to reason, "place" to ctx?.place, "state" to ctx?.state?.name), outcome = reason)

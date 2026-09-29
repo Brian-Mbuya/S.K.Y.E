@@ -91,6 +91,20 @@ object Sessions {
     /** Two library stays this close are one: the place flickers (library Wi-Fi, campus Wi-Fi, a fix). */
     const val LIBRARY_GAP_MINUTES = 20L
 
+    /**
+     * A gym session nobody finished with a tap is over once nothing has been heard from it for
+     * this long (2026-09-29: three sessions from different days sat "under way" at midnight, and
+     * the open one kept pushing the evening's blocks). It ends a quarter-hour after its last sign.
+     */
+    const val GYM_IDLE_CLOSE_MS = 90 * 60_000L
+
+    /** However busy, a session older than this is not "still going". */
+    const val GYM_OPEN_MAX_MS = 3 * 60 * 60_000L
+
+    /** An open gym session's end: its own, or a quarter-hour after its last sign once it has gone quiet. */
+    fun gymEnd(endedAt: Long?, lastSignAt: Long, startedAt: Long, nowMs: Long): Long? =
+        endedAt ?: if (nowMs - lastSignAt > GYM_IDLE_CLOSE_MS || nowMs - startedAt > GYM_OPEN_MAX_MS) minOf(lastSignAt + 15 * 60_000L, nowMs) else null
+
     fun detect(i: SessionInputs): List<Session> = (sleep(i) + travel(i) + classes(i) + gym(i) + study(i)).sortedBy { it.start }
 
     // --- sleep ----------------------------------------------------------------------
@@ -188,8 +202,8 @@ object Sessions {
         val lefts = i.events.filter { it.type == EventType.LEFT_PLACE && it.refId?.contains("GYM", ignoreCase = true) == true }
         for (w in i.workouts) {
             val started = w.startedAt ?: continue
-            val ended = w.endedAt
             val ticks = i.events.filter { it.type == EventType.GYM_EXERCISE && it.refId == w.date }.sortedBy { it.at }
+            val ended = gymEnd(w.endedAt, maxOf(started, ticks.lastOrNull()?.at ?: started), started, i.nowMs)
             val phases = mutableListOf<Phase>()
             arrivals.lastOrNull { it.at in (started - 60 * 60_000L)..started }?.let { phases += Phase("arrived", it.at) }
             phases += Phase("started", started, w.name)
@@ -200,7 +214,7 @@ object Sessions {
                 phases += Phase(if (t.outcome == "skipped") "skipped" else "exercise", t.at, EventFields.string(t, "exercise"))
                 previous = t.at
             }
-            ended?.let { phases += Phase("finished", it) }
+            ended?.let { phases += if (w.endedAt != null) Phase("finished", it) else Phase("went quiet", it, "never finished with a tap") }
             lefts.firstOrNull { it.at >= (ended ?: started) && it.at - (ended ?: started) <= 60 * 60_000L }?.let { phases += Phase("left", it.at) }
             out +=
                 Session(
@@ -218,7 +232,8 @@ object Sessions {
             .filterKeys { it !in ticked }
             .forEach { (date, rows) ->
                 val at = rows.minOf { it.at }
-                out += Session(SessionKind.GYM, at, null, 0.55, Provenance.INFERRED, listOf("the sensors had the gym block under way"), ref = date, phases = listOf(Phase("started", at)))
+                val end = gymEnd(null, rows.maxOf { it.at }, at, i.nowMs)
+                out += Session(SessionKind.GYM, at, end, 0.55, Provenance.INFERRED, listOf("the sensors had the gym block under way"), ref = date, phases = listOf(Phase("started", at)))
             }
         return out
     }

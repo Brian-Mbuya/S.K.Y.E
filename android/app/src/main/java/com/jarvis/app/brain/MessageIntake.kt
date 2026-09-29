@@ -269,7 +269,20 @@ object MessageIntake {
                         }
                     }
                 }
+                // A CAT with no date is coursework in progress, not a test today (2026-09-29: "Cat1
+                // (INDIVIDUAL) — choose a system interface…" was dated the day it came, and gone by
+                // the next). It is an open task until a date is said; the date, when it comes,
+                // becomes the assessment and the two are read as one ([CourseworkBook]).
                 MessageIntel.Action.ASSESSMENT -> {
+                    if (n.at == null) {
+                        if (pendingTasks.none { CourseworkBook.isCoursework(it) && it.startsWith(n.title.substringBefore(" (")) }) {
+                            container.outbox.queueTask(n.title, n.detail)
+                            pendingTasks += n.title
+                            EventLog.record(db, EventType.TASK_CREATED, null, mapOf("title" to n.title, "from" to "message", "what" to "coursework"))
+                            done += "${n.title} · open, no due date yet"
+                        }
+                        continue
+                    }
                     val courseId = courses.firstOrNull { it.code.equals(n.unit, ignoreCase = true) }?.id
                         ?: slots.firstOrNull { it.courseCode.equals(n.unit, ignoreCase = true) }?.courseId
                     val date = (n.at?.toLocalDate() ?: today).toString()

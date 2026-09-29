@@ -119,6 +119,8 @@ fun HomePage(
                     HunchLine(waiting.hunches.first(), open = false, more = waiting.hunches.size - 1, onWallpaper = true) { onJarvis(false) }
                 }
             }
+            // The coursework he is carrying, one line, until it is handed in (2026-09-29).
+            if (state.courseworkLine.isNotBlank()) CourseworkLine(state.courseworkLine) { onJarvis(false) }
             Spacer(Modifier.weight(1f))
             ForNow(suggestions, actions)
         }
@@ -167,6 +169,24 @@ private fun Glance(state: HomeUiState, onOpenSettings: () -> Unit, onClock: () -
                 modifier = Modifier.padding(top = 2.dp, start = 3.dp).clickable(interactionSource = quiet, indication = null) { onDate() },
             )
         }
+    }
+}
+
+/** "2 CATS OPEN · COSC 435 · COSC 434": the work he is carrying, on his wallpaper; a tap opens it. */
+@Composable
+private fun CourseworkLine(line: String, onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp).clickable { onOpen() }.padding(vertical = 8.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(JarvisColors.Accent))
+        Spacer(Modifier.width(10.dp))
+        Text(
+            line,
+            style = TextStyle(fontSize = 12.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = JarvisColors.Text.copy(alpha = 0.9f), shadow = LauncherText.shadow),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
