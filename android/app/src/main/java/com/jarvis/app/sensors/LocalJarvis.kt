@@ -372,6 +372,7 @@ object LocalJarvis {
         val same = history.filter { it.action == c.action }
         val stopped = same.filter { it.response == "stop_this" }
         if (stopped.any { nowMs - it.at < STOP_DAYS * 86_400_000L }) return "user_said_stop"
+        if (c.action == "CHARGE_NOW") chargeHeld(same, s, nowMs)?.let { return it }
         c.repeatMinutes?.let { every ->
             // A nag: only its own repeat interval stands between it and the screen.
             if (same.any { nowMs - it.at < every * 60_000L }) return "repeat_cooldown"
@@ -390,6 +391,31 @@ object LocalJarvis {
         history.maxOfOrNull { it.at }?.let { if (nowMs - it < GLOBAL_COOLDOWN_MIN * 60_000L) return "cooldown" }
         same.maxOfOrNull { it.at }?.let { if (nowMs - it < PER_ACTION_COOLDOWN_MIN * 60_000L) return "repeat_cooldown" }
         return null
+    }
+
+    /** How long "not now" to a charge nag holds, away from every socket he uses. */
+    const val CHARGE_HOLD_MS = 2 * 60 * 60_000L
+
+    /**
+     * "Not now" to a charge nag, away from any socket he has charged at (2026-09-29: 23 charge nags
+     * from 17:27 to 23:46, at 3–20 %, dismissed one after another — he had no charger). It is said
+     * again the moment he is at a socket, when the battery crosses a lower band (10 %, 5 %), or two
+     * hours on — never every quarter-hour to someone who cannot act on it. Unknown place counts as
+     * away. Only a dismissal holds it: an unanswered nag keeps its own repeat.
+     */
+    private fun chargeHeld(same: List<DecisionRow>, s: Situation, nowMs: Long): String? {
+        val last = same.filter { it.spoke }.maxByOrNull { it.at } ?: return null
+        if (last.response != "dismissed" || nowMs - last.at >= CHARGE_HOLD_MS) return null
+        val place = s.place?.uppercase()
+        if (place != null && place in s.knownSockets.map { it.uppercase() }) return null
+        val then = Regex("""^(\d{1,3})%""").find(last.reasons.trim())?.groupValues?.get(1)?.toIntOrNull() ?: return null
+        val pct = s.battery?.pct ?: return null
+        fun band(p: Int) = when {
+            p <= 5 -> 2
+            p <= URGENT_BELOW_PCT -> 1
+            else -> 0
+        }
+        return if (band(pct) > band(then)) null else "dismissed_no_socket"
     }
 
     /** The best candidate that survives the gates, else silence with the gate named. */

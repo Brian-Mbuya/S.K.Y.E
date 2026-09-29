@@ -73,6 +73,25 @@ class LocalJarvisTest {
     }
 
     @Test
+    fun `not now to a charge nag with no socket near holds it — until a socket, a lower band, or two hours`() {
+        // 28 Sep, 17:27: 20 % in town, dismissed. Jarvis said it again every half hour till midnight.
+        val at = noon.withHour(17).withMinute(27)
+        val dismissed = spoke("CHARGE_NOW", at, response = "dismissed").copy(reasons = "20% and not charging\nyou have charged at home before")
+        fun s(min: Long, pct: Int, place: String?) =
+            situation(now = at.plusMinutes(min), battery = BatteryReading(at.plusMinutes(min).toInstant().toEpochMilli(), pct, false), place = place).copy(knownSockets = listOf("HOME"))
+        assertEquals("dismissed_no_socket", LocalJarvis.decide(s(35, 17, "TOWN"), listOf(dismissed)).suppressedBy)
+        assertEquals("dismissed_no_socket", LocalJarvis.decide(s(35, 17, null), listOf(dismissed)).suppressedBy)
+        // Home, where he charges: now.
+        assertEquals("CHARGE_NOW", LocalJarvis.decide(s(35, 17, "HOME"), listOf(dismissed)).action)
+        // Under 10 %: one more, even away.
+        assertEquals("CHARGE_NOW", LocalJarvis.decide(s(70, 9, "TOWN"), listOf(dismissed)).action)
+        // Two hours on: again.
+        assertEquals("CHARGE_NOW", LocalJarvis.decide(s(125, 16, "TOWN"), listOf(dismissed)).action)
+        // Unanswered (not dismissed): the nag keeps its own half-hour repeat.
+        assertEquals("CHARGE_NOW", LocalJarvis.decide(s(35, 17, "TOWN"), listOf(dismissed.copy(response = null))).action)
+    }
+
+    @Test
     fun `quiet hours hold for ordinary things and not for a dying phone`() {
         val late = noon.withHour(23).withMinute(30)
         val ordinary = situation(now = late, screenOn = true, screenOnMinutes = 150)
