@@ -120,6 +120,14 @@ data class JarvisContext(
     /** The coursework he is carrying — CATs, assignments, projects — due or not yet dated ([CourseworkBook]). */
     val coursework: List<Coursework> = emptyList(),
 ) {
+    /**
+     * The workout is over: every exercise ticked or skipped, or the session ended (2026-09-29: all
+     * five ticked at 09:53, before the 10:15 block, and "Gym — Push underway" held till 11:15 while
+     * the fused read called him EXERCISING and held his alerts).
+     */
+    val gymFinished: Boolean
+        get() = GymConfirm.finished(workout, gymTicks, gymSkips, gymSession)
+
     val gymLive: Boolean
         get() = routineToday.any { it.key == "gym" && it.end != null && !it.start.isAfter(now) && it.end.isAfter(now) }
 

@@ -41,4 +41,17 @@ class GymConfirmTest {
         assertFalse(GymConfirm.active("HOME", null, null, null, now))
         assertFalse(GymConfirm.active(null, null, null, null, now))
     }
+
+    @Test
+    fun `every exercise ticked or skipped is a finished workout, whenever it was done`() {
+        val push = com.jarvis.app.sensors.Workout("Push", listOf("Bench press", "Shoulder press", "Dips", "Flyes", "Triceps"))
+        // 29 Sep: all five ticked at 09:53, before the 10:15 block.
+        assertTrue(GymConfirm.finished(push, setOf(0, 1, 2, 3), setOf(4), null))
+        assertFalse(GymConfirm.finished(push, setOf(0, 1), emptySet(), null))
+        assertFalse(GymConfirm.finished(push, emptySet(), emptySet(), null))
+        // Ended with a tap is finished, however many were done.
+        val ended = com.jarvis.app.data.local.WorkoutRow("2026-09-29", "Push", 5, "0", "", now - 3_600_000L, now - 600_000L)
+        assertTrue(GymConfirm.finished(push, setOf(0), emptySet(), ended))
+        assertFalse(GymConfirm.finished(null, emptySet(), emptySet(), null))
+    }
 }
