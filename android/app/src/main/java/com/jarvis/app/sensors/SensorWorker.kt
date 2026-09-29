@@ -295,6 +295,10 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // docs/JARVIS_ON_WATCH.md). Guarded end to end: no HC, no grant, no data
         // means the snapshot is simply left as it was. Not on the screen path.
         runCatching {
+            // At most every half hour (2026-09-29): nights and the day's steps move slowly, and on his phone the
+            // Health Connect service is killed for memory often enough that every tick's bind failed noisily.
+            val lastRead = runCatching { store.healthSnapshot.first()?.at }.getOrNull()
+            if (lastRead != null && nowMs - lastRead in 0 until 30 * 60_000L) return@runCatching
             HealthConnect.read(applicationContext, ZonedDateTime.now().zone, now)?.let { snapshot ->
                 store.setHealthSnapshot(snapshot)
                 Log.i(TAG, "health: ${snapshot.nights.size} nights, steps=${snapshot.steps}, hr=${snapshot.heartRate}")
