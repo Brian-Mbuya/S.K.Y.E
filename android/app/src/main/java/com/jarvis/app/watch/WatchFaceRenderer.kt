@@ -193,12 +193,64 @@ object WatchFaceRenderer {
     fun refresh(context: Context, m: FaceModel): Boolean {
         val key = m.toString().hashCode()
         val f = file(context)
-        if (prefs(context).getInt("key", 0) == key && f.exists()) return false
+        if (prefs(context).getInt("key", 0) == key && f.exists()) {
+            // Drawn by a build that did not keep it in the photos: put it there once.
+            if (prefs(context).getString("photo_uri", null) == null) runCatching { saveToPhotos(context, m.week) }
+            return false
+        }
         val words = runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, com.jarvis.app.R.font.chakra_petch_bold) }.getOrNull() ?: Typeface.SANS_SERIF
         val data = runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, com.jarvis.app.R.font.share_tech_mono_regular) }.getOrNull() ?: Typeface.MONOSPACE
         runCatching { f.outputStream().use { render(m, words, data).compress(Bitmap.CompressFormat.PNG, 100, it) } }.getOrElse { return false }
         prefs(context).edit().putInt("key", key).putBoolean("pending", true).apply()
+        runCatching { saveToPhotos(context, m.week) }
         return true
+    }
+
+    /**
+     * The face, in his photos too (2026-09-29, Brian: "sending over today's clock face on the
+     * watch is hectic"). oraimo health takes no share — its custom dial only picks from the
+     * gallery — so Jarvis's share sheet led nowhere and he had to save the picture himself.
+     * Now every new face lands in Pictures/Jarvis as the newest photo (the last one Jarvis put
+     * there is removed), so it is first in oraimo's picker. Android 10+; older phones share.
+     */
+    fun saveToPhotos(context: Context, week: String = ""): android.net.Uri? {
+        if (android.os.Build.VERSION.SDK_INT < 29) return null
+        val resolver = context.contentResolver
+        val p = prefs(context)
+        p.getString("photo_uri", null)?.let { old -> runCatching { resolver.delete(android.net.Uri.parse(old), null, null) } }
+        val name = "Jarvis watch face" + week.removePrefix("WEEK OF").trim().takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty() + ".png"
+        val values =
+            android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/Jarvis")
+                put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+        val written = runCatching { resolver.openOutputStream(uri)?.use { out -> file(context).inputStream().use { it.copyTo(out) } } }.isSuccess
+        if (!written) {
+            runCatching { resolver.delete(uri, null, null) }
+            return null
+        }
+        resolver.update(uri, android.content.ContentValues().apply { put(android.provider.MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+        p.edit().putString("photo_uri", uri.toString()).apply()
+        return uri
+    }
+
+    /** oraimo health, the app that puts a custom dial on the watch. */
+    const val ORAIMO = "com.transsion.oraimohealth"
+
+    /** The three taps left once the face is in his photos, said wherever the button is. */
+    const val HOW = "In oraimo health: Watch faces → Custom → the Jarvis picture (newest in your photos) → Apply."
+
+    /**
+     * "Put it on the watch": the face is in his photos already; open oraimo health straight
+     * away. Without oraimo (or on a phone too old for the photos), the share sheet as before.
+     */
+    fun putOnWatchIntent(context: Context): Intent {
+        val inPhotos = prefs(context).getString("photo_uri", null) != null
+        val oraimo = context.packageManager.getLaunchIntentForPackage(ORAIMO)
+        return if (inPhotos && oraimo != null) oraimo.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED) else shareIntent(context)
     }
 
     /**
@@ -212,13 +264,18 @@ object WatchFaceRenderer {
         if (!p.getBoolean("pending", false)) return
         if (!(watchLinked || p.getLong("shared_at", 0L) > 0L)) return
         if (hour !in 8..20 || nowMs - p.getLong("nudged_at", 0L) < 20 * 60 * 60_000L) return
-        val open = PendingIntent.getActivity(context, 0x4A46, shareIntent(context), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(context, 0x4A46, putOnWatchIntent(context), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val share = PendingIntent.getActivity(context, 0x4A47, shareIntent(context), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val inPhotos = p.getString("photo_uri", null) != null
+        val text = if (inPhotos) "It's in your photos already. Tap to open oraimo health. $HOW" else "Your classes and rooms as they stand. Tap to share it to oraimo health → Custom."
         val n =
             NotificationCompat.Builder(context, NotificationChannels.FACE)
                 .setSmallIcon(com.jarvis.app.R.drawable.ic_stat_jarvis)
                 .setContentTitle("This week's watch face is ready")
-                .setContentText("Your classes and rooms as they stand. Tap to share it to oraimo health → Custom.")
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setContentIntent(open)
+                .addAction(0, "Share instead", share)
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .build()
