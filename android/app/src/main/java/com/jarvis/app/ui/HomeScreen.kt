@@ -47,6 +47,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -577,6 +578,9 @@ internal fun linkState(state: HomeUiState): Pair<String, Color> {
 /** Items of TODAY shown before "+N more": the next few, not the whole day. */
 private const val TODAY_SHOWN = 4
 
+/** How long a new alert makes the ring breathe; after that it holds still (a steady ring costs no frames). */
+private const val CORE_BREATH_MS = 20_000L
+
 /**
  * The status rail (v7): the pulse, the day and time, and every system's state
  * at the edge — heart, power, the Dell link — with the gear. Small until one of
@@ -584,13 +588,22 @@ private const val TODAY_SHOWN = 4
  */
 @Composable
 private fun StatusRail(state: HomeUiState, onOpenSettings: () -> Unit) {
-    val pulse = rememberInfiniteTransition(label = "alive").animateFloat(0.35f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Reverse), label = "alive")
+    // A blink, not a breath (2026-09-29): the infinite tween drew 60–120 frames a second for as
+    // long as the page existed — offscreen beside HOME too — and RenderThread was a fifth of a core
+    // on his phone. Two frames every 1.4 s says "alive" just as well.
+    val pulse = remember { mutableFloatStateOf(1f) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1400)
+            pulse.floatValue = if (pulse.floatValue > 0.5f) 0.35f else 1f
+        }
+    }
     val (linkLabel, linkTint) = linkState(state)
     Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp)) {
         // The edge: the pulse and the clock, then heart, power, the link and the gear.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             // Read in the layer, not the composition: the dot redraws; the rail does not recompose every frame.
-            Box(Modifier.size(7.dp).graphicsLayer { alpha = pulse.value }.clip(CircleShape).background(JarvisColors.Accent))
+            Box(Modifier.size(7.dp).graphicsLayer { alpha = pulse.floatValue }.clip(CircleShape).background(JarvisColors.Accent))
             Spacer(Modifier.width(9.dp))
             Text(state.clock, fontSize = 15.sp, fontFamily = JarvisType.Data, letterSpacing = 1.sp, color = JarvisColors.Text, maxLines = 1)
             Spacer(Modifier.weight(1f))
@@ -710,8 +723,17 @@ internal fun Core(next: NextUp?, ring: Ring?, readLine: String, onAnswer: (Inter
     val k = (ringSize.value / 236f).coerceIn(0.72f, 1f)
     val speaking = next?.actions?.isNotEmpty() == true
     val live = next?.live == true
-    // The breath runs only while an alert speaks: a resting ring asks for no frames at all.
-    val beat = if (speaking) rememberInfiniteTransition(label = "core").animateFloat(0.45f, 1f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "core") else null
+    // The breath runs only while an alert is new: a resting ring asks for no frames at all. It used to
+    // breathe for as long as the alert had answers — "Gym — Push underway" pulsed all morning (2026-09-29).
+    val alertKey = next?.let { "${it.label}|${it.title}|${it.actions}" }
+    var fresh by remember(alertKey) { mutableStateOf(speaking) }
+    LaunchedEffect(alertKey) {
+        if (speaking) {
+            delay(CORE_BREATH_MS)
+            fresh = false
+        }
+    }
+    val beat = if (speaking && fresh) rememberInfiniteTransition(label = "core").animateFloat(0.45f, 1f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "core") else null
     val arc =
         when {
             speaking || live -> JarvisColors.Accent

@@ -113,6 +113,7 @@ object SelfHealing {
             today = java.time.LocalDate.now(),
             updateOutcome = runCatching { container.updates.state.value.report?.outcome?.name }.getOrNull(),
             updateCheckedAt = runCatching { container.updates.state.value.report?.lastCheckMillis }.getOrNull(),
+            watchDialledAt = container.watch.dialledAt,
         )
     }
 

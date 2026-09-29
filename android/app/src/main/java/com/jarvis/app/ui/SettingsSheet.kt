@@ -605,6 +605,16 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 if (updateState.message.isNotEmpty()) {
                     Text(updateState.message, fontSize = 12.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 6.dp))
                 }
+                // Updates by themselves (2026-09-29): installed while charging with the screen off, never in class.
+                var autoUpdate by remember { mutableStateOf(app.container.updates.autoInstall) }
+                ToggleRow(
+                    "Install updates by itself",
+                    "Only on charge with the screen off, never in class or before an alarm. Android asks once; then no dialog.",
+                    autoUpdate,
+                ) {
+                    autoUpdate = !autoUpdate
+                    app.container.updates.autoInstall = autoUpdate
+                }
             }
 
             Spacer(Modifier.height(32.dp))

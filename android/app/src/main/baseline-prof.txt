@@ -1,0 +1,11 @@
+# Baseline profile (2026-09-29): what Android compiles ahead of time.
+#
+# On his phone every Jarvis build ran uncompiled until the night's background dexopt
+# ("status=verify"), and the context build was too large to compile at all — the
+# launcher's hottest code sat in the interpreter. AGP packs these rules into the APK
+# (assets/dexopt/baseline.prof); androidx.profileinstaller (already here, through
+# Compose) hands them to ART at first launch, and the next dexopt compiles them —
+# Jarvis is the launcher, so all of its own code is on the hot path.
+# Compose, WorkManager, Room and the rest bring their own profiles in their AARs.
+HSPLcom/jarvis/app/**->**(**)**
+Lcom/jarvis/app/**;

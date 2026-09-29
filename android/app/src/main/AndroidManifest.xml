@@ -9,6 +9,8 @@
          degrades to inexact alarms if it is never granted. See ADR 0005. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Jarvis updates itself with no dialog once it is its own installer (Android 12+, 2026-09-29). -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- Full Context Mode (ADR 0012, accepted). This is the owner's own phone
          and his own assistant: everything it can be given, it declares, so the
@@ -98,6 +100,11 @@
         <!-- Activity Recognition transitions land here (§25). -->
         <receiver
             android:name=".sensors.MotionReceiver"
+            android:exported="false" />
+
+        <!-- Where Jarvis's own install session reports (updates/SessionInstaller, 2026-09-29). -->
+        <receiver
+            android:name=".updates.InstallResultReceiver"
             android:exported="false" />
 
         <!-- The same rationale link, Android 14+ (platform Health Connect). -->
