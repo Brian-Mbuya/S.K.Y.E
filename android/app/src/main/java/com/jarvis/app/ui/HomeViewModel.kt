@@ -184,6 +184,8 @@ data class HomeUiState(
     val coursework: List<Row> = emptyList(),
     /** HOME's line for them: "2 CATS OPEN · COSC 435 · COSC 434". */
     val courseworkLine: String = "",
+    /** What the map calls where he is, while none of his places does ([com.jarvis.app.places.PlaceNamer]): "where are you?"'s first answer. */
+    val hereLabel: String = "",
 )
 
 /** The week in one line ("Classes 9/10 · Gym 2/3 · …"), the review a tap under it, and the week ahead. */
@@ -376,6 +378,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 today = todayRows(ctx, commitments),
                 coursework = courseworkRows(ctx),
                 courseworkLine = com.jarvis.app.brain.CourseworkBook.homeLine(ctx.coursework, now.toLocalDateTime()).orEmpty(),
+                hereLabel = if (ctx.place == null) com.jarvis.app.places.PlaceNamer.lastHere(container.appContext).orEmpty() else "",
                 todayNote = ctx.classIntervention?.takeIf { it.outcome == "missed" || it.outcome == "skipped" }?.let { "${it.title} — ${it.body.replaceFirstChar { c -> c.lowercase() }}" } ?: "",
                 tomorrow = Headlines.tomorrow(commitments, now).map { row(ctx, it) },
                 tomorrowNote = wake?.let { "up at ${it.format(DateTimeFormatter.ofPattern("HH:mm"))}" } ?: "",
@@ -397,7 +400,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                         hr = ctx.freshHeartRate,
                         canLink = container.watch.canLink(),
                     ),
-                placeTile = PlaceTile(ctx.place, ctx.fix?.accuracyM, if (ctx.place == null) "unknown" else ""),
+                placeTile = PlaceTile(ctx.place, ctx.fix?.accuracyM, if (ctx.place == null) com.jarvis.app.places.PlaceNamer.lastHere(container.appContext)?.let { "near $it" } ?: "unknown" else ""),
                 knownPlaces = (com.jarvis.app.brain.Errands.CATEGORIES.toList() + ownPlaces).distinct(),
                 costs = costs(ctx),
                 ring = ring(ctx, commitments),
@@ -850,6 +853,30 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             container.sensors.setManualPlace(place, nowMs)
             EventLog.record(container.database, EventType.PLACE_CHANGED, place, mapOf("via" to "him"), at = nowMs)
             SensorWorker.enqueue(container.appContext)
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /**
+     * "Where are you?" → the map's name for here (2026-09-29): saved as his place, under its kind
+     * when the map says one, and Jarvis goes by it now — no Maps link, no typing.
+     */
+    fun saveHere() {
+        viewModelScope.launch {
+            val context = container.appContext
+            val fix = runCatching { com.jarvis.app.sensors.Sensors.freshLocation(context) }.getOrNull() ?: ctx?.fix
+            val guess = com.jarvis.app.places.PlaceNamer.here(context, fix)
+            if (fix == null || guess == null) {
+                _state.value = _state.value.copy(toast = "The map can't name this spot right now — pick a place or add one in Settings.")
+                return@launch
+            }
+            val place = com.jarvis.app.brain.PlaceKinds.placeOf(guess)
+            container.sensors.addSpot(NamedSpot(label = guess.label, lat = fix.lat, lon = fix.lon, radiusM = 150, place = place))
+            val nowMs = System.currentTimeMillis()
+            container.sensors.setManualPlace(place, nowMs)
+            EventLog.record(container.database, EventType.PLACE_NAMED, place, mapOf("label" to guess.label, "via" to "map+him"), at = nowMs)
+            _state.value = _state.value.copy(toast = "Saved ${guess.label}. Jarvis will know it next time.", hereLabel = "")
+            SensorWorker.enqueue(context)
             readAndRender(ZonedDateTime.now())
         }
     }

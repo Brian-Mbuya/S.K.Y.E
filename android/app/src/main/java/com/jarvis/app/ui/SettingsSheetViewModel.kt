@@ -75,6 +75,8 @@ data class SettingsSheetState(
     val saved: Boolean = false,
     /** One line of feedback for whatever was last done here. */
     val note: String? = null,
+    /** What the map calls where he stands, when it knows only the street: written into the name field for one tap. */
+    val suggestedName: String? = null,
 )
 
 /**
@@ -258,6 +260,45 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
             _state.update { it.copy(currentFix = fix, note = "Saved $clean.") }
             SensorWorker.enqueue(context.applicationContext)
         }
+    }
+
+    /**
+     * Where he stands, named by the phone's map (2026-09-29: "opening google maps and pasting a link
+     * is also friction"). A named place is saved at once, under its kind; a bare street is written
+     * into the name field, and one tap on Save here keeps it.
+     */
+    fun nameFromMap(context: Context) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val fix =
+                _state.value.currentFix?.takeIf { com.jarvis.app.brain.PlaceResolver.goodForSpot(it, now) }
+                    ?: runCatching { Sensors.freshLocation(context) }.getOrNull()?.takeIf { com.jarvis.app.brain.PlaceResolver.goodForSpot(it, System.currentTimeMillis()) }
+            if (fix == null) {
+                _state.update { it.copy(note = "The phone can't place you to a building yet. Step outside for a minute and try again.") }
+                return@launch
+            }
+            if (!com.jarvis.app.places.PlaceNamer.enabled(context)) {
+                _state.update { it.copy(currentFix = fix, note = "Naming places from the map is off (below). Type a name instead.") }
+                return@launch
+            }
+            val guess = com.jarvis.app.places.PlaceNamer.here(context, fix)
+            if (guess == null) {
+                _state.update { it.copy(currentFix = fix, note = "The map service didn't answer — offline? Type a name instead.") }
+                return@launch
+            }
+            if (guess.confident) {
+                val place = com.jarvis.app.brain.PlaceKinds.placeOf(guess)
+                container.sensors.addSpot(NamedSpot(label = guess.label, lat = fix.lat, lon = fix.lon, radiusM = 150, place = place))
+                _state.update { it.copy(currentFix = fix, suggestedName = null, note = "Saved ${guess.label}" + (guess.category?.let { c -> " as ${c.lowercase().replace('_', ' ')}" } ?: "") + ".") }
+                SensorWorker.enqueue(context.applicationContext)
+            } else {
+                _state.update { it.copy(currentFix = fix, suggestedName = guess.label, note = "The map only knows the street here — check the name and tap Save here.") }
+            }
+        }
+    }
+
+    fun setMapNaming(context: Context, on: Boolean) {
+        com.jarvis.app.places.PlaceNamer.setEnabled(context, on)
     }
 
     /** A place from a Google Maps link he pasted: the pin in it, or the one a short link leads to. */

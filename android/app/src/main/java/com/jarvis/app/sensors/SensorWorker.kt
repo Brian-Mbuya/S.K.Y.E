@@ -196,6 +196,11 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             runCatching { store.learnPlaceFix(place, fix.lat, fix.lon) }
         }
         if (fix != null) learnVenue(container, fix, place, nowMs)
+        // Somewhere none of his places covers, for half an hour: the map names it (PlaceNamer), no Maps link needed.
+        if (fix != null && PlaceResolver.goodForSpot(fix, nowMs)) {
+            runCatching { com.jarvis.app.places.PlaceNamer.onTick(applicationContext, container, fix, placed = place != null, nowMs) }
+                .getOrNull()?.let { Log.i(TAG, "places: $it") }
+        }
         if (place != null && resolved.basis != "history") {
             store.rememberPlace(place, nowMs)
             val features = JsonObject(mapOf("place" to JsonPrimitive(place)))
