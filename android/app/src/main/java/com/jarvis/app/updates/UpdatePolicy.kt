@@ -8,8 +8,8 @@ package com.jarvis.app.updates
  * Pure, so the rule is pinned on the JVM.
  */
 object UpdatePolicy {
-    /** How often the tick asks the Dell whether a newer build exists. */
-    const val CHECK_EVERY_MS = 6 * 60 * 60_000L
+    /** How often the tick asks the Dell whether a newer build exists: one small GET, hourly. */
+    const val CHECK_EVERY_MS = 60 * 60_000L
 
     /** Nothing may be due to ring this soon. */
     const val QUIET_AHEAD_MS = 30 * 60_000L
