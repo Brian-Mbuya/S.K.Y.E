@@ -33,6 +33,7 @@ import java.time.ZonedDateTime
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -330,11 +331,18 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             com.jarvis.app.watch.WatchLinkService.hud(applicationContext, title, text)
         }
         runCatching { com.jarvis.app.surfaces.Surfaces.publish(applicationContext, ctx) }
-        // The face, kept current so a share is always this week's — and said once, quietly, when it changes.
+        // The face, kept current: a new one goes onto the wrist over the link by itself (on its own
+        // scope, never holding the tick); without the link, or when that failed, said once, quietly.
         runCatching {
             val face = com.jarvis.app.watch.WatchFaceRenderer
             face.refresh(applicationContext, com.jarvis.app.brain.WatchFace.model(ctx, face.corner(applicationContext)))
-            face.nudgeIfDue(applicationContext, zoned.hour, container.watch.configured())
+            val watch = container.watch
+            val auto = face.autoPush(applicationContext) && watch.linked
+            if (auto) {
+                val app = applicationContext
+                container.scope.launch { runCatching { face.pushIfDue(app, watch) } }
+            }
+            if (!auto || face.pushFailed(applicationContext)) face.nudgeIfDue(applicationContext, zoned.hour, watch.configured())
         }
         // The lock screen's picture, when he turned it on: redrawn only when today's classes say something new.
         runCatching { com.jarvis.app.surfaces.LockScreen.refresh(applicationContext, com.jarvis.app.brain.LockFaces.model(ctx)) }

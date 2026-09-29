@@ -1020,15 +1020,16 @@ private fun WatchGroup(app: JarvisApp) {
     // The Jarvis face (v2, 2026-09-25): the week, as the watch's custom background (docs/JARVIS_ON_WATCH.md, L3).
     Text("JARVIS FACE", fontSize = 11.sp, letterSpacing = 1.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 10.dp))
     Text(
-        "The face is a picture the watch keeps until you share another — only its clock moves. So it carries what stays true all week: " +
-            "your classes with their rooms (changes you accepted included) and the week's CAT or exam. Each new face goes into your photos (Pictures/Jarvis); the button opens oraimo health — Watch faces → Custom → the newest photo, " +
-            "and put the clock where you tell Jarvis below. When the week or a room changes, Jarvis draws the new one and says so once.",
+        "The face is a picture the watch keeps until Jarvis sends another — only its clock moves. So it carries what stays true all week: " +
+            "your classes with their rooms (changes you accepted included) and the week's CAT or exam. Jarvis sends it over the link itself — " +
+            "the button does it now, and a new week or room goes on by itself. Without the link, the picture is in your photos (Pictures/Jarvis) for oraimo health → Watch faces → Custom.",
         fontSize = 12.sp,
         lineHeight = 16.sp,
         color = JarvisColors.TextFaint,
         modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
     )
     var corner by remember { mutableStateOf(com.jarvis.app.watch.WatchFaceRenderer.corner(app)) }
+    var faceStatus by remember { mutableStateOf<String?>(null) }
     Text("CLOCK ON THE WATCH", fontSize = 10.sp, letterSpacing = 1.5.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 4.dp))
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((label, value) in listOf("Top right" to com.jarvis.app.brain.ClockCorner.TOP_RIGHT, "Bottom right" to com.jarvis.app.brain.ClockCorner.BOTTOM_RIGHT)) {
@@ -1045,39 +1046,33 @@ private fun WatchGroup(app: JarvisApp) {
                     val now = app.container.context.build()
                     val face = com.jarvis.app.watch.WatchFaceRenderer
                     face.refresh(app, com.jarvis.app.brain.WatchFace.model(now, corner))
-                    // Drawn before, but never put in the photos (an older build): put it there now.
+                    val watch = app.container.watch
+                    // Over the link, the way oraimo does it (2026-09-29: "opens oraimo and does nothing").
+                    faceStatus = if (watch.linked) "Sending the face to the watch…" else "The watch isn't linked — connect it and try again, or use oraimo."
+                    if (watch.linked) faceStatus = face.push(app, watch)
+                }.onFailure { faceStatus = "Could not send the face: ${it.message}" }
+            }
+        }
+        // The old road, kept for a watch that is not linked: the picture is in his photos, oraimo applies it.
+        SmallButton("oraimo", accent = false) {
+            scope.launch {
+                runCatching {
+                    val face = com.jarvis.app.watch.WatchFaceRenderer
                     if (android.os.Build.VERSION.SDK_INT >= 29 && app.getSharedPreferences("jarvis_face", android.content.Context.MODE_PRIVATE).getString("photo_uri", null) == null) face.saveToPhotos(app)
                     app.startActivity(face.putOnWatchIntent(app))
-                    face.markShared(app)
-                    bleStatus = face.HOW
-                }.onFailure { bleStatus = "Could not draw the face: ${it.message}" }
-            }
-        }
-        SmallButton("Share", accent = false) {
-            scope.launch { runCatching { app.startActivity(com.jarvis.app.watch.WatchFaceRenderer.shareIntent(app)) } }
-        }
-    }
-    // Straight to the watch over Bluetooth, no oraimo (2026-09-29) — a test until the desktop run proves the file format.
-    Text(
-        "TEST · Send it over Bluetooth, no oraimo. The watch takes it as its own face (6). If the colours come out wrong, try the other order; picking another face in oraimo undoes it.",
-        fontSize = 11.5.sp,
-        lineHeight = 15.sp,
-        color = JarvisColors.TextFaint,
-        modifier = Modifier.padding(top = 4.dp),
-    )
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((label, big) in listOf("Send · order A" to false, "Send · order B" to true)) {
-            SmallButton(label, accent = false) {
-                scope.launch {
-                    val face = com.jarvis.app.watch.WatchFaceRenderer
-                    runCatching { face.refresh(app, com.jarvis.app.brain.WatchFace.model(app.container.context.build(), corner)) }
-                    val bytes = face.faceBytes(app, bigEndian = big)
-                    bleStatus = if (bytes == null) "No face drawn yet." else "Sending ${bytes.size / 1024} KB to the watch…"
-                    if (bytes != null) bleStatus = app.container.watch.sendFile(bytes)
-                }
+                    android.widget.Toast.makeText(app, face.HOW, android.widget.Toast.LENGTH_LONG).show()
+                    faceStatus = face.HOW
+                }.onFailure { faceStatus = "Could not open oraimo: ${it.message}" }
             }
         }
     }
+    var autoFace by remember { mutableStateOf(com.jarvis.app.watch.WatchFaceRenderer.autoPush(app)) }
+    ToggleRow("A new face goes on by itself", "When the week or a room changes and the watch is linked, Jarvis sends the new face — no taps.", autoFace) {
+        autoFace = !autoFace
+        com.jarvis.app.watch.WatchFaceRenderer.setAutoPush(app, autoFace)
+    }
+    // The face's own status, under its button: the watch section's line sits far above, off screen (2026-09-29).
+    faceStatus?.let { Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)) }
     // What the link has been doing — the same lines the Dell sees in the snapshot.
     val journal = app.container.watch.journal()
     if (journal.isNotEmpty()) {

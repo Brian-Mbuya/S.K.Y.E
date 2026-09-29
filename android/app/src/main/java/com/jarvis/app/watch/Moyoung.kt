@@ -139,36 +139,73 @@ object Moyoung {
         }
     }
 
-    // --- files: a face or a background, driven by the watch (2026-09-29) --------------------
+    // --- the custom face's picture, driven by the watch (proven 2026-09-29) ---------------------
     //
-    // From dawfu (MIT) and DaFup (facts only): the phone says "file F, N bytes"; the watch asks
-    // for each 244-byte chunk by number; the phone answers on FEE6; the watch ends with a
-    // checksum, and the phone acknowledges. File 0x6E is the user's own face (6), 0x74 the
-    // gallery slot (13). NOT YET PROVEN ON HIS WATCH — scripts/watch/push_face.py proves it from
-    // the desktop first; the phone's button for it is marked a test until then.
+    // Read out of oraimo health's MoYoung SDK (sendWatchFaceBackground, the non-JieLi path — his
+    // watch ignores the JieLi photo-face queries, 0xB4 26 xx) and then done from the Dell against
+    // his watch: 19 packets, its CRC matched ours, 34 s at MTU 23 (scripts/watch/push_background.py).
+    //
+    //   0x39            → [layoutQuery] → [Reply.Layout]: 240 × 296, thumbnail 140 × 163, ORIGINAL
+    //   0x6E + size     ← [fileStart]: background then thumbnail, RGB565 big-endian, row by row
+    //   0xBA 01 lo hi   → [Reply.PacketLength]: the bytes per packet (10 240 on his watch; 256 if unsaid)
+    //   0x6E hi lo      → [Reply.FileRequest]: packet n, sent on [FILE_DATA] in link-sized writes
+    //   0x6E FF FF crc  → [Reply.FileDone]: its CRC ([crc16]); [fileAck] says whether ours matches
+    //
+    // The first try sent only the 142 080-byte background: the watch refused at once (FF FF 00 01),
+    // because the size must include the thumbnail. oraimo's layout write (0x38) before the file
+    // stalled the watch from the Dell, so Jarvis leaves the watch's layout (clock place, colour) as
+    // he set it.
 
     /** The user's own face: where a custom background goes. */
     const val FILE_USER_FACE = 0x6E
 
-    /** Bytes per requested chunk, as the watch counts them. Needs an MTU of 247 or more. */
-    const val FILE_CHUNK = 244
+    /** Bytes per packet until the watch says otherwise ([Reply.PacketLength]); the SDK's default. */
+    const val DEFAULT_PACKET = 256
+
+    const val CMD_FACE_LAYOUT = 0x39
+    const val CMD_PACKET_LENGTH = 0xBA
+    const val CMD_DISPLAY_FACE = 0x19
+    const val CMD_QUERY_FACE = 0x29
+
+    /** The face that shows the custom picture: his watch was on it (0x29 → 6) right after the Dell sent one. */
+    const val FACE_CUSTOM = 6
 
     fun fileStart(fileId: Int, size: Int): ByteArray =
         byteArrayOf(0xFE.toByte(), 0xEA.toByte(), 0x20, 0x09, fileId.toByte(), (size ushr 24).toByte(), (size ushr 16).toByte(), (size ushr 8).toByte(), size.toByte())
 
-    fun fileFinish(fileId: Int): ByteArray = byteArrayOf(0xFE.toByte(), 0xEA.toByte(), 0x20, 0x09, fileId.toByte(), 0, 0, 0, 0)
+    /** "Your checksum matches mine" (zeros) or "it does not" (FF). */
+    fun fileAck(fileId: Int, ok: Boolean): ByteArray {
+        val b = if (ok) 0 else 0xFF
+        return byteArrayOf(0xFE.toByte(), 0xEA.toByte(), 0x20, 0x09, fileId.toByte(), b.toByte(), b.toByte(), b.toByte(), b.toByte())
+    }
 
-    /** Show the background face. */
-    fun showBackground(): ByteArray = packet(0x29)
+    /** Ask for the custom face's layout: its sizes, where the clock goes, the picture's md5. */
+    fun layoutQuery(): ByteArray = packet(CMD_FACE_LAYOUT)
 
-    /** Pick face [n]. */
-    fun pickFace(n: Int): ByteArray = packet(0x19, byteArrayOf(n.toByte()))
+    /** Ask which face is showing; the watch answers [Reply.Face]. */
+    fun faceQuery(): ByteArray = packet(CMD_QUERY_FACE)
 
-    /** Chunk [n] of [data], or null past the end. */
-    fun fileChunk(data: ByteArray, n: Int): ByteArray? {
-        val from = n.toLong() * FILE_CHUNK
-        if (n < 0 || from >= data.size) return null
-        return data.copyOfRange(from.toInt(), minOf(data.size, from.toInt() + FILE_CHUNK))
+    /** Show face [n] (oraimo's sendDisplayWatchFace). */
+    fun pickFace(n: Int): ByteArray = packet(CMD_DISPLAY_FACE, byteArrayOf(n.toByte()))
+
+    /** Packet [n] of [data] at [size] bytes a packet, or null past the end. */
+    fun fileChunk(data: ByteArray, n: Int, size: Int = DEFAULT_PACKET): ByteArray? {
+        val from = n.toLong() * size
+        if (n < 0 || size <= 0 || from >= data.size) return null
+        return data.copyOfRange(from.toInt(), minOf(data.size.toLong(), from + size).toInt())
+    }
+
+    /** The SDK's CRC-16 (CCITT, byte-wise, seeded 0xFEEA): what the watch reports when it has everything. */
+    fun crc16(data: ByteArray, seed: Int = 0xFEEA): Int {
+        var crc = seed and 0xFFFF
+        for (b in data) {
+            crc = ((crc ushr 8) or (crc shl 8)) and 0xFFFF
+            crc = crc xor (b.toInt() and 0xFF)
+            crc = crc xor ((crc and 0xFF) ushr 4)
+            crc = crc xor ((crc shl 12) and 0xFFFF)
+            crc = crc xor (((crc and 0xFF) shl 5) and 0xFFFF)
+        }
+        return crc
     }
 
     /** ARGB pixels as RGB565, two bytes a pixel, little-endian unless [bigEndian]. */
@@ -178,7 +215,8 @@ object Moyoung {
             val r = (px ushr 16) and 0xFF
             val g = (px ushr 8) and 0xFF
             val b = px and 0xFF
-            val v = ((r and 0xF8) shl 8) or ((g and 0xFC) shl 3) or (b ushr 3)
+            var v = ((r and 0xF8) shl 8) or ((g and 0xFC) shl 3) or (b ushr 3)
+            if (bigEndian && v == 0x0821) v = 0x0822 // the SDK's own nudge off this one colour, kept byte-for-byte
             val hi = (v ushr 8).toByte()
             val lo = v.toByte()
             if (bigEndian) {
@@ -191,6 +229,9 @@ object Moyoung {
         }
         return out
     }
+
+    /** The custom face's file: [background] then [thumbnail], both big-endian RGB565 (the ORIGINAL encoding). */
+    fun faceFile(background: IntArray, thumbnail: IntArray): ByteArray = rgb565(background, bigEndian = true) + rgb565(thumbnail, bigEndian = true)
 
     /** Make the watch vibrate/ring — "find my watch". Verified live (`FE EA 20 05 61`). */
     fun findWatch(): ByteArray = packet(CMD_FIND_WATCH)
@@ -292,11 +333,35 @@ object Moyoung {
         /** The watch asks for the weather again (after a workout, or opening that screen). */
         data object WeatherRequest : Reply
 
-        /** The watch asks for chunk [chunk] of file [fileId]. */
+        /** The watch asks for packet [chunk] of file [fileId]. */
         data class FileRequest(val fileId: Int, val chunk: Int) : Reply
 
-        /** The watch has the whole file; [checksum] is its own (algorithm unknown). */
-        data class FileDone(val fileId: Int, val checksum: Long) : Reply
+        /** The watch has the whole file; [checksum] is its [crc16] of what it got (0xFFFF when it sends none). */
+        data class FileDone(val fileId: Int, val checksum: Int) : Reply
+
+        /** How many bytes each requested packet carries ([DEFAULT_PACKET] until the watch says). */
+        data class PacketLength(val bytes: Int) : Reply
+
+        /**
+         * The custom face's layout (0x39): the clock's place and colour, the md5 of the picture on it
+         * (all zeros for none), and the sizes its file must have.
+         */
+        data class Layout(
+            val timePosition: Int,
+            val colour565: Int,
+            val md5: String,
+            val width: Int,
+            val height: Int,
+            val thumbWidth: Int,
+            val thumbHeight: Int,
+            val compression: Int,
+        ) : Reply {
+            /** Bytes the file must have: the background then the thumbnail, two bytes a pixel. */
+            val fileSize: Int get() = 2 * (width * height + thumbWidth * thumbHeight)
+        }
+
+        /** The face showing now (0x29). */
+        data class Face(val index: Int) : Reply
 
         /** Anything Jarvis does not parse yet — kept so the log can grow the protocol. */
         data class Unknown(val cmd: Int, val payload: ByteArray) : Reply
@@ -320,13 +385,40 @@ object Moyoung {
             }
             CMD_SWITCH_CAMERA_VIEW -> Reply.Camera
             CMD_NOTIFY_WEATHER_CHANGE -> Reply.WeatherRequest
-            FILE_USER_FACE, 0x74 ->
-                when (payload.size) {
-                    2 -> Reply.FileRequest(cmd, ((payload[0].toInt() and 0xFF) shl 8) or (payload[1].toInt() and 0xFF))
-                    4 -> Reply.FileDone(cmd, payload.fold(0L) { acc, b -> (acc shl 8) or (b.toLong() and 0xFF) })
-                    else -> Reply.Unknown(cmd, payload)
+            // 0xF3 is the SDK's second name for the same reply.
+            FILE_USER_FACE, 0x74, 0xF3 -> {
+                if (payload.size < 2) return Reply.Unknown(cmd, payload)
+                val n = ((payload[0].toInt() and 0xFF) shl 8) or (payload[1].toInt() and 0xFF)
+                val file = if (cmd == 0xF3) FILE_USER_FACE else cmd
+                when {
+                    n != 0xFFFF -> Reply.FileRequest(file, n)
+                    payload.size >= 4 -> Reply.FileDone(file, ((payload[2].toInt() and 0xFF) shl 8) or (payload[3].toInt() and 0xFF))
+                    else -> Reply.FileDone(file, 0xFFFF)
                 }
+            }
+            CMD_PACKET_LENGTH ->
+                if (payload.size >= 3 && payload[0].toInt() == 0x01) {
+                    Reply.PacketLength((payload[1].toInt() and 0xFF) or ((payload[2].toInt() and 0xFF) shl 8))
+                } else {
+                    Reply.Unknown(cmd, payload)
+                }
+            CMD_FACE_LAYOUT -> layout(payload) ?: Reply.Unknown(cmd, payload)
+            CMD_QUERY_FACE -> payload.firstOrNull()?.let { Reply.Face(it.toInt() and 0xFF) } ?: Reply.Unknown(cmd, payload)
             else -> Reply.Unknown(cmd, payload)
+        }
+    }
+
+    /** The 0x39 answer, as oraimo's SDK reads it (j.u0): 37 bytes of layout, then the sizes. */
+    private fun layout(p: ByteArray): Reply.Layout? {
+        if (p.size < 37) return null
+        fun u8(i: Int) = p[i].toInt() and 0xFF
+        fun be16(i: Int) = (u8(i) shl 8) or u8(i + 1)
+        val md5 = (5 until 37).joinToString("") { "0123456789abcdef"[u8(it) and 0x0F].toString() }
+        fun of(w: Int, h: Int, tw: Int, th: Int, c: Int) = Reply.Layout(u8(0), be16(3), md5, w, h, tw, th, c)
+        return when (p.size - 37) {
+            9 -> of(be16(37), be16(41), be16(39), be16(43), u8(45))
+            4 -> of(be16(37), be16(37), be16(39), be16(39), 0) // square, LZO
+            else -> of(240, 240, 0, 0, 0xFF)
         }
     }
 

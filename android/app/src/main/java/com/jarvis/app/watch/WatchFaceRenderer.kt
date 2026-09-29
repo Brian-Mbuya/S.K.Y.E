@@ -29,9 +29,10 @@ import java.io.File
  * until every one fits (never cut off); the week's tests are marked, and said
  * again at the foot.
  *
- * Getting it onto the wrist is one share: oraimo health → Watch faces → Custom
- * → this image. Jarvis pushing it on its own waits on JieLi RCSP
- * (docs/JARVIS_ON_WATCH.md), which is not in this build.
+ * Jarvis sends it over the link itself (2026-09-29, the protocol oraimo uses, proven
+ * from the Dell against his watch): [push] on the button, [pushIfDue] when a new week
+ * or room redraws it. oraimo health → Watch faces → Custom → this picture stays the
+ * fallback when the watch is not linked.
  */
 object WatchFaceRenderer {
     // The v7 palette (techy orange): the same tokens as the phone's theme.
@@ -238,17 +239,69 @@ object WatchFaceRenderer {
     }
 
     /**
-     * This week's face as the watch's background file: 240 × 296 RGB565 ([Moyoung.rgb565]),
-     * little-endian unless [bigEndian]. Null when no face has been drawn yet.
+     * This week's face as the watch's file ([Moyoung.faceFile]): the picture at the layout's size,
+     * then its thumbnail, as the watch said in [layout] (240 × 296 and 140 × 163 on his). Null when
+     * no face has been drawn yet, or the watch wants a compressed file Jarvis does not make.
      */
-    fun faceBytes(context: Context, bigEndian: Boolean = false): ByteArray? {
+    fun faceFile(context: Context, layout: Moyoung.Reply.Layout?): ByteArray? {
         val f = file(context)
         if (!f.exists()) return null
+        if (layout != null && layout.compression != 0xFF) return null
+        val w = layout?.width ?: WatchFace.WIDTH
+        val h = layout?.height ?: WatchFace.HEIGHT
+        val tw = layout?.thumbWidth ?: THUMB_W
+        val th = layout?.thumbHeight ?: THUMB_H
         val bmp = android.graphics.BitmapFactory.decodeFile(f.absolutePath) ?: return null
-        val sized = if (bmp.width == WatchFace.WIDTH && bmp.height == WatchFace.HEIGHT) bmp else Bitmap.createScaledBitmap(bmp, WatchFace.WIDTH, WatchFace.HEIGHT, true)
-        val pixels = IntArray(WatchFace.WIDTH * WatchFace.HEIGHT)
-        sized.getPixels(pixels, 0, WatchFace.WIDTH, 0, 0, WatchFace.WIDTH, WatchFace.HEIGHT)
-        return Moyoung.rgb565(pixels, bigEndian)
+        fun pixels(width: Int, height: Int): IntArray {
+            if (width <= 0 || height <= 0) return IntArray(0)
+            val sized = if (bmp.width == width && bmp.height == height) bmp else Bitmap.createScaledBitmap(bmp, width, height, true)
+            return IntArray(width * height).also { sized.getPixels(it, 0, width, 0, 0, width, height) }
+        }
+        return Moyoung.faceFile(pixels(w, h), pixels(tw, th))
+    }
+
+    /** His watch's thumbnail (the face picker's preview), when the watch has not said. */
+    private const val THUMB_W = 140
+    private const val THUMB_H = 163
+
+    /**
+     * A new face goes onto the wrist by itself (2026-09-29, Brian: "sending over today's clock face
+     * is hectic"): when the week or a room changed and the watch is linked, Jarvis sends it over
+     * the link. At most one try an hour; a success clears the pending note, a failure leaves the
+     * old nudge (his photos, oraimo) in place. Returns what happened, or null when nothing was due.
+     */
+    suspend fun pushIfDue(context: Context, watch: BleWatchProvider, nowMs: Long = System.currentTimeMillis()): String? {
+        val p = prefs(context)
+        val drawn = p.getInt("key", 0)
+        if (drawn == 0 || drawn == p.getInt("pushed_key", 0) || !p.getBoolean("auto_push", true) || !watch.linked) return null
+        if (nowMs - p.getLong("push_tried_at", 0L) < 60 * 60_000L) return null
+        p.edit().putLong("push_tried_at", nowMs).apply()
+        return push(context, watch)
+    }
+
+    /** Draw nothing new; send the face Jarvis has now. Words for whoever asked. */
+    suspend fun push(context: Context, watch: BleWatchProvider): String {
+        val p = prefs(context)
+        val drawn = p.getInt("key", 0)
+        val layout = watch.faceLayout()
+        val bytes = faceFile(context, layout) ?: return if (layout != null && layout.compression != 0xFF) "The watch wants a compressed picture (type ${layout.compression}); use oraimo for now." else "No face drawn yet."
+        val said = watch.sendFace(bytes)
+        if (said.startsWith("Done")) {
+            markShared(context)
+            p.edit().putInt("pushed_key", drawn).apply()
+        }
+        p.edit().putString("push_said", said).apply()
+        return said
+    }
+
+    /** The last push did not land (the nudge to use oraimo stays on until one does). */
+    fun pushFailed(context: Context): Boolean = prefs(context).getString("push_said", null)?.startsWith("Done") == false
+
+    /** Whether a new face goes on by itself (Settings; on unless he turns it off). */
+    fun autoPush(context: Context): Boolean = prefs(context).getBoolean("auto_push", true)
+
+    fun setAutoPush(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("auto_push", on).apply()
     }
 
     /** oraimo health, the app that puts a custom dial on the watch. */
