@@ -49,6 +49,8 @@
     <!-- On Android 13 Health Connect is a separate app; we resolve and open it. -->
     <queries>
         <package android:name="com.google.android.apps.healthdata" />
+        <!-- oraimo health: "put this week's face on the watch" opens it (2026-09-29). -->
+        <package android:name="com.transsion.oraimohealth" />
     </queries>
 
     <!-- The launcher lists every launchable app (2026-09-23). -->

@@ -997,7 +997,7 @@ private fun WatchGroup(app: JarvisApp) {
     Text("JARVIS FACE", fontSize = 11.sp, letterSpacing = 1.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 10.dp))
     Text(
         "The face is a picture the watch keeps until you share another — only its clock moves. So it carries what stays true all week: " +
-            "your classes with their rooms (changes you accepted included) and the week's CAT or exam. Share it to oraimo health → Watch faces → Custom, " +
+            "your classes with their rooms (changes you accepted included) and the week's CAT or exam. Each new face goes into your photos (Pictures/Jarvis); the button opens oraimo health — Watch faces → Custom → the newest photo, " +
             "and put the clock where you tell Jarvis below. When the week or a room changes, Jarvis draws the new one and says so once.",
         fontSize = 12.sp,
         lineHeight = 16.sp,
@@ -1015,15 +1015,22 @@ private fun WatchGroup(app: JarvisApp) {
         }
     }
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SmallButton("Share this week's face", accent = false) {
+        SmallButton("Put this week's face on the watch", accent = true) {
             scope.launch {
                 runCatching {
                     val now = app.container.context.build()
-                    com.jarvis.app.watch.WatchFaceRenderer.refresh(app, com.jarvis.app.brain.WatchFace.model(now, corner))
-                    app.startActivity(com.jarvis.app.watch.WatchFaceRenderer.shareIntent(app))
-                    com.jarvis.app.watch.WatchFaceRenderer.markShared(app)
+                    val face = com.jarvis.app.watch.WatchFaceRenderer
+                    face.refresh(app, com.jarvis.app.brain.WatchFace.model(now, corner))
+                    // Drawn before, but never put in the photos (an older build): put it there now.
+                    if (android.os.Build.VERSION.SDK_INT >= 29 && app.getSharedPreferences("jarvis_face", android.content.Context.MODE_PRIVATE).getString("photo_uri", null) == null) face.saveToPhotos(app)
+                    app.startActivity(face.putOnWatchIntent(app))
+                    face.markShared(app)
+                    bleStatus = face.HOW
                 }.onFailure { bleStatus = "Could not draw the face: ${it.message}" }
             }
+        }
+        SmallButton("Share", accent = false) {
+            scope.launch { runCatching { app.startActivity(com.jarvis.app.watch.WatchFaceRenderer.shareIntent(app)) } }
         }
     }
     // What the link has been doing — the same lines the Dell sees in the snapshot.
