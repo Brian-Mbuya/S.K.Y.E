@@ -268,6 +268,23 @@ re-litigate them:
   vocabulary is unchanged: a custom place is sent as UNKNOWN.
 - **The Dell reading messages is his switch (2026-09-28).** Rules read messages on the phone. Only
   what they cannot place goes to the Dell, and only while Settings → PRIVACY allows it.
+- **Hot methods stay compilable (2026-09-29).** ART will not compile a method past its size limit, and on
+  his phone the context build (122k dex code units) ran interpreted all day — and aborted there. Keep
+  `ContextEngine`'s phases and `SensorWorker`'s tick phases small (each well under 10,000 code units);
+  new reads go in the phase they belong to. `ContextEngine.build` is main-safe. One-shot ticks use KEEP
+  plus a rerun, never REPLACE, and run one at a time. A baseline profile (`src/main/baseline-prof.txt`,
+  all of `com.jarvis.app`) ships in every APK.
+- **Jarvis installs its own updates (2026-09-29).** The OTA is a PackageInstaller session; once Jarvis is
+  its own installer of record, Android 12+ updates it with no dialog (`UPDATE_PACKAGES_WITHOUT_USER_ACTION`).
+  By itself only on charge, screen off, not in class, nothing ringing within 30 min, once per version
+  (`UpdatePolicy`); Settings can turn it off.
+- **Coursework is its own thing (2026-09-29).** A CAT, assignment or project is open until ticked, dated when
+  a date is known, and "no due date yet" until then (`CourseworkBook`, from tasks titled "UNIT — work" and
+  dated assessments). A dateless CAT message becomes open coursework, never an assessment dated today.
+- **Places are named by the phone's map (2026-09-29).** Brian: "only add a custom location when not
+  possible". Android's geocoder names where he stays: a named place is saved by itself (its kind, or its own
+  name), a bare street is one tap. The point goes to the phone's own map service, as Maps does; nothing new
+  reaches the Dell. Settings can turn it off.
 - **Full Context Mode is ADR 0012, status *proposed* (2026-09-15).** Until Brian
   accepts it the 7D boundary is unchanged: no upload mode permits raw content.
   Do not widen `app/context/policy.py` ahead of that decision; when it is
@@ -403,7 +420,12 @@ re-litigate them:
   - the surfaces and learning audit (`docs/HARDENING_AUDIT.md`);
   - 5 device tests.
 
-  476 unit tests (JVM + Robolectric) in CI. **Device run still owed** (`docs/PHONE_SMOKE_TEST.md` § v9). **The LLM milestone
+  476 unit tests (JVM + Robolectric) in CI.
+- [x] **Device pass (2026-09-29, on his phone over USB)** — `docs/PHONE_SMOKE_TEST.md` § v10: the 00:23 crash
+  (an uncompilable context build), the all-night CPU drain, four ANRs, triple GATT links, the stuck gym, a
+  stale update check; coursework he can see; self-installing updates; places named by the phone's map; the
+  watch face in his photos; the MoYoung background push and JieLi auth ready for the desktop
+  (`docs/JARVIS_ON_WATCH.md`). 5/5 device tests, 501 unit tests. **The LLM milestone
   has not started.**
 - **v4:** voice, earbud triggers, Windows OS agent, local Qwen3, proactivity.
 

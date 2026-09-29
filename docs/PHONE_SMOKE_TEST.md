@@ -1,5 +1,36 @@
 # Phone smoke test — Spark 10 Pro
 
+## v10: the device pass (2026-09-29)
+
+Run on the phone over USB this time, not only in CI. Found and fixed on the device:
+
+| what the phone showed | cause | now |
+| --- | --- | --- |
+| SIGABRT at 00:23 in `ContextEngine.build` | 122,114 dex code units: too big to compile ("Method exceeds compiler instruction limit"), run in the interpreter, and a tick cancelled mid-build aborted there | nine small phases, main-safe; ticks never cancelled (KEEP + rerun), one at a time |
+| Jarvis the top CPU user, 6% of a core for 10 h | the home rebuilt every 30 s for days with the screen off; an "alive" dot and the ring's breath drew 60–120 fps | ticks only while home is seen; the dot blinks every 1.4 s; the ring breathes 20 s |
+| 4 ANRs on 28 Sep, one dropping Jarvis as the home app | a nudge swipe waited on the sleeping Dell inside the receiver | receivers finish in 7 s; the Dell gets it from a worker |
+| "the update check has not succeeded" all morning | a cancelled check filed as a failed one | cancelled is not failed |
+| three GATT links to the watch at every start | parallel dials; the watchdog "relinking" 0.2 s in | one dial at a time; a dial under 10 min is not "down" |
+| "Gym — Push underway" until 11:15, every exercise ticked at 09:53 | ticks meant "started", never "finished" | all decided or ended = DONE |
+| three gym sessions "under way" at midnight | a session never finished stayed open | closed 15 min after the last sign |
+| "Osborne: Calling…" in HEARD | call notifications read as messages | calls, roll-ups and "deleted" skipped |
+| COSC 435 CAT 1, COSC 434 CAT: nowhere | no notification reached Jarvis for one; a dateless CAT was dated the day it came | COURSEWORK, the HOME line, the brief, revision, the class card |
+
+Measured after: the context build's threads ≈ 0%; with home idle on screen RenderThread ≈ 1%, main ≈ 0.2%
+(were 21% and 8.6%). 5/5 device tests pass on the phone. Jarvis holds one GATT link.
+
+To check on the phone after 0.2.local.307:
+
+1. **Coursework.** HOME shows "2 CATS OPEN · COSC 435 · COSC 434". The JARVIS page has COURSEWORK with both.
+   Hold one → "When is it due?" → a date. Expect a reminder the evening before (19:00) and on the day.
+2. **The morning brief** names what is open.
+3. **Self-update.** Settings → App → Update. Android asks once. After that, updates install by
+   themselves while the phone charges with the screen off (Settings → App → "Install updates by itself").
+4. **The watch face.** Settings → Watch → "Put this week's face on the watch": oraimo health opens, and the
+   face is the newest picture in your photos (Pictures/Jarvis).
+5. **Places from the map.** Somewhere new, tap the place tile → "Here: …" saves it. Or Settings → Places →
+   "Name where I am from the map". Staying half an hour somewhere named on the map saves it by itself.
+
 ## v9: the pre-LLM hardening checklist (2026-09-28)
 
 Everything in the 2026-09-28 pass was proved on the JVM, under Robolectric, or in CI. **None of

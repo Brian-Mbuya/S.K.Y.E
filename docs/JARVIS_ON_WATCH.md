@@ -4,6 +4,61 @@ Brian asked: can we replace the watch's OS with Jarvis? This is the honest
 engineering answer and the plan that gets us as close as physics allows
 before (and after) the P4.
 
+## 2026-09-29 — the face without oraimo, and JieLi's door: the desktop session
+
+Brian: "sending over today's clock face on the watch is hectic". Checked on his phone: oraimo
+health 2.0.6 takes **no share at all** (no `SEND` filter), so the face had to be saved, found
+and picked by hand in oraimo, then waited through oraimo's slow sync. The phone now puts every
+new face in his photos and one tap opens oraimo; the real fix is Jarvis pushing it itself.
+
+Two roads, both prepared for the watch on the desktop (the phone's Bluetooth off, since the
+watch takes one central at a time):
+
+**1. The MoYoung custom background (low risk, the likely win).** MoYoung v2 watches take a
+background as a file over FEEA, driven by the watch:
+
+| step | bytes |
+| --- | --- |
+| start (FEE2) | `FE EA 20 09 6E` + size u32 BE — file `0x6E`, the user's own face (6) |
+| the watch asks (FEE3) | `FE EA 20 07 6E` + chunk u16 BE |
+| the phone answers (FEE6) | `file[n·244 : n·244+244]` |
+| the watch is done (FEE3) | `FE EA 20 09 6E` + checksum u32 |
+| acknowledge (FEE2) | `FE EA 20 09 6E 00 00 00 00` |
+| show the background face | `FE EA 20 05 29` · or pick a face: `FE EA 20 06 19 <n>` |
+
+From dawfu (MIT, `david47k/dawfu`) and, for facts only, DaFup (GPL-3.0, `VicGuy/DaFup`).
+The background file's layout is not written up anywhere: MoYoung faces are RGB565
+little-endian, so 240×296×2 = 142,080 bytes raw LE is the first try, BE the second. It is a
+picture, not firmware: a wrong guess scrambles face 6, and picking another face undoes it.
+The watch's checksum is printed beside our sum and CRC-32, so the first run also says which
+algorithm it is.
+
+```
+uv run --no-project --with bleak --with pillow python scripts/watch/push_face.py probe
+uv run --no-project --with bleak --with pillow python scripts/watch/push_face.py bg --dry-run
+uv run --no-project --with bleak --with pillow python scripts/watch/push_face.py bg --from-phone --activate
+uv run --no-project --with bleak --with pillow python scripts/watch/push_face.py bg --endian be --activate
+```
+
+When one works, the phone does the same over its own link (BleWatchProvider already writes
+FEE2 and reads FEE3; FEE6 and the request loop are what is new), and "put this week's face on
+the watch" becomes zero taps.
+
+**2. JieLi RCSP (the road to Jarvis on the watch).** AE00/AE01/AE02 is JieLi's own channel:
+files, faces, firmware. It opens only after a mutual handshake, now reproduced:
+`scripts/watch/jl_auth.py` is web-bluetooth-e87's reverse-engineered cipher (MIT, credited),
+its tables copied by a parser, and it reproduces a captured device exchange
+(`uv run --no-project python scripts/watch/test_jl_auth.py`). The first desktop step is only
+the six handshake steps:
+
+```
+uv run --no-project --with bleak python scripts/watch/rcsp_probe.py
+```
+
+It writes no file, setting or firmware. "authenticated — RCSP is open" means the next scripts
+(read-only first: target info, the file list) are worth writing; the RCSP frame is
+`FE DC BA | flag | cmd | len BE16 | body | EF`.
+
 ## BREAKTHROUGH (2026-09-22 pm): the BLE protocol is cracked
 
 Brian paired the watch to the Dell over Bluetooth. From the desktop, via
