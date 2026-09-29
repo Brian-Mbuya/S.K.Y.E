@@ -4,6 +4,37 @@ Brian asked: can we replace the watch's OS with Jarvis? This is the honest
 engineering answer and the plan that gets us as close as physics allows
 before (and after) the P4.
 
+## 2026-09-29, evening — the face goes on over Bluetooth: DONE, proven on his watch
+
+Brian, after the first try: "put this week's face on the watch opens oraimo and does nothing;
+send order A, order B does nothing". The phone's A/B push had been refused (`FF FF 00 01` in
+40 ms) and misreported as "Done". So the protocol was read out of oraimo health itself: its
+APK (pulled from his phone) carries MoYoung's CRP SDK, and `sendWatchFaceBackground` shows
+exactly what oraimo sends. His watch ignores the JieLi photo-face family (`0xB4 26 xx`, no
+answer), so the SDK takes its plain path, and that path worked from the Dell first time:
+
+| step | bytes |
+| --- | --- |
+| layout (FEE2 → FEE3) | `0x39` → time position, colour, md5 of the picture (32 nibbles), then `00F0 008C 0128 00A3 FF`: 240 wide, thumb 140 wide, 296 high, thumb 163 high, compression ORIGINAL |
+| start (FEE2) | `FE EA 20 09 6E` + size u32 BE — **background then thumbnail**, RGB565 big-endian, row by row: 187 720 bytes |
+| packet length (FEE3) | `0xBA 01 lo hi` — 10 240 bytes on his watch (the SDK only listens; 256 if unsaid) |
+| the watch asks (FEE3) | `0x6E` + packet u16 BE → the phone sends `file[n·len, n·len+len)` on FEE6 in link-sized writes |
+| the watch is done (FEE3) | `0x6E FF FF` + CRC-16 BE (CCITT byte-wise, seed `0xFEEA`) |
+| acknowledge (FEE2) | `0x6E 00 00 00 00` for a match, `FF FF FF FF` for not |
+| which face (FEE2 → FEE3) | `0x29` → face showing (6 is the custom one); `0x19 n` picks a face |
+
+The result: 19 packets, the watch's CRC `5539` equal to ours, 34 s at MTU 23, and the watch on
+face 6 afterwards. Why the first try failed: it sent the background alone (142 080 bytes), and the
+watch checks the size against background + thumbnail. Two things did **not** work and are left
+out: oraimo's layout write (`0x38` + 37 bytes) right before the file left the watch silent,
+twice (it did store the md5); and `0x29`, which the old code sent as "show the background", is
+only the query.
+
+The phone now does it all itself (0.2.local.313): Settings → Watch → "Put this week's face on the
+watch" sends it over the link, and a new week or a changed room goes on by itself when the watch
+is linked (a toggle, one try an hour). oraimo stays as a fallback button. From the desktop:
+`scripts/watch/push_background.py [picture.png]` (and `face_probe.py` for the JieLi queries).
+
 ## 2026-09-29 — the face without oraimo, and JieLi's door: the desktop session
 
 Brian: "sending over today's clock face on the watch is hectic". Checked on his phone: oraimo

@@ -79,7 +79,7 @@ def layout_payload(time_position: int, top: int, bottom: int, colour565: int, md
     return bytes([time_position, top, bottom, colour565 >> 8, colour565 & 0xFF]) + nibbles
 
 
-async def run(mac: str, picture: Path, dry: bool, layout: bool = False) -> int:
+async def run(mac: str, picture: Path, dry: bool, layout: bool = False, after: int | None = None) -> int:
     from PIL import Image
 
     img = Image.open(picture)
@@ -173,6 +173,17 @@ async def run(mac: str, picture: Path, dry: bool, layout: bool = False) -> int:
                 ok = theirs == ours
                 print(f"watch done: its crc {theirs:04x}, ours {ours:04x} — {'match' if ok else 'MISMATCH'}; {sent} packets in {time.monotonic() - started:.0f} s")
                 await send(0x6E, b"\x00\x00\x00\x00" if ok else b"\xff\xff\xff\xff")
+                if ok and after is not None:
+                    # The layout once the picture is in: the clock's place (0 top, 1 bottom), the rest as it was.
+                    await asyncio.sleep(1.0)
+                    await send(0x38, layout_payload(after, lay[1], lay[2], (lay[3] << 8) | lay[4], md5))
+                    await asyncio.sleep(1.0)
+                    await send(0x39)
+                    now = await reply(0x39, 5)
+                    print("layout after:", "no answer" if now is None else f"time {now[0]} top {now[1]} bottom {now[2]} colour {now[3]:02x}{now[4]:02x}, md5 {''.join('0123456789abcdef'[b & 15] for b in now[5:37])}")
+                    await send(0x29)
+                    face = await reply(0x29, 5)
+                    print("face showing:", face.hex(" ") if face else "no answer")
                 return 0 if ok else 1
             if len(p) >= 2:
                 n = (p[0] << 8) | p[1]
@@ -195,8 +206,9 @@ def main() -> int:
     ap.add_argument("--mac", default=MAC)
     ap.add_argument("--dry", action="store_true", help="build and print the bytes, touch nothing")
     ap.add_argument("--layout", action="store_true", help="send oraimo's 0x38 layout first (his watch then ignores the file)")
+    ap.add_argument("--layout-after", type=int, choices=(0, 1), help="once the picture is in, send the layout with the clock here (0 top, 1 bottom)")
     args = ap.parse_args()
-    return asyncio.run(run(args.mac, Path(args.picture), args.dry, args.layout))
+    return asyncio.run(run(args.mac, Path(args.picture), args.dry, args.layout, args.layout_after))
 
 
 if __name__ == "__main__":
