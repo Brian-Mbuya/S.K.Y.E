@@ -41,6 +41,16 @@ class WatchdogTest {
     }
 
     @Test
+    fun `a link still being dialled is not "never linked" — the watchdog waits for it`() {
+        // At app start nothing has been heard yet: without the dial time this was a fault 0.2 s in.
+        val starting = facts(linked = false, seenAt = null).copy(watchDialledAt = now - 2_000L)
+        assertTrue(Watchdog.examine(starting).isEmpty())
+        // A dial that has gone ten minutes without linking is.
+        val stuck = facts(linked = false, seenAt = null).copy(watchDialledAt = ago(12))
+        assertEquals(listOf(HealthCheck.WATCH_LINK), Watchdog.examine(stuck).map { it.check })
+    }
+
+    @Test
     fun `Bluetooth off, or no watch chosen, is not a link fault`() {
         assertTrue(Watchdog.examine(facts(bluetooth = false, linked = false, lostAt = ago(60))).isEmpty())
         assertTrue(Watchdog.examine(facts(chosen = false, linked = false)).isEmpty())

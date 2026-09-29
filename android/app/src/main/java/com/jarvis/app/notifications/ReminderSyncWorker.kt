@@ -132,7 +132,9 @@ class ReminderSyncWorker(context: Context, params: WorkerParameters) :
                     .setConstraints(constraints)
                     .build()
             WorkManager.getInstance(context)
-                .enqueueUniqueWork(ONE_SHOT, ExistingWorkPolicy.REPLACE, request)
+                // Appended, not replaced (2026-09-29): REPLACE cancelled the sync already running
+                // ("reminder sync failed … Job was cancelled" at every start); the next one follows it.
+                .enqueueUniqueWork(ONE_SHOT, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
         }
     }
 }

@@ -102,6 +102,10 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
 
     @Volatile private var attemptAt = 0L
     @Volatile private var attempts = 0
+
+    /** When the phone last dialled the watch, for the watchdog (a link being made is not down); null if never. */
+    val dialledAt: Long?
+        get() = attemptAt.takeIf { it > 0 }
     @Volatile private var autoMode = false
     private val journal = ArrayDeque<String>()
     private val clock = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ENGLISH)
@@ -162,7 +166,13 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
      * or permission. When to dial, how, and when to give up on an attempt are
      * [LinkPolicy]'s — pinned on the JVM; this only does what it says.
      */
+    /**
+     * One caller at a time (2026-09-29): app start, the link service, [state] and the watchdog
+     * all call this, and two of them dialling in the same instant opened two GATT links — the
+     * second handle overwrote the first, which leaked, connected, and doubled every event.
+     */
     @SuppressLint("MissingPermission")
+    @Synchronized
     fun start() {
         val permission = hasBlePermission()
         val mac = if (permission) store.watchMacBlocking() else null // never connect until he chooses a watch
@@ -503,6 +513,14 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         @SuppressLint("MissingPermission")
         object : android.bluetooth.BluetoothGattCallback() {
             override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+                // A handle that is no longer ours (torn down, or a second dial's leftover): close it, never let it touch the live one.
+                // Checked under start()'s lock, so a callback racing the dial waits for its handle to be stored.
+                if (synchronized(this@BleWatchProvider) { g !== gatt }) {
+                    note("stale link ${if (newState == BluetoothProfile.STATE_CONNECTED) "connected" else "closed"} — dropped")
+                    runCatching { g.disconnect() }
+                    runCatching { g.close() }
+                    return
+                }
                 note("state ${if (newState == BluetoothProfile.STATE_CONNECTED) "connected" else if (newState == BluetoothProfile.STATE_DISCONNECTED) "disconnected" else newState.toString()} (status $status)")
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
                     connected = true

@@ -110,6 +110,19 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         container.ticks.value = nowMs
         Log.i(TAG, "tick done: ${decision.action} · ${ctx.state} · ${ctx.interventions.joinToString { "${it.type}:${it.status}" }.ifBlank { "no interventions" }}")
         tellDell(container, ctx, nowMs, policy.episodes)
+        // Last, because it replaces the app: a waiting update, installed only when it cannot touch him.
+        runCatching {
+            container.updates.autoInstallIfDue(
+                com.jarvis.app.updates.UpdatePolicy.Moment(
+                    nowMs = System.currentTimeMillis(),
+                    charging = ctx.battery?.charging == true,
+                    screenOn = ctx.screenOn,
+                    inClass = inClass,
+                    alarmRinging = com.jarvis.app.notifications.AlarmService.ringing.value != null,
+                    nextRingAt = ctx.reminders.map { it.fireAt }.filter { it >= nowMs }.minOrNull(),
+                ),
+            )
+        }
         return Result.success()
     }
 
@@ -704,6 +717,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     // Is the machinery working (Diagnostics), and what did the watchdog do about it?
                     "health" to kotlinx.serialization.json.JsonArray(healthLines.map { JsonPrimitive(it) }),
                     "recoveries" to kotlinx.serialization.json.JsonArray(recoveryLines.map { JsonPrimitive(it) }),
+                    // The coursework open, as the screen says it (title and when due; never the brief).
+                    "coursework" to kotlinx.serialization.json.JsonArray(ctx.coursework.map { JsonPrimitive("${it.title} · ${com.jarvis.app.brain.CourseworkBook.meta(it, ctx.now.toLocalDateTime())}") }),
                 )
             )
         val snapshot = JsonObject(ctx.toJson() + ("debug" to debug))

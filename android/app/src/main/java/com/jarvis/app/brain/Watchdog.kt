@@ -49,6 +49,8 @@ data class HealthFacts(
     /** The update check's verdict ([com.jarvis.app.updates.UpdateDiagnosis.Outcome] name) and when it last succeeded. */
     val updateOutcome: String? = null,
     val updateCheckedAt: Long? = null,
+    /** When the phone last dialled the watch: a link still being made is not a link down. */
+    val watchDialledAt: Long? = null,
 )
 
 /** One problem found now, and what would fix it. */
@@ -126,7 +128,10 @@ object Watchdog {
             val gap = f.nowMs - last
             if (gap > WORKER_LATE_MS) out += Finding(HealthCheck.WORKER, "no background tick for ${minutes(gap)}", RecoveryAction.RESCHEDULE_WORKER)
         }
-        if (f.watchChosen && f.bluetoothOn && !f.watchLinked) {
+        // A dial in the last few minutes is a link being made (2026-09-29: at every start the watchdog
+        // "relinked" 0.2 s after the first dial, tearing it down, and the phone held three GATT links).
+        val dialling = f.watchDialledAt != null && f.nowMs - f.watchDialledAt in 0 until WATCH_DOWN_MS
+        if (f.watchChosen && f.bluetoothOn && !f.watchLinked && !dialling) {
             val since = f.watchLinkLostAt ?: f.watchLastSeenAt
             if (since == null || f.nowMs - since > WATCH_DOWN_MS) {
                 out += Finding(HealthCheck.WATCH_LINK, since?.let { "watch link down for ${minutes(f.nowMs - it)}" } ?: "watch never linked", RecoveryAction.RELINK_WATCH)

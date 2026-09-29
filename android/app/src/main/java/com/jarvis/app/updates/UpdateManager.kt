@@ -174,9 +174,11 @@ class UpdateManager(
         }
     }
 
-    suspend fun downloadAndInstall() {
+    /** [auto]: Jarvis is installing on its own (charging, screen off) — never a screen or a dialog, only a notification if Android asks. */
+    suspend fun downloadAndInstall(auto: Boolean = false) {
         val update = _state.value.available ?: return
         if (_state.value.downloading) return
+        if (auto && !context.packageManager.canRequestPackageInstalls()) return
         _state.value = _state.value.copy(downloading = true, message = "Downloading update…")
         try {
             val directory = File(context.cacheDir, "updates").apply { mkdirs() }
@@ -213,6 +215,7 @@ class UpdateManager(
             when (val signer = ApkSignerCheck.verify(context, destination.absolutePath)) {
                 is ApkSignerCheck.Result.Mismatch -> {
                     destination.delete()
+                    if (auto) remember(update.versionCode)
                     _state.value =
                         _state.value.copy(downloading = false, message = signer.message)
                     return
@@ -242,6 +245,18 @@ class UpdateManager(
                 return
             }
 
+            // An install session first: once Jarvis installed itself this way it updates with no
+            // dialog (SessionInstaller). If a session cannot start, the installer screen as before.
+            if (auto) remember(update.versionCode)
+            val session = runCatching { SessionInstaller.install(context, destination, auto, update.versionName) }
+            if (session.isSuccess) {
+                _state.value = _state.value.copy(downloading = false, message = "Installing ${update.versionName}… Jarvis restarts when it is done.")
+                return
+            }
+            if (auto) {
+                _state.value = _state.value.copy(downloading = false, message = "Could not install by itself: ${session.exceptionOrNull()?.message}")
+                return
+            }
             val apkUri =
                 FileProvider.getUriForFile(
                     context,
@@ -255,11 +270,49 @@ class UpdateManager(
             )
             _state.value = _state.value.copy(downloading = false, message = "Ready to install.")
         } catch (exc: Exception) {
+            if (exc is kotlinx.coroutines.CancellationException) {
+                _state.value = _state.value.copy(downloading = false)
+                throw exc
+            }
             _state.value =
                 _state.value.copy(
                     downloading = false,
                     message = "Update failed: ${exc.message}",
                 )
         }
+    }
+
+    /** Android refused the session (said by [InstallResultReceiver]): said in Settings, not lost. */
+    fun installFailed(why: String) {
+        _state.value = _state.value.copy(downloading = false, message = "Update refused by Android: $why")
+    }
+
+    private val prefs by lazy { context.getSharedPreferences("jarvis_updates", Context.MODE_PRIVATE) }
+
+    /** Whether Jarvis installs a verified update by itself (Settings → App); on unless he turns it off. */
+    var autoInstall: Boolean
+        get() = prefs.getBoolean("auto", true)
+        set(value) {
+            prefs.edit().putBoolean("auto", value).apply()
+        }
+
+    /** One try per version on its own: a refused or asked-for install is not retried every tick. */
+    private fun remember(versionCode: Int) {
+        prefs.edit().putInt("auto_tried", versionCode).apply()
+    }
+
+    /**
+     * Install a waiting update without being asked (2026-09-29: every round ended "Brian must
+     * open the app and accept it"). Only when it cannot disturb him — on charge, screen off, not
+     * in class, nothing ringing in the next half hour ([UpdatePolicy]) — and once per version.
+     * The check itself runs at most every six hours from here.
+     */
+    suspend fun autoInstallIfDue(moment: UpdatePolicy.Moment) {
+        if (!autoInstall) return
+        val last = _state.value.report?.lastCheckMillis ?: 0L
+        if (moment.nowMs - last > UpdatePolicy.CHECK_EVERY_MS) runCatching { check() }
+        val update = _state.value.available ?: return
+        if (!UpdatePolicy.mayInstall(moment, update.versionCode, prefs.getInt("auto_tried", 0))) return
+        downloadAndInstall(auto = true)
     }
 }
