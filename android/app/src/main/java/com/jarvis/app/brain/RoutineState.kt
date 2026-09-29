@@ -36,7 +36,7 @@ object RoutineEngine {
                 else -> Unit
             }
         }
-        if (place == "GYM" || (ctx.gymLive && ctx.gymTicks.isNotEmpty())) return RoutineState.AT_GYM
+        if ((place == "GYM" || (ctx.gymLive && ctx.gymTicks.isNotEmpty())) && !ctx.gymFinished) return RoutineState.AT_GYM
         val bedtime = ctx.bedtime
         val wake = ctx.wake
         if (bedtime != null && wake != null && inNight(t, bedtime, wake)) return RoutineState.SLEEP_WINDOW

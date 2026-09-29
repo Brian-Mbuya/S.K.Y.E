@@ -498,7 +498,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             } else null
         // Either witness's newest pulse: the link's own reading was never consulted here.
         val watchState = runCatching { container.watch.state() }.getOrDefault(WatchState())
-        val gymStarted = gymTapped || GymConfirm.active(sig.resolved?.place, watchState.heartRate, watchState.heartRateAt, gymStepsWindow, nowMs)
+        val gymFinished = GymConfirm.finished(day.workout, day.ticks, day.skips, inputs.session)
+        // Under way means started and not yet over: a finished workout is not "exercising" for the fused read.
+        val gymStarted = !gymFinished && (gymTapped || GymConfirm.active(sig.resolved?.place, watchState.heartRate, watchState.heartRateAt, gymStepsWindow, nowMs))
 
         // Who said today's classes are on, and whose room or time is not settled yet: both ride on the class card.
         val since = now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli() - 86_400_000L
@@ -508,7 +510,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val list =
             interventionList(
                 now, sig, com, money, cls, partial, rhythm.map { InterventionEngine.forAdjustment(it) }, confirmedWords(confirmedRows, now), unsettledWords(unsettledRows, now),
-                errands.let { open -> Errands.due(open, sig.resolved?.place, nowMs).map { (e, why) -> InterventionEngine.forErrand(e, why, now) } }, gymItem, gymStarted,
+                errands.let { open -> Errands.due(open, sig.resolved?.place, nowMs).map { (e, why) -> InterventionEngine.forErrand(e, why, now) } }, gymItem, gymStarted, gymFinished,
             )
         return Said(list, watchState, gymStarted, watchNights)
     }
@@ -547,6 +549,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         errands: List<Intervention>,
         gymItem: RoutineItem?,
         gymStarted: Boolean,
+        gymFinished: Boolean,
     ): List<Intervention> {
         // What was said about the class, then the coursework open for its unit: its class is the moment to ask.
         val classWord = { cls: ClassEvent ->
@@ -571,7 +574,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             listOfNotNull(
                 InterventionEngine.forBrief(partial),
                 cls.nextClass?.let { InterventionEngine.forClass(it, sig.resolved?.place, now, classWord(it)) },
-                gymItem?.let { InterventionEngine.forRoutine(it, sig.resolved?.place, now, started = gymStarted) },
+                gymItem?.let { InterventionEngine.forRoutine(it, sig.resolved?.place, now, started = gymStarted, finished = gymFinished) },
                 summary?.let { InterventionEngine.forBudget("day", it.today, now.toLocalDate().toString()) },
                 summary?.let { InterventionEngine.forBudget("week", it.week, "from-${Money.weekStart(now).toLocalDate()}") },
             )

@@ -43,4 +43,14 @@ object GymConfirm {
         if (stepsInWindow != null && stepsInWindow >= WINDOW_STEPS) return true
         return false
     }
+
+    /**
+     * The workout is over: the session ended with a tap, or every exercise of the day's workout was
+     * ticked or skipped — whenever that happened, even before the block began (2026-09-29).
+     */
+    fun finished(workout: com.jarvis.app.sensors.Workout?, ticks: Set<Int>, skips: Set<Int>, session: com.jarvis.app.data.local.WorkoutRow?): Boolean {
+        if (session?.endedAt != null) return true
+        val count = workout?.exercises?.size ?: session?.exerciseCount ?: return false
+        return count > 0 && (ticks + skips).count { it in 0 until count } >= count
+    }
 }

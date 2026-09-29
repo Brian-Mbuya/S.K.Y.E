@@ -10,7 +10,7 @@ class UpdatePolicyTest {
     private val quiet = UpdatePolicy.Moment(now, charging = true, screenOn = false, inClass = false, alarmRinging = false, nextRingAt = null)
 
     @Test
-    fun `on charge, screen off, nothing near: install`() = assertTrue(UpdatePolicy.mayInstall(quiet, 1443400, 0))
+    fun `on charge, screen off, nothing near — install`() = assertTrue(UpdatePolicy.mayInstall(quiet, 1443400, 0))
 
     @Test
     fun `not on battery, not with the screen on or unknown, not in class, not while ringing`() {
@@ -22,7 +22,7 @@ class UpdatePolicyTest {
     }
 
     @Test
-    fun `not with an alarm due in the next half hour; one further off is fine`() {
+    fun `not with an alarm due in the next half hour, one further off is fine`() {
         assertFalse(UpdatePolicy.mayInstall(quiet.copy(nextRingAt = now + 20 * 60_000L), 1443400, 0))
         assertTrue(UpdatePolicy.mayInstall(quiet.copy(nextRingAt = now + 45 * 60_000L), 1443400, 0))
     }

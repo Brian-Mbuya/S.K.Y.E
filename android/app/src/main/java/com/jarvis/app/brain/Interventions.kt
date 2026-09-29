@@ -234,7 +234,7 @@ object InterventionEngine {
      * Only the gym nudges for now; the softer blocks (meals, wind-down) stay
      * quiet on the timeline.
      */
-    fun forRoutine(item: com.jarvis.app.sensors.RoutineItem, place: String?, now: ZonedDateTime, started: Boolean): Intervention? {
+    fun forRoutine(item: com.jarvis.app.sensors.RoutineItem, place: String?, now: ZonedDateTime, started: Boolean, finished: Boolean = false): Intervention? {
         if (item.key != "gym") return null
         val start = item.start
         val end = item.end ?: start.plusMinutes(60)
@@ -262,6 +262,8 @@ object InterventionEngine {
             )
         val onit = listOf(InterventionAction.GOING, InterventionAction.SKIP)
         return when {
+            // Done is done, whenever it happened — before the block, in it, or on the way home.
+            finished -> make("DONE", 5, Urgency.NONE, "$name done", "Every exercise ticked or skipped.", emptyList(), outcome = "done")
             started -> make("STARTED", 5, Urgency.NONE, "$name underway", "Until ${end.format(CLOCK)}.", emptyList(), outcome = "in_progress")
             now.isAfter(end) -> make("MISSED", 5, Urgency.LOW, "Missed $name", "It was at $at — it carries to your next gym day.", emptyList(), outcome = "missed")
             now.isBefore(start) -> {
