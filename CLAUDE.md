@@ -285,6 +285,11 @@ re-litigate them:
   possible". Android's geocoder names where he stays: a named place is saved by itself (its kind, or its own
   name), a bare street is one tap. The point goes to the phone's own map service, as Maps does; nothing new
   reaches the Dell. Settings can turn it off.
+- **The face goes onto the watch over Bluetooth, as oraimo does it (2026-09-29).** Read out of oraimo
+  health's own SDK and proven from the Dell: layout `0x39`, file `0x6E` = background + thumbnail (RGB565
+  BE), the watch's packet length and requests, its CRC-16 checked before the ack. No oraimo, no photos
+  step; a new week goes on by itself when linked. The JieLi photo-face and RCSP roads are not needed for
+  the face. Don't send oraimo's `0x38` layout before a file (the watch goes silent).
 - **Full Context Mode is ADR 0012, status *proposed* (2026-09-15).** Until Brian
   accepts it the 7D boundary is unchanged: no upload mode permits raw content.
   Do not widen `app/context/policy.py` ahead of that decision; when it is
@@ -424,8 +429,8 @@ re-litigate them:
 - [x] **Device pass (2026-09-29, on his phone over USB)** — `docs/PHONE_SMOKE_TEST.md` § v10: the 00:23 crash
   (an uncompilable context build), the all-night CPU drain, four ANRs, triple GATT links, the stuck gym, a
   stale update check; coursework he can see; self-installing updates; places named by the phone's map; the
-  watch face in his photos; the MoYoung background push and JieLi auth ready for the desktop
-  (`docs/JARVIS_ON_WATCH.md`). 5/5 device tests, 501 unit tests. **The LLM milestone
+  week's face sent to the watch over Bluetooth by Jarvis itself (proven on his watch; JieLi auth ready for
+  the desktop, `docs/JARVIS_ON_WATCH.md`). 5/5 device tests, 508 unit tests. **The LLM milestone
   has not started.**
 - **v4:** voice, earbud triggers, Windows OS agent, local Qwen3, proactivity.
 
