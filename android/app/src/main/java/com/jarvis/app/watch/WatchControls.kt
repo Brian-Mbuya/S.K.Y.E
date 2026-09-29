@@ -101,8 +101,10 @@ object WatchControls {
                 if (m.lastFindPhoneAt != null && m.nowMs - m.lastFindPhoneAt in 0..FIND_TWICE_MS) WatchCommand.RingPhone else WatchCommand.WhatsNext
             Moyoung.Reply.WeatherRequest -> WatchCommand.RefreshStatus
             Moyoung.Reply.Camera -> WatchCommand.Unsupported("camera shutter")
-            // A file transfer is the link's own business (BleWatchProvider.sendFile), never a button.
-            is Moyoung.Reply.HeartRate, is Moyoung.Reply.Unknown, is Moyoung.Reply.FileRequest, is Moyoung.Reply.FileDone -> WatchCommand.Ignore
+            // The face's transfer and queries are the link's own business (BleWatchProvider.sendFace), never a button.
+            is Moyoung.Reply.HeartRate, is Moyoung.Reply.Unknown, is Moyoung.Reply.FileRequest, is Moyoung.Reply.FileDone,
+            is Moyoung.Reply.PacketLength, is Moyoung.Reply.Layout, is Moyoung.Reply.Face,
+            -> WatchCommand.Ignore
         }
 
     /**

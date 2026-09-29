@@ -145,23 +145,65 @@ class MoyoungTest {
     private fun bytes(vararg v: Int) = ByteArray(v.size) { v[it].toByte() }
 
     @Test
-    fun `a face goes as file 0x6E, asked for chunk by chunk, acknowledged at the end`() {
-        // 240 × 296 × 2 = 142 080 bytes = 0x00022B00.
-        assertArrayEquals(bytes(0xFE, 0xEA, 0x20, 0x09, 0x6E, 0x00, 0x02, 0x2B, 0x00), Moyoung.fileStart(Moyoung.FILE_USER_FACE, 142_080))
-        assertArrayEquals(bytes(0xFE, 0xEA, 0x20, 0x09, 0x6E, 0, 0, 0, 0), Moyoung.fileFinish(0x6E))
-        assertArrayEquals(bytes(0xFE, 0xEA, 0x20, 0x05, 0x29), Moyoung.showBackground())
-        assertArrayEquals(bytes(0xFE, 0xEA, 0x20, 0x06, 0x19, 0x07), Moyoung.pickFace(7))
+    fun `a face goes as file 0x6E, asked for packet by packet, acknowledged at the end`() {
+        // 240 × 296 + 140 × 163 pixels, two bytes each = 187 720 bytes = 0x0002DD48 (proven on his watch).
+        assertArrayEquals(bytes(0xFE, 0xEA, 0x20, 0x09, 0x6E, 0x00, 0x02, 0xDD, 0x48), Moyoung.fileStart(Moyoung.FILE_USER_FACE, 187_720))
+        assertArrayEquals(bytes(0xFE, 0xEA, 0x20, 0x09, 0x6E, 0, 0, 0, 0), Moyoung.fileAck(0x6E, ok = true))
+        assertArrayEquals(bytes(0xFE, 0xEA, 0x20, 0x09, 0x6E, 0xFF, 0xFF, 0xFF, 0xFF), Moyoung.fileAck(0x6E, ok = false))
+        assertArrayEquals(bytes(0xFE, 0xEA, 0x20, 0x05, 0x39), Moyoung.layoutQuery())
+        assertArrayEquals(bytes(0xFE, 0xEA, 0x20, 0x05, 0x29), Moyoung.faceQuery())
+        assertArrayEquals(bytes(0xFE, 0xEA, 0x20, 0x06, 0x19, 0x06), Moyoung.pickFace(Moyoung.FACE_CUSTOM))
         assertEquals(Moyoung.Reply.FileRequest(0x6E, 300), Moyoung.parse(bytes(0xFE, 0xEA, 0x20, 0x07, 0x6E, 0x01, 0x2C)))
-        assertEquals(Moyoung.Reply.FileDone(0x6E, 0xDEADBEEFL), Moyoung.parse(bytes(0xFE, 0xEA, 0x20, 0x09, 0x6E, 0xDE, 0xAD, 0xBE, 0xEF)))
+        // The end, with the watch's CRC (0x5539 was his watch's for the Jarvis face, matching ours).
+        assertEquals(Moyoung.Reply.FileDone(0x6E, 0x5539), Moyoung.parse(bytes(0xFE, 0xEA, 0x20, 0x09, 0x6E, 0xFF, 0xFF, 0x55, 0x39)))
+        // The refusal that a file without its thumbnail got: an end before anything was asked for.
+        assertEquals(Moyoung.Reply.FileDone(0x6E, 0x0001), Moyoung.parse(bytes(0xFE, 0xEA, 0x20, 0x09, 0x6E, 0xFF, 0xFF, 0x00, 0x01)))
+        assertEquals(Moyoung.Reply.FileDone(0x6E, 0xFFFF), Moyoung.parse(bytes(0xFE, 0xEA, 0x20, 0x07, 0x6E, 0xFF, 0xFF)))
+        // 0xF3 is the same reply under the SDK's other name.
+        assertEquals(Moyoung.Reply.FileRequest(0x6E, 2), Moyoung.parse(bytes(0xFE, 0xEA, 0x20, 0x07, 0xF3, 0x00, 0x02)))
     }
 
     @Test
-    fun `chunks are 244 bytes by number, the last one short, none past the end`() {
-        val data = ByteArray(142_080) { it.toByte() }
-        assertEquals(244, Moyoung.fileChunk(data, 0)!!.size)
-        assertEquals((244 * 5).toByte(), Moyoung.fileChunk(data, 5)!![0])
-        assertEquals(142_080 - 582 * 244, Moyoung.fileChunk(data, 582)!!.size)
-        assertNull(Moyoung.fileChunk(data, 583))
+    fun `the watch says its packet length, its layout and its face`() {
+        assertEquals(Moyoung.Reply.PacketLength(10_240), Moyoung.parse(bytes(0xFE, 0xEA, 0x20, 0x08, 0xBA, 0x01, 0x00, 0x28)))
+        // 0xBA 02 is the JieLi face info, not a length.
+        assertEquals(0xBA, (Moyoung.parse(bytes(0xFE, 0xEA, 0x20, 0x08, 0xBA, 0x02, 0x35, 0x03)) as Moyoung.Reply.Unknown).cmd)
+        assertEquals(Moyoung.Reply.Face(6), Moyoung.parse(bytes(0xFE, 0xEA, 0x20, 0x06, 0x29, 0x06)))
+        // His watch's own answer to 0x39, byte for byte (2026-09-29, after the Dell's first layout write).
+        val layout =
+            Moyoung.parse(
+                bytes(
+                    0xFE, 0xEA, 0x20, 0x33, 0x39, 0x00, 0x00, 0x01, 0xFF, 0xFF,
+                    0x0D, 0x09, 0x0B, 0x08, 0x02, 0x05, 0x00, 0x08, 0x04, 0x0C, 0x02, 0x04, 0x0F, 0x08, 0x0C, 0x03,
+                    0x01, 0x03, 0x02, 0x0D, 0x08, 0x01, 0x0F, 0x02, 0x0E, 0x00, 0x01, 0x0A, 0x07, 0x00, 0x00, 0x00,
+                    0x00, 0xF0, 0x00, 0x8C, 0x01, 0x28, 0x00, 0xA3, 0xFF,
+                ),
+            ) as Moyoung.Reply.Layout
+        assertEquals(Moyoung.Reply.Layout(0, 0xFFFF, "d9b825084c24f8c3132d81f2e01a7000", 240, 296, 140, 163, 0xFF), layout)
+        assertEquals(187_720, layout.fileSize)
+    }
+
+    @Test
+    fun `packets are cut at the watch's length, the last one short, none past the end`() {
+        val data = ByteArray(187_720) { it.toByte() }
+        assertEquals(10_240, Moyoung.fileChunk(data, 0, 10_240)!!.size)
+        assertEquals((10_240 * 5).toByte(), Moyoung.fileChunk(data, 5, 10_240)!![0])
+        assertEquals(187_720 - 18 * 10_240, Moyoung.fileChunk(data, 18, 10_240)!!.size)
+        assertNull(Moyoung.fileChunk(data, 19, 10_240))
+        assertEquals(Moyoung.DEFAULT_PACKET, Moyoung.fileChunk(data, 0)!!.size)
+    }
+
+    @Test
+    fun `the checksum is the SDK's CRC-16 seeded 0xFEEA`() {
+        assertEquals(0xFEEA, Moyoung.crc16(ByteArray(0)))
+        assertEquals(0xE4D1, Moyoung.crc16(bytes(0x00)))
+        assertEquals(0x6CAA, Moyoung.crc16(bytes(0x00, 0x00)))
+    }
+
+    @Test
+    fun `the face file is the background then the thumbnail, big-endian`() {
+        val file = Moyoung.faceFile(intArrayOf(0xFFFF0000.toInt()), intArrayOf(0xFF0000FF.toInt(), 0xFF00FF00.toInt()))
+        assertArrayEquals(bytes(0xF8, 0x00, 0x00, 0x1F, 0x07, 0xE0), file)
     }
 
     @Test

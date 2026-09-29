@@ -388,32 +388,64 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
 
     fun buzz() = send(Moyoung.findWatch())
 
-    // --- a face over the link (2026-09-29; the protocol is proven from the desktop first) ---------
+    // --- the custom face's picture over the link (proven from the Dell, 2026-09-29) ----------------
+    //
+    // The protocol is Moyoung's "custom face" section. The watch drives the transfer: it says its
+    // packet size, asks for each packet by number, and ends with its CRC, which must match ours.
 
-    /** A file on its way: its bytes, how many chunks went, and the verdict when the watch is done. */
+    /** A file on its way: its bytes, the watch's packet size, how many packets went, and the verdict. */
     private class FileSend(val fileId: Int, val data: ByteArray, val done: kotlinx.coroutines.CompletableDeferred<String>) {
+        @Volatile var packet = Moyoung.DEFAULT_PACKET
         @Volatile var sent = 0
     }
 
     @Volatile private var fileSend: FileSend? = null
+    @Volatile private var layoutAsk: kotlinx.coroutines.CompletableDeferred<Moyoung.Reply.Layout>? = null
+    @Volatile private var faceAsk: kotlinx.coroutines.CompletableDeferred<Int>? = null
+
+    /** The custom face's layout (its sizes, the clock's place), asked of the watch; null without an answer. */
+    suspend fun faceLayout(): Moyoung.Reply.Layout? {
+        if (!linked) return null
+        val ask = kotlinx.coroutines.CompletableDeferred<Moyoung.Reply.Layout>()
+        layoutAsk = ask
+        send(Moyoung.layoutQuery())
+        return kotlinx.coroutines.withTimeoutOrNull(ASK_TIMEOUT_MS) { ask.await() }.also { layoutAsk = null }
+    }
+
+    /** The face the watch is showing; null without an answer. */
+    suspend fun currentFace(): Int? {
+        if (!linked) return null
+        val ask = kotlinx.coroutines.CompletableDeferred<Int>()
+        faceAsk = ask
+        send(Moyoung.faceQuery())
+        return kotlinx.coroutines.withTimeoutOrNull(ASK_TIMEOUT_MS) { ask.await() }.also { faceAsk = null }
+    }
 
     /**
-     * Send [data] as file [fileId] and, when the watch has it all, show it. The watch drives it —
-     * it asks for each chunk ([Moyoung.Reply.FileRequest]) — so this only starts it and waits.
-     * Returns what happened, in words, for Settings and the link log.
+     * Put [data] on the watch as its custom face's picture ([Moyoung.faceFile]: the background, then
+     * the thumbnail), then show that face if the watch is on another. Returns what happened, in
+     * words, for Settings and the link log. "Done…" only when the watch's CRC matched ours.
      */
-    suspend fun sendFile(data: ByteArray, fileId: Int = Moyoung.FILE_USER_FACE, show: Boolean = true): String {
+    suspend fun sendFace(data: ByteArray): String {
         if (!linked) return "The watch isn't linked right now."
-        if (chunk < Moyoung.FILE_CHUNK) return "The link's packets are too small for a face (MTU ${chunk + 3}); try again after a reconnect."
-        val job = FileSend(fileId, data, kotlinx.coroutines.CompletableDeferred())
-        fileSend = job
-        note("file 0x%02x: %d bytes, %d chunks — start".format(fileId, data.size, (data.size + Moyoung.FILE_CHUNK - 1) / Moyoung.FILE_CHUNK))
-        send(Moyoung.fileStart(fileId, data.size))
+        val job = FileSend(Moyoung.FILE_USER_FACE, data, kotlinx.coroutines.CompletableDeferred())
+        synchronized(this) {
+            if (fileSend != null) return "A face is already on its way."
+            fileSend = job
+        }
+        note("face: %d bytes, crc %04x — start".format(data.size, Moyoung.crc16(data)))
+        send(Moyoung.fileStart(job.fileId, data.size))
         val verdict = kotlinx.coroutines.withTimeoutOrNull(FILE_TIMEOUT_MS) { job.done.await() }
         fileSend = null
-        val said = verdict ?: "No answer from the watch (${job.sent} chunks asked for) — it may not take this file."
-        note("file 0x%02x: $said".format(fileId))
-        if (verdict != null && show) send(Moyoung.showBackground())
+        val said = verdict ?: "No answer from the watch (${job.sent} packets asked for) — try again near it."
+        note("face: $said")
+        if (verdict != null && verdict.startsWith("Done")) {
+            val showing = currentFace()
+            if (showing != null && showing != Moyoung.FACE_CUSTOM) {
+                send(Moyoung.pickFace(Moyoung.FACE_CUSTOM))
+                note("face: the watch showed face $showing — switched to the custom face (${Moyoung.FACE_CUSTOM})")
+            }
+        }
         return said
     }
 
@@ -440,22 +472,48 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         if (!ok) opDone()
     }
 
-    /** The watch's side of a file transfer: a chunk asked for, or the end. True when it was one. */
+    /** The watch's side of a face: its packet size, a packet asked for, the end, its layout, its face. True when it was one. */
     private fun onFileReply(reply: Moyoung.Reply): Boolean {
         val job = fileSend
         when (reply) {
+            is Moyoung.Reply.PacketLength -> {
+                if (job != null && reply.bytes > 0) {
+                    job.packet = reply.bytes
+                    note("face: the watch takes ${reply.bytes}-byte packets")
+                }
+                return true
+            }
             is Moyoung.Reply.FileRequest -> {
                 if (job == null || job.fileId != reply.fileId) return true
-                val piece = Moyoung.fileChunk(job.data, reply.chunk) ?: return true
+                val piece = Moyoung.fileChunk(job.data, reply.chunk, job.packet) ?: return true
                 job.sent++
-                enqueue { writeFile(piece) }
+                // A packet is bigger than one write (10 240 bytes on his watch): in link-sized pieces, in order.
+                for (fragment in Moyoung.fragments(piece, chunk)) enqueue { writeFile(fragment) }
                 return true
             }
             is Moyoung.Reply.FileDone -> {
                 if (job != null && job.fileId == reply.fileId) {
-                    send(Moyoung.fileFinish(reply.fileId))
-                    job.done.complete("Done — the watch has it (its checksum %08x, %d chunks).".format(reply.checksum, job.sent))
+                    // An end before a single packet was asked for is a refusal, not a finish (2026-09-29: the
+                    // watch answered FF FF 00 01 in 40 ms to a file without its thumbnail — the wrong size).
+                    val ours = Moyoung.crc16(job.data)
+                    val ok = job.sent > 0 && ours == reply.checksum
+                    send(Moyoung.fileAck(reply.fileId, ok))
+                    job.done.complete(
+                        when {
+                            job.sent == 0 -> "The watch refused it (code %04x) before asking for any of it — the size it wants has changed.".format(reply.checksum)
+                            ok -> "Done — the face is on your watch (%d packets, checksum %04x).".format(job.sent, ours)
+                            else -> "The watch got it garbled (its checksum %04x, ours %04x) — try again.".format(reply.checksum, ours)
+                        },
+                    )
                 }
+                return true
+            }
+            is Moyoung.Reply.Layout -> {
+                layoutAsk?.complete(reply)
+                return true
+            }
+            is Moyoung.Reply.Face -> {
+                faceAsk?.complete(reply.index)
                 return true
             }
             else -> return false
@@ -704,7 +762,9 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                                     mark()
                                 }
                             }
-                        is Moyoung.Reply.FileRequest, is Moyoung.Reply.FileDone -> onFileReply(reply)
+                        is Moyoung.Reply.FileRequest, is Moyoung.Reply.FileDone, is Moyoung.Reply.PacketLength,
+                        is Moyoung.Reply.Layout, is Moyoung.Reply.Face,
+                        -> onFileReply(reply)
                         is Moyoung.Reply.Unknown, null -> Unit
                         else -> {
                             mark()
@@ -752,5 +812,8 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         private const val MAX_WAITING = 8
         private const val OP_TIMEOUT_MS = 1_500L
         private const val FILE_TIMEOUT_MS = 180_000L
+
+        /** How long a query (the face's layout, the face showing) waits for its answer. */
+        private const val ASK_TIMEOUT_MS = 5_000L
     }
 }
