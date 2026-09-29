@@ -355,6 +355,11 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 var ownName by remember { mutableStateOf("") }
                 var mapLink by remember { mutableStateOf("") }
                 FormLabel("YOUR OWN PLACES")
+                // The map names where he stands (2026-09-29): one tap, no typing, no Maps link.
+                LaunchedEffect(state.suggestedName) { state.suggestedName?.let { ownName = it } }
+                Box(Modifier.padding(bottom = 6.dp)) {
+                    SmallButton("Name where I am from the map", accent = true) { vm.nameFromMap(context) }
+                }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Field("Name for where you are — “Church”", ownName, Modifier.weight(1f)) { ownName = it }
                     SmallButton("Save here", accent = true, enabled = ownName.isNotBlank()) { vm.nameSpotAs(context, ownName); ownName = "" }
@@ -362,6 +367,15 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Field("…or a Google Maps link", mapLink, Modifier.weight(1f)) { mapLink = it }
                     SmallButton("Add", accent = true, enabled = mapLink.isNotBlank()) { vm.addPlaceFromLink(context, mapLink, ownName); mapLink = ""; ownName = "" }
+                }
+                var mapNaming by remember { mutableStateOf(com.jarvis.app.places.PlaceNamer.enabled(context)) }
+                ToggleRow(
+                    "Name places from the map",
+                    "Stay half an hour somewhere new and Jarvis looks it up with the phone's map service — a library, a gym, a church — and saves it. Only a bare street is asked.",
+                    mapNaming,
+                ) {
+                    mapNaming = !mapNaming
+                    vm.setMapNaming(context, mapNaming)
                 }
                 Text(
                     "In Google Maps: open a place → Share → Jarvis also saves it. Your own places stay on the phone; the Dell only ever hears “UNKNOWN”.",

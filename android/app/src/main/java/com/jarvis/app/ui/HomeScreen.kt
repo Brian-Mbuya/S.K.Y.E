@@ -322,6 +322,10 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 Column {
                     Text("Jarvis goes by your word for the next hour and a half.", fontSize = 13.sp, color = JarvisColors.TextMuted)
                     Spacer(Modifier.height(10.dp))
+                    // The map's name for here, when none of his places covers it: one tap saves it (2026-09-29).
+                    if (state.hereLabel.isNotBlank()) {
+                        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) { Chip("Here: ${state.hereLabel}") { vm.saveHere(); where = false } }
+                    }
                     state.knownPlaces.chunked(3).forEach { row ->
                         Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             row.forEach { p -> Chip(p.lowercase().replace('_', ' ')) { vm.setPlace(p); where = false } }
@@ -1007,7 +1011,9 @@ private fun WatchTile(w: WatchTile, modifier: Modifier, onClick: () -> Unit) {
 @Composable
 private fun PlaceTileView(p: PlaceTile, modifier: Modifier, onClick: () -> Unit) {
     Tile("PLACE", modifier, onClick) {
-        Text((p.place ?: "—").replace('_', ' '), fontSize = 13.sp, fontFamily = JarvisType.Data, color = if (p.place != null) JarvisColors.Text else JarvisColors.TextFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Somewhere of no place of his: what the map calls it, faint, rather than a dash (2026-09-29).
+        val shown = p.place?.replace('_', ' ') ?: p.basis.removePrefix("near ").takeIf { p.basis.startsWith("near ") } ?: "—"
+        Text(shown, fontSize = 13.sp, fontFamily = JarvisType.Data, color = if (p.place != null) JarvisColors.Text else JarvisColors.TextFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
             p.accuracyM?.let { if (it <= 100) "±$it m" else "rough fix" } ?: "no fix",
             fontSize = 10.5.sp,
