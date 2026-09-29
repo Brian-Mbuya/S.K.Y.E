@@ -1057,6 +1057,27 @@ private fun WatchGroup(app: JarvisApp) {
             scope.launch { runCatching { app.startActivity(com.jarvis.app.watch.WatchFaceRenderer.shareIntent(app)) } }
         }
     }
+    // Straight to the watch over Bluetooth, no oraimo (2026-09-29) — a test until the desktop run proves the file format.
+    Text(
+        "TEST · Send it over Bluetooth, no oraimo. The watch takes it as its own face (6). If the colours come out wrong, try the other order; picking another face in oraimo undoes it.",
+        fontSize = 11.5.sp,
+        lineHeight = 15.sp,
+        color = JarvisColors.TextFaint,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((label, big) in listOf("Send · order A" to false, "Send · order B" to true)) {
+            SmallButton(label, accent = false) {
+                scope.launch {
+                    val face = com.jarvis.app.watch.WatchFaceRenderer
+                    runCatching { face.refresh(app, com.jarvis.app.brain.WatchFace.model(app.container.context.build(), corner)) }
+                    val bytes = face.faceBytes(app, bigEndian = big)
+                    bleStatus = if (bytes == null) "No face drawn yet." else "Sending ${bytes.size / 1024} KB to the watch…"
+                    if (bytes != null) bleStatus = app.container.watch.sendFile(bytes)
+                }
+            }
+        }
+    }
     // What the link has been doing — the same lines the Dell sees in the snapshot.
     val journal = app.container.watch.journal()
     if (journal.isNotEmpty()) {

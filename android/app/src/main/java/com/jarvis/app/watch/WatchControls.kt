@@ -101,7 +101,8 @@ object WatchControls {
                 if (m.lastFindPhoneAt != null && m.nowMs - m.lastFindPhoneAt in 0..FIND_TWICE_MS) WatchCommand.RingPhone else WatchCommand.WhatsNext
             Moyoung.Reply.WeatherRequest -> WatchCommand.RefreshStatus
             Moyoung.Reply.Camera -> WatchCommand.Unsupported("camera shutter")
-            is Moyoung.Reply.HeartRate, is Moyoung.Reply.Unknown -> WatchCommand.Ignore
+            // A file transfer is the link's own business (BleWatchProvider.sendFile), never a button.
+            is Moyoung.Reply.HeartRate, is Moyoung.Reply.Unknown, is Moyoung.Reply.FileRequest, is Moyoung.Reply.FileDone -> WatchCommand.Ignore
         }
 
     /**

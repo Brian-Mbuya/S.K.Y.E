@@ -388,6 +388,80 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
 
     fun buzz() = send(Moyoung.findWatch())
 
+    // --- a face over the link (2026-09-29; the protocol is proven from the desktop first) ---------
+
+    /** A file on its way: its bytes, how many chunks went, and the verdict when the watch is done. */
+    private class FileSend(val fileId: Int, val data: ByteArray, val done: kotlinx.coroutines.CompletableDeferred<String>) {
+        @Volatile var sent = 0
+    }
+
+    @Volatile private var fileSend: FileSend? = null
+
+    /**
+     * Send [data] as file [fileId] and, when the watch has it all, show it. The watch drives it —
+     * it asks for each chunk ([Moyoung.Reply.FileRequest]) — so this only starts it and waits.
+     * Returns what happened, in words, for Settings and the link log.
+     */
+    suspend fun sendFile(data: ByteArray, fileId: Int = Moyoung.FILE_USER_FACE, show: Boolean = true): String {
+        if (!linked) return "The watch isn't linked right now."
+        if (chunk < Moyoung.FILE_CHUNK) return "The link's packets are too small for a face (MTU ${chunk + 3}); try again after a reconnect."
+        val job = FileSend(fileId, data, kotlinx.coroutines.CompletableDeferred())
+        fileSend = job
+        note("file 0x%02x: %d bytes, %d chunks — start".format(fileId, data.size, (data.size + Moyoung.FILE_CHUNK - 1) / Moyoung.FILE_CHUNK))
+        send(Moyoung.fileStart(fileId, data.size))
+        val verdict = kotlinx.coroutines.withTimeoutOrNull(FILE_TIMEOUT_MS) { job.done.await() }
+        fileSend = null
+        val said = verdict ?: "No answer from the watch (${job.sent} chunks asked for) — it may not take this file."
+        note("file 0x%02x: $said".format(fileId))
+        if (verdict != null && show) send(Moyoung.showBackground())
+        return said
+    }
+
+    /** One chunk the watch asked for, on FEE6. */
+    @SuppressLint("MissingPermission")
+    private fun writeFile(piece: ByteArray) {
+        val g = gatt
+        val c = g?.getService(Moyoung.SERVICE)?.getCharacteristic(Moyoung.FILE_DATA)
+        if (g == null || c == null) {
+            opDone()
+            return
+        }
+        val ok =
+            if (Build.VERSION.SDK_INT >= 33) {
+                g.writeCharacteristic(c, piece, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) == android.bluetooth.BluetoothStatusCodes.SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                run {
+                    c.value = piece
+                    c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                    g.writeCharacteristic(c)
+                }
+            }
+        if (!ok) opDone()
+    }
+
+    /** The watch's side of a file transfer: a chunk asked for, or the end. True when it was one. */
+    private fun onFileReply(reply: Moyoung.Reply): Boolean {
+        val job = fileSend
+        when (reply) {
+            is Moyoung.Reply.FileRequest -> {
+                if (job == null || job.fileId != reply.fileId) return true
+                val piece = Moyoung.fileChunk(job.data, reply.chunk) ?: return true
+                job.sent++
+                enqueue { writeFile(piece) }
+                return true
+            }
+            is Moyoung.Reply.FileDone -> {
+                if (job != null && job.fileId == reply.fileId) {
+                    send(Moyoung.fileFinish(reply.fileId))
+                    job.done.complete("Done — the watch has it (its checksum %08x, %d chunks).".format(reply.checksum, job.sent))
+                }
+                return true
+            }
+            else -> return false
+        }
+    }
+
     /** When Jarvis last asked the watch for a reading ([com.jarvis.app.brain.WatchSampling] spaces the asks). */
     @Volatile var lastHrRequestAt: Long? = null
         private set
@@ -630,6 +704,7 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                                     mark()
                                 }
                             }
+                        is Moyoung.Reply.FileRequest, is Moyoung.Reply.FileDone -> onFileReply(reply)
                         is Moyoung.Reply.Unknown, null -> Unit
                         else -> {
                             mark()
@@ -676,5 +751,6 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         private const val REQUESTED_MTU = 247
         private const val MAX_WAITING = 8
         private const val OP_TIMEOUT_MS = 1_500L
+        private const val FILE_TIMEOUT_MS = 180_000L
     }
 }

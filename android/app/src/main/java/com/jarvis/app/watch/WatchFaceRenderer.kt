@@ -237,6 +237,20 @@ object WatchFaceRenderer {
         return uri
     }
 
+    /**
+     * This week's face as the watch's background file: 240 × 296 RGB565 ([Moyoung.rgb565]),
+     * little-endian unless [bigEndian]. Null when no face has been drawn yet.
+     */
+    fun faceBytes(context: Context, bigEndian: Boolean = false): ByteArray? {
+        val f = file(context)
+        if (!f.exists()) return null
+        val bmp = android.graphics.BitmapFactory.decodeFile(f.absolutePath) ?: return null
+        val sized = if (bmp.width == WatchFace.WIDTH && bmp.height == WatchFace.HEIGHT) bmp else Bitmap.createScaledBitmap(bmp, WatchFace.WIDTH, WatchFace.HEIGHT, true)
+        val pixels = IntArray(WatchFace.WIDTH * WatchFace.HEIGHT)
+        sized.getPixels(pixels, 0, WatchFace.WIDTH, 0, 0, WatchFace.WIDTH, WatchFace.HEIGHT)
+        return Moyoung.rgb565(pixels, bigEndian)
+    }
+
     /** oraimo health, the app that puts a custom dial on the watch. */
     const val ORAIMO = "com.transsion.oraimohealth"
 
