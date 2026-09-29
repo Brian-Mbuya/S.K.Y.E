@@ -305,7 +305,7 @@ class UpdateManager(
      * Install a waiting update without being asked (2026-09-29: every round ended "Brian must
      * open the app and accept it"). Only when it cannot disturb him — on charge, screen off, not
      * in class, nothing ringing in the next half hour ([UpdatePolicy]) — and once per version.
-     * The check itself runs at most every six hours from here.
+     * The check itself runs at most hourly from here.
      */
     suspend fun autoInstallIfDue(moment: UpdatePolicy.Moment) {
         if (!autoInstall) return
