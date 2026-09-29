@@ -74,6 +74,7 @@ import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.watch.BleWatchProvider
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 /** The place categories the server's rules know. Closed list, by design. */
@@ -1049,7 +1050,8 @@ private fun WatchGroup(app: JarvisApp) {
                     val watch = app.container.watch
                     // Over the link, the way oraimo does it (2026-09-29: "opens oraimo and does nothing").
                     faceStatus = if (watch.linked) "Sending the face to the watch…" else "The watch isn't linked — connect it and try again, or use oraimo."
-                    if (watch.linked) faceStatus = face.push(app, watch)
+                    // On the app's scope: closing Settings must not cut a transfer in half.
+                    if (watch.linked) faceStatus = app.container.scope.async { face.push(app, watch) }.await()
                 }.onFailure { faceStatus = "Could not send the face: ${it.message}" }
             }
         }

@@ -434,9 +434,15 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
             fileSend = job
         }
         note("face: %d bytes, crc %04x — start".format(data.size, Moyoung.crc16(data)))
-        send(Moyoung.fileStart(job.fileId, data.size))
-        val verdict = kotlinx.coroutines.withTimeoutOrNull(FILE_TIMEOUT_MS) { job.done.await() }
-        fileSend = null
+        val verdict =
+            try {
+                send(Moyoung.fileStart(job.fileId, data.size))
+                kotlinx.coroutines.withTimeoutOrNull(FILE_TIMEOUT_MS) { job.done.await() }
+            } finally {
+                // Cancelled or not, the link is never left holding everything else back.
+                synchronized(this) { fileSend = null }
+                releaseHeld()
+            }
         val said = verdict ?: "No answer from the watch (${job.sent} packets asked for) — try again near it."
         note("face: $said")
         if (verdict != null && verdict.startsWith("Done")) {
@@ -553,9 +559,30 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
 
     // --- GATT plumbing ---------------------------------------------------------------------
 
+    /** Packets that waited out a face transfer: the status line, a notification. */
+    private val held = ArrayDeque<ByteArray>()
+
+    /** The face's own traffic: the file, its acks, the layout and face queries, the face pick. */
+    private fun faceTraffic(packet: ByteArray): Boolean =
+        packet.size > 4 && (packet[4].toInt() and 0xFF) in setOf(Moyoung.FILE_USER_FACE, Moyoung.CMD_FACE_LAYOUT, Moyoung.CMD_QUERY_FACE, Moyoung.CMD_DISPLAY_FACE)
+
+    /** After a face: what waited goes out, in order. */
+    @Synchronized
+    private fun releaseHeld() {
+        val pending = held.toList()
+        held.clear()
+        for (p in pending) send(p)
+    }
+
     /** Queue one packet: its fragments go out in order, one GATT write each; kept for later if the link is down. */
     @Synchronized
     private fun send(packet: ByteArray) {
+        // Nothing else between a face's packets — oraimo's SDK never interleaves either.
+        if (fileSend != null && !faceTraffic(packet)) {
+            held.addLast(packet)
+            while (held.size > MAX_WAITING) held.removeFirst()
+            return
+        }
         if (!connected || !ready) {
             waiting.addLast(packet)
             while (waiting.size > MAX_WAITING) waiting.removeFirst()
