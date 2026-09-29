@@ -5,9 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.jarvis.app.JarvisApp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 /**
  * Rebuilds the alarm set from Room.
@@ -29,26 +26,20 @@ class BootReceiver : BroadcastReceiver() {
             else -> return
         }
 
-        val pending = goAsync()
         val app = context.applicationContext as JarvisApp
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                NotificationChannels.ensure(context)
-                val armed =
-                    ReminderScheduler(context).rebuild(app.container.database.reminderDao())
-                Log.i(ReminderScheduler.TAG, "${intent.action}: re-armed $armed reminder(s)")
-                // Refresh in the background too, but only as an extra: the
-                // rebuild above already restored everything the cache knows.
-                ReminderSyncWorker.enqueue(context)
-                // After a reboot the watch link comes back by itself.
-                runCatching { com.jarvis.app.watch.WatchLinkService.ensure(context) }
-                // And the watchdog looks over what a reboot tends to break.
-                com.jarvis.app.sensors.SelfHealing.run(context, app.container, com.jarvis.app.sensors.SelfHealing.FROM_BOOT)
-            } catch (e: Exception) {
-                Log.w(ReminderScheduler.TAG, "rebuild after ${intent.action} failed", e)
-            } finally {
-                pending.finish()
-            }
+        // Boot and an update are background broadcasts (60 s); the alarms come first either way.
+        goAsyncBounded(ReminderScheduler.TAG, deadlineMs = 25_000L) {
+            NotificationChannels.ensure(context)
+            val armed =
+                ReminderScheduler(context).rebuild(app.container.database.reminderDao())
+            Log.i(ReminderScheduler.TAG, "${intent.action}: re-armed $armed reminder(s)")
+            // Refresh in the background too, but only as an extra: the
+            // rebuild above already restored everything the cache knows.
+            ReminderSyncWorker.enqueue(context)
+            // After a reboot the watch link comes back by itself.
+            runCatching { com.jarvis.app.watch.WatchLinkService.ensure(context) }
+            // And the watchdog looks over what a reboot tends to break.
+            com.jarvis.app.sensors.SelfHealing.run(context, app.container, com.jarvis.app.sensors.SelfHealing.FROM_BOOT)
         }
     }
 }

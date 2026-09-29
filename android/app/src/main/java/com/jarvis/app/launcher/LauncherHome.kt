@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -142,6 +143,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
     var suggestions by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
     val badges by Badges.counts.collectAsState()
     val resumes = rememberResumes()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     LaunchedEffect(reloads) {
         apps = AppCatalog.load(context, iconPx)
@@ -169,12 +171,17 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
         val inputs = (exclude.hashCode() * 31L + byPackage.keys.hashCode())
         val age = System.currentTimeMillis() - suggested[0]
         if (inputs == suggested[1] && age < Suggestions.EVERY_MS) delay(Suggestions.EVERY_MS - age)
-        while (true) {
-            val row = runCatching { Suggestions.load(context, app.container.database, ZonedDateTime.now(), exclude) }.getOrDefault(emptyList())
-            suggestions = row.mapNotNull { byPackage[it.packageName] }
-            suggested[0] = System.currentTimeMillis()
-            suggested[1] = inputs
-            delay(Suggestions.EVERY_MS)
+        // Only while home is on screen: the launcher lives for days, mostly behind other apps or dark.
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                if (System.currentTimeMillis() - suggested[0] >= Suggestions.EVERY_MS || inputs != suggested[1]) {
+                    val row = runCatching { Suggestions.load(context, app.container.database, ZonedDateTime.now(), exclude) }.getOrDefault(emptyList())
+                    suggestions = row.mapNotNull { byPackage[it.packageName] }
+                    suggested[0] = System.currentTimeMillis()
+                    suggested[1] = inputs
+                }
+                delay(Suggestions.EVERY_MS)
+            }
         }
     }
 

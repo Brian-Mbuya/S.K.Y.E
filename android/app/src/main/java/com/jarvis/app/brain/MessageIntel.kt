@@ -169,15 +169,25 @@ object MessageIntel {
 
     private fun catLike(low: String) = Regex("""\b(cat\s?\d?|\bc\.a\.t\b|test|quiz|exam)\b""").containsMatchIn(low)
 
-    private fun catLabel(low: String): String =
-        when {
-            Regex("""\bcat\s?2\b""").containsMatchIn(low) -> "CAT 2"
-            Regex("""\bcat\s?1\b""").containsMatchIn(low) -> "CAT 1"
-            low.contains("cat") -> "CAT"
-            low.contains("exam") -> "exam"
-            low.contains("quiz") -> "quiz"
-            else -> "test"
-        }
+    private fun catLabel(low: String): String {
+        val what =
+            when {
+                Regex("""\bcat\s?2\b""").containsMatchIn(low) -> "CAT 2"
+                Regex("""\bcat\s?1\b""").containsMatchIn(low) -> "CAT 1"
+                low.contains("cat") -> "CAT"
+                low.contains("exam") -> "exam"
+                low.contains("quiz") -> "quiz"
+                else -> "test"
+            }
+        // "Cat1(INDIVIDUAL)" / "group CAT": who does it is part of what it is.
+        val who =
+            when {
+                Regex("""\bindividual(ly)?\b""").containsMatchIn(low) -> " (individual)"
+                Regex("""\b(group|groups|in pairs|team)\b""").containsMatchIn(low) -> " (group)"
+                else -> ""
+            }
+        return what + who
+    }
 
     private fun groupLabel(low: String): String =
         when {

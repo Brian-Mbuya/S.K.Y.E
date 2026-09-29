@@ -141,11 +141,16 @@ class JarvisNotificationListener : NotificationListenerService() {
             Styled(style.conversationTitle?.toString(), if (style.conversationTitle != null) style.isGroupConversation else null, lines)
         }.getOrNull()
 
-    /** WhatsApp's "5 new messages" roll-ups and group summaries carry nothing to read. */
+    /**
+     * WhatsApp's "5 new messages" roll-ups and group summaries carry nothing to read — and nor
+     * does a call (2026-09-29: "Osborne: Calling…" and "Ringing…" were filed in HEARD as messages).
+     */
     private fun isSummary(sbn: StatusBarNotification, title: String, text: String): Boolean {
-        if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return true
-        val low = text.lowercase()
-        return low.matches(Regex("""\d+ new messages( from \d+ chats)?""")) || low.startsWith("checking for new messages")
+        val n = sbn.notification
+        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return true
+        // A call, ringing or missed, and anything ongoing (a call in progress, "checking for messages").
+        if (n.category == Notification.CATEGORY_CALL || n.category == CATEGORY_MISSED_CALL || sbn.isOngoing) return true
+        return NotificationText.nothingToRead(text)
     }
 
     // --- the launcher's badges: what waits in the shade, counted per app, never kept ----------
@@ -196,5 +201,8 @@ class JarvisNotificationListener : NotificationListenerService() {
                 "com.samsung.android.messaging",
                 "com.transsion.smsmms",
             )
+
+        /** `Notification.CATEGORY_MISSED_CALL`, API 30; spelled out so it reads on 26 too. */
+        private const val CATEGORY_MISSED_CALL = "missed_call"
     }
 }

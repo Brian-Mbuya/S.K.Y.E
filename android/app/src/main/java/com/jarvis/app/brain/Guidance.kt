@@ -45,6 +45,8 @@ object Guidance {
             parts += "\u201c${r.title}\u201d at ${Instant.ofEpochMilli(r.fireAt).atZone(now.zone).format(CLOCK)}"
         }
         ctx.money?.let { parts += "KSh ${it.today.budgetKes.toInt()} for the day" }
+        // The coursework he is carrying, every morning until it is ticked (2026-09-29: "no reminder or anywhere").
+        CourseworkBook.briefLine(ctx.coursework, now.toLocalDateTime())?.let { parts += it }
         if (parts.isEmpty()) return null
         return parts.joinToString(" · ") + "."
     }

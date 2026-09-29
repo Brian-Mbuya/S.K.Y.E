@@ -12,9 +12,6 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.jarvis.app.MainActivity
 import com.jarvis.app.R
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 /** Posts the notification when an alarm fires. Reads nothing from the network. */
 class ReminderReceiver : BroadcastReceiver() {
@@ -136,20 +133,13 @@ class ReminderReceiver : BroadcastReceiver() {
         val id = intent.getStringExtra(ReminderScheduler.EXTRA_ID) ?: return
         NotificationManagerCompat.from(context).cancel(id.hashCode())
 
-        val pending = goAsync()
         val app = context.applicationContext as com.jarvis.app.JarvisApp
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val event = app.container.database.reminderDao().byId(id)
-                if (event == null) {
-                    Log.i(ReminderScheduler.TAG, "snooze ignored; $id is gone")
-                } else {
-                    ReminderScheduler(context).snooze(event)
-                }
-            } catch (e: Exception) {
-                Log.w(ReminderScheduler.TAG, "snooze failed for $id", e)
-            } finally {
-                pending.finish()
+        goAsyncBounded(ReminderScheduler.TAG) {
+            val event = app.container.database.reminderDao().byId(id)
+            if (event == null) {
+                Log.i(ReminderScheduler.TAG, "snooze ignored; $id is gone")
+            } else {
+                ReminderScheduler(context).snooze(event)
             }
         }
     }

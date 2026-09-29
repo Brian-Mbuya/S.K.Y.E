@@ -106,11 +106,27 @@ class SessionsTest {
     }
 
     @Test
-    fun `a gym block the sensors confirmed without a tick is inferred, and open`() {
+    fun `a gym block the sensors confirmed without a tick is inferred, open while it is fresh, closed once quiet`() {
         val events = listOf(ev(t(8, 6, 20), EventType.INTERVENTION_STATE, "routine:gym:2026-10-08", mapOf("state" to "STARTED"), outcome = "in_progress"))
-        val s = Sessions.gym(inputs(events = events)).single()
-        assertEquals(Provenance.INFERRED, s.basis)
-        assertNull(s.end)
+        val fresh = Sessions.gym(SessionInputs(t(8, 7, 0), zone, events, emptyList(), emptyList())).single()
+        assertEquals(Provenance.INFERRED, fresh.basis)
+        assertNull(fresh.end)
+        // At 22:00 nothing has been heard from it since 06:20: it ended a quarter-hour after (2026-09-29).
+        val late = Sessions.gym(inputs(events = events)).single()
+        assertEquals(t(8, 6, 35), late.end)
+    }
+
+    @Test
+    fun `a ticked session never finished with a tap goes quiet after its last tick, not never`() {
+        val date = "2026-10-08"
+        val w = WorkoutRow(date, "Push", 5, "0", "", t(8, 10, 32), null)
+        val events = listOf(ev(t(8, 10, 40), EventType.GYM_EXERCISE, date, mapOf("exercise" to "Bench press"), outcome = "done"))
+        // An hour on, it may still be going.
+        assertNull(Sessions.gym(SessionInputs(t(8, 11, 40), zone, events, emptyList(), listOf(w))).single().end)
+        // By the evening it is over: 15 minutes after the last tick, and it says it was never finished.
+        val s = Sessions.gym(inputs(events = events, workouts = listOf(w))).single()
+        assertEquals(t(8, 10, 55), s.end)
+        assertEquals("went quiet", s.phases.last().name)
     }
 
     @Test

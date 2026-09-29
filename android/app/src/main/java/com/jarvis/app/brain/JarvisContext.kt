@@ -117,6 +117,8 @@ data class JarvisContext(
     val sleepNights: List<com.jarvis.app.sensors.SleepNight> = emptyList(),
     /** Each unit's record this term: (attended, decided), corrections applied. */
     val attendanceByUnit: Map<String, Pair<Int, Int>> = emptyMap(),
+    /** The coursework he is carrying — CATs, assignments, projects — due or not yet dated ([CourseworkBook]). */
+    val coursework: List<Coursework> = emptyList(),
 ) {
     val gymLive: Boolean
         get() = routineToday.any { it.key == "gym" && it.end != null && !it.start.isAfter(now) && it.end.isAfter(now) }

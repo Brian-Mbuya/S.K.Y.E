@@ -78,6 +78,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -128,14 +129,19 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
     val scope = rememberCoroutineScope()
     var systems by remember { mutableStateOf(missingSystems(context)) }
 
+    val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(Unit) {
         vm.load()
-        while (true) {
-            delay(30_000)
-            vm.tick(ZonedDateTime.now())
+        // Only while the screen is actually seen (2026-09-29). Jarvis is the launcher, so this
+        // composition lives for days; the old loop rebuilt the whole context every 30 s through
+        // the night with the screen off — the top CPU user on his phone.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(30_000)
+                vm.tick(ZonedDateTime.now())
+            }
         }
     }
-    val lifecycle = LocalLifecycleOwner.current
     DisposableEffect(lifecycle) {
         val observer =
             LifecycleEventObserver { _, event ->
@@ -238,6 +244,48 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
             dismissButton = { TextButton(onClick = { skipping = null }) { Text("Keep it", color = JarvisColors.TextMuted) } },
         )
     }
+    // A long press on coursework: when it is due (it then rings the evening before and on the day), or not his.
+    var dating by remember { mutableStateOf<Row?>(null) }
+    dating?.let { row ->
+        val today = java.time.LocalDate.now()
+        fun set(date: java.time.LocalDate) {
+            vm.setCourseworkDue(row, date)
+            dating = null
+        }
+        AlertDialog(
+            onDismissRequest = { dating = null },
+            containerColor = JarvisColors.Surface2,
+            titleContentColor = JarvisColors.Text,
+            textContentColor = JarvisColors.TextMuted,
+            title = { Text("When is ${row.title} due?", fontSize = 18.sp) },
+            text = {
+                Column {
+                    Text("Jarvis reminds you the evening before and on the day, and aims revision at it.", fontSize = 13.sp, color = JarvisColors.TextMuted)
+                    Spacer(Modifier.height(10.dp))
+                    listOf("Tomorrow" to today.plusDays(1), "In 3 days" to today.plusDays(3), "In a week" to today.plusWeeks(1), "In 2 weeks" to today.plusWeeks(2))
+                        .chunked(2)
+                        .forEach { pair ->
+                            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                pair.forEach { (label, date) -> Chip(label) { set(date) } }
+                            }
+                        }
+                    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Chip("Pick a date") {
+                            android.app.DatePickerDialog(context, { _, y, m, d -> set(java.time.LocalDate.of(y, m + 1, d)) }, today.year, today.monthValue - 1, today.dayOfMonth)
+                                .apply { datePicker.minDate = System.currentTimeMillis() - 86_400_000L }
+                                .show()
+                        }
+                        Chip("Not mine") {
+                            vm.skipTask(row.taskId ?: row.id, "not mine")
+                            dating = null
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { dating = null }) { Text("Not yet", color = JarvisColors.TextMuted) } },
+        )
+    }
     // A long press on a class: skip it, it's off, I'm here — or, once it is over, set the record straight.
     var classing by remember { mutableStateOf<Row?>(null) }
     classing?.let { row ->
@@ -312,7 +360,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 namePlace = { ssid, place -> vm.namePlace(ssid, place) },
                 declinePlace = { vm.declinePlace(it) },
                 tick = { vm.completeTask(it) },
-                hold = { r -> if (r.reminderId != null) removing = r else if (r.taskId != null) skipping = r else if (r.classId != null) classing = r },
+                hold = { r -> if (r.coursework && r.taskId != null) dating = r else if (r.reminderId != null) removing = r else if (r.taskId != null) skipping = r else if (r.classId != null) classing = r },
                 maybe = { maybe = it },
                 gym = gym,
                 where = { where = true },
@@ -390,6 +438,16 @@ fun HomeContent(state: HomeUiState, systems: List<SystemItem>, actions: HomeActi
 
             // What his choices are costing him (2026-09-28): measured, with what each rests on.
             if (state.costs.isNotEmpty()) CostsLine(state.costs, open = costsOpen) { costsOpen = !costsOpen }
+
+            // COURSEWORK — the CATs and assignments he is carrying, dated or not (2026-09-29: "two CATs
+            // in progress yet no reminder or anywhere showing"). Never folded behind "+N more".
+            if (state.coursework.isNotEmpty()) {
+                Section("COURSEWORK", trailing = "${state.coursework.size}")
+                state.coursework.forEachIndexed { index, row ->
+                    TimelineRow(row, last = index == state.coursework.lastIndex, onTick = actions.tick, gym = actions.gym, onHold = actions.hold, onMaybe = actions.maybe)
+                }
+                if (state.coursework.any { it.pill == "no date" }) Faint("Tick one when it's handed in · hold it to set the due date")
+            }
 
             // TODAY — the next few, the rest a tap away.
             Section("TODAY", trailing = if (state.today.size > TODAY_SHOWN && !dayOpen) "+${state.today.size - TODAY_SHOWN}" else "")

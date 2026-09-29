@@ -12,11 +12,6 @@ import androidx.core.content.ContextCompat
 import com.jarvis.app.JarvisApp
 import com.jarvis.app.MainActivity
 import com.jarvis.app.R
-import com.jarvis.app.data.remote.NudgeFeedbackIn
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 
 /**
  * What Jarvis decided, raised on the phone by the phone (v5, 2026-09-20).
@@ -126,26 +121,15 @@ class NudgeReceiver : BroadcastReceiver() {
         val id = intent.getStringExtra(EXTRA_ID) ?: return
         val action = intent.getStringExtra(EXTRA_ACTION) ?: return
         val app = context.applicationContext as? JarvisApp ?: return
-        val pending = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val count = app.container.sensors.recordDismissal(action)
-                // A nag is asked for; dismissing it is "not now", never "never".
-                val response = if (count >= 3 && action !in com.jarvis.app.sensors.LocalJarvis.NAG_ACTIONS) "stop_this" else "dismissed"
-                // The phone's own log first — the gates read it — then the Dell.
-                app.container.database.decisionDao().respond(id, response)
-                com.jarvis.app.brain.EventLog.record(app.container.database, com.jarvis.app.brain.EventType.NOTIFICATION_DISMISSED, id, mapOf("action" to action), outcome = response)
-                val token = app.container.settings.token.first()
-                if (token.isNotBlank()) {
-                    val api = app.container.api(app.container.settings.baseUrl.first())
-                    val auth = "Bearer $token"
-                    runCatching { com.jarvis.app.sensors.SensorWorker.syncDecisions(app.container, api, auth) }
-                    // Decisions the Dell made itself (before the phone did) still take feedback there.
-                    runCatching { api.nudgeFeedback(auth, id, NudgeFeedbackIn(response)) }
-                }
-            } finally {
-                pending.finish()
-            }
+        goAsyncBounded("jarvis.nudge") {
+            val count = app.container.sensors.recordDismissal(action)
+            // A nag is asked for; dismissing it is "not now", never "never".
+            val response = if (count >= 3 && action !in com.jarvis.app.sensors.LocalJarvis.NAG_ACTIONS) "stop_this" else "dismissed"
+            // The phone's own log first — the gates read it — then the Dell, from a worker: the
+            // round trips here, with the Dell asleep, were the four "not responding"s of 28 Sep.
+            app.container.database.decisionDao().respond(id, response)
+            com.jarvis.app.brain.EventLog.record(app.container.database, com.jarvis.app.brain.EventType.NOTIFICATION_DISMISSED, id, mapOf("action" to action), outcome = response)
+            FeedbackSyncWorker.enqueue(app, id, response)
         }
     }
 

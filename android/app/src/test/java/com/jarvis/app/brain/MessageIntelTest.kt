@@ -161,4 +161,18 @@ class MessageIntelTest {
     fun `chit-chat with no unit and no event is silent`() {
         assertTrue(read("Good morning everyone, how was the weekend?").isEmpty())
     }
+
+    @Test
+    fun `a take-home CAT with no date is CAT 1 (individual), undated — coursework, not a test today`() {
+        // The class rep's words of 28 Sep, as posted.
+        val text =
+            "And finally for cosc 435\n\nCat1(INDIVIDUAL)\n\nChoose a systeminterface(erp, systems, websites ....etc)\n" +
+                "see what issues you can find or adjustments... how to improve them...and create a prototype of the same"
+        val n = read(text).firstOrNull { it.kind == MessageIntel.Kind.CAT }
+        assertNotNull(n)
+        assertEquals("COSC 435", n!!.unit)
+        assertEquals("COSC 435 — CAT 1 (individual)", n.title)
+        assertEquals(null, n.at)
+        assertTrue("the title reads as coursework", CourseworkBook.isCoursework(n.title))
+    }
 }
