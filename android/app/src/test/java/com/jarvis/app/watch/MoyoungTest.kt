@@ -141,4 +141,34 @@ class MoyoungTest {
         org.junit.Assert.assertEquals(listOf(0x1D, 0x00), Moyoung.sedentaryReminder(false).drop(4).map { it.toInt() and 0xFF })
         org.junit.Assert.assertEquals(listOf(0x18, 0x01), Moyoung.quickView(true).drop(4).map { it.toInt() and 0xFF })
     }
+
+    private fun bytes(vararg v: Int) = ByteArray(v.size) { v[it].toByte() }
+
+    @Test
+    fun `a face goes as file 0x6E, asked for chunk by chunk, acknowledged at the end`() {
+        // 240 × 296 × 2 = 142 080 bytes = 0x00022B00.
+        assertArrayEquals(bytes(0xFE, 0xEA, 0x20, 0x09, 0x6E, 0x00, 0x02, 0x2B, 0x00), Moyoung.fileStart(Moyoung.FILE_USER_FACE, 142_080))
+        assertArrayEquals(bytes(0xFE, 0xEA, 0x20, 0x09, 0x6E, 0, 0, 0, 0), Moyoung.fileFinish(0x6E))
+        assertArrayEquals(bytes(0xFE, 0xEA, 0x20, 0x05, 0x29), Moyoung.showBackground())
+        assertArrayEquals(bytes(0xFE, 0xEA, 0x20, 0x06, 0x19, 0x07), Moyoung.pickFace(7))
+        assertEquals(Moyoung.Reply.FileRequest(0x6E, 300), Moyoung.parse(bytes(0xFE, 0xEA, 0x20, 0x07, 0x6E, 0x01, 0x2C)))
+        assertEquals(Moyoung.Reply.FileDone(0x6E, 0xDEADBEEFL), Moyoung.parse(bytes(0xFE, 0xEA, 0x20, 0x09, 0x6E, 0xDE, 0xAD, 0xBE, 0xEF)))
+    }
+
+    @Test
+    fun `chunks are 244 bytes by number, the last one short, none past the end`() {
+        val data = ByteArray(142_080) { it.toByte() }
+        assertEquals(244, Moyoung.fileChunk(data, 0)!!.size)
+        assertEquals((244 * 5).toByte(), Moyoung.fileChunk(data, 5)!![0])
+        assertEquals(142_080 - 582 * 244, Moyoung.fileChunk(data, 582)!!.size)
+        assertNull(Moyoung.fileChunk(data, 583))
+    }
+
+    @Test
+    fun `RGB565 packs 5-6-5, little-endian by default`() {
+        // Pure red, green and blue, and the face's warm black (0x070605).
+        val px = intArrayOf(0xFFFF0000.toInt(), 0xFF00FF00.toInt(), 0xFF0000FF.toInt(), 0xFF070605.toInt())
+        assertArrayEquals(bytes(0x00, 0xF8, 0xE0, 0x07, 0x1F, 0x00, 0x20, 0x00), Moyoung.rgb565(px))
+        assertArrayEquals(bytes(0xF8, 0x00, 0x07, 0xE0, 0x00, 0x1F, 0x00, 0x20), Moyoung.rgb565(px, bigEndian = true))
+    }
 }

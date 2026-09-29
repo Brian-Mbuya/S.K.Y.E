@@ -33,6 +33,7 @@ object Moyoung {
     val DATA_OUT: UUID = u("fee2") // phone -> watch (write without response)
     val DATA_IN: UUID = u("fee3") // watch -> phone (notify)
     val STEPS: UUID = u("fee1") // step/state characteristic (notify, read)
+    val FILE_DATA: UUID = u("fee6") // phone -> watch file bytes (a face, a background)
 
     // Standard BLE services the watch also exposes.
     val HEART_RATE_SERVICE: UUID = u("180d")
@@ -138,6 +139,59 @@ object Moyoung {
         }
     }
 
+    // --- files: a face or a background, driven by the watch (2026-09-29) --------------------
+    //
+    // From dawfu (MIT) and DaFup (facts only): the phone says "file F, N bytes"; the watch asks
+    // for each 244-byte chunk by number; the phone answers on FEE6; the watch ends with a
+    // checksum, and the phone acknowledges. File 0x6E is the user's own face (6), 0x74 the
+    // gallery slot (13). NOT YET PROVEN ON HIS WATCH — scripts/watch/push_face.py proves it from
+    // the desktop first; the phone's button for it is marked a test until then.
+
+    /** The user's own face: where a custom background goes. */
+    const val FILE_USER_FACE = 0x6E
+
+    /** Bytes per requested chunk, as the watch counts them. Needs an MTU of 247 or more. */
+    const val FILE_CHUNK = 244
+
+    fun fileStart(fileId: Int, size: Int): ByteArray =
+        byteArrayOf(0xFE.toByte(), 0xEA.toByte(), 0x20, 0x09, fileId.toByte(), (size ushr 24).toByte(), (size ushr 16).toByte(), (size ushr 8).toByte(), size.toByte())
+
+    fun fileFinish(fileId: Int): ByteArray = byteArrayOf(0xFE.toByte(), 0xEA.toByte(), 0x20, 0x09, fileId.toByte(), 0, 0, 0, 0)
+
+    /** Show the background face. */
+    fun showBackground(): ByteArray = packet(0x29)
+
+    /** Pick face [n]. */
+    fun pickFace(n: Int): ByteArray = packet(0x19, byteArrayOf(n.toByte()))
+
+    /** Chunk [n] of [data], or null past the end. */
+    fun fileChunk(data: ByteArray, n: Int): ByteArray? {
+        val from = n.toLong() * FILE_CHUNK
+        if (n < 0 || from >= data.size) return null
+        return data.copyOfRange(from.toInt(), minOf(data.size, from.toInt() + FILE_CHUNK))
+    }
+
+    /** ARGB pixels as RGB565, two bytes a pixel, little-endian unless [bigEndian]. */
+    fun rgb565(pixels: IntArray, bigEndian: Boolean = false): ByteArray {
+        val out = ByteArray(pixels.size * 2)
+        for ((i, px) in pixels.withIndex()) {
+            val r = (px ushr 16) and 0xFF
+            val g = (px ushr 8) and 0xFF
+            val b = px and 0xFF
+            val v = ((r and 0xF8) shl 8) or ((g and 0xFC) shl 3) or (b ushr 3)
+            val hi = (v ushr 8).toByte()
+            val lo = v.toByte()
+            if (bigEndian) {
+                out[2 * i] = hi
+                out[2 * i + 1] = lo
+            } else {
+                out[2 * i] = lo
+                out[2 * i + 1] = hi
+            }
+        }
+        return out
+    }
+
     /** Make the watch vibrate/ring — "find my watch". Verified live (`FE EA 20 05 61`). */
     fun findWatch(): ByteArray = packet(CMD_FIND_WATCH)
 
@@ -238,6 +292,12 @@ object Moyoung {
         /** The watch asks for the weather again (after a workout, or opening that screen). */
         data object WeatherRequest : Reply
 
+        /** The watch asks for chunk [chunk] of file [fileId]. */
+        data class FileRequest(val fileId: Int, val chunk: Int) : Reply
+
+        /** The watch has the whole file; [checksum] is its own (algorithm unknown). */
+        data class FileDone(val fileId: Int, val checksum: Long) : Reply
+
         /** Anything Jarvis does not parse yet — kept so the log can grow the protocol. */
         data class Unknown(val cmd: Int, val payload: ByteArray) : Reply
     }
@@ -260,6 +320,12 @@ object Moyoung {
             }
             CMD_SWITCH_CAMERA_VIEW -> Reply.Camera
             CMD_NOTIFY_WEATHER_CHANGE -> Reply.WeatherRequest
+            FILE_USER_FACE, 0x74 ->
+                when (payload.size) {
+                    2 -> Reply.FileRequest(cmd, ((payload[0].toInt() and 0xFF) shl 8) or (payload[1].toInt() and 0xFF))
+                    4 -> Reply.FileDone(cmd, payload.fold(0L) { acc, b -> (acc shl 8) or (b.toLong() and 0xFF) })
+                    else -> Reply.Unknown(cmd, payload)
+                }
             else -> Reply.Unknown(cmd, payload)
         }
     }
