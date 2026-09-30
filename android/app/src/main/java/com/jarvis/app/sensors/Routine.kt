@@ -1,6 +1,7 @@
 package com.jarvis.app.sensors
 
 import com.jarvis.app.data.local.CachedSlot
+import com.jarvis.app.data.local.ReminderEventEntity
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -384,6 +385,21 @@ object RoutineSeeds {
         val open = GYM_OPEN + routine.gymOpen
         return routine.copy(weekly = weekly, gymOpen = open).takeIf { it != routine }
     }
+
+    const val KEY_2026_10_01 = "stated_2026_10_01"
+
+    /**
+     * What he said just after midnight on 2026-10-01, applied once: "not going to the gym anytime
+     * soon" — the gym days come off (the workouts stay, for when he goes back); and sleep is "minimal
+     * six hours based on my schedule, but it's not fixed" — the need is six hours, and the fixed wake,
+     * bedtime and wind-down (Jarvis's own 2026-09-22 plan, never his) give way to his alarms, his
+     * classes and his real mornings. Null when there is nothing to change.
+     */
+    fun stated20261001(routine: Routine): Routine? {
+        if (!routine.enabled) return null
+        return routine.copy(gymDays = emptySet(), sleepHours = 6.0, wakeTarget = null, bedtimeLatest = null, windDown = null)
+            .takeIf { it != routine }
+    }
 }
 
 /** What the day's plan reads besides the routine: what revision is for, and when each chore was last done. */
@@ -409,6 +425,16 @@ data class PlanInputs(
      * the time is free. Null until enough days are on record.
      */
     val revisionAt: LocalTime? = null,
+    /**
+     * The mornings he set an alarm for himself ("wake me up at 8"), by day: that alarm is the
+     * wake, and the night before is planned back from it (2026-10-01).
+     */
+    val alarms: Map<LocalDate, LocalTime> = emptyMap(),
+    /**
+     * When he really gets up on a morning with nothing early, from his own mornings (the watch,
+     * else the screen): the wake for a free day when he gave no target. Null until enough mornings.
+     */
+    val usualWake: LocalTime? = null,
 )
 
 data class RoutineItem(
@@ -447,19 +473,36 @@ object RoutinePlanner {
             }
             .sortedBy { it.start }
 
-    fun wakeTime(
+    /** How long before the first class he needs to be up. */
+    const val CLASS_PREP_MINUTES = 75L
+
+    /**
+     * The wake for [day], and whether something real sets it. In order (2026-10-01):
+     *  - his own alarm — he said when he gets up ("Wake up" 08:00), so that is the wake;
+     *  - else the latest of what he stated ([Routine.wakeTarget]) or, with none, his real
+     *    mornings ([usual]) — pulled earlier by the first class and a gym block that day.
+     * Firm when his alarm, a stated target, a class or the gym sets it; his usual morning is not
+     * firm, so a free day never nags him awake.
+     */
+    private fun wakeOf(
         routine: Routine,
         slots: List<CachedSlot>,
         day: LocalDate,
         zone: ZoneId,
-    ): LocalTime? {
+        alarm: LocalTime?,
+        usual: LocalTime?,
+    ): Pair<LocalTime, Boolean>? {
         if (!routine.enabled) return null
-        val baseWake = routine.wakeTarget ?: return null
+        if (alarm != null) return alarm to true
 
+        var wake: LocalTime? = routine.wakeTarget ?: usual
+        var firm = routine.wakeTarget != null
         val firstClass = classes(routine.withWeekly(slots), day, zone).firstOrNull()?.start
-        var wake = baseWake
-        if (firstClass != null && firstClass.minusMinutes(75) < wake) {
-            wake = firstClass.minusMinutes(75)
+        if (firstClass != null) {
+            val byClass = firstClass.minusMinutes(CLASS_PREP_MINUTES)
+            val w = wake
+            if (w == null || byClass < w) wake = byClass
+            firm = true
         }
 
         val gymStart = routine.gymStart
@@ -468,11 +511,44 @@ object RoutinePlanner {
             day.dayOfWeek in routine.gymDays &&
             gymWindow(routine, slots, day, zone)?.first == gymStart
         ) {
-            wake = minOf(wake, gymStart.minusMinutes(20))
+            val byGym = gymStart.minusMinutes(20)
+            val w = wake
+            wake = if (w == null) byGym else minOf(w, byGym)
+            firm = true
         }
 
-        return maxOf(wake, LocalTime.of(5, 0))
+        return wake?.let { maxOf(it, LocalTime.of(5, 0)) to firm }
     }
+
+    fun wakeTime(
+        routine: Routine,
+        slots: List<CachedSlot>,
+        day: LocalDate,
+        zone: ZoneId,
+        alarm: LocalTime? = null,
+        usual: LocalTime? = null,
+    ): LocalTime? = wakeOf(routine, slots, day, zone, alarm, usual)?.first
+
+    /** Whether something real sets [day]'s wake — his alarm, a stated time, a class, the gym — so a late start is worth a nudge. */
+    fun wakeFirm(
+        routine: Routine,
+        slots: List<CachedSlot>,
+        day: LocalDate,
+        zone: ZoneId,
+        alarm: LocalTime? = null,
+    ): Boolean = wakeOf(routine, slots, day, zone, alarm, null)?.second == true
+
+    /** A reminder that is a morning alarm clock: "Wake up", "wake me at 6", "amka". */
+    private val WAKE_WORDS = Regex("""^\s*(wake|amka|alarm)\b""", RegexOption.IGNORE_CASE)
+
+    /** His own wake alarms by day — the earliest morning one each day (a 14:00 "wake up" is a nap, not a morning). */
+    fun wakeAlarms(reminders: List<ReminderEventEntity>, zone: ZoneId): Map<LocalDate, LocalTime> =
+        reminders
+            .filter { it.kind == "reminder" && WAKE_WORDS.containsMatchIn(it.title) }
+            .map { java.time.Instant.ofEpochMilli(it.fireAt).atZone(zone) }
+            .filter { it.toLocalTime() in LocalTime.of(3, 0)..LocalTime.of(12, 0) }
+            .groupBy({ it.toLocalDate() }, { it.toLocalTime() })
+            .mapValues { (_, times) -> times.minOf { it } }
 
     fun gymWindow(
         routine: Routine,
@@ -555,39 +631,51 @@ object RoutinePlanner {
     const val MIN_SLEEP_MINUTES = 6 * 60L
 
     /**
-     * When to be asleep tonight, worked out from tomorrow's first commitment — never a fixed
-     * time (Brian, 2026-09-30: "minimal six hours based on my schedule, but it's not fixed").
+     * When to be asleep tonight, worked back from tomorrow's wake — never a fixed time (Brian,
+     * 2026-09-30: "minimal six hours based on my schedule, but it's not fixed").
      *
-     * His own bedtime and sleep length are honoured, but the floor is six hours before he must
-     * be up: if his usual bedtime would cut sleep below six — an early class tomorrow — it moves
-     * earlier to hold the six; on a loose night it stands.
+     * Tomorrow's wake is his alarm, else his first class, else his real mornings ([wakeTime]);
+     * the need is six hours, or the length he asked for when longer. A bedtime he keeps stands
+     * while it still leaves that much — before an early class it gives way to hold the six.
      *
-     * The old guard (`needed in 12:00..latest`) silently fell through to the fixed `latest` for
-     * any after-midnight bedtime (his was ~00:50), which is why the plan never moved with the
-     * schedule and just said the same time every night.
+     * History: the `needed in 12:00..latest` guard silently fell through to the fixed `latest` for
+     * any after-midnight bedtime (his ~00:50); then honouring a 7.5 h target against a wake pulled
+     * to 05:40 by a gym he had stopped going to gave 22:10, and at 23:57 Jarvis told him he was
+     * "107 min" late for it (2026-10-01).
      */
     fun bedtime(
         routine: Routine,
         slots: List<CachedSlot>,
         tonight: LocalDate,
         zone: ZoneId,
+        alarms: Map<LocalDate, LocalTime> = emptyMap(),
+        usual: LocalTime? = null,
     ): LocalTime? {
         if (!routine.enabled) return null
+        val tomorrow = tonight.plusDays(1)
+        val wake = wakeTime(routine, slots, tomorrow, zone, alarms[tomorrow], usual)
+            ?: return routine.bedtimeLatest
 
-        val latest = routine.bedtimeLatest ?: return null
-        val wake = wakeTime(routine, slots, tonight.plusDays(1), zone)
-            ?: return latest
-
-        // His preferred bedtime: the time that hits his sleep target when he gave one, else the
-        // latest he stated — whichever is the earlier (more sleep) of the two.
-        val target = routine.sleepHours?.let { wake.minusMinutes((it * 60).toLong()) }
-        val preferred =
-            if (target != null && sleepMinutes(target, wake) >= sleepMinutes(latest, wake)) target else latest
-
-        // Then never later than six hours before he is up.
-        return if (sleepMinutes(preferred, wake) >= MIN_SLEEP_MINUTES) preferred
-        else wake.minusMinutes(MIN_SLEEP_MINUTES)
+        val need = maxOf(MIN_SLEEP_MINUTES, routine.sleepHours?.let { (it * 60).toLong() } ?: MIN_SLEEP_MINUTES)
+        val fromSchedule = wake.minusMinutes(need)
+        val latest = routine.bedtimeLatest ?: return fromSchedule
+        return if (sleepMinutes(latest, wake) >= need) latest else fromSchedule
     }
+
+    /** How long before bedtime the evening winds down, when he gave no time of his own. */
+    const val WIND_DOWN_MINUTES = 60L
+
+    /** When the evening winds down: the time he gave, else an hour before tonight's [bedtime] (2026-10-01). */
+    fun windDown(routine: Routine, bedtime: LocalTime?): LocalTime? =
+        if (!routine.enabled) null else routine.windDown ?: bedtime?.minusMinutes(WIND_DOWN_MINUTES)
+
+    /**
+     * [t] falls in the stretch from [from] to [until], across midnight when [from] is the later
+     * clock time. Every "is it evening / is it night yet" check goes through this: a wind-down at
+     * 01:00 read as `t >= 01:00` is "winding down" all afternoon.
+     */
+    fun inWindow(t: LocalTime, from: LocalTime, until: LocalTime): Boolean =
+        if (from > until) t >= from || t < until else t >= from && t < until
 
     /** Minutes of sleep a [bed] time gives before [wake], counting across midnight. */
     private fun sleepMinutes(bed: LocalTime, wake: LocalTime): Long =
@@ -611,6 +699,8 @@ object RoutinePlanner {
         assessments: List<Pair<java.time.LocalDateTime, String>> = emptyList(),
         busyExtra: List<Pair<LocalTime, LocalTime>> = emptyList(),
         revisionAt: LocalTime? = null,
+        alarms: Map<LocalDate, LocalTime> = emptyMap(),
+        usualWake: LocalTime? = null,
     ): List<RoutineItem> {
         if (!routine.enabled) return emptyList()
 
@@ -622,7 +712,7 @@ object RoutinePlanner {
         for (b in routine.weekly.filter { it.day == day.dayOfWeek }) {
             items += RoutineItem(key = "weekly:${b.name}", title = b.name, start = at(b.start), end = at(b.end), place = b.place, note = "every ${b.day.name.lowercase().replaceFirstChar { it.uppercase() }}")
         }
-        val wake = wakeTime(routine, slots, day, zone)
+        val wake = wakeTime(routine, slots, day, zone, alarms[day], usualWake)
         val gym = gymWindow(routine, slots, day, zone)
         val picked = workoutOn(routine, day, gymDoneDates, today)
         val workout = picked?.first
@@ -733,26 +823,36 @@ object RoutinePlanner {
             )
         }
 
+        // The night sits on the clock it happens at: a wind-down or a bedtime after midnight belongs to
+        // the next date (2026-10-01: "Sleep 00:50" was filed under the same morning — already past — so
+        // the screen dropped it and led with tomorrow's gym instead of sleep, then wake).
+        fun atNight(time: LocalTime) = (if (time < LocalTime.NOON) day.plusDays(1) else day).atTime(time).atZone(zone)
+        val tonight = bedtime(routine, slots, day, zone, alarms, usualWake)
+
+        // A wind-down he set is a step on the timeline; the derived one (an hour before bedtime) only
+        // colours the evening — the next thing he sees at night is sleep, then the wake (2026-10-01).
         routine.windDown?.let {
             items += RoutineItem(
                 key = "wind_down",
                 title = "Wind down",
-                start = at(it),
+                start = atNight(it),
                 end = null,
                 place = null,
                 note = "phone down, tomorrow ready",
             )
         }
 
-        bedtime(routine, slots, day, zone)?.let { bedtime ->
-            val nextWake = wakeTime(routine, slots, day.plusDays(1), zone)
+        tonight?.let { bedtime ->
+            val nextWake = wakeTime(routine, slots, day.plusDays(1), zone, alarms[day.plusDays(1)], usualWake)
+            val start = atNight(bedtime)
             // The hours it gives him, said with it (2026-09-28: "show me the hours I should sleep").
-            val hours = nextWake?.let { w -> java.time.Duration.between(bedtime, w).toMinutes().let { if (it <= 0) it + 24 * 60 else it }.toInt() }
+            val hours = nextWake?.let { w -> sleepMinutes(bedtime, w).toInt() }
             items += RoutineItem(
                 key = "sleep",
                 title = "Sleep",
-                start = at(bedtime),
-                end = null,
+                start = start,
+                // It lasts until he is up, so the screen can say "Sleep, until 08:00" while he is in it.
+                end = nextWake?.let { w -> day.plusDays(1).atTime(w).atZone(zone) }?.takeIf { it.isAfter(start) },
                 place = routine.places["sleep"],
                 note = nextWake?.let { w -> listOfNotNull(hours?.let { com.jarvis.app.brain.Costs.hm(it) + " of sleep" }, "up at $w").joinToString(" · ") },
             )

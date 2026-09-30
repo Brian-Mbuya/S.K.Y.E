@@ -139,6 +139,18 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 prefs.edit().putBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY, true).apply()
                 EventLog.record(container.database, EventType.RHYTHM_ADJUST, "seed:weekly", mapOf("added" to "church Sun 10-13, Rotaract Wed 19-21, gym open Sat 9-13"), outcome = "adjusted", at = nowMs)
             }
+            // What he said on 2026-10-01 — no gym for now; sleep is six hours from his schedule, not a
+            // fixed time — applied once, after the week's seed above.
+            val routineThen = store.routine.first()
+            if (!prefs.getBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_10_01, false) && routineThen.enabled) {
+                com.jarvis.app.sensors.RoutineSeeds.stated20261001(routineThen)?.let { store.setRoutineJson(it.toJson()) }
+                prefs.edit().putBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_10_01, true).apply()
+                EventLog.record(
+                    container.database, EventType.RHYTHM_ADJUST, "seed:2026-10-01",
+                    mapOf("changed" to "gym paused; sleep need 6 h; wake from his alarms, classes and real mornings; bedtime and wind-down follow it"),
+                    outcome = "adjusted", at = nowMs,
+                )
+            }
         }
     }
 

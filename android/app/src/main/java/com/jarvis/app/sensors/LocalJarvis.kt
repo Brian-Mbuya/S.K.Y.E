@@ -36,6 +36,8 @@ data class Situation(
     val routine: Routine = Routine(),
     val bedtime: LocalTime? = null,
     val wake: LocalTime? = null,
+    /** Something real sets [wake] (his alarm, a class): only then is sleeping past it worth a nag. */
+    val wakeFirm: Boolean = true,
     val lastInteractiveAt: Long? = null,
     val nagsEnabled: Boolean = true,
     /** When he must leave for the next class today (the schedule's leave time), while that is still ahead. */
@@ -218,16 +220,18 @@ object LocalJarvis {
         // until it goes dark — the good kind of nagging, his words.
         if (bedtime != null) {
             val sinceBed = minutesSince(bedtime, s.now)
-            val inNight = t >= bedtime || t < LocalTime.of(4, 0)
+            // From bedtime until he is up, across midnight: a 02:00 bedtime is not "passed" at 23:57.
+            val inNight = RoutinePlanner.inWindow(t, bedtime, s.wake ?: LocalTime.of(4, 0))
             if (inNight && sinceBed in 0..300 && screenLit(s)) {
                 val label = if (sinceBed < 5) "Bedtime." else "Bedtime was ${bedtime} — $sinceBed min ago."
                 val charger = if (s.battery?.charging == false) " Put it on the charger." else ""
                 out += Candidate("SLEEP_NOW", 0.9, listOf("$label Phone down.$charger"), urgent = sinceBed >= 45, repeatMinutes = SLEEP_NAG_MIN)
             }
         }
-        // Overnight charge and wind-down are opt-in routine rules.
-        val windDown = s.routine.windDown
-        if (windDown != null && t >= windDown) {
+        // Overnight charge: from the wind-down (his time, else an hour before bedtime) until morning —
+        // a window, since after a late bedtime the wind-down itself is after midnight.
+        val evening = RoutinePlanner.windDown(s.routine, bedtime)
+        if (evening != null && RoutinePlanner.inWindow(t, evening, s.wake ?: LocalTime.of(7, 0))) {
             s.battery?.let { b ->
                 if (!b.charging && b.pct < OVERNIGHT_CHARGE_BELOW_PCT) {
                     out += Candidate("CHARGE_OVERNIGHT", 0.7, listOf("${b.pct}% and not on the charger for the night"))
@@ -235,9 +239,11 @@ object LocalJarvis {
             }
         }
         // Wake: twenty minutes past the wake time, the phone untouched since the night.
+        // Only when something real set the wake — his alarm, a class: a free morning never nags him up
+        // (2026-10-01; the first complaint was "asked to wake up at 5 when it knows I slept at 3").
         val wake = s.wake
         val last = s.lastInteractiveAt
-        if (wake != null && last != null) {
+        if (wake != null && last != null && s.wakeFirm) {
             val sinceWake = minutesSince(wake, s.now)
             val untouchedMin = (s.now.toInstant().toEpochMilli() - last) / 60_000L
             if (sinceWake in WAKE_GRACE_MIN..150 && untouchedMin >= 240 && s.screenOn != true) {
@@ -245,7 +251,7 @@ object LocalJarvis {
             }
         }
         // Wind down: only when the user explicitly configured a time.
-        windDown?.let {
+        s.routine.windDown?.let {
             val sinceWind = minutesSince(it, s.now)
             if (sinceWind in 0..20 && screenLit(s)) {
                 out += Candidate("WIND_DOWN", 0.6, listOf("${it} — phone down, tomorrow ready"))

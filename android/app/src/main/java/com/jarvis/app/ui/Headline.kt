@@ -220,7 +220,7 @@ object Headlines {
         changes: List<ScheduleChangeRow> = emptyList(),
         today: List<com.jarvis.app.sensors.RoutineItem>? = null,
     ): List<Commitment> =
-        (0L..2L).flatMap { offset ->
+        (-1L..2L).flatMap { offset ->
             val date = now.toLocalDate().plusDays(offset)
             // Today as the context replanned it: a block moved by an overrun or a passed
             // window shows where it went and why (until 2026-09-24 every surface planned
@@ -230,8 +230,11 @@ object Headlines {
                 else RoutinePlanner.day(
                     routine, ClassChanges.apply(slots, date, changes), date, now.zone, plan.focus, plan.choreDoneOn, plan.gymDoneDates, now.toLocalDate(),
                     assessments = plan.assessments, busyExtra = plan.busy[date].orEmpty(), revisionAt = plan.revisionAt,
+                    alarms = plan.alarms, usualWake = plan.usualWake,
                 )
-            items.map { item ->
+            // Yesterday counts only for its night: after midnight the sleep he is in (or about to be
+            // in) is yesterday's, and without it the screen skipped straight to the morning (2026-10-01).
+            (if (offset < 0L) items.filter { it.key == "sleep" || it.key == "wind_down" } else items).map { item ->
                 val place = if (item.place == "HOSTEL" && home == "HOME") "HOME" else item.place
                 Commitment(Commitment.Kind.ROUTINE, item.title, item.start, item.end, place, item.note, item.exercises, item.key)
             }
@@ -428,8 +431,11 @@ object Headlines {
         val days = java.time.temporal.ChronoUnit.DAYS.between(now.toLocalDate(), local.toLocalDate())
         return when {
             days == 0L && minutes < 1 -> "now"
-            days == 0L && minutes < 60 -> "in $minutes min"
+            // Inside the hour reads the same either side of midnight: 23:40 → 00:10 is "in 30 min".
+            minutes in 1 until 60 -> "in $minutes min"
             days == 0L -> "at ${local.format(CLOCK)}"
+            // The small hours still belong to tonight: a 02:00 bedtime seen at 23:58 is "tonight 02:00".
+            days == 1L && local.toLocalTime() < LocalTime.of(6, 0) -> "tonight ${local.format(CLOCK)}"
             days == 1L -> "tomorrow ${local.format(CLOCK)}"
             else -> whenLabel(local, now)
         }

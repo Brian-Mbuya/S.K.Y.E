@@ -90,6 +90,27 @@ object RhythmAnalytics {
         return minuteToTime(since[since.size / 2] % (24 * 60))
     }
 
+    /**
+     * When he really gets up — the watch where it saw the night, the screen otherwise — over the last
+     * fortnight, counting only mornings with nothing early ([free]) when there are enough of them.
+     * The wake for a free day once he has not stated one (2026-10-01: "not fixed" — the plan follows
+     * his mornings, not a 06:30 he never keeps). Null on thin evidence.
+     */
+    fun usualWake(
+        screen: List<Pair<Long, Boolean>>,
+        now: ZonedDateTime,
+        watchSleep: List<SleepNight> = emptyList(),
+        free: (LocalDate) -> Boolean = { true },
+    ): LocalTime? {
+        val since = now.toInstant().toEpochMilli() - LOOKBACK_DAYS * 86_400_000L
+        val cutoff = now.toLocalDate().minusDays(LOOKBACK_DAYS)
+        val watch = watchSleep.filter { !it.date.isBefore(cutoff) && it.date.isBefore(now.toLocalDate()) }.associate { it.date to it.wake }
+        val phone = wakePerDay(screen.filter { it.first >= since }, now.zone).filterKeys { it.isBefore(now.toLocalDate()) }
+        val freeMornings = merge(watch.filterKeys(free), phone.filterKeys(free))
+        val times = if (freeMornings.times.size >= MIN_SAMPLES) freeMornings.times else merge(watch, phone).times
+        return medianWake(times)?.let { round5(it) }
+    }
+
     private fun minuteToTime(m: Int): LocalTime = LocalTime.of((m / 60) % 24, m % 60)
 
     private fun round5(t: LocalTime): LocalTime {

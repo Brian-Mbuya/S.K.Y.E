@@ -119,6 +119,11 @@ data class JarvisContext(
     val attendanceByUnit: Map<String, Pair<Int, Int>> = emptyMap(),
     /** The coursework he is carrying — CATs, assignments, projects — due or not yet dated ([CourseworkBook]). */
     val coursework: List<Coursework> = emptyList(),
+    /**
+     * Something real sets today's [wake] — his alarm, a stated time, a class, the gym. A wake that is
+     * only his usual morning is not firm, and a free day never nags him awake (2026-10-01).
+     */
+    val wakeFirm: Boolean = true,
 ) {
     /**
      * The workout is over: every exercise ticked or skipped, or the session ended (2026-09-29: all
@@ -183,6 +188,7 @@ data class JarvisContext(
             routine = routine,
             bedtime = bedtime,
             wake = wake,
+            wakeFirm = wakeFirm,
             lastInteractiveAt = lastInteractiveAt,
             nagsEnabled = nagsEnabled,
             leaveAt = nextClass?.takeIf { it.state in setOf(ClassState.UPCOMING, ClassState.PREPARE, ClassState.LEAVE_NOW) && it.leaveAt.isAfter(now) }?.leaveAt,
