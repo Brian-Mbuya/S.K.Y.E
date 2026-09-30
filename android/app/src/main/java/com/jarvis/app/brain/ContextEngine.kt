@@ -195,6 +195,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val screen: List<Pair<Long, JsonObject>>,
         /** Today's place changes, for the sittings seen (study apps, a long library stay). */
         val placeChangesToday: List<EventRow>,
+        /** The watch's nights: with the screen, when he really gets up (the wake for a free morning). */
+        val watchNights: List<com.jarvis.app.sensors.SleepNight> = emptyList(),
     )
 
     private suspend fun dayInputs(now: ZonedDateTime, nowMs: Long, com: Commitments): DayInputs {
@@ -227,6 +229,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             venues = venues,
             screen = parseReadings(screenRows),
             placeChangesToday = placeChangesToday,
+            watchNights = runCatching { store.healthSnapshot.first()?.nights }.getOrNull().orEmpty(),
         )
     }
 
@@ -266,11 +269,23 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         // How revision really goes, from the days already judged (§5.5): when he actually
         // revises is where the planner puts it, when that time is free.
         val revisionHabit = runCatching { Recurring.habit(inputs.judged, now.zone) }.getOrNull()
-        val plan = PlanInputs(focus, inputs.choreDoneOn, inputs.gymDoneDates, assessmentsAhead, busyByDay, revisionAt = revisionHabit?.usualWindow?.first)
+        // His own alarms are the wakes they set, and a morning with nothing early follows his real
+        // ones — not a fixed target (2026-10-01: "Wake up" 08:00 was ignored for a 05:40 gym wake).
+        val alarms = RoutinePlanner.wakeAlarms(com.reminders, now.zone)
+        val usualWake =
+            runCatching {
+                RhythmAnalytics.usualWake(screenOnReadings(inputs.screen), now, inputs.watchNights) { d -> com.slots.none { it.weekday == d.dayOfWeek.value - 1 } }
+            }.getOrNull()
+        val plan =
+            PlanInputs(
+                focus, inputs.choreDoneOn, inputs.gymDoneDates, assessmentsAhead, busyByDay, revisionAt = revisionHabit?.usualWindow?.first,
+                alarms = alarms, usualWake = usualWake,
+            )
         val plannedToday =
             RoutinePlanner.day(
                 routine, com.todaySlots, today, now.zone, focus, inputs.choreDoneOn, inputs.gymDoneDates, today,
                 assessments = assessmentsAhead, busyExtra = busyByDay[today].orEmpty(), revisionAt = plan.revisionAt,
+                alarms = alarms, usualWake = usualWake,
             )
         // Recovery (§8): a flexible block that slipped past reschedules around the
         // fixed classes, and the move explains itself. Gym keeps its own cycle.
@@ -279,8 +294,12 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             runCatching { ScheduleEngine.today(com.todaySlots, now).map { it.start to it.end } }.getOrDefault(emptyList()) +
                 inputs.calendar.filter { it.busy && !it.allDay && it.start.toLocalDate() == today }.map { it.start to it.end }
         val choreDoneKeys = inputs.choreDoneOn.filterValues { it == today }.keys.map { "chore:$it" }.toSet()
-        // A moved block must be over by wind-down (else tonight's bedtime), not the latest bedtime.
-        val dayEnd = routine.windDown ?: RoutinePlanner.bedtime(routine, com.slots, today, now.zone) ?: routine.bedtimeLatest ?: LocalTime.of(22, 0)
+        // A moved block must be over by wind-down (else tonight's bedtime) — and never past midnight:
+        // after a late bedtime the wind-down itself falls after midnight (2026-10-01).
+        val tonightBed = RoutinePlanner.bedtime(routine, com.slots, today, now.zone, alarms, usualWake)
+        val dayEnd =
+            (RoutinePlanner.windDown(routine, tonightBed) ?: tonightBed ?: routine.bedtimeLatest ?: LocalTime.of(22, 0))
+                .let { if (it < LocalTime.NOON) LocalTime.of(23, 59) else it }
         val occupied = occupied(now, nowMs, sig, com, inputs)
         // Today's sittings, observed (study apps, a long library stay): a revision block
         // that was sat is done — the replan stops chasing it round the evening.
@@ -448,7 +467,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             now = now, place = sig.resolved?.place, placeAt = sig.resolved?.at, wifi = sig.wifi, fix = sig.fix, battery = sig.battery, drainPctPerHour = sig.drain,
             drainHistory = emptyList(), knownSockets = emptyList(), screenOn = sig.screenOn, screenOnMinutes = sig.screenOnMinutes, lastInteractiveAt = sig.lastInteractive,
             slots = com.slots, deadlines = com.deadlines, reminders = com.reminders, tasks = com.tasks, routine = inputs.routine, plan = day.plan,
-            wake = RoutinePlanner.wakeTime(inputs.routine, com.todaySlots, now.toLocalDate(), now.zone), bedtime = RoutinePlanner.bedtime(inputs.routine, com.slots, day.night, now.zone),
+            wake = RoutinePlanner.wakeTime(inputs.routine, com.todaySlots, now.toLocalDate(), now.zone, day.plan.alarms[now.toLocalDate()], day.plan.usualWake),
+            bedtime = RoutinePlanner.bedtime(inputs.routine, com.slots, day.night, now.zone, day.plan.alarms, day.plan.usualWake),
+            wakeFirm = RoutinePlanner.wakeFirm(inputs.routine, com.todaySlots, now.toLocalDate(), now.zone, day.plan.alarms[now.toLocalDate()]),
             routineToday = day.routineToday, workout = day.workout, gymTicks = day.ticks, gymSkips = day.skips, gymSession = inputs.session, money = money.money, budgets = money.budgets,
             changes = com.changes, travelHistory = cls.travel, nextClass = cls.nextClass, interventions = emptyList(), watch = WatchState(), nagsEnabled = true,
             coursework = com.coursework,
@@ -646,7 +667,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 revisionLive = partial.revisionLive,
                 wake = wake,
                 bedtime = bedtime,
-                windDown = inputs.routine.windDown,
+                windDown = RoutinePlanner.windDown(inputs.routine, bedtime),
                 observedMotion = observedMotion?.let { m -> runCatching { Movement.valueOf(m.first) }.getOrNull() },
                 observedMotionAt = observedMotion?.second,
             ),
@@ -791,6 +812,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             plan = day.plan,
             wake = read.wake,
             bedtime = read.bedtime,
+            wakeFirm = RoutinePlanner.wakeFirm(inputs.routine, com.todaySlots, now.toLocalDate(), now.zone, day.plan.alarms[now.toLocalDate()]),
             routineToday = day.routineToday,
             workout = day.workout,
             gymTicks = day.ticks,

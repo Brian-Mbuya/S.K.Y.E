@@ -225,7 +225,8 @@ object Assessor {
         }
         if (sleep.value == SleepState.SLEEP_CANDIDATE) return Assessed(Activity.RESTING, sleep.confidence, Provenance.INFERRED, sleep.why)
         if ((p.place == "HOME" || p.place == "HOSTEL")) {
-            val winding = p.windDown != null && p.now.toLocalTime() >= p.windDown
+            // From wind-down until bedtime, across midnight (a 01:00 wind-down is not "all afternoon").
+            val winding = p.windDown != null && (p.bedtime?.let { RoutineEngine.inNight(p.now.toLocalTime(), p.windDown, it) } ?: (p.now.toLocalTime() >= p.windDown))
             if (winding || night) return Assessed(Activity.RESTING, 0.5, Provenance.INFERRED, listOf("at ${p.place?.lowercase()}, evening"))
         }
         return Assessed(Activity.UNKNOWN, 0.2, Provenance.INFERRED, emptyList())
