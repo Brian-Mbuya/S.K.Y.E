@@ -34,7 +34,10 @@ object ClassQuiet {
      */
     fun windows(slots: List<CachedSlot>, changes: List<ScheduleChangeRow>, day: LocalDate, zone: ZoneId, skipped: Set<String> = emptySet()): List<Window> =
         ClassChanges.apply(slots, day, changes)
-            .filter { it.weekday == day.dayOfWeek.value - 1 && it.id !in skipped }
+            // Events are not classes (2026-09-30): a club meeting or a practical he added
+            // must not put the phone "in class" and hold his reminders silent — that was
+            // silencing alarms during a midnight "PRACTICAL" and every evening event.
+            .filter { it.weekday == day.dayOfWeek.value - 1 && it.id !in skipped && !it.id.startsWith("event:") }
             .mapNotNull { s ->
                 val start = runCatching { LocalTime.parse(s.startTime) }.getOrNull() ?: return@mapNotNull null
                 val end = runCatching { LocalTime.parse(s.endTime) }.getOrNull() ?: return@mapNotNull null

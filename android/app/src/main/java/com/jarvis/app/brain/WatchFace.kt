@@ -58,6 +58,8 @@ object WatchFace {
 
     fun isTest(kind: String): Boolean = kind.trim().lowercase() in TESTS
 
+    private fun parsed(time: String): LocalTime? = runCatching { LocalTime.parse(time) }.getOrNull()
+
     private val WEEK = DateTimeFormatter.ofPattern("dd MMM", Locale.ENGLISH)
     private val DAY = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)
     private val CODE = Regex("""^([A-Za-z]+)\s*-?\s*(\d+[A-Za-z]?)$""")
@@ -78,7 +80,12 @@ object WatchFace {
             // cancellation, an extra class) — the same rule as every other surface.
             ClassChanges.apply(slots, day, changes)
                 .filter { it.weekday == day.dayOfWeek.value - 1 }
-                .sortedBy { runCatching { LocalTime.parse(it.startTime) }.getOrNull() ?: LocalTime.MIDNIGHT }
+                // Classes only (2026-09-25). An event he added — a club meeting, a practical, a
+                // talk — belongs on the home timeline, not baked onto the wrist; and an item with
+                // no real start must never render as a midnight "class" (the "PRACTICAL — ENGINEE
+                // 00:00" junk, 2026-09-30).
+                .filter { !it.id.startsWith("event:") && parsed(it.startTime) != null }
+                .sortedBy { parsed(it.startTime) ?: LocalTime.MIDNIGHT }
         }
         val tests =
             deadlines
