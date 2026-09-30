@@ -291,8 +291,12 @@ object ClassChanges {
             changes.lastOrNull { it.kind == ScheduleChange.Kind.VENUE.name && it.venue != null }?.let { c -> s = s.copy(venue = c.venue) }
             out += s
         }
-        // An event he added: on the day's timeline like a class — get ready, leave by — for two hours.
-        for (c in today.filter { it.kind == ScheduleChange.Kind.EVENT.name && it.time != null }) {
+        // An event he added, WITH a real time: on the day's timeline — get ready, leave by — for
+        // two hours. An event with no real hour (a club post that named a day but no time, parsed
+        // to midnight) must NEVER become a 00:00 "commitment": that was Jarvis telling him to leave
+        // at 23:39 for a GDG meeting at the engineering drawing room at midnight and pushing his
+        // sleep past it (2026-09-30). No real time → not a timed commitment.
+        for (c in today.filter { it.kind == ScheduleChange.Kind.EVENT.name && it.time != null && it.time != "00:00" }) {
             val start = LocalTime.parse(c.time)
             val tz = slots.firstOrNull()?.tz ?: java.time.ZoneId.systemDefault().id
             out += CachedSlot(id = "event:${c.id}", courseId = "", courseCode = c.unit, courseTitle = c.source, weekday = weekday, startTime = start.toString(), endTime = start.plusHours(2).let { if (it < start) LocalTime.of(23, 59) else it }.toString(), venue = c.venue, tz = tz)
