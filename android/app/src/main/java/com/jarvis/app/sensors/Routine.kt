@@ -551,6 +551,21 @@ object RoutinePlanner {
             minOf(window.second, window.first.plusMinutes(revisionMinutes.toLong()))
     }
 
+    /** The minimum sleep to defend under any bedtime: six hours (Brian, 2026-09-30). */
+    const val MIN_SLEEP_MINUTES = 6 * 60L
+
+    /**
+     * When to be asleep tonight, worked out from tomorrow's first commitment — never a fixed
+     * time (Brian, 2026-09-30: "minimal six hours based on my schedule, but it's not fixed").
+     *
+     * His own bedtime and sleep length are honoured, but the floor is six hours before he must
+     * be up: if his usual bedtime would cut sleep below six — an early class tomorrow — it moves
+     * earlier to hold the six; on a loose night it stands.
+     *
+     * The old guard (`needed in 12:00..latest`) silently fell through to the fixed `latest` for
+     * any after-midnight bedtime (his was ~00:50), which is why the plan never moved with the
+     * schedule and just said the same time every night.
+     */
     fun bedtime(
         routine: Routine,
         slots: List<CachedSlot>,
@@ -562,16 +577,21 @@ object RoutinePlanner {
         val latest = routine.bedtimeLatest ?: return null
         val wake = wakeTime(routine, slots, tonight.plusDays(1), zone)
             ?: return latest
-        val sleepHours = routine.sleepHours
-            ?: return latest
 
-        val needed = wake.minusMinutes((sleepHours * 60).toLong())
-        return if (needed > LocalTime.of(12, 0) && needed < latest) {
-            needed
-        } else {
-            latest
-        }
+        // His preferred bedtime: the time that hits his sleep target when he gave one, else the
+        // latest he stated — whichever is the earlier (more sleep) of the two.
+        val target = routine.sleepHours?.let { wake.minusMinutes((it * 60).toLong()) }
+        val preferred =
+            if (target != null && sleepMinutes(target, wake) >= sleepMinutes(latest, wake)) target else latest
+
+        // Then never later than six hours before he is up.
+        return if (sleepMinutes(preferred, wake) >= MIN_SLEEP_MINUTES) preferred
+        else wake.minusMinutes(MIN_SLEEP_MINUTES)
     }
+
+    /** Minutes of sleep a [bed] time gives before [wake], counting across midnight. */
+    private fun sleepMinutes(bed: LocalTime, wake: LocalTime): Long =
+        java.time.Duration.between(bed, wake).toMinutes().let { if (it <= 0) it + 24 * 60 else it }
 
     /**
      * The day, laid out around the classes. [focus] names what revision is
