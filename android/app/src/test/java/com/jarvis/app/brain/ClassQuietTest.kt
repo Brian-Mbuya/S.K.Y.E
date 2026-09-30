@@ -46,4 +46,26 @@ class ClassQuietTest {
     fun `a class he is skipping is no window`() {
         assertEquals(listOf(ClassQuiet.Window(at(16, 0), at(18, 0))), ClassQuiet.windows(slots, emptyList(), tuesday, zone, skipped = setOf("b")))
     }
+
+    @Test
+    fun `an event is not a class — it makes no silence window`() {
+        val changes =
+            listOf(
+                ScheduleChangeRow(unit = "GDG", kind = ScheduleChange.Kind.EVENT.name, date = "2026-10-06", time = "13:00", venue = "Online", source = "cal", excerpt = "", confidence = 0.9, status = ScheduleChangeRow.ACCEPTED, createdAt = 0, decidedAt = 0),
+            )
+        val w = ClassQuiet.windows(slots, changes, tuesday, zone)
+        assertEquals(listOf(ClassQuiet.Window(at(8, 0), at(10, 0)), ClassQuiet.Window(at(16, 0), at(18, 0))), w)
+        assertFalse("an event does not put the phone 'in class'", ClassQuiet.inClass(w, at(13, 30)))
+    }
+
+    @Test
+    fun `a midnight event silences nothing — no 00_00 window eating late reminders`() {
+        val changes =
+            listOf(
+                ScheduleChangeRow(unit = "PRACTICAL", kind = ScheduleChange.Kind.EVENT.name, date = "2026-10-06", time = "00:00", venue = "Engineering drawing room", source = "cal", excerpt = "", confidence = 0.9, status = ScheduleChangeRow.ACCEPTED, createdAt = 0, decidedAt = 0),
+            )
+        val w = ClassQuiet.windows(slots, changes, tuesday, zone)
+        assertFalse(ClassQuiet.inClass(w, at(0, 30)))
+        assertFalse(ClassQuiet.inClass(w, at(1, 0)))
+    }
 }

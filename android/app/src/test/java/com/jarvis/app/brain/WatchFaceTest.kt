@@ -86,6 +86,19 @@ class WatchFaceTest {
     }
 
     @Test
+    fun `events he added are not classes — they never reach the wrist`() {
+        val accepted =
+            listOf(
+                change("GDG", ScheduleChange.Kind.EVENT, "2026-10-08", time = "20:30", venue = "Online"),
+                change("PRACTICAL", ScheduleChange.Kind.EVENT, "2026-10-11", time = "00:00", venue = "Engineering drawing room"),
+            )
+        val rows = WatchFace.model(week, accepted, emptyList(), tuesday).rows
+        assertTrue("no event leaks onto the face", rows.none { it.unit == "GDG" || it.unit == "PRACTICAL" })
+        assertTrue("and nothing is drawn at midnight", rows.none { it.time == "00:00" })
+        assertEquals("the real classes are untouched", week.size, rows.size)
+    }
+
+    @Test
     fun `units keep their prefix when they do not all share one`() {
         val mixed = week + slot("MATH 201", 2, "11:00", "LT 1")
         val units = WatchFace.model(mixed, emptyList(), emptyList(), tuesday).rows.map { it.unit }
