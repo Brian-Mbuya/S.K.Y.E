@@ -167,7 +167,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val tasks = runCatching { db.taskDao().pending() }.getOrDefault(emptyList()).filterNot { it.id in skippedTasks }
         val changes = runCatching { db.scheduleChangeDao().accepted(today.toString()) }.getOrDefault(emptyList())
         val pastChanges = runCatching { db.scheduleChangeDao().accepted(today.minusDays(21).toString()) }.getOrDefault(changes)
-        val proposed = runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList()).filter { it.date >= today.toString() }
+        // One card per event, however many names and groups it came under (2026-10-01: seven cards for two talks).
+        val proposed = Consequence.oneCardPerEvent(runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList()).filter { it.date >= today.toString() })
         val words = runCatching { db.scheduleChangeDao().from(today.toString()) }.getOrDefault(emptyList())
         val coursework = runCatching { CourseworkBook.open(tasks, deadlines, today) }.getOrDefault(emptyList())
         return Commitments(slots, deadlines, reminders, tasks, changes, pastChanges, proposed, words, ClassChanges.apply(slots, today, changes), coursework)

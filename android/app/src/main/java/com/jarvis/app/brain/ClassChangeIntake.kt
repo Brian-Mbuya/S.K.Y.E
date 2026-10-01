@@ -70,7 +70,12 @@ object ClassChangeIntake {
         val dao = db.scheduleChangeDao()
         val now = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault())
         val timetable = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
-        val same = runCatching { dao.about(change.unit, change.date.toString()) }.getOrDefault(emptyList())
+        val same =
+            runCatching {
+                val day = change.date.toString()
+                // An event is checked against the whole day's events: its name can differ, the event cannot.
+                if (change.kind == ScheduleChange.Kind.EVENT) dao.onDate(day) else dao.about(change.unit, day)
+            }.getOrDefault(emptyList())
         val accepted = runCatching { dao.accepted(change.date.toString()) }.getOrDefault(emptyList()).filter { it.date == change.date.toString() }
         val intake = Consequence.intake(change, timetable, accepted, same, now)
         val id =
@@ -142,6 +147,21 @@ object ClassChangeIntake {
         val row = runCatching { dao.byId(id) }.getOrNull() ?: return
         for (other in runCatching { dao.about(row.unit, row.date) }.getOrDefault(emptyList())) {
             if ((other.status == ScheduleChangeRow.ACCEPTED || other.status == ScheduleChangeRow.PROPOSED) && Consequence.conflicts(row, other)) {
+                runCatching { dao.decide(other.id, ScheduleChangeRow.SUPERSEDED, nowMs) }
+            }
+        }
+    }
+
+    /**
+     * He answered one word about an event, Add or Ignore: the same event's other words — another name,
+     * another group ([Consequence.sameEvent]) — close with it rather than asking again.
+     */
+    suspend fun closeTwins(db: JarvisDatabase, id: Long, nowMs: Long) {
+        val dao = db.scheduleChangeDao()
+        val row = runCatching { dao.byId(id) }.getOrNull() ?: return
+        if (row.kind != ScheduleChange.Kind.EVENT.name) return
+        for (other in runCatching { dao.onDate(row.date) }.getOrDefault(emptyList())) {
+            if (other.status == ScheduleChangeRow.PROPOSED && Consequence.sameEvent(row, other)) {
                 runCatching { dao.decide(other.id, ScheduleChangeRow.SUPERSEDED, nowMs) }
             }
         }

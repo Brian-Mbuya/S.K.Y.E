@@ -343,6 +343,8 @@ object Consequence {
                     // Answered already: the same question is not asked again from the same place.
                     (r.status == ScheduleChangeRow.PROPOSED || r.status == ScheduleChangeRow.ACCEPTED || (r.status == ScheduleChangeRow.IGNORED && who(r.source) == who(change.source)))
             }
+                // An event under another name or from another group is still the one event, asked about once.
+                ?: same.firstOrNull { r -> sameEvent(change, r) && r.status in setOf(ScheduleChangeRow.PROPOSED, ScheduleChangeRow.ACCEPTED, ScheduleChangeRow.IGNORED) }
         val live = rows.filter { it.status == ScheduleChangeRow.PROPOSED || it.status == ScheduleChangeRow.ACCEPTED }
         val against = live.filter { conflicts(change, it) }
         val openAgainst = against.filter { it.status == ScheduleChangeRow.PROPOSED }
@@ -432,6 +434,66 @@ object Consequence {
         }
 
     fun sameUnit(a: String, b: String): Boolean = a.replace(" ", "").equals(b.replace(" ", ""), ignoreCase = true)
+
+    // --- one event, many words (2026-10-01) ---------------------------------------------------
+
+    /**
+     * Two words about one event: the same day, the same start, the same room — or, where one names no
+     * room, a name in common. The name alone is not the test: on 1 Oct one poster came back as "Career
+     * Talk", "GDG Career Talk" and "Inside the Recruiter's Mind", and the groups it was read in stood in
+     * for a name ("GDG Chuka Main"), seven cards for two Saturday events.
+     */
+    fun sameEvent(a: ScheduleChangeRow, b: ScheduleChangeRow): Boolean =
+        a.id != b.id && sameEvent(a.kind, a.unit, a.date, a.time, a.venue, b.kind, b.unit, b.date, b.time, b.venue)
+
+    fun sameEvent(change: ScheduleChange, row: ScheduleChangeRow): Boolean =
+        sameEvent(change.kind.name, change.unit, change.date.toString(), change.time?.toString(), change.venue, row.kind, row.unit, row.date, row.time, row.venue)
+
+    private fun sameEvent(ka: String, ua: String, da: String, ta: String?, va: String?, kb: String, ub: String, db: String, tb: String?, vb: String?): Boolean {
+        val event = ScheduleChange.Kind.EVENT.name
+        if (ka != event || kb != event || da != db || ta == null || ta != tb) return false
+        if (va != null && vb != null) return oneRoom(va, vb)
+        return sameUnit(ua, ub) || nameWords(ua).intersect(nameWords(ub)).isNotEmpty()
+    }
+
+    /** "SGT 1", "BSL 003", "LT-2": a room's code, whatever is written around it. */
+    private val ROOM_CODE = Regex("""\b([A-Z]{1,6})\s*-?\s*(\d{1,4}[A-Z]?)\b""")
+
+    /** "Business Centre, BSL 003" and "BSL 003" are one room; "LT 2" and "LT 21" are two. */
+    private fun oneRoom(a: String, b: String): Boolean {
+        fun codes(s: String) = ROOM_CODE.findAll(s.uppercase(Locale.ROOT)).map { it.groupValues[1] + it.groupValues[2] }.toSet()
+        val (ca, cb) = codes(a) to codes(b)
+        return if (ca.isNotEmpty() && cb.isNotEmpty()) ca.intersect(cb).isNotEmpty() else sameRoom(a, b)
+    }
+
+    private val NAME_FILLER = setOf("THE", "AND", "WITH", "TALK", "EVENT", "MEETING", "SESSION", "MAIN", "TEAM", "CORE", "CLUB", "GROUP")
+
+    private fun nameWords(s: String): Set<String> =
+        Regex("""\p{L}{4,}""").findAll(s.uppercase(Locale.ROOT)).map { it.value }.filter { it !in NAME_FILLER }.toSet()
+
+    /** The chat a word came from: "GDG Chuka Main" out of "GDG Chuka Main · Kelvin" or "GDG Chuka Main (3 messages): Kelvin". */
+    fun chatOf(source: String): String = source.replace(MESSAGE_COUNT, "").split(" · ").first().substringBefore(": ").trim()
+
+    /** The event's name is only the group it was read in — the rule reader's stand-in when a poster names none. */
+    fun namedForChat(row: ScheduleChangeRow): Boolean {
+        fun tidy(s: String) = s.uppercase(Locale.ROOT).replace(Regex("""[^\p{L}\p{N}]+"""), "")
+        val (name, chat) = tidy(row.unit) to tidy(chatOf(row.source))
+        return name.isNotEmpty() && chat.isNotEmpty() && (chat.contains(name) || name.contains(chat))
+    }
+
+    /**
+     * One card per event: of the open words that are one event ([sameEvent]), the one with a real name
+     * rather than a group's, then the surest, then the fullest name, speaks for the rest. The others wait
+     * behind it and close when he answers it ([ClassChangeIntake.closeTwins]).
+     */
+    fun oneCardPerEvent(rows: List<ScheduleChangeRow>): List<ScheduleChangeRow> {
+        val kept = mutableListOf<ScheduleChangeRow>()
+        for (row in rows.sortedWith(compareBy<ScheduleChangeRow>({ namedForChat(it) }, { -it.confidence }, { -it.unit.trim().length }, { it.createdAt }))) {
+            if (kept.none { sameEvent(it, row) }) kept += row
+        }
+        val ids = kept.map { it.id }.toSet()
+        return rows.filter { it.id in ids }
+    }
 
     /** "LT 2", "LT-2" and "lt2" are one room. Two unknown rooms are the same; a room is not the same as none. */
     fun sameRoom(a: String?, b: String?): Boolean {
