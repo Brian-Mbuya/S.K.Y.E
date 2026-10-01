@@ -267,9 +267,11 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         workouts = runCatching { db.workoutDao().recent(30) }.getOrDefault(emptyList())
         heardRows = runCatching { container.messages.since(nowMs - 24 * 60 * 60_000L) }.getOrDefault(emptyList())
         maybes =
-            runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList()).filter {
-                it.kind == com.jarvis.app.brain.ScheduleChange.Kind.EVENT.name && it.time != null && it.date >= now.toLocalDate().toString()
-            }
+            com.jarvis.app.brain.Consequence.oneCardPerEvent(
+                runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList()).filter {
+                    it.kind == com.jarvis.app.brain.ScheduleChange.Kind.EVENT.name && it.time != null && it.date >= now.toLocalDate().toString()
+                },
+            )
         words = runCatching { db.scheduleChangeDao().from(now.toLocalDate().minusDays(1).toString()) }.getOrDefault(emptyList()).associateBy { it.id }
         errands = runCatching { db.errandDao().open() }.getOrDefault(emptyList())
         ownPlaces = runCatching { container.sensors.spots.first() }.getOrDefault(emptyList()).map { it.place }.filter { it !in com.jarvis.app.brain.Errands.CATEGORIES }.distinct()

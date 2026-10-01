@@ -142,6 +142,8 @@ class InterventionReceiver : BroadcastReceiver() {
                     runCatching { db.scheduleChangeDao().decide(rowId, status, now) }
                     // Accepted: an earlier word it contradicts is superseded, so the day bends one way.
                     if (status == com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED) com.jarvis.app.brain.ClassChangeIntake.settle(db, rowId, now)
+                    // One event heard under several names: his answer to one is his answer to all.
+                    com.jarvis.app.brain.ClassChangeIntake.closeTwins(db, rowId, now)
                     EventLog.record(db, EventType.SCHEDULE_CHANGE, id, mapOf("status" to status), outcome = status, at = now)
                 }
                 InterventionNotifier.cancel(app, id)

@@ -210,6 +210,10 @@ interface ScheduleChangeDao {
     @Query("SELECT * FROM schedule_changes WHERE unit = :unit AND date = :date ORDER BY createdAt")
     suspend fun about(unit: String, date: String): List<ScheduleChangeRow>
 
+    /** Every word about one day, in any state: an event comes back under another name, from another group. */
+    @Query("SELECT * FROM schedule_changes WHERE date = :date ORDER BY createdAt")
+    suspend fun onDate(date: String): List<ScheduleChangeRow>
+
     /** Every word about a day from [fromDate] on, in any state — the cards and their history. */
     @Query("SELECT * FROM schedule_changes WHERE date >= :fromDate ORDER BY createdAt")
     suspend fun from(fromDate: String): List<ScheduleChangeRow>
