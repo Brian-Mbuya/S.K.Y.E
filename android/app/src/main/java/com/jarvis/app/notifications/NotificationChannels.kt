@@ -29,6 +29,9 @@ object NotificationChannels {
     /** The watch link and a worker's brief foreground moment: present, silent, out of the way. */
     const val QUIET = "jarvis_quiet"
 
+    /** The night's nags: a banner on a lit screen, no sound, no buzz (2026-10-01). */
+    const val NIGHT = "jarvis_night"
+
     /** The live line in the shade and on the lock screen — what is next — silent (2026-09-23). */
     const val HUD = "jarvis_hud"
 
@@ -50,6 +53,7 @@ object NotificationChannels {
             Def(ALARMS, "Alarms", NotificationManager.IMPORTANCE_HIGH, Sound.SILENT),
             Def(URGENT, "Urgent — phone about to die", NotificationManager.IMPORTANCE_HIGH, Sound.CHIME),
             Def(JARVIS, "Jarvis says", NotificationManager.IMPORTANCE_HIGH, Sound.CHIME),
+            Def(NIGHT, "Jarvis at night — silent", NotificationManager.IMPORTANCE_HIGH, Sound.SILENT_NO_BYPASS),
             Def(CLASSES, "Classes", NotificationManager.IMPORTANCE_HIGH),
             Def(REMINDERS, "Reminders", NotificationManager.IMPORTANCE_HIGH),
             Def(DEADLINES, "Deadlines", NotificationManager.IMPORTANCE_DEFAULT),

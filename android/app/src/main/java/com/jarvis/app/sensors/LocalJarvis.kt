@@ -222,7 +222,10 @@ object LocalJarvis {
             val sinceBed = minutesSince(bedtime, s.now)
             // From bedtime until he is up, across midnight: a 02:00 bedtime is not "passed" at 23:57.
             val inNight = RoutinePlanner.inWindow(t, bedtime, s.wake ?: LocalTime.of(4, 0))
-            if (inNight && sinceBed in 0..300 && screenLit(s)) {
+            // Lit now — a screen gone dark is a phone put down, which is all this asks. Said as a word on that
+            // screen, never the alarm page (NudgeNotifier): his timeout is "never", so a lit screen at 03:00 can be
+            // a phone left on the desk beside a sleeper (2026-10-01: six alarm-stream chimes, 02:48–04:03).
+            if (inNight && sinceBed in 0..300 && s.screenOn == true) {
                 val label = if (sinceBed < 5) "Bedtime." else "Bedtime was ${bedtime} — $sinceBed min ago."
                 val charger = if (s.battery?.charging == false) " Put it on the charger." else ""
                 out += Candidate("SLEEP_NOW", 0.9, listOf("$label Phone down.$charger"), urgent = sinceBed >= 45, repeatMinutes = SLEEP_NAG_MIN)

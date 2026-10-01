@@ -677,6 +677,14 @@ object RoutinePlanner {
     fun inWindow(t: LocalTime, from: LocalTime, until: LocalTime): Boolean =
         if (from > until) t >= from || t < until else t >= from && t < until
 
+    /**
+     * The night [now] belongs to, by the evening it began: until this morning's [wake] it is still last
+     * night (a 02:00 bedtime for an 08:00 alarm holds at 04:03), from then on tonight's. With no wake
+     * known, 04:00 divides them.
+     */
+    fun nightOf(now: java.time.LocalDateTime, wake: LocalTime?): LocalDate =
+        if (now.toLocalTime() < (wake ?: LocalTime.of(4, 0))) now.toLocalDate().minusDays(1) else now.toLocalDate()
+
     /** Minutes of sleep a [bed] time gives before [wake], counting across midnight. */
     private fun sleepMinutes(bed: LocalTime, wake: LocalTime): Long =
         java.time.Duration.between(bed, wake).toMinutes().let { if (it <= 0) it + 24 * 60 else it }

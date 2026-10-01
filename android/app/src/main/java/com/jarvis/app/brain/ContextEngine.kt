@@ -260,7 +260,6 @@ class ContextEngine(private val container: AppContainer, private val appContext:
     private fun planDay(now: ZonedDateTime, nowMs: Long, sig: Signals, com: Commitments, inputs: DayInputs): Day {
         val today = now.toLocalDate()
         val routine = inputs.routine
-        val night = if (now.toLocalTime() < LocalTime.of(4, 0)) today.minusDays(1) else today
         // Revision aims at the nearest dated assessment; with none near, at the coursework open
         // (2026-09-29: two CATs in progress, no dates, and the block said just "Revision").
         val focus = revisionFocus(com.deadlines, today) ?: CourseworkBook.focus(com.coursework, now.toLocalDateTime())
@@ -276,6 +275,10 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             runCatching {
                 RhythmAnalytics.usualWake(screenOnReadings(inputs.screen), now, inputs.watchNights) { d -> com.slots.none { it.weekday == d.dayOfWeek.value - 1 } }
             }.getOrNull()
+        // The night in progress runs to this morning's wake, not to 04:00 (2026-10-01 04:03: Friday's 07:00 class
+        // made "bedtime" tonight's 23:45, read back as last night's — "Bedtime was 23:45 — 258 min ago" in a
+        // sleep meant to last until his 08:00 alarm).
+        val night = RoutinePlanner.nightOf(now.toLocalDateTime(), RoutinePlanner.wakeTime(routine, com.todaySlots, today, now.zone, alarms[today], usualWake))
         val plan =
             PlanInputs(
                 focus, inputs.choreDoneOn, inputs.gymDoneDates, assessmentsAhead, busyByDay, revisionAt = revisionHabit?.usualWindow?.first,
