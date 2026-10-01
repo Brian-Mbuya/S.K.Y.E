@@ -150,20 +150,30 @@ object ChatRead {
 
     // --- a job for him ------------------------------------------------------------------------------
 
-    private val REQUEST = Regex("""\b(kindly|please|pls|plz|help|can you|could you|would you|set ?up|add|send|share|create|make|fix|check|review|push|upload|guide|tuguide|unaeza|naomba|saidia)\b""")
+    /** A request in so many words: "kindly", "please", "can you", "naomba"… */
+    private val ASKING = Regex("""\b(kindly|please|pls|plz|help|can you|could you|would you|will you|unaeza|naomba|saidia|tusaidie|tuguide)\b""")
+    /** …or an order straight after his name: "@Brian set up the repo", "Brian, add us". */
+    private val ORDER = Regex("""^(set ?up|add|send|share|create|make|fix|check|review|push|upload|guide|post|finish|update|merge|deploy|install|look)\b""")
     private val THANKS = Regex("""^\s*(thanks|thank you|thx|asante)\b""")
     /** WhatsApp wraps a mention in isolate marks: "@⁨Brian⁩". */
     private val ISOLATES = Regex("[⁦-⁩]")
+    /** "~ Msoo: …" — a sender left in the words (a line kept before WhatsApp's labels were read right). */
+    private val SENDER_PREFIX = Regex("""^\s*~?\s*[^:\n@]{1,40}?:\s+""")
 
     /**
      * A message that names him and asks something of him ("@Brian kindly help set up the repo and add
-     * us as collaborators") — the task, in plain words, with who asked. Thanks and chat are not tasks.
+     * us as collaborators") — the task, in plain words, with who asked. It has to ask: "kindly",
+     * "can you", or an order straight after his name. Thanks are not tasks, and nor is someone telling
+     * him what *they* did (2026-10-01: "Thanks @Brian … if I create a ticket …" became "For you").
      */
     fun requestForHim(line: MessageReader.Line, names: Set<String>): String? {
-        val text = line.text.replace(ISOLATES, "")
+        val text = line.text.replace(ISOLATES, "").replaceFirst(SENDER_PREFIX, "")
         if (!MessageReader.addressesHim(text, names)) return null
         val low = text.lowercase(Locale.ROOT)
-        if (THANKS.containsMatchIn(low) || !REQUEST.containsMatchIn(low)) return null
+        if (THANKS.containsMatchIn(low)) return null
+        val afterName =
+            names.firstNotNullOfOrNull { n -> Regex("""@?\b${Regex.escape(n)}\b[\s,:!.-]*""").find(low)?.let { low.substring(it.range.last + 1) } }.orEmpty()
+        if (!ASKING.containsMatchIn(low) && !ORDER.containsMatchIn(afterName)) return null
         val ask =
             text
                 .replace(Regex("""@\S+"""), " ")

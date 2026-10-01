@@ -124,15 +124,19 @@ object MessageIntel {
         // a link counts once it comes with a time, or a unit names the class.
         val onlineNamed = ONLINE.containsMatchIn(low) && (CLASS_WORD.containsMatchIn(low) || link != null) && (unit != null || (link != null && at != null))
         val linkedStart = link != null && parsed?.time != null && JOIN.containsMatchIn(low)
-        if ((onlineNamed || linkedStart) && out.none { it.kind == Kind.RESCHEDULE || it.kind == Kind.EXTRA }) {
+        // It rings only at a time the message gave: "tonight's session … 14 minutes to go" with no clock
+        // became "Online class at 08:00" — the day's default hour, said back as fact (2026-10-01).
+        if ((onlineNamed || linkedStart) && parsed?.time != null && out.none { it.kind == Kind.RESCHEDULE || it.kind == Kind.EXTRA }) {
             // A class only when the message says class: a link in a group-work chat is the group
-            // meeting (2026-09-28: a reply in "COSC 434 GROUP WORK" became "COSC 434 online class").
-            val classSaid = CLASS_WORD.containsMatchIn(low) || Regex("""\b(lecturer|lec|lesson)\b""").containsMatchIn(low)
+            // meeting (2026-09-28: a reply in "COSC 434 GROUP WORK" became "COSC 434 online class"),
+            // and a club's talk is a session (2026-10-01: GDG's "Data 101" session read as a class).
+            val classSaid = Regex("""\b(class|lecture|lesson|lec|lecturer)\b""").containsMatchIn(low)
             val groupChat = GROUP_CHAT.containsMatchIn(title.lowercase(Locale.ROOT)) || MEETING.containsMatchIn(low)
             val name =
                 when {
                     classSaid -> unit?.let { "$it online class" } ?: "Online class"
                     groupChat -> unit?.let { "$it group meeting (online)" } ?: "Group meeting (online)"
+                    Regex("""\bsession\b""").containsMatchIn(low) -> unit?.let { "$it online session" } ?: "Online session"
                     else -> "Online meeting"
                 }
             val clock = at?.toLocalTime()?.let { " at " + "%02d:%02d".format(it.hour, it.minute) } ?: ""

@@ -121,6 +121,35 @@ class ChatReplayTest {
         assertNull(ChatRead.requestForHim(line(group434, "Osborne", "Kindly set up the repo", at(monday, 22, 2)), him))
     }
 
+    @Test
+    fun `thanks, or someone saying what they did, is not a job for him`() {
+        // As it was kept before WhatsApp's labels were read right: the sender left in the words. The
+        // catch-up on 1 Oct made "For you: Msoo Thanks nimeona…" out of it.
+        val kept = line(group434, "📣 Mentioned you", "~ Msoo🔥🦋🦋 ✨: Thanks @⁨Brian⁩ nimeona on my side iko sawa but nilikua naulizaa inameasure aje time if I create a ticket", at(wednesday, 21, 17))
+        assertNull(ChatRead.requestForHim(kept, him))
+        assertNull("what they did is not an order to him", ChatRead.requestForHim(line(group434, "Praise", "@⁨Brian⁩ I created the ticket and added the docs", at(wednesday, 21, 20)), him))
+        assertNotNull("an order straight after his name is", ChatRead.requestForHim(line(group434, "Osborne", "@⁨Brian⁩ add us as collaborators", at(monday, 22, 2)), him))
+    }
+
+    @Test
+    fun `a club's online session rings at its own time, and one with no time adds nothing`() {
+        val title = "GDG Chuka Main: ~ Emmaculate"
+        val first =
+            MessageIntel.read(
+                title, "📷 Google meet -https://meet.google.com/ovv-bvdm-zuc , if you rspved this is the link to tonight's session.\nData 101 : Foundations of Data Science.\nSession starts 7.30pm ,",
+                slots, wednesday, myUnits = units,
+            )
+        val session = first.single { it.kind == MessageIntel.Kind.ONLINE_CLASS }
+        assertEquals("a talk, not a class", "Online session at 19:30", session.title)
+        assertEquals(LocalDateTime.of(2026, 9, 30, 19, 30), session.at)
+        val later =
+            MessageIntel.read(
+                title, "🔗 Meet | Google meet -https://meet.google.com/ovv-bvdm-zuc , if you rspved this is the link to tonight's session.\nData 101 : Foundations of Data Science.\n14 minutes to go ensure you join!",
+                slots, wednesday, myUnits = units,
+            )
+        assertTrue("no \"Online class at 08:00\" from a day with no clock", later.none { it.kind == MessageIntel.Kind.ONLINE_CLASS })
+    }
+
     // --- when coursework is due ------------------------------------------------------------------------
 
     @Test

@@ -341,7 +341,9 @@ object MessageIntake {
         val done = mutableListOf<String>()
         val notes = mutableListOf<String>()
         for ((_, heard) in container.messages.since(nowMs - MessageMemory.KEEP_MS).groupBy { it.convo }) {
-            val lines = heard.sortedBy { it.at }.map { MessageReader.Line(it.convoTitle, it.sender, it.text, it.at, it.group) }
+            // Each kept line read again as a line: one kept before WhatsApp's labels were read right has
+            // "⤷ You got a reply" for a sender and "~ Msoo: …" in its words — split here as it is today.
+            val lines = heard.sortedBy { it.at }.map { MessageReader.line(it.convoTitle, it.text, it.at, conversationTitle = it.convoTitle, isGroup = it.group, sender = it.sender) }
             for ((i, line) in lines.withIndex()) {
                 if (MessageReader.isNoise(line)) continue
                 val history = lines.subList(0, i)
