@@ -134,7 +134,12 @@ object MessageIntake {
         } else {
             val confirmed = MessageReader.confirmation(line, slots, units, now, history)
             val event = if (confirmed == null) MessageReader.event(line, units, now) else null
-            val moved = if (confirmed == null && event?.event == null && !pasted) followUpMovedAnEvent(app, line, today, nowMs) else null
+            // Read across the conversation ([ChatRead], 2026-10-01): a meeting agreed over several lines,
+            // a job someone gave him by name, a file posted for a unit.
+            val agreed = if (confirmed == null && event?.event == null) ChatRead.meeting(line, history, units, now) else null
+            val moved = if (confirmed == null && event?.event == null && agreed == null && !pasted) followUpMovedAnEvent(app, line, today, nowMs) else null
+            val forHim = if (!pasted && agreed == null) ChatRead.requestForHim(line, HIS_NAMES) else null
+            val posted = if (agreed == null && forHim == null) ChatRead.posted(line, units) else null
             // "COSC 434 venue TBA": no room to propose, but he should not just walk to the usual one.
             val unsettledWhat = if (confirmed == null && event?.event == null && moved == null) Consequence.unsettled(line.text) else null
             val unsettled =
@@ -157,6 +162,12 @@ object MessageIntake {
                     val p = ClassChangeIntake.propose(app, event.event, nowMs)
                     if (p.carded) done += event.summary else summary = p.line(today).also { notes += it }
                 }
+                agreed != null -> {
+                    kind = MessageReader.Kind.EVENT
+                    summary = addAgreedMeeting(app, agreed, line, today, nowMs)
+                    ref = "event:${line.convo}:${agreed.at.toLocalDate()}"
+                    done += summary
+                }
                 unsettled != null && unsettledWhat != null -> {
                     kind = MessageReader.Kind.CHANGE
                     val day = if (unsettled.start.toLocalDate() == today) "" else " " + unsettled.start.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH)
@@ -170,11 +181,38 @@ object MessageIntake {
                     kind = MessageReader.Kind.EVENT
                     summary = "${line.sender ?: line.convoTitle}: $name is ${if (day == today) "today" else if (day == today.plusDays(1)) "tomorrow" else day.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }}"
                 }
+                forHim != null -> {
+                    kind = MessageReader.Kind.TASK
+                    summary = "For you: $forHim"
+                    if (addTaskOnce(app, forHim, "Asked in ${line.convoTitle}", "asked_of_him")) done += summary else notes += summary
+                }
+                posted != null -> {
+                    summary = posted.line(line.convoTitle)
+                    if (posted.mayBeWork) {
+                        // A file that may be work is the one time to open the chat: said as a task, so he knows when.
+                        kind = MessageReader.Kind.TASK
+                        val task = "${posted.unit ?: MessageReader.shortName(line.convoTitle).ifBlank { line.convoTitle }} — open the ${posted.what} (posted in ${line.convoTitle.take(30)})"
+                        if (addTaskOnce(app, task, "It may be work to do; it was posted as a file.", "posted_file")) done += summary else notes += summary
+                    } else {
+                        notes += summary
+                    }
+                }
                 MessageReader.isQuestion(line.text) -> {
                     val forHim = !line.group || MessageReader.addressesHim(line.text, HIS_NAMES)
                     kind = if (forHim) MessageReader.Kind.ASK else MessageReader.Kind.FYI
                     summary = if (forHim) "${line.sender ?: line.convoTitle} asked: ${line.text.trim().take(80)}" else ""
                 }
+            }
+        }
+
+        // When coursework is due — said in this line, or settled by it ([ChatRead.due]): onto the work it
+        // is for, or (a group's own deadline) a reminder before it. Read on every line, notices or not.
+        if (!pasted) {
+            val before = done.size
+            ChatRead.due(line, history, units, slots, now)?.let { d -> runCatching { applyDue(app, d, today, done, notes) } }
+            if (done.size > before && (kind == MessageReader.Kind.FYI || kind == MessageReader.Kind.NOISE)) {
+                kind = MessageReader.Kind.TASK
+                summary = done.last()
             }
         }
 
@@ -205,6 +243,121 @@ object MessageIntake {
 
     private fun heard(id: String, line: MessageReader.Line, kind: MessageReader.Kind, summary: String, ref: String? = null) =
         HeardMessage(id = id, convo = line.convo, convoTitle = line.convoTitle, sender = line.sender, text = line.text.take(600), at = line.at, group = line.group, kind = kind.name, summary = summary, ref = ref)
+
+    // --- what the conversation settled ([ChatRead], 2026-10-01) -----------------------------------------
+
+    /**
+     * A meeting the chat agreed goes on his timeline: proposed through the same checks as any word
+     * (a duplicate is "already heard"), then taken the way his "Add" tap takes it — agreed in the chat
+     * is enough (Brian: "automated … without me telling it"). Returns the HEARD line.
+     */
+    private suspend fun addAgreedMeeting(app: JarvisApp, m: ChatRead.Agreed, line: MessageReader.Line, today: LocalDate, nowMs: Long): String {
+        val change =
+            ScheduleChange(
+                kind = ScheduleChange.Kind.EVENT,
+                unit = m.title.take(40),
+                date = m.at.toLocalDate(),
+                time = m.at.toLocalTime(),
+                venue = if (m.online) "Online" else null,
+                source = listOfNotNull(line.convoTitle.take(40), line.sender).joinToString(" · "),
+                excerpt = listOfNotNull(m.link, m.basis).joinToString(" · ").take(160),
+                confidence = 0.8,
+            )
+        val p = ClassChangeIntake.propose(app, change, nowMs)
+        val id = p.id
+        if (id != null && p.carded) {
+            runCatching { com.jarvis.app.notifications.InterventionReceiver.respond(app, "change:$id", InterventionAction.ACCEPT.response) }
+        }
+        val date = m.at.toLocalDate()
+        val day = when (date) { today -> "today"; today.plusDays(1) -> "tomorrow"; else -> date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH) }
+        val clock = "%02d:%02d".format(m.at.hour, m.at.minute)
+        return if (p.carded) "${m.title} · $day $clock — added" else "${m.title} · $day $clock — already on"
+    }
+
+    /**
+     * A due date the chat gave. The work's own due lands on the open coursework it is for — the group
+     * work when it is group work, the undated one first — or on new coursework when none is open; a
+     * group's inner deadline ("9pm it is") rings half an hour before instead.
+     */
+    private suspend fun applyDue(app: JarvisApp, d: ChatRead.Due, today: LocalDate, done: MutableList<String>, notes: MutableList<String>) {
+        val container = app.container
+        val db = container.database
+        val zone = ZoneId.systemDefault()
+        val clock = "%02d:%02d".format(d.at.hour, d.at.minute)
+        if (!d.final) {
+            val now = ZonedDateTime.now(zone)
+            val fireAt = d.at.atZone(zone).minusMinutes(MessageIntel.DEADLINE_LEAD_MINUTES).let { if (it.isAfter(now.plusSeconds(30))) it else now.plusMinutes(1) }
+            val words = "${d.unit} ${d.work}: done by $clock"
+            val upcoming = runCatching { db.reminderDao().upcoming(System.currentTimeMillis()) }.getOrDefault(emptyList())
+            if (upcoming.none { it.kind == "reminder" && LocalReminders.displayTitle(it.title) == words }) {
+                LocalReminders.add(container, app, words, fireAt)
+                done += "$words (${d.why}) · rings ${"%02d:%02d".format(fireAt.hour, fireAt.minute)}"
+            }
+            return
+        }
+        val tasks = runCatching { db.taskDao().pending() }.getOrDefault(emptyList())
+        val assessments = runCatching { db.academicDao().assessments() }.getOrDefault(emptyList())
+        val open = CourseworkBook.open(tasks, assessments, today).filter { it.unit.equals(d.unit, ignoreCase = true) }
+        val group = "group" in d.work
+        val target =
+            open.filter { it.group == group }.let { same -> same.firstOrNull { it.due == null } ?: same.firstOrNull() }
+                ?: open.firstOrNull { it.due == null }
+                ?: open.firstOrNull()
+                ?: Coursework(d.unit, d.work, "", null, null, group, null, null).also { c ->
+                    container.outbox.queueTask(c.title, d.why)
+                    EventLog.record(db, EventType.TASK_CREATED, null, mapOf("title" to c.title, "from" to "message", "what" to "coursework"))
+                }
+        val day = "${d.at.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH)} ${d.at.dayOfMonth} ${d.at.month.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH)}"
+        val timed = d.at.toLocalTime() != LocalTime.of(23, 59)
+        if (CourseworkDue.attach(app, target, d.at, d.why)) done += "${target.title}: due $day${if (timed) " $clock" else ""} (${d.why})"
+        else notes += "${target.title}: due $day — already on record"
+    }
+
+    /** A task, unless one with the same words is already open. True when it was added. */
+    private suspend fun addTaskOnce(app: JarvisApp, title: String, detail: String, what: String): Boolean {
+        val db = app.container.database
+        val pending = runCatching { db.taskDao().pending().map { it.title } }.getOrDefault(emptyList())
+        if (pending.any { it.equals(title, ignoreCase = true) }) return false
+        app.container.outbox.queueTask(title, detail)
+        EventLog.record(db, EventType.TASK_CREATED, null, mapOf("title" to title, "from" to "message", "what" to what))
+        return true
+    }
+
+    /**
+     * The chats read again with today's rules, once after an update (2026-10-01): what the old rules let
+     * slip and is still ahead lands now — a meeting agreed for tomorrow, the project's presentation date,
+     * a job someone gave him by name in the last day. Nothing already past; nothing said twice.
+     */
+    suspend fun catchUp(app: JarvisApp, nowMs: Long = System.currentTimeMillis()): List<String> {
+        val container = app.container
+        val db = container.database
+        val zone = ZoneId.systemDefault()
+        val now = Instant.ofEpochMilli(nowMs).atZone(zone)
+        val today = now.toLocalDate()
+        val courses = runCatching { db.academicDao().courses() }.getOrDefault(emptyList())
+        val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+        val units = (courses.map { it.code } + slots.map { it.courseCode }).map { it.uppercase(Locale.ROOT) }.toSet()
+        if (units.isEmpty()) return emptyList()
+        val done = mutableListOf<String>()
+        val notes = mutableListOf<String>()
+        for ((_, heard) in container.messages.since(nowMs - MessageMemory.KEEP_MS).groupBy { it.convo }) {
+            val lines = heard.sortedBy { it.at }.map { MessageReader.Line(it.convoTitle, it.sender, it.text, it.at, it.group) }
+            for ((i, line) in lines.withIndex()) {
+                if (MessageReader.isNoise(line)) continue
+                val history = lines.subList(0, i)
+                ChatRead.meeting(line, history, units, now)?.let { m -> runCatching { done += addAgreedMeeting(app, m, line, today, nowMs) } }
+                ChatRead.due(line, history, units, slots, now)?.let { d -> runCatching { applyDue(app, d, today, done, notes) } }
+                if (nowMs - line.at <= 24 * 60 * 60_000L) {
+                    ChatRead.requestForHim(line, HIS_NAMES)?.let { ask -> if (runCatching { addTaskOnce(app, ask, "Asked in ${line.convoTitle}", "asked_of_him") }.getOrDefault(false)) done += "For you: $ask" }
+                }
+            }
+        }
+        if (done.isNotEmpty()) {
+            Log.i(TAG, "caught up: ${done.joinToString(" · ")}")
+            SensorWorker.enqueue(app)
+        }
+        return done
+    }
 
     /**
      * "It's today guys" after the poster: the conversation's event moves to the
@@ -306,6 +459,15 @@ object MessageIntake {
                     }
                 }
                 MessageIntel.Action.TASK -> {
+                    // A group brief for work already open is that work (2026-10-01: the COSC 434 brief made
+                    // "COSC 434 — assignment" beside "COSC 434 — CAT (group project)"); its date lands on it
+                    // through [ChatRead.due] instead of a second task.
+                    val groupish = n.kind == MessageIntel.Kind.GROUP_WORK || Regex("""\b(group|present)""").containsMatchIn("$title $text".lowercase(Locale.ROOT))
+                    val openGroupWork = n.unit != null && pendingTasks.any { CourseworkBook.isCoursework(it) && it.startsWith("${n.unit} ") && "group" in it.lowercase(Locale.ROOT) }
+                    if (groupish && openGroupWork) {
+                        notes += "${n.unit} group work is already open"
+                        continue
+                    }
                     if (n.title !in pendingTasks) {
                         container.outbox.queueTask(n.title, n.detail)
                         pendingTasks += n.title

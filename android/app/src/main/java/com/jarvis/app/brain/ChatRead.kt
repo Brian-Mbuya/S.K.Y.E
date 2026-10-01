@@ -1,0 +1,298 @@
+package com.jarvis.app.brain
+
+import com.jarvis.app.capture.CaptureParser
+import com.jarvis.app.data.local.CachedSlot
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZonedDateTime
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
+
+/**
+ * Reading a chat the way he would — across its lines (2026-10-01, Brian: "make sure whatsapp reader is
+ * top tier coz i really don't want to open whatsapp ever coz i need to check for assignments or tasks,
+ * remove the need for that").
+ *
+ * One message rarely says everything. In COSC 434 GROUP WORK on the night of 30 Sep a meeting was
+ * proposed ("Let's have the meeting kesho"), timed ("Around 11am?") and agreed ("That will be cool",
+ * "I'll see you all then") across four lines, and no single line held all three. "@Brian kindly help
+ * set up the repo" was a job for him. "presentations start next week" was the project's due date. None
+ * of it reached him. Each reading here takes the line with the conversation's recent lines.
+ *
+ * Pure; pinned against his real chats ([ChatReplayTest]).
+ */
+object ChatRead {
+    // --- a clock time, the way a chat writes one ---------------------------------------------------
+
+    private val AMPM = Regex("""\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)(?![a-z])""")
+    private val HHMM = Regex("""(?<![\d.:/])([01]?\d|2[0-3])[:.]([0-5]\d)(?![\d.:/])""")
+    private val BARE = Regex("""\b(?:at|from|around|about|till|until)\s+(\d{1,2})(?![\d:.])(?!\s*(?:am|pm|%|marks|pages?|people|groups?|members|min|mins|minutes|hours?|days?|weeks?)\b)""")
+
+    /** The hours a bare "at 7" can mean. */
+    private val WAKING = LocalTime.of(6, 0)..LocalTime.of(22, 59)
+
+    /**
+     * The clock time a chat line means, read as sent at [sentAt]. "9pm" and "13:00" are as written; a
+     * bare "at 7", "From 1" or "4:15" is the next such time after it was sent, in waking hours — "4:15"
+     * sent in the afternoon is 16:15, where a plain parser reads 04:15. Null when it names none.
+     */
+    fun clock(text: String, sentAt: LocalDateTime): LocalTime? {
+        val low = text.lowercase(Locale.ROOT)
+        AMPM.find(low)?.let { m ->
+            var h = m.groupValues[1].toInt()
+            val min = m.groupValues[2].ifEmpty { "0" }.toInt()
+            if (h in 1..12 && min in 0..59) {
+                val pm = m.groupValues[3].startsWith("p")
+                if (pm && h < 12) h += 12
+                if (!pm && h == 12) h = 0
+                return LocalTime.of(h, min)
+            }
+        }
+        HHMM.find(low)?.let { m ->
+            val h = m.groupValues[1].toInt()
+            val min = m.groupValues[2].toInt()
+            return if (h in 1..11) nextOf(h, min, sentAt) else LocalTime.of(h, min)
+        }
+        BARE.find(low)?.let { m ->
+            val h = m.groupValues[1].toInt()
+            if (h in 1..12) return nextOf(h, 0, sentAt)
+        }
+        return null
+    }
+
+    private fun nextOf(h: Int, min: Int, sentAt: LocalDateTime): LocalTime {
+        val options = if (h == 12) listOf(LocalTime.of(12, min)) else listOf(LocalTime.of(h, min), LocalTime.of(h + 12, min))
+        val now = sentAt.toLocalTime()
+        return options.firstOrNull { it.isAfter(now) && it in WAKING } ?: options.firstOrNull { it in WAKING } ?: options.first()
+    }
+
+    // --- a meeting the chat agreed -----------------------------------------------------------------
+
+    /** How far back a proposal is looked for. */
+    const val MEETING_WINDOW_MIN = 120L
+
+    private val MEET = Regex("""\b(meeting|meet|meetup|session|call|discussion|mkutano|tukutane|tuonane|kukutana)\b""")
+    private val ANNOUNCE = Regex("""\b(reminder|we are meeting|we're meeting|we will meet|we'll meet|meeting (?:is|will be|starts?|at)|meet at)\b""")
+    private val AGREE =
+        Regex("""(?:^|[\s,.!])(ok|okay|sawa|poa|cool|that works|works|agreed|agree|yes|yeah|yep|yup|sure|fine|perfect|good idea|see you(?: all)?(?: then)?|i'?ll be there|tuonane|it'?s time|done)(?:$|[\s,.!])|[👍👌✅💯]""")
+    private val ONLINE = Regex("""\b(online|zoom|google meet|gmeet|teams|virtual)\b|meet\.google\.com|zoom\.us""")
+    private val LINK = Regex("""(?:https?://)?(?:meet\.google\.com/[a-z0-9-]+|[\w.-]*zoom\.us/\S+|teams\.microsoft\.com/\S+)""")
+    private val DAY_WORD = Regex("""\b(today|tonight|leo|tomorrow|kesho|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""")
+    private val WEEKDAYS =
+        mapOf(
+            "monday" to DayOfWeek.MONDAY, "tuesday" to DayOfWeek.TUESDAY, "wednesday" to DayOfWeek.WEDNESDAY, "thursday" to DayOfWeek.THURSDAY,
+            "friday" to DayOfWeek.FRIDAY, "saturday" to DayOfWeek.SATURDAY, "sunday" to DayOfWeek.SUNDAY,
+        )
+
+    /** A meeting on his timeline: what, when, and where it was agreed. */
+    data class Agreed(val title: String, val at: LocalDateTime, val online: Boolean, val link: String?, val basis: String)
+
+    /**
+     * A meeting the conversation has settled, as of [line]. Either the line announces one outright with
+     * its time ("Reminder we are meeting briefly at 7"), or it completes one: a proposal in the last
+     * [MEETING_WINDOW_MIN] minutes, a time said from it on, and a yes after it from anyone — and [line]
+     * is that time or that yes, so the meeting is kept once, when it becomes true. Group chats only;
+     * never a time already gone.
+     */
+    fun meeting(line: MessageReader.Line, history: List<MessageReader.Line>, units: Set<String>, now: ZonedDateTime): Agreed? {
+        if (!line.group) return null
+        val low = line.text.lowercase(Locale.ROOT)
+        val sent = sentAt(line, now)
+        if (MEET.containsMatchIn(low) && ANNOUNCE.containsMatchIn(low) && !MessageReader.isQuestion(line.text)) {
+            clock(line.text, sent)?.let { t ->
+                val at = dayOf(listOf(line.text), sent.toLocalDate()).atTime(t)
+                if (at.isAfter(now.toLocalDateTime())) return agreed(line, listOf(line), units, at)
+            }
+        }
+        val window =
+            (history.filter { it.convo == line.convo && it.at <= line.at && line.at - it.at <= MEETING_WINDOW_MIN * 60_000L } + line)
+                .distinctBy { it.at to it.text }
+                .sortedBy { it.at }
+        val start = window.indexOfFirst { MEET.containsMatchIn(it.text.lowercase(Locale.ROOT)) }
+        if (start < 0) return null
+        val thread = window.drop(start)
+        val proposal = thread.first()
+        val timed = thread.mapNotNull { l -> clock(l.text, sentAt(l, now))?.let { l to it } }.lastOrNull() ?: return null
+        fun yes(l: MessageReader.Line) = l !== proposal && AGREE.containsMatchIn(" ${l.text.lowercase(Locale.ROOT)} ") && !MessageReader.isQuestion(l.text)
+        val saidYes = thread.any(::yes)
+        val completes = line === timed.first || yes(line)
+        if (!saidYes || !completes) return null
+        val at = dayOf(thread.map { it.text }, sentAt(proposal, now).toLocalDate()).atTime(timed.second)
+        if (!at.isAfter(now.toLocalDateTime())) return null
+        return agreed(line, thread, units, at)
+    }
+
+    private fun agreed(line: MessageReader.Line, thread: List<MessageReader.Line>, units: Set<String>, at: LocalDateTime): Agreed {
+        val lows = thread.map { it.text.lowercase(Locale.ROOT) }
+        val online = lows.any { ONLINE.containsMatchIn(it) }
+        val link = lows.firstNotNullOfOrNull { LINK.find(it)?.value }
+        val unit = MessageReader.unitIn(line.convoTitle.lowercase(Locale.ROOT).replace(Regex("""([a-z]{3,4})(\d{3})"""), "$1 $2"), units)
+            ?: lows.firstNotNullOfOrNull { MessageReader.unitIn(it, units) }
+        val name = unit?.let { "$it group meeting" } ?: "${MessageReader.shortName(line.convoTitle).ifBlank { "Group" }} meeting"
+        return Agreed(if (online) "$name (online)" else name, at, online, link, "agreed in ${line.convoTitle.take(40)}")
+    }
+
+    /** The day the thread means: the first day word in it, else the day the proposal was made. */
+    private fun dayOf(texts: List<String>, base: LocalDate): LocalDate {
+        for (t in texts) {
+            val word = DAY_WORD.find(t.lowercase(Locale.ROOT))?.value ?: continue
+            return when (word) {
+                "today", "tonight", "leo" -> base
+                "tomorrow", "kesho" -> base.plusDays(1)
+                else -> base.with(TemporalAdjusters.nextOrSame(WEEKDAYS.getValue(word)))
+            }
+        }
+        return base
+    }
+
+    // --- a job for him ------------------------------------------------------------------------------
+
+    private val REQUEST = Regex("""\b(kindly|please|pls|plz|help|can you|could you|would you|set ?up|add|send|share|create|make|fix|check|review|push|upload|guide|tuguide|unaeza|naomba|saidia)\b""")
+    private val THANKS = Regex("""^\s*(thanks|thank you|thx|asante)\b""")
+    /** WhatsApp wraps a mention in isolate marks: "@⁨Brian⁩". */
+    private val ISOLATES = Regex("[⁦-⁩]")
+
+    /**
+     * A message that names him and asks something of him ("@Brian kindly help set up the repo and add
+     * us as collaborators") — the task, in plain words, with who asked. Thanks and chat are not tasks.
+     */
+    fun requestForHim(line: MessageReader.Line, names: Set<String>): String? {
+        val text = line.text.replace(ISOLATES, "")
+        if (!MessageReader.addressesHim(text, names)) return null
+        val low = text.lowercase(Locale.ROOT)
+        if (THANKS.containsMatchIn(low) || !REQUEST.containsMatchIn(low)) return null
+        val ask =
+            text
+                .replace(Regex("""@\S+"""), " ")
+                .replace(Regex("""(?i)\b(${names.joinToString("|") { Regex.escape(it) }})\b,?"""), " ")
+                .replace(Regex("""(?i)\b(kindly|please|pls|plz)\b"""), " ")
+                .replace(Regex("""[^\p{L}\p{N}\s.,'&/-]"""), " ")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+                .trimEnd('.', ',', '!', '?')
+        if (ask.length < 6) return null
+        val who = line.sender?.trim()?.takeIf { it.isNotBlank() } ?: line.convoTitle
+        return "${ask.replaceFirstChar { it.uppercase() }} — $who".take(110)
+    }
+
+    // --- when coursework is due ---------------------------------------------------------------------
+
+    /** Coursework news: [unit]'s work is due at [at]. [final] is the work's own due; otherwise a group's inner deadline. */
+    data class Due(val unit: String, val work: String, val at: LocalDateTime, val final: Boolean, val why: String)
+
+    private val WORK = Regex("""\b(assignment|cat\s?\d?|project|presentations?|present|report|write-?up|notes|prototype|group work|coursework|essay|proposal|demo|task)\b""")
+    private val DUE = Regex("""\b(due|deadline|submit|submission|hand ?in|to be submitted)\b""")
+    private val PRESENTING = Regex("""\b(present|presentations?|presenting)\b""")
+    private val NEXT_WEEK = Regex("""\b(next week|wiki ijayo)\b""")
+    private val TIMELINE = Regex("""\b(timelines?|when (?:this|it) should be done|deadline|done by|finish(?:ed)? by)\b""")
+
+    /**
+     * When coursework is due, from what the chat said:
+     *  - "present each week starting next week" / "presentations start next week" — the unit's first
+     *    class that coming week (weeks run Sunday to Saturday, as the phone counts them);
+     *  - "the assignment is due Friday 5pm", "submit by 30th Oct" — that moment;
+     *  - "Let's set timelines…" then "9pm it is" — the group's own deadline tonight (not [Due.final]).
+     * The unit comes from the line, else the chat's name ("COSC 434 GROUP WORK"), else the conversation.
+     */
+    fun due(line: MessageReader.Line, history: List<MessageReader.Line>, units: Set<String>, slots: List<CachedSlot>, now: ZonedDateTime): Due? {
+        val low = line.text.lowercase(Locale.ROOT)
+        val sent = sentAt(line, now)
+        val convoLow = line.convoTitle.lowercase(Locale.ROOT)
+        val unit =
+            MessageReader.unitIn(spaced(low), units)
+                ?: MessageReader.unitIn(spaced(convoLow), units)
+                ?: history
+                    .filter { it.convo == line.convo && it.at <= line.at && line.at - it.at <= 12 * 3_600_000L }
+                    .asReversed()
+                    .firstNotNullOfOrNull { MessageReader.unitIn(spaced(it.text.lowercase(Locale.ROOT)), units) }
+                ?: return null
+        val groupish = "group" in convoLow || "group" in low || PRESENTING.containsMatchIn(low)
+        val work = if (groupish) "group project" else "assignment"
+        val workSaid = WORK.containsMatchIn(low) || "group work" in convoLow || "project" in convoLow
+        val future = { at: LocalDateTime -> at.isAfter(now.toLocalDateTime()) }
+
+        // Presentations (or the work) start next week: the unit's first class then.
+        if (NEXT_WEEK.containsMatchIn(low) && PRESENTING.containsMatchIn(low) && workSaid) {
+            val at = firstClassInWeekAfter(unit, slots, sent.toLocalDate()) ?: return null
+            return Due(unit, work, at, final = true, why = "presentations start the week of ${at.toLocalDate()}").takeIf { future(at) }
+        }
+        // The work is due at a day or a time.
+        if (workSaid && DUE.containsMatchIn(low) && !MessageReader.isQuestion(line.text)) {
+            val date = CaptureParser.parse(line.text, sent.toLocalDate(), units)?.date
+            val time = clock(line.text, sent)
+            if (date != null || time != null) {
+                val at = (date ?: sent.toLocalDate()).atTime(time ?: LocalTime.of(23, 59))
+                return Due(unit, work, at, final = true, why = "said due in ${line.convoTitle.take(40)}").takeIf { future(at) }
+            }
+        }
+        // A timeline the thread just set: "Let's set timelines…" then "9pm it is".
+        if (!MessageReader.isQuestion(line.text) && line.text.length <= 40) {
+            val time = clock(line.text, sent) ?: return null
+            val asked = history.any { it.convo == line.convo && it.at <= line.at && line.at - it.at <= 30 * 60_000L && TIMELINE.containsMatchIn(it.text.lowercase(Locale.ROOT)) }
+            if (asked) {
+                val at = sent.toLocalDate().atTime(time).let { if (it.isAfter(sent)) it else it.plusDays(1) }
+                return Due(unit, work, at, final = false, why = "the group set it in ${line.convoTitle.take(40)}").takeIf { future(at) }
+            }
+        }
+        return null
+    }
+
+    /** "cosc434" → "cosc 434", so a code written without its space is still his unit. */
+    private fun spaced(low: String): String = low.replace(Regex("""\b([a-z]{3,4})(\d{3})\b"""), "$1 $2")
+
+    /** The unit's first class in the week after [date]'s, Sunday to Saturday. */
+    private fun firstClassInWeekAfter(unit: String, slots: List<CachedSlot>, date: LocalDate): LocalDateTime? {
+        val sunday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY)).plusWeeks(1)
+        return (0L..6L)
+            .map { sunday.plusDays(it) }
+            .flatMap { d ->
+                slots.filter { it.courseCode.equals(unit, ignoreCase = true) && it.weekday == d.dayOfWeek.value - 1 }
+                    .mapNotNull { s -> runCatching { LocalTime.parse(s.startTime) }.getOrNull()?.let { d.atTime(it) } }
+            }
+            .minOrNull()
+    }
+
+    // --- what was posted ----------------------------------------------------------------------------
+
+    /** A file or notes posted for a unit; [mayBeWork] when its name says it could be something to do. */
+    data class Posted(val unit: String?, val what: String, val mayBeWork: Boolean) {
+        /** "COSC 464: activity file posted — may be work to do". */
+        fun line(where: String): String =
+            (unit?.let { "$it: " } ?: "$where: ") + "$what posted" + if (mayBeWork) " — may be work to do" else ""
+    }
+
+    private val DOC = Regex("""^\W*(.+?\.(?:pdf|docx?|pptx?|xlsx?|txt|zip|rar))(?:\s*\(\d+\s*pages?\))?\s*$""", RegexOption.IGNORE_CASE)
+    private val NOTES = Regex("""^\s*(?:additional\s+)?([a-z]{3,4}\s?\d{3})\s+notes\s*$""", RegexOption.IGNORE_CASE)
+    private val WORKISH = Regex("""\b(assignment|cat|activity|task|project|lab|exercise|questions?|test|exam|quiz|practical|tutorial)\b""", RegexOption.IGNORE_CASE)
+
+    /** "📄 COURSE OUTLINE COSC 464.doc", "Activity File for COSC 461-COSC 464.docx", "COSC 428 notes". */
+    fun posted(line: MessageReader.Line, units: Set<String>): Posted? {
+        val text = line.text.trim()
+        DOC.find(text)?.let { m ->
+            val name = m.groupValues[1]
+            val low = name.lowercase(Locale.ROOT).replace('_', ' ').replace('-', ' ')
+            val unit = MessageReader.unitIn(spaced(low), units) ?: MessageReader.unitIn(spaced(line.convoTitle.lowercase(Locale.ROOT)), units)
+            val what =
+                name.substringBeforeLast('.')
+                    .replace(Regex("""(?i)\b[a-z]{3,4}\s?-?\s?\d{3}\b"""), " ")
+                    .replace(Regex("""(?i)\b(for|and|of)\s*$"""), " ")
+                    .replace(Regex("""[_()\[\]-]"""), " ")
+                    .replace(Regex("""\(\d+\)"""), " ")
+                    .replace(Regex("""\s+"""), " ")
+                    .trim()
+                    .trimEnd(',')
+                    .lowercase(Locale.ROOT)
+                    .removeSuffix(" for")
+                    .ifBlank { "a file" }
+            return Posted(unit, what, WORKISH.containsMatchIn(low))
+        }
+        NOTES.find(text)?.let { m -> return Posted(MessageReader.unitIn(spaced(m.groupValues[1].lowercase(Locale.ROOT)), units) ?: m.groupValues[1].uppercase(Locale.ROOT), "notes", false) }
+        return null
+    }
+
+    private fun sentAt(line: MessageReader.Line, now: ZonedDateTime): LocalDateTime =
+        Instant.ofEpochMilli(line.at).atZone(now.zone).toLocalDateTime()
+}
