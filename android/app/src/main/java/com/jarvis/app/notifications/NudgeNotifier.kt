@@ -46,6 +46,9 @@ object NudgeNotifier {
             "CAT_AT_RISK" to "Revision gap",
         )
 
+    /** Said without a sound, a buzz or the page — on the phone and on the wrist alike. */
+    val SILENT = setOf("SLEEP_NOW")
+
     fun show(context: Context, id: String, action: String, reasons: List<String>, urgent: Boolean) {
         if (
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -82,14 +85,18 @@ object NudgeNotifier {
             )
         val body = reasons.take(2).joinToString("; ").replaceFirstChar { it.uppercase() }
         val title = TITLES[action] ?: action.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+        // A night nag is a banner on the screen he is looking at — no sound, no buzz, never the page: the
+        // screen can be lit with nobody looking (2026-10-01, a "never" timeout and an alarm-stream chime at 04:03).
+        val night = action in SILENT
+        val loud = urgent && !night
         val builder =
-            NotificationCompat.Builder(context, if (urgent) NotificationChannels.URGENT else NotificationChannels.JARVIS)
+            NotificationCompat.Builder(context, when { night -> NotificationChannels.NIGHT; loud -> NotificationChannels.URGENT; else -> NotificationChannels.JARVIS })
                 .setSmallIcon(R.drawable.ic_stat_jarvis)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setCategory(if (urgent) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
+                .setCategory(if (loud) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
                 // The shade forgets it when the screen does: a bedtime nag is not
@@ -99,7 +106,7 @@ object NudgeNotifier {
                 .setDeleteIntent(dismiss)
                 .addAction(0, "Dismiss", dismiss)
         // An urgent thing takes the screen with the chime.
-        val page = if (urgent) AlarmActivity.nudgeIntent(context, id, title, body) else null
+        val page = if (loud) AlarmActivity.nudgeIntent(context, id, title, body) else null
         if (page != null) {
             builder.setFullScreenIntent(
                 PendingIntent.getActivity(context, ("nudge-page:$id").hashCode(), page, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),

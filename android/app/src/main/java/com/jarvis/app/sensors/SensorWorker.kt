@@ -451,8 +451,9 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         )
         if (pushed) {
             NudgeNotifier.show(applicationContext, decision.id, decision.action, decision.reasons, decision.urgent)
-            // The wrist hears what the phone says (the wake alarm buzzes it on its own).
-            if (decision.action != "WAKE_UP") {
+            // The wrist hears what the phone says (the wake alarm buzzes it on its own); a night nag stays off the
+            // wrist of someone who may be asleep.
+            if (decision.action != "WAKE_UP" && decision.action !in NudgeNotifier.SILENT) {
                 runCatching { container.watch.tell(NudgeNotifier.TITLES[decision.action] ?: decision.action, decision.reasons.firstOrNull().orEmpty()) }
             }
             EventLog.record(db, EventType.JARVIS_SPOKE, decision.id, mapOf("action" to decision.action, "urgent" to decision.urgent, "attention" to policy.attentionName, "why" to nudgeVerdict?.reason), at = nowMs)

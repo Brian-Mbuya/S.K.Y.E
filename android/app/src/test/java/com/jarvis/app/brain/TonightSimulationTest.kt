@@ -150,6 +150,32 @@ class TonightSimulationTest {
         assertTrue(LocalJarvis.propose(situation(at(thursday, 2, 20), LocalTime.of(8, 0), screenOn = true)).any { it.action == "SLEEP_NOW" })
     }
 
+    /**
+     * 04:03, inside the night his 08:00 alarm ends: the bedtime is that night's 02:00 — not tonight's 23:45
+     * (Friday's 07:00 class) read back as "Bedtime was 23:45 — 258 min ago", as the phone said it.
+     */
+    @Test
+    fun `at 04 03 the night is still last night's`() {
+        val now = at(thursday, 4, 3)
+        val wake = RoutinePlanner.wakeTime(after, slots, thursday, zone, alarms[thursday])
+        val night = RoutinePlanner.nightOf(now.toLocalDateTime(), wake)
+        assertEquals(wednesday, night)
+        assertEquals(LocalTime.of(2, 0), RoutinePlanner.bedtime(after, slots, night, zone, alarms))
+        assertEquals("up at 08:00: from then on the night is tonight's", thursday, RoutinePlanner.nightOf(at(thursday, 8, 0).toLocalDateTime(), wake))
+        assertEquals("no wake known: 04:00 divides them", thursday, RoutinePlanner.nightOf(now.toLocalDateTime(), null))
+        assertEquals(wednesday, RoutinePlanner.nightOf(at(thursday, 3, 59).toLocalDateTime(), null))
+        val said = LocalJarvis.propose(situation(now, LocalTime.of(8, 0), screenOn = true)).single { it.action == "SLEEP_NOW" }
+        assertTrue(said.reasons.first(), said.reasons.first().startsWith("Bedtime was 02:00 — 123 min ago."))
+    }
+
+    @Test
+    fun `a screen gone dark is a phone put down - no sleep nag`() {
+        val now = at(thursday, 2, 50)
+        // Dark two minutes: the old rule still counted it lit for five.
+        val dark = situation(now, LocalTime.of(8, 0), screenOn = false).copy(lastInteractiveAt = now.minusMinutes(2).toInstant().toEpochMilli())
+        assertTrue(LocalJarvis.propose(dark).none { it.action == "SLEEP_NOW" })
+    }
+
     @Test
     fun `a free morning never nags him awake, a class morning does`() {
         assertFalse("Saturday: no alarm, no class", RoutinePlanner.wakeFirm(after, slots, saturday, zone))
