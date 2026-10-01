@@ -151,6 +151,12 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     outcome = "adjusted", at = nowMs,
                 )
             }
+            // His chats read again with the 2026-10-01 rules, once: what slipped and is still ahead lands now.
+            if (!prefs.getBoolean(CHAT_REREAD_KEY, false)) {
+                val caught = runCatching { com.jarvis.app.brain.MessageIntake.catchUp(applicationContext as com.jarvis.app.JarvisApp, nowMs) }.getOrDefault(emptyList())
+                prefs.edit().putBoolean(CHAT_REREAD_KEY, true).apply()
+                EventLog.record(container.database, EventType.MESSAGE_READ, "reread:2026-10-01", mapOf("caught" to caught.joinToString(" · ").take(400)), outcome = "reread", at = nowMs)
+            }
         }
     }
 
@@ -780,6 +786,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
     companion object {
         const val TAG = "jarvis.sensors"
+        /** The one catch-up read of his chats with the 2026-10-01 rules. */
+        private const val CHAT_REREAD_KEY = "chat_reread_2026_10_01"
         private const val PERIODIC = "jarvis-sensors"
         private const val ONE_SHOT = "jarvis-sensors-now"
         private const val ONE_SHOT_AGAIN = "jarvis-sensors-again"

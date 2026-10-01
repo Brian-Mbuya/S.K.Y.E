@@ -58,8 +58,13 @@ object MessageReader {
 
     private val COUNT = Regex("""\s*\(\d+ messages?\)\s*""")
     private val SENDER_IN_TEXT = Regex("""^\s*~?[\s  ]*([^:\n]{1,40}?)\s*:\s+(.+)$""", RegexOption.DOT_MATCHES_ALL)
-    /** WhatsApp's labels where a name should be: "Mentioned all", "↳ You got a reply", "3 new messages". */
-    private val NOT_A_SENDER = Regex("""^(?:↳.*|mentioned (?:all|you|your group|everyone)|you got a reply|replied to you|\d+ new messages?)$""", RegexOption.IGNORE_CASE)
+    /**
+     * WhatsApp's labels where a name should be: "Mentioned all", "📣 Mentioned you", "⤷ You got a reply",
+     * "3 new messages" — with or without the mark before them (2026-10-01: "⤷" and "📣" slipped past, and
+     * "⤷ You got a reply" became the sender of every reply to him).
+     */
+    private val NOT_A_SENDER =
+        Regex("""^(?:[↳⤷].*|[^\p{L}\p{N}]*(?:mentioned (?:all|you|your group|everyone)|you got a reply|replied to you|\d+ new messages?))$""", RegexOption.IGNORE_CASE)
 
     /**
      * One line from what a notification says. WhatsApp titles a group message
@@ -140,9 +145,13 @@ object MessageReader {
         return t.length <= 120 && QUESTION_START.containsMatchIn(t.lowercase(Locale.ROOT))
     }
 
-    /** He is spoken to: "@Brian", "Brian," — a group question only needs an answer then. */
+    /**
+     * He is spoken to: "@Brian", "Brian," — a group question only needs an answer then. WhatsApp writes a
+     * mention as "@⁨Brian⁩", the name between isolate marks; they are dropped first (2026-10-01: every
+     * @-mention of him had read as not naming him).
+     */
     fun addressesHim(text: String, names: Set<String>): Boolean {
-        val low = text.lowercase(Locale.ROOT)
+        val low = text.replace(Regex("[⁦-⁩]"), "").lowercase(Locale.ROOT)
         return names.any { n -> n.isNotBlank() && Regex("""(^|[@\s,])${Regex.escape(n.lowercase(Locale.ROOT))}\b""").containsMatchIn(low) }
     }
 

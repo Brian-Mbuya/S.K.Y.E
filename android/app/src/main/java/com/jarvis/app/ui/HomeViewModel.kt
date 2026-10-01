@@ -582,22 +582,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val dayName = "${date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)} ${date.dayOfMonth} ${date.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)}"
         _state.value = _state.value.copy(toast = "${c.unit} ${c.label}: due $dayName. Jarvis will remind you.")
         viewModelScope.launch {
-            val db = container.database
-            val zone = ZoneId.systemDefault()
-            val courses = runCatching { db.academicDao().courses() }.getOrDefault(emptyList())
-            val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
-            val courseId = courses.firstOrNull { it.code.equals(c.unit, ignoreCase = true) }?.id ?: slots.firstOrNull { it.courseCode.equals(c.unit, ignoreCase = true) }?.courseId
-            val kind = if (c.isCat) "CAT" else "assignment"
-            if (courseId != null) {
-                container.outbox.queueAssessment(com.jarvis.app.data.remote.AssessmentCreate(courseId = courseId, kind = kind, title = c.title, assessmentDate = date.toString(), notes = c.brief.take(200)))
-            }
-            // Here at once, Dell or no Dell; the Dell's own copy replaces it at the next sync.
-            runCatching { db.academicDao().putAssessments(listOf(com.jarvis.app.data.local.CachedAssessment("local:${c.taskId}", c.unit, kind, c.title, date.toString(), null, null))) }
-            for (at in com.jarvis.app.brain.CourseworkBook.reminderMoments(date.atTime(23, 59), java.time.LocalDateTime.now())) {
-                val words = if (at.toLocalDate() == date) "${c.title} is due today" else "${c.title} is due tomorrow"
-                runCatching { LocalReminders.add(container, container.appContext, words, at.atZone(zone)) }
-            }
-            EventLog.record(db, EventType.TASK_CREATED, c.taskId, mapOf("due" to date.toString(), "what" to "coursework_due"), outcome = "dated")
+            // The same path a message's due date takes ([com.jarvis.app.brain.CourseworkDue]).
+            runCatching { com.jarvis.app.brain.CourseworkDue.attach(container.appContext as com.jarvis.app.JarvisApp, c, date.atTime(23, 59), "set on the home screen") }
             drainOutbox()
             readAndRender(ZonedDateTime.now())
         }
