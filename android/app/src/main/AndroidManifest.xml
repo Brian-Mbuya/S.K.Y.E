@@ -78,6 +78,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Jarvis">
 
+        <!-- The on-phone brain may run on the GPU when its OpenCL driver is there (2026-10-07). -->
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -60,6 +60,16 @@ class SimReceiver : BroadcastReceiver() {
                         SensorWorker.enqueue(app)
                         Log.i(TAG, "worker enqueued")
                     }
+                    "ask" -> {
+                        // The on-phone brain, timed: --es text "what's next?"
+                        // Off the broadcast's 60-second clock: a cold model can take longer than that.
+                        val text = intent.getStringExtra("text") ?: return@launch
+                        app.container.scope.launch {
+                            val t0 = System.currentTimeMillis()
+                            val turn = runCatching { app.container.mind.turn(text) }
+                            Log.i(TAG, "ask in ${System.currentTimeMillis() - t0} ms on ${app.container.brainModel.backend}: ${turn.getOrNull()?.decision ?: turn.exceptionOrNull()} → ${turn.getOrNull()?.result?.message}")
+                        }
+                    }
                     "message" -> {
                         val title = intent.getStringExtra("title") ?: "Group"
                         val text = intent.getStringExtra("text") ?: return@launch

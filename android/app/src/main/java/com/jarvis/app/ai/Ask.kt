@@ -1,0 +1,35 @@
+package com.jarvis.app.ai
+
+import com.jarvis.app.capture.Capture
+import com.jarvis.app.capture.CaptureKind
+
+/**
+ * Which words go to the on-phone brain and which stay with the rules (2026-10-07). The rules
+ * keep what they already do well and instantly: commands, a reminder with a time, a deadline
+ * with a unit and a date. A question, or a request the parser cannot pin down, goes to the
+ * brain. "Remember …" is kept without the model at all.
+ */
+object Ask {
+    private val QUESTION_START =
+        Regex(
+            """^(what|what's|whats|when|where|who|whom|whose|why|how|which|should|shall|can|could|would|will|do|does|did|is|are|am|was|were|have|has|tell me|explain|help|summari[sz]e|plan|suggest|give me|show me|any|jarvis|hey jarvis|ok jarvis|nisaidie|ni nini|niko na)\b""",
+            RegexOption.IGNORE_CASE,
+        )
+    private val REMEMBER = Regex("""^(?:jarvis[, ]+)?(?:please\s+)?remember(?:\s+that)?\s+(.{3,200})$""", RegexOption.IGNORE_CASE)
+
+    /** "remember that I don't gym on Fridays" → "I don't gym on Fridays"; null for anything else. */
+    fun remember(text: String): String? = REMEMBER.find(text.trim())?.groupValues?.get(1)?.trim()?.removeSuffix(".")
+
+    /** Whether [text] is for the brain rather than the capture parser. */
+    fun isForBrain(text: String, capture: Capture?): Boolean {
+        val t = text.trim()
+        if (t.isEmpty()) return false
+        // What the parser pins down exactly stays with it: no model between him and his alarm.
+        if (capture != null) {
+            if (capture.kind == CaptureKind.REMINDER && capture.time != null && !t.endsWith("?")) return false
+            if (capture.kind == CaptureKind.DEADLINE && capture.unitCode != null && capture.date != null && !t.endsWith("?")) return false
+            if (capture.kind == CaptureKind.REMOVE) return false
+        }
+        return t.endsWith("?") || QUESTION_START.containsMatchIn(t)
+    }
+}

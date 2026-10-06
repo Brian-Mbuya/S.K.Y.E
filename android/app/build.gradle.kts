@@ -52,6 +52,8 @@ android {
             versionNameSuffix = "-debug"
         }
         release {
+            // His phone is arm64; the brain's native library for x86_64 (the emulator) would add 25 MB to every OTA.
+            ndk { abiFilters += "arm64-v8a" }
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
             proguardFiles(
@@ -64,9 +66,6 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-    kotlinOptions {
-        jvmTarget = "17"
     }
     buildFeatures {
         compose = true
@@ -82,6 +81,12 @@ android {
     sourceSets.getByName("debug").assets.srcDir("$projectDir/schemas")
     // On the phone the helper reads them from the test APK's own assets.
     sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }
 
 // Room writes each version's schema here (app/schemas/<db>/<version>.json), kept in the
@@ -142,4 +147,7 @@ dependencies {
     // Activity Recognition (still/walking/vehicle) so movement is OBSERVED, not
     // inferred (§25). Guarded — the app still runs where Play Services is absent.
     implementation(libs.play.services.location)
+    // The on-phone brain (2026-10-07): LiteRT-LM runs a small language model on the phone itself,
+    // so Jarvis can talk and act with no Dell and no internet. Nothing else here can run a model.
+    implementation(libs.litertlm.android)
 }
