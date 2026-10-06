@@ -111,6 +111,26 @@ class AppContainer(context: Context) {
         )
     }
 
+    /** What the on-phone brain keeps: the facts he told it, and the last exchanges (2026-10-07). */
+    val notebook = com.jarvis.app.ai.Notebook(java.io.File(context.applicationContext.filesDir, "brain"))
+
+    /** The small language model on the phone, loaded on first question, let go when idle. */
+    val brainModel: com.jarvis.app.ai.OnPhoneModel by lazy { com.jarvis.app.ai.OnPhoneModel(appContext, scope) }
+
+    /**
+     * The same seam with the on-phone model plugged in (2026-10-07): his questions and
+     * free-form asks. Commands still go to the rules first, and every act still goes through
+     * [executor]. [reasoning] stays model-free for the capture bar's ordinary saves.
+     */
+    val mind: com.jarvis.app.reasoning.Reasoning by lazy {
+        com.jarvis.app.reasoning.Reasoning(
+            context = { _ -> kotlinx.serialization.json.JsonObject(emptyMap()) },
+            registry = com.jarvis.app.reasoning.JarvisTools,
+            executor = executor,
+            provider = com.jarvis.app.ai.PhoneMind(appContext as com.jarvis.app.JarvisApp, brainModel) { executor },
+        )
+    }
+
     private val json = Json { ignoreUnknownKeys = true }
 
     // Nothing here waits on a model any more, but a timetable PDF upload over

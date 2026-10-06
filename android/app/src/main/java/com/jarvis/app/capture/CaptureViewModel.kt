@@ -29,6 +29,14 @@ data class CaptureUiState(
     val parse: Capture? = null,
     /** "Deadline saved" — shown briefly, then cleared. */
     val saved: String? = null,
+    /** What he asked the on-phone brain, while it thinks and after it answers. */
+    val asked: String? = null,
+    /** The brain is working on [asked]. */
+    val thinking: Boolean = false,
+    /** The brain's answer, kept on screen until he closes it or asks again. */
+    val answer: String? = null,
+    /** An act the brain proposed, waiting for his yes: the executor's token, never the model's. */
+    val confirmToken: String? = null,
 )
 
 /**
@@ -56,6 +64,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun onTextChange(value: String) {
+        if (_state.value.text.isEmpty() && value.isNotEmpty()) container.brainModel.warm()
         _state.value = _state.value.copy(text = value, saved = null)
         reparse()
     }
@@ -67,20 +76,73 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun commit(context: Context) {
-        val capture = _state.value.parse ?: return
-        val text = _state.value.text
+        val text = _state.value.text.trim()
+        if (text.isEmpty() || _state.value.thinking) return
+        val capture = _state.value.parse
         viewModelScope.launch {
             // A command ("open whatsapp", "timer 20", "what's next") is done, not saved —
-            // through the seam: the rules, then the executor, no model. Anything else, or an
-            // "open" that names no app, is captured as before.
-            val label =
-                withContext(Dispatchers.IO) {
-                    val result = runCatching { container.reasoning.turn(text) }.getOrNull()?.result
-                    if (result == null || result.status == com.jarvis.app.reasoning.ToolResult.Status.NOT_A_TOOL) save(capture, context) else result.message
-                }
+            // through the seam: the rules, then the executor, no model.
+            val rules =
+                withContext(Dispatchers.IO) { runCatching { container.reasoning.turn(text) }.getOrNull()?.result }
+            if (rules != null && rules.status != com.jarvis.app.reasoning.ToolResult.Status.NOT_A_TOOL) {
+                _state.value = CaptureUiState(saved = rules.message)
+                return@launch
+            }
+            // "Remember that …" is kept as said: no model needed to write a note down.
+            com.jarvis.app.ai.Ask.remember(text)?.let { fact ->
+                val n = withContext(Dispatchers.IO) { container.notebook.remember(fact) }
+                _state.value = CaptureUiState(saved = "Noted — ${n.text}")
+                return@launch
+            }
+            // A question, or an ask the parser can't pin down, goes to the brain on the phone.
+            if (com.jarvis.app.ai.Ask.isForBrain(text, capture) && container.brainModel.present) {
+                ask(text)
+                return@launch
+            }
+            val c = capture ?: return@launch
+            val label = withContext(Dispatchers.IO) { save(c, context) }
             _state.value = CaptureUiState(saved = label)
         }
     }
+
+    /** Hand [text] to the on-phone brain and keep its answer on screen. */
+    private suspend fun ask(text: String) {
+        _state.value = CaptureUiState(asked = text, thinking = true)
+        val turn = withContext(Dispatchers.IO) { runCatching { container.mind.turn(text) } }
+        val out = turn.getOrNull()
+        val answer =
+            when {
+                out == null -> "My brain hit a snag (${turn.exceptionOrNull()?.javaClass?.simpleName}). Try again in a moment."
+                out.decision is com.jarvis.app.reasoning.Decision.Respond -> (out.decision as com.jarvis.app.reasoning.Decision.Respond).text
+                out.result != null -> out.result!!.message
+                else -> out.decision?.let { describe(it) } ?: "I'm not sure."
+            }
+        val token = out?.result?.takeIf { it.status == com.jarvis.app.reasoning.ToolResult.Status.NEEDS_CONFIRMATION }?.token
+        _state.value = CaptureUiState(asked = text, answer = answer, confirmToken = token)
+    }
+
+    /** His yes to what the brain proposed: run it, as his act, through the executor. */
+    fun confirm() {
+        val token = _state.value.confirmToken ?: return
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { container.executor.confirm(token) }
+            _state.value = _state.value.copy(answer = r.message, confirmToken = null)
+        }
+    }
+
+    /** Close the answer card. */
+    fun dismissAnswer() {
+        _state.value = _state.value.copy(asked = null, answer = null, confirmToken = null, thinking = false)
+    }
+
+    private fun describe(d: com.jarvis.app.reasoning.Decision): String =
+        when (d) {
+            is com.jarvis.app.reasoning.Decision.Clarify -> d.question
+            is com.jarvis.app.reasoning.Decision.NoOp -> d.reason
+            is com.jarvis.app.reasoning.Decision.Refuse -> d.reason
+            is com.jarvis.app.reasoning.Decision.Uncertain -> "Not sure: ${d.what}"
+            else -> d.toString()
+        }
 
     private suspend fun save(capture: Capture, context: Context): String {
         // A pasted class-group message carries real events — read it into the

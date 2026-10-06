@@ -34,6 +34,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.style.TextAlign
 import com.jarvis.app.ui.theme.JarvisColors
 import kotlinx.coroutines.delay
@@ -65,6 +68,7 @@ fun CaptureBar(vm: CaptureViewModel) {
             .imePadding()
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
+        if (state.asked != null) AnswerCard(state, onYes = vm::confirm, onClose = vm::dismissAnswer)
         Row(
             Modifier.fillMaxWidth().height(20.dp).padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -108,7 +112,7 @@ fun CaptureBar(vm: CaptureViewModel) {
             Text("›", color = JarvisColors.Accent, fontSize = 18.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, modifier = Modifier.padding(end = 8.dp))
             Box(Modifier.weight(1f)) {
                 if (state.text.isEmpty()) {
-                    Text("Tell Jarvis…", color = JarvisColors.TextFaint, fontSize = 15.sp)
+                    Text("Ask or tell Jarvis…", color = JarvisColors.TextFaint, fontSize = 15.sp)
                 }
                 BasicTextField(
                     value = state.text,
@@ -122,7 +126,7 @@ fun CaptureBar(vm: CaptureViewModel) {
                 )
             }
             Spacer(Modifier.width(8.dp))
-            val live = state.parse != null
+            val live = state.text.isNotBlank() && !state.thinking
             Box(
                 Modifier.size(38.dp)
                     .clip(RoundedCornerShape(3.dp))
@@ -135,6 +139,64 @@ fun CaptureBar(vm: CaptureViewModel) {
                     color = if (live) JarvisColors.OnAccent else JarvisColors.TextFaint,
                     fontSize = 19.sp,
                     textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The on-phone brain's answer (2026-10-07): what he asked in faint type, the answer under it,
+ * and a "Yes" only when the executor holds an act for his say-so. Stays until closed.
+ */
+@Composable
+private fun AnswerCard(state: CaptureUiState, onYes: () -> Unit, onClose: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(JarvisColors.Surface)
+            .border(1.dp, JarvisColors.Hairline, RoundedCornerShape(3.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                state.asked.orEmpty(),
+                color = JarvisColors.TextFaint,
+                fontSize = 12.sp,
+                maxLines = 2,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "×",
+                color = JarvisColors.TextFaint,
+                fontSize = 18.sp,
+                modifier = Modifier.clickable(onClick = onClose).padding(start = 12.dp),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        if (state.thinking) {
+            Text("Thinking…", color = JarvisColors.Accent, fontSize = 14.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data)
+        } else {
+            Text(
+                state.answer.orEmpty(),
+                color = JarvisColors.Text,
+                fontSize = 15.sp,
+                fontFamily = com.jarvis.app.ui.theme.JarvisType.Words,
+                modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+            )
+            if (state.confirmToken != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Yes, do it",
+                    color = JarvisColors.OnAccent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier =
+                        Modifier.clip(RoundedCornerShape(3.dp))
+                            .background(JarvisColors.Accent)
+                            .clickable(onClick = onYes)
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
                 )
             }
         }

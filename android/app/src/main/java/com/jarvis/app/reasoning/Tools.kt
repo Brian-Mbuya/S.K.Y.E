@@ -163,7 +163,42 @@ object JarvisTools : ToolRegistry {
                 listOf(ArgSpec("change_id", ArgType.ID, "the change's id")),
                 Tier.WRITE, confirm = true, audit = AUDIT, idempotentOn = listOf("change_id"), dedupeMs = 60_000L,
             ),
+            // The on-phone brain's tools (2026-10-07): what an assistant needs that the closed
+            // command list never had — tasks, a notebook, his messages, and the web.
+            ToolSpec(
+                "add_task", "Add a task to his list (something to do, no fixed time).",
+                listOf(ArgSpec("title", ArgType.TEXT, "the task, in a few words", maxLength = 120)),
+                Tier.WRITE, confirm = true, audit = AUDIT, idempotentOn = listOf("title"), dedupeMs = 10 * 60_000L,
+            ),
+            ToolSpec(
+                "complete_task", "Tick off one of his open tasks.",
+                listOf(ArgSpec("title", ArgType.TEXT, "words from the task's title", maxLength = 120)),
+                Tier.WRITE, confirm = true, audit = AUDIT, idempotentOn = listOf("title"), dedupeMs = 60_000L,
+            ),
+            ToolSpec(
+                "remember", "Keep a fact or preference he states, so Jarvis knows it from now on.",
+                listOf(ArgSpec("fact", ArgType.TEXT, "the fact, in his words", maxLength = 200)),
+                Tier.WRITE, confirm = false, audit = AUDIT, idempotentOn = listOf("fact"), dedupeMs = 60_000L, undo = "forget",
+            ),
+            ToolSpec(
+                "forget", "Drop a fact Jarvis was told to remember.",
+                listOf(ArgSpec("what", ArgType.TEXT, "words from the fact", maxLength = 120)),
+                Tier.WRITE, confirm = true, audit = AUDIT, idempotentOn = listOf("what"), dedupeMs = 60_000L,
+            ),
+            ToolSpec(
+                "search_messages", "Read his recent WhatsApp/SMS/e-mail notifications that match some words (last 4 days).",
+                listOf(ArgSpec("query", ArgType.TEXT, "a name, group or topic", maxLength = 60)),
+                Tier.READ, confirm = false, audit = AUDIT,
+            ),
+            ToolSpec(
+                "web_lookup", "Look something up on the internet (Wikipedia and DuckDuckGo). General knowledge only.",
+                listOf(ArgSpec("query", ArgType.TEXT, "what to look up", maxLength = 80)),
+                Tier.READ, confirm = false, audit = AUDIT,
+            ),
         )
+
+    /** The tools whose output is someone else's words: a turn that reads one is capped at READ (Rule of Two). */
+    val UNTRUSTED_READS = setOf("search_messages", "web_lookup")
 
     override fun tools(): List<ToolSpec> = ALL
 

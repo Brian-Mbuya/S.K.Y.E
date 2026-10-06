@@ -290,6 +290,20 @@ re-litigate them:
   BE), the watch's packet length and requests, its CRC-16 checked before the ack. No oraimo, no photos
   step; a new week goes on by itself when linked. The JieLi photo-face and RCSP roads are not needed for
   the face. Don't send oraimo's `0x38` layout before a file (the watch goes silent).
+- **Jarvis has a brain on the phone (2026-10-07).** Brian: "a simple ai that can run independently on
+  the phone without being connected to the dell … that will stay on my phone." `ai/` plugs a
+  `ReasoningProvider` (`PhoneMind`) into the seam, backed by LiteRT-LM (`litertlm-android`, the only
+  runtime that runs a model on the phone; Kotlin 2.2.21 and Room 2.7.2 came with it) and
+  `qwen3_0_6b_mixed_int4.litertlm` (Apache-2.0, on the Mali GPU, ~10 s an answer on his TECNO; the
+  file sits in the app's external `files/models/jarvis-brain.litertlm`). This deliberately widens "no
+  LLM on any path a human waits on" for **his questions only**: alarms, reminders, plans and nags stay
+  deterministic, and so does everything the capture parser pins down. Order of a turn: the closed
+  commands → "remember …" kept as said → `Answers.direct` (next class, money, today, tomorrow, tasks,
+  deadlines read back exactly, no model) → web/messages looked up *for* the model (a 0.6B model
+  invents rather than calls a tool) → the model phrases from a `Briefing` of only the sections the
+  question needs. Every act still goes through `DeterministicExecutor`; a read of messages or the web
+  caps the turn at words (Rule of Two). It never leaves the phone, so it may read calendar titles,
+  money and health; `Boundary` still governs anything that would leave.
 - **Full Context Mode is ADR 0012, status *proposed* (2026-09-15).** Until Brian
   accepts it the 7D boundary is unchanged: no upload mode permits raw content.
   Do not widen `app/context/policy.py` ahead of that decision; when it is

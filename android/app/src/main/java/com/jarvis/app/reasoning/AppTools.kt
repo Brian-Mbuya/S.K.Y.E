@@ -59,6 +59,8 @@ class AppToolEffects(private val app: JarvisApp) : ToolEffects {
                 SensorWorker.enqueue(app)
                 ToolResult(ToolResult.Status.DONE, "Back to a question.")
             }
+            "add_task", "complete_task", "remember", "forget", "search_messages", "web_lookup" ->
+                com.jarvis.app.ai.BrainTools.perform(app, call)
             else -> ToolResult(ToolResult.Status.REFUSED, "Jarvis cannot do “${call.tool}” on this phone.")
         }
     }
