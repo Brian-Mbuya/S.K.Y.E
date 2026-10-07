@@ -39,10 +39,21 @@ object PlaceKinds {
         listOf(
             Regex("""\blibrary\b""") to "LIBRARY",
             Regex("""\b(gym|gymnasium|fitness|health club|crossfit)\b""") to "GYM",
+            // A church (2026-10-07): "PCEA Chuka Parish" was filed under its own name, so the weekly
+            // Church block (place CHURCH) never matched where he stood. After the gym: "Iron Temple Gym".
+            Regex("""\b(church|parish|cathedral|chapel|mosque|masjid|temple|sanctuary|pcea|ack|sda|catholic|aipca|tabernacle|ministries)\b""") to "CHURCH",
             Regex("""\b(hostel|hostels|halls of residence)\b""") to "HOSTEL",
             Regex("""\b(university|college|campus|polytechnic|institute of|school of)\b""") to "CAMPUS",
-            Regex("""\b(market|supermarket|mall|shopping|stage|bus park|bus station|matatu|cbd|town centre|town center|plaza|arcade|bank)\b""") to "TOWN",
+            // The market is its own kind, inside the town area (PlaceAreas): errands are done there.
+            Regex("""\b(market|supermarket|mall|shopping|naivas|quickmart|carrefour|magunas|chandarana|tuskys|shop|duka)\b""") to "MARKET",
+            Regex("""\b(stage|bus park|bus station|matatu|cbd|town centre|town center|plaza|arcade|bank)\b""") to "TOWN",
         )
+
+    /** The kind a name says ("PCEA_CHUKA_PARISH" → CHURCH), or null when it says none. */
+    fun kindOfName(name: String): String? {
+        val words = name.replace('_', ' ').lowercase(Locale.ROOT)
+        return KINDS.firstOrNull { (re, _) -> re.containsMatchIn(words) }?.second
+    }
 
     fun classify(g: Geocoded): Guess {
         val poi = listOfNotNull(g.premises, g.feature).map { it.trim() }.firstOrNull { isName(it, g) }

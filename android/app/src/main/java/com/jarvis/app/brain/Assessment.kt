@@ -39,7 +39,11 @@ enum class SleepState { AWAKE, WAKE_CANDIDATE, SLEEP_CANDIDATE, ASLEEP }
 enum class Activity { IN_CLASS, TRAVELLING, EXERCISING, STUDYING, RESTING, SLEEPING, UNKNOWN }
 
 /** Whether Jarvis should feel free to interrupt right now. */
-enum class Availability { AVAILABLE, OCCUPIED, DO_NOT_DISTURB }
+/**
+ * [UNKNOWN] (2026-10-07): Jarvis cannot read what he is doing. It used to be AVAILABLE, and the
+ * planner took "no idea" for "free" — at church, with no class state, he read as free to revise.
+ */
+enum class Availability { AVAILABLE, OCCUPIED, DO_NOT_DISTURB, UNKNOWN }
 
 /** The read on the current moment — the fused "what is happening". */
 data class Assessment(
@@ -87,6 +91,8 @@ data class Perception(
     val observedMotion: Movement? = null,
     /** When that transition was received — the state holds from then until the next one. */
     val observedMotionAt: Long? = null,
+    /** A weekly commitment the clock is inside, or one he is still at after it ended ("Church occupies this period"). */
+    val commitment: String? = null,
 )
 
 object Assessor {
@@ -107,7 +113,7 @@ object Assessor {
         val movement = movement(p, nowMs, hrFresh, idleMin)
         val sleep = sleep(p, t, night, atRest, idleMin, movement, hrFresh)
         val activity = activity(p, movement, sleep, night)
-        val availability = availability(activity, sleep)
+        val availability = availability(activity, sleep, p.commitment, atRest)
         return Assessment(movement, sleep, activity, availability)
     }
 
@@ -232,14 +238,19 @@ object Assessor {
         return Assessed(Activity.UNKNOWN, 0.2, Provenance.INFERRED, emptyList())
     }
 
-    private fun availability(activity: Assessed<Activity>, sleep: Assessed<SleepState>): Assessed<Availability> {
+    private fun availability(activity: Assessed<Activity>, sleep: Assessed<SleepState>, commitment: String?, atRest: Boolean): Assessed<Availability> {
         if (sleep.value == SleepState.ASLEEP) {
             return Assessed(Availability.DO_NOT_DISTURB, sleep.confidence, Provenance.INFERRED, listOf("looks asleep"))
         }
         return when (activity.value) {
             Activity.IN_CLASS, Activity.EXERCISING, Activity.TRAVELLING ->
                 Assessed(Availability.OCCUPIED, activity.confidence, activity.basis, listOf(activity.value.name.lowercase().replace('_', ' ')))
-            else -> Assessed(Availability.AVAILABLE, 0.6, Provenance.INFERRED, emptyList())
+            // His own commitment holds him even when no sensor can say what he is doing there.
+            else ->
+                if (commitment != null) Assessed(Availability.OCCUPIED, 0.7, Provenance.INFERRED, listOf(commitment))
+                // At home, awake, nothing holding him: free. Anywhere else, not knowing is not free.
+                else if (activity.value == Activity.UNKNOWN && !atRest) Assessed(Availability.UNKNOWN, 0.3, Provenance.INFERRED, listOf("no read on what he is doing"))
+                else Assessed(Availability.AVAILABLE, 0.6, Provenance.INFERRED, emptyList())
         }
     }
 

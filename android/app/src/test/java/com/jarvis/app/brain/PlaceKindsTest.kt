@@ -13,7 +13,8 @@ class PlaceKindsTest {
         val g = PlaceKinds.classify(Geocoded(feature = "Chuka University Library", locality = "Chuka"))
         assertEquals(PlaceKinds.Guess("Chuka University Library", "LIBRARY", true), g)
         assertEquals("GYM", PlaceKinds.classify(Geocoded(feature = "Iron Temple Gym", locality = "Chuka")).category)
-        assertEquals("TOWN", PlaceKinds.classify(Geocoded(feature = "Naivas Supermarket Chuka", locality = "Chuka")).category)
+        // The market is its own kind now, inside the town area (2026-10-07).
+        assertEquals("MARKET", PlaceKinds.classify(Geocoded(feature = "Naivas Supermarket Chuka", locality = "Chuka")).category)
         assertEquals("CAMPUS", PlaceKinds.classify(Geocoded(feature = "Chuka University", locality = "Chuka")).category)
     }
 
@@ -23,7 +24,8 @@ class PlaceKindsTest {
         assertTrue(g.confident)
         assertNull(g.category)
         assertEquals("STARWOODS_GARDEN", PlaceKinds.placeOf(g))
-        assertEquals("PCEA_CHUKA_PARISH", PlaceKinds.placeOf(PlaceKinds.classify(Geocoded(feature = "PCEA Chuka Parish", locality = "Chuka"))))
+        // A church is a kind now (2026-10-07), so it matches his weekly Church block.
+        assertEquals("CHURCH", PlaceKinds.placeOf(PlaceKinds.classify(Geocoded(feature = "PCEA Chuka Parish", locality = "Chuka"))))
     }
 
     @Test

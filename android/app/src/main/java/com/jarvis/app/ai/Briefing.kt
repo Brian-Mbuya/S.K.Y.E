@@ -81,11 +81,24 @@ object Briefing {
 
     private inline fun section(block: () -> String?): String? = runCatching(block).getOrNull()
 
+    /** "At church: no revision, gym or errands here." — what the place he is at rules out. */
+    private object PlaceCapabilitiesLine {
+        fun of(kind: String): String? {
+            val no =
+                listOf(com.jarvis.app.brain.Doing.STUDY to "revision", com.jarvis.app.brain.Doing.GYM to "gym", com.jarvis.app.brain.Doing.ERRANDS to "errands")
+                    .filter { (d, _) -> com.jarvis.app.brain.PlaceCapabilities.forbids(kind, d) }
+                    .map { it.second }
+            return if (no.isEmpty()) null else "At ${kind.lowercase().replace('_', ' ')}: no ${no.joinToString(", ")} here."
+        }
+    }
+
     private fun now(ctx: JarvisContext): String {
         val parts = mutableListOf("Now: ${ctx.now.format(DAY)}, ${ctx.now.format(HM)}.")
         ctx.place?.let { parts += "He is at ${it.lowercase().replace('_', ' ')}." }
         val a = ctx.assessment
         parts += "Jarvis reads him as ${a.activity.value.name.lowercase().replace('_', ' ')}, ${a.availability.value.name.lowercase().replace('_', ' ')}."
+        ctx.situation?.occupiedBy?.let { parts += "Right now: $it." }
+        ctx.situation?.placeKind?.let { k -> PlaceCapabilitiesLine.of(k)?.let { parts += it } }
         ctx.battery?.let { parts += "Phone battery ${it.pct}%${if (it.charging) ", charging" else ""}." }
         ctx.screenOnMinutes?.let { parts += "Screen on $it min today." }
         return parts.joinToString(" ")

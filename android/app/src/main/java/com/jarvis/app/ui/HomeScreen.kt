@@ -1131,7 +1131,7 @@ private fun NewPlaceCard(place: NewPlace, onName: (String) -> Unit, onDecline: (
     }
 }
 
-private val PLACE_NAMES = listOf("HOME", "HOSTEL", "CAMPUS", "LIBRARY", "GYM", "TOWN", "LECTURE_HALL")
+private val PLACE_NAMES = listOf("HOME", "HOSTEL", "CAMPUS", "LIBRARY", "GYM", "TOWN", "LECTURE_HALL", "MARKET", "CHURCH")
 private val SKIP_REASONS = listOf("forgot", "busy", "too tired", "already done", "couldn't", "didn't want to")
 
 // --- sections -------------------------------------------------------------------------------

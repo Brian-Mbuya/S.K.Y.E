@@ -17,15 +17,25 @@ data class ResolvedPlace(val place: String, val basis: String, val at: Long)
 object PlaceAreas {
     val CAMPUS_PARTS = setOf("CAMPUS", "LECTURE_HALL", "LIBRARY")
 
-    /** The area a place belongs to: CAMPUS for the library and the halls, itself otherwise. */
-    fun area(place: String?): String? = place?.uppercase()?.let { if (it in CAMPUS_PARTS) "CAMPUS" else it }
+    /** The parts of town (2026-10-07): the market is in town, and goes to the Dell as town. */
+    val TOWN_PARTS = setOf("TOWN", "MARKET")
+
+    /** The area a place belongs to: CAMPUS for the library and the halls, TOWN for the market, itself otherwise. */
+    fun area(place: String?): String? =
+        place?.uppercase()?.let {
+            when (it) {
+                in CAMPUS_PARTS -> "CAMPUS"
+                in TOWN_PARTS -> "TOWN"
+                else -> it
+            }
+        }
 
     fun onCampus(place: String?): Boolean = area(place) == "CAMPUS"
 
     /** The Dell's closed place vocabulary (app/context/policy.py). A place he named himself goes as UNKNOWN. */
     val DELL_PLACES = setOf("HOME", "CAMPUS", "LECTURE_HALL", "LIBRARY", "HOSTEL", "GYM", "TOWN", "UNKNOWN")
 
-    fun forDell(place: String): String = place.uppercase().takeIf { it in DELL_PLACES } ?: "UNKNOWN"
+    fun forDell(place: String): String = place.uppercase().let { p -> if (p in TOWN_PARTS) "TOWN" else p.takeIf { it in DELL_PLACES } ?: "UNKNOWN" }
 
     /**
      * Minutes to walk between two parts of campus while the class venue's own

@@ -89,18 +89,21 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val com = commitments(now, nowMs)
         currentCoroutineContext().ensureActive()
         val inputs = dayInputs(now, nowMs, com)
-        val day = planDay(now, nowMs, sig, com, inputs)
+        // Situation before plan (2026-10-07, Milestone 1): where he is, what holds him and what
+        // just ended are read first, and the day is planned from them — not the other way round.
+        val cls = classes(now, nowMs, sig, com, inputs)
+        val situation = situation(now, nowMs, sig, com, inputs, cls)
+        currentCoroutineContext().ensureActive()
+        val day = planDay(now, nowMs, sig, com, inputs, situation)
         currentCoroutineContext().ensureActive()
         val money = money(now, nowMs)
-        val cls = classes(now, nowMs, sig, com, inputs)
-        currentCoroutineContext().ensureActive()
         val partial = partial(now, sig, com, inputs, day, money, cls)
         val said = interventions(now, nowMs, sig, com, inputs, day, money, cls, partial)
         currentCoroutineContext().ensureActive()
-        val read = understand(now, nowMs, sig, inputs, cls, partial, said, fresh)
+        val read = understand(now, nowMs, sig, inputs, cls, partial, said, fresh, situation)
         val ahead = predictions(now, nowMs, sig, com, inputs, cls, said)
         currentCoroutineContext().ensureActive()
-        return assemble(now, nowMs, sig, com, inputs, day, money, cls, said, read, ahead)
+        return assemble(now, nowMs, sig, com, inputs, day, money, cls, said, read, ahead, situation)
     }
 
     // --- phase 1: the signals ------------------------------------------------------------
@@ -258,7 +261,20 @@ class ContextEngine(private val container: AppContainer, private val appContext:
     )
 
     /** The planner's inputs, then today's plan, replanned around what already happened. No reads. */
-    private fun planDay(now: ZonedDateTime, nowMs: Long, sig: Signals, com: Commitments, inputs: DayInputs): Day {
+    /** The pre-plan situation: no reads, only what phases 1, 2, 3a and 5 already have. */
+    private fun situation(now: ZonedDateTime, nowMs: Long, sig: Signals, com: Commitments, inputs: DayInputs, cls: Classes): Situation =
+        SituationReader.read(
+            now = now,
+            place = sig.resolved?.place,
+            placeBasis = sig.resolved?.basis,
+            placeAtMs = sig.resolved?.at,
+            weekly = inputs.routine.weekly,
+            classes = runCatching { ScheduleEngine.today(com.todaySlots, now) }.getOrDefault(emptyList()),
+            classState = cls.nextClass?.state,
+            gymLive = inputs.session?.let { it.startedAt != null && it.endedAt == null && nowMs - it.startedAt!! in 0..Sessions.GYM_OPEN_MAX_MS } == true,
+        )
+
+    private fun planDay(now: ZonedDateTime, nowMs: Long, sig: Signals, com: Commitments, inputs: DayInputs, situation: Situation): Day {
         val today = now.toLocalDate()
         val routine = inputs.routine
         // Revision aims at the nearest dated assessment; with none near, at the coursework open
@@ -304,7 +320,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val dayEnd =
             (RoutinePlanner.windDown(routine, tonightBed) ?: tonightBed ?: routine.bedtimeLatest ?: LocalTime.of(22, 0))
                 .let { if (it < LocalTime.NOON) LocalTime.of(23, 59) else it }
-        val occupied = occupied(now, nowMs, sig, com, inputs)
+        val occupied = occupied(now, nowMs, sig, com, inputs) + SituationReader.occupied(situation)
         // Today's sittings, observed (study apps, a long library stay): a revision block
         // that was sat is done — the replan stops chasing it round the evening.
         val dayStartMs = today.atStartOfDay(now.zone).toInstant().toEpochMilli()
@@ -618,13 +634,14 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         partial: JarvisContext,
         said: Said,
         fresh: FreshSignals,
+        situation: Situation,
     ): Read {
         val db = container.database
         val observedMotion = runCatching { container.sensors.motion.first() }.getOrNull()
         // The same wake and bedtime the partial context already worked out, from the same inputs.
         val wake = partial.wake
         val bedtime = partial.bedtime
-        val assessment = assess(now, sig, inputs, cls, partial, said, wake, bedtime, observedMotion)
+        val assessment = assess(now, sig, inputs, cls, partial, said, wake, bedtime, observedMotion, situation)
         // Whether now is a useful time to speak: the fused read, the device, the watch,
         // and how he has been answering Jarvis this last hour.
         val device = fresh.device ?: runCatching { Sensors.device(appContext, sig.screenOn, nowMs) }.getOrDefault(DeviceSignals())
@@ -652,6 +669,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         wake: LocalTime?,
         bedtime: LocalTime?,
         observedMotion: Pair<String, Long>?,
+        situation: Situation,
     ): Assessment =
         Assessor.assess(
             Perception(
@@ -674,6 +692,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 windDown = RoutinePlanner.windDown(inputs.routine, bedtime),
                 observedMotion = observedMotion?.let { m -> runCatching { Movement.valueOf(m.first) }.getOrNull() },
                 observedMotionAt = observedMotion?.second,
+                // A class has its own state; a weekly block, or still being at one, is said here.
+                commitment = situation.occupiedBy?.takeIf { situation.commitment?.kind == "weekly" || situation.stillThere },
             ),
         )
 
@@ -771,12 +791,15 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         said: Said,
         read: Read,
         ahead: Ahead,
+        situation: Situation,
     ): JarvisContext {
         val db = container.database
         val drainHistory = drainHistory(db, nowMs)
         val knownSockets = knownSockets(db, nowMs)
         val nags = container.sensors.nagsEnabled.first()
-        val ctx = context(now, sig, com, inputs, day, money, cls, said, read, ahead, drainHistory, knownSockets, nags)
+        val ctx =
+            context(now, sig, com, inputs, day, money, cls, said, read, ahead, drainHistory, knownSockets, nags)
+                .copy(situation = situation.copy(assessment = read.assessment, nextPlace = ahead.nextPlace?.place, nextActivity = ahead.nextActivity?.token))
         return withWeek(ctx, now, com, inputs, money, cls, said, ahead)
     }
 
