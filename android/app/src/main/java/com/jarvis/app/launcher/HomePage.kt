@@ -169,6 +169,16 @@ private fun Glance(state: HomeUiState, onOpenSettings: () -> Unit, onClock: () -
                 modifier = Modifier.padding(top = 2.dp, start = 3.dp).clickable(interactionSource = quiet, indication = null) { onDate() },
             )
         }
+        // The readings, one line at the edge (2026-10-08): weather, rain, steps, money, last night.
+        if (state.telemetry.isNotBlank()) {
+            Text(
+                state.telemetry,
+                style = TextStyle(fontSize = 10.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.2.sp, color = JarvisColors.Accent.copy(alpha = 0.85f), shadow = LauncherText.shadow),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp, start = 3.dp),
+            )
+        }
     }
 }
 

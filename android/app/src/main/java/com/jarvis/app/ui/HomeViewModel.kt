@@ -126,6 +126,14 @@ data class NewPlace(val ssid: String, val minutes: Long, val hasFix: Boolean)
 data class HomeUiState(
     /** "15:22" — the clock at the edge of the rail. */
     val clock: String = "",
+    /** HOME's telemetry line: weather, rain, steps, money, last night (2026-10-08). */
+    val telemetry: String = "",
+    /** READINGS on the JARVIS page: weather, body, phone, money, now. */
+    val readings: List<Reading> = emptyList(),
+    /** PREDICTED: what the learning expects, with how sure. */
+    val predictions: List<Reading> = emptyList(),
+    /** THIS WEEK: the classes Jarvis expects, day by day. */
+    val weekAhead: List<WeekDay> = emptyList(),
     /** "TUE 06 OCT · HOSTEL · GETTING READY" — the rail's line under it ([Headlines.kicker]). */
     val kicker: String = "",
     val battery: BatteryReading? = null,
@@ -367,9 +375,15 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val pending = runCatching { container.outbox.pendingCount() }.getOrDefault(0)
         val wake = RoutinePlanner.wakeTime(ctx.routine, ctx.slots, now.toLocalDate().plusDays(1), now.zone)
         val candidate = candidates.firstOrNull()
+        val weather = runCatching { com.jarvis.app.ai.WeatherBook.cached(container.appContext) }.getOrNull()
+        val rumours = runCatching { container.database.scheduleChangeDao().proposed() }.getOrDefault(emptyList())
         _state.value =
             _state.value.copy(
                 clock = now.format(DateTimeFormatter.ofPattern("HH:mm")),
+                telemetry = runCatching { Telemetry.line(ctx, weather) }.getOrDefault(""),
+                readings = runCatching { Telemetry.readings(ctx, weather) }.getOrDefault(emptyList()),
+                predictions = runCatching { Telemetry.predictions(ctx) }.getOrDefault(emptyList()),
+                weekAhead = runCatching { Telemetry.week(ctx, rumours) }.getOrDefault(emptyList()),
                 kicker = Headlines.kicker(now, ctx.place, RoutineEngine.label(ctx.state)),
                 battery = ctx.battery,
                 // Telemetry shows a pulse only while it still describes him (≤20 min old).

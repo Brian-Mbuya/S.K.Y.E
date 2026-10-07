@@ -150,6 +150,28 @@ class InterventionReceiver : BroadcastReceiver() {
                 SensorWorker.enqueue(app)
                 return
             }
+            // "Did you do it?": Done ticks the task (on the Dell too) or the habit; Not yet moves a task's due a day on.
+            if (id.startsWith(com.jarvis.app.brain.CheckIns.PREFIX)) {
+                com.jarvis.app.brain.CheckIns.answer(app, id)
+                val rest = id.removePrefix(com.jarvis.app.brain.CheckIns.PREFIX)
+                if (rest.startsWith("task:")) {
+                    val title = rest.removePrefix("task:").substringBeforeLast(':')
+                    if (response == InterventionAction.DONE.response) {
+                        runCatching {
+                            db.taskDao().pending().firstOrNull { it.title == title }?.let { t ->
+                                db.taskDao().setStatus(t.id, "done")
+                                if (!t.id.startsWith("local:")) app.container.outbox.queueTaskComplete(t.id)
+                            }
+                        }
+                        com.jarvis.app.brain.CheckIns.clearDue(app, title)
+                        EventLog.record(db, EventType.TASK_COMPLETED, title, mapOf("via" to "check-in"), outcome = "completed", at = now)
+                    } else {
+                        com.jarvis.app.brain.CheckIns.dueTasks(app)[title]?.let { com.jarvis.app.brain.CheckIns.setDue(app, title, it + 24 * 60 * 60_000L) }
+                    }
+                } else if (response == InterventionAction.DONE.response) {
+                    EventLog.record(db, EventType.CHORE_DONE, rest.substringBeforeLast(':'), mapOf("via" to "check-in"), outcome = "done", at = now)
+                }
+            }
             // An errand: Done ticks it; Not now keeps it quiet for a while.
             if (id.startsWith("errand:")) {
                 val errandId = id.removePrefix("errand:")

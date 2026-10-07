@@ -300,6 +300,8 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                     val due = capture.date?.let { d -> d.atTime(capture.time ?: LocalTime.of(9, 0)).atZone(zone) }
                     val dueLabel = due?.let { "due " + whenLabel(it, ZonedDateTime.now(zone)) }
                     outbox.queueTask(title, dueLabel, due?.toOffsetDateTime()?.toString())
+                    // Asked about once it is due: "Done: <title>?" (2026-10-08).
+                    due?.let { com.jarvis.app.brain.CheckIns.setDue(context.applicationContext, title, it.toInstant().toEpochMilli()) }
                     // On his list at once, with its date, before the Dell has it.
                     runCatching {
                         container.database.taskDao().put(listOf(com.jarvis.app.data.local.CachedTask("local:" + java.util.UUID.randomUUID(), title, dueLabel, "pending", System.currentTimeMillis())))

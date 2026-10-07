@@ -562,7 +562,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                     // The last move today: where he came from and when, for "when I leave" and "once on arrival".
                     val moved = inputs.placeChangesToday.maxByOrNull { it.at }
                     Errands.due(open, sig.resolved?.place, nowMs, previous = moved?.let { EventFields.string(it, "from") }, changedAt = moved?.at)
-                        .map { (e, why) -> InterventionEngine.forErrand(e, why, now) }
+                        .map { (e, why) -> InterventionEngine.forErrand(e, why, now) } +
+                        // "Did you do it?" once a habit's time or a task's due has passed (2026-10-08).
+                        runCatching { CheckIns.cards(now, day.routineToday, CheckIns.dueTasks(appContext), CheckIns.answered(appContext)) }.getOrDefault(emptyList())
                 }, gymItem, gymStarted, gymFinished,
             )
         return Said(list, watchState, gymStarted, watchNights)

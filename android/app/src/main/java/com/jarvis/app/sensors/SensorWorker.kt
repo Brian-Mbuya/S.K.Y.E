@@ -111,6 +111,13 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         container.ticks.value = nowMs
         Log.i(TAG, "tick done: ${decision.action} · ${ctx.state} · ${ctx.interventions.joinToString { "${it.type}:${it.status}" }.ifBlank { "no interventions" }}")
         tellDell(container, ctx, nowMs, policy.episodes)
+        // The forecast for his town, refreshed hourly when online (the screen and the planner read it).
+        runCatching { com.jarvis.app.ai.WeatherBook.fresh(applicationContext, ctx.fix?.lat, ctx.fix?.lon) }
+        // The on-phone model's job (2026-10-08): read, in the background, the lines the rules could not place.
+        runCatching {
+            val read = com.jarvis.app.ai.MessageMind.pass(app, ctx.battery?.pct, ctx.battery?.charging == true)
+            if (read > 0) Log.i(TAG, "mind read $read message(s)")
+        }
         // Last, because it replaces the app: a waiting update, installed only when it cannot touch him.
         runCatching {
             container.updates.autoInstallIfDue(
