@@ -1,5 +1,6 @@
 package com.jarvis.app.brain
 
+import com.jarvis.app.capture.NotToday
 import android.content.Context
 import com.jarvis.app.data.local.CachedAssessment
 import com.jarvis.app.data.local.CachedSlot
@@ -306,7 +307,11 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 routine, com.todaySlots, today, now.zone, focus, inputs.choreDoneOn, inputs.gymDoneDates, today,
                 assessments = assessmentsAhead, busyExtra = busyByDay[today].orEmpty(), revisionAt = plan.revisionAt,
                 alarms = alarms, usualWake = usualWake,
-            )
+            ).let { items ->
+                // "Not today" takes today's block off; the routine itself is untouched (repair notes S).
+                val off = runCatching { NotToday.keys(appContext, today) }.getOrDefault(emptySet())
+                if (off.isEmpty()) items else items.filterNot { it.key in off }
+            }
         // Recovery (§8): a flexible block that slipped past reschedules around the
         // fixed classes, and the move explains itself. Gym keeps its own cycle.
         // Fixed for the replan: the classes, and today's calendar events that show him busy.
@@ -550,7 +555,12 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val list =
             interventionList(
                 now, sig, com, money, cls, partial, rhythm.map { InterventionEngine.forAdjustment(it) }, confirmedWords(confirmedRows, now), unsettledWords(unsettledRows, now),
-                errands.let { open -> Errands.due(open, sig.resolved?.place, nowMs).map { (e, why) -> InterventionEngine.forErrand(e, why, now) } }, gymItem, gymStarted, gymFinished,
+                errands.let { open ->
+                    // The last move today: where he came from and when, for "when I leave" and "once on arrival".
+                    val moved = inputs.placeChangesToday.maxByOrNull { it.at }
+                    Errands.due(open, sig.resolved?.place, nowMs, previous = moved?.let { EventFields.string(it, "from") }, changedAt = moved?.at)
+                        .map { (e, why) -> InterventionEngine.forErrand(e, why, now) }
+                }, gymItem, gymStarted, gymFinished,
             )
         return Said(list, watchState, gymStarted, watchNights)
     }

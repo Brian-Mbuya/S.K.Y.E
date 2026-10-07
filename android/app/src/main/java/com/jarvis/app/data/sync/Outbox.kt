@@ -96,12 +96,12 @@ class Outbox(
         )
     }
 
-    suspend fun queueTask(title: String, detail: String? = null) {
+    suspend fun queueTask(title: String, detail: String? = null, dueAt: String? = null) {
         dao.enqueue(
             OutboxEvent(
                 eventId = UUID.randomUUID().toString(),
                 type = TYPE_TASK_CREATE,
-                payload = json.encodeToString(TaskCreate.serializer(), TaskCreate(title, detail)),
+                payload = json.encodeToString(TaskCreate.serializer(), TaskCreate(title, detail, dueAt)),
                 createdAt = System.currentTimeMillis(),
             )
         )
@@ -116,6 +116,18 @@ class Outbox(
                 createdAt = System.currentTimeMillis(),
             )
         )
+    }
+
+    /** A task skipped: it stays skipped on the Dell, so the next sync cannot bring it back (repair notes Y). */
+    suspend fun queueTaskSkip(taskId: String) {
+        if (taskId.startsWith("local:")) return
+        dao.enqueue(OutboxEvent(eventId = UUID.randomUUID().toString(), type = TYPE_TASK_SKIP, payload = taskId, createdAt = System.currentTimeMillis()))
+    }
+
+    /** A task deleted on his word: gone on the Dell too (repair notes M). */
+    suspend fun queueTaskDelete(taskId: String) {
+        if (taskId.startsWith("local:")) return
+        dao.enqueue(OutboxEvent(eventId = UUID.randomUUID().toString(), type = TYPE_TASK_DELETE, payload = taskId, createdAt = System.currentTimeMillis()))
     }
 
     /** A task ticked off. Completing twice is the same completion server-side. */
@@ -273,6 +285,14 @@ class Outbox(
                 api.completeTask(auth, event.payload)
                 Delivery.ACCEPTED
             }
+            TYPE_TASK_SKIP -> {
+                api.skipTask(auth, event.payload)
+                Delivery.ACCEPTED
+            }
+            TYPE_TASK_DELETE -> {
+                val r = api.deleteTask(auth, event.payload)
+                if (r.isSuccessful) Delivery.ACCEPTED else throw retrofit2.HttpException(r)
+            }
             TYPE_REMINDER_DELETE -> {
                 val body = json.decodeFromString(ReminderDelete.serializer(), event.payload)
                 val id = body.id ?: api.reminders(auth).firstOrNull { it.clientEventId == body.eventId }?.id
@@ -293,8 +313,10 @@ class Outbox(
         private const val TYPE_TASK_COMPLETE = "task_complete"
         private const val TYPE_ASSESSMENT_CREATE = "assessment_create"
         private const val TYPE_CONTEXT_EVENT = "context_event"
+        private const val TYPE_TASK_SKIP = "task_skip"
+        private const val TYPE_TASK_DELETE = "task_delete"
         private const val CONTEXT_BATCH = 50
-        private val KNOWN = setOf(TYPE_REMINDER_CREATE, TYPE_REMINDER_DELETE, TYPE_TASK_CREATE, TYPE_TASK_COMPLETE, TYPE_ASSESSMENT_CREATE, TYPE_CONTEXT_EVENT)
+        private val KNOWN = setOf(TYPE_REMINDER_CREATE, TYPE_REMINDER_DELETE, TYPE_TASK_CREATE, TYPE_TASK_COMPLETE, TYPE_ASSESSMENT_CREATE, TYPE_CONTEXT_EVENT, TYPE_TASK_SKIP, TYPE_TASK_DELETE)
 
         /**
          * What an HTTP status means for a queued write (2026-10-07). 401/403 is the token —

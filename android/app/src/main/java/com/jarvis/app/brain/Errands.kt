@@ -20,11 +20,30 @@ object Errands {
     /** After he says "not now", this long before it comes up again at a place. */
     const val PLACE_QUIET_MS = 2 * 60 * 60_000L
 
+    /** "When I leave" fires within this long of the place changing. */
+    const val LEFT_WITHIN_MS = 30 * 60_000L
+
     /** A window closing within this long is said once. */
     const val CLOSING_MS = 3 * 60 * 60_000L
 
     /** The place categories he can name, besides his own spots. */
-    val CATEGORIES = setOf("HOME", "HOSTEL", "CAMPUS", "LIBRARY", "GYM", "TOWN", "LECTURE_HALL")
+    val CATEGORIES = setOf("HOME", "HOSTEL", "CAMPUS", "LIBRARY", "GYM", "TOWN", "LECTURE_HALL", "MARKET", "CHURCH")
+
+    /** An errand that waits for him to leave a place is filed under this prefix ("LEAVE:HOME"). */
+    const val LEAVE = "LEAVE:"
+
+    /** What people call a place, as the place it is ("the house" is home, "the shop" the market). */
+    private val SAYS =
+        mapOf(
+            "house" to "HOME", "home" to "HOME", "hostel" to "HOSTEL", "room" to "HOSTEL",
+            "market" to "MARKET", "supermarket" to "MARKET", "shop" to "MARKET", "shops" to "MARKET", "naivas" to "MARKET",
+            "town" to "TOWN", "church" to "CHURCH", "campus" to "CAMPUS", "school" to "CAMPUS", "uni" to "CAMPUS", "university" to "CAMPUS",
+            "library" to "LIBRARY", "gym" to "GYM", "class" to "LECTURE_HALL",
+        )
+    private val GOING = Regex("""^(?:remind me to\s+|remind me\s+)?(.+?)\s+(?:when|once|next time)\s+(?:i|i'm|im)\s+(?:go|get|reach|arrive|am)\s+(?:to|at|in)?\s*(?:the\s+)?(\w+)\s*$""", RegexOption.IGNORE_CASE)
+    private val GOING_LEAD = Regex("""^(?:remind me\s+)?(?:when|once|next time)\s+(?:i|i'm|im)\s+(?:go|get|reach|arrive|am)\s+(?:to|at|in)?\s*(?:the\s+)?(\w+)\s*[:,\-–]?\s+(?:remind me to\s+)?(.+)$""", RegexOption.IGNORE_CASE)
+    private val LEAVING = Regex("""^(?:remind me to\s+|remind me\s+)?(.+?)\s+(?:when|once|before|as)\s+(?:i|i'm|im)\s+(?:leave|leaving|go out of|step out of|get out of)\s*(?:the\s+)?(\w+)?\s*$""", RegexOption.IGNORE_CASE)
+    private val LEAVING_LEAD = Regex("""^(?:remind me\s+)?(?:when|once|before|as)\s+(?:i|i'm|im)\s+(?:leave|leaving)\s*(?:the\s+)?(\w+)?\s*[:,\-–]?\s+(?:remind me to\s+)?(.+)$""", RegexOption.IGNORE_CASE)
 
     private val WEEKDAYS = DayOfWeek.entries.associateBy { it.name.lowercase(Locale.ROOT) } + DayOfWeek.entries.associateBy { it.name.lowercase(Locale.ROOT).take(3) }
 
@@ -35,6 +54,12 @@ object Errands {
     fun parse(text: String, now: ZonedDateTime, places: Set<String> = CATEGORIES): Parsed? {
         val line = text.trim().replace(Regex("""\s+"""), " ")
         if (line.isEmpty()) return null
+        // "… when I go to the market", "… when I leave the house" (repair notes K, 2026-10-07).
+        fun said(word: String?): String? = word?.lowercase(Locale.ROOT)?.let { w -> SAYS[w] ?: places.firstOrNull { it.equals(w, ignoreCase = true) } }
+        LEAVING.find(line)?.let { m -> return Parsed(clean(m.groupValues[1]), LEAVE + (said(m.groupValues[2].ifBlank { "home" }) ?: "HOME"), null, null) }
+        LEAVING_LEAD.find(line)?.let { m -> return Parsed(clean(m.groupValues[2]), LEAVE + (said(m.groupValues[1].ifBlank { "home" }) ?: "HOME"), null, null) }
+        GOING.find(line)?.let { m -> said(m.groupValues[2])?.let { place -> return Parsed(clean(m.groupValues[1]), place, null, null) } }
+        GOING_LEAD.find(line)?.let { m -> said(m.groupValues[1])?.let { place -> return Parsed(clean(m.groupValues[2]), place, null, null) } }
         val known = (places + CATEGORIES).associateBy { it.lowercase(Locale.ROOT).replace('_', ' ') }
         val placeWords = known.keys.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }
         var title = line
@@ -87,6 +112,8 @@ object Errands {
         return null to line
     }
 
+    private fun clean(t: String) = t.trim().trimEnd('.', ',').removePrefix("to ").replaceFirstChar { it.uppercase() }.take(80)
+
     /** Is he where [errand] can be done? A campus errand can be done anywhere on campus; the library's only in it. */
     fun at(errand: ErrandRow, place: String?): Boolean {
         val want = errand.place ?: return false
@@ -95,12 +122,26 @@ object Errands {
     }
 
     /** What to say now, and why: an errand for where he just is, or one whose window is closing. */
-    fun due(open: List<ErrandRow>, place: String?, nowMs: Long): List<Pair<ErrandRow, String>> =
+    fun due(
+        open: List<ErrandRow>,
+        place: String?,
+        nowMs: Long,
+        /** Where he was before [place], and when he moved: for "when I leave" and "once on arrival". */
+        previous: String? = null,
+        changedAt: Long? = null,
+    ): List<Pair<ErrandRow, String>> =
         open.mapNotNull { e ->
             if (e.doneAt != null) return@mapNotNull null
             if (e.windowStart != null && nowMs < e.windowStart) return@mapNotNull null
-            val quiet = e.nudgedAt?.let { nowMs - it < PLACE_QUIET_MS } == true
+            // Once per arrival, not every two hours he stays (repair notes M3): said since he got here, it waits.
+            val quiet = e.nudgedAt?.let { n -> if (changedAt != null) n >= changedAt else nowMs - n < PLACE_QUIET_MS } == true
+            val leave = e.place?.takeIf { it.startsWith(LEAVE) }?.removePrefix(LEAVE)
             when {
+                // "When I leave the house": the moment the place changes from it, once.
+                leave != null ->
+                    if (previous != null && changedAt != null && nowMs - changedAt <= LEFT_WITHIN_MS && (PlaceCapabilities.samePlace(previous, leave) || PlaceAreas.area(previous) == leave) &&
+                        !PlaceCapabilities.samePlace(place, leave) && (e.nudgedAt == null || e.nudgedAt < changedAt)
+                    ) e to "you've just left ${leave.lowercase(Locale.ROOT).replace('_', ' ')}" else null
                 at(e, place) && !quiet && (e.windowEnd == null || nowMs <= e.windowEnd) -> e to "you're at ${place!!.lowercase(Locale.ROOT).replace('_', ' ')}"
                 e.windowEnd != null && e.windowEnd - nowMs in 0..CLOSING_MS && (e.nudgedAt == null || e.nudgedAt < e.windowEnd - CLOSING_MS) ->
                     e to "its window closes at ${java.time.Instant.ofEpochMilli(e.windowEnd).atZone(java.time.ZoneId.systemDefault()).toLocalTime().let { "%02d:%02d".format(it.hour, it.minute) }}"
@@ -119,7 +160,7 @@ object Errands {
     fun meta(e: ErrandRow, now: ZonedDateTime): String {
         val nowMs = now.toInstant().toEpochMilli()
         val parts = mutableListOf<String>()
-        e.place?.let { parts += "@ " + it.lowercase(Locale.ROOT).replace('_', ' ') }
+        e.place?.let { p -> parts += if (p.startsWith(LEAVE)) "when you leave " + p.removePrefix(LEAVE).lowercase(Locale.ROOT) else "@ " + p.lowercase(Locale.ROOT).replace('_', ' ') }
         e.windowEnd?.let { end ->
             val at = java.time.Instant.ofEpochMilli(end).atZone(now.zone)
             parts +=

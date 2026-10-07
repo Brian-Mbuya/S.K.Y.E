@@ -46,6 +46,8 @@ object CaptureParser {
     private val BARE_UNIT = Regex("""\b(\d{3})\b""")
     private val TIME_12 = Regex("""\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b""")
     private val TIME_24 = Regex("""\b([01]?\d|2[0-3]):([0-5]\d)\b""")
+    /** "at 4", "by 6": an hour with nothing after it that makes it a date, a unit or minutes. */
+    private val BARE_AT = Regex("""\b(?:at|by)\s+(1[0-2]|[1-9])\b(?![:./\d]|\s*(?:am|pm|min|mins|minutes|hours?|days?|weeks?|th|st|nd|rd))""")
     // 3/10, 3/10/2026, 3-10-26, 3.10.2026 — day first, as Kenya writes it.
     private val DATE_DM = Regex("""\b(\d{1,2})[/.\-](\d{1,2})(?:[/.\-](\d{2}|\d{4}))?\b""")
     private val MONTHS =
@@ -167,6 +169,28 @@ object CaptureParser {
             TIME_24.find(low)?.let { m ->
                 time = LocalTime.of(m.groupValues[1].toInt(), m.groupValues[2].toInt())
                 strip += m.range
+            }
+        }
+        // "at 4" with no am/pm and no colon (repair notes L, 2026-10-07: it fell back to 09:00). The
+        // sensible next one: 1–7 is the afternoon or evening, 8–11 the morning, unless the words say
+        // otherwise ("4 in the morning", "at 9 tonight").
+        if (time == null) {
+            BARE_AT.find(low)?.let { m ->
+                val h = m.groupValues[1].toInt()
+                val morning = Regex("""\b(morning|asubuhi|am|dawn|wake)\b""").containsMatchIn(low)
+                val evening = Regex("""\b(evening|tonight|night|jioni|usiku|pm|afternoon)\b""").containsMatchIn(low)
+                val hour =
+                    when {
+                        h == 12 -> 12
+                        morning -> h
+                        evening && h < 12 -> h + 12
+                        h in 1..7 -> h + 12
+                        else -> h
+                    }
+                if (hour in 0..23) {
+                    time = LocalTime.of(hour, 0)
+                    strip += m.range
+                }
             }
         }
 

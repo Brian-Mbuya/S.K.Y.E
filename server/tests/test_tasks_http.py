@@ -81,3 +81,41 @@ def test_reopen_is_idempotent(client: TestClient, headers: dict[str, str]) -> No
 
 def test_reopen_unknown_task_is_404(client: TestClient, headers: dict[str, str]) -> None:
     assert client.post("/tasks/does-not-exist/reopen", headers=headers).status_code == 404
+
+
+def test_a_task_keeps_its_due_date(client: TestClient, headers: dict[str, str]) -> None:
+    """Repair notes M3 (2026-10-07): "COSC 464 CAT/test Tuesday" lost its Tuesday."""
+    response = client.post(
+        "/tasks",
+        headers=headers,
+        json={"title": "COSC 464 CAT", "due_at": "2026-10-13T09:00:00+03:00"},
+    )
+    assert response.status_code == 200, response.text
+    listed = client.get("/tasks", headers=headers).json()
+    assert listed[0]["due_at"].startswith("2026-10-13")
+
+
+def test_a_skipped_task_stays_skipped_through_every_sync(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    """Repair notes Y: skipped on the phone, it came back as pending on day 8."""
+    task_id = _create(client, headers, "Read chapter 4")
+    assert client.post(f"/tasks/{task_id}/skip", headers=headers).json()["status"] == "skipped"
+    # Again: the same act, not an error.
+    assert client.post(f"/tasks/{task_id}/skip", headers=headers).status_code == 200
+    assert all(t["id"] != task_id for t in client.get("/tasks", headers=headers).json())
+    assert any(
+        t["id"] == task_id for t in client.get("/tasks?include_done=true", headers=headers).json()
+    )
+
+
+def test_delete_that_task_is_gone_and_idempotent(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    """Repair notes M: "delete that task" is gone on the phone and the server."""
+    task_id = _create(client, headers, "how to send money to my kcb account")
+    assert client.delete(f"/tasks/{task_id}", headers=headers).status_code == 204
+    assert client.delete(f"/tasks/{task_id}", headers=headers).status_code == 204
+    assert all(
+        t["id"] != task_id for t in client.get("/tasks?include_done=true", headers=headers).json()
+    )

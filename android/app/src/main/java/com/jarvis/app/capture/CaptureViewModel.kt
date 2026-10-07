@@ -88,6 +88,12 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 _state.value = CaptureUiState(saved = rules.message)
                 return@launch
             }
+            // "Delete that task", "move that reminder to 6", "not today": done, not saved (repair notes M, N, S).
+            Edits.parse(text, LocalDate.now(zone))?.let { e ->
+                val said = withContext(Dispatchers.IO) { runCatching { edit(e, context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
+                _state.value = CaptureUiState(saved = said)
+                return@launch
+            }
             // "Remember that …" is kept as said: no model needed to write a note down.
             com.jarvis.app.ai.Ask.remember(text)?.let { fact ->
                 val n = withContext(Dispatchers.IO) { container.notebook.remember(fact) }
@@ -102,6 +108,64 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             val c = capture ?: return@launch
             val label = withContext(Dispatchers.IO) { save(c, context) }
             _state.value = CaptureUiState(saved = label)
+        }
+    }
+
+    /** Do an edit he said in words, and say what was done. */
+    private suspend fun edit(e: Edits.Edit, context: Context): String {
+        val db = container.database
+        val now = ZonedDateTime.now(zone)
+        return when (e) {
+            is Edits.Edit.DeleteTask -> {
+                val open = db.taskDao().pending()
+                val target =
+                    if (e.needle.isBlank()) {
+                        // "That task": the last one he made, else the newest on the list.
+                        val last = db.eventDao().ofType(com.jarvis.app.brain.EventType.TASK_CREATED, now.minusDays(3).toInstant().toEpochMilli())
+                            .mapNotNull { com.jarvis.app.brain.EventFields.string(it, "title") }.lastOrNull()
+                        open.firstOrNull { it.title == last } ?: open.maxByOrNull { it.seenAt }
+                    } else {
+                        com.jarvis.app.ai.BrainTools.bestMatch(e.needle, open)
+                    } ?: return if (open.isEmpty()) "No open tasks." else "No open task matches “${e.needle}”."
+                db.taskDao().setStatus(target.id, "deleted")
+                container.outbox.queueTaskDelete(target.id)
+                com.jarvis.app.brain.EventLog.record(db, com.jarvis.app.brain.EventType.TASK_SKIPPED, target.id, mapOf("why" to "deleted"), outcome = "deleted")
+                drain()
+                "Deleted — ${target.title}"
+            }
+            is Edits.Edit.MoveReminder -> {
+                val rows = db.reminderDao().upcoming(now.toInstant().toEpochMilli()).filter { it.kind == "reminder" }
+                val words = e.needle.split(Regex("""\s+""")).filter { it.length > 2 }
+                val row =
+                    (if (words.isEmpty()) rows.minByOrNull { it.fireAt } else rows.firstOrNull { r -> words.any { LocalReminders.displayTitle(r.title).lowercase(Locale.ROOT).contains(it) } })
+                        ?: return if (rows.isEmpty()) "No reminders to move." else "No reminder says “${e.needle}”."
+                val was = java.time.Instant.ofEpochMilli(row.fireAt).atZone(zone)
+                var at = LocalDateTime.of(e.date ?: was.toLocalDate(), e.time).atZone(zone)
+                if (e.date == null && !at.isAfter(now)) at = at.plusDays(1)
+                LocalReminders.remove(container, context, row)
+                LocalReminders.add(container, context, row.title, at)
+                // Where it came from moves with it.
+                runCatching { container.provenance.of(row.title, row.fireAt)?.sources?.forEach { container.provenance.add(row.title, at.toInstant().toEpochMilli(), it) } }
+                drain()
+                ReminderSyncWorker.enqueue(context.applicationContext)
+                "Moved “${LocalReminders.displayTitle(row.title)}” to ${whenLabel(at, now)}"
+            }
+            is Edits.Edit.NotToday -> {
+                val key =
+                    e.what ?: container.context.build().routineToday
+                        .firstOrNull { (it.key == "revision" || it.key == "gym" || it.key.startsWith("chore:")) && (it.end ?: it.start).isAfter(now) }?.key
+                        ?: return "Nothing on today's plan to drop."
+                NotToday.add(context.applicationContext, now.toLocalDate(), key)
+                com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
+                "Not today — ${key.removePrefix("chore:")} is off today's plan; tomorrow is as usual."
+            }
+        }
+    }
+
+    private suspend fun drain() {
+        runCatching {
+            val token = container.settings.token.first()
+            if (token.isNotBlank()) container.outbox.drain(container.api(container.settings.baseUrl.first()), "Bearer $token")
         }
     }
 
@@ -205,10 +269,18 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 }
                 capture.kind == CaptureKind.REMOVE -> return remove(capture, context)
                 else -> {
-                    // A deadline with no unit or no date is still worth keeping.
-                    outbox.queueTask(capture.title.ifBlank { capture.text })
-                    com.jarvis.app.brain.EventLog.record(container.database, com.jarvis.app.brain.EventType.TASK_CREATED, null, mapOf("title" to capture.title.ifBlank { capture.text }))
-                    "Task saved"
+                    // A deadline with no unit or no date is still worth keeping — and the date he gave is
+                    // kept with it (repair notes M3, 2026-10-07: "COSC 464 CAT/test Tuesday" lost its Tuesday).
+                    val title = capture.title.ifBlank { capture.text }
+                    val due = capture.date?.let { d -> d.atTime(capture.time ?: LocalTime.of(9, 0)).atZone(zone) }
+                    val dueLabel = due?.let { "due " + whenLabel(it, ZonedDateTime.now(zone)) }
+                    outbox.queueTask(title, dueLabel, due?.toOffsetDateTime()?.toString())
+                    // On his list at once, with its date, before the Dell has it.
+                    runCatching {
+                        container.database.taskDao().put(listOf(com.jarvis.app.data.local.CachedTask("local:" + java.util.UUID.randomUUID(), title, dueLabel, "pending", System.currentTimeMillis())))
+                    }
+                    com.jarvis.app.brain.EventLog.record(container.database, com.jarvis.app.brain.EventType.TASK_CREATED, null, mapOf("title" to title, "due" to due?.toString()))
+                    if (dueLabel != null) "Task saved — $dueLabel" else "Task saved"
                 }
             }
         runCatching {

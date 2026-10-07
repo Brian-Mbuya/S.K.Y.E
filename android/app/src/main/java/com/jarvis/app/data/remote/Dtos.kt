@@ -40,10 +40,12 @@ data class TaskDto(
     val title: String,
     val detail: String? = null,
     val status: String = "pending",
+    /** When it is due, when he said (2026-10-07). */
+    @SerialName("due_at") val dueAt: String? = null,
 )
 
 @Serializable
-data class TaskCreate(val title: String, val detail: String? = null)
+data class TaskCreate(val title: String, val detail: String? = null, @SerialName("due_at") val dueAt: String? = null)
 
 @Serializable
 data class ProfileDto(
