@@ -376,8 +376,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 .mapValues { (_, rows) ->
                     rows.map { r ->
                         val start = java.time.Instant.ofEpochMilli(r.fireAt).atZone(now.zone).toLocalTime()
-                        val online = r.title.contains("online class", ignoreCase = true) || Links.find(r.title, r.body) != null
-                        start to minOf(start.plusMinutes(if (online) 70 else 15), LocalTime.of(23, 59))
+                        start to minOf(start.plusMinutes(MeetingLength.minutes(r.title, r.body)), LocalTime.of(23, 59))
                     }
                 }
         return (reminderBusy.keys + calendarBusy.keys).associateWith { d -> reminderBusy[d].orEmpty() + calendarBusy[d].orEmpty() }

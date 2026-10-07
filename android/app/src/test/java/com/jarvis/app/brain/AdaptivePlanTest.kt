@@ -80,8 +80,12 @@ class AdaptivePlanTest {
         val overrun = AdaptivePlan.Occupied(at(13, 0), at(16, 30), "COSC 464 ran over")
         val done = AdaptivePlan.replan(listOf(item("revision", 16, 0, 18, 0)), emptyList(), at(16, 20), setOf("revision"), LocalTime.of(22, 0), listOf(overrun))
         assertTrue(done.second.isEmpty())
+        // The gym moves within the day too now (repair notes M2, 2026-10-07: "make gym replannable").
         val gym = AdaptivePlan.replan(listOf(item("gym", 16, 0, 17, 0)), emptyList(), at(16, 20), emptySet(), LocalTime.of(22, 0), listOf(overrun))
-        assertTrue("the gym keeps its own cycle", gym.second.isEmpty())
+        assertEquals(at(16, 30), gym.first.single().start)
+        // Something that is not flexible (supper) never moves.
+        val supper = AdaptivePlan.replan(listOf(item("supper", 16, 0, 17, 0)), emptyList(), at(16, 20), emptySet(), LocalTime.of(22, 0), listOf(overrun))
+        assertTrue(supper.second.isEmpty())
         val later = AdaptivePlan.replan(listOf(item("revision", 19, 0, 21, 0)), emptyList(), at(16, 20), emptySet(), LocalTime.of(22, 0), listOf(overrun))
         assertTrue(later.second.isEmpty())
         // An overrun that is already over displaces nothing.
