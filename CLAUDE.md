@@ -306,6 +306,16 @@ re-litigate them:
   question needs. Every act still goes through `DeterministicExecutor`; a read of messages or the web
   caps the turn at words (Rule of Two). It never leaves the phone, so it may read calendar titles,
   money and health; `Boundary` still governs anything that would leave.
+- **The phone's model is a background reasoner, not a chatbot (2026-10-08, superseding the turn order
+  above).** Brian, after trying it at 02:00: "she's dumb … I don't like the way we're going back to
+  chat bot stuff … let her just be the background reasoning". The drawer's questions are answered by
+  `ai/Direct`, in code (Advisor, Answers, WeatherBook, the chat digest, the web for a plain fact) —
+  no model, so "no LLM on any path a human waits on" holds again. The model's job is `ai/MessageMind`:
+  in the background, a few lines per worker tick (battery ≥ 30 % or charging), it reads the messages
+  the rules could not place, with the chat's earlier lines, his units and timetable, into the closed
+  `UnderstandOut` reading; `MessageIntake.applyModel` makes a proposal card or a task from it, never
+  an act. The Dell's model reads them only on a phone without the model file. Do not put the model
+  back in front of him.
 - **Full Context Mode is ADR 0012, ACCEPTED (2026-09-20, in Brian's words: "stop limiting
   him").** `FULL_CONTEXT_MODE` defaults to True (tests run with it off): no consent row is
   needed and raw keys are accepted; a source he turns off on the phone is the one "no" that

@@ -223,7 +223,8 @@ object MessageIntake {
             EventLog.record(db, EventType.MESSAGE_READ, id, mapOf("kind" to kind.name, "in" to line.convoTitle), at = nowMs)
             // What the rules could not place, but that clearly says something: the Dell's model reads it —
             // unless he keeps his messages on the phone (Settings → Privacy).
-            if (kind == MessageReader.Kind.FYI && MessageReader.hasSignal(line) && com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) {
+            // The phone's own model reads it first, in the background (ai/MessageMind, 2026-10-08); the Dell only without one.
+            if (kind == MessageReader.Kind.FYI && MessageReader.hasSignal(line) && !container.brainModel.present && com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) {
                 container.scope.launch { runCatching { askModel(app, heard, history, slots, units) } }
             }
         }
@@ -547,12 +548,12 @@ object MessageIntake {
     }
 
     /** The model's reading, through the same doors the rules use. */
-    suspend fun applyModel(app: JarvisApp, heard: HeardMessage, out: UnderstandOut) {
+    suspend fun applyModel(app: JarvisApp, heard: HeardMessage, out: UnderstandOut, by: String = "the Dell") {
         val db = app.container.database
         val today = LocalDate.now()
         val date = out.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         val time = out.time?.let { runCatching { LocalTime.parse(it.take(5)) }.getOrNull() }
-        val source = listOfNotNull(heard.convoTitle.take(40), heard.sender).joinToString(" · ") + " · read by the Dell"
+        val source = listOfNotNull(heard.convoTitle.take(40), heard.sender).joinToString(" · ") + " · read by $by"
         var kind = MessageReader.Kind.FYI
         var ref: String? = null
         val unit = out.unit?.uppercase(Locale.ROOT)?.replace(Regex("""^([A-Z]{3,4})\s?-?\s?(\d{3})$"""), "$1 $2")

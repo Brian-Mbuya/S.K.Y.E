@@ -492,6 +492,21 @@ fun HomeContent(state: HomeUiState, systems: List<SystemItem>, actions: HomeActi
             }
             if (moneyOpen) state.money?.let { MoneyDetail(it, state.moneyDayLine, state.moneyWeekLine, state.moneyRunwayLine) }
 
+            // READINGS, THIS WEEK, PREDICTED (2026-10-08): what the sensors, the forecast and the learning
+            // hold, each with what it rests on — the same hairlines and data face as the rest of the page.
+            if (state.readings.isNotEmpty()) {
+                Section("READINGS")
+                state.readings.forEach { ReadingRow(it) }
+            }
+            if (state.weekAhead.any { it.classes.isNotEmpty() }) {
+                Section("THIS WEEK", trailing = "EXPECTED")
+                state.weekAhead.filter { it.classes.isNotEmpty() }.forEach { WeekDayRow(it) }
+            }
+            if (state.predictions.isNotEmpty()) {
+                Section("PREDICTED")
+                state.predictions.forEach { ReadingRow(it) }
+            }
+
             // HEARD — what Jarvis read in the groups, folded to one line.
             if (state.heard.isNotEmpty()) {
                 MoreLine(listOf((if (heardOpen) "Hide what was heard" else "Heard ${state.heard.size} in the groups today ›") to { heardOpen = !heardOpen }))
@@ -1146,6 +1161,29 @@ private fun Section(title: String, trailing: String = "") {
         if (trailing.isNotBlank()) {
             Spacer(Modifier.width(10.dp))
             Text(trailing, fontSize = 11.sp, fontFamily = JarvisType.Data, color = JarvisColors.TextFaint)
+        }
+    }
+}
+
+/** One reading: its label in the data face, the value, and under it what it rests on. */
+@Composable
+private fun ReadingRow(r: Reading) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
+        Text(r.label, fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = JarvisColors.Accent.copy(alpha = 0.85f), modifier = Modifier.width(96.dp).padding(top = 2.dp))
+        Column(Modifier.weight(1f)) {
+            Text(r.value, fontSize = 13.5.sp, lineHeight = 18.sp, color = JarvisColors.Text)
+            if (r.basis.isNotBlank()) Text(r.basis, fontSize = 11.sp, lineHeight = 15.sp, fontFamily = JarvisType.Data, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 1.dp))
+        }
+    }
+}
+
+/** A day of the week ahead: TODAY / TOMORROW / WED 14, and its classes as expected. */
+@Composable
+private fun WeekDayRow(d: WeekDay) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.Top) {
+        Text(d.label, fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = if (d.today) JarvisColors.Accent else JarvisColors.TextMuted, modifier = Modifier.width(96.dp).padding(top = 2.dp))
+        Column(Modifier.weight(1f)) {
+            d.classes.forEach { Text(it, fontSize = 13.sp, lineHeight = 18.sp, color = if (it.contains("maybe") || it.contains("cancelled")) JarvisColors.Warn else JarvisColors.Text) }
         }
     }
 }
