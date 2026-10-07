@@ -97,6 +97,22 @@ object BrainTools {
             }
     }
 
+    /**
+     * What mattered in his chats since [sinceMs], by what Jarvis made of each line: changes,
+     * events, tasks, reminders and questions to him first; chatter left out. One line each.
+     */
+    fun importantMessages(all: List<HeardMessage>, sinceMs: Long, zone: ZoneId = ZoneId.systemDefault(), limit: Int = 10): List<String> {
+        val order = listOf("CHANGE", "EVENT", "TASK", "REMINDER", "ASK", "CONFIRM", "LISTING")
+        return all.filter { it.at >= sinceMs && it.kind in order }
+            .sortedWith(compareBy<HeardMessage> { order.indexOf(it.kind) }.thenByDescending { it.at })
+            .take(limit)
+            .sortedBy { it.at }
+            .map { m ->
+                val who = m.sender?.let { s -> if (m.group) "$s in ${m.convoTitle}" else s } ?: m.convoTitle
+                "${Instant.ofEpochMilli(m.at).atZone(zone).format(DAY_HM)} [${m.kind.lowercase()}] $who: ${m.summary.ifBlank { m.text }.replace('\n', ' ').take(160)}"
+            }
+    }
+
     private val http by lazy {
         OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS).build()
     }
@@ -124,6 +140,35 @@ object BrainTools {
             if (wiki.isNullOrBlank()) ToolResult(ToolResult.Status.NO_OP, "The web had no clear answer for “$q”.")
             else ToolResult(ToolResult.Status.DONE, wiki.take(700))
         }
+
+    /**
+     * Today's weather from Open-Meteo (free, no key), for the town: the point is rounded to a
+     * tenth of a degree (~10 km), so his own spot never leaves the phone. Null when offline.
+     */
+    suspend fun weather(lat: Double, lon: Double): String? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val la = "%.1f".format(java.util.Locale.ROOT, lat)
+                val lo = "%.1f".format(java.util.Locale.ROOT, lon)
+                val o =
+                    Json.parseToJsonElement(
+                        get("https://api.open-meteo.com/v1/forecast?latitude=$la&longitude=$lo&current=temperature_2m,precipitation,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=2&timezone=auto"),
+                    ) as JsonObject
+                val cur = o["current"] as? JsonObject
+                val daily = o["daily"] as? JsonObject
+                fun d(k: String, i: Int) = ((daily?.get(k) as? JsonArray)?.getOrNull(i) as? JsonPrimitive)?.contentOrNull
+                val now = cur?.let { "now ${(it["temperature_2m"] as? JsonPrimitive)?.contentOrNull}°C, ${WMO[(it["weather_code"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()] ?: "—"}" }
+                listOfNotNull(
+                    now,
+                    "today ${d("temperature_2m_min", 0)}–${d("temperature_2m_max", 0)}°C, rain chance ${d("precipitation_probability_max", 0)}%",
+                    "tomorrow ${d("temperature_2m_min", 1)}–${d("temperature_2m_max", 1)}°C, rain chance ${d("precipitation_probability_max", 1)}%",
+                ).joinToString("; ")
+            }.getOrNull()
+        }
+
+    private val WMO =
+        mapOf(0 to "clear", 1 to "mostly clear", 2 to "partly cloudy", 3 to "overcast", 45 to "fog", 48 to "fog", 51 to "light drizzle", 53 to "drizzle", 55 to "heavy drizzle",
+            61 to "light rain", 63 to "rain", 65 to "heavy rain", 80 to "showers", 81 to "showers", 82 to "heavy showers", 95 to "thunderstorm", 96 to "thunderstorm", 99 to "thunderstorm")
 
     private fun get(url: String): String =
         http.newCall(Request.Builder().url(url).header("User-Agent", "Jarvis-phone/1.0").build()).execute().use { r ->

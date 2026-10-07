@@ -12,7 +12,7 @@ import com.jarvis.app.capture.CaptureKind
 object Ask {
     private val QUESTION_START =
         Regex(
-            """^(what|what's|whats|when|where|who|whom|whose|why|how|which|should|shall|can|could|would|will|do|does|did|is|are|am|was|were|have|has|tell me|explain|help|summari[sz]e|plan|suggest|give me|show me|any|jarvis|hey jarvis|ok jarvis|nisaidie|ni nini|niko na)\b""",
+            """^(what|what's|whats|when|where|who|whom|whose|why|how|which|should|shall|can|could|would|will|do|does|did|is|are|am|was|were|have|has|tell me|explain|help|summari[sz]e|plan|optimi[sz]e|organi[sz]e|suggest|give me|show me|catch me up|any|jarvis|hey jarvis|ok jarvis|nisaidie|ni nini|niko na)\b""",
             RegexOption.IGNORE_CASE,
         )
     private val REMEMBER = Regex("""^(?:jarvis[, ]+)?(?:please\s+)?remember(?:\s+that)?\s+(.{3,200})$""", RegexOption.IGNORE_CASE)

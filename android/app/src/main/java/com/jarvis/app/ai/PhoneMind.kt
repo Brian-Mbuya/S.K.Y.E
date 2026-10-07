@@ -53,7 +53,7 @@ class PhoneMind(private val app: JarvisApp, private val model: OnPhoneModel, pri
         val notes = c.notebook.notes().map { it.text }
         val history = c.notebook.recent()
         // What the deterministic brain already knows exactly is said at once, with no model.
-        Answers.direct(request.utterance, Briefing.sections(ctx, notes))?.let { text ->
+        (Answers.direct(request.utterance, Briefing.sections(ctx, notes)) ?: Advisor.direct(ctx, request.utterance))?.let { text ->
             val ms = System.currentTimeMillis() - started
             runCatching { c.notebook.log(Exchange(started, request.utterance, text.take(600), "rules", ms)) }
             Log.i(TAG, "turn by rules in $ms ms")
@@ -66,7 +66,13 @@ class PhoneMind(private val app: JarvisApp, private val model: OnPhoneModel, pri
         // The reads are done for the model, not by it: a 0.6B model would rather invent a
         // president than call a tool, so Jarvis looks first and the model only phrases.
         val looked = mutableListOf<String>()
+        // The weather, when he asks about it: the town's forecast, never his exact spot.
+        if (WEATHER.containsMatchIn(request.utterance.lowercase())) {
+            ctx.fix?.let { f -> BrainTools.weather(f.lat, f.lon) }?.let { w -> looked += "The weather (Open-Meteo, for his town):\n$w" }
+        }
         for (read in listOf("web_lookup", "search_messages").filter { it in wanted }) {
+            // "what is my plan" is about him, not the world: no web for that.
+            if (read == "web_lookup" && PERSONAL.containsMatchIn(request.utterance.lowercase())) continue
             val query = if (read == "web_lookup") webQuery(request.utterance) else messageQuery(request.utterance)
             if (query.isBlank()) continue
             val r = executor().execute(ToolCall(read, mapOf("query" to query)), Origin(Actor.MODEL, untrusted))
@@ -79,9 +85,19 @@ class PhoneMind(private val app: JarvisApp, private val model: OnPhoneModel, pri
                 return Decisions.toJson(Decision.Respond(text))
             }
         }
+        // "What's new in my groups?": what mattered in the chats today, read for the model.
+        if (DIGEST.containsMatchIn(request.utterance.lowercase())) {
+            val since = ctx.now.toLocalDate().minusDays(1).atStartOfDay(ctx.now.zone).toInstant().toEpochMilli()
+            val lines = BrainTools.importantMessages(c.messages.since(since), since)
+            looked += "What mattered in his messages since yesterday:\n" + (lines.ifEmpty { listOf("nothing but chatter") }).joinToString("\n")
+            untrusted = true
+        }
+        // The reasoning is Jarvis's own: options ranked with their reasons; the model chooses and says it.
+        val worked = Advisor.workOut(ctx, request.utterance)
         val tools = request.tools.filter { it.name in shown && it.name in wanted && JarvisTools.spec(it.name)?.tier != Tier.READ }
-        val briefing = Briefing.of(ctx, notes, maxChars = 1400, topics = Answers.topics(request.utterance))
-        val system = systemPrompt(briefing + looked.joinToString("") { "\n\n$it" }, ctx.now, online = looked.isNotEmpty())
+        val briefing = Briefing.of(ctx, notes, maxChars = if (worked.isEmpty()) 1400 else 500, topics = Answers.topics(request.utterance))
+        val reasoning = if (worked.isEmpty()) "" else "\n\nJarvis has worked this out (choose from it, never invent):\n" + worked.joinToString("\n")
+        val system = systemPrompt(briefing + reasoning + looked.joinToString("") { "\n\n$it" }, ctx.now, online = looked.isNotEmpty())
         val decision: Decision =
             model.converse(
                 ConversationConfig(
@@ -187,6 +203,14 @@ class PhoneMind(private val app: JarvisApp, private val model: OnPhoneModel, pri
                 Regex("""\b(watch)\b""") to setOf("find_watch"),
                 Regex("""\b(gym|workout)\b""") to setOf("gym_start", "gym_stop"),
             )
+
+        /** A question about himself or his day, which the web cannot answer. */
+        val PERSONAL = Regex("""\b(my|me|i|i'm|im|tonight|today|tomorrow|kesho|leo)\b""")
+
+        val WEATHER = Regex("""\b(weather|rain|raining|umbrella|forecast|temperature|hot|cold|sunny)\b""")
+
+        /** "what's new in my groups", "summarise my messages", "anything important on WhatsApp". */
+        val DIGEST = Regex("""\b(what'?s new|summar|catch me up|anything important|important messages|what did i miss|missed)\b.*\b(message|messages|group|groups|whatsapp|chats?|texts?)\b|\b(messages|groups|chats)\b.*\b(today|summar|important|new)\b""")
 
         /** A tool call written out as text: {"name": "remind", "arguments": {...}}, in or out of <tool> tags. */
         val TEXT_CALL = Regex("""(?s)(?:<tool(?:_call)?>\s*)?\{\s*"name"\s*:\s*"([a-z_]+)"\s*,\s*"arguments"\s*:\s*(\{[^{}]*\})\s*\}(?:\s*</tool(?:_call)?>)?""")
