@@ -222,6 +222,8 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
         showHidden = false
         wantSearch = false
         if (told.saved == null) capture.onTextChange("")
+        // An answer read and left: the drawer opens clean next time. One still being worked out stays.
+        if (!told.thinking) capture.dismissAnswer()
         scope.launch {
             if (animated) drawer.animateTo(0f, CLOSE_SPRING) else drawer.snapTo(0f)
             closes++
@@ -426,6 +428,9 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                 showHidden = showHidden,
                 onShowHidden = { showHidden = it },
                 resetKey = closes,
+                brain = told.takeIf { it.asked != null },
+                onBrainYes = { capture.confirm() },
+                onBrainClose = { capture.dismissAnswer() },
                 modifier =
                     Modifier.fillMaxSize()
                         .drawBehind { drawRect(JarvisColors.Background.copy(alpha = 0.94f * drawer.value.coerceIn(0f, 1f))) }
