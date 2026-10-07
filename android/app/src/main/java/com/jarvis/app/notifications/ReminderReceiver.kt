@@ -53,12 +53,14 @@ class ReminderReceiver : BroadcastReceiver() {
         // Snooze — with or without a page. Classes and deadlines stay
         // notifications.
         if (kind == "reminder") {
+            // A reminder read off a message says where it came from (repair notes P): the group, who, their words.
+            val said = sourceLine(context, title, intent.getLongExtra(ReminderScheduler.EXTRA_FIRE_AT, 0L)) ?: body
             // In class nothing rings (2026-09-25): the wrist buzzes and says it, the shade keeps it.
             if (ClassMode.inClassNow(context)) {
-                ClassMode.quietReminder(context, id, title, body)
+                ClassMode.quietReminder(context, id, title, said)
                 return
             }
-            AlarmService.ring(context, id, title, body, AlarmService.MODE_ALARM)
+            AlarmService.ring(context, id, title, said, AlarmService.MODE_ALARM)
             return
         }
         // The Dell arms a class alarm an hour before; the phone's schedule
@@ -144,6 +146,16 @@ class ReminderReceiver : BroadcastReceiver() {
                 ReminderScheduler(context).snooze(event)
             }
         }
+    }
+
+    /** "From Isaac in GDG Core Team: “…”" for a reminder read off a message; null for one he set himself. A small file read. */
+    private fun sourceLine(context: Context, title: String, fireAt: Long): String? {
+        val app = context.applicationContext as? com.jarvis.app.JarvisApp ?: return null
+        return runCatching {
+            kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                kotlinx.coroutines.withTimeoutOrNull(1_000L) { app.container.provenance.of(title, fireAt) }?.let { app.container.provenance.line(it) }
+            }
+        }.getOrNull()
     }
 
     companion object {

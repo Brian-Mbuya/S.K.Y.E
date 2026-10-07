@@ -148,8 +148,9 @@ class ConsequenceTest {
         // He ignored it: the same person saying it again does not ask again...
         val ignored = first.copy(status = ScheduleChangeRow.IGNORED)
         assertEquals(Consequence.Outcome.DUPLICATE, Consequence.intake(word, slots, emptyList(), listOf(ignored), at(monday, 11)).outcome)
-        // ...but a second person saying it is news.
-        assertEquals(Consequence.Outcome.NEW, Consequence.intake(heard("COSC 434 will be in LT2 today", title = "EB1/CS/23: Silvia"), slots, emptyList(), listOf(ignored), at(monday, 11)).outcome)
+        // ...and nor does anyone else, in any group (repair notes Z, 2026-10-07: his answer is about the event).
+        assertEquals(Consequence.Outcome.DUPLICATE, Consequence.intake(heard("COSC 434 will be in LT2 today", title = "EB1/CS/23: Silvia"), slots, emptyList(), listOf(ignored), at(monday, 11)).outcome)
+        assertEquals(Consequence.Outcome.DUPLICATE, Consequence.intake(heard("COSC 434 will be in LT2 today", title = "CS Year 4: Mary"), slots, emptyList(), listOf(ignored), at(monday, 11)).outcome)
     }
 
     // --- 5: an uncertain venue ------------------------------------------------------------------

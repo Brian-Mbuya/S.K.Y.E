@@ -120,7 +120,8 @@ object MessageIntake {
 
         val refs = mutableListOf<String>()
         if (notices.isNotEmpty()) {
-            apply(app, notices, title, text, today, nowMs, done, notes, refs)
+            val from = if (pasted) null else com.jarvis.app.notifications.Source(line.convoTitle, line.sender, line.at, line.text.replace('\n', ' ').take(200))
+            apply(app, notices, title, text, today, nowMs, done, notes, refs, from)
             ref = refs.firstOrNull()
             val top = notices.first()
             kind =
@@ -392,6 +393,8 @@ object MessageIntake {
         notes: MutableList<String>,
         /** The cards it raised ("change:12"), so HEARD can say what became of the word. */
         refs: MutableList<String>,
+        /** Where the line came from: kept beside any reminder it makes (repair notes P). */
+        from: com.jarvis.app.notifications.Source? = null,
     ) {
         val container = app.container
         val db = container.database
@@ -400,7 +403,7 @@ object MessageIntake {
         val courses = runCatching { db.academicDao().courses() }.getOrDefault(emptyList())
         var scheduleHandled = false
         val pendingTasks = runCatching { db.taskDao().pending().map { it.title } }.getOrDefault(emptyList()).toMutableSet()
-        val upcoming = runCatching { db.reminderDao().upcoming(nowMs) }.getOrDefault(emptyList())
+        val upcoming = runCatching { db.reminderDao().upcoming(nowMs) }.getOrDefault(emptyList()).toMutableList()
         val assessments = runCatching { db.academicDao().assessments() }.getOrDefault(emptyList())
 
         for (n in notices) {
@@ -484,10 +487,18 @@ object MessageIntake {
                         // Ring before the thing starts; if that moment has passed, now.
                         val fireAt = at.minusMinutes(n.leadMinutes).let { if (it.isAfter(now.plusSeconds(30))) it else now.plusMinutes(1) }
                         val reminder = reminderTitle(n.title, n.link)
-                        val already = upcoming.any { it.kind == "reminder" && LocalReminders.displayTitle(it.title) == LocalReminders.displayTitle(reminder) && kotlin.math.abs(it.fireAt - fireAt.toInstant().toEpochMilli()) < 30 * 60_000L }
-                        if (!already) {
-                            LocalReminders.add(container, app, reminder, fireAt)
+                        val fireMs = fireAt.toInstant().toEpochMilli()
+                        // One event, however many groups post it and whatever they call it (repair notes O):
+                        // the second post is another source on the same reminder, not a second alarm.
+                        val twin = upcoming.firstOrNull { it.kind == "reminder" && EventIdentity.same(it.title, it.fireAt, reminder, fireMs) }
+                        if (twin == null) {
+                            val row = LocalReminders.add(container, app, reminder, fireAt)
+                            upcoming += row
+                            from?.let { runCatching { container.provenance.add(reminder, fireMs, it) } }
                             done += "${n.title} · rings ${"%02d:%02d".format(fireAt.hour, fireAt.minute)}"
+                        } else {
+                            from?.let { runCatching { container.provenance.add(twin.title, twin.fireAt, it) } }
+                            notes += "${n.title} — already on as “${LocalReminders.displayTitle(twin.title)}”"
                         }
                     } else if (at == null && n.title !in pendingTasks) {
                         container.outbox.queueTask(n.title, n.detail)

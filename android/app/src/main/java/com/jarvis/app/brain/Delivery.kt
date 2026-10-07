@@ -70,6 +70,9 @@ object Deliveries {
             urgency = iv.urgency,
             aboutActivity = Policy.aboutActivity(iv.type, a.activity.value),
             underway = underway(iv, a),
+            unconfirmed = iv.title.startsWith("Unconfirmed", ignoreCase = true),
+            actBy = iv.leaveAt ?: iv.startsAt,
+            asleep = a.asleep,
         )
 
     /** A nudge the phone's rules want to say, as the policy sees it. */

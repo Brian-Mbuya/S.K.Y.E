@@ -32,6 +32,12 @@ data class Proposal(
     val underway: String? = null,
     /** A repetition he asked for ("Nag me"): the timing is his, not learned away. */
     val nag: Boolean = false,
+    /** It rests on a word nobody has confirmed ("might", one person, a forward). */
+    val unconfirmed: Boolean = false,
+    /** When he must act on it at the latest (the leave time of the class it moves). */
+    val actBy: java.time.ZonedDateTime? = null,
+    /** He looks asleep right now. */
+    val asleep: Boolean = false,
 )
 
 /**
@@ -62,7 +68,15 @@ object Policy {
     /** …but only on this much evidence. */
     const val LEARNED_MIN_SAMPLES = 6
 
-    fun decide(p: Proposal, attention: Assessed<AttentionState>, landRate: Assessed<Double>? = null, recentInterruptions: Int = 0, neverLands: String? = null): PolicyVerdict {
+    fun decide(
+        p: Proposal,
+        attention: Assessed<AttentionState>,
+        landRate: Assessed<Double>? = null,
+        recentInterruptions: Int = 0,
+        neverLands: String? = null,
+        /** When he next wakes, if Jarvis knows: an unconfirmed word that can wait for it, waits. */
+        wakeAt: java.time.ZonedDateTime? = null,
+    ): PolicyVerdict {
         val trail = mutableListOf("attention ${ResponseModel.label(attention.value)} (${pct(attention.confidence)}): ${attention.why.joinToString("; ").ifBlank { "no detail" }}")
         landRate?.let { trail += "landing ${pct(it.value)}: ${it.why.joinToString("; ")}" }
         fun v(verdict: Verdict, reason: String) = PolicyVerdict(verdict, reason, trail)
@@ -74,6 +88,12 @@ object Policy {
         if (neverLands != null && p.urgency != Urgency.URGENT && !p.nag) return v(Verdict.SUPPRESS, "never lands — $neverLands; shown, not pushed")
         // Already happening: hold it one tick — the place log lags a walk by minutes.
         p.underway?.let { if (p.urgency != Urgency.URGENT) return v(Verdict.WAIT, "already under way: $it") }
+        // Asleep, and it is only a rumour: confidence never lowers urgency, but a word nobody has
+        // confirmed does not wake him when acting can wait for his alarm (repair notes W, 2026-10-07:
+        // a 05:00 group message about a 07:00 class rang while he slept).
+        if (p.urgency == Urgency.URGENT && p.unconfirmed && p.asleep && wakeAt != null && (p.actBy == null || !p.actBy.isBefore(wakeAt))) {
+            return v(Verdict.WAIT, "unconfirmed — waits for your wake at ${"%02d:%02d".format(wakeAt.hour, wakeAt.minute)}")
+        }
         if (p.urgency == Urgency.URGENT) return v(Verdict.ACT, "urgent")
 
         val high = p.urgency == Urgency.HIGH

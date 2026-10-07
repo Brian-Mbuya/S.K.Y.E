@@ -47,4 +47,21 @@ object ClassQuiet {
             .sortedBy { it.from }
 
     fun inClass(windows: List<Window>, nowMs: Long): Boolean = windows.any { nowMs >= it.from && nowMs < it.until }
+
+    /**
+     * He is plainly not at the class the timetable has now (2026-10-07, repair notes X): a fresh
+     * place that is not on campus — home, the hostel, town, church, the gym. The timetable alone
+     * used to put the ringer on vibrate and hold his reminders quiet while he sat at home. A stale
+     * or unknown place keeps the timetable's word: better a quiet phone in a lecture than a ring.
+     */
+    fun elsewhere(ctx: JarvisContext): Boolean {
+        val s = ctx.situation ?: return false
+        if (!s.placeFresh) return false
+        val area = PlaceAreas.area(s.placeKind ?: s.place) ?: return false
+        return area != "CAMPUS"
+    }
+
+    /** [windows] less the one running now when he is [elsewhere]: the alarm path then rings as usual. */
+    fun asLived(windows: List<Window>, ctx: JarvisContext, nowMs: Long): List<Window> =
+        if (elsewhere(ctx)) windows.filterNot { nowMs >= it.from && nowMs < it.until } else windows
 }

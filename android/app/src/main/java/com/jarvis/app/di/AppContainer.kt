@@ -114,6 +114,9 @@ class AppContainer(context: Context) {
         )
     }
 
+    /** Where each reminder read off a message came from: chat, sender, words (2026-10-07). */
+    val provenance = com.jarvis.app.notifications.ProvenanceBook(java.io.File(context.applicationContext.filesDir, "provenance.json"))
+
     /** What the on-phone brain keeps: the facts he told it, and the last exchanges (2026-10-07). */
     val notebook = com.jarvis.app.ai.Notebook(java.io.File(context.applicationContext.filesDir, "brain"))
 
