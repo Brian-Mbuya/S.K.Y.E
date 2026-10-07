@@ -2,13 +2,18 @@
 
 Tasks are also manipulable by Jarvis via tools; these give the UI a direct,
 owner-scoped view.
+
+2026-10-07 (repair notes Milestone 3): a task keeps the date it was given
+(``due_at``), and the phone can skip one (it stays skipped through every sync —
+it used to come back as pending on day 8) or delete one for good. Both are
+idempotent: a retry over a flaky link is the same act.
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +24,9 @@ from app.models import Task
 
 router = APIRouter(tags=["tasks"])
 
+# Statuses that are off the list unless asked for.
+CLOSED = ("done", "skipped")
+
 
 class TaskOut(BaseModel):
     id: str
@@ -26,11 +34,31 @@ class TaskOut(BaseModel):
     detail: str | None = None
     status: str
     created_at: datetime
+    due_at: datetime | None = None
 
 
 class TaskCreate(BaseModel):
     title: str
     detail: str | None = None
+    due_at: datetime | None = None
+
+
+def _out(t: Task) -> TaskOut:
+    return TaskOut(
+        id=t.id,
+        title=t.title,
+        detail=t.detail,
+        status=t.status,
+        created_at=t.created_at,
+        due_at=t.due_at,
+    )
+
+
+async def _owned(session: AsyncSession, task_id: str, user_id: str) -> Task:
+    task = await session.get(Task, task_id)
+    if task is None or task.user_id != user_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found.")
+    return task
 
 
 @router.get("/tasks", response_model=list[TaskOut])
@@ -41,13 +69,10 @@ async def list_tasks(
 ) -> list[TaskOut]:
     stmt = select(Task).where(Task.user_id == user_id)
     if not include_done:
-        stmt = stmt.where(Task.status != "done")
+        stmt = stmt.where(Task.status.not_in(CLOSED))
     stmt = stmt.order_by(Task.created_at.desc()).limit(200)
     rows = (await session.execute(stmt)).scalars().all()
-    return [
-        TaskOut(id=t.id, title=t.title, detail=t.detail, status=t.status, created_at=t.created_at)
-        for t in rows
-    ]
+    return [_out(t) for t in rows]
 
 
 @router.post("/tasks", response_model=TaskOut)
@@ -59,16 +84,15 @@ async def create_task(
     title = body.title.strip()
     if not title:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Title required.")
-    task = Task(user_id=user_id, title=title, detail=(body.detail or "").strip() or None)
+    task = Task(
+        user_id=user_id,
+        title=title,
+        detail=(body.detail or "").strip() or None,
+        due_at=body.due_at,
+    )
     session.add(task)
     await session.commit()
-    return TaskOut(
-        id=task.id,
-        title=task.title,
-        detail=task.detail,
-        status=task.status,
-        created_at=task.created_at,
-    )
+    return _out(task)
 
 
 @router.post("/tasks/{task_id}/complete", response_model=TaskOut)
@@ -77,19 +101,11 @@ async def complete_task(
     user_id: str = Depends(get_current_user_id),
     session: AsyncSession = Depends(get_session),
 ) -> TaskOut:
-    task = await session.get(Task, task_id)
-    if task is None or task.user_id != user_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found.")
+    task = await _owned(session, task_id, user_id)
     task.status = "done"
     task.completed_at = datetime.now(UTC)
     await session.commit()
-    return TaskOut(
-        id=task.id,
-        title=task.title,
-        detail=task.detail,
-        status=task.status,
-        created_at=task.created_at,
-    )
+    return _out(task)
 
 
 @router.post("/tasks/{task_id}/reopen", response_model=TaskOut)
@@ -98,7 +114,7 @@ async def reopen_task(
     user_id: str = Depends(get_current_user_id),
     session: AsyncSession = Depends(get_session),
 ) -> TaskOut:
-    """Put a completed task back on the list.
+    """Put a completed (or skipped) task back on the list.
 
     Undo has to actually undo. The phone marks a task done the moment the
     checkbox is tapped, which is the right latency but the wrong commitment if
@@ -109,16 +125,35 @@ async def reopen_task(
     Idempotent: reopening a task that is already open is a no-op, so a retry
     over a flaky link cannot fail on the second attempt.
     """
-    task = await session.get(Task, task_id)
-    if task is None or task.user_id != user_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found.")
+    task = await _owned(session, task_id, user_id)
     task.status = "pending"
     task.completed_at = None
     await session.commit()
-    return TaskOut(
-        id=task.id,
-        title=task.title,
-        detail=task.detail,
-        status=task.status,
-        created_at=task.created_at,
-    )
+    return _out(task)
+
+
+@router.post("/tasks/{task_id}/skip", response_model=TaskOut)
+async def skip_task(
+    task_id: str,
+    user_id: str = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_session),
+) -> TaskOut:
+    """He skipped it: off the list for good, not done. Idempotent."""
+    task = await _owned(session, task_id, user_id)
+    task.status = "skipped"
+    await session.commit()
+    return _out(task)
+
+
+@router.delete("/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_task(
+    task_id: str,
+    user_id: str = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    """Gone, on his word. Deleting a task that is already gone succeeds (idempotent)."""
+    task = await session.get(Task, task_id)
+    if task is not None and task.user_id == user_id:
+        await session.delete(task)
+        await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

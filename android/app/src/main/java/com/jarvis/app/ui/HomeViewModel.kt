@@ -972,6 +972,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id == id }, coursework = _state.value.coursework.filterNot { it.id == id }, toast = "Skipped — $reason.")
         viewModelScope.launch {
             runCatching { container.database.taskDao().setStatus(id, "skipped") }
+            // Told to the Dell too: the next sync used to restore it as pending, and day 8 it was back.
+            container.outbox.queueTaskSkip(id)
+            drainOutbox()
             EventLog.record(container.database, EventType.TASK_SKIPPED, id, mapOf("reason" to reason, "place" to ctx?.place, "state" to ctx?.state?.name), outcome = reason)
             readAndRender(ZonedDateTime.now())
         }

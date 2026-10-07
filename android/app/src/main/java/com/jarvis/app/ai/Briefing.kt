@@ -140,7 +140,7 @@ object Briefing {
     private fun tasks(ctx: JarvisContext): String? {
         val open = ctx.tasks.filter { it.status == "pending" }
         if (open.isEmpty()) return null
-        return "Open tasks:\n" + open.take(8).joinToString("\n") { "- ${it.title}" }
+        return "Open tasks:\n" + open.take(8).joinToString("\n") { t -> "- ${t.title}" + (t.detail?.takeIf { it.startsWith("due ") }?.let { " ($it)" } ?: "") }
     }
 
     private fun body(ctx: JarvisContext): String? {

@@ -45,6 +45,20 @@ interface JarvisApi {
         @Path("id") id: String,
     ): TaskDto
 
+    /** He skipped it: off the list on every device, for good (2026-10-07). Idempotent. */
+    @POST("tasks/{id}/skip")
+    suspend fun skipTask(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+    ): TaskDto
+
+    /** "Delete that task": gone on the Dell too. Idempotent (204 when already gone). */
+    @retrofit2.http.DELETE("tasks/{id}")
+    suspend fun deleteTask(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+    ): retrofit2.Response<Unit>
+
     /** Undo a completion. Idempotent, so a retry is safe. */
     @POST("tasks/{id}/reopen")
     suspend fun reopenTask(
