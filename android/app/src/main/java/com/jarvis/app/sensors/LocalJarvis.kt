@@ -382,9 +382,11 @@ object LocalJarvis {
         val stopped = same.filter { it.response == "stop_this" }
         if (stopped.any { nowMs - it.at < STOP_DAYS * 86_400_000L }) return "user_said_stop"
         if (c.action == "CHARGE_NOW") chargeHeld(same, s, nowMs)?.let { return it }
-        c.repeatMinutes?.let { every ->
-            // A nag: only its own repeat interval stands between it and the screen.
-            if (same.any { nowMs - it.at < every * 60_000L }) return "repeat_cooldown"
+        c.repeatMinutes?.let { base ->
+            // A nag: only its own repeat interval stands between it and the screen — an interval
+            // that doubles with each "not now" in a row (nagEvery).
+            val every = nagEvery(c, base, same, s, nowMs)
+            if (same.any { nowMs - it.at < every * 60_000L }) return if (every > base) "nag_backoff" else "repeat_cooldown"
             return null
         }
         if (same.count { it.response == "dismissed" && nowMs - it.at < BACKOFF_DAYS * 86_400_000L } >= DISMISSALS_BEFORE_BACKOFF) return "dismissed_repeatedly"
@@ -401,6 +403,43 @@ object LocalJarvis {
         same.maxOfOrNull { it.at }?.let { if (nowMs - it < PER_ACTION_COOLDOWN_MIN * 60_000L) return "repeat_cooldown" }
         return null
     }
+
+    /** A run of "not now"s further apart than this is a new episode: the nag starts at its own pace again. */
+    const val NAG_EPISODE_MS = 6 * 60 * 60_000L
+
+    /** The longest a backed-off nag waits. */
+    const val NAG_MAX_MIN = 120L
+
+    /**
+     * How long this nag waits before it may speak again (2026-10-07). A week of real use: 114
+     * charge nags and 74 sleep nags, every one he answered was "not now" — every quarter-hour
+     * from 23:45 to 02:00. A dismissal is still not a stop (he asked for nags), but each one in
+     * a row doubles the wait: 15 → 30 → 60 → 120 min. An unanswered nag keeps the base pace, a
+     * battery that has fallen into a lower band starts the charge nag over, and so does a new
+     * episode.
+     */
+    fun nagEvery(c: Candidate, base: Long, same: List<DecisionRow>, s: Situation, nowMs: Long): Long {
+        val spoken = same.filter { it.spoke && nowMs - it.at < NAG_EPISODE_MS }.sortedByDescending { it.at }
+        val streak = spoken.takeWhile { it.response == "dismissed" }.size
+        if (streak == 0) return base
+        if (c.action == "CHARGE_NOW" || c.action == "CHARGE_OVERNIGHT") {
+            val last = spoken.first().reasons
+            val then = Regex("""^(\d{1,3})%""").find(last.trim())?.groupValues?.get(1)?.toIntOrNull()
+            val pct = s.battery?.pct
+            if (then != null && pct != null && chargeBand(pct) > chargeBand(then)) return base
+            // Now at a socket he uses, when the "not now" was said away from it: he can act now.
+            val place = s.place?.uppercase()
+            if (place != null && place in s.knownSockets.map { it.uppercase() } && !last.contains("you have charged at ${place.lowercase()} before")) return base
+        }
+        return minOf(base shl minOf(streak, 3), NAG_MAX_MIN).coerceAtLeast(base)
+    }
+
+    private fun chargeBand(p: Int) =
+        when {
+            p <= 5 -> 2
+            p <= URGENT_BELOW_PCT -> 1
+            else -> 0
+        }
 
     /** How long "not now" to a charge nag holds, away from every socket he uses. */
     const val CHARGE_HOLD_MS = 2 * 60 * 60_000L

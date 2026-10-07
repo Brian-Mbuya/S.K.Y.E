@@ -88,4 +88,19 @@ class PolicyTest {
         assertTrue(Policy.aboutActivity(Intervention.TYPE_ROUTINE, Activity.EXERCISING))
         assertTrue(!Policy.aboutActivity(Intervention.TYPE_BUDGET, Activity.IN_CLASS))
     }
+
+    @Test
+    fun `a kind he has let pass every time is shown, not pushed, until one lands`() {
+        fun ep(i: Int, outcome: Outcome) = Episode("budget:$i", "BUDGET", "OVER", i * 1000L, 20, Predictor.Daypart.EVENING, "AVAILABLE", outcome, null)
+        val ignored = (1..27).map { ep(it, Outcome.IGNORED) }
+        val never = ResponseModel.neverLands(ignored, "BUDGET")
+        assertTrue(never!!.startsWith("0 of 27"))
+        val p = Proposal("BUDGET", Urgency.HIGH)
+        assertEquals(Verdict.SUPPRESS, Policy.decide(p, att(AttentionState.AVAILABLE), neverLands = never).verdict)
+        // Urgent and asked-for nags still go.
+        assertEquals(Verdict.ACT, Policy.decide(Proposal("CLASS", Urgency.URGENT), att(AttentionState.AVAILABLE), neverLands = never).verdict)
+        // One landing brings the push back; too few to judge is not "never".
+        assertEquals(null, ResponseModel.neverLands(ignored + ep(28, Outcome.ACTED), "BUDGET"))
+        assertEquals(null, ResponseModel.neverLands(ignored.take(10), "BUDGET"))
+    }
 }

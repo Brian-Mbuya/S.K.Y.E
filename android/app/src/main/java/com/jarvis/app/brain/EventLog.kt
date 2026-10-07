@@ -97,6 +97,9 @@ object EventType {
 
     /** A typed (or, later, a model's) command was carried out; refId is its name, never its words. */
     const val COMMAND_RUN = "CommandRun"
+
+    /** The Dell refused a queued write for good (a 4xx that is not about signing in): refId is its type, the code in context. */
+    const val OUTBOX_DROPPED = "OutboxDropped"
     /** A recurring block judged against what was observed, once, when its day was done (§5.5). */
     const val BLOCK_JUDGED = "BlockJudged"
 }

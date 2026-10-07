@@ -404,7 +404,13 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val attentionName: String = ctx.attention.value.name
 
         fun weigh(p: com.jarvis.app.brain.Proposal) =
-            com.jarvis.app.brain.Policy.decide(p, ctx.attention, com.jarvis.app.brain.ResponseModel.landRate(episodes, p.kind, hour, daypart, ctx.attention.value), recentInterruptions)
+            com.jarvis.app.brain.Policy.decide(
+                p,
+                ctx.attention,
+                com.jarvis.app.brain.ResponseModel.landRate(episodes, p.kind, hour, daypart, ctx.attention.value),
+                recentInterruptions,
+                neverLands = com.jarvis.app.brain.ResponseModel.neverLands(episodes, p.kind),
+            )
     }
 
     private suspend fun policy(container: AppContainer, ctx: com.jarvis.app.brain.JarvisContext, zoned: ZonedDateTime, nowMs: Long): TickPolicy {

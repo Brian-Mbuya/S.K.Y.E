@@ -62,12 +62,16 @@ object Policy {
     /** …but only on this much evidence. */
     const val LEARNED_MIN_SAMPLES = 6
 
-    fun decide(p: Proposal, attention: Assessed<AttentionState>, landRate: Assessed<Double>? = null, recentInterruptions: Int = 0): PolicyVerdict {
+    fun decide(p: Proposal, attention: Assessed<AttentionState>, landRate: Assessed<Double>? = null, recentInterruptions: Int = 0, neverLands: String? = null): PolicyVerdict {
         val trail = mutableListOf("attention ${ResponseModel.label(attention.value)} (${pct(attention.confidence)}): ${attention.why.joinToString("; ").ifBlank { "no detail" }}")
         landRate?.let { trail += "landing ${pct(it.value)}: ${it.why.joinToString("; ")}" }
         fun v(verdict: Verdict, reason: String) = PolicyVerdict(verdict, reason, trail)
 
         if (p.urgency == Urgency.NONE) return v(Verdict.SUPPRESS, "nothing to act on")
+        // A kind he has let pass every time, over and over, stops being pushed (2026-10-07: budget
+        // alerts 0 of 27, change alerts 0 of 17 in a week). It stays on the screen; only the push
+        // goes. Urgent things still ring: a class moved in 20 minutes is not a habit to learn from.
+        if (neverLands != null && p.urgency != Urgency.URGENT && !p.nag) return v(Verdict.SUPPRESS, "never lands — $neverLands; shown, not pushed")
         // Already happening: hold it one tick — the place log lags a walk by minutes.
         p.underway?.let { if (p.urgency != Urgency.URGENT) return v(Verdict.WAIT, "already under way: $it") }
         if (p.urgency == Urgency.URGENT) return v(Verdict.ACT, "urgent")

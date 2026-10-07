@@ -57,7 +57,10 @@ class AppContainer(context: Context) {
             .build()
 
     /** Writes made while the server was unreachable, replayed when it is back. */
-    val outbox: Outbox = Outbox(database.outboxDao())
+    val outbox: Outbox =
+        Outbox(database.outboxDao(), onDrop = { type, why ->
+            com.jarvis.app.brain.EventLog.record(database, com.jarvis.app.brain.EventType.OUTBOX_DROPPED, type, mapOf("why" to why))
+        })
 
     /** Tops up what the phone must still know once the server is gone. */
     val survival: SurvivalSync = SurvivalSync(database.survivalDao(), database.syncStateDao())
