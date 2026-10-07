@@ -289,10 +289,13 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         // His own alarms are the wakes they set, and a morning with nothing early follows his real
         // ones — not a fixed target (2026-10-01: "Wake up" 08:00 was ignored for a 05:40 gym wake).
         val alarms = RoutinePlanner.wakeAlarms(com.reminders, now.zone)
-        val usualWake =
+        val usualHabit =
             runCatching {
                 RhythmAnalytics.usualWake(screenOnReadings(inputs.screen), now, inputs.watchNights) { d -> com.slots.none { it.weekday == d.dayOfWeek.value - 1 } }
             }.getOrNull()
+        // Still up past bedtime: a free morning moves to give him his hours (2026-10-08). A class or his alarm still wins.
+        val awake = sig.screenOn == true || sig.lastInteractive?.let { nowMs - it in 0..AWAKE_RECENT_MS } == true
+        val usualWake = runCatching { RoutinePlanner.lateUsual(routine, com.slots, now, alarms, usualHabit, awake) }.getOrDefault(usualHabit)
         // The night in progress runs to this morning's wake, not to 04:00 (2026-10-01 04:03: Friday's 07:00 class
         // made "bedtime" tonight's 23:45, read back as last night's — "Bedtime was 23:45 — 258 min ago" in a
         // sleep meant to last until his 08:00 alarm).
@@ -947,5 +950,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
 
     companion object {
         val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+        /** On the phone this recently counts as awake, for the night's plan. */
+        const val AWAKE_RECENT_MS = 15 * 60_000L
     }
 }

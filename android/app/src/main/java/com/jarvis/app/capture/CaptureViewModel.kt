@@ -64,7 +64,6 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun onTextChange(value: String) {
-        if (_state.value.text.isEmpty() && value.isNotEmpty()) container.brainModel.warm()
         _state.value = _state.value.copy(text = value, saved = null)
         reparse()
     }
@@ -101,7 +100,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 return@launch
             }
             // A question, or an ask the parser can't pin down, goes to the brain on the phone.
-            if (com.jarvis.app.ai.Ask.isForBrain(text, capture) && container.brainModel.present) {
+            if (com.jarvis.app.ai.Ask.isForBrain(text, capture)) {
                 ask(text)
                 return@launch
             }
@@ -150,14 +149,40 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 ReminderSyncWorker.enqueue(context.applicationContext)
                 "Moved “${LocalReminders.displayTitle(row.title)}” to ${whenLabel(at, now)}"
             }
+            is Edits.Edit.AddHabit -> {
+                val routine = container.sensors.routine.first()
+                val h = com.jarvis.app.sensors.Habit(e.name, e.days, e.at, e.minutes)
+                val next = routine.copy(enabled = true, habits = routine.habits.filterNot { it.key == h.key } + h)
+                container.sensors.setRoutineJson(next.toJson())
+                com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
+                val days = if (e.days.isEmpty()) "every day" else e.days.sortedBy { it.value }.joinToString("/") { it.name.take(3).lowercase().replaceFirstChar { c -> c.uppercase() } }
+                "Habit added — ${h.name}, $days around ${"%02d:%02d".format(e.at.hour, e.at.minute)}; it moves when that time is taken."
+            }
+            is Edits.Edit.StopHabit -> {
+                val routine = container.sensors.routine.first()
+                val gone = routine.habits.filter { it.name.lowercase(Locale.ROOT).contains(e.needle) || e.needle.contains(it.name.lowercase(Locale.ROOT)) }
+                if (gone.isEmpty()) return "No habit called “${e.needle}”."
+                container.sensors.setRoutineJson(routine.copy(habits = routine.habits - gone.toSet()).toJson())
+                com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
+                "Stopped — ${gone.joinToString { it.name }}."
+            }
             is Edits.Edit.NotToday -> {
+                val today = container.context.build().routineToday
                 val key =
-                    e.what ?: container.context.build().routineToday
-                        .firstOrNull { (it.key == "revision" || it.key == "gym" || it.key.startsWith("chore:")) && (it.end ?: it.start).isAfter(now) }?.key
-                        ?: return "Nothing on today's plan to drop."
+                    when {
+                        // "no movie today": a habit by its words.
+                        e.what?.startsWith("word:") == true -> {
+                            val w = e.what.removePrefix("word:")
+                            today.firstOrNull { it.key.startsWith("habit:") && it.title.lowercase(Locale.ROOT).contains(w) }?.key ?: return "Nothing called “$w” on today's plan."
+                        }
+                        e.what != null -> e.what
+                        else ->
+                            today.firstOrNull { (it.key == "revision" || it.key == "gym" || it.key.startsWith("chore:") || it.key.startsWith("habit:")) && (it.end ?: it.start).isAfter(now) }?.key
+                                ?: return "Nothing on today's plan to drop."
+                    }
                 NotToday.add(context.applicationContext, now.toLocalDate(), key)
                 com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
-                "Not today — ${key.removePrefix("chore:")} is off today's plan; tomorrow is as usual."
+                "Not today — ${today.firstOrNull { it.key == key }?.title ?: key.removePrefix("chore:")} is off today's plan; tomorrow is as usual."
             }
         }
     }

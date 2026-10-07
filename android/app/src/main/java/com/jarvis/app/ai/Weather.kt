@@ -1,0 +1,110 @@
+package com.jarvis.app.ai
+
+import android.content.Context
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+/** The weather for his town, as the screen and the planner read it (Open-Meteo, 2026-10-08). */
+@Serializable
+data class Weather(
+    val at: Long,
+    val nowC: Double?,
+    val now: String?,
+    val todayMinC: Double?,
+    val todayMaxC: Double?,
+    /** The highest chance of rain in the next three hours, percent. */
+    val rainNext3h: Int?,
+    val rainToday: Int?,
+    val tomorrowMinC: Double?,
+    val tomorrowMaxC: Double?,
+    val rainTomorrow: Int?,
+) {
+    /** "21° partly cloudy · rain 70% in the next 3 h" — the line the screen shows. */
+    fun line(): String =
+        buildList {
+            nowC?.let { add("${it.toInt()}°" + (now?.let { n -> " $n" } ?: "")) }
+            rainNext3h?.takeIf { it >= 30 }?.let { add("rain $it% in the next 3 h") }
+                ?: rainToday?.let { add("rain $it% today") }
+        }.joinToString(" · ")
+
+    /** The answer to "will it rain", from the forecast. */
+    fun rainAnswer(): String =
+        when {
+            (rainNext3h ?: 0) >= 60 -> "Likely — $rainNext3h% chance of rain in the next 3 hours. Carry an umbrella."
+            (rainNext3h ?: 0) >= 30 -> "Maybe — $rainNext3h% chance in the next 3 hours."
+            (rainToday ?: 0) >= 50 -> "Not right now, but $rainToday% chance later today."
+            else -> "Unlikely — ${rainToday ?: 0}% chance today." + (rainTomorrow?.takeIf { it >= 50 }?.let { " Tomorrow: $it%." } ?: "")
+        } + (nowC?.let { " It's ${it.toInt()}° now." } ?: "")
+}
+
+/**
+ * The forecast, fetched in the background when the phone has internet and kept for when it has
+ * not. The point sent is rounded to a tenth of a degree (~10 km): his town, never his spot.
+ */
+object WeatherBook {
+    private const val PREFS = "jarvis_weather"
+    private const val KEY = "last"
+    const val STALE_MS = 60 * 60_000L
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun cached(context: Context): Weather? =
+        runCatching { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)?.let { json.decodeFromString(Weather.serializer(), it) } }.getOrNull()
+
+    private fun save(context: Context, w: Weather) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, json.encodeToString(Weather.serializer(), w)).apply()
+
+    /** The cached forecast, refreshed first when it is stale and the phone is online. */
+    suspend fun fresh(context: Context, lat: Double?, lon: Double?, nowMs: Long = System.currentTimeMillis()): Weather? {
+        val have = cached(context)
+        if (have != null && nowMs - have.at < STALE_MS) return have
+        if (lat == null || lon == null) return have
+        return fetch(lat, lon, nowMs)?.also { save(context, it) } ?: have
+    }
+
+    suspend fun fetch(lat: Double, lon: Double, nowMs: Long = System.currentTimeMillis()): Weather? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val la = "%.1f".format(Locale.ROOT, lat)
+                val lo = "%.1f".format(Locale.ROOT, lon)
+                val body =
+                    BrainTools.getText(
+                        "https://api.open-meteo.com/v1/forecast?latitude=$la&longitude=$lo&current=temperature_2m,weather_code" +
+                            "&hourly=precipitation_probability&forecast_hours=3&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=2&timezone=auto",
+                    )
+                parse(body, nowMs)
+            }.getOrNull()
+        }
+
+    fun parse(body: String, nowMs: Long): Weather {
+        val o = Json.parseToJsonElement(body) as JsonObject
+        val cur = o["current"] as? JsonObject
+        val daily = o["daily"] as? JsonObject
+        val hourly = o["hourly"] as? JsonObject
+        fun num(e: Any?) = (e as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
+        fun d(k: String, i: Int) = num((daily?.get(k) as? JsonArray)?.getOrNull(i))
+        val next3 = (hourly?.get("precipitation_probability") as? JsonArray)?.mapNotNull { num(it)?.toInt() }?.maxOrNull()
+        return Weather(
+            at = nowMs,
+            nowC = num(cur?.get("temperature_2m")),
+            now = num(cur?.get("weather_code"))?.toInt()?.let { WMO[it] },
+            todayMinC = d("temperature_2m_min", 0),
+            todayMaxC = d("temperature_2m_max", 0),
+            rainNext3h = next3,
+            rainToday = d("precipitation_probability_max", 0)?.toInt(),
+            tomorrowMinC = d("temperature_2m_min", 1),
+            tomorrowMaxC = d("temperature_2m_max", 1),
+            rainTomorrow = d("precipitation_probability_max", 1)?.toInt(),
+        )
+    }
+
+    private val WMO =
+        mapOf(0 to "clear", 1 to "mostly clear", 2 to "partly cloudy", 3 to "overcast", 45 to "fog", 48 to "fog", 51 to "drizzle", 53 to "drizzle", 55 to "drizzle",
+            61 to "light rain", 63 to "rain", 65 to "heavy rain", 80 to "showers", 81 to "showers", 82 to "heavy showers", 95 to "thunderstorm", 96 to "thunderstorm", 99 to "thunderstorm")
+}
