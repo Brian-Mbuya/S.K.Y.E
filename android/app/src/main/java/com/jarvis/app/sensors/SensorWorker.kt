@@ -334,7 +334,11 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // Class mode (2026-09-25): in class the ringer goes to vibrate and back after, and nothing
         // rings — today's windows are kept for the reminder alarms, which fire without a context.
         val gone = ctx.nextClass?.takeIf { it.state == com.jarvis.app.brain.ClassState.SKIPPED || it.state == com.jarvis.app.brain.ClassState.MISSED }?.start?.toInstant()?.toEpochMilli()
-        val classWindows = runCatching { com.jarvis.app.brain.ClassQuiet.windows(ctx.slots, ctx.changes, zoned.toLocalDate(), zoned.zone).filter { it.from != gone } }.getOrDefault(emptyList())
+        // As he lives it: a class he is plainly not at (home, town) does not silence the phone (repair notes X).
+        val classWindows =
+            runCatching {
+                com.jarvis.app.brain.ClassQuiet.asLived(com.jarvis.app.brain.ClassQuiet.windows(ctx.slots, ctx.changes, zoned.toLocalDate(), zoned.zone).filter { it.from != gone }, ctx, nowMs)
+            }.getOrDefault(emptyList())
         val inClass = com.jarvis.app.brain.ClassQuiet.inClass(ctx) || com.jarvis.app.brain.ClassQuiet.inClass(classWindows, nowMs)
         runCatching { com.jarvis.app.notifications.ClassMode.remember(applicationContext, classWindows) }
         runCatching { com.jarvis.app.notifications.ClassMode.apply(applicationContext, inClass) }
@@ -410,6 +414,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 com.jarvis.app.brain.ResponseModel.landRate(episodes, p.kind, hour, daypart, ctx.attention.value),
                 recentInterruptions,
                 neverLands = com.jarvis.app.brain.ResponseModel.neverLands(episodes, p.kind),
+                wakeAt = ctx.wake?.let { w -> ctx.now.toLocalDate().atTime(w).atZone(ctx.now.zone).let { if (it.isAfter(ctx.now)) it else it.plusDays(1) } },
             )
     }
 

@@ -340,8 +340,10 @@ object Consequence {
         val repeat =
             rows.firstOrNull { r ->
                 r.kind == change.kind.name && r.time == change.time?.toString() && sameRoom(r.venue, change.venue) &&
-                    // Answered already: the same question is not asked again from the same place.
-                    (r.status == ScheduleChangeRow.PROPOSED || r.status == ScheduleChangeRow.ACCEPTED || (r.status == ScheduleChangeRow.IGNORED && who(r.source) == who(change.source)))
+                    // Answered already: his answer is about the event, not about who said it (2026-10-07,
+                    // his repair notes, Z: "an event ignored in one group stays ignored when another
+                    // group reposts it"). It used to ask again when anyone else repeated it.
+                    r.status in setOf(ScheduleChangeRow.PROPOSED, ScheduleChangeRow.ACCEPTED, ScheduleChangeRow.IGNORED)
             }
                 // An event under another name or from another group is still the one event, asked about once.
                 ?: same.firstOrNull { r -> sameEvent(change, r) && r.status in setOf(ScheduleChangeRow.PROPOSED, ScheduleChangeRow.ACCEPTED, ScheduleChangeRow.IGNORED) }
