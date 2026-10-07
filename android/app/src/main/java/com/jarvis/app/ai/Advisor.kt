@@ -42,7 +42,7 @@ object Advisor {
         CalendarEvents.busyByDay(ctx.calendar, now.zone)[now.toLocalDate()].orEmpty().forEach { (s, e) -> busy += now.toLocalDate().atTime(s).atZone(now.zone) to now.toLocalDate().atTime(e).atZone(now.zone) }
         ctx.reminders.filter { it.kind == "reminder" }.forEach { r ->
             val at = Instant.ofEpochMilli(r.fireAt).atZone(now.zone)
-            busy += at to at.plusMinutes(if (r.title.contains("meeting", true) || r.title.contains("online", true) || r.title.contains("session", true)) 90 else 15)
+            busy += at to at.plusMinutes(com.jarvis.app.brain.MeetingLength.minutes(r.title, r.body))
         }
         ctx.situation?.commitment?.let { busy += it.start to it.end }
         val out = mutableListOf<Window>()

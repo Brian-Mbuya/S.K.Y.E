@@ -37,6 +37,21 @@ data class Chore(val name: String, val everyDays: Int = 7, val day: DayOfWeek? =
  */
 data class WeeklyBlock(val name: String, val day: DayOfWeek, val start: LocalTime, val end: LocalTime, val place: String? = null)
 
+/**
+ * What one day of his week protects (2026-10-07, his repair notes: "Friday — no gym, no early wake;
+ * Saturday — no 05:00 wake, no study at night; Sunday — no 05:00 wake, church respected"). One
+ * generic rule per day, kept in the routine and editable like the rest of it — not `if (friday)`
+ * in the planner. A class still wins: a 07:00 class on a protected morning is still a 05:45 wake.
+ */
+data class DayRule(
+    /** Not up before this unless a class, or his own alarm, says so. */
+    val earliestWake: LocalTime? = null,
+    /** No gym planned that day. */
+    val noGym: Boolean = false,
+    /** No revision planned after this. */
+    val studyUntil: LocalTime? = null,
+)
+
 data class Routine(
     val enabled: Boolean = false,
     val gymDays: Set<DayOfWeek> = emptySet(),
@@ -63,6 +78,8 @@ data class Routine(
     val weekly: List<WeeklyBlock> = emptyList(),
     /** When the gym is open, by day, where it differs ("Saturdays 9 till 1"): a gym block is only planned inside it. */
     val gymOpen: Map<DayOfWeek, Pair<LocalTime, LocalTime>> = emptyMap(),
+    /** What each day protects ([DayRule]). */
+    val dayRules: Map<DayOfWeek, DayRule> = emptyMap(),
 ) {
     /** The timetable with his weekly blocks in it, as the planner sees a day's fixed things. */
     fun withWeekly(slots: List<CachedSlot>): List<CachedSlot> =
@@ -150,6 +167,21 @@ data class Routine(
                     },
                 )
         }
+        if (dayRules.isNotEmpty()) {
+            root["day_rules"] =
+                JsonObject(
+                    dayRules.entries.sortedBy { it.key.value }.associate { (d, r) ->
+                        d.name.take(3) to
+                            JsonObject(
+                                listOfNotNull(
+                                    r.earliestWake?.let { "earliest_wake" to JsonPrimitive(it.toString()) },
+                                    if (r.noGym) "no_gym" to JsonPrimitive(true) else null,
+                                    r.studyUntil?.let { "study_until" to JsonPrimitive(it.toString()) },
+                                ).toMap(),
+                            )
+                    },
+                )
+        }
         return JsonObject(root).toString()
     }
 
@@ -210,6 +242,7 @@ data class Routine(
                 "location_rules",
                 "chores",
                 "weekly",
+                "day_rules",
             ).any(json::containsKey)
             if (!configured) return Routine()
 
@@ -344,6 +377,12 @@ data class Routine(
                         val close = clock(b)?.takeIf { it.isAfter(open) } ?: return@mapNotNull null
                         day to (open to close)
                     }?.toMap() ?: emptyMap(),
+                dayRules =
+                    obj(json, "day_rules")?.mapNotNull { (k, v) ->
+                        val day = DAY_CODES[k.uppercase().take(3)] ?: return@mapNotNull null
+                        val r = v as? JsonObject ?: return@mapNotNull null
+                        day to DayRule(str(r, "earliest_wake")?.let(::clock), str(r, "no_gym") == "true", str(r, "study_until")?.let(::clock))
+                    }?.toMap() ?: emptyMap(),
             )
         }
 
@@ -387,6 +426,22 @@ object RoutineSeeds {
     }
 
     const val KEY_2026_10_01 = "stated_2026_10_01"
+
+    const val KEY_2026_10_07 = "stated_2026_10_07"
+
+    /** His days, as his repair notes put them (2026-10-07): Friday no gym and no early wake; Saturday and Sunday no 05:00 wake; no study on Saturday night. */
+    val DAY_RULES =
+        mapOf(
+            DayOfWeek.FRIDAY to DayRule(earliestWake = LocalTime.of(7, 0), noGym = true),
+            DayOfWeek.SATURDAY to DayRule(earliestWake = LocalTime.of(7, 0), studyUntil = LocalTime.of(18, 0)),
+            DayOfWeek.SUNDAY to DayRule(earliestWake = LocalTime.of(7, 0)),
+        )
+
+    /** [routine] with the day rules he stated and it lacks; null when nothing to add. A day he edits keeps his edit. */
+    fun stated20261007(routine: Routine): Routine? {
+        if (!routine.enabled) return null
+        return routine.copy(dayRules = DAY_RULES + routine.dayRules).takeIf { it != routine }
+    }
 
     /**
      * What he said just after midnight on 2026-10-01, applied once: "not going to the gym anytime
@@ -497,8 +552,12 @@ object RoutinePlanner {
 
         var wake: LocalTime? = routine.wakeTarget ?: usual
         var firm = routine.wakeTarget != null
+        // A protected morning: not before its earliest wake (a free Saturday is not a 05:00 start).
+        val earliest = routine.dayRules[day.dayOfWeek]?.earliestWake
+        if (earliest != null && wake != null && wake < earliest) wake = earliest
         val firstClass = classes(routine.withWeekly(slots), day, zone).firstOrNull()?.start
         if (firstClass != null) {
+            // A class wins over a protected morning: being there is not optional.
             val byClass = firstClass.minusMinutes(CLASS_PREP_MINUTES)
             val w = wake
             if (w == null || byClass < w) wake = byClass
@@ -557,6 +616,7 @@ object RoutinePlanner {
         zone: ZoneId,
     ): Pair<LocalTime, LocalTime>? {
         if (!routine.enabled || day.dayOfWeek !in routine.gymDays) return null
+        if (routine.dayRules[day.dayOfWeek]?.noGym == true) return null
 
         // The gym's own hours that day, when he gave them ("Saturdays 9 till 1"): never before it opens.
         val open = routine.gymOpen[day.dayOfWeek]
@@ -592,14 +652,20 @@ object RoutinePlanner {
         taken: List<Pair<LocalTime, LocalTime>>,
         /** When he actually revises (learned); used when that time is free for an hour or more. */
         preferred: LocalTime? = null,
+        /** A test that day: revision for it belongs before it. */
+        before: LocalTime? = null,
     ): Pair<LocalTime, LocalTime>? {
         if (!routine.enabled) return null
         val revisionMinutes = routine.revisionMinutes ?: return null
         if (revisionMinutes <= 0) return null
 
-        val bounds = LocalTime.of(9, 0) to LocalTime.of(21, 0)
+        // A protected evening ends study early (Saturday night is his).
+        val until = routine.dayRules[day.dayOfWeek]?.studyUntil?.let { minOf(it, LocalTime.of(21, 0)) } ?: LocalTime.of(21, 0)
+        val bounds = LocalTime.of(9, 0) to until
+        // A weekly commitment (church, Rotaract) holds half an hour after it too: he has to get back.
+        val weeklyBack = routine.weekly.filter { it.day == day.dayOfWeek }.map { it.start to minOf(it.end.plusMinutes(WEEKLY_AFTER_MINUTES), LocalTime.of(23, 59)) }
         val blocks =
-            (classes(routine.withWeekly(slots), day, zone).map { it.start to it.end } + taken)
+            (classes(routine.withWeekly(slots), day, zone).map { it.start to it.end } + weeklyBack + taken)
                 .filter { it.second > bounds.first && it.first < bounds.second }
                 .sortedBy { it.first }
 
@@ -620,11 +686,23 @@ object RoutinePlanner {
                 ?.let { return at to minOf(it.second, at.plusMinutes(revisionMinutes.toLong())) }
         }
 
-        // Otherwise the longest free stretch, from its start.
-        val window = free.maxByOrNull { minutes(it) } ?: return null
-        if (minutes(window) < 60) return null
+        // Otherwise the best stretch, not the first or merely the longest (repair notes M2): a sitting
+        // that fits whole beats a longer gap that does not; the late evening counts against.
+        val window = free.filter { minutes(it) >= 60 }.maxByOrNull { slotScore(it, revisionMinutes) + (if (before != null && it.first < before) 0.5 else 0.0) } ?: return null
         return window.first to
             minOf(window.second, window.first.plusMinutes(revisionMinutes.toLong()))
+    }
+
+    /** Half an hour after a weekly block before anything is planned: getting back from church is not revision time. */
+    const val WEEKLY_AFTER_MINUTES = 30L
+
+    /** How good a free stretch is for a revision sitting of [want] minutes. */
+    private fun slotScore(w: Pair<LocalTime, LocalTime>, want: Int): Double {
+        val length = java.time.Duration.between(w.first, w.second).toMinutes().toDouble()
+        val fit = minOf(length / want, 1.0)
+        val late = if (w.first >= LocalTime.of(20, 0)) 0.4 else if (w.first >= LocalTime.of(18, 30)) 0.15 else 0.0
+        // Among stretches that fit whole, the longer one leaves room for a sitting that runs over.
+        return fit - late + length / 6000.0
     }
 
     /** The minimum sleep to defend under any bedtime: six hours (Brian, 2026-09-30). */
@@ -790,7 +868,11 @@ object RoutinePlanner {
                 supper?.let { it to it.plusMinutes(60) },
             ) + sitting + busyExtra
 
-        val revision = revisionWindow(routine, slots, day, zone, taken, revisionAt)
+        // Free time is a plan too (repair notes M2): revision only when there is something to revise for —
+        // an assessment in the next three weeks, open coursework, or his own habit of revising.
+        val reason = focus != null || revisionAt != null || assessments.any { !it.first.toLocalDate().isBefore(day) && it.first.toLocalDate().isBefore(day.plusDays(22)) }
+        val testToday = assessments.filter { it.first.toLocalDate() == day }.minOfOrNull { it.first.toLocalTime() }
+        val revision = if (reason) revisionWindow(routine, slots, day, zone, taken, revisionAt, before = testToday) else null
         revision?.let {
             // What this block is for: the nearest assessment still ahead of it,
             // said relative to *this* day.

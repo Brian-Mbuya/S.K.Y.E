@@ -154,7 +154,8 @@ class GymCycleTest {
     fun `revision is never planned on top of an online class`() {
         // The 09:00 "online class" reminder (fake, but the shape is real) held 09:00–10:10.
         val busy = listOf(LocalTime.of(9, 0) to LocalTime.of(10, 10))
-        val block = RoutinePlanner.day(planOnly, wedSlots, wednesday, nairobi, busyExtra = busy).first { it.key == "revision" }
+        // With something to revise for: a day with no reason to revise plans none (repair notes M2).
+        val block = RoutinePlanner.day(planOnly, wedSlots, wednesday, nairobi, focus = "COSC 451 CAT", busyExtra = busy).first { it.key == "revision" }
         assertTrue("${block.start}–${block.end}", !block.start.toLocalTime().isBefore(LocalTime.of(10, 10)) || !block.end!!.toLocalTime().isAfter(LocalTime.of(9, 0)))
     }
 }

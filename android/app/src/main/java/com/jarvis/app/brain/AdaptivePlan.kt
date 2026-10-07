@@ -14,9 +14,9 @@ import java.time.ZonedDateTime
  * Pure Kotlin: the same day + the same clock always yields the same plan.
  */
 object AdaptivePlan {
-    // Revision and chores reschedule freely; the gym keeps its own carry-to-the-
-    // next-gym-day cycle (Routine.gymCycle), so it is deliberately not moved here.
-    private val FLEXIBLE = setOf("revision")
+    // Revision, chores and the gym reschedule within the day (repair notes M2, 2026-10-07: "make gym
+    // replannable"); a gym day missed altogether still carries forward through Routine.gymCycle.
+    private val FLEXIBLE = setOf("revision", "gym")
 
     private fun isFlexible(key: String) = key in FLEXIBLE || key.startsWith("chore:")
 
