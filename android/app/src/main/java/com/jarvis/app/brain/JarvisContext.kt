@@ -124,6 +124,8 @@ data class JarvisContext(
      * only his usual morning is not firm, and a free day never nags him awake (2026-10-01).
      */
     val wakeFirm: Boolean = true,
+    /** What is happening, read before the day was planned, with the fused read added after ([Situation]). */
+    val situation: com.jarvis.app.brain.Situation? = null,
 ) {
     /**
      * The workout is over: every exercise ticked or skipped, or the session ended (2026-09-29: all

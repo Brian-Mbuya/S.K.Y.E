@@ -27,7 +27,18 @@ object AdaptivePlan {
      * still in its room after its end, a gym session under way. [end] is how long
      * it is assumed to go on (a little past now); [why] is said in the move.
      */
-    data class Occupied(val start: ZonedDateTime, val end: ZonedDateTime, val why: String)
+    data class Occupied(
+        val start: ZonedDateTime,
+        val end: ZonedDateTime,
+        val why: String,
+        /**
+         * The kinds of block it pushes; null for every flexible block (2026-10-07). At the market
+         * the revision waits but the shopping does not: a place pushes only what it forbids.
+         */
+        val only: Set<Doing>? = null,
+    ) {
+        fun pushes(key: String): Boolean = only == null || PlaceCapabilities.doingOf(key)?.let { it in only } == true
+    }
 
     /**
      * Recompute the remaining day. [classes] are the fixed windows; [now] is the
@@ -49,7 +60,9 @@ object AdaptivePlan {
         // Busy = classes + what is overrunning now + every block that keeps its slot (fixed,
         // point events, future/current blocks, and flexible blocks that are done or not yet past).
         val live = occupied.filter { !it.start.isAfter(now) && it.end.isAfter(now) }
-        val busy = (classes + live.map { it.start to it.end }).toMutableList()
+        // Only what takes all his time is busy for everything; a place that forbids one kind
+        // (no revision at church) pushes that kind and leaves the rest of the clock alone.
+        val busy = (classes + live.filter { it.only == null }.map { it.start to it.end }).toMutableList()
         val slipped = mutableListOf<RoutineItem>()
         val kept = mutableListOf<RoutineItem>()
         val overrunBy = mutableMapOf<String, Occupied>()
@@ -60,7 +73,7 @@ object AdaptivePlan {
             // moves at once, not only after its whole window has gone by.
             val displaced =
                 if (pastAndUndone || end == null || item.key in doneKeys || !isFlexible(item.key)) null
-                else live.firstOrNull { o -> item.start.isBefore(o.end) && end.isAfter(o.start) }
+                else live.firstOrNull { o -> o.pushes(item.key) && item.start.isBefore(o.end) && end.isAfter(o.start) }
             if (displaced != null) overrunBy[item.key] = displaced
             if (pastAndUndone || displaced != null) {
                 slipped += item
@@ -78,11 +91,13 @@ object AdaptivePlan {
         for (item in slipped.sortedBy { it.start }) {
             val full = java.time.Duration.between(item.start, item.end)
             var duration = full
-            var candidate = nextFree(busy, maxOf(now, item.start), duration, dayEnd, now.zone, now)
+            // Not before what pushed it is over: still at church, revision waits for him to leave.
+            val earliest = (listOfNotNull(now, item.start, overrunBy[item.key]?.end) + live.filter { it.only != null && it.pushes(item.key) }.map { it.end }).max()
+            var candidate = nextFree(busy, earliest, duration, dayEnd, now.zone, now)
             if (candidate == null) {
                 // The whole block no longer fits: a shorter one beats none, down to
                 // [MIN_FLEX_MINUTES] (2026-09-23 — after supper and before wind-down).
-                largestGap(busy, maxOf(now, item.start), dayEnd, now)?.takeIf { it.second.toMinutes() >= MIN_FLEX_MINUTES }?.let { (start, gap) ->
+                largestGap(busy, earliest, dayEnd, now)?.takeIf { it.second.toMinutes() >= MIN_FLEX_MINUTES }?.let { (start, gap) ->
                     candidate = start
                     duration = gap
                 }

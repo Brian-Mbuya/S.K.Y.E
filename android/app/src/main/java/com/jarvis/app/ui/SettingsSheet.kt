@@ -78,7 +78,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 /** The place categories the server's rules know. Closed list, by design. */
-private val PLACES = listOf("HOSTEL", "HOME", "CAMPUS", "LECTURE_HALL", "LIBRARY", "GYM", "TOWN")
+private val PLACES = listOf("HOME", "HOSTEL", "CAMPUS", "LECTURE_HALL", "LIBRARY", "GYM", "TOWN", "MARKET", "CHURCH")
 
 private val DAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -294,26 +294,52 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                     }
                     Hairline()
                 }
+                // Any network he has been on can be named — the one he is on (named or not), and the
+                // ones seen lately, a "not a place" too — as a kind or his own name (2026-10-07).
+                var naming by remember { mutableStateOf<String?>(null) }
+                var customName by remember { mutableStateOf("") }
                 val ssid = state.currentSsid
-                when {
-                    ssid != null && ssid !in state.places -> {
-                        Text("+ Add", fontSize = 13.5.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 8.dp))
-                        Text("This network ($ssid) is…", fontSize = 12.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 2.dp))
+                @Composable
+                fun NetworkChoice(net: String, line: String) {
+                    Text(line, fontSize = 12.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 8.dp))
+                    (PLACES + "OTHER").chunked(4).forEach { row ->
                         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            PLACES.take(4).forEach { place -> Chip(place) { vm.namePlace(context, place) } }
-                        }
-                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            PLACES.drop(4).forEach { place -> Chip(place) { vm.namePlace(context, place) } }
+                            row.forEach { place ->
+                                if (place == "OTHER") Chip("other…") { naming = net; customName = "" }
+                                else Chip(place) { vm.nameNetwork(context, net, place) }
+                            }
                         }
                     }
-                    ssid == null ->
-                        Text(
-                            "Not on Wi-Fi, or location is off — Android hides the network name without it.",
-                            fontSize = 12.5.sp,
-                            color = JarvisColors.TextFaint,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
+                    if (naming == net) {
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = customName,
+                                onValueChange = { customName = it.take(30) },
+                                singleLine = true,
+                                placeholder = { Text("e.g. Mama's place", fontSize = 12.sp) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                "Save",
+                                Modifier.padding(start = 10.dp).clickable(enabled = customName.isNotBlank()) { vm.nameNetwork(context, net, customName); naming = null },
+                                color = if (customName.isNotBlank()) JarvisColors.Accent else JarvisColors.TextFaint,
+                                fontSize = 13.sp,
+                            )
+                        }
+                    }
                 }
+                if (ssid != null) {
+                    val named = state.places[ssid]
+                    NetworkChoice(ssid, if (named == null) "+ This network ($ssid) is…" else "This network ($ssid) is ${named.lowercase().replace('_', ' ')} — change it to…")
+                } else {
+                    Text(
+                        "Not on Wi-Fi, or location is off — Android hides the network name without it.",
+                        fontSize = 12.5.sp,
+                        color = JarvisColors.TextFaint,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+                state.recentNetworks.forEach { net -> NetworkChoice(net, "+ Seen lately: $net is…") }
                 // Spots on the map: where he actually is, named once, 150 m round.
                 state.spots.forEach { spot ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -338,11 +364,10 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                         color = JarvisColors.TextMuted,
                         modifier = Modifier.padding(top = 10.dp),
                     )
-                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        PLACES.take(4).forEach { place -> Chip(place) { vm.nameSpot(context, place) } }
-                    }
-                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        PLACES.drop(4).forEach { place -> Chip(place) { vm.nameSpot(context, place) } }
+                    PLACES.chunked(4).forEach { row ->
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            row.forEach { place -> Chip(place) { vm.nameSpot(context, place) } }
+                        }
                     }
                 } else {
                     Text(

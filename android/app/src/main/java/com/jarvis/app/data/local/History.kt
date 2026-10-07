@@ -153,6 +153,10 @@ interface PlaceCandidateDao {
     @Query("SELECT * FROM place_candidates WHERE declined = 0 ORDER BY lastSeenAt DESC")
     suspend fun pending(): List<PlaceCandidateRow>
 
+    /** Every network seen since [sinceMs], declined ones too: Settings can still name one he waved off. */
+    @Query("SELECT * FROM place_candidates WHERE lastSeenAt >= :sinceMs ORDER BY lastSeenAt DESC")
+    suspend fun seenSince(sinceMs: Long): List<PlaceCandidateRow>
+
     @Query("DELETE FROM place_candidates WHERE ssid = :ssid") suspend fun delete(ssid: String)
 }
 

@@ -37,6 +37,8 @@ data class SettingsSheetState(
     // places
     val places: Map<String, String> = emptyMap(),
     val currentSsid: String? = null,
+    /** Networks seen in the last fortnight that are not named yet, newest first — declined ones too. */
+    val recentNetworks: List<String> = emptyList(),
     val spots: List<NamedSpot> = emptyList(),
     /** The last fix the OS holds, for "name this spot". */
     val currentFix: Sensors.Fix? = null,
@@ -153,6 +155,11 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
 
     fun refreshNetwork(context: Context) {
         _state.update { it.copy(currentSsid = Sensors.currentSsid(context), currentFix = Sensors.lastLocation(context)) }
+        viewModelScope.launch {
+            val since = System.currentTimeMillis() - 14L * 86_400_000L
+            val seen = runCatching { container.database.placeCandidateDao().seenSince(since) }.getOrDefault(emptyList()).map { it.ssid }
+            _state.update { s -> s.copy(recentNetworks = seen.filter { it !in s.places && it != s.currentSsid }.take(6)) }
+        }
     }
 
     /**
@@ -208,8 +215,22 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
 
     fun namePlace(context: Context, place: String) {
         val ssid = _state.value.currentSsid ?: return
+        nameNetwork(context, ssid, place)
+    }
+
+    /**
+     * Any network he has been on, as a place (2026-10-07: "I can't add a new place based on the
+     * Wi-Fi" — only the network he stood on could be named, a named one could not be renamed, a
+     * "Not a place" tap could never be undone, and church was not on the list). [place] is a kind
+     * (HOME, CHURCH…) or his own name ("Mama's place"), kept as a category the way named spots are.
+     */
+    fun nameNetwork(context: Context, ssid: String, place: String) {
+        val category = place.trim().takeIf { it.isNotEmpty() }?.let { if (it.uppercase() in KINDS) it.uppercase() else com.jarvis.app.brain.MapLinks.category(it) } ?: return
         viewModelScope.launch {
-            container.sensors.setPlace(ssid, place)
+            container.sensors.setPlace(ssid, category)
+            runCatching { container.database.placeCandidateDao().delete(ssid) }
+            com.jarvis.app.brain.EventLog.record(container.database, com.jarvis.app.brain.EventType.PLACE_NAMED, category, mapOf("wifi" to true, "via" to "settings"))
+            _state.update { s -> s.copy(recentNetworks = s.recentNetworks - ssid) }
             SensorWorker.enqueue(context.applicationContext)
         }
     }
@@ -515,5 +536,9 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
                 }
             _state.update { it.copy(checking = false, report = report) }
         }
+    }
+
+    private companion object {
+        val KINDS = setOf("HOME", "HOSTEL", "CAMPUS", "LECTURE_HALL", "LIBRARY", "GYM", "TOWN", "MARKET", "CHURCH")
     }
 }
