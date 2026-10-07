@@ -29,6 +29,9 @@ object ClassMode {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    /** The notification tag of a reminder held quiet: one per reminder, whatever its hash. */
+    fun quietTag(id: String): String = "quiet:$id"
+
     /** On unless he turns it off: he asked for exactly this. */
     fun enabled(context: Context): Boolean = prefs(context).getBoolean("on", true)
 
@@ -90,7 +93,9 @@ object ClassMode {
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .build()
-        runCatching { NotificationManagerCompat.from(context).notify(QUIET_ID_BASE + (id.hashCode() and 0xFF), n) }
+        // Tagged by the reminder's own id (2026-10-07): the old id was one of 256 slots, so two
+        // reminders held in the same class could land in one slot and the first one vanished.
+        runCatching { NotificationManagerCompat.from(context).notify(quietTag(id), QUIET_ID_BASE, n) }
         runCatching { (context.applicationContext as? JarvisApp)?.container?.wrist?.onAlarmRinging(words, body) }
         Log.i(TAG, "reminder $id held quiet in class")
     }

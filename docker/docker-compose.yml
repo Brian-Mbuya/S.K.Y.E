@@ -16,7 +16,9 @@ services:
       POSTGRES_PASSWORD: jarvis
       POSTGRES_DB: jarvis
     ports:
-      - "5432:5432"
+      # Loopback only (2026-10-07): Postgres with the password "jarvis" was open on every
+      # interface the Dell has. Tools on the Dell still reach it at localhost:5432.
+      - "127.0.0.1:5432:5432"
     volumes:
       - jarvis_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -41,8 +43,8 @@ services:
     volumes:
       - jarvis_objects:/data
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
       interval: 10s
@@ -99,7 +101,9 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      - "8000:8000"
+      # Loopback only: the phone comes in through `tailscale serve` (→ 127.0.0.1:8000), and the
+      # emulator through 10.0.2.2, which is the host's loopback. Nothing needs the LAN.
+      - "127.0.0.1:8000:8000"
     depends_on:
       db:
         condition: service_healthy

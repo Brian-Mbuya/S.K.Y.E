@@ -62,6 +62,27 @@ class LocalJarvisTest {
     }
 
     @Test
+    fun `each not-now in a row doubles a nag's wait, and a lower battery band starts it over`() {
+        // 6 Oct, at home on 8 %: a charge nag every quarter-hour, each one dismissed.
+        val at = noon.withHour(23).withMinute(13)
+        fun s(min: Long, pct: Int) =
+            situation(now = at.plusMinutes(min), battery = BatteryReading(at.plusMinutes(min).toInstant().toEpochMilli(), pct, false), place = "HOME").copy(knownSockets = listOf("HOME"))
+        val dismissed = spoke("CHARGE_NOW", at, response = "dismissed").copy(reasons = "8% and not charging\nyou have charged at home before")
+        // Unanswered, it keeps its own pace (15 min when urgent).
+        assertEquals("CHARGE_NOW", LocalJarvis.decide(s(20, 8), listOf(dismissed.copy(response = null))).action)
+        // Dismissed once: 30 min. Twice in a row: 60.
+        assertEquals("nag_backoff", LocalJarvis.decide(s(20, 8), listOf(dismissed)).suppressedBy)
+        assertEquals("CHARGE_NOW", LocalJarvis.decide(s(31, 8), listOf(dismissed)).action)
+        val twice = listOf(dismissed.copy(id = "a", at = at.minusMinutes(30).toInstant().toEpochMilli()), dismissed)
+        assertEquals("nag_backoff", LocalJarvis.decide(s(45, 8), twice).suppressedBy)
+        // Down to 4 %: a new band, the nag is due again at its own pace.
+        assertEquals("CHARGE_NOW", LocalJarvis.decide(s(20, 4), listOf(dismissed)).action)
+        // Never past two hours, and a stale run is a new episode.
+        assertEquals(LocalJarvis.NAG_MAX_MIN, LocalJarvis.nagEvery(Candidate("SLEEP_NOW", 0.9, emptyList(), repeatMinutes = 15), 15, (1..6).map { spoke("SLEEP_NOW", at.minusMinutes(it * 10L), "dismissed") }, s(0, 50), at.toInstant().toEpochMilli()))
+        assertEquals(15L, LocalJarvis.nagEvery(Candidate("SLEEP_NOW", 0.9, emptyList(), repeatMinutes = 15), 15, listOf(spoke("SLEEP_NOW", at.minusHours(7), "dismissed")), s(0, 50), at.toInstant().toEpochMilli()))
+    }
+
+    @Test
     fun `dismissals do not stop a nag but stop_this does`() {
         val s = situation(battery = BatteryReading(noon.toInstant().toEpochMilli(), 4, false))
         val dismissed = (1..3).map { spoke("CHARGE_NOW", noon.minusDays(it.toLong()), response = "dismissed") }
@@ -76,7 +97,8 @@ class LocalJarvisTest {
     fun `not now to a charge nag with no socket near holds it — until a socket, a lower band, or two hours`() {
         // 28 Sep, 17:27: 20 % in town, dismissed. Jarvis said it again every half hour till midnight.
         val at = noon.withHour(17).withMinute(27)
-        val dismissed = spoke("CHARGE_NOW", at, response = "dismissed").copy(reasons = "20% and not charging\nyou have charged at home before")
+        // In town, so the line it said was the nearest socket — not "you have charged at home before".
+        val dismissed = spoke("CHARGE_NOW", at, response = "dismissed").copy(reasons = "20% and not charging\nnearest socket you have used: home")
         fun s(min: Long, pct: Int, place: String?) =
             situation(now = at.plusMinutes(min), battery = BatteryReading(at.plusMinutes(min).toInstant().toEpochMilli(), pct, false), place = place).copy(knownSockets = listOf("HOME"))
         assertEquals("dismissed_no_socket", LocalJarvis.decide(s(35, 17, "TOWN"), listOf(dismissed)).suppressedBy)

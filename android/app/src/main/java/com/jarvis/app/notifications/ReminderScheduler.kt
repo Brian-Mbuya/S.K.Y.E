@@ -116,9 +116,24 @@ class ReminderScheduler(private val context: Context) {
         dao.deleteFired(now - FIRED_RETENTION_MILLIS)
         val upcoming = dao.upcoming(now)
         upcoming.forEach { schedule(it, now) }
-        Log.i(TAG, "armed ${upcoming.size} reminder(s); cancelled ${cancelled.size}")
-        return upcoming.size
+        // A snoozed alarm lives only in AlarmManager, which a reboot or a self-update empties:
+        // the book brings it back at its snoozed time (2026-10-07, scenario V).
+        var snoozed = 0
+        for ((id, at) in snoozes.live(now)) {
+            val row = dao.byId(id)
+            if (row == null || id in cancelled.map { it.id }) {
+                snoozes.remove(id)
+                continue
+            }
+            schedule(row.copy(fireAt = at), now)
+            snoozed += 1
+        }
+        Log.i(TAG, "armed ${upcoming.size} reminder(s) and $snoozed snoozed; cancelled ${cancelled.size}")
+        return upcoming.size + snoozed
     }
+
+    /** Snoozes by reminder id, kept outside AlarmManager so they outlive a reboot. */
+    private val snoozes = SnoozeBook(context)
 
     /**
      * Re-arm one reminder a few minutes later.
@@ -132,6 +147,7 @@ class ReminderScheduler(private val context: Context) {
         val pending = intentFor(event) ?: return
         manager.cancel(pending)
         val fireAt = now + SNOOZE_MINUTES * 60_000
+        snoozes.put(event.id, fireAt)
         try {
             if (canScheduleExact()) {
                 manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, pending)

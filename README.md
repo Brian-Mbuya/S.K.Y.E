@@ -188,8 +188,10 @@ cd server && uv run uvicorn app.main:app --reload
   where each role runs, today's plan, every past paper and what was read from
   it, durable jobs, capabilities, and a chat pane. One static page served by the
   API process, no build step; it asks once for the same device token the phone
-  holds and keeps it in the browser. Open it on the Dell, or from the phone over
-  the LAN/tailnet at `http://<dell>:8000/`.
+  holds and keeps it in the browser. Open it on the Dell at `http://localhost:8000/`, or
+  from the phone over the tailnet at `https://<dell>.<tailnet>.ts.net/`. Compose
+  publishes 8000, Postgres and MinIO on 127.0.0.1 only (2026-10-07): nothing is
+  reachable from the LAN; the tailnet comes in through `tailscale serve`.
 - `GET /healthz` → `{"status":"ok","version":...}` (public liveness)
 - `GET /readyz` → per-subsystem readiness: database, model config, model IDs, embeddings (public)
 - `GET /me` → `{"user_id":...}` (requires a valid bearer token)

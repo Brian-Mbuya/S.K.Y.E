@@ -50,7 +50,8 @@ See `docs/architecture.md`.
 **Jarvis v5 — life assistant.** The plan is **`docs/JARVIS_V5.md`** (2026-09-20):
 two sources of truth — commitments (timetable, deadlines, reminders, tasks) and
 signals (time, battery, place, screen, M-Pesa totals) — and a deterministic rule
-over each. No chat, no study features, no LLM on any path a human waits on, one
+over each. No chat, no study features, no LLM on any path a human waits on (his questions to the
+on-phone brain excepted, 2026-10-07 — alarms, plans and nags stay deterministic), one
 screen plus a settings sheet, and Jarvis never asks the user to report on
 himself. The study tower (chat, ingest, questions, retrieval, planner, FSRS,
 the brief) is **unmounted, not deleted**: modules and migrations stay dormant.
@@ -83,7 +84,8 @@ No microservices. No Kubernetes. No graph database. No LangChain **or LangGraph*
 No OR-Tools / constraint solvers. No knowledge-tracing ML (BKT/DKT/AKT). No ML
 grade prediction (n=1 → guaranteed overfit; use a deterministic grade
 calculator). No reranker until an eval justifies it. Voice, earbud/wake-word
-triggers, the Windows OS-control agent, and the local offline LLM are all **v4** —
+triggers and the Windows OS-control agent are **v4** (the local offline LLM shipped on the
+phone 2026-10-07) —
 sequenced after Jarvis is useful with a keyboard.
 
 ## Data integrity (academic layer)
@@ -304,23 +306,25 @@ re-litigate them:
   question needs. Every act still goes through `DeterministicExecutor`; a read of messages or the web
   caps the turn at words (Rule of Two). It never leaves the phone, so it may read calendar titles,
   money and health; `Boundary` still governs anything that would leave.
-- **Full Context Mode is ADR 0012, status *proposed* (2026-09-15).** Until Brian
-  accepts it the 7D boundary is unchanged: no upload mode permits raw content.
-  Do not widen `app/context/policy.py` ahead of that decision; when it is
-  accepted the boundary and its tests change in one PR. The N=1 prediction
-  research that informs it is filed at `docs/research/predictive-assistant-n1.md`.
+- **Full Context Mode is ADR 0012, ACCEPTED (2026-09-20, in Brian's words: "stop limiting
+  him").** `FULL_CONTEXT_MODE` defaults to True (tests run with it off): no consent row is
+  needed and raw keys are accepted; a source he turns off on the phone is the one "no" that
+  still holds. Do not re-add the old 7D friction. The N=1 prediction research behind it is at
+  `docs/research/predictive-assistant-n1.md`.
+- **Milestone 0 of the 2026-10-07 repair (security and data loss).** Compose publishes Postgres,
+  MinIO and the API on 127.0.0.1 only. The outbox drops only payloads the Dell will never take
+  (400/404/409/422, each drop in the event log as `OutboxDropped`); 401/403 pauses the queue and
+  asks him to sign in again, 408/429/5xx retry. A snooze is written down (`SnoozeBook`) so
+  `rebuild()` re-arms it after a reboot or self-update. Held-quiet reminders are tagged per id.
 
 ## Milestone status  (roadmap now follows PLAN V3)
 - [x] **M0–M3** — skeleton/auth, brain, tools+policy engine, structured memory. Live-verified.
 - [x] **M4a + M4c** — reminders (APScheduler + FCM) + SENSITIVE confirmation loop (server).
-- [~] **M4b** — Android app, offline-first, **text-only**. Skeleton builds + connects;
-  next: outbox sync (WorkManager + SyncEngine), Chat/Reminders/Pending screens, FCM.
 - [x] **M5** — academic core A: courses, timetable, assessments, **grade calculator**
-  (deterministic), plus preview/confirm timetable import. Tests and live Gemini
-  preview verified.
-- [ ] **M6** — academic core B (the FYP core): ingestion + **OCR escalation** + question
-  extraction + **correction UI** + F1 eval. Uploaded PDFs/images only—no camera.
-  (a: ingest, b: extract+verify, c: attempts/analytics.)
+  (deterministic), plus preview/confirm timetable import.
+- The study tower (M4b's chat screens, M6 ingestion/extraction, M7 FSRS, M8 retrieval, M9 topic
+  ratings) is **unmounted under v5 (2026-09-20), not deleted**: history in `ROADMAP_V4.md`, not
+  work to resume.
 - [x] **Phase 7 core** — deterministic planner + Full Today. Six-component priority with
   weights in one module, free-window computation, hard constraints asserted over the
   finished plan, session feedback (skips raise priority, never scold), and `planner_runs`
@@ -401,14 +405,6 @@ re-litigate them:
   so a client can ask Jarvis to think, never what to think. Proactivity is off by
   default. **PHASE 7 CLOSED** — 623 tests green, see ROADMAP 7G for the exit gate
   and the three security holes the review found.
-- [x] **M7** — **FSRS** review queue (py-fsrs, default params) + greedy time-blocker (if-then
-  intentions). Due reviews are a planner candidate kind (`review`, one block per unit, earliest
-  due date as deadline, minutes clamped to one sitting); verified questions only. `p7-v2`.
-- [x] **M8** — hybrid retrieval (RRF) over notes + past papers. On Postgres the `tsv`/pgvector
-  indexes choose the candidates (top 30 each + any named file); the same fusion ranks them on
-  every engine. Naming a file means the question contains its whole name; its pages rank first.
-  Benchmark: `evals.rag run --retrieval-only [--scan-all]`; no reranker (the eval does not ask for one).
-- [ ] **M9** — topic ratings (Elo/Bayesian) — **gated: only once ≥100 verified attempts exist**.
 - [x] **The loop (2026-09-24, phone)** — perceive → understand → predict → plan → act →
   observe → learn → replan, deterministic, no model: watch readings by measured time,
   attention + one interrupt policy + owed deliveries, every interruption's outcome learned,
@@ -425,8 +421,7 @@ re-litigate them:
   heads-up before a CAT; then the launcher as a home (v8: HOME + the JARVIS page, One UI's
   paged drawer, gestures, shortcuts, badges, FOR NOW), the week as the watch face, and today on the lock
   screen; then class mode, "get ready" that lands, the wrist buzzing for every alert, and a voice.
-  403 JVM tests; see
-  `docs/INTELLIGENCE_SUBSTRATE.md` and ADR 0013. **Device run still owed.**
+  See `docs/INTELLIGENCE_SUBSTRATE.md` and ADR 0013.
 - [x] **Pre-LLM hardening (2026-09-28, phone)**: the last deterministic pass before a model:
   - message → consequence, and the 28 Sep WhatsApp misreads fixed;
   - skip any class, and correct a wrong record;
@@ -439,17 +434,14 @@ re-litigate them:
   - the surfaces and learning audit (`docs/HARDENING_AUDIT.md`);
   - 5 device tests.
 
-  476 unit tests (JVM + Robolectric) in CI.
 - [x] **Device pass (2026-09-29, on his phone over USB)** — `docs/PHONE_SMOKE_TEST.md` § v10: the 00:23 crash
   (an uncompilable context build), the all-night CPU drain, four ANRs, triple GATT links, the stuck gym, a
   stale update check; coursework he can see; self-installing updates; places named by the phone's map; the
   week's face sent to the watch over Bluetooth by Jarvis itself (proven on his watch; JieLi auth ready for
-  the desktop, `docs/JARVIS_ON_WATCH.md`). 5/5 device tests, 508 unit tests. **The LLM milestone
-  has not started.**
-- **v4:** voice, earbud triggers, Windows OS agent, local Qwen3, proactivity.
-
-**Fork to decide:** if the academic module is the FYP, run **M5→M6→M7 before finishing M4b**
-(the FYP has a deadline; reminders don't). Else finish M4b first. Don't run both tracks.
+  the desktop, `docs/JARVIS_ON_WATCH.md`). 5/5 device tests.
+- [x] **On-phone brain (2026-10-07)** — `ai/`: a small model on the phone behind the seam (see the
+  decisions log). The Android suite is ~575 JVM + Robolectric tests; CI is the count.
+- **v4:** voice input, earbud triggers, Windows OS agent.
 
 **V3 retrofit complete:** model strings are role-based DB config with a grep guard;
 default is `gemini-3.8-flash`, cheap/extraction is `gemini-3.1-flash-lite`;

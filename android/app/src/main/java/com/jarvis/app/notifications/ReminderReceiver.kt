@@ -28,6 +28,8 @@ class ReminderReceiver : BroadcastReceiver() {
         }
 
         val id = intent.getStringExtra(ReminderScheduler.EXTRA_ID) ?: return
+        // It is ringing: a snooze written down for it has done its job.
+        SnoozeBook(context).remove(id)
         val title = intent.getStringExtra(ReminderScheduler.EXTRA_TITLE).orEmpty()
         val body = intent.getStringExtra(ReminderScheduler.EXTRA_BODY).orEmpty()
         val channel = intent.getStringExtra(ReminderScheduler.EXTRA_CHANNEL).orEmpty()

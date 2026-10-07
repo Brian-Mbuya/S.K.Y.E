@@ -687,6 +687,10 @@ fun missingSystems(context: Context): List<SystemItem> {
     if (!has(context, Manifest.permission.READ_CALENDAR)) {
         out += SystemItem("calendar", "Your calendars", "So your Google Calendar events count as commitments — read on the phone, never sent.")
     }
+    // The Dell stopped taking this phone's token (2026-10-07): the queue waits, nothing is dropped.
+    if (app?.container?.outbox?.signInRefusedAt != null) {
+        out += SystemItem("signin", "Sign in to the Dell again", "Jarvis can't reach the Dell with this token — your tasks and reminders are kept until you paste a new one in Settings.")
+    }
     val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
     if (pm != null && !pm.isIgnoringBatteryOptimizations(context.packageName)) {
         out += SystemItem("battery", "Run unrestricted", "Or the phone delays reminders to save battery.")

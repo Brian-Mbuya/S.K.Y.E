@@ -27,9 +27,22 @@ import kotlinx.serialization.json.Json
  * a queue that drains twice over a flaky link must not record two study
  * sessions for one hour.
  */
-class Outbox(private val dao: OutboxDao) {
+class Outbox(
+    private val dao: OutboxDao,
+    /** Where a write the Dell refused for good is recorded (the event log): its type and why. */
+    private val onDrop: suspend (type: String, why: String) -> Unit = { _, _ -> },
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
 
     private val json = Json { ignoreUnknownKeys = true }
+
+    /**
+     * When the Dell last said "not signed in" (401/403), or null since it last took a write
+     * (2026-10-07). While set, the queue waits: an expired token or rotated secret is his to
+     * fix, and every task and reminder behind it is kept until he does.
+     */
+    @Volatile var signInRefusedAt: Long? = null
+        private set
 
     /**
      * One drain at a time (2026-09-23). The worker, the screen and the message
@@ -153,102 +166,148 @@ class Outbox(private val dao: OutboxDao) {
                 // Readings travel together: 259 of them were 259 requests on 23 Sep.
                 if (event.type == TYPE_CONTEXT_EVENT) {
                     val run = pending.subList(i, pending.size).takeWhile { it.type == TYPE_CONTEXT_EVENT }.take(CONTEXT_BATCH)
-                    when (deliverContext(api, auth, run)) {
-                        Delivery.ACCEPTED -> run.forEach { dao.delete(it.eventId) }.also { sent += run.size }
-                        Delivery.REJECTED -> run.forEach { dao.delete(it.eventId) }
+                    val outcome = deliverContext(api, auth, run)
+                    when (outcome.delivery) {
+                        Delivery.ACCEPTED -> run.forEach { dao.delete(it.eventId) }.also { sent += run.size; signInRefusedAt = null }
+                        Delivery.REJECTED -> {
+                            run.forEach { dao.delete(it.eventId) }
+                            dropped(event.type, outcome.why, run.size)
+                        }
                         Delivery.UNREACHABLE -> return@withLock sent
+                        Delivery.SIGN_IN -> return@withLock sent.also { signInRefusedAt = clock() }
                     }
                     i += run.size
                     continue
                 }
-                when (deliver(api, auth, event)) {
+                val outcome = deliver(api, auth, event)
+                when (outcome.delivery) {
                     Delivery.ACCEPTED -> {
                         dao.delete(event.eventId)
                         sent += 1
+                        signInRefusedAt = null
                     }
-                    Delivery.REJECTED -> dao.delete(event.eventId)
+                    Delivery.REJECTED -> {
+                        dao.delete(event.eventId)
+                        dropped(event.type, outcome.why, 1)
+                    }
                     Delivery.UNREACHABLE -> return@withLock sent
+                    // Kept, every one: the token is wrong, not the writes.
+                    Delivery.SIGN_IN -> return@withLock sent.also { signInRefusedAt = clock() }
                 }
                 i += 1
             }
             sent
         }
 
+    /** A drop is never silent: the diagnostics line, the log, and the event log, with the type and why. */
+    private suspend fun dropped(type: String, why: String?, count: Int) {
+        val line = "$type ×$count: ${why ?: "refused"}"
+        lastRejections = (listOf(line) + lastRejections).take(20)
+        runCatching { android.util.Log.w("jarvis.outbox", "dropped $line") }
+        runCatching { onDrop(type, why ?: "refused") }
+    }
+
     /** A run of readings in one request; what the Dell refused is kept as a reason, not lost. */
-    private suspend fun deliverContext(api: JarvisApi, auth: String, run: List<OutboxEvent>): Delivery =
+    private suspend fun deliverContext(api: JarvisApi, auth: String, run: List<OutboxEvent>): Outcome =
         try {
             val events = run.mapNotNull { runCatching { json.decodeFromString(ContextEventIn.serializer(), it.payload) }.getOrNull() }
             val result = api.publishContext(auth, ContextBatchIn(events = events))
             if (result.rejected.isNotEmpty()) {
                 lastRejections = (result.rejected.map { "${it.eventId}: ${it.reason}" } + lastRejections).take(20)
-                android.util.Log.w("jarvis.outbox", "the Dell refused ${result.rejected.size} reading(s): ${result.rejected.map { it.reason }.distinct()}")
+                runCatching { android.util.Log.w("jarvis.outbox", "the Dell refused ${result.rejected.size} reading(s): ${result.rejected.map { it.reason }.distinct()}") }
             }
-            Delivery.ACCEPTED
+            Outcome(Delivery.ACCEPTED)
         } catch (e: retrofit2.HttpException) {
-            if (e.code() in 400..499) Delivery.REJECTED else Delivery.UNREACHABLE
+            Outcome(of(e.code()), "HTTP ${e.code()}")
         } catch (e: kotlinx.serialization.SerializationException) {
-            Delivery.REJECTED
+            Outcome(Delivery.REJECTED, "unreadable payload")
         } catch (e: Exception) {
-            Delivery.UNREACHABLE
+            Outcome(Delivery.UNREACHABLE)
         }
 
-    private enum class Delivery {
+    enum class Delivery {
         ACCEPTED,
+
+        /** The server will never take this payload: dropped, and the drop recorded. */
         REJECTED,
         UNREACHABLE,
+
+        /** 401/403: the token, not the payload. The queue waits for him to sign in again. */
+        SIGN_IN,
     }
 
-    private suspend fun deliver(api: JarvisApi, auth: String, event: OutboxEvent): Delivery =
+    private data class Outcome(val delivery: Delivery, val why: String? = null)
+
+    private suspend fun deliver(api: JarvisApi, auth: String, event: OutboxEvent): Outcome =
         try {
-            when (event.type) {
-                TYPE_REMINDER_CREATE -> {
-                    val body = json.decodeFromString(ReminderCreate.serializer(), event.payload)
-                    api.createReminder(auth, body)
-                    Delivery.ACCEPTED
-                }
-                TYPE_TASK_CREATE -> {
-                    val body = json.decodeFromString(TaskCreate.serializer(), event.payload)
-                    api.createTask(auth, body)
-                    Delivery.ACCEPTED
-                }
-                TYPE_ASSESSMENT_CREATE -> {
-                    val body = json.decodeFromString(AssessmentCreate.serializer(), event.payload)
-                    api.createAssessment(auth, body)
-                    Delivery.ACCEPTED
-                }
-                // Readings never come through here: drain sends them in runs (deliverContext).
-                TYPE_TASK_COMPLETE -> {
-                    api.completeTask(auth, event.payload)
-                    Delivery.ACCEPTED
-                }
-                TYPE_REMINDER_DELETE -> {
-                    val body = json.decodeFromString(ReminderDelete.serializer(), event.payload)
-                    val id = body.id ?: api.reminders(auth).firstOrNull { it.clientEventId == body.eventId }?.id
-                    // Nothing on the Dell by that name: already gone, or never arrived. Done either way.
-                    if (id != null) api.deleteReminder(auth, id)
-                    Delivery.ACCEPTED
-                }
-                // A type this build does not understand was queued by a newer
-                // one. Dropping it is better than blocking the queue behind
-                // something this version can never send.
-                else -> Delivery.REJECTED
-            }
+            Outcome(send(api, auth, event), if (event.type in KNOWN) null else "a type this build cannot send")
         } catch (e: retrofit2.HttpException) {
-            // The server answered and said no. Retrying will not change that.
-            if (e.code() in 400..499) Delivery.REJECTED else Delivery.UNREACHABLE
+            // The server answered. Whether that is the payload's fault or the token's decides
+            // between dropping it and waiting for him (of).
+            Outcome(of(e.code()), "HTTP ${e.code()}")
         } catch (e: kotlinx.serialization.SerializationException) {
-            Delivery.REJECTED
+            Outcome(Delivery.REJECTED, "unreadable payload")
         } catch (e: Exception) {
-            Delivery.UNREACHABLE
+            Outcome(Delivery.UNREACHABLE)
         }
 
-    private companion object {
-        const val TYPE_REMINDER_CREATE = "reminder_create"
-        const val TYPE_REMINDER_DELETE = "reminder_delete"
-        const val TYPE_TASK_CREATE = "task_create"
-        const val TYPE_TASK_COMPLETE = "task_complete"
-        const val TYPE_ASSESSMENT_CREATE = "assessment_create"
-        const val TYPE_CONTEXT_EVENT = "context_event"
-        const val CONTEXT_BATCH = 50
+    private suspend fun send(api: JarvisApi, auth: String, event: OutboxEvent): Delivery =
+        when (event.type) {
+            TYPE_REMINDER_CREATE -> {
+                val body = json.decodeFromString(ReminderCreate.serializer(), event.payload)
+                api.createReminder(auth, body)
+                Delivery.ACCEPTED
+            }
+            TYPE_TASK_CREATE -> {
+                val body = json.decodeFromString(TaskCreate.serializer(), event.payload)
+                api.createTask(auth, body)
+                Delivery.ACCEPTED
+            }
+            TYPE_ASSESSMENT_CREATE -> {
+                val body = json.decodeFromString(AssessmentCreate.serializer(), event.payload)
+                api.createAssessment(auth, body)
+                Delivery.ACCEPTED
+            }
+            // Readings never come through here: drain sends them in runs (deliverContext).
+            TYPE_TASK_COMPLETE -> {
+                api.completeTask(auth, event.payload)
+                Delivery.ACCEPTED
+            }
+            TYPE_REMINDER_DELETE -> {
+                val body = json.decodeFromString(ReminderDelete.serializer(), event.payload)
+                val id = body.id ?: api.reminders(auth).firstOrNull { it.clientEventId == body.eventId }?.id
+                // Nothing on the Dell by that name: already gone, or never arrived. Done either way.
+                if (id != null) api.deleteReminder(auth, id)
+                Delivery.ACCEPTED
+            }
+            // A type this build does not understand was queued by a newer
+            // one. Dropping it is better than blocking the queue behind
+            // something this version can never send.
+            else -> Delivery.REJECTED
+        }
+
+    companion object {
+        private const val TYPE_REMINDER_CREATE = "reminder_create"
+        private const val TYPE_REMINDER_DELETE = "reminder_delete"
+        private const val TYPE_TASK_CREATE = "task_create"
+        private const val TYPE_TASK_COMPLETE = "task_complete"
+        private const val TYPE_ASSESSMENT_CREATE = "assessment_create"
+        private const val TYPE_CONTEXT_EVENT = "context_event"
+        private const val CONTEXT_BATCH = 50
+        private val KNOWN = setOf(TYPE_REMINDER_CREATE, TYPE_REMINDER_DELETE, TYPE_TASK_CREATE, TYPE_TASK_COMPLETE, TYPE_ASSESSMENT_CREATE, TYPE_CONTEXT_EVENT)
+
+        /**
+         * What an HTTP status means for a queued write (2026-10-07). 401/403 is the token —
+         * an expired 365-day JWT, a rotated secret — and wiping the queue for it lost every
+         * task and reminder behind it; now the queue waits. A timeout or "slow down" is worth
+         * another try. Only the rest of 4xx means the payload itself will never be taken.
+         */
+        fun of(code: Int): Delivery =
+            when (code) {
+                401, 403 -> Delivery.SIGN_IN
+                408, 425, 429 -> Delivery.UNREACHABLE
+                in 400..499 -> Delivery.REJECTED
+                else -> Delivery.UNREACHABLE
+            }
     }
 }

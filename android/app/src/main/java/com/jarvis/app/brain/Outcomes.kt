@@ -236,6 +236,19 @@ object ResponseModel {
         return null
     }
 
+    /** Judged episodes of one kind, none landed, before the push for that kind stops. */
+    const val NEVER_LANDS_MIN = 15
+
+    /**
+     * "0 of 27 landed" when [kind] has been judged at least [NEVER_LANDS_MIN] times in
+     * [episodes] and never once landed; null otherwise. One landing brings the push back.
+     */
+    fun neverLands(episodes: List<Episode>, kind: String): String? {
+        val judged = episodes.filter { it.kind == kind && it.landed != null }
+        if (judged.size < NEVER_LANDS_MIN || judged.any { it.landed == true }) return null
+        return "0 of ${judged.size} ${kindLabel(kind)} landed"
+    }
+
     /** One line per kind with enough history: how often it lands, and when it lands best. */
     fun summary(episodes: List<Episode>): List<String> {
         val lines = mutableListOf<String>()
