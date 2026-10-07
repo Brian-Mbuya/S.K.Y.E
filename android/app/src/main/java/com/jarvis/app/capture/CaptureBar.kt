@@ -150,7 +150,7 @@ fun CaptureBar(vm: CaptureViewModel) {
  * and a "Yes" only when the executor holds an act for his say-so. Stays until closed.
  */
 @Composable
-private fun AnswerCard(state: CaptureUiState, onYes: () -> Unit, onClose: () -> Unit) {
+fun AnswerCard(state: CaptureUiState, onYes: () -> Unit, onClose: () -> Unit) {
     Column(
         Modifier.fillMaxWidth()
             .padding(bottom = 8.dp)

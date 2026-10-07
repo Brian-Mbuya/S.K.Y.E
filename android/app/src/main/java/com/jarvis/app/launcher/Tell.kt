@@ -24,6 +24,9 @@ data class TellLine(val kind: String, val detail: String) {
             if (line.isEmpty()) return null
             val command = Commands.parse(line)
             if (command !is Command.Capture) return said(command)
+            // A question goes to the brain on the phone (2026-10-08): the row says so, not "TASK".
+            val asking = line.endsWith("?") || line.split(Regex("""\s+""")).size >= 4
+            if (com.jarvis.app.ai.Ask.isForBrain(line, parse) && (!appsMatched || asking)) return TellLine("ASK", "“$line” — Jarvis works it out")
             val p = parse ?: return null
             val telling = p.time != null || p.date != null || p.unitCode != null || p.kind != CaptureKind.TASK
             if (appsMatched && !telling && line.split(Regex("""\s+""")).size < 3) return null

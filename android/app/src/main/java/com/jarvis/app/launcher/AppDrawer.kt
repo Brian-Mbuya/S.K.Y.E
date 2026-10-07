@@ -80,13 +80,18 @@ fun AppDrawer(
     onShowHidden: (Boolean) -> Unit = {},
     /** Changes each time the drawer closes: it opens on its first page again. */
     resetKey: Int = 0,
+    /** The on-phone brain's answer to what he asked here (2026-10-08): thinking, then the words. */
+    brain: com.jarvis.app.capture.CaptureUiState? = null,
+    onBrainYes: () -> Unit = {},
+    onBrainClose: () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
     val matches = remember(query, apps) { found(apps, query) }
     val searching = query.isNotBlank()
     fun go() {
         val first = matches.firstOrNull()
-        if (first != null) actions.open(first, null) else if (searching) onTell()
+        // A question is for Jarvis even when an app's name matches a word of it.
+        if (tell?.kind == "ASK") onTell() else if (first != null) actions.open(first, null) else if (searching) onTell()
     }
 
     Column(modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
@@ -133,6 +138,9 @@ fun AppDrawer(
 
         if (!saved.isNullOrBlank()) {
             Text(saved, fontSize = 13.sp, color = JarvisColors.Ok, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
+        }
+        if (brain?.asked != null) {
+            Box(Modifier.padding(horizontal = 14.dp)) { com.jarvis.app.capture.AnswerCard(brain, onYes = onBrainYes, onClose = onBrainClose) }
         }
         SearchField(query, onQuery, onGo = { go() }, focus = focus, onFocused = onFocused, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp))
     }
