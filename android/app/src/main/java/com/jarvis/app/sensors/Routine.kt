@@ -38,6 +38,24 @@ data class Chore(val name: String, val everyDays: Int = 7, val day: DayOfWeek? =
 data class WeeklyBlock(val name: String, val day: DayOfWeek, val start: LocalTime, val end: LocalTime, val place: String? = null)
 
 /**
+ * Something he does again and again, at about a time, that can move (2026-10-08, Brian: "I can't add
+ * a task that repeats — say I want to watch a movie every night at 10pm, but not fixed and can be
+ * moved"). Planned on its days at [at] when that is free, else at the nearest free time within two
+ * hours; the replan moves it like revision; "not today" drops one evening of it.
+ */
+data class Habit(
+    val name: String,
+    /** Its days; empty is every day. */
+    val days: Set<DayOfWeek> = emptySet(),
+    val at: LocalTime,
+    val minutes: Int = 60,
+) {
+    val key: String get() = "habit:" + name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')
+
+    fun on(day: DayOfWeek): Boolean = days.isEmpty() || day in days
+}
+
+/**
  * What one day of his week protects (2026-10-07, his repair notes: "Friday — no gym, no early wake;
  * Saturday — no 05:00 wake, no study at night; Sunday — no 05:00 wake, church respected"). One
  * generic rule per day, kept in the routine and editable like the rest of it — not `if (friday)`
@@ -80,6 +98,8 @@ data class Routine(
     val gymOpen: Map<DayOfWeek, Pair<LocalTime, LocalTime>> = emptyMap(),
     /** What each day protects ([DayRule]). */
     val dayRules: Map<DayOfWeek, DayRule> = emptyMap(),
+    /** What he does again and again, at about a time, movable ([Habit]). */
+    val habits: List<Habit> = emptyList(),
 ) {
     /** The timetable with his weekly blocks in it, as the planner sees a day's fixed things. */
     fun withWeekly(slots: List<CachedSlot>): List<CachedSlot> =
@@ -167,6 +187,21 @@ data class Routine(
                     },
                 )
         }
+        if (habits.isNotEmpty()) {
+            root["habits"] =
+                JsonArray(
+                    habits.map { h ->
+                        JsonObject(
+                            listOfNotNull(
+                                "name" to JsonPrimitive(h.name),
+                                "at" to JsonPrimitive(h.at.toString()),
+                                "minutes" to JsonPrimitive(h.minutes.toString()),
+                                if (h.days.isEmpty()) null else "days" to JsonArray(h.days.sortedBy { it.value }.map { JsonPrimitive(it.name.take(3)) }),
+                            ).toMap(),
+                        )
+                    },
+                )
+        }
         if (dayRules.isNotEmpty()) {
             root["day_rules"] =
                 JsonObject(
@@ -243,6 +278,7 @@ data class Routine(
                 "chores",
                 "weekly",
                 "day_rules",
+                "habits",
             ).any(json::containsKey)
             if (!configured) return Routine()
 
@@ -383,6 +419,18 @@ data class Routine(
                         val r = v as? JsonObject ?: return@mapNotNull null
                         day to DayRule(str(r, "earliest_wake")?.let(::clock), str(r, "no_gym") == "true", str(r, "study_until")?.let(::clock))
                     }?.toMap() ?: emptyMap(),
+                habits =
+                    arr(json, "habits")?.mapNotNull { e ->
+                        val h = e as? JsonObject ?: return@mapNotNull null
+                        val name = str(h, "name") ?: return@mapNotNull null
+                        val at = str(h, "at")?.let(::clock) ?: return@mapNotNull null
+                        Habit(
+                            name,
+                            arr(h, "days")?.mapNotNull { d -> DAY_CODES[(d as? JsonPrimitive)?.content.orEmpty().uppercase().take(3)] }?.toSet() ?: emptySet(),
+                            at,
+                            str(h, "minutes")?.toIntOrNull()?.coerceIn(10, 480) ?: 60,
+                        )
+                    } ?: emptyList(),
             )
         }
 
@@ -709,6 +757,39 @@ object RoutinePlanner {
     const val MIN_SLEEP_MINUTES = 6 * 60L
 
     /**
+     * Still up past bedtime: the morning moves (2026-10-08, Brian at 02:00: "we said minimal is 6 hours
+     * of sleep … based on the day and the classes it should be adjustable, but even now I'm still asked
+     * to wake up at 5:45" — on a Thursday with no class). When he is awake after this night's bedtime
+     * and before its wake, the free-morning wake ([usual]) becomes at least now + his need. A class or
+     * his own alarm still sets the wake — that is not negotiable, it just makes a short night. Returns
+     * the [usual] to plan with (unchanged when he is not up late).
+     */
+    fun lateUsual(
+        routine: Routine,
+        slots: List<CachedSlot>,
+        now: ZonedDateTime,
+        alarms: Map<LocalDate, LocalTime>,
+        usual: LocalTime?,
+        awake: Boolean,
+    ): LocalTime? {
+        if (!routine.enabled || !awake) return usual
+        val zone = now.zone
+        val today = now.toLocalDate()
+        val night = nightOf(now.toLocalDateTime(), wakeTime(routine, slots, today, zone, alarms[today], usual))
+        val wakeDate = night.plusDays(1)
+        val planned = wakeTime(routine, slots, wakeDate, zone, alarms[wakeDate], usual) ?: return usual
+        val bed = bedtime(routine, slots, night, zone, alarms, usual) ?: return usual
+        val bedAt = (if (bed < LocalTime.NOON) night.plusDays(1) else night).atTime(bed).atZone(zone)
+        val wakeAt = wakeDate.atTime(planned).atZone(zone)
+        if (!now.isAfter(bedAt) || !now.isBefore(wakeAt)) return usual
+        val need = maxOf(MIN_SLEEP_MINUTES, routine.sleepHours?.let { (it * 60).toLong() } ?: MIN_SLEEP_MINUTES)
+        val enough = now.plusMinutes(need)
+        // Past noon is the afternoon, not a morning: the latest a free morning moves to.
+        val latest = if (enough.toLocalDate() == wakeDate) minOf(enough.toLocalTime(), LocalTime.of(11, 30)) else LocalTime.of(11, 30)
+        return maxOf(usual ?: planned, latest)
+    }
+
+    /**
      * When to be asleep tonight, worked back from tomorrow's wake — never a fixed time (Brian,
      * 2026-09-30: "minimal six hours based on my schedule, but it's not fixed").
      *
@@ -911,6 +992,21 @@ object RoutinePlanner {
                 place = null,
                 note = "every ${chore.everyDays} days",
             )
+        }
+
+        // His habits (a movie every night ~22:00): at their time when free, else the nearest free time within
+        // two hours, else not today — said, never squeezed on top of something.
+        for (h in routine.habits.filter { it.on(day.dayOfWeek) }) {
+            val want = h.at to h.at.plusMinutes(h.minutes.toLong())
+            val clash = { w: Pair<LocalTime, LocalTime> -> busyBlocks.any { it.first < w.second && w.first < it.second } }
+            val slot =
+                if (!clash(want) && want.second > want.first) want
+                else (1..8).asSequence().flatMap { k -> sequenceOf(-15L * k, 15L * k) }
+                    .map { d -> h.at.plusMinutes(d).let { s -> s to s.plusMinutes(h.minutes.toLong()) } }
+                    .firstOrNull { w -> w.second > w.first && !clash(w) }
+            slot ?: continue
+            busyBlocks += slot
+            items += RoutineItem(key = h.key, title = h.name, start = at(slot.first), end = at(slot.second), place = null, note = if (slot.first == h.at) "every ${if (h.days.isEmpty()) "day" else h.days.sortedBy { it.value }.joinToString("/") { it.name.take(3).lowercase() }}" else "moved from ${h.at} — that time was taken")
         }
 
         // The night sits on the clock it happens at: a wind-down or a bedtime after midnight belongs to

@@ -120,7 +120,7 @@ object BrainTools {
     // His own details never go into a web query, whatever the model wrote.
     private val PRIVATE = Regex("""(?:\+?254|\b0)7\d{8}\b|\b[\w.+-]+@[\w-]+\.[\w.]+\b|-?\d{1,3}\.\d{4,}""")
 
-    private suspend fun web(raw: String): ToolResult =
+    suspend fun web(raw: String): ToolResult =
         withContext(Dispatchers.IO) {
             val q = raw.replace(PRIVATE, "").trim()
             if (q.length < 2) return@withContext ToolResult(ToolResult.Status.REFUSED, "Nothing to look up.")
@@ -169,6 +169,9 @@ object BrainTools {
     private val WMO =
         mapOf(0 to "clear", 1 to "mostly clear", 2 to "partly cloudy", 3 to "overcast", 45 to "fog", 48 to "fog", 51 to "light drizzle", 53 to "drizzle", 55 to "heavy drizzle",
             61 to "light rain", 63 to "rain", 65 to "heavy rain", 80 to "showers", 81 to "showers", 82 to "heavy showers", 95 to "thunderstorm", 96 to "thunderstorm", 99 to "thunderstorm")
+
+    /** A GET with the short timeouts above; throws when offline or not 2xx. */
+    fun getText(url: String): String = get(url)
 
     private fun get(url: String): String =
         http.newCall(Request.Builder().url(url).header("User-Agent", "Jarvis-phone/1.0").build()).execute().use { r ->

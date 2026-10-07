@@ -138,7 +138,14 @@ object Advisor {
     fun choose(ctx: JarvisContext, question: String): List<Option>? {
         val m = CHOICE.find(question.trim()) ?: return null
         val sides = listOf(m.groupValues[1], m.groupValues[2]).map { it.trim().removePrefix("go to the ").removePrefix("go ").trim() }
-        return sides.map { score(ctx, it) }.sortedByDescending { it.score }
+        val ranked = sides.map { score(ctx, it) }.sortedByDescending { it.score }
+        // Past bedtime, still up: the answer is neither (2026-10-08, asked at 02:00 after three hours in the library).
+        val bed = ctx.bedtime
+        if (bed != null && pastBed(ctx.now, bed) && ranked.none { Regex("""sleep|rest|bed|nap""").containsMatchIn(it.what.lowercase()) }) {
+            val why = "it's past your ${hm(bed)} bedtime" + (ctx.wake?.let { " and you're up at ${hm(it)}" } ?: "")
+            return listOf(Option("Neither — sleep", why, 2.0)) + ranked
+        }
+        return ranked
     }
 
     private fun score(ctx: JarvisContext, side: String): Option {
@@ -162,9 +169,16 @@ object Advisor {
             reasons += "not something to do at ${s.placeKind?.lowercase() ?: "this place"}"
         }
         when (doing) {
-            Doing.STUDY -> urgentWork(ctx)?.let { (label, days) ->
-                score += (0.4 - days.coerceAtLeast(0) * 0.05).coerceAtLeast(0.0)
-                reasons += "$label is due ${if (days <= 0) "now" else "in $days day${if (days == 1L) "" else "s"}"}"
+            Doing.STUDY -> {
+                urgentWork(ctx)?.let { (label, days) ->
+                    score += (0.4 - days.coerceAtLeast(0) * 0.05).coerceAtLeast(0.0)
+                    reasons += "$label is due ${if (days <= 0) "now" else "in $days day${if (days == 1L) "" else "s"}"}"
+                }
+                // What the phone already saw him study today counts (the library, study apps).
+                studiedMinutes(ctx).takeIf { it >= 60 }?.let { m ->
+                    score -= 0.25
+                    reasons += "you've already studied ${m / 60}h${m % 60}m today"
+                }
             }
             Doing.GYM -> {
                 ctx.gymHabit?.bestHour?.let { h -> if (kotlin.math.abs(now.hour - h) <= 1) { score += 0.15; reasons += "you usually train around $h:00" } }
@@ -224,6 +238,16 @@ object Advisor {
             return opts.mapIndexed { i, o -> "${i + 1}. ${o.what} — ${o.why}" } + "Lead with option 1; mention option 2 briefly."
         }
         return emptyList()
+    }
+
+    /** Study the phone saw today (or, after midnight, last evening): the sittings it recorded. */
+    fun studiedMinutes(ctx: JarvisContext): Long {
+        val since = (if (ctx.now.hour < 5) ctx.now.minusDays(1) else ctx.now).toLocalDate().atStartOfDay(ctx.now.zone).toInstant().toEpochMilli()
+        val nowMs = ctx.now.toInstant().toEpochMilli()
+        val seen = ctx.sessions.filter { it.kind == com.jarvis.app.brain.SessionKind.STUDY && (it.end ?: nowMs) > since }
+            .sumOf { ((it.end ?: nowMs) - maxOf(it.start, since)) / 60_000L }
+        val revision = ctx.revision?.seen?.let { s -> ((s.end ?: nowMs) - s.start) / 60_000L } ?: 0L
+        return maxOf(seen, revision)
     }
 
     private fun pastBed(now: ZonedDateTime, bed: LocalTime): Boolean {

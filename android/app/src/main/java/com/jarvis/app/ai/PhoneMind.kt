@@ -46,7 +46,24 @@ class PhoneMind(private val app: JarvisApp, private val model: OnPhoneModel, pri
     private val shown =
         setOf("remind", "timer", "add_task", "complete_task", "remember", "forget", "search_messages", "web_lookup", "open_app", "navigate", "find_watch", "gym_start", "gym_stop")
 
+    /**
+     * His question, answered straight (2026-10-08): [Direct], worked out in code, no model. The
+     * on-phone model is too weak to chat and slow to wait on; its work is in the background
+     * ([MessageMind]). The model loop below ([modelTurn]) is kept for that use and for tests.
+     */
     override suspend fun decide(request: ReasoningRequest): JsonObject {
+        val started = System.currentTimeMillis()
+        val c = app.container
+        val ctx = c.context.build()
+        val text = runCatching { Direct.answer(app, ctx, request.utterance) }.getOrElse { "I couldn't work that out (${it.javaClass.simpleName})." }
+        val ms = System.currentTimeMillis() - started
+        runCatching { c.notebook.log(Exchange(started, request.utterance, text.take(600), "direct", ms)) }
+        Log.i(TAG, "turn answered directly in $ms ms")
+        return Decisions.toJson(Decision.Respond(text.take(Decisions.MAX_TEXT)))
+    }
+
+    /** The model's turn, for background reading and tests: not on any path he waits on. */
+    suspend fun modelTurn(request: ReasoningRequest): JsonObject {
         val started = System.currentTimeMillis()
         val c = app.container
         val ctx = c.context.build()

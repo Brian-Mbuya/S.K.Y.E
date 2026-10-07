@@ -1,0 +1,51 @@
+package com.jarvis.app.ai
+
+import com.jarvis.app.JarvisApp
+import com.jarvis.app.brain.JarvisContext
+
+/**
+ * Straight answers, no chat (2026-10-08, Brian: "I really don't like the way we're going back to
+ * chat bot stuff … the model in my phone is too weak for that … let it just be the background
+ * reasoning"). What he asks in the drawer is answered from what Jarvis knows, worked out in code:
+ * money and "can I afford", free time, the weather, what mattered in the groups, what to do now
+ * or which of two, the day, tomorrow, tasks, deadlines — and a general-knowledge fact from the
+ * web when the phone is online. The on-phone model is not on this path at all; it reads messages
+ * in the background ([MessageMind]).
+ */
+object Direct {
+    private val WEATHER = Regex("""\b(weather|rain|raining|umbrella|forecast|temperature|hot|cold|sunny|jua|mvua)\b""")
+    private val KNOWLEDGE = Regex("""^(?:who|what|when|where|how many|how far|define|meaning of)\b""")
+
+    /** The answer, or a short line saying what it can answer. Never a model's words. */
+    suspend fun answer(app: JarvisApp, ctx: JarvisContext, text: String): String {
+        val q = text.trim()
+        val low = q.lowercase()
+        val notes = runCatching { app.container.notebook.notes().map { it.text } }.getOrDefault(emptyList())
+        Advisor.direct(ctx, q)?.let { return it }
+        if (WEATHER.containsMatchIn(low)) {
+            val w = WeatherBook.fresh(app, ctx.fix?.lat, ctx.fix?.lon)
+            return w?.let { if (Regex("""rain|umbrella|mvua""").containsMatchIn(low)) it.rainAnswer() else it.line().ifBlank { it.rainAnswer() } }
+                ?: "No forecast yet — the phone needs internet once and a location fix."
+        }
+        if (PhoneMind.DIGEST.containsMatchIn(low)) {
+            val since = ctx.now.toLocalDate().minusDays(1).atStartOfDay(ctx.now.zone).toInstant().toEpochMilli()
+            val lines = BrainTools.importantMessages(app.container.messages.since(since), since, ctx.now.zone, limit = 8)
+            return if (lines.isEmpty()) "Nothing that matters since yesterday — only chatter." else lines.joinToString("\n")
+        }
+        Advisor.choose(ctx, q)?.let { ranked ->
+            val best = ranked.first()
+            return "${best.what.replaceFirstChar { it.uppercase() }} — ${best.why}." + ranked.drop(1).firstOrNull()?.let { "\nOver ${it.what}: ${it.why}." }.orEmpty()
+        }
+        if (Regex("""what (?:should|shall|do) i do|what now|what next|plan my|optimi[sz]e my|what'?s best|how should i spend""").containsMatchIn(low)) {
+            val opts = Advisor.options(ctx)
+            if (opts.isEmpty()) return "Nothing is due and nothing is on — you're free."
+            return opts.take(3).mapIndexed { i, o -> "${if (i == 0) "→" else "·"} ${o.what} — ${o.why}" }.joinToString("\n")
+        }
+        Answers.direct(q, Briefing.sections(ctx, notes))?.let { return it }
+        if (KNOWLEDGE.containsMatchIn(low) && !PhoneMind.PERSONAL.containsMatchIn(low)) {
+            val r = BrainTools.web(PhoneMind.webQuery(q))
+            return if (r.done) PhoneMind.firstSentences(r.message, 3) else r.message
+        }
+        return "Ask me about your day, money, free time, the weather, your groups, or \"should I A or B\" — I answer those straight."
+    }
+}
