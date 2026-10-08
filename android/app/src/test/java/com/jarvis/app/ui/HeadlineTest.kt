@@ -59,7 +59,7 @@ class HeadlineTest {
     fun `a sunday says what tomorrow is`() {
         val h = Headlines.compose(Headlines.upcoming(week, emptyList(), emptyList(), sunday), sunday, "HOSTEL")
         assertEquals("Tomorrow: COSC 434 at 13:00.", h.sentence)
-        assertEquals("At SRP R403. Leave by 12:40.", h.consequence)
+        assertEquals("SRP R403 · leave 12:40", h.consequence)
         assertFalse(h.live)
     }
 
@@ -68,7 +68,7 @@ class HeadlineTest {
         val monday = sunday.plusDays(1).withHour(11)
         val h = Headlines.compose(Headlines.upcoming(week, emptyList(), emptyList(), monday), monday, "LIBRARY")
         assertEquals("COSC 434 at 13:00.", h.sentence)
-        assertEquals("At SRP R403.", h.consequence)
+        assertEquals("SRP R403", h.consequence)
     }
 
     @Test
@@ -172,7 +172,7 @@ class HeadlineTest {
         assertEquals("COSC 434", card.title)
         assertEquals("in 34 min", card.whenText)
         assertEquals("SRP R403 · 13:00–16:00", card.meta)
-        assertEquals("At SRP R403. Leave by 12:40.", card.consequence)
+        assertEquals("SRP R403 · leave 12:40", card.consequence)
         assertFalse(card.live)
         assertEquals("at 13:00", Headlines.countdown(monday.withHour(13).withMinute(0), monday.withHour(9)))
         assertEquals("tomorrow 13:00", Headlines.countdown(monday.withHour(13).withMinute(0), sunday))

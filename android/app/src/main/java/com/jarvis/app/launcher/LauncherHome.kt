@@ -74,9 +74,11 @@ import kotlinx.coroutines.launch
 /** Home pressed: how many times so far, and whether he was already home (then it goes back to HOME). */
 data class HomePress(val count: Int = 0, val alreadyHome: Boolean = false)
 
-private const val JARVIS_PAGE = 0
-private const val HOME_PAGE = 1
-private const val HOME_PAGES = 2
+// Five pages (2026-10-08): INBOX ‹‹ BODY ‹ HOME › TODAY ›› WEEK.
+private val PAGES = listOf(com.jarvis.app.ui.JarvisPage.INBOX, com.jarvis.app.ui.JarvisPage.BODY, null, com.jarvis.app.ui.JarvisPage.TODAY, com.jarvis.app.ui.JarvisPage.WEEK)
+private const val HOME_PAGE = 2
+private const val JARVIS_PAGE = 3
+private val HOME_PAGES = PAGES.size
 
 /** How far a finger travels to pull the drawer all the way open. */
 private val PULL = 300.dp
@@ -193,12 +195,26 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
     val focus = remember { HomeFocus() }
     val told by capture.state.collectAsState()
 
+    // The launcher drives the one view model all its pages read: on coming back, then every 30 s while seen.
+    val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    LaunchedEffect(resumes) { homeVm.load() }
+    LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                delay(30_000)
+                homeVm.tick(ZonedDateTime.now())
+            }
+        }
+    }
+
     // --- voice: heard through the system's listening sheet, the reply spoken back -----------
     var spoken by remember { mutableStateOf(false) }
+    var heardAt by remember { mutableLongStateOf(0L) }
     val listen =
         androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
             com.jarvis.app.ai.Voice.heard(r.data)?.let { words ->
                 spoken = true
+                heardAt = System.currentTimeMillis()
                 capture.onTextChange(words)
                 capture.commit(context)
             }
@@ -232,6 +248,11 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
     fun openDrawer(search: Boolean = false) {
         wantSearch = search
         scope.launch { drawer.animateTo(1f, OPEN_SPRING) }
+    }
+
+    // Asked out loud from home: the answer card is in the drawer, so the drawer comes up to show it.
+    LaunchedEffect(told.asked, told.saved) {
+        if ((told.asked != null || told.saved != null) && System.currentTimeMillis() - heardAt < 60_000L && drawer.value < 0.01f) openDrawer()
     }
 
     fun closeDrawer(animated: Boolean = true) {
@@ -360,7 +381,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
             onDragStopped = { velocity -> if (drawer.value < CLOSE_BELOW || velocity > FLICK_PX_PER_S) closeDrawer() else drawer.animateTo(1f, OPEN_SPRING) },
         )
 
-    Box(Modifier.fillMaxSize().drawBehind { homeScrim(jarvis = (1f - (pager.currentPage + pager.currentPageOffsetFraction)).coerceIn(0f, 1f)) }) {
+    Box(Modifier.fillMaxSize().drawBehind { homeScrim(jarvis = kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - HOME_PAGE).coerceIn(0f, 1f)) }) {
         Column(
             Modifier.fillMaxSize().graphicsLayer {
                 // As the drawer comes up, home steps back: it fades and shrinks a touch.
@@ -371,9 +392,12 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
             },
         ) {
             HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { page ->
-                if (page == JARVIS_PAGE) {
+                val side = PAGES[page]
+                if (side != null) {
                     Box(Modifier.fillMaxSize().statusBarsPadding()) {
                         HomeScreen(
+                            page = side,
+                            drives = false,
                             onOpenSettings = onOpenSettings,
                             // A message worth a deadline: its words go into the search, read as a line for Jarvis.
                             onCapture = { text ->
@@ -391,10 +415,10 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                         suggestions = if (forNow) suggestions else emptyList(),
                         actions = actions,
                         onAnswer = { homeVm.answerClass(it) },
-                        onJarvis = { needs ->
-                            if (needs) focus.needs = true
-                            scope.launch { pager.animateScrollToPage(JARVIS_PAGE) }
-                        },
+                        // NEEDS YOU lives on INBOX now; the day on TODAY.
+                        onJarvis = { needs -> scope.launch { pager.animateScrollToPage(if (needs) 0 else JARVIS_PAGE) } },
+                        onTake = { homeVm.takeSuggestion(it) },
+                        onSkip = { homeVm.declineSuggestion(it) },
                         onOpenSettings = onOpenSettings,
                         onSpeak = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -415,7 +439,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                     )
                 }
             }
-            HomeBottom(HOME_PAGES, pager.currentPage, dockApps, actions, onDrawer = { openDrawer() }, onSearch = { openDrawer(search = true) }, modifier = homeDrag)
+            HomeBottom(HOME_PAGES, pager.currentPage, dockApps, actions, onDrawer = { openDrawer() }, onSearch = { openDrawer(search = true) }, modifier = homeDrag, onMic = { runCatching { listen.launch(com.jarvis.app.ai.Voice.listen()) } })
         }
 
         if (drawerReady || drawerShown) {
@@ -541,11 +565,11 @@ fun DrawScope.homeScrim(jarvis: Float) {
 
 /** The bottom of home, the same on both pages: which page, his five apps, the one field. */
 @Composable
-fun HomeBottom(pages: Int, page: Int, dock: List<AppEntry>, actions: AppActions, onDrawer: () -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier) {
+fun HomeBottom(pages: Int, page: Int, dock: List<AppEntry>, actions: AppActions, onDrawer: () -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier, onMic: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth().then(modifier).navigationBarsPadding().padding(bottom = 10.dp)) {
         PageDots(pages, page, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
         Dock(dock, actions, onDrawer = onDrawer)
-        SearchPill(onClick = onSearch, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
+        SearchPill(onClick = onSearch, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), onMic = onMic)
     }
 }
 
