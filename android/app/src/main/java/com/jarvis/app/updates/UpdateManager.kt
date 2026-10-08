@@ -150,6 +150,7 @@ class UpdateManager(
                     null
                 }
             _state.value = UpdateUiState(available = update, report = report, message = "")
+            prefs.edit().putLong("last_ok", System.currentTimeMillis()).apply()
         } catch (exc: Exception) {
             // Cancelled is not failed (2026-09-29): a tick replaced mid-check filed "Job was
             // cancelled" as a failed check, and the watchdog chased it all morning.
@@ -288,6 +289,9 @@ class UpdateManager(
     }
 
     private val prefs by lazy { context.getSharedPreferences("jarvis_updates", Context.MODE_PRIVATE) }
+
+    /** When a check last got an answer, across restarts and updates; null before the first. */
+    val lastOkAt: Long? get() = prefs.getLong("last_ok", 0L).takeIf { it > 0 }
 
     /** Whether Jarvis installs a verified update by itself (Settings → App); on unless he turns it off. */
     var autoInstall: Boolean

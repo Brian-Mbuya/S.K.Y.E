@@ -275,6 +275,16 @@ object ClassChanges {
      * COSC 472, whose regular day is Tuesday).
      */
     /** A stored word as the change it said; null for a row this build cannot read. */
+    /**
+     * An event's name as he should see it: the post's own ("Movie Night") when the row was filed under the
+     * group's name ("Gamenights that are Kool", read before 2026-10-08), else as filed.
+     */
+    fun eventName(row: ScheduleChangeRow): String =
+        if (Consequence.namedForChat(row)) MessageText.headline(row.excerpt) ?: row.unit else row.unit
+
+    /** "Venue: SGT1, Science Complex" → "SGT1, Science Complex": the place, not its label. */
+    fun eventVenue(venue: String): String = venue.replace(Regex("""(?i)^\s*(venue|platform|location|where|place)\s*[:\-]\s*"""), "").trim().ifBlank { venue }
+
     fun fromRow(row: ScheduleChangeRow): ScheduleChange? =
         runCatching {
             ScheduleChange(
@@ -337,7 +347,7 @@ object ClassChanges {
         for (c in today.filter { it.kind == ScheduleChange.Kind.EVENT.name && it.time != null && it.time != "00:00" }) {
             val start = LocalTime.parse(c.time)
             val tz = slots.firstOrNull()?.tz ?: java.time.ZoneId.systemDefault().id
-            out += CachedSlot(id = "event:${c.id}", courseId = "", courseCode = c.unit, courseTitle = c.source, weekday = weekday, startTime = start.toString(), endTime = start.plusHours(2).let { if (it < start) LocalTime.of(23, 59) else it }.toString(), venue = c.venue, tz = tz)
+            out += CachedSlot(id = "event:${c.id}", courseId = "", courseCode = eventName(c), courseTitle = c.source, weekday = weekday, startTime = start.toString(), endTime = start.plusHours(2).let { if (it < start) LocalTime.of(23, 59) else it }.toString(), venue = c.venue?.let(::eventVenue), tz = tz)
         }
         return out
     }

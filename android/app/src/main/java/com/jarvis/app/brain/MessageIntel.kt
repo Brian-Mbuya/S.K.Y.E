@@ -55,6 +55,13 @@ object MessageIntel {
     /** How long before a hard deadline ("respond by 4pm", "form closes 5:45") Jarvis rings. */
     const val DEADLINE_LEAD_MINUTES = 30L
     private val CLASS_WORD = Regex("""\b(class|lecture|lesson|session)\b""")
+    /**
+     * A task the old reader filed as "Class — assignment" from words that were never coursework (a club's "submit
+     * your plan … presentations"): the reader since 2026-10-08 would not file it. Such tasks are taken back.
+     */
+    fun misfiledAssignment(title: String, detail: String?): Boolean =
+        title == "Class — assignment" && detail != null && !COURSEWORK.containsMatchIn(MessageText.normalize(detail).lowercase(Locale.ROOT))
+
     private val COURSEWORK = Regex("""\b(assignment|coursework|lecturer|lec|class|unit|cat|marks)\b""")
     private val GROUP_CHAT = Regex("""\b(group|project|team|discussion|study)\b""")
     private val MEETING = Regex("""\b(meeting|meet up|meetup|discussion|group call|call)\b""")

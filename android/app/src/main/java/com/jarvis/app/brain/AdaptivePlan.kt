@@ -18,7 +18,7 @@ object AdaptivePlan {
     // replannable"); a gym day missed altogether still carries forward through Routine.gymCycle.
     private val FLEXIBLE = setOf("revision", "gym")
 
-    private fun isFlexible(key: String) = key in FLEXIBLE || key.startsWith("chore:") || key.startsWith("habit:")
+    private fun isFlexible(key: String) = key in FLEXIBLE || key.startsWith("chore:") || key.startsWith("habit:") || key.startsWith("pick:")
 
     data class Move(val key: String, val toStart: LocalTime, val reason: String)
 

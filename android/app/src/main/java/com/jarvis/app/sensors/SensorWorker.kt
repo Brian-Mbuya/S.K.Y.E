@@ -142,6 +142,14 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     /** What he told Jarvis about his week (2026-09-28), added once to the routine he keeps. */
     private suspend fun seedWeekly(container: AppContainer, nowMs: Long) {
         val store = container.sensors
+        // Tasks a past misreading made (2026-10-08): taken back on the phone and the Dell.
+        runCatching {
+            for (t in container.database.taskDao().pending().filter { com.jarvis.app.brain.MessageIntel.misfiledAssignment(it.title, it.detail) }) {
+                container.database.taskDao().setStatus(t.id, "skipped")
+                container.outbox.queueTaskDelete(t.id)
+                EventLog.record(container.database, EventType.TASK_SKIPPED, t.id, mapOf("why" to "misread message"), outcome = "deleted", at = nowMs)
+            }
+        }
         runCatching {
             val prefs = applicationContext.getSharedPreferences("jarvis_seeds", Context.MODE_PRIVATE)
             val routineNow = store.routine.first()

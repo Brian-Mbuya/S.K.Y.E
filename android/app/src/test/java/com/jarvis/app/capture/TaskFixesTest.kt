@@ -38,6 +38,13 @@ class TaskFixesTest {
         val move = Edits.parse("move that reminder to 6", today) as Edits.Edit.MoveReminder
         assertEquals(LocalTime.of(18, 0), move.time)
         assertEquals("", move.needle)
+        // Named by when it is, moved to a day only: the time is kept (2026-10-08, from the drawer).
+        val byWhen = Edits.parse("move tomorrow's game that's at 1:30pm to today", today) as Edits.Edit.MoveReminder
+        assertEquals("game", byWhen.needle)
+        assertEquals(today, byWhen.date)
+        assertEquals(null, byWhen.time)
+        assertEquals(today.plusDays(1), byWhen.fromDate)
+        assertEquals(java.time.LocalTime.of(13, 30), byWhen.fromTime)
         val named = Edits.parse("move call mum to 7pm tomorrow", today) as Edits.Edit.MoveReminder
         assertEquals("call mum", named.needle)
         assertEquals(today.plusDays(1), named.date)

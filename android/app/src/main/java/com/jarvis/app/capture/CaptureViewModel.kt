@@ -133,13 +133,18 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 "Deleted — ${target.title}"
             }
             is Edits.Edit.MoveReminder -> {
-                val rows = db.reminderDao().upcoming(now.toInstant().toEpochMilli()).filter { it.kind == "reminder" }
+                val rows =
+                    db.reminderDao().upcoming(now.toInstant().toEpochMilli()).filter { it.kind == "reminder" }.filter { r ->
+                        // Named by when it is: only the one on that day, at that time.
+                        val at = java.time.Instant.ofEpochMilli(r.fireAt).atZone(zone)
+                        (e.fromDate == null || at.toLocalDate() == e.fromDate) && (e.fromTime == null || kotlin.math.abs(java.time.Duration.between(at.toLocalTime(), e.fromTime).toMinutes()) <= 30)
+                    }
                 val words = e.needle.split(Regex("""\s+""")).filter { it.length > 2 }
                 val row =
                     (if (words.isEmpty()) rows.minByOrNull { it.fireAt } else rows.firstOrNull { r -> words.any { LocalReminders.displayTitle(r.title).lowercase(Locale.ROOT).contains(it) } })
-                        ?: return if (rows.isEmpty()) "No reminders to move." else "No reminder says “${e.needle}”."
+                        ?: return if (rows.isEmpty()) "No reminder then to move." else "No reminder says “${e.needle}”."
                 val was = java.time.Instant.ofEpochMilli(row.fireAt).atZone(zone)
-                var at = LocalDateTime.of(e.date ?: was.toLocalDate(), e.time).atZone(zone)
+                var at = LocalDateTime.of(e.date ?: was.toLocalDate(), e.time ?: was.toLocalTime()).atZone(zone)
                 if (e.date == null && !at.isAfter(now)) at = at.plusDays(1)
                 LocalReminders.remove(container, context, row)
                 LocalReminders.add(container, context, row.title, at)

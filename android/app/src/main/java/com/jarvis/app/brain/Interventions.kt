@@ -102,6 +102,9 @@ data class Intervention(
 
         /** Something to do here, or before its window closes (2026-09-28). */
         const val TYPE_ERRAND = "ERRAND"
+
+        /** A use for the free time now ([DayOptimizer], 2026-10-08): Take it, or not now. */
+        const val TYPE_SUGGEST = "SUGGEST"
     }
 }
 
@@ -432,6 +435,40 @@ object InterventionEngine {
             why = listOf("applied without asking: ${record.first} of their words accepted, none ignored"),
         )
     }
+
+    /**
+     * The first suggestion for the free time, said as it comes up (within [SUGGEST_LEAD_MIN] of its start)
+     * and only while nothing holds him and he is not asleep: "Free till 17:40 · Revise COSC 464 · library
+     * 14:15–15:45". Take it puts it in his day with a ring at the start; Not now drops it for the day.
+     */
+    fun forSuggestion(s: DayOptimizer.Suggestion?, ctx: JarvisContext): Intervention? {
+        s ?: return null
+        val now = ctx.now
+        if (now.isBefore(s.start.minusMinutes(SUGGEST_LEAD_MIN)) || now.isAfter(s.start.plusMinutes(30))) return null
+        if (ctx.situation?.occupiedBy != null || ctx.assessment.sleep.value == SleepState.ASLEEP) return null
+        val free = DayOptimizer.freeLine(com.jarvis.app.ai.Advisor.freeWindows(ctx), now)
+        val where = s.place?.let { " · ${it.lowercase().replace('_', ' ')}" } ?: ""
+        return Intervention(
+            id = "suggest:${s.id}",
+            type = Intervention.TYPE_SUGGEST,
+            eventId = s.kind,
+            status = "OFFERED",
+            level = 1,
+            urgency = Urgency.LOW,
+            title = listOfNotNull(free, s.title).joinToString(" · "),
+            body = "${s.title}$where ${s.start.format(CLOCK)}–${s.end.format(CLOCK)} · ${s.why}",
+            startsAt = s.start,
+            leaveAt = null,
+            destination = s.place,
+            currentPlace = ctx.place,
+            actions = listOf(InterventionAction.ACCEPT, InterventionAction.DISMISS),
+            outcome = null,
+            why = listOf("a use for free time: ${s.why}"),
+        )
+    }
+
+    /** How long before a suggestion's start it is said. */
+    const val SUGGEST_LEAD_MIN = 20L
 
     // --- errands ----------------------------------------------------------------------------
 

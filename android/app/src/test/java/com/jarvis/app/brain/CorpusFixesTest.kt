@@ -100,6 +100,10 @@ class CorpusFixesTest {
                 slots, monday, myUnits = units,
             )
         assertTrue(notices.none { it.kind == MessageIntel.Kind.ASSIGNMENT })
+        // The one the old reader filed is recognised and taken back; real coursework never is.
+        assertTrue(MessageIntel.misfiledAssignment("Class — assignment", "~ Isaac: TEAM ALERTS: TECH TRACKS KICKOFF TODAY! submit your plan, have your presentations ready"))
+        assertFalse(MessageIntel.misfiledAssignment("Class — assignment", "The lecturer says submit the assignment by Friday"))
+        assertFalse(MessageIntel.misfiledAssignment("COSC 434 — assignment", "submit your plan"))
     }
 
     @Test

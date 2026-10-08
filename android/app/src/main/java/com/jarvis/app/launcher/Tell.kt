@@ -24,6 +24,8 @@ data class TellLine(val kind: String, val detail: String) {
             if (line.isEmpty()) return null
             val command = Commands.parse(line)
             if (command !is Command.Capture) return said(command)
+            // An edit is said as the edit, never as a new reminder ("move tomorrow's game to today", 2026-10-08).
+            edit(line)?.let { return it }
             // A question goes to the brain on the phone (2026-10-08): the row says so, not "TASK".
             val asking = line.endsWith("?") || line.split(Regex("""\s+""")).size >= 4
             if (com.jarvis.app.ai.Ask.isForBrain(line, parse) && (!appsMatched || asking)) return TellLine("ASK", "“$line” — Jarvis works it out")
@@ -41,6 +43,17 @@ data class TellLine(val kind: String, val detail: String) {
             val title = p.title.ifBlank { line }
             return TellLine(kind, (listOfNotNull(p.unitCode, p.dayLabel, clock) + "“$title”").joinToString(" · "))
         }
+
+        private fun edit(line: String): TellLine? =
+            when (val e = com.jarvis.app.capture.Edits.parse(line, java.time.LocalDate.now())) {
+                is com.jarvis.app.capture.Edits.Edit.MoveReminder ->
+                    TellLine("MOVE", "“${e.needle.ifBlank { "the next reminder" }}” → " + listOfNotNull(e.date?.let { d -> if (d == java.time.LocalDate.now()) "today" else d.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() } }, e.time?.let { "%02d:%02d".format(it.hour, it.minute) }).joinToString(" "))
+                is com.jarvis.app.capture.Edits.Edit.DeleteTask -> TellLine("DELETE", "“${e.needle.ifBlank { "the last task" }}”")
+                is com.jarvis.app.capture.Edits.Edit.NotToday -> TellLine("NOT TODAY", e.what?.removePrefix("word:") ?: "the next block")
+                is com.jarvis.app.capture.Edits.Edit.AddHabit -> TellLine("HABIT", "${e.name} · %02d:%02d".format(e.at.hour, e.at.minute))
+                is com.jarvis.app.capture.Edits.Edit.StopHabit -> TellLine("STOP", "“${e.needle}”")
+                null -> null
+            }
 
         private fun said(c: Command): TellLine =
             when (c) {

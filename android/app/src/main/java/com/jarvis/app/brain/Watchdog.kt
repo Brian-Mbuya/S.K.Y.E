@@ -119,6 +119,9 @@ object Watchdog {
     /** Days since Health Connect's newest night, with the watch seen lately, before it is a stalled sync. */
     const val HEALTH_STALE_DAYS = 3L
 
+    /** How long update checks may fail before it is worth a card. */
+    const val UPDATE_QUIET_MS = 6 * 60 * 60_000L
+
     /** Checks whose failure after every try is as likely absence as a fault: never escalated. */
     val QUIET_WHEN_EXHAUSTED = setOf(HealthCheck.WATCH_LINK)
 
@@ -179,8 +182,11 @@ object Watchdog {
         // Updates (2026-09-28: "check for update says it's up to date" while the Dell had stopped
         // publishing): a check that failed or went stale is tried again; a server that is behind or
         // on the wrong channel is the Dell's to fix, and said so.
+        // One failed check is the phone off the tailnet for a while, not a fault (2026-10-08: a morning on mobile
+        // data raised "Updates · 1 OFF"): said only when nothing has answered for UPDATE_QUIET_MS.
+        val answeredLately = f.updateCheckedAt != null && f.nowMs - f.updateCheckedAt < UPDATE_QUIET_MS
         when (f.updateOutcome) {
-            "CHECK_FAILED", "STALE_CACHE" ->
+            "CHECK_FAILED", "STALE_CACHE" -> if (!answeredLately)
                 out += Finding(HealthCheck.UPDATES, "the update check has not succeeded" + (f.updateCheckedAt?.let { " for ${minutes(f.nowMs - it)}" } ?: "") + " — Jarvis can't tell whether a newer build exists", RecoveryAction.RECHECK_UPDATES)
             "SERVER_BEHIND", "WRONG_CHANNEL" ->
                 out += Finding(HealthCheck.UPDATES, "the Dell serves an older or non-release build — run the release sync on the Dell", RecoveryAction.NONE)
