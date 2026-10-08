@@ -316,6 +316,23 @@ re-litigate them:
   `UnderstandOut` reading; `MessageIntake.applyModel` makes a proposal card or a task from it, never
   an act. The Dell's model reads them only on a phone without the model file. Do not put the model
   back in front of him.
+- **The phone's model labels, the rules read (2026-10-08, measured on his phone).** Asked for the
+  full JSON reading the 0.6B model got 2 of 8 lines right at ~19 s each, inventing units and dates.
+  `MessageMind` now asks it for ONE word (move/cancel/venue/event/task/ask/fyi/noise, few-shot in the
+  system prompt, ~8 s) and fills unit, clock, day and room with the rules (`ClassChanges.unitOf`,
+  `ChatRead.clock`, `CaptureParser`, `ClassChanges.roomIn`); a label the rules cannot back is 0.3
+  and `applyModel` ignores it. **The Dell reads first** (it is the stronger reader, the P4's from
+  2026-10-08); the phone's model takes what the Dell has not read in `MessageMind.DELL_FIRST_MS`
+  (20 min). `DeviceBrainTest` measures it on the phone with lines that are not the prompt's examples.
+- **Message rules are tuned on his real notifications, replayed (2026-10-08).** Export the Dell's
+  `context_events` (source notifications) to a file OUTSIDE the repo and run
+  `JARVIS_CORPUS=<file> JARVIS_CORPUS_OUT=<tsv> ./gradlew testDebugUnitTest --tests '*CorpusReplayTest'`;
+  read the TSV, fix the misreads, and pin each with a shortened line in `CorpusFixesTest`. Never commit
+  the corpus or whole messages. Events go by the post's own name (`MessageText.headline`), not the group's.
+- **Errands stay phone-side (2026-10-08, deviation from repair note M3 "one task model").** Errands
+  (place/window triggers, geofenced since 2026-10-08) are a phone table beside the Dell's tasks; dated
+  tasks, skip, delete and not-today are on both. Folding errands into server tasks needs a Room +
+  Alembic migration and was not worth it before the P4; do it when a second device needs errands.
 - **Full Context Mode is ADR 0012, ACCEPTED (2026-09-20, in Brian's words: "stop limiting
   him").** `FULL_CONTEXT_MODE` defaults to True (tests run with it off): no consent row is
   needed and raw keys are accepted; a source he turns off on the phone is the one "no" that
