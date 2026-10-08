@@ -76,6 +76,9 @@ fun HomePage(
     /** An answer to a pressing change shown open under the ring (Accept / Ignore), or its ✕. */
     onAlert: (Alert, InterventionAction) -> Unit = { _, _ -> },
     onDismissAlert: (Alert) -> Unit = {},
+    /** The first suggested use of his free time: take it, or not today. */
+    onTake: (com.jarvis.app.ui.Row) -> Unit = {},
+    onSkip: (com.jarvis.app.ui.Row) -> Unit = {},
 ) {
     val context = LocalContext.current
     val waiting = needs(state, systems)
@@ -119,6 +122,8 @@ fun HomePage(
                     HunchLine(waiting.hunches.first(), open = false, more = waiting.hunches.size - 1, onWallpaper = true) { onJarvis(false) }
                 }
             }
+            // What his free time could be (2026-10-08): the first suggestion, a tap to take it.
+            state.suggestions.firstOrNull()?.let { s -> SuggestionCard(state.freeLine, s, onTake = { onTake(s) }, onSkip = { onSkip(s) }) }
             // The coursework he is carrying, one line, until it is handed in (2026-09-29).
             if (state.courseworkLine.isNotBlank()) CourseworkLine(state.courseworkLine) { onJarvis(false) }
             Spacer(Modifier.weight(1f))
@@ -179,6 +184,30 @@ private fun Glance(state: HomeUiState, onOpenSettings: () -> Unit, onClock: () -
                 modifier = Modifier.padding(top = 4.dp, start = 3.dp),
             )
         }
+    }
+}
+
+/** "FREE TILL 17:40 → Revise COSC 464 · library 12:15": one use for the free time, in the body's teal; tap takes it, hold skips it. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SuggestionCard(free: String, s: com.jarvis.app.ui.Row, onTake: () -> Unit, onSkip: () -> Unit) {
+    val tint = com.jarvis.app.ui.PageTint.Body
+    Column(
+        Modifier.fillMaxWidth()
+            .padding(top = 10.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+            .background(JarvisColors.Background.copy(alpha = 0.62f))
+            .combinedClickable(onClick = onTake, onLongClick = onSkip)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(tint))
+            Spacer(Modifier.width(8.dp))
+            Text(listOf(free.uppercase(), "SUGGESTED").filter { it.isNotBlank() }.joinToString(" · "), style = TextStyle(fontSize = 10.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = tint, shadow = LauncherText.shadow), modifier = Modifier.weight(1f))
+            Text("TAKE ›", style = TextStyle(fontSize = 10.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = tint))
+        }
+        Text("${s.time}  ${s.title}", style = TextStyle(fontSize = 17.sp, color = JarvisColors.Text, shadow = LauncherText.shadow), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        if (s.meta.isNotBlank()) Text(s.meta, style = TextStyle(fontSize = 12.sp, color = JarvisColors.TextMuted, shadow = LauncherText.shadow), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

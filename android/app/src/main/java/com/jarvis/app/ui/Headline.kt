@@ -519,28 +519,30 @@ object Headlines {
     private fun consequence(next: Commitment, rest: List<Commitment>, now: ZonedDateTime, place: String?, leaveAt: ZonedDateTime? = null): String {
         val first =
             when (next.kind) {
+                // Short (2026-10-08, "why is it so wordy"): the room, and when to go — the rest of the day is a swipe away.
                 Commitment.Kind.CLASS -> {
-                    val where = next.venue?.let { "At $it." } ?: ""
+                    val where = next.venue?.let { com.jarvis.app.brain.ClassChanges.eventVenue(it) } ?: ""
                     val onCampus = place != null && place.uppercase(Locale.ROOT) in ON_CAMPUS
                     val leaveBy = (leaveAt ?: next.start.minusMinutes(LEAVE_LEAD_MINUTES)).withZoneSameInstant(now.zone)
-                    if (onCampus || !leaveBy.isAfter(now)) where else "$where Leave by ${leaveBy.format(CLOCK)}.".trim()
+                    if (onCampus || !leaveBy.isAfter(now)) where else listOf(where, "leave ${leaveBy.format(CLOCK)}").filter { it.isNotBlank() }.joinToString(" · ")
                 }
                 Commitment.Kind.ROUTINE ->
                     if (next.exercises.isNotEmpty()) exerciseLine(next.exercises)
                     else next.note?.let { it.replaceFirstChar { c -> c.uppercase() } + "." } ?: ""
                 Commitment.Kind.DEADLINE -> "Due ${whenLabel(next.start, now)}."
                 Commitment.Kind.REMINDER -> ""
-                Commitment.Kind.EVENT -> next.venue?.let { "At $it." } ?: ""
+                Commitment.Kind.EVENT -> next.venue?.let { com.jarvis.app.brain.ClassChanges.eventVenue(it) } ?: ""
             }
         val day = next.start.withZoneSameInstant(now.zone).toLocalDate()
-        return listOf(first, thenLine(rest, day, now)).filter { it.isNotBlank() }.joinToString(" ")
+        // One "then", at most — the next thing, short.
+        return listOf(first, thenLine(rest.take(1), day, now)).filter { it.isNotBlank() }.joinToString(" · ")
     }
 
     /** "Then supper at 17:30, wind down at 21:30." — the next two things on the same day, so it has a shape. */
     private fun thenLine(rest: List<Commitment>, day: LocalDate, now: ZonedDateTime): String {
         val sameDay = rest.filter { it.start.withZoneSameInstant(now.zone).toLocalDate() == day }.take(2)
         if (sameDay.isEmpty()) return ""
-        return "Then " + sameDay.joinToString(", ") { "${lower(phrase(it))} at ${it.start.withZoneSameInstant(now.zone).format(CLOCK)}" } + "."
+        return "then " + sameDay.joinToString(", ") { "${it.start.withZoneSameInstant(now.zone).format(CLOCK)} ${lower(com.jarvis.app.brain.Links.strip(phrase(it).trim('“', '”')))}" }
     }
 
     /**

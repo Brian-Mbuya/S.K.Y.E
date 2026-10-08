@@ -284,11 +284,15 @@ private fun AppsGlyph(color: Color) {
 @Composable
 fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
     if (count < 2) return
+    // Five pages: each dash in its page's colour (INBOX sky, BODY teal, HOME, TODAY orange, WEEK violet).
+    val tints =
+        if (count == 5) listOf(com.jarvis.app.ui.PageTint.Inbox, com.jarvis.app.ui.PageTint.Body, JarvisColors.Text, com.jarvis.app.ui.PageTint.Today, com.jarvis.app.ui.PageTint.Week)
+        else List(count) { JarvisColors.Accent }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         repeat(count) { i ->
             val on = i == current
             val width by animateDpAsState(if (on) 18.dp else 6.dp, label = "page")
-            Box(Modifier.height(4.dp).width(width).clip(RoundedCornerShape(2.dp)).background(if (on) JarvisColors.Accent else JarvisColors.Text.copy(alpha = 0.38f)))
+            Box(Modifier.height(4.dp).width(width).clip(RoundedCornerShape(2.dp)).background(if (on) tints[i] else tints[i].copy(alpha = 0.38f)))
         }
     }
 }
@@ -300,7 +304,7 @@ fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
  * taps it.
  */
 @Composable
-fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier, onMic: (() -> Unit)? = null) {
     Row(
         modifier.fillMaxWidth()
             .height(48.dp)
@@ -313,7 +317,13 @@ fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
     ) {
         Text("›", fontSize = 19.sp, fontFamily = JarvisType.Data, color = JarvisColors.Accent)
         Spacer(Modifier.width(10.dp))
-        Text(SEARCH_HINT, fontSize = 15.sp, color = JarvisColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(SEARCH_HINT, fontSize = 15.sp, color = JarvisColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        // Ask out loud straight from home (2026-10-08).
+        if (onMic != null) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).clickable { onMic() }, contentAlignment = Alignment.Center) {
+                androidx.compose.material3.Icon(com.jarvis.app.ui.JarvisIcons.Mic, contentDescription = "Ask out loud", tint = JarvisColors.Accent, modifier = Modifier.size(20.dp))
+            }
+        }
     }
 }
 

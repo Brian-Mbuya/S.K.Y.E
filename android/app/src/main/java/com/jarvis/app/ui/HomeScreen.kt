@@ -122,7 +122,7 @@ import kotlinx.coroutines.launch
  * the widget, the watch and its face say the same things from the same context.
  */
 @Composable
-fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, translucent: Boolean = false, focus: HomeFocus? = null) {
+fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, translucent: Boolean = false, focus: HomeFocus? = null, page: JarvisPage = JarvisPage.ALL, drives: Boolean = true) {
     val context = LocalContext.current
     val app = context.applicationContext as JarvisApp
     val vm: HomeViewModel = viewModel(factory = viewModelFactory { initializer { HomeViewModel(app.container) } })
@@ -132,6 +132,9 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
 
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(Unit) {
+        // The launcher's pages share one view model, and the launcher drives it: a page that drove it too
+        // rebuilt the context once per page every 30 s (2026-10-08).
+        if (!drives) return@LaunchedEffect
         vm.load()
         // Only while the screen is actually seen (2026-09-29). Jarvis is the launcher, so this
         // composition lives for days; the old loop rebuilt the whole context every 30 s through
@@ -146,7 +149,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
     DisposableEffect(lifecycle) {
         val observer =
             LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) {
+                if (event == Lifecycle.Event.ON_RESUME && drives) {
                     vm.load()
                     systems = missingSystems(context)
                 }
@@ -365,11 +368,14 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 namePlace = { ssid, place -> vm.namePlace(ssid, place) },
                 declinePlace = { vm.declinePlace(it) },
                 tick = { vm.completeTask(it) },
-                hold = { r -> if (r.coursework && r.taskId != null) dating = r else if (r.reminderId != null) removing = r else if (r.taskId != null) skipping = r else if (r.classId != null) classing = r },
-                maybe = { maybe = it },
+                hold = { r -> if (r.id.startsWith("suggest:")) vm.declineSuggestion(r) else if (r.coursework && r.taskId != null) dating = r else if (r.reminderId != null) removing = r else if (r.taskId != null) skipping = r else if (r.classId != null) classing = r },
+                maybe = { if (it.id.startsWith("suggest:")) vm.takeSuggestion(it) else maybe = it },
                 gym = gym,
                 where = { where = true },
+                findWatch = { vm.findWatch() },
+                pulse = { vm.pulse() },
             ),
+        page = page,
     )
 }
 
@@ -393,11 +399,18 @@ class HomeActions(
     val gym: GymActions = GymActions({}, {}, {}),
     /** "Where are you?": a tap on the place tile. */
     val where: () -> Unit = {},
+    /** BODY: buzz the watch, take a pulse now. */
+    val findWatch: () -> Unit = {},
+    val pulse: () -> Unit = {},
 )
 
 /** The home screen as a picture of [state]: no view model, no services — the same UI the launcher shows. */
 @Composable
-fun HomeContent(state: HomeUiState, systems: List<SystemItem>, actions: HomeActions, translucent: Boolean = false, focus: HomeFocus? = null) {
+fun HomeContent(state: HomeUiState, systems: List<SystemItem>, actions: HomeActions, translucent: Boolean = false, focus: HomeFocus? = null, page: JarvisPage = JarvisPage.ALL) {
+    if (page != JarvisPage.ALL) {
+        LauncherPage(state, systems, actions, page, translucent)
+        return
+    }
     var moneyOpen by remember { mutableStateOf(false) }
     // Everything past the core is a tap deep: the periphery earns the centre (v7). The
     // launcher's HOME page can open a fold on its way here (NEEDS YOU tapped there).
@@ -1259,7 +1272,7 @@ private fun TimelineRow(row: Row, last: Boolean, onTick: (String) -> Unit, gym: 
     var expanded by remember(row.id) { mutableStateOf(row.live && hasChecklist && !allDone) }
     val tap =
         when {
-            row.tentative -> Modifier.clickable { onMaybe(row) }
+            row.tentative -> Modifier.combinedClickable(onClick = { onMaybe(row) }, onLongClick = { onHold(row) })
             hasChecklist -> Modifier.clickable { expanded = !expanded }
             !row.fixed -> Modifier.combinedClickable(onClick = { onTick(row.id) }, onLongClick = { onHold(row) })
             row.reminderId != null || row.classId != null -> Modifier.combinedClickable(onClick = {}, onLongClick = { onHold(row) })
@@ -1283,7 +1296,7 @@ private fun TimelineRow(row: Row, last: Boolean, onTick: (String) -> Unit, gym: 
                     row.tentative -> {
                         val d = 5.dp.toPx()
                         val path = androidx.compose.ui.graphics.Path().apply { moveTo(cx, y - d); lineTo(cx + d, y); lineTo(cx, y + d); lineTo(cx - d, y); close() }
-                        drawPath(path, JarvisColors.Accent, style = Stroke(1.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 3f))))
+                        drawPath(path, if (row.pill == "suggested") JarvisColors.Ok else JarvisColors.Accent, style = Stroke(1.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 3f))))
                     }
                     !row.fixed && !hasChecklist -> drawRect(JarvisColors.TextMuted, Offset(cx - 5.dp.toPx(), y - 5.dp.toPx()), Size(10.dp.toPx(), 10.dp.toPx()), style = Stroke(1.2.dp.toPx()))
                     row.live -> {
@@ -1303,6 +1316,7 @@ private fun TimelineRow(row: Row, last: Boolean, onTick: (String) -> Unit, gym: 
                     fontSize = 15.sp,
                     fontWeight = if (row.live) FontWeight.SemiBold else FontWeight.Normal,
                     color = when {
+                        row.pill == "suggested" -> JarvisColors.Text
                         row.tentative -> JarvisColors.TextMuted
                         allDone -> JarvisColors.TextMuted
                         else -> JarvisColors.Text
@@ -1321,6 +1335,7 @@ private fun TimelineRow(row: Row, last: Boolean, onTick: (String) -> Unit, gym: 
                         fontFamily = JarvisType.Data,
                         letterSpacing = 1.sp,
                         color = when {
+                            row.pill == "suggested" -> JarvisColors.Ok
                             row.tentative -> JarvisColors.Accent
                             row.pill == "due" || row.pill == "clash" -> JarvisColors.Danger
                             row.pill.startsWith("leave") || row.pill == "running late" -> JarvisColors.Accent
@@ -1330,7 +1345,7 @@ private fun TimelineRow(row: Row, last: Boolean, onTick: (String) -> Unit, gym: 
                 }
             }
             if (row.meta.isNotBlank()) Text(row.meta, fontSize = 12.5.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 1.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (row.tentative) Text("read off the group · tap to add", fontSize = 10.5.sp, fontFamily = JarvisType.Data, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 2.dp))
+            if (row.tentative) Text(if (row.pill == "suggested") "tap to take · hold to skip" else "read off the group · tap to add", fontSize = 10.5.sp, fontFamily = JarvisType.Data, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 2.dp))
             if (hasChecklist && expanded) {
                 Spacer(Modifier.height(6.dp))
                 row.exercises.forEach { line -> ExerciseRow(line, onTap = { if (line.done) gym.onUndo(line.index) else gym.onDone(line.index) }) }
@@ -1422,5 +1437,225 @@ private fun HeardRow(h: Heard) {
             )
             if (open) Text("“${h.text.take(400)}”", fontSize = 12.5.sp, lineHeight = 17.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 5.dp))
         }
+    }
+}
+
+// --- the launcher's pages around HOME (2026-10-08) ------------------------------------------------
+
+/**
+ * The pages either side of HOME (2026-10-08, Brian: "it's a launcher yet we've restricted it to one tab …
+ * what about the left, the left of left … it's wordy … make it cool, and spread out"). Each page is one
+ * thing, in its own colour, short:
+ *  - INBOX (two left): what came in that needs him — decisions, events to add, asks — then what was read;
+ *  - BODY (left): the watch and the phone as numbers — steps, pulse, sleep, batteries, screen time;
+ *  - TODAY (right): the day as a timeline, the suggested uses of free time in their places;
+ *  - WEEK (two right): money, the week ahead, what Jarvis predicts and what habits cost.
+ * [ALL] is the single long page the app (not the launcher) still shows.
+ */
+enum class JarvisPage { ALL, INBOX, BODY, TODAY, WEEK }
+
+/** Each page's colour: sky for what came in, the watch's teal for the body, Jarvis orange for the day, violet for the week. */
+object PageTint {
+    val Inbox = Color(0xFF5AB8FF)
+    val Body = Color(0xFF35E0D0)
+    val Today = Color(0xFFFF7A1A)
+    val Week = Color(0xFFC59BFF)
+}
+
+@Composable
+private fun LauncherPage(state: HomeUiState, systems: List<SystemItem>, actions: HomeActions, page: JarvisPage, translucent: Boolean) {
+    Box(Modifier.fillMaxSize().background(if (translucent) Color.Transparent else JarvisColors.Background)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+            when (page) {
+                JarvisPage.INBOX -> InboxPage(state, systems, actions)
+                JarvisPage.BODY -> BodyPage(state, actions)
+                JarvisPage.TODAY -> TodayPage(state, systems, actions)
+                JarvisPage.WEEK -> WeekPage(state)
+                JarvisPage.ALL -> Unit
+            }
+            Spacer(Modifier.height(28.dp))
+        }
+        state.toast?.let { message ->
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) {
+                Text(
+                    message,
+                    fontSize = 13.sp,
+                    color = JarvisColors.Text,
+                    modifier = Modifier.clip(RoundedCornerShape(3.dp)).background(JarvisColors.Surface3).border(1.dp, JarvisColors.Accent.copy(alpha = 0.45f), RoundedCornerShape(3.dp)).padding(horizontal = 14.dp, vertical = 9.dp),
+                )
+            }
+        }
+    }
+}
+
+/** A page's head: a diamond in its colour, the name, a count badge, a note at the edge, and a line that fades out. */
+@Composable
+private fun PageHead(title: String, tint: Color, right: String = "", count: Int = 0) {
+    Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(9.dp).rotate(45f).background(tint))
+        Spacer(Modifier.width(12.dp))
+        Text(title, fontSize = 22.sp, fontFamily = JarvisType.Data, letterSpacing = 4.sp, color = JarvisColors.Text)
+        if (count > 0) {
+            Box(Modifier.padding(start = 10.dp).clip(CircleShape).background(tint).padding(horizontal = 7.dp, vertical = 1.dp)) {
+                Text(if (count > 99) "99+" else count.toString(), fontSize = 11.sp, fontFamily = JarvisType.Data, color = Color(0xFF0A0A0A))
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        if (right.isNotBlank()) Text(right, fontSize = 10.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = tint, maxLines = 1)
+    }
+    Box(Modifier.fillMaxWidth().height(2.dp).background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(tint, tint.copy(alpha = 0f)))))
+}
+
+/** A small head inside a page: the tint's dot and a few letters. */
+@Composable
+private fun SubHead(title: String, tint: Color, right: String = "") {
+    Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(5.dp).clip(CircleShape).background(tint))
+        Spacer(Modifier.width(8.dp))
+        Text(title, fontSize = 10.5.sp, fontFamily = JarvisType.Data, letterSpacing = 2.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.weight(1f))
+        if (right.isNotBlank()) Text(right, fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 1.sp, color = JarvisColors.TextFaint)
+    }
+}
+
+/** "FREE TILL 17:40": the stretch he is in, as a chip in the page's colour. */
+@Composable
+private fun FreeChip(text: String, tint: Color) {
+    Row(
+        Modifier.padding(top = 12.dp).clip(RoundedCornerShape(14.dp)).background(tint.copy(alpha = 0.14f)).border(1.dp, tint.copy(alpha = 0.5f), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(tint))
+        Spacer(Modifier.width(8.dp))
+        Text(text.uppercase(), fontSize = 11.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = tint)
+    }
+}
+
+@Composable
+private fun TodayPage(state: HomeUiState, systems: List<SystemItem>, actions: HomeActions) {
+    val waiting = needs(state, systems)
+    val far = java.time.ZonedDateTime.now().plusYears(10)
+    // The day and the suggested uses of its free time, in time order; tasks with no time after.
+    val rows = (state.today + state.suggestions).sortedBy { it.at ?: far }
+    PageHead("TODAY", PageTint.Today, right = state.kicker.substringBefore(" · "), count = state.suggestions.size)
+    if (state.freeLine.isNotBlank()) FreeChip(state.freeLine, PageTint.Body)
+    waiting.pressing.forEach { alert -> AlertRow(alert, onAnswer = { actions.answer(alert, it) }) { actions.dismiss(alert) } }
+    Spacer(Modifier.height(8.dp))
+    if (rows.isEmpty()) Faint("Nothing left today — the evening is yours.")
+    rows.forEachIndexed { i, row -> TimelineRow(row, last = i == rows.lastIndex, onTick = actions.tick, gym = actions.gym, onHold = actions.hold, onMaybe = actions.maybe) }
+    if (state.coursework.isNotEmpty()) {
+        SubHead("COURSEWORK", PageTint.Week, right = "${state.coursework.size}")
+        state.coursework.forEachIndexed { i, row -> TimelineRow(row, last = i == state.coursework.lastIndex, onTick = actions.tick, gym = actions.gym, onHold = actions.hold, onMaybe = actions.maybe) }
+    }
+    val coming = state.tomorrow + state.ahead
+    if (coming.isNotEmpty()) {
+        SubHead("NEXT", PageTint.Today, right = state.tomorrowNote.uppercase())
+        coming.take(6).forEach { CompactRow(it) }
+    }
+}
+
+@Composable
+private fun InboxPage(state: HomeUiState, systems: List<SystemItem>, actions: HomeActions) {
+    val waiting = needs(state, systems)
+    val maybes = state.today.filter { it.tentative }
+    val asks = state.heard.filter { it.kind == "ASK" || it.kind == "TASK" }
+    PageHead("INBOX", PageTint.Inbox, right = "${state.heard.size} READ TODAY", count = waiting.decisions.size + maybes.size + asks.size)
+    if (waiting.decisions.isEmpty() && maybes.isEmpty() && waiting.hunches.isEmpty() && asks.isEmpty()) {
+        Spacer(Modifier.height(10.dp))
+        Faint("Nothing in the groups needs you.")
+    }
+    if (waiting.decisions.isNotEmpty()) {
+        SubHead("DECIDE", PageTint.Inbox)
+        waiting.decisions.forEach { alert -> AlertRow(alert, onAnswer = { actions.answer(alert, it) }) { actions.dismiss(alert) } }
+    }
+    if (maybes.isNotEmpty()) {
+        SubHead("EVENTS TO ADD", PageTint.Inbox)
+        maybes.forEachIndexed { i, row -> TimelineRow(row, last = i == maybes.lastIndex, onTick = actions.tick, gym = actions.gym, onHold = actions.hold, onMaybe = actions.maybe) }
+    }
+    if (asks.isNotEmpty()) {
+        SubHead("FOR YOU", PageTint.Inbox, right = "${asks.size}")
+        asks.forEach { HeardRow(it) }
+    }
+    if (waiting.hunches.isNotEmpty()) {
+        SubHead("NOTICED", PageTint.Inbox)
+        waiting.hunches.forEach { alert -> AlertRow(alert, onAnswer = { actions.answer(alert, it) }) { actions.dismiss(alert) } }
+    }
+    if (waiting.systems.isNotEmpty()) SystemsCard(waiting.systems, onFix = actions.fix)
+    val rest = state.heard.filterNot { it in asks }
+    if (rest.isNotEmpty()) {
+        SubHead("READ IN THE GROUPS", PageTint.Inbox, right = "${rest.size}")
+        rest.forEach { HeardRow(it) }
+    }
+}
+
+@Composable
+private fun BodyPage(state: HomeUiState, actions: HomeActions) {
+    val b = state.body
+    PageHead("BODY", PageTint.Body, right = if (b.watchLinked) "WATCH LINKED" else "WATCH NOT LINKED")
+    Spacer(Modifier.height(12.dp))
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        StatTile("STEPS", b.steps?.let { "%,d".format(it) } ?: "—", "of %,d".format(b.stepsGoal), PageTint.Body, Modifier.weight(1f).fillMaxHeight(), progress = b.steps?.let { it.toFloat() / b.stepsGoal })
+        StatTile("PULSE", b.heartRate?.let { "♥ $it" } ?: "—", b.heartAge.ifBlank { "tap to measure" }, Color(0xFFFF5C7A), Modifier.weight(1f).fillMaxHeight(), onClick = actions.pulse)
+    }
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        StatTile("SLEPT", b.slept.ifBlank { "—" }, b.tonight.takeIf { it.isNotBlank() }?.let { "tonight $it" } ?: "no night read yet", PageTint.Week, Modifier.weight(1f).fillMaxHeight())
+        StatTile("WATCH", b.watchBattery?.let { "$it%" } ?: "—", if (b.watchLinked) "tap to find it" else "not linked", PageTint.Inbox, Modifier.weight(1f).fillMaxHeight(), progress = b.watchBattery?.let { it / 100f }, onClick = actions.findWatch)
+    }
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        StatTile("PHONE", b.phoneBattery?.let { "$it%${if (b.charging) "+" else ""}" } ?: "—", b.screen.takeIf { it.isNotBlank() }?.let { "screen $it today" } ?: "", PageTint.Today, Modifier.weight(1f).fillMaxHeight(), progress = b.phoneBattery?.let { it / 100f })
+        StatTile("OUTSIDE", b.weather.substringBefore(" · ").ifBlank { "—" }, listOf(b.weather.substringAfter(" · ", ""), b.place).filter { it.isNotBlank() }.joinToString(" · "), JarvisColors.Warn, Modifier.weight(1f).fillMaxHeight())
+    }
+    if (state.readings.isNotEmpty()) {
+        SubHead("READINGS", PageTint.Body)
+        state.readings.forEach { ReadingRow(it) }
+    }
+}
+
+/** One number, big, in its colour: what it is, the number, a line under it, and a bar when it has a goal. */
+@Composable
+private fun StatTile(label: String, value: String, sub: String, tint: Color, modifier: Modifier, progress: Float? = null, onClick: (() -> Unit)? = null) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(JarvisColors.Surface.copy(alpha = 0.92f))
+            .border(1.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Text(label, fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 2.sp, color = tint)
+        Text(value, fontSize = 28.sp, lineHeight = 34.sp, fontFamily = JarvisType.Data, color = JarvisColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        if (progress != null) {
+            Box(Modifier.fillMaxWidth().padding(top = 6.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(JarvisColors.Surface3)) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(progress.coerceIn(0f, 1f)).background(tint))
+            }
+        }
+        if (sub.isNotBlank()) Text(sub, fontSize = 11.sp, color = JarvisColors.TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+    }
+}
+
+@Composable
+private fun WeekPage(state: HomeUiState) {
+    PageHead("WEEK", PageTint.Week, right = "MONEY · CLASSES")
+    state.money?.let { m ->
+        SubHead("MONEY", PageTint.Week)
+        MoneyDetail(m, state.moneyDayLine, state.moneyWeekLine, state.moneyRunwayLine)
+    }
+    if (state.weekAhead.any { it.classes.isNotEmpty() }) {
+        SubHead("THIS WEEK", PageTint.Week, right = "EXPECTED")
+        state.weekAhead.filter { it.classes.isNotEmpty() }.forEach { WeekDayRow(it) }
+    }
+    if (state.predictions.isNotEmpty()) {
+        SubHead("PREDICTED", PageTint.Week)
+        state.predictions.forEach { ReadingRow(it) }
+    }
+    if (state.costs.isNotEmpty()) {
+        SubHead("WHAT IT IS COSTING", PageTint.Week)
+        CostsLine(state.costs, open = true) {}
+    }
+    state.week?.let { w ->
+        SubHead("LAST WEEK", PageTint.Week)
+        Text(w.headline, fontSize = 14.sp, color = JarvisColors.Text, modifier = Modifier.padding(top = 4.dp))
+        w.lines.take(4).forEach { Faint(it) }
     }
 }

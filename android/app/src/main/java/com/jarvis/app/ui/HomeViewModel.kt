@@ -196,6 +196,34 @@ data class HomeUiState(
     val courseworkLine: String = "",
     /** What the map calls where he is, while none of his places does ([com.jarvis.app.places.PlaceNamer]): "where are you?"'s first answer. */
     val hereLabel: String = "",
+    /** What the free time could be used for ([com.jarvis.app.brain.DayOptimizer]), as TODAY rows: "suggested", tap to take. */
+    val suggestions: List<Row> = emptyList(),
+    /** "Free till 17:40", while he is in a free stretch. */
+    val freeLine: String = "",
+    /** The BODY page: the watch and the phone, as numbers. */
+    val body: Body = Body(),
+)
+
+/** The body and the devices, at a glance (2026-10-08): the BODY page's tiles. */
+data class Body(
+    val steps: Int? = null,
+    val stepsGoal: Int = 10_000,
+    val heartRate: Int? = null,
+    /** "4 min ago". */
+    val heartAge: String = "",
+    /** "6h10" last night. */
+    val slept: String = "",
+    /** "23:45 → 05:45" tonight. */
+    val tonight: String = "",
+    val watchLinked: Boolean = false,
+    val watchBattery: Int? = null,
+    val phoneBattery: Int? = null,
+    val charging: Boolean = false,
+    /** "2h41" screen today. */
+    val screen: String = "",
+    val place: String = "",
+    /** "22° drizzle · rain 60%". */
+    val weather: String = "",
 )
 
 /** The week in one line ("Classes 9/10 · Gym 2/3 · …"), the review a tap under it, and the week ahead. */
@@ -390,6 +418,64 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     // --- rendering, from the context only ---------------------------------------------
 
+    private fun body(ctx: JarvisContext, weather: com.jarvis.app.ai.Weather?): Body {
+        fun hm(m: Int) = "${m / 60}h${"%02d".format(m % 60)}"
+        val hrAt = ctx.watch.heartRateAt
+        val nowMs = ctx.now.toInstant().toEpochMilli()
+        val sleep = ctx.routineToday.firstOrNull { it.key == "sleep" }
+        return Body(
+            steps = ctx.watch.stepsToday,
+            heartRate = ctx.watch.heartRate,
+            heartAge = hrAt?.let { val m = (nowMs - it) / 60_000L; if (m < 1) "now" else if (m < 60) "$m min ago" else "${m / 60} h ago" }.orEmpty(),
+            slept = ctx.sleepNights.lastOrNull()?.let { hm(it.minutes) }.orEmpty(),
+            tonight = sleep?.let { s -> s.start.format(DateTimeFormatter.ofPattern("HH:mm")) + (s.end?.let { " → " + it.format(DateTimeFormatter.ofPattern("HH:mm")) } ?: "") }.orEmpty(),
+            watchLinked = container.watch.linked,
+            watchBattery = ctx.watch.batteryPct,
+            phoneBattery = ctx.battery?.pct,
+            charging = ctx.battery?.charging == true,
+            screen = ctx.device.screenTodayMinutes?.let { hm(it) }.orEmpty(),
+            place = ctx.place?.lowercase()?.replace('_', ' ')?.replaceFirstChar { it.uppercase() }.orEmpty(),
+            weather = weather?.line().orEmpty(),
+        )
+    }
+
+    /** He took a suggestion: in his day, with a ring at its start. */
+    fun takeSuggestion(row: Row) {
+        val id = row.id.removePrefix("suggest:")
+        _state.value = _state.value.copy(suggestions = _state.value.suggestions.filterNot { it.id == row.id }, toast = "Added — ${row.title} at ${row.time}.")
+        viewModelScope.launch {
+            runCatching { InterventionReceiver.respond(container.appContext as com.jarvis.app.JarvisApp, "suggest:$id", InterventionAction.ACCEPT.response) }
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /** BODY: buzz the watch so he can find it. */
+    fun findWatch() {
+        val linked = container.watch.linked
+        _state.value = _state.value.copy(toast = if (linked) "Buzzing the watch." else "The watch isn't linked right now — redialling.")
+        viewModelScope.launch { runCatching { if (linked) container.watch.buzz() else container.watch.relink() } }
+    }
+
+    /** BODY: take a pulse now; the reading lands on the page in a few seconds. */
+    fun pulse() {
+        _state.value = _state.value.copy(toast = "Measuring — keep the watch on.")
+        viewModelScope.launch {
+            runCatching { container.watch.requestHeartRate() }
+            kotlinx.coroutines.delay(25_000)
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /** Not this one, today. */
+    fun declineSuggestion(row: Row) {
+        val id = row.id.removePrefix("suggest:")
+        _state.value = _state.value.copy(suggestions = _state.value.suggestions.filterNot { it.id == row.id })
+        viewModelScope.launch {
+            runCatching { InterventionReceiver.respond(container.appContext as com.jarvis.app.JarvisApp, "suggest:$id", InterventionAction.DISMISS.response) }
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
     private suspend fun render(ctx: JarvisContext) {
         val now = ctx.now
         val commitments = Headlines.upcoming(ctx)
@@ -417,6 +503,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 coursework = courseworkRows(ctx),
                 courseworkLine = com.jarvis.app.brain.CourseworkBook.homeLine(ctx.coursework, now.toLocalDateTime()).orEmpty(),
                 hereLabel = if (ctx.place == null) com.jarvis.app.places.PlaceNamer.lastHere(container.appContext).orEmpty() else "",
+                suggestions = ctx.suggestions.map { s -> Row(id = "suggest:${s.id}", time = s.start.format(DateTimeFormatter.ofPattern("HH:mm")), title = s.title, meta = listOfNotNull(s.place?.lowercase()?.replace('_', ' '), s.why).joinToString(" · "), pill = "suggested", fixed = true, at = s.start, tentative = true) },
+                freeLine = runCatching { com.jarvis.app.brain.DayOptimizer.freeLine(com.jarvis.app.ai.Advisor.freeWindows(ctx), now) }.getOrNull().orEmpty(),
+                body = body(ctx, weather),
                 todayNote = ctx.classIntervention?.takeIf { it.outcome == "missed" || it.outcome == "skipped" }?.let { "${it.title} — ${it.body.replaceFirstChar { c -> c.lowercase() }}" } ?: "",
                 tomorrow = Headlines.tomorrow(commitments, now).map { row(ctx, it) },
                 tomorrowNote = wake?.let { "up at ${it.format(DateTimeFormatter.ofPattern("HH:mm"))}" } ?: "",
