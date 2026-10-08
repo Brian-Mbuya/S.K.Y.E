@@ -101,6 +101,11 @@ Weighted toward what he uses daily, that is roughly **35%**. The gap is not sens
 3. **Watch health (≈ +4%).** The watch keeps a 5-minute pulse log and its own sleep; Jarvis
    now asks for them hourly and logs the replies to learn their layout. Then: resting pulse
    trend, sleep debt from the watch itself, SpO2 at night, "you look run down" before an exam.
+   **Blocker found 2026-10-08:** since ~02:50 the watch's call link (Hands-Free) has been held
+   by the Dell, the phone's link to it has reconnected every 6.5 s and no request got an
+   answer, and the Dell itself cannot reach the watch over BLE ("Unreachable") while the phone
+   holds that side. One owner only: remove the watch from the Dell's Bluetooth and the phone
+   relinks by itself (start-up relink race and rediscovery fixed in OTA 339–342).
 4. **Act, with undo (≈ +3%).** Auto-accept what the rules are sure of (the rep's bare
    lines, a sender who is always right), auto-reply "in class till 16:00", silence and
    un-silence by the real class — each reversible from the card.
