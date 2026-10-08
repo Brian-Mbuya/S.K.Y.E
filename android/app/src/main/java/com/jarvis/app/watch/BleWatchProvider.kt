@@ -220,6 +220,12 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
      * is left, forget the misses, dial fresh. Bounded by the watchdog, not here.
      */
     fun relink() {
+        // The watchdog may have read its facts a moment before the first dial of a start-up: a link that is
+        // up, or was dialled seconds ago, is left alone (2026-10-08: torn down 0.1 s after it connected).
+        if (connected || (attemptAt > 0 && System.currentTimeMillis() - attemptAt < RELINK_GRACE_MS)) {
+            note("watchdog: the link is up or being made — left alone")
+            return
+        }
         note("watchdog: relinking")
         teardown()
         attempts = 0
@@ -873,11 +879,20 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
     @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")
     private fun enableNotify(g: BluetoothGatt, service: java.util.UUID, char: java.util.UUID) {
-        enqueue {
+        enqueue { enableNotifyNow(g, service, char, 0) }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun enableNotifyNow(g: BluetoothGatt, service: java.util.UUID, char: java.util.UUID, tries: Int) {
+        run {
+            if (!live(g)) {
+                opDone()
+                return
+            }
             val c = g.getService(service)?.getCharacteristic(char)
             if (c == null) {
                 opDone()
-                return@enqueue
+                return
             }
             g.setCharacteristicNotification(c, true)
             val cccd = c.getDescriptor(Moyoung.CCCD)
@@ -895,8 +910,13 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                         }
                     }
                 if (!ok) {
-                    note("notify on ${char.toString().substring(4, 8)} not written")
-                    opDone()
+                    // The link is shared with the oraimo app: a busy stack is asked again, a little later.
+                    if (tries < 3) {
+                        watchdog.postDelayed({ enableNotifyNow(g, service, char, tries + 1) }, 400L)
+                    } else {
+                        note("notify on ${char.toString().substring(4, 8)} not written")
+                        opDone()
+                    }
                 }
             }
         }
@@ -908,7 +928,8 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         private const val TAG = "jarvis.watch.ble"
         private const val REQUESTED_MTU = 247
         private const val MAX_WAITING = 8
-        private const val OP_TIMEOUT_MS = 1_500L
+        private const val OP_TIMEOUT_MS = 3_000L
+        private const val RELINK_GRACE_MS = 60_000L
         private const val FILE_TIMEOUT_MS = 180_000L
 
         /** How long a query (the face's layout, the face showing) waits for its answer. */
