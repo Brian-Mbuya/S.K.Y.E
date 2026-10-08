@@ -193,6 +193,24 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
     val focus = remember { HomeFocus() }
     val told by capture.state.collectAsState()
 
+    // --- voice: heard through the system's listening sheet, the reply spoken back -----------
+    var spoken by remember { mutableStateOf(false) }
+    val listen =
+        androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+            com.jarvis.app.ai.Voice.heard(r.data)?.let { words ->
+                spoken = true
+                capture.onTextChange(words)
+                capture.commit(context)
+            }
+        }
+    // What he asked out loud is answered out loud: the saved line, or the brain's answer once it is in.
+    LaunchedEffect(told.saved, told.answer, told.thinking) {
+        if (!spoken || told.thinking) return@LaunchedEffect
+        val reply = told.answer ?: told.saved ?: return@LaunchedEffect
+        spoken = false
+        app.container.speaker.say(reply)
+    }
+
     // --- the drawer: 0 closed, 1 open, anything between is a finger on the glass ----------
     val drawer = remember { Animatable(0f) }
     val drawerShown by remember { derivedStateOf { drawer.value > 0.001f } }
@@ -408,7 +426,10 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                 order = order,
                 actions = actions,
                 query = told.text,
-                onQuery = { capture.onTextChange(it) },
+                onQuery = {
+                    spoken = false
+                    capture.onTextChange(it)
+                },
                 tell = TellLine.of(told.text, told.parse, matched),
                 saved = told.saved,
                 onTell = {
@@ -430,7 +451,11 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                 resetKey = closes,
                 brain = told.takeIf { it.asked != null },
                 onBrainYes = { capture.confirm() },
-                onBrainClose = { capture.dismissAnswer() },
+                onBrainClose = {
+                    app.container.speaker.stop()
+                    capture.dismissAnswer()
+                },
+                onMic = { runCatching { listen.launch(com.jarvis.app.ai.Voice.listen()) } },
                 modifier =
                     Modifier.fillMaxSize()
                         .drawBehind { drawRect(JarvisColors.Background.copy(alpha = 0.94f * drawer.value.coerceIn(0f, 1f))) }

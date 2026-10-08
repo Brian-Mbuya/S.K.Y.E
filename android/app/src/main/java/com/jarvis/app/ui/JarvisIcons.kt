@@ -166,6 +166,25 @@ object JarvisIcons {
         lineTo(9f, 18f)
     }
 
+    /** Ask out loud (2026-10-08): a capsule, its stand, its base. */
+    val Mic: ImageVector = stroked("mic") {
+        moveTo(12f, 3.5f)
+        curveTo(10.3f, 3.5f, 9f, 4.8f, 9f, 6.5f)
+        verticalLineTo(11.5f)
+        curveTo(9f, 13.2f, 10.3f, 14.5f, 12f, 14.5f)
+        curveTo(13.7f, 14.5f, 15f, 13.2f, 15f, 11.5f)
+        verticalLineTo(6.5f)
+        curveTo(15f, 4.8f, 13.7f, 3.5f, 12f, 3.5f)
+        close()
+        moveTo(6f, 11f)
+        curveTo(6f, 14.3f, 8.7f, 17f, 12f, 17f)
+        curveTo(15.3f, 17f, 18f, 14.3f, 18f, 11f)
+        moveTo(12f, 17f)
+        verticalLineTo(20.5f)
+        moveTo(9f, 20.5f)
+        horizontalLineTo(15f)
+    }
+
     val Plus: ImageVector = stroked("plus") {
         moveTo(12f, 5f)
         verticalLineTo(19f)
