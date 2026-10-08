@@ -26,6 +26,7 @@ enum class InterventionAction(val label: String, val response: String) {
     IGNORE("Ignore", "ignored"),
     ADJUST("Adjust", "adjusted"),
     KEEP("Keep", "kept"),
+    UNDO("Undo", "undone"),
 }
 
 /**
@@ -402,6 +403,33 @@ object InterventionEngine {
             // Its class came and went: the card closes and its notification is taken back.
             outcome = if (reading?.horizon == Consequence.Horizon.OVER) "expired" else null,
             why = reading?.why.orEmpty(),
+        )
+    }
+
+    /**
+     * A change Jarvis applied itself ([Trust]): said once, with who said it and how often they have
+     * been right, and Undo. Quiet when its class is not today.
+     */
+    fun forApplied(row: com.jarvis.app.data.local.ScheduleChangeRow, now: ZonedDateTime, record: Pair<Int, Int>): Intervention? {
+        val change = ClassChanges.fromRow(row) ?: return null
+        if (change.date.isBefore(now.toLocalDate())) return null
+        val today = change.date == now.toLocalDate()
+        return Intervention(
+            id = "applied:${row.id}",
+            type = Intervention.TYPE_CHANGE,
+            eventId = row.unit,
+            status = "APPLIED",
+            level = 1,
+            urgency = if (today) Urgency.NORMAL else Urgency.LOW,
+            title = "Applied: " + change.headline(now.toLocalDate()).removeSuffix("?"),
+            body = "From ${row.source}: \u201c${row.excerpt}\u201d — ${Consequence.who(row.source)} has " + (if (record.first >= Trust.MIN_ACCEPTED) "been right ${record.first} times" else "always been right") + ", so I put it in your day. Undo if not.",
+            startsAt = change.time?.let { change.date.atTime(it).atZone(now.zone) },
+            leaveAt = null,
+            destination = row.venue,
+            currentPlace = null,
+            actions = listOf(InterventionAction.UNDO, InterventionAction.KEEP),
+            outcome = null,
+            why = listOf("applied without asking: ${record.first} of their words accepted, none ignored"),
         )
     }
 

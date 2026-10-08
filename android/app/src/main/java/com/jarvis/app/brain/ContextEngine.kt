@@ -631,6 +631,10 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                     leaveAt = leaveFor,
                 )
             } +
+            // What Jarvis applied itself, each with its Undo ([Trust]).
+            Trust.applied(appContext).let { ids ->
+                com.changes.filter { it.id in ids }.mapNotNull { row -> InterventionEngine.forApplied(row, now, Trust.record(Consequence.who(row.source), com.words)) }
+            } +
             // Errands: here where it can be done, or its window closing.
             errands +
             listOfNotNull(
