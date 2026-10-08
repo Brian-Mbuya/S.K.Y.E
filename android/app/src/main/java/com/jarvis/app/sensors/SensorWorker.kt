@@ -142,6 +142,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     /** What he told Jarvis about his week (2026-09-28), added once to the routine he keeps. */
     private suspend fun seedWeekly(container: AppContainer, nowMs: Long) {
         val store = container.sensors
+        // Events filed under a group's name before 2026-10-08 get the poster's own name.
+        runCatching { com.jarvis.app.brain.ClassChangeIntake.renameFromPosters(applicationContext as JarvisApp, java.time.LocalDate.now(), nowMs) }
         // Tasks a past misreading made (2026-10-08): taken back on the phone and the Dell.
         runCatching {
             for (t in container.database.taskDao().pending().filter { com.jarvis.app.brain.MessageIntel.misfiledAssignment(it.title, it.detail) }) {

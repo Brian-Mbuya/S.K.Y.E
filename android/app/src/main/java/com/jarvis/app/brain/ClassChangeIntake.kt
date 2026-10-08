@@ -147,6 +147,28 @@ object ClassChangeIntake {
     }
 
     /**
+     * Events read before 2026-10-08 were filed under their group's name ("Gamenights that are Kool"); the
+     * poster itself, still in the message memory, names the event ("Movie Night"). Renamed once found.
+     */
+    suspend fun renameFromPosters(app: JarvisApp, today: LocalDate, nowMs: Long) {
+        val dao = app.container.database.scheduleChangeDao()
+        val rows = runCatching { dao.from(today.minusDays(1).toString()) }.getOrDefault(emptyList()).filter { it.kind == ScheduleChange.Kind.EVENT.name && Consequence.namedForChat(it) }
+        if (rows.isEmpty()) return
+        val heard = runCatching { app.container.messages.since(nowMs - 10L * 24 * 60 * 60_000L) }.getOrDefault(emptyList())
+        for (r in rows) {
+            val chat = Consequence.chatOf(r.source)
+            val venue = r.venue?.let { ClassChanges.eventVenue(it) }
+            val poster =
+                heard.lastOrNull { m ->
+                    (m.convoTitle.take(40).equals(chat, ignoreCase = true) || m.convo == chat.lowercase()) &&
+                        (venue == null || m.text.contains(venue.substringBefore(","), ignoreCase = true)) && MessageText.headline(m.text) != null
+                } ?: continue
+            val name = MessageText.headline(poster.text) ?: continue
+            runCatching { dao.rename(r.id, name) }
+        }
+    }
+
+    /**
      * He accepted [id]: a word about the same class and day that it contradicts, whether
      * accepted or still open, is superseded now, so the day bends one way and not two.
      */

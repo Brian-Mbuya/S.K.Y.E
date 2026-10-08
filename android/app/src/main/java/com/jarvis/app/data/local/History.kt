@@ -228,6 +228,9 @@ interface ScheduleChangeDao {
 
     @Query("SELECT * FROM schedule_changes WHERE id = :id") suspend fun byId(id: Long): ScheduleChangeRow?
 
+    @Query("UPDATE schedule_changes SET unit = :unit WHERE id = :id")
+    suspend fun rename(id: Long, unit: String)
+
     @Query("UPDATE schedule_changes SET status = :status, decidedAt = :at WHERE id = :id")
     suspend fun decide(id: Long, status: String, at: Long)
 
