@@ -632,6 +632,15 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         for (p in pending) for (fragment in Moyoung.fragments(p, chunk)) enqueue { writeNow(fragment) }
     }
 
+    @Volatile private var discoveryAsked = false
+
+    @SuppressLint("MissingPermission")
+    private fun discoverOnce(g: BluetoothGatt) {
+        if (discoveryAsked) return
+        discoveryAsked = true
+        runCatching { g.discoverServices() }
+    }
+
     /** Whether [g] is the link Jarvis holds now, not a torn-down one answering late. */
     private fun live(g: BluetoothGatt): Boolean = synchronized(this) { g === gatt }
 
@@ -709,7 +718,8 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                     mark()
                     // A bigger MTU means fewer fragments; the watch may say no (it
                     // ran at 23 from the Dell) and discovery follows either way.
-                    if (runCatching { g.requestMtu(REQUESTED_MTU) }.getOrDefault(false) != true) runCatching { g.discoverServices() }
+                    discoveryAsked = false
+                    if (runCatching { g.requestMtu(REQUESTED_MTU) }.getOrDefault(false) != true) discoverOnce(g)
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     // A drop with Bluetooth still on is what walking away from the phone
                     // looks like (WatchFusion.phoneLeftBehind); an adapter going down is not.
@@ -739,11 +749,14 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                 if (!live(g)) return
                 if (status == BluetoothGatt.GATT_SUCCESS) chunk = (mtu - 3).coerceIn(Moyoung.DEFAULT_CHUNK, 244)
                 Log.i(TAG, "mtu $mtu (status $status), writing ${chunk}-byte fragments")
-                runCatching { g.discoverServices() }
+                // Once per link: the oraimo app shares this link, and its own MTU exchange is reported here
+                // too — rediscovering on it reset the link mid-queue and every write and read timed out (2026-10-08).
+                discoverOnce(g)
             }
 
             override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
                 if (!live(g)) return
+                if (ready) return // the channels are already set up on this link
                 note("services ${if (g.getService(Moyoung.SERVICE) != null) "found" else "MISSING the watch service"} (status $status)")
                 // Read-only discovery (§17 step 3): what the watch exposes, JieLi's RCSP channel
                 // included. Nothing is written to it — the face transfer needs its auth first.
@@ -754,7 +767,7 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                 enableNotify(g, Moyoung.BATTERY_SERVICE, Moyoung.BATTERY_LEVEL)
                 enqueue {
                     val c = g.getService(Moyoung.BATTERY_SERVICE)?.getCharacteristic(Moyoung.BATTERY_LEVEL)
-                    if (c == null) opDone() else g.readCharacteristic(c)
+                    if (c == null || !runCatching { g.readCharacteristic(c) }.getOrDefault(false)) opDone()
                 }
                 readSteps(g)
                 ready = true
@@ -871,8 +884,20 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
             if (cccd == null) {
                 opDone()
             } else {
-                cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                g.writeDescriptor(cccd)
+                val ok =
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == android.bluetooth.BluetoothStatusCodes.SUCCESS
+                    } else {
+                        @Suppress("DEPRECATION")
+                        run {
+                            cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                            g.writeDescriptor(cccd)
+                        }
+                    }
+                if (!ok) {
+                    note("notify on ${char.toString().substring(4, 8)} not written")
+                    opDone()
+                }
             }
         }
     }
