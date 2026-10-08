@@ -203,6 +203,7 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         autoMode = dial.background
         attempts++
         attemptAt = now
+        sharedLink = shared != null
         note("dialling ${if (shared != null) "via the shared link" else "by address"}, ${if (autoMode) "background" else "direct"} (try $attempts)")
         gatt = runCatching { device.connectGatt(appContext, autoMode, callback, BluetoothDevice.TRANSPORT_LE) }
             .onFailure { note("connectGatt refused: ${it.message}") }
@@ -548,6 +549,10 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
 
     /** Ask the watch to measure heart rate now; the reply lands via [callback]. */
     fun requestHeartRate() {
+        // A shared link that has carried nothing for a while: its data switch may be off after all — write it once.
+        val g = gatt
+        val quiet = lastDataInAt?.let { System.currentTimeMillis() - it > QUIET_LINK_MS } ?: true
+        if (g != null && sharedLink && connected && ready && quiet) enqueue { enableNotifyNow(g, Moyoung.SERVICE, Moyoung.DATA_IN, 1) }
         syncHealth()
         lastHrRequestAt = System.currentTimeMillis()
         send(Moyoung.triggerHeartRate())
@@ -639,6 +644,15 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
     }
 
     @Volatile private var discoveryAsked = false
+
+    /**
+     * Joined through the oraimo app's own link (2026-10-08, measured on his phone): the watch's switches are
+     * already on — its replies arrive whether Jarvis writes them or not — while writing them again sat
+     * unanswered behind the oraimo app's traffic and left every later request "busy". On such a link Jarvis
+     * only registers locally; if nothing at all arrives for [QUIET_LINK_MS] it writes the data switch once.
+     */
+    @Volatile private var sharedLink = false
+    @Volatile private var lastDataInAt: Long? = null
 
     @SuppressLint("MissingPermission")
     private fun discoverOnce(g: BluetoothGatt) {
@@ -834,7 +848,8 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
 
     private fun handle(uuid: java.util.UUID, value: ByteArray) {
         when (uuid) {
-            Moyoung.DATA_IN ->
+            Moyoung.DATA_IN -> {
+                lastDataInAt = System.currentTimeMillis()
                 for (packet in synchronized(reassembler) { reassembler.push(value) }) {
                     when (val reply = Moyoung.parse(packet)) {
                         is Moyoung.Reply.HeartRate ->
@@ -863,6 +878,7 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                         }
                     }
                 }
+            }
             Moyoung.HEART_RATE_MEASUREMENT -> Moyoung.heartRateMeasurement(value)?.let { setHr(it) }
             Moyoung.BATTERY_LEVEL -> Moyoung.batteryLevel(value)?.let { battery = it; mark() }
         }
@@ -895,6 +911,10 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                 return
             }
             g.setCharacteristicNotification(c, true)
+            if (sharedLink && tries == 0) {
+                opDone()
+                return
+            }
             val cccd = c.getDescriptor(Moyoung.CCCD)
             if (cccd == null) {
                 opDone()
@@ -925,6 +945,9 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
     companion object {
         /** How often the watch is asked for its records. */
         const val HEALTH_SYNC_MS = 60 * 60_000L
+
+        /** How long a shared link may carry nothing before Jarvis turns its data switch on itself. */
+        const val QUIET_LINK_MS = 15 * 60_000L
         private const val TAG = "jarvis.watch.ble"
         private const val REQUESTED_MTU = 247
         private const val MAX_WAITING = 8

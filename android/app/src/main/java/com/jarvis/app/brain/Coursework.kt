@@ -160,7 +160,11 @@ object CourseworkBook {
      * the undated work worth the most — "COSC 435 CAT 1 (individual) (no due date yet)".
      */
     fun focus(open: List<Coursework>, now: LocalDateTime): String? =
-        open.firstOrNull { it.due == null || !it.due.isBefore(now) }?.let { "${it.unit} ${it.label} (${dueText(it, now)})" }
+        open.firstOrNull { it.due == null || !it.due.isBefore(now) }?.let { "${it.unit} ${shortLabel(it.label)}" + (it.due?.let { _ -> " (${dueText(it, now)})" } ?: "") }
+
+    /** "CAT/test Tuesday" → "CAT", "CAT 1 (individual)" → "CAT 1": the kind of work, for a block's title. */
+    fun shortLabel(label: String): String =
+        Regex("""(?i)\b(cat\s?\d?|assignment|project|presentation|exam|test|quiz|report|lab|practical|proposal)\b""").find(label)?.value?.let { w -> if (w.lowercase().startsWith("cat")) w.uppercase() else w.replaceFirstChar { it.uppercase() } } ?: label.take(24)
 
     /**
      * A line for a class of [unit] today: the work open for that unit — the moment to ask for a

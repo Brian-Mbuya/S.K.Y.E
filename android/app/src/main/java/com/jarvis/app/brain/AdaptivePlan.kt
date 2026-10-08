@@ -114,8 +114,9 @@ object AdaptivePlan {
             val classAfter = classes.any { (cs, _) -> cs.isAfter(item.end) && cs.isBefore(slot) }
             val overrun = overrunBy[item.key]
             val reason = buildString {
-                if (overrun != null) append("moved to ${clock(slot)} — ${overrun.why}")
-                else append("moved to ${clock(slot)} — its ${clock(item.start)} window passed")
+                // Short (2026-10-08, "wordy"): where it came from, and why only when something pushed it.
+                if (overrun != null) append("moved from ${clock(item.start)} — ${overrun.why}")
+                else append("moved from ${clock(item.start)}")
                 if (classAfter && overrun == null) append(", the afternoon is class")
                 if (duration < full) append("; ${duration.toMinutes()} min is what is left")
             }

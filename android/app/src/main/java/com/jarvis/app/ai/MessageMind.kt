@@ -77,29 +77,87 @@ object MessageMind {
 
     /** [m] read: the model's label, the rest from the rules. Null when the model gave no label. */
     suspend fun read(model: OnPhoneModel, m: HeardMessage, before: HeardMessage?, slots: List<CachedSlot>, zone: ZoneId = ZoneId.systemDefault()): UnderstandOut? {
+        // The rules narrow the choice first (2026-10-08): out of all eight a 0.6B model picked "event" for half of
+        // what it saw; out of the two to four a line's shape allows, it only has to tell those apart.
+        val choice = candidates(m, slots)
+        if (choice.size == 1) return reading(choice.single(), m, slots, zone)
         val raw =
-            model.converse(ConversationConfig(systemInstruction = Contents.of(SYSTEM), samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0, seed = 1))) { convo ->
+            model.converse(ConversationConfig(systemInstruction = Contents.of(system(choice)), samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0, seed = 1))) { convo ->
                 convo.sendMessage(prompt(m, before), mapOf<String, Any>("enable_thinking" to false)).contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
             }
-        val label = label(raw) ?: return null
+        val label = label(raw)?.takeIf { it in choice } ?: return null
         return reading(label, m, slots, zone)
     }
 
-    private const val SYSTEM =
-        "You label one chat message for Brian, a university student. Answer with ONE word from: move, cancel, venue, event, task, ask, fyi, noise.\n" +
-            "move = his class is at a new time. cancel = his class is not happening. venue = his class is in another room. " +
-            "event = a meeting, talk, session or party at a time. task = work Brian must do. ask = someone asks Brian something. " +
-            "fyi = information. noise = chatter, jokes, greetings.\n" +
-            "Examples:\n" +
-            "\"COSC 472 has been moved to 2pm\" -> move\n" +
-            "\"No class for 451 today, he is away\" -> cancel\n" +
-            "\"464 will be in SGT 1 not BSR\" -> venue\n" +
-            "\"Core team sync tonight 8:30pm on google meet\" -> event\n" +
-            "\"Fellowship this Saturday 10am at BSL 003\" -> event\n" +
-            "\"Brian kindly push the code before Friday\" -> task\n" +
-            "\"Did you get the money I sent?\" -> ask\n" +
-            "\"The notes are on the portal\" -> fyi\n" +
-            "\"😂😂 that was wild\" -> noise"
+    /**
+     * The labels a line's shape allows, from the rules: a unit of his named → move/cancel/venue/fyi; a time with
+     * an event's words → event/fyi; a question to him → ask/fyi; his name with a request → task/ask/fyi; else all.
+     */
+    fun candidates(m: HeardMessage, slots: List<CachedSlot>): List<String> {
+        val units = slots.map { it.courseCode.uppercase(Locale.ROOT) }.toSet()
+        val text = m.text
+        val low = MessageText.normalize(text).lowercase(Locale.ROOT)
+        val unit = ClassChanges.unitOf(text, units)
+        val time = ChatRead.clock(text, Instant.ofEpochMilli(m.at).atZone(ZoneId.systemDefault()).toLocalDateTime())
+        val forHim = MessageReader.addressesHim(text, MessageIntake.HIS_NAMES) || !m.group
+        val question = MessageReader.isQuestion(text)
+        return when {
+            // Where the rules are sure, they decide; the model only weighs what they cannot (measured 2026-10-08:
+            // given move/cancel/venue it answered "venue" for nearly every class line).
+            unit != null && CANCEL_SAID.containsMatchIn(low) -> listOf("cancel")
+            unit != null && (ClassChanges.roomIn(text, slots) != null || ROOM_SAID.containsMatchIn(low)) && !MOVE_SAID.containsMatchIn(low) -> listOf("venue")
+            unit != null && MOVE_SAID.containsMatchIn(low) && time != null -> listOf("move")
+            forHim && !question && ChatRead.requestForHim(MessageReader.Line(m.convoTitle, m.sender, text, m.at, m.group), MessageIntake.HIS_NAMES) != null -> listOf("task")
+            unit != null && CLASS_NEWS.containsMatchIn(low) -> listOf("move", "cancel", "venue", "fyi")
+            time != null && MessageReader.eventish(text) -> listOf("event", "fyi")
+            question && forHim -> listOf("ask", "fyi", "noise")
+            forHim -> listOf("task", "ask", "fyi")
+            text.length < 25 && !question -> listOf("fyi", "noise")
+            else -> LABELS
+        }
+    }
+
+    private val CANCEL_SAID = Regex("""\b(no (?:\w+ )?(?:class|classes|lecture|lec)|hakuna|haiko|imeahirishwa|cancel\w*|postpon\w*|won'?t (?:be|hold)|will not (?:be|hold)|is off|off today)\b""")
+    private val ROOM_SAID = Regex("""\b(venue|room|lab|hall|held in|will be in|now in|shifted to|moved to (?:the )?(?:lab|room|hall))\b""")
+    // No closing \b: "moved to 9am" ends in the middle of a word.
+    private val MOVE_SAID = Regex("""\b(moved to \d|now at|instead|badala|rescheduled|pushed to|starts? at|changed to \d|from \d.* to \d)""")
+
+    private val CLASS_NEWS = Regex("""\b(class|lec|lecture|moved|shift|shifted|instead|cancel\w*|postpon\w*|no class|hakuna|haiko|venue|room|now in|will be in|tomorrow|today|leo|kesho|\d{1,2}\s*(am|pm)|\d{1,2}:\d{2})\b""")
+
+    private val MEANING =
+        mapOf(
+            "move" to "his class is at a new time",
+            "cancel" to "his class is not happening (no class, hakuna lec, cancelled, postponed)",
+            "venue" to "his class is in another room",
+            "event" to "a meeting, talk, session or party at a time",
+            "task" to "work Brian must do",
+            "ask" to "someone asks Brian something",
+            "fyi" to "information",
+            "noise" to "chatter, jokes, greetings",
+        )
+    private val EXAMPLES =
+        listOf(
+            "COSC 472 has been moved to 2pm" to "move",
+            "434 lec ni saa nane badala ya saa saba" to "move",
+            "No class for 451 today, he is away" to "cancel",
+            "Hakuna lec ya 435 leo" to "cancel",
+            "464 will be in SGT 1 not BSR" to "venue",
+            "472 class shifted to LT 2" to "venue",
+            "Core team sync tonight 8:30pm on google meet" to "event",
+            "Fellowship this Saturday 10am at BSL 003" to "event",
+            "Brian kindly push the code before Friday" to "task",
+            "Mbuya tafadhali tuma ripoti kesho" to "task",
+            "Did you get the money I sent?" to "ask",
+            "Uko wapi?" to "ask",
+            "The notes are on the portal" to "fyi",
+            "😂😂 that was wild" to "noise",
+        )
+
+    /** The instructions for [choice]: only its labels, their meanings, and examples of them. */
+    fun system(choice: List<String>): String =
+        "You label one chat message for Brian, a university student. Answer with ONE word from: ${choice.joinToString(", ")}.\n" +
+            choice.joinToString(" ") { "${it} = ${MEANING[it]}." } + "\nExamples:\n" +
+            EXAMPLES.filter { it.second in choice }.joinToString("\n") { (t, l) -> "\"$t\" -> $l" }
 
     fun prompt(m: HeardMessage, before: HeardMessage?): String =
         buildString {
@@ -110,8 +168,12 @@ object MessageMind {
     /** The first label word the model wrote; null when it wrote none. */
     fun label(raw: String): String? {
         val low = raw.lowercase(Locale.ROOT)
-        return Regex("""\b(${LABELS.joinToString("|")})\b""").find(low)?.value
+        Regex("""\b(${LABELS.joinToString("|")})\b""").find(low)?.value?.let { return it }
+        // Its own words for a label ("meeting", "information") are that label.
+        return SYNONYMS.entries.firstOrNull { (word, _) -> Regex("""\b$word\b""").containsMatchIn(low) }?.value
     }
+
+    private val SYNONYMS = mapOf("meeting" to "event", "session" to "event", "party" to "event", "information" to "fyi", "info" to "fyi", "question" to "ask", "chatter" to "noise", "joke" to "noise", "cancelled" to "cancel", "moved" to "move", "room" to "venue")
 
     /**
      * The reading for [label], every field but the kind found by the rules: the unit named in the line
@@ -124,7 +186,8 @@ object MessageMind {
         val low = MessageText.normalize(m.text).lowercase(Locale.ROOT)
         val sent = Instant.ofEpochMilli(m.at).atZone(zone).toLocalDateTime()
         val unit = ClassChanges.unitOf(m.text, units) ?: ClassChanges.unitOf(m.convoTitle, units)
-        val time = ChatRead.clock(m.text, sent)
+        // A move's time is the new one: "the 1pm class is now at 3pm" is 15:00.
+        val time = (if (label == "move") ChatRead.clock(m.text.substringAfterLast(" now at ").substringAfterLast(" to ").substringAfterLast(" instead"), sent) else null) ?: ChatRead.clock(m.text, sent)
         val date = CaptureParser.parse(m.text, sent.toLocalDate(), units)?.date
         val room = ClassChanges.roomIn(m.text, slots)
         val forHim = MessageReader.addressesHim(m.text, MessageIntake.HIS_NAMES) || !m.group

@@ -28,7 +28,8 @@ object LocalReminders {
     private const val TAG = "JarvisReminders"
 
     /** The words without the link, for the screen and the watch. */
-    fun displayTitle(title: String): String = com.jarvis.app.brain.Links.strip(title)
+    /** The words on screen: no link, and no "at 20:00" the row's own time already says (2026-10-08). */
+    fun displayTitle(title: String): String = com.jarvis.app.brain.Links.strip(title).replace(Regex("""\s+at\s+\d{1,2}:\d{2}$"""), "")
 
     /** Arm [title] at [fireAt] on this phone and queue it for the Dell. Returns the armed row. */
     suspend fun add(container: AppContainer, context: Context, title: String, fireAt: ZonedDateTime): ReminderEventEntity {

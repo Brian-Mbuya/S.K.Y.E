@@ -30,15 +30,25 @@ class DeviceBrainTest {
         listOf(
             // None of these is one of the prompt's own examples: what is measured is reading, not recall.
             Case("EB1/CS/23", "Isaac", "Guys the 434 lecturer says we meet at 2 instead of 1 tomorrow", setOf("move")),
-            Case("EB1/CS/23", "Silvia", "Hakuna lec ya 472 leo", setOf("cancel")),
-            Case("EB1/CS/23", "Kevin", "435 class has been shifted to LT 2", setOf("venue")),
-            Case("GDG Core Team 26/27", "Kelvin", "Join the AI/ML track kickoff tonight 8:30pm", setOf("event")),
+            Case("EB1/CS/23", "Silvia", "472 imeahirishwa hadi wiki ijayo", setOf("cancel")),
+            Case("EB1/CS/23", "Kevin", "COSC 428 will be held in SRP 101 today", setOf("venue")),
+            Case("GDG Core Team 26/27", "Kelvin", "Hackathon briefing this Friday 5pm, Business Centre", setOf("event")),
             Case("COSC 434 Group 7", "Ann", "Mbuya please send me the report by tomorrow", setOf("task", "ask")),
             Case("Kevin", "Kevin", "Uko wapi bro?", setOf("ask")),
             Case("EB1/CS/23", "Davis", "Happy birthday Kevin 🎉🎉", setOf("noise", "fyi")),
             Case("EB1/CS/23", "Silvia", "The lecturer uploaded the CAT results", setOf("fyi")),
             Case("Rotaract Chuka", "Secretary", "Installation dinner Saturday 6pm at Chuka hotel", setOf("event")),
             Case("EB1/CS/23", "Osborne", "COSC 451 practical moved to 9am Friday", setOf("move")),
+            Case("EB1/CS/23", "Silvia", "No 464 lecture this week, he is at a conference", setOf("cancel")),
+            Case("COSC 434 Group 7", "Levi", "Brian can you share the slides?", setOf("ask", "task")),
+            Case("EB1/CS/23", "Osborne", "Tomorrow's 435 class will be in the new lab", setOf("venue")),
+            Case("CU Fellowship", "Grace", "Prayer meeting tonight at 7 in the chapel", setOf("event")),
+            Case("Gamenights", "Japheth", "lol same", setOf("noise", "fyi")),
+            Case("EB1/CS/23", "Silvia", "Fees deadline is next Monday", setOf("fyi")),
+            Case("COSC 434 Group 7", "Osborne", "Brian check the repo and fix the login bug", setOf("task")),
+            Case("Angie", "Angie", "Are you coming for the match today?", setOf("ask")),
+            Case("EB1/CS/23", "Kevin", "The 1pm 434 class is now at 3pm", setOf("move")),
+            Case("Wecncode", "Ann", "Webinar on cloud careers tomorrow 6pm via Zoom", setOf("event")),
         )
 
     @Test
@@ -50,6 +60,9 @@ class DeviceBrainTest {
                 com.jarvis.app.data.local.CachedSlot("a", "c", "COSC 434", "SE", 0, "13:00", "16:00", "SRP R403", "Africa/Nairobi"),
                 com.jarvis.app.data.local.CachedSlot("b", "c", "COSC 451", "AI", 4, "07:00", "10:00", "BSR401", "Africa/Nairobi"),
                 com.jarvis.app.data.local.CachedSlot("d", "c", "COSC 464", "Cyber", 2, "16:00", "18:00", "BSR 302", "Africa/Nairobi"),
+                com.jarvis.app.data.local.CachedSlot("e", "c", "COSC 435", "DS", 2, "13:00", "16:00", "BSL303", "Africa/Nairobi"),
+                com.jarvis.app.data.local.CachedSlot("f", "c", "COSC 472", "SE", 1, "07:00", "10:00", "BSR401", "Africa/Nairobi"),
+                com.jarvis.app.data.local.CachedSlot("g", "c", "COSC 428", "OS", 2, "10:00", "13:00", "SRP B01C", "Africa/Nairobi"),
             )
         var parsed = 0
         var right = 0
@@ -60,10 +73,10 @@ class DeviceBrainTest {
             val out = MessageMind.read(model, m, null, slots)
             if (out != null) parsed++
             if (out?.kind in c.kinds) right++
-            Log.i("JarvisMindTest", "${System.currentTimeMillis() - t} ms on ${model.backend}: '${c.text}' → ${out?.kind} ${out?.unit} ${out?.date} ${out?.time} (${out?.confidence}) want ${c.kinds}")
+            Log.i("JarvisMindTest", "${System.currentTimeMillis() - t} ms on ${model.backend}: '${c.text}' → ${out?.kind} ${out?.unit} ${out?.date} ${out?.time} (${out?.confidence}) from ${MessageMind.candidates(m, slots)} want ${c.kinds}")
         }
         Log.i("JarvisMindTest", "read ${cases.size} lines in ${System.currentTimeMillis() - t0} ms: $parsed parsed, $right of ${cases.size} the right kind")
-        assertTrue("the model must answer in its JSON shape", parsed >= cases.size - 1)
+        assertTrue("the model must give a label", parsed >= cases.size - 2)
     }
 
     /** Where the time goes on his phone: threads, and a short prompt against a long one. */
