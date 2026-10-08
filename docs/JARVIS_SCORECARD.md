@@ -114,3 +114,21 @@ Weighted toward what he uses daily, that is roughly **35%**. The gap is not sens
 5. **Phone limits, worked around.** Transsion's "AutoStart limit" blocked Jarvis's
    update broadcast this morning: allowing Jarvis under Phone Master → Auto-start keeps
    alarms re-armed after every update. Being the launcher already keeps it alive.
+
+## 6. Milestones added 2026-10-08 (afternoon), and where they stand
+
+Brian, after a morning on the new build: "is the ai really doing anything … it doesn't optimize my day",
+"why is it so wordy", "a launcher yet we've restricted it to one tab", "make the watch feel like an
+extension of Jarvis", "do some more tests on the model".
+
+| Milestone | State | Where |
+|---|---|---|
+| **M5 Optimizer** — free time gets a use | done | `brain/DayOptimizer`: revision where he studies (library by his record), gym at his hour on his record, a walk on a low-step dry afternoon, an errand; each with a short why; taken with a tap (a block + a ring), "not now" for the day; said once as it comes up (`TYPE_SUGGEST`). Coursework titles without a dash ("COSC 464 CAT/test Tuesday") now count, so revision is planned again. `DayOptimizerTest` |
+| **M6 Launcher** — five pages, short, in colour | done | INBOX ‹‹ BODY ‹ HOME › TODAY ›› WEEK (`ui/HomeScreen.kt` `JarvisPage`, `PageTint`), coloured page dashes, mic on the home pill, the ring line cut to "SGT1 · leave 17:40 · then 20:00 …", plan notes "moved from 09:00". The launcher drives the one view model (no page ticks on its own) |
+| **M7 Watch** — part of Jarvis | in progress | BODY page (steps, pulse, sleep, watch, phone, outside); tap PULSE to measure, WATCH to buzz it. On his phone the oraimo app holds the watch link: notifications reach Jarvis, but Jarvis's own requests sit unanswered behind the oraimo app's traffic. Jarvis now listens to the oraimo app's own syncs and logs every reply to learn the formats (steps by hour 0x59, pulse log 0x5c/0x5d, sleep 0x35/0x3c) |
+| **M8 Model** — better and faster | done for now | rules decide what they are sure of; the model only picks among 2–4 labels. On 20 unseen lines on his phone: 16 right, every miss marked unsure (not acted on), ~4 s a line (was 2/8 at 19 s this morning) |
+
+Fixed on the way: screen time is the day's (was one stretch), "move tomorrow's game … to today", events
+named for their poster not their group, the lock-screen overlap, update checks only flagged after 6 h of
+failing, Health Connect read while the launcher is on screen (Tecno's AutoStart limit blocks it in the
+background), the misread "Class — assignment" task taken back.

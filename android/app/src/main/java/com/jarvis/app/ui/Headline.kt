@@ -542,7 +542,7 @@ object Headlines {
     private fun thenLine(rest: List<Commitment>, day: LocalDate, now: ZonedDateTime): String {
         val sameDay = rest.filter { it.start.withZoneSameInstant(now.zone).toLocalDate() == day }.take(2)
         if (sameDay.isEmpty()) return ""
-        return "then " + sameDay.joinToString(", ") { "${it.start.withZoneSameInstant(now.zone).format(CLOCK)} ${lower(com.jarvis.app.brain.Links.strip(phrase(it).trim('“', '”')))}" }
+        return "then " + sameDay.joinToString(", ") { "${it.start.withZoneSameInstant(now.zone).format(CLOCK)} ${com.jarvis.app.brain.Links.strip(phrase(it).trim('“', '”')).let { t -> if (it.kind == Commitment.Kind.ROUTINE) lower(t) else t }}" }
     }
 
     /**
