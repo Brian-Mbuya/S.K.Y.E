@@ -84,6 +84,8 @@ fun AppDrawer(
     brain: com.jarvis.app.capture.CaptureUiState? = null,
     onBrainYes: () -> Unit = {},
     onBrainClose: () -> Unit = {},
+    /** Ask out loud; null hides the mic. */
+    onMic: (() -> Unit)? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     val matches = remember(query, apps) { found(apps, query) }
@@ -142,7 +144,7 @@ fun AppDrawer(
         if (brain?.asked != null) {
             Box(Modifier.padding(horizontal = 14.dp)) { com.jarvis.app.capture.AnswerCard(brain, onYes = onBrainYes, onClose = onBrainClose) }
         }
-        SearchField(query, onQuery, onGo = { go() }, focus = focus, onFocused = onFocused, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp))
+        SearchField(query, onQuery, onGo = { go() }, focus = focus, onFocused = onFocused, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp), onMic = onMic)
     }
 }
 
