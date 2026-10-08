@@ -1,0 +1,109 @@
+# Jarvis scorecard — 2026-10-08
+
+Where Jarvis stands before the Tesla P4 goes in, measured against the repair notes
+(`jarvis-repair-prompt.md`, Milestones 0–4, scenarios A–Z) and against the fictional
+JARVIS. Everything marked **test** is pinned by a JVM test that runs in
+`./gradlew testDebugUnitTest` (628 tests, 0 failures on 2026-10-08); everything marked
+**device** was run on his phone; **reasoned** means traced through the code, not run.
+
+## 1. The repair notes, milestone by milestone
+
+| Milestone | State | Where |
+|---|---|---|
+| M0 security + data loss | done | compose ports on 127.0.0.1; 401/403 pause the outbox (`OutboxTest`); snooze persisted (`SnoozeSurvivesTest`); quiet-reminder ids collision-free (`QuietReminderTest`); CLAUDE.md corrected; Dependabot merged |
+| M1 situation before plan | done | `brain/Situation.kt`, `PlaceCapabilities.kt`, CHURCH/MARKET kinds, unknown ≠ available (`SituationTest`) |
+| M2 constraints, day types, scoring | done | day rules (Fri/Sat/Sun), free-day wake, best slot not first gap, real meeting lengths, gym + habits replannable, learned gym hour (`PlanDaysTest`, `MilestoneGapsTest`), decision provenance on every placed block + "why …?" answers (`WhyTest`) |
+| M3 tasks, reminders, triggers | done, one deviation | bare "at 4", dated tasks, delete/skip/move/not-today on phone and Dell (`TaskFixesTest`, `test_tasks_http.py`), dismissals survive restarts, MARKET/LEAVE triggers, **geofences** for errand places (`MilestoneGapsTest`). Deviation: errands stay a phone-side list beside server tasks (not folded into one table) — they work, sync was not worth a migration before the P4 |
+| M4 messages, provenance, interrupts | done | one event from many groups (`MessageFixesTest`, `EventTwinsTest`), source on reminders and on the list, asleep + unconfirmed waits for wake, class mode follows him, **online means no travel** (`MilestoneGapsTest`), a message that changes today replans (Q) |
+
+Scenarios A–Z all have a test except Y, which is the Dell's (`test_a_skipped_task_stays_skipped_through_every_sync`) and U/V (`OutboxTest`, `SnoozeSurvivesTest`).
+
+## 2. The four traces ("before you call it done")
+
+**1. Sunday 11:30, place = church.** *Thought:* `SituationReader.read` finds the weekly Church
+block (10:00–13:00, from `routine.withWeekly`) as the commitment; the place kind is CHURCH
+(PlaceKinds: "PCEA Chuka Parish" → CHURCH); `occupiedBy` = "Church occupies this period";
+the Assessor reads him OCCUPIED, not available. *Predicted:* next place/activity as the
+ledger has them — none of them can override the commitment. *Scheduled:* revision is not
+placed before 13:30 (Sunday rule + church), gym is forbidden at church
+(`PlaceCapabilities`). *Moved:* if he is still at church at 13:05 the replan pushes
+revision past now with "still at church" (`AdaptivePlan.Occupied.only`). **test** (A, B, F, I).
+
+**2. Monday 09:00, no classes today, nothing tomorrow.** *Thought:* free day; nothing
+occupies him; availability from the fused read. *Predicted:* usual wake from his alarms /
+mornings. *Scheduled:* no 05:00 start — wake = his usual (`RoutinePlanner.wakeOf`); revision
+only if there is something to revise for (assessment in 3 weeks, coursework, or his habit),
+else the day is left free; tonight's sleep is planned back from tomorrow's (relaxed) wake,
+and past bedtime `lateUsual` moves the night instead of nagging. *Why:* the sleep block
+says "up at 08:30 for nothing early — when you usually get up". **test** (C, `LateNightTest`, `WhyTest`).
+
+**3. He usually gyms ~17:30 on free days.** *Thought:* `Forecasts.gymHabit` finds the
+usual window starting 17:30; `GymLearned` keeps it (to the minute since 2026-10-08).
+*Scheduled:* on a day with no class the gym sits 17:30–18:30 with "no class today — when
+you usually train"; on a class day it keeps the routine's hour around the class.
+*Moved:* if 17:30 passes undone the gym replans like revision (FLEXIBLE). **test** (G).
+*Reasoned:* the habit only exists once enough sessions are logged (`MIN_JUDGED`).
+
+**4. The same 20:30 online session from two groups.** *Thought:* each post is read by
+`MessageReader.event` / `MessageIntel` with the post's own name ("Cybersecurity &
+Networking Kickoff") and venue Online. *Scheduled:* the first is one proposal card; the
+second is the same event by `Consequence.sameEvent` (same day, time, name in common) →
+DUPLICATE, its group added to the provenance. Online → no leave-by, no "missed". Accept or
+ignore applies to every twin (`closeTwins`). **test** (O, P, Z, `CorpusFixesTest`).
+
+## 3. His messages, replayed
+
+2,092 notifications from 26 Sep – 8 Oct (the Dell's `context_events`, exported outside the
+repo) went through the readers (`CorpusReplayTest`, skipped without the file). Fixed from
+what it showed, each kept by `CorpusFixesTest`:
+
+- the class rep's bare lines — "Cosc 451 tomorrow 7am" (sent 6 times, read 0 times), "Cosc 428 8am" — now an extra / a move / "it's on";
+- "S 207 for COSC 435 class!" is a room; "Note: Venue will be SGT 1" belongs to the line right before it;
+- a group-work chat's own meetings ("let's start at 11:20") are not class moves;
+- a missed group call is noise; a club's "submit your plan" is not "Class — assignment";
+- posters on Google Meet no longer make an "agreed meeting"; events go by their own names, online ones are online;
+- a long post's ask is the line that names him.
+
+The on-phone model (Qwen3 0.6B) measured on his phone: asked for a JSON reading it got 2 of 8
+lines right at ~19 s each, inventing units and dates. It now gives one label (~8 s) and the
+rules fill the fields; on ten unseen lines it labelled 5 right, and every wrong label it
+gave was stopped by the rules' cross-check. The Dell reads first; the phone's model takes
+only what the Dell has not read in 20 minutes. **It is a fallback, not the reader** — the
+P4's model is.
+
+## 4. How close to JARVIS — about 35%
+
+| What JARVIS does | Jarvis now | % |
+|---|---|---|
+| Knows where he is and what he's doing | place (Wi-Fi, GPS, learned rooms, geofences), motion, screen, sleep window, class state, fused with confidence | 65 |
+| Runs his day | adaptive plan, day types, leave-by, wake/sleep from real commitments, replans on reality | 60 |
+| Reads his messages | rules tuned on his real chats; weak on-phone model; Dell reader budget-capped until the P4 | 50 |
+| Speaks up at the right moment | interventions, attention, asleep/in-class holds | 55 |
+| Learns him | habits, gym hour, revision timing, travel times, rooms | 45 |
+| Health | watch pulse on demand, steps and sleep through Health Connect; no history, no SpO2 yet | 25 |
+| Talks | typed straight answers, "why …?"; no voice, no real dialogue | 15 |
+| Knows the world | weather, a web lookup | 15 |
+| Acts on its own | proposes; acts only on alarms, DND, the watch | 25 |
+| Always there | phone works with the Dell off; OTA; self-healing | 60 |
+
+Weighted toward what he uses daily, that is roughly **35%**. The gap is not sensing — it is
+**understanding and talking**, which is exactly what a 7–8B model on the P4 buys.
+
+## 5. The cheapest ways up (in order)
+
+1. **P4 today → message understanding and a planner review (≈ +10%).** Serve an 8B model
+   (`model_profile p4`, docs/TESLA_P4.md). Point the message reader at it (already the
+   first reader); add an hourly "plan review" that reads the day's messages + plan and
+   proposes changes. Phone stays primary and works without it.
+2. **Voice (≈ +5%).** Android's on-device SpeechRecognizer + TTS on the drawer and the
+   watch's find-phone button: ask out loud, hear the straight answer. With the Dell
+   reachable, open questions go to the P4 model with the Briefing as context.
+3. **Watch health (≈ +4%).** The watch keeps a 5-minute pulse log and its own sleep; Jarvis
+   now asks for them hourly and logs the replies to learn their layout. Then: resting pulse
+   trend, sleep debt from the watch itself, SpO2 at night, "you look run down" before an exam.
+4. **Act, with undo (≈ +3%).** Auto-accept what the rules are sure of (the rep's bare
+   lines, a sender who is always right), auto-reply "in class till 16:00", silence and
+   un-silence by the real class — each reversible from the card.
+5. **Phone limits, worked around.** Transsion's "AutoStart limit" blocked Jarvis's
+   update broadcast this morning: allowing Jarvis under Phone Master → Auto-start keeps
+   alarms re-armed after every update. Being the launcher already keeps it alive.
