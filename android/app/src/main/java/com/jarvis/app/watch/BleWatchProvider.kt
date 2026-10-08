@@ -769,10 +769,12 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
 
             @Suppress("DEPRECATION")
             override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
+                if (!live(g)) return
                 handle(c.uuid, c.value ?: return)
             }
 
             override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
+                if (!live(g)) return
                 handle(c.uuid, value)
             }
 
