@@ -135,6 +135,21 @@ class InterventionReceiver : BroadcastReceiver() {
                 SensorWorker.enqueue(app)
                 return
             }
+            // "Applied — undo": Undo takes the change back and costs that person their trust; Keep is a yes.
+            if (id.startsWith("applied:")) {
+                val rowId = id.removePrefix("applied:").toLongOrNull()
+                if (rowId != null) {
+                    if (response == InterventionAction.UNDO.response) {
+                        runCatching { db.scheduleChangeDao().decide(rowId, com.jarvis.app.data.local.ScheduleChangeRow.IGNORED, now) }
+                        EventLog.record(db, EventType.SCHEDULE_CHANGE, "change:$rowId", mapOf("status" to "undone"), outcome = "undone", at = now)
+                    }
+                    com.jarvis.app.brain.Trust.forget(app, rowId)
+                }
+                runCatching { db.interventionDao().respond(id, response, now) }
+                InterventionNotifier.cancel(app, id)
+                SensorWorker.enqueue(app)
+                return
+            }
             if (id.startsWith("change:")) {
                 val rowId = id.removePrefix("change:").toLongOrNull()
                 if (rowId != null) {

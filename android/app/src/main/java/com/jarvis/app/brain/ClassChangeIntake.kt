@@ -99,6 +99,14 @@ object ClassChangeIntake {
             } else null
         // A correction takes the card it corrects away; so does "as usual" after "moved".
         for (old in intake.supersede) runCatching { dao.decide(old, ScheduleChangeRow.SUPERSEDED, nowMs) }
+        // From someone whose every word on his classes he took: applied now, with an undo ([Trust]).
+        val record = runCatching { dao.from(now.toLocalDate().minusDays(60).toString()) }.getOrDefault(emptyList())
+        val applied = id != null && Trust.applies(change, intake.outcome, record)
+        if (applied && id != null) {
+            runCatching { dao.decide(id, ScheduleChangeRow.ACCEPTED, nowMs) }
+            settle(db, id, nowMs)
+            Trust.markApplied(app, id, nowMs)
+        }
         // Every word is on record with what it meant: "why did Jarvis not tell me" is answerable.
         val r = intake.reading
         EventLog.record(
@@ -110,7 +118,7 @@ object ClassChangeIntake {
                 "relevance" to r.relevance.name, "horizon" to r.horizon.name, "urgency" to r.urgency.name, "surface" to r.surface.name,
                 "supersedes" to intake.supersede.joinToString(",").ifBlank { null }, "why" to r.why.joinToString("; "),
             ),
-            outcome = intake.outcome.name.lowercase(),
+            outcome = if (applied) "applied" else intake.outcome.name.lowercase(),
             at = nowMs,
         )
         Log.i(TAG, "${change.kind} for ${change.unit} on ${change.date} from ${change.source}: ${intake.outcome} (${r.why.joinToString("; ")})")

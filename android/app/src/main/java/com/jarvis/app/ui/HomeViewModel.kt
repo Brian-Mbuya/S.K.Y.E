@@ -788,7 +788,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             InterventionAction.ACCEPT -> if (alert.title.startsWith("Add ")) "Added — Jarvis will tell you when to leave." else "Timetable changed for that day."
             InterventionAction.IGNORE -> "Ignored."
             InterventionAction.ADJUST -> "Done — your plan matches how you actually live now."
-            InterventionAction.KEEP -> "Kept. Jarvis won't ask again this week."
+            InterventionAction.KEEP -> if (alert.id.startsWith("applied:")) "Kept." else "Kept. Jarvis won't ask again this week."
+            InterventionAction.UNDO -> "Undone — their next word comes as a card again."
             else -> null
         })
         viewModelScope.launch {
