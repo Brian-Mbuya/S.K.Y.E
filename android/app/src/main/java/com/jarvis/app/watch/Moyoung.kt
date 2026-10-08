@@ -56,6 +56,22 @@ object Moyoung {
     const val CMD_SYNC_SLEEP = 0x32
     const val CMD_QUERY_TIMED_HEART_RATE = 0x2B
     const val CMD_QUERY_LAST_HEART_RATE = 0x34
+
+    // Seen in the oraimo app's own sync on his watch (2026-10-08, logcat): what the watch pushes back.
+    const val CMD_PULSE_LOG_TODAY = 0x35
+    const val CMD_PULSE_LOG_YESTERDAY = 0x3C
+    const val CMD_HOURLY_STEPS = 0x59
+    const val PULSE_SLOTS = 72
+    const val PULSE_STEP_MIN = 5
+    /** In [Reply.HourlySteps], the day index that is today. */
+    const val STEPS_TODAY = 1
+
+    /** The newest reading in a quarter's pulse log, as (minute of the day, bpm); null when it holds none. */
+    fun latestPulse(log: Reply.PulseLog): Pair<Int, Int>? {
+        val i = log.bpm.indexOfLast { it in 30..230 }
+        if (i < 0) return null
+        return (log.quarter * PULSE_SLOTS + i) * PULSE_STEP_MIN to log.bpm[i]
+    }
     const val CMD_SEND_NOTIFICATION = 0x41
     const val CMD_SET_MUSIC_INFO = 0x44
     const val CMD_SET_WEATHER_LOCATION = 0x45
@@ -340,6 +356,18 @@ object Moyoung {
         data class HeartRate(val bpm: Int?, val notWorn: Boolean = false) : Reply
 
         /** The "find my phone" button — Jarvis answers with what is next. */
+        /**
+         * The day's pulse log, a quarter at a time (read off the oraimo app's own sync, 2026-10-08): [quarter]
+         * 0–3 is 00:00–06:00 … 18:00–24:00, [bpm] is 72 readings five minutes apart, 0 where none was taken.
+         * [today] false is yesterday's (0x3C).
+         */
+        data class PulseLog(val today: Boolean, val quarter: Int, val bpm: IntArray) : Reply
+
+        /** Steps by hour (0x59): [day] 1 is today and 0 yesterday, 24 counts from midnight. */
+        data class HourlySteps(val day: Int, val steps: IntArray) : Reply {
+            val total: Int get() = steps.sum()
+        }
+
         data object FindPhone : Reply
 
         /** A button on the music screen. */
@@ -392,6 +420,12 @@ object Moyoung {
         val cmd = data[4].toInt() and 0xFF
         val payload = if (data.size > 5) data.copyOfRange(5, data.size) else ByteArray(0)
         return when (cmd) {
+            CMD_PULSE_LOG_TODAY, CMD_PULSE_LOG_YESTERDAY ->
+                if (payload.size >= 1 + PULSE_SLOTS) Reply.PulseLog(cmd == CMD_PULSE_LOG_TODAY, payload[0].toInt() and 0xFF, IntArray(PULSE_SLOTS) { payload[1 + it].toInt() and 0xFF })
+                else Reply.Unknown(cmd, payload)
+            CMD_HOURLY_STEPS ->
+                if (payload.size >= 1 + 48) Reply.HourlySteps(payload[0].toInt() and 0xFF, IntArray(24) { (payload[1 + 2 * it].toInt() and 0xFF) or ((payload[2 + 2 * it].toInt() and 0xFF) shl 8) })
+                else Reply.Unknown(cmd, payload)
             CMD_TRIGGER_HEART_RATE, CMD_TIMED_HEART_RATE -> {
                 val raw = payload.firstOrNull()?.let { it.toInt() and 0xFF }
                 Reply.HeartRate(raw?.takeIf { it in 1..250 }, notWorn = raw == 0xFF)

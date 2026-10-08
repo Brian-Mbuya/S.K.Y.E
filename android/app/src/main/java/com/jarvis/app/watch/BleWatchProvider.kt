@@ -69,6 +69,42 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
     @Volatile private var linkLostAt: Long? = null
     /** Health Connect's step count and when the phone read it, for the FEE1 comparison. */
     @Volatile private var healthSteps: Pair<Int, Long>? = null
+
+    /** Today's steps as the watch itself counted them (its hourly log), and when it said so. */
+    @Volatile private var watchSteps: Pair<Int, Long>? = null
+
+    /** Today's pulse, five minutes apart (288 readings, 0 where none). */
+    private val pulseToday = IntArray(4 * Moyoung.PULSE_SLOTS)
+    @Volatile private var pulseDay: java.time.LocalDate? = null
+
+    private fun onPulseLog(log: Moyoung.Reply.PulseLog) {
+        val today = java.time.LocalDate.now()
+        synchronized(pulseToday) {
+            if (pulseDay != today) {
+                pulseToday.fill(0)
+                pulseDay = today
+            }
+            log.bpm.copyInto(pulseToday, log.quarter * Moyoung.PULSE_SLOTS)
+        }
+        // The newest reading is the pulse now, at the minute it was taken.
+        Moyoung.latestPulse(log)?.let { (minute, bpm) ->
+            val at = today.atStartOfDay(java.time.ZoneId.systemDefault()).plusMinutes(minute.toLong()).toInstant().toEpochMilli()
+            if (heartRateAt == null || at > heartRateAt!!) {
+                heartRate = bpm
+                heartRateAt = at
+            }
+        }
+        mark()
+    }
+
+    private fun sameDay(ms: Long): Boolean = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate() == java.time.LocalDate.now()
+
+    /** Today's pulse readings so far (only the taken ones), oldest first, as (minute of the day, bpm). */
+    fun pulseLog(): List<Pair<Int, Int>> =
+        synchronized(pulseToday) {
+            if (pulseDay != java.time.LocalDate.now()) emptyList()
+            else pulseToday.withIndex().filter { it.value in 30..230 }.map { it.index * Moyoung.PULSE_STEP_MIN to it.value }
+        }
     @Volatile private var chunk = Moyoung.DEFAULT_CHUNK
 
     private val ops = ArrayDeque<() -> Unit>()
@@ -347,7 +383,8 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
             name = "Oraimo Watch 5 Max",
             batteryPct = battery,
             lastSeenAt = lastSeenAt,
-            stepsToday = snap?.steps,
+            // The watch's own count when it has spoken today, else Health Connect's.
+            stepsToday = listOfNotNull(watchSteps?.takeIf { sameDay(it.second) }?.first, snap?.steps?.takeIf { sameDay(snap.at) }).maxOrNull() ?: snap?.steps,
             heartRate = hr?.bpm,
             heartRateAt = hr?.at,
             heartRateSource = hr?.source,
@@ -861,6 +898,13 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                                     mark()
                                 }
                             }
+                        // The oraimo app's sync, overheard: today's pulse log and steps by hour (2026-10-08).
+                        is Moyoung.Reply.PulseLog -> if (reply.today) onPulseLog(reply)
+                        is Moyoung.Reply.HourlySteps -> if (reply.day == Moyoung.STEPS_TODAY) {
+                            watchSteps = reply.total to System.currentTimeMillis()
+                            note("steps today ${reply.total} (from the watch)")
+                            mark()
+                        }
                         is Moyoung.Reply.FileRequest, is Moyoung.Reply.FileDone, is Moyoung.Reply.PacketLength,
                         is Moyoung.Reply.Layout, is Moyoung.Reply.Face,
                         -> onFileReply(reply)
