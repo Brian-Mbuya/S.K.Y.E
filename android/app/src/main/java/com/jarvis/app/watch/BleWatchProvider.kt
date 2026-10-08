@@ -632,6 +632,9 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         for (p in pending) for (fragment in Moyoung.fragments(p, chunk)) enqueue { writeNow(fragment) }
     }
 
+    /** Whether [g] is the link Jarvis holds now, not a torn-down one answering late. */
+    private fun live(g: BluetoothGatt): Boolean = synchronized(this) { g === gatt }
+
     @Synchronized
     private fun enqueue(op: () -> Unit) {
         ops.add(op)
@@ -724,12 +727,17 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
             }
 
             override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
+                // Every callback below answers for one handle: a torn-down link's late answers must not
+                // discover services, mark the link ready, or move the live link's queue (2026-10-08: a relink
+                // at start-up left the old handle's "mtu 247" re-running discovery on a closed link).
+                if (!live(g)) return
                 if (status == BluetoothGatt.GATT_SUCCESS) chunk = (mtu - 3).coerceIn(Moyoung.DEFAULT_CHUNK, 244)
                 Log.i(TAG, "mtu $mtu (status $status), writing ${chunk}-byte fragments")
                 runCatching { g.discoverServices() }
             }
 
             override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+                if (!live(g)) return
                 note("services ${if (g.getService(Moyoung.SERVICE) != null) "found" else "MISSING the watch service"} (status $status)")
                 // Read-only discovery (§17 step 3): what the watch exposes, JieLi's RCSP channel
                 // included. Nothing is written to it — the face transfer needs its auth first.
@@ -750,10 +758,12 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
 
             @Suppress("DEPRECATION")
             override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
+                if (!live(g)) return
                 read(c.uuid, c.value ?: ByteArray(0), status)
             }
 
             override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+                if (!live(g)) return
                 read(c.uuid, value, status)
             }
 
@@ -767,10 +777,13 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
             }
 
             override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
+                if (!live(g)) return
+                if (status != BluetoothGatt.GATT_SUCCESS) note("notify on ${d.characteristic.uuid.toString().substring(4, 8)} refused (status $status)")
                 opDone()
             }
 
             override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
+                if (!live(g)) return
                 opDone()
             }
         }
