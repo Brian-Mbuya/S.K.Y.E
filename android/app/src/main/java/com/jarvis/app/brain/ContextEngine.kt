@@ -737,7 +737,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val workouts = runCatching { db.workoutDao().recent(120) }.getOrDefault(emptyList())
         val gymHabit = runCatching { Forecasts.routine(cls.classLog + stateLog, workouts, now.zone) }.getOrNull()
         // What was learned is what the next plan uses (repair notes G): kept, small, for the planner's phase.
-        gymHabit?.bestHour?.let { GymLearned.write(appContext, it) }
+        // The start of his usual window (17:30) beats the bare hour (17:00) when the starts cluster.
+        (gymHabit?.usualWindow?.first ?: gymHabit?.bestHour?.let { LocalTime.of(it, 0) })?.let { GymLearned.write(appContext, it) }
         // The day as stretches (§10), and what usually comes next.
         val since = nowMs - 14L * 86_400_000L
         val sessionEvents =

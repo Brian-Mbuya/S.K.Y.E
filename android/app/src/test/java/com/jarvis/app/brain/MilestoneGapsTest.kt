@@ -34,8 +34,8 @@ class MilestoneGapsTest {
 
     @Test
     fun `G - a free day's gym sits at the hour he really goes, a class day keeps the plan`() {
-        val learned = routine.copy(gymLearned = LocalTime.of(17, 0))
-        assertEquals(LocalTime.of(17, 0), RoutinePlanner.gymWindow(learned, emptyList(), monday, zone)?.first)
+        val learned = routine.copy(gymLearned = LocalTime.of(17, 30))
+        assertEquals(LocalTime.of(17, 30), RoutinePlanner.gymWindow(learned, emptyList(), monday, zone)?.first)
         // A 07:00–10:00 class: the plan works round the class from the routine's 06:00, not the free-day hour.
         assertEquals(LocalTime.of(10, 15), RoutinePlanner.gymWindow(learned, listOf(cosc451), monday, zone)?.first)
         // Nothing learned yet: the routine's own hour, as before.
@@ -46,10 +46,10 @@ class MilestoneGapsTest {
     fun `G - the learned hour survives a restart and ignores nonsense`() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         assertNull(GymLearned.read(ctx))
-        GymLearned.write(ctx, 17)
-        assertEquals(LocalTime.of(17, 0), GymLearned.read(ctx))
-        GymLearned.write(ctx, 3)
-        assertEquals(LocalTime.of(17, 0), GymLearned.read(ctx))
+        GymLearned.write(ctx, LocalTime.of(17, 30))
+        assertEquals(LocalTime.of(17, 30), GymLearned.read(ctx))
+        GymLearned.write(ctx, LocalTime.of(3, 0))
+        assertEquals(LocalTime.of(17, 30), GymLearned.read(ctx))
     }
 
     @Test

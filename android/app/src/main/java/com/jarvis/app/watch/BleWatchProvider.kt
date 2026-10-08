@@ -652,7 +652,12 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         val ticket = ++opTicket
         // A callback that never comes (a stack that skips onCharacteristicWrite for
         // write-without-response) must not stall every write behind it.
-        watchdog.postDelayed({ if (opInFlight && opTicket == ticket) opDone() }, OP_TIMEOUT_MS)
+        watchdog.postDelayed({
+            if (opInFlight && opTicket == ticket) {
+                opTimeouts++
+                opDone()
+            }
+        }, OP_TIMEOUT_MS)
         runCatching { op() }.onFailure { opDone() }
     }
 
@@ -663,6 +668,7 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
     }
 
     @Volatile private var opTicket = 0L
+    @Volatile private var opTimeouts = 0
     private val watchdog = android.os.Handler(android.os.Looper.getMainLooper())
 
     private fun mark() {
@@ -754,6 +760,11 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                 ready = true
                 flushWaiting()
                 syncHealth()
+                // Said once the queue has run through: proof the link carries traffic, not only "connected".
+                enqueue {
+                    note("link ready · battery ${battery ?: "?"}% · ${opTimeouts} op(s) timed out")
+                    opDone()
+                }
             }
 
             @Suppress("DEPRECATION")
