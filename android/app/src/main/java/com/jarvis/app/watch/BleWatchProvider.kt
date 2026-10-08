@@ -203,6 +203,7 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         autoMode = dial.background
         attempts++
         attemptAt = now
+        sharedLink = shared != null
         note("dialling ${if (shared != null) "via the shared link" else "by address"}, ${if (autoMode) "background" else "direct"} (try $attempts)")
         gatt = runCatching { device.connectGatt(appContext, autoMode, callback, BluetoothDevice.TRANSPORT_LE) }
             .onFailure { note("connectGatt refused: ${it.message}") }
@@ -640,6 +641,9 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
 
     @Volatile private var discoveryAsked = false
 
+    /** This link was joined through the oraimo app's own connection to the watch. */
+    @Volatile private var sharedLink = false
+
     @SuppressLint("MissingPermission")
     private fun discoverOnce(g: BluetoothGatt) {
         if (discoveryAsked) return
@@ -895,6 +899,13 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                 return
             }
             g.setCharacteristicNotification(c, true)
+            // On the link the oraimo app already holds, the watch's switches are already on (they are the
+            // link's, not each app's): writing them again never finished, and left the stack busy so no
+            // query or reply got through (2026-10-08). Registering locally is all a second app needs.
+            if (sharedLink) {
+                opDone()
+                return
+            }
             val cccd = c.getDescriptor(Moyoung.CCCD)
             if (cccd == null) {
                 opDone()
