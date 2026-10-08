@@ -53,6 +53,9 @@ object Moyoung {
     const val CMD_TRIGGER_SPO2 = 0x6B
     const val CMD_SYNC_TIME = 0x31
     const val CMD_SYNC_SLEEP_STEP = 0x33
+    const val CMD_SYNC_SLEEP = 0x32
+    const val CMD_QUERY_TIMED_HEART_RATE = 0x2B
+    const val CMD_QUERY_LAST_HEART_RATE = 0x34
     const val CMD_SEND_NOTIFICATION = 0x41
     const val CMD_SET_MUSIC_INFO = 0x44
     const val CMD_SET_WEATHER_LOCATION = 0x45
@@ -241,6 +244,21 @@ object Moyoung {
 
     /** Ask the watch to sync its stored steps + sleep. */
     fun syncSleepAndStep(): ByteArray = packet(CMD_SYNC_SLEEP_STEP)
+
+    /**
+     * The watch's own records, asked for by the commands Gadgetbridge names for MoYoung watches
+     * (2026-10-08): today's sleep (0x32), yesterday's steps and sleep (0x33 1 and 3), the day's
+     * timed heart-rate log (0x2B 0, every 5 minutes on his watch) and the last measured pulse (0x34).
+     * Read-only queries. Their replies are logged raw until a device run shows their layout.
+     */
+    fun healthQueries(): List<ByteArray> =
+        listOf(
+            packet(CMD_SYNC_SLEEP),
+            packet(CMD_SYNC_SLEEP_STEP, byteArrayOf(1)),
+            packet(CMD_SYNC_SLEEP_STEP, byteArrayOf(3)),
+            packet(CMD_QUERY_TIMED_HEART_RATE, byteArrayOf(0)),
+            packet(CMD_QUERY_LAST_HEART_RATE),
+        )
 
     /**
      * The watch keeps its clock in GMT+8 whatever the phone's zone: a moment is

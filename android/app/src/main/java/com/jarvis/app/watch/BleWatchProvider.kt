@@ -530,8 +530,19 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
     @Volatile var lastHrRequestAt: Long? = null
         private set
 
+    @Volatile private var lastHealthSyncAt: Long? = null
+
+    /** Ask the watch for its own sleep, step and pulse records ([Moyoung.healthQueries]), at most hourly. */
+    fun syncHealth() {
+        val now = System.currentTimeMillis()
+        if (lastHealthSyncAt?.let { now - it < HEALTH_SYNC_MS } == true) return
+        lastHealthSyncAt = now
+        for (p in Moyoung.healthQueries()) send(p)
+    }
+
     /** Ask the watch to measure heart rate now; the reply lands via [callback]. */
     fun requestHeartRate() {
+        syncHealth()
         lastHrRequestAt = System.currentTimeMillis()
         send(Moyoung.triggerHeartRate())
         gatt?.let { if (connected && ready) readSteps(it) }
@@ -734,6 +745,7 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                 readSteps(g)
                 ready = true
                 flushWaiting()
+                syncHealth()
             }
 
             @Suppress("DEPRECATION")
@@ -792,7 +804,13 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                         is Moyoung.Reply.FileRequest, is Moyoung.Reply.FileDone, is Moyoung.Reply.PacketLength,
                         is Moyoung.Reply.Layout, is Moyoung.Reply.Face,
                         -> onFileReply(reply)
-                        is Moyoung.Reply.Unknown, null -> Unit
+                        // What Jarvis does not parse yet is logged whole: the protocol grows from these lines.
+                        is Moyoung.Reply.Unknown -> {
+                            mark()
+                            Log.i(TAG, "watch reply 0x%02x %s".format(reply.cmd, Moyoung.hex(reply.payload)))
+                            note("watch 0x%02x (%d bytes)".format(reply.cmd, reply.payload.size))
+                        }
+                        null -> Unit
                         else -> {
                             mark()
                             Log.i(TAG, "watch: $reply")
@@ -834,6 +852,8 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
     }
 
     companion object {
+        /** How often the watch is asked for its records. */
+        const val HEALTH_SYNC_MS = 60 * 60_000L
         private const val TAG = "jarvis.watch.ble"
         private const val REQUESTED_MTU = 247
         private const val MAX_WAITING = 8
