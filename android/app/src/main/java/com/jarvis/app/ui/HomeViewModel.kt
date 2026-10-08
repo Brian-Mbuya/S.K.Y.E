@@ -215,7 +215,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private var ctx: JarvisContext? = null
     private var decisions: List<DecisionRow> = emptyList()
     private var messages: List<ImportantMessageDto> = emptyList()
-    private var dismissed: Set<String> = emptySet()
+    /**
+     * What he waved off, kept across restarts (repair notes M3, 2026-10-08: an in-memory set, so a
+     * dismissed alert came back the next time the process started). Ids carry their day; two days on
+     * they are let go.
+     */
+    private var dismissed: Set<String> = DismissedBook.load(container.appContext)
     private var candidates: List<PlaceCandidateRow> = emptyList()
     private var answered: Map<String, String> = emptyMap()
     private var eventsToday: List<com.jarvis.app.data.local.EventRow> = emptyList()
@@ -391,7 +396,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 nextUp = hero(ctx, commitments),
                 alerts = buildAlerts(ctx),
                 newPlace = candidate?.let { NewPlace(it.ssid, (it.lastSeenAt - it.firstSeenAt) / 60_000L, it.lat != null) },
-                today = todayRows(ctx, commitments),
+                today = withSources(todayRows(ctx, commitments)),
                 coursework = courseworkRows(ctx),
                 courseworkLine = com.jarvis.app.brain.CourseworkBook.homeLine(ctx.coursework, now.toLocalDateTime()).orEmpty(),
                 hereLabel = if (ctx.place == null) com.jarvis.app.places.PlaceNamer.lastHere(container.appContext).orEmpty() else "",
@@ -541,6 +546,21 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             classDate = if (c.kind == Commitment.Kind.CLASS) local.toLocalDate().toString() else null,
         )
     }
+
+    /**
+     * A reminder read off a message says where it came from on the list too (repair notes P,
+     * 2026-10-08): "from Isaac Kahura · GDG Core Team 26/27", and how many other groups said it.
+     */
+    private suspend fun withSources(rows: List<Row>): List<Row> =
+        rows.map { r ->
+            val at = r.at
+            if (r.reminderId == null || at == null) return@map r
+            val p = runCatching { container.provenance.of(r.title, at.toInstant().toEpochMilli()) }.getOrNull() ?: return@map r
+            val s = p.sources.first()
+            val more = p.sources.map { it.chat }.distinct().size - 1
+            val from = "from " + (s.sender?.let { "$it · ${s.chat}" } ?: s.chat) + if (more > 0) " +$more" else ""
+            r.copy(meta = listOf(r.meta, from).filter { it.isNotBlank() }.joinToString(" · "))
+        }
 
     /** What is left of today, in order — the gym row with its workout — then every pending task. */
     private fun todayRows(ctx: JarvisContext, commitments: List<Commitment>): List<Row> {
@@ -760,6 +780,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     /** The class card's buttons: I'm going / Skip, written where the notification writes them. */
     fun answer(alert: Alert, action: InterventionAction) {
         dismissed = dismissed + alert.id
+        DismissedBook.add(container.appContext, alert.id)
         answered = answered + (alert.id to action.response)
         _state.value = _state.value.copy(alerts = _state.value.alerts.filterNot { it.id == alert.id }, toast = when (action) {
             InterventionAction.GOING -> "On your way. Jarvis will stop nagging."
@@ -789,6 +810,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
      */
     fun dismiss(alert: Alert) {
         dismissed = dismissed + alert.id
+        DismissedBook.add(container.appContext, alert.id)
         _state.value = _state.value.copy(alerts = _state.value.alerts.filterNot { it.id == alert.id })
         if (alert.intervention) {
             viewModelScope.launch { runCatching { InterventionReceiver.respond(container.appContext as com.jarvis.app.JarvisApp, alert.id, InterventionAction.DISMISS.response) } }
@@ -1096,4 +1118,21 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val WARN_ACTIONS = setOf("CHARGE_NOW", "UNUSUAL_DRAIN", "FINANCIAL_WARNING")
         val HERO_STATES = setOf(ClassState.PREPARE, ClassState.LEAVE_NOW, ClassState.RUNNING_LATE, ClassState.TRAVELLING, ClassState.ARRIVED, ClassState.IN_CLASS)
     }
+}
+
+/** The alerts he dismissed or answered, by id, for two days: they stay gone after the app restarts. */
+object DismissedBook {
+    private const val PREFS = "jarvis_dismissed"
+    private const val KEEP_MS = 2L * 24 * 60 * 60_000L
+
+    fun load(context: android.content.Context, nowMs: Long = System.currentTimeMillis()): Set<String> {
+        val p = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        val all = p.all.mapNotNull { (k, v) -> (v as? Long)?.let { k to it } }
+        val stale = all.filter { nowMs - it.second > KEEP_MS }.map { it.first }
+        if (stale.isNotEmpty()) p.edit().apply { stale.forEach { remove(it) } }.apply()
+        return all.filter { nowMs - it.second <= KEEP_MS }.map { it.first }.toSet()
+    }
+
+    fun add(context: android.content.Context, id: String, nowMs: Long = System.currentTimeMillis()) =
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putLong(id, nowMs).apply()
 }

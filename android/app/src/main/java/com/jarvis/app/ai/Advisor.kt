@@ -226,20 +226,6 @@ object Advisor {
         return null
     }
 
-    /** What Jarvis worked out for [question], as lines for the model to choose from and say; empty when nothing applies. */
-    fun workOut(ctx: JarvisContext, question: String): List<String> {
-        choose(ctx, question)?.let { ranked ->
-            return ranked.mapIndexed { i, o -> "${i + 1}. ${o.what}: ${o.why}" } + "Recommend option 1 and say why in one sentence."
-        }
-        val q = question.lowercase()
-        if (Regex("""what (?:should|shall|do) i do|what now|what next|plan my|help me plan|optimi[sz]e my|what'?s best|how should i spend""").containsMatchIn(q)) {
-            val opts = options(ctx)
-            if (opts.isEmpty()) return listOf("Nothing is due or on; he is free.")
-            return opts.mapIndexed { i, o -> "${i + 1}. ${o.what} — ${o.why}" } + "Lead with option 1; mention option 2 briefly."
-        }
-        return emptyList()
-    }
-
     /** Study the phone saw today (or, after midnight, last evening): the sittings it recorded. */
     fun studiedMinutes(ctx: JarvisContext): Long {
         val since = (if (ctx.now.hour < 5) ctx.now.minusDays(1) else ctx.now).toLocalDate().atStartOfDay(ctx.now.zone).toInstant().toEpochMilli()

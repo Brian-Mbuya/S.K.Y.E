@@ -39,18 +39,6 @@ data class ConnectionStatus(
     val isUsable: Boolean
         get() = reachability != Reachability.OFFLINE
 
-    /** "last sync 18 min ago" — the number the user actually needs. */
-    fun staleLabel(): String? {
-        val millis = staleForMillis ?: return null
-        val minutes = millis / 60_000
-        return when {
-            minutes < 1 -> "just now"
-            minutes < 60 -> "$minutes min ago"
-            minutes < 60 * 24 -> "${minutes / 60} h ago"
-            else -> "${minutes / (60 * 24)} d ago"
-        }
-    }
-
     companion object {
         /**
          * Build the status from sync rows.

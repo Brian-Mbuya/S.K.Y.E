@@ -55,7 +55,6 @@ class SensorStore(private val context: Context) {
     private val saidPlaceKey = stringPreferencesKey("said_place")
     private val saidPlaceAtKey = longPreferencesKey("said_place_at")
     private val whitelistAskedKey = booleanPreferencesKey("battery_whitelist_asked")
-    private val shownNudgesKey = stringPreferencesKey("shown_nudges")
     // v2 (2026-09-23): a new key, so the first run after the ledger learned to
     // merge a purchase with its Fuliza notice re-reads the inbox and repairs them.
     private val backfillAtKey = longPreferencesKey("mpesa_backfill_at_v2")
@@ -116,8 +115,6 @@ class SensorStore(private val context: Context) {
     val places: Flow<Map<String, String>> =
         context.sensorStore.data.map { p -> decodePlaces(p[placesKey]) }
 
-    suspend fun placeFor(ssid: String?): String? = ssid?.let { places.first()[it] }
-
     suspend fun setPlace(ssid: String, place: String) {
         context.sensorStore.edit { p ->
             val current = decodePlaces(p[placesKey]).toMutableMap()
@@ -148,10 +145,6 @@ class SensorStore(private val context: Context) {
     suspend fun removeSpot(label: String) {
         context.sensorStore.edit { p -> p[spotsKey] = encodeSpots(decodeSpots(p[spotsKey]).filterNot { it.label == label }) }
     }
-
-    /** The named spot these coordinates fall inside, nearest first, or null. */
-    suspend fun spotFor(lat: Double, lon: Double): NamedSpot? =
-        spots.first().map { it to Geo.distanceM(lat, lon, it.lat, it.lon) }.filter { it.second <= it.first.radiusM }.minByOrNull { it.second }?.first
 
     /** The place last published, with when — the kicker on the screen reads it. */
     val lastPlace: Flow<Pair<String, Long>?> =
@@ -195,17 +188,6 @@ class SensorStore(private val context: Context) {
             p[dismissalsKey(action)] = total
         }
         return total
-    }
-
-    /** Whether a nudge has already been raised as a notification; remembers the last 60. */
-    suspend fun markNudgeShown(id: String): Boolean {
-        var fresh = false
-        context.sensorStore.edit { p ->
-            val shown = (p[shownNudgesKey] ?: "").split('\n').filter { it.isNotBlank() }
-            fresh = id !in shown
-            if (fresh) p[shownNudgesKey] = (shown + id).takeLast(60).joinToString("\n")
-        }
-        return fresh
     }
 
     // --- M-Pesa backfill --------------------------------------------------------
@@ -407,15 +389,6 @@ class SensorStore(private val context: Context) {
     /** Which of the day's exercises he ticked, by index into the workout. */
     fun gymDone(date: java.time.LocalDate): Flow<Set<Int>> =
         context.sensorStore.data.map { p -> p[gymDoneKey(date)]?.split(',')?.mapNotNull { it.trim().toIntOrNull() }?.toSet() ?: emptySet() }
-
-    /** Remember the ticks for a day; days older than two weeks are forgotten with them. */
-    suspend fun setGymDone(date: java.time.LocalDate, done: Set<Int>) {
-        val keep = (0L..13L).map { gymDoneKey(date.minusDays(it)).name }.toSet()
-        context.sensorStore.edit { p ->
-            p[gymDoneKey(date)] = done.sorted().joinToString(",")
-            p.asMap().keys.filter { it.name.startsWith("gym_done_") && it.name !in keep }.forEach { p.remove(it) }
-        }
-    }
 
     // --- onboarding -------------------------------------------------------------
 

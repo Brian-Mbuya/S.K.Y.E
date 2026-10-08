@@ -55,6 +55,7 @@ object MessageIntel {
     /** How long before a hard deadline ("respond by 4pm", "form closes 5:45") Jarvis rings. */
     const val DEADLINE_LEAD_MINUTES = 30L
     private val CLASS_WORD = Regex("""\b(class|lecture|lesson|session)\b""")
+    private val COURSEWORK = Regex("""\b(assignment|coursework|lecturer|lec|class|unit|cat|marks)\b""")
     private val GROUP_CHAT = Regex("""\b(group|project|team|discussion|study)\b""")
     private val MEETING = Regex("""\b(meeting|meet up|meetup|discussion|group call|call)\b""")
     private val CAT = Regex("""\b(cat\s?\d?|\bc\.a\.t\b|test|quiz|exam|assessment)\b""")
@@ -132,10 +133,14 @@ object MessageIntel {
             // and a club's talk is a session (2026-10-01: GDG's "Data 101" session read as a class).
             val classSaid = Regex("""\b(class|lecture|lesson|lec|lecturer)\b""").containsMatchIn(low)
             val groupChat = GROUP_CHAT.containsMatchIn(title.lowercase(Locale.ROOT)) || MEETING.containsMatchIn(low)
+            // A club's session goes by its own name ("Cyber Masterclass (online)"), not "Group meeting" (2026-10-08).
+            val named = if (unit == null) MessageText.headline(raw) else null
             val name =
                 when {
                     classSaid -> unit?.let { "$it online class" } ?: "Online class"
-                    groupChat -> unit?.let { "$it group meeting (online)" } ?: "Group meeting (online)"
+                    groupChat && unit != null -> "$unit group meeting (online)"
+                    named != null -> "$named (online)"
+                    groupChat -> "Group meeting (online)"
                     Regex("""\bsession\b""").containsMatchIn(low) -> unit?.let { "$it online session" } ?: "Online session"
                     else -> "Online meeting"
                 }
@@ -149,7 +154,9 @@ object MessageIntel {
         }
 
         // 4) Assignment / write-up — a task with a due time if one was named.
-        if (ASSIGNMENT.containsMatchIn(low) && !catLike(low) && (unit != null || GROUP.containsMatchIn(low))) {
+        // Without a unit, only coursework said as coursework: a club's "submit your plan … presentations"
+        // was "Class — assignment" (2026-10-08, GDG Core Team).
+        if (ASSIGNMENT.containsMatchIn(low) && !catLike(low) && (unit != null || (GROUP.containsMatchIn(low) && COURSEWORK.containsMatchIn(low)))) {
             val extra = buildString {
                 MARKS.find(low)?.let { append(" · ${it.groupValues[1]} marks") }
                 PAGES.find(low)?.let { append(" · ≤${it.groupValues[1]} pages") }

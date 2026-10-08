@@ -63,9 +63,6 @@ object Predictor {
                 if (from == null || from.equals(to, ignoreCase = true) || from == "UNKNOWN" || to == "UNKNOWN") null else Transition(from, to, e.at)
             }
 
-    /** How many distinct moves we have from [from] — the "do we know this state" gate. */
-    fun samplesFrom(transitions: List<Transition>, from: String): Int = transitions.count { it.from == from }
-
     /** Recent moves count more: a move three weeks old weighs half a move today. */
     const val HALF_LIFE_DAYS = 21.0
 

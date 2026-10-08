@@ -56,6 +56,9 @@ object AdaptivePlan {
         /** What reality is visibly running over right now (receding horizon, §23). */
         occupied: List<Occupied> = emptyList(),
     ): Pair<List<RoutineItem>, List<Move>> {
+        // Done before its time (three hours in the library this afternoon: the 18:00 revision is
+        // done): it leaves the rest of the day, and its slot is free again (repair notes R, 2026-10-08).
+        val items = items.filterNot { it.key in doneKeys && isFlexible(it.key) && it.start.isAfter(now) }
         val moves = mutableListOf<Move>()
         // Busy = classes + what is overrunning now + every block that keeps its slot (fixed,
         // point events, future/current blocks, and flexible blocks that are done or not yet past).

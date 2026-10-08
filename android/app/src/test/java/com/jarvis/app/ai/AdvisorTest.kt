@@ -55,8 +55,7 @@ class AdvisorTest {
     @Test
     fun `not a choice is not worked out`() {
         assertNull(Advisor.choose(Fixtures.context(evening), "who is the president of Kenya?"))
-        assertTrue(Advisor.workOut(Fixtures.context(evening), "who is the president of Kenya?").isEmpty())
-        assertNotNull(Advisor.workOut(Fixtures.context(evening, bedtime = LocalTime.of(23, 0)), "what should I do now?").firstOrNull())
+        assertNotNull(Advisor.options(Fixtures.context(evening, bedtime = LocalTime.of(23, 0))).firstOrNull())
     }
 
     @Test

@@ -28,6 +28,8 @@ class BootReceiver : BroadcastReceiver() {
 
         val app = context.applicationContext as JarvisApp
         // Boot and an update are background broadcasts (60 s); the alarms come first either way.
+        // Reboots and updates drop geofences; the next tick re-adds them.
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) com.jarvis.app.places.Geofences.forget(context)
         goAsyncBounded(ReminderScheduler.TAG, deadlineMs = 25_000L) {
             NotificationChannels.ensure(context)
             val armed =

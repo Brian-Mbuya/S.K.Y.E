@@ -140,7 +140,8 @@ class ChatReplayTest {
                 slots, wednesday, myUnits = units,
             )
         val session = first.single { it.kind == MessageIntel.Kind.ONLINE_CLASS }
-        assertEquals("a talk, not a class", "Online session at 19:30", session.title)
+        // A talk, not a class — and by its own name since 2026-10-08, not "Online session".
+        assertEquals("Data 101 (online) at 19:30", session.title)
         assertEquals(LocalDateTime.of(2026, 9, 30, 19, 30), session.at)
         val later =
             MessageIntel.read(

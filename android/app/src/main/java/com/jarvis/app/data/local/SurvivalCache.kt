@@ -88,22 +88,6 @@ interface SurvivalDao {
     @Query("SELECT * FROM cached_conversations ORDER BY updatedAt DESC LIMIT :limit")
     suspend fun conversations(limit: Int = 20): List<CachedConversation>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun putConversations(rows: List<CachedConversation>)
-
-    /**
-     * Keep only the most recent few.
-     *
-     * Bounded on purpose: an unbounded local mirror of every conversation grows
-     * without anyone deciding it should, and the survival case only ever needs
-     * the recent end of it.
-     */
-    @Query(
-        "DELETE FROM cached_conversations WHERE id NOT IN " +
-            "(SELECT id FROM cached_conversations ORDER BY updatedAt DESC LIMIT :keep)"
-    )
-    suspend fun pruneConversations(keep: Int)
-
     @Query("SELECT * FROM cached_capabilities ORDER BY name")
     suspend fun capabilities(): List<CachedCapability>
 

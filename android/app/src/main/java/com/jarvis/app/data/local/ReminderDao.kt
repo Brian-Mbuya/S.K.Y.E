@@ -24,11 +24,6 @@ interface ReminderDao {
      * going away — it is an offline-survival implementation detail and has no
      * business being read as a count of anything.
      */
-    @Query(
-        "SELECT COUNT(*) FROM reminder_events WHERE fireAt >= :fromMillis AND fireAt < :endOfDay"
-    )
-    suspend fun pendingToday(fromMillis: Long, endOfDay: Long): Int
-
     @Query("SELECT * FROM reminder_events WHERE id = :id")
     suspend fun byId(id: String): ReminderEventEntity?
 

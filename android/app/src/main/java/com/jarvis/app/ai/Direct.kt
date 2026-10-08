@@ -21,6 +21,8 @@ object Direct {
         val q = text.trim()
         val low = q.lowercase()
         val notes = runCatching { app.container.notebook.notes().map { it.text } }.getOrDefault(emptyList())
+        // "Why is revision at 6?": the reason it was given when it was placed, first.
+        Why.answer(ctx, q)?.let { return it }
         Advisor.direct(ctx, q)?.let { return it }
         if (WEATHER.containsMatchIn(low)) {
             val w = WeatherBook.fresh(app, ctx.fix?.lat, ctx.fix?.lon)
@@ -31,6 +33,12 @@ object Direct {
             val since = ctx.now.toLocalDate().minusDays(1).atStartOfDay(ctx.now.zone).toInstant().toEpochMilli()
             val lines = BrainTools.importantMessages(app.container.messages.since(since), since, ctx.now.zone, limit = 8)
             return if (lines.isEmpty()) "Nothing that matters since yesterday — only chatter." else lines.joinToString("\n")
+        }
+        // "What did Davis say in the group?": his messages, searched by name, group and topic — never the web.
+        if (PhoneMind.MESSAGE_ASK.containsMatchIn(low)) {
+            val since = ctx.now.minusDays(14).toInstant().toEpochMilli()
+            val found = BrainTools.searchMessages(app.container.messages.since(since), PhoneMind.messageQuery(q), ctx.now.zone)
+            return if (found.isEmpty()) "Nothing like that in your messages from the last two weeks." else found.joinToString("\n")
         }
         Advisor.choose(ctx, q)?.let { ranked ->
             val best = ranked.first()

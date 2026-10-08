@@ -192,14 +192,6 @@ data class ReminderCreate(
 )
 
 @Serializable
-data class ReminderUpdate(
-    val text: String? = null,
-    @SerialName("fire_at") val fireAt: String? = null,
-    val rrule: String? = null,
-    val active: Boolean? = null,
-)
-
-@Serializable
 data class ReminderDto(
     val id: String,
     val text: String,
@@ -326,26 +318,6 @@ data class EvaluateDto(
     val reasons: List<String> = emptyList(),
     @SerialName("suppressed_by") val suppressedBy: String? = null,
     @SerialName("recommendation_id") val recommendationId: String? = null,
-)
-
-@Serializable
-data class FinanceWeekDto(
-    @SerialName("out_kes") val outKes: Double = 0.0,
-    @SerialName("in_kes") val inKes: Double = 0.0,
-    val transactions: Int = 0,
-    @SerialName("by_kind") val byKind: Map<String, Double> = emptyMap(),
-)
-
-@Serializable
-data class FinanceSummaryDto(
-    @SerialName("balance_kes") val balanceKes: Double? = null,
-    @SerialName("balance_at") val balanceAt: String? = null,
-    @SerialName("fuliza_outstanding_kes") val fulizaOutstandingKes: Double = 0.0,
-    @SerialName("fuliza_due") val fulizaDue: String? = null,
-    @SerialName("effective_kes") val effectiveKes: Double? = null,
-    val week: FinanceWeekDto = FinanceWeekDto(),
-    @SerialName("usual_week_out_kes") val usualWeekOutKes: Double? = null,
-    @SerialName("weeks_known") val weeksKnown: Int = 0,
 )
 
 @Serializable

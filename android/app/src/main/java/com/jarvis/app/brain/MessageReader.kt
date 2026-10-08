@@ -129,6 +129,8 @@ object MessageReader {
         if (t.isBlank()) return true
         if (MEDIA_ONLY.matches(t)) return true
         if (SYSTEM.containsMatchIn(t)) return true
+        // "2 missed voice calls" is WhatsApp's own title over "Osborne & 6 others, COSC 434 GROUP WORK".
+        if (SYSTEM.containsMatchIn(line.convoTitle)) return true
         // A short-code sender ("20836", "SAF_Balance") selling bundles is not a conversation.
         val shortcode = line.convoTitle.matches(Regex("""\d{3,6}""")) || line.convoTitle.contains('_')
         return shortcode && PROMO.containsMatchIn(t) || (!line.group && PROMO.containsMatchIn(t) && t.contains('#'))
@@ -174,7 +176,10 @@ object MessageReader {
      */
     fun confirmation(line: Line, slots: List<CachedSlot>, units: Set<String>, now: ZonedDateTime, history: List<Line> = emptyList()): Reading? {
         val low = line.text.lowercase(Locale.ROOT)
-        if (!CONFIRM.containsMatchIn(low) || NEGATIVE.containsMatchIn(low) || isQuestion(line.text)) return null
+        // "Cosc 451 7am", bare from the rep, at the class's own time, is "it's on" too (2026-10-08).
+        // With a time: "COSC 451 notes" is a file, not the class (2026-10-08).
+        val bareLine = ClassChanges.bare(low) && UNIT.containsMatchIn(low) && CaptureParser.parse(line.text, now.toLocalDate(), emptySet())?.time != null
+        if ((!CONFIRM.containsMatchIn(low) && !bareLine) || NEGATIVE.containsMatchIn(low) || isQuestion(line.text)) return null
         val known = units + slots.map { it.courseCode.uppercase(Locale.ROOT) }
         val unit = unitIn(low, known)
         val parsed = CaptureParser.parse(line.text, now.toLocalDate(), known)
@@ -203,9 +208,17 @@ object MessageReader {
 
     private val PIN = Regex("""📍\s*([^\n📍⏱⏰🕖]{2,40})""")
     private val ROOM = Regex("""\b((?:srpr|srp|bsl|bsr|lt|lh|elh|msb|csb|lab|hall|room)\s?[a-z]?\d{1,4}[a-z]?)\b""")
+    private val PIN_LABEL = Regex("""(?i)^(venue|platform|location|where|place)\s*[:-]\s*""")
+    private val ROOM_THEN_WORDS = Regex("""^([A-Za-z]{2,5}\s?[A-Za-z]?\d{1,4}[A-Za-z]?)\s+[A-Z][a-z]""")
+
+    /** "Venue: BSR 302 Come learn, connect…" → "BSR 302": the place, without its label or the next sentence. */
+    private fun pinned(raw: String): String {
+        val v = raw.trim().replace(PIN_LABEL, "").trim().trimEnd('.', ',')
+        return ROOM_THEN_WORDS.find(v)?.groupValues?.get(1) ?: v
+    }
     private val EVENT_WORD =
         Regex(
-            """\b(meeting|meetup|meet up|fellowship|event|party|games?|training|workshop|seminar|talk|hangout|vibe|vibing|sociali[sz]\w*|networking|gathering|service|mass|rehearsal|practice|match|tournament|bash|launch|webinar|forum|conference|activity|plot|outreach|dinner|lunch|concert|show|mentorship|bootcamp|hackathon)\b""",
+            """\b(meeting|meetup|meet up|fellowship|event|party|games?|game night|kick-?off|kick off|masterclass|sprint|installation|training|workshop|seminar|talk|hangout|vibe|vibing|sociali[sz]\w*|networking|gathering|service|mass|rehearsal|practice|match|tournament|bash|launch|webinar|forum|conference|activity|plot|outreach|dinner|lunch|concert|show|mentorship|bootcamp|hackathon)\b""",
         )
     private val WEEKDAY = Regex("""\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|jumatatu|jumanne|jumatano|alhamisi|ijumaa|jumamosi|jumapili)\b""")
     private val TODAY_WORD = Regex("""\b(today|tonight|leo|this evening|this afternoon|usiku wa leo)\b""")
@@ -226,6 +239,14 @@ object MessageReader {
      * day: a date wins, then a weekday, then "today"/"tomorrow"; a forwarded
      * "this Wednesday which is tomorrow" read on the Wednesday is today.
      */
+    /** Whether [text] speaks of an event: a meeting, a talk, a party, a session online. */
+    fun eventish(text: String): Boolean {
+        val low = text.lowercase(Locale.ROOT)
+        return EVENT_WORD.containsMatchIn(low) || ONLINE_TEXT.containsMatchIn(low) || text.contains("📍")
+    }
+
+    private val ONLINE_TEXT = Regex("""\b(online|virtual|via (?:google )?meet|google meet|zoom|gmeet)\b|meet\.google\.com|zoom\.us""")
+
     fun event(line: Line, units: Set<String>, now: ZonedDateTime): Reading? {
         val low = line.text.lowercase(Locale.ROOT)
         if (unitIn(low, units.map { it.uppercase(Locale.ROOT) }.toSet()) != null) return null
@@ -233,26 +254,30 @@ object MessageReader {
         val parsed = CaptureParser.parse(line.text, now.toLocalDate(), emptySet())
         val time = parsed?.time ?: return null
         val venue =
-            PIN.find(line.text)?.groupValues?.get(1)?.trim()?.trimEnd('.', ',')?.takeIf { it.isNotBlank() }
+            PIN.find(line.text)?.groupValues?.get(1)?.let(::pinned)?.takeIf { it.isNotBlank() }
                 ?: ROOM.find(low)?.groupValues?.get(1)?.uppercase(Locale.ROOT)?.replace(Regex("""\s+"""), " ")
         if (venue == null && !EVENT_WORD.containsMatchIn(low)) return null
+        // Held on a call: no room, no trip ("Tune in online at 8:30 PM").
+        val place = venue ?: "Online".takeIf { ONLINE_TEXT.containsMatchIn(low) }
         if (venue == null && !line.group) return null
         val date = eventDay(low, parsed.date, now.toLocalDate()) ?: if (time.isAfter(now.toLocalTime())) now.toLocalDate() else return null
         val start = date.atTime(time).atZone(now.zone)
         if (start.isBefore(now.minusHours(1))) return null
-        val title = shortName(line.convoTitle).ifBlank { EVENT_WORD.find(low)?.value?.replaceFirstChar { it.uppercase() } ?: "Event" }
+        // The event's own name when the post gives one ("Cyber Masterclass"), else the group's (2026-10-08:
+        // every GDG post was "GDG Chuka Main", and one talk posted in five groups was five names).
+        val title = MessageText.headline(line.text) ?: shortName(line.convoTitle).ifBlank { EVENT_WORD.find(low)?.value?.replaceFirstChar { it.uppercase() } ?: "Event" }
         val change =
             ScheduleChange(
                 kind = ScheduleChange.Kind.EVENT,
                 unit = title,
                 date = date,
                 time = time,
-                venue = venue,
+                venue = place,
                 source = listOfNotNull(line.convoTitle.take(40), line.sender).joinToString(" · "),
                 excerpt = firstSentence(line.text),
                 confidence = if (venue != null) 0.75 else 0.6,
             )
-        val summary = "$title · ${dayWord(date, now.toLocalDate())} ${time.format(CLOCK)}" + (venue?.let { " · $it" } ?: "")
+        val summary = "$title · ${dayWord(date, now.toLocalDate())} ${time.format(CLOCK)}" + (place?.let { " · $it" } ?: "")
         return Reading(Kind.EVENT, summary, ref = "event:${line.convo}:$date", event = change)
     }
 
