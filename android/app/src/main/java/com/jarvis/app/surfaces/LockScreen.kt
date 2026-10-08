@@ -109,6 +109,14 @@ object LockScreen {
             y += 2.6f * u
         }
 
+        fun fit(text: String, p: Paint, width: Float): String {
+            if (width <= 0f) return ""
+            if (p.measureText(text) <= width) return text
+            var cut = text
+            while (cut.isNotEmpty() && p.measureText("$cut…") > width) cut = cut.dropLast(1)
+            return if (cut.isBlank()) "" else cut.trimEnd() + "…"
+        }
+
         fun paint(size: Float, color: Int, face: Typeface = data, right: Boolean = false) =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 this.color = color
@@ -147,8 +155,15 @@ object LockScreen {
         for (r in shown) {
             yy += row * 0.72f
             c.drawText(r.time, m, yy, paint(4.8f * u, TEXT))
-            c.drawText(r.unit, m + 17f * u, yy, paint(5.2f * u, if (r.test) ORANGE_HOT else TEXT, words))
-            c.drawText(r.venue, fw - m, yy, paint(4.2f * u, MUTED, right = true))
+            // Name and room share the line: the room gets at most two-fifths of it, the name the rest, each cut
+            // with an ellipsis — never drawn over each other (2026-10-08: "Gamenights that are Kool" ran into its venue).
+            val namePaint = paint(5.2f * u, if (r.test) ORANGE_HOT else TEXT, words)
+            val venuePaint = paint(4.2f * u, MUTED, right = true)
+            val room = (fw - m) - (m + 17f * u)
+            val venue = fit(r.venue, venuePaint, room * 0.4f)
+            val gap = if (venue.isEmpty()) 0f else 2.5f * u
+            c.drawText(fit(r.unit, namePaint, room - venuePaint.measureText(venue) - gap), m + 17f * u, yy, namePaint)
+            if (venue.isNotEmpty()) c.drawText(venue, fw - m, yy, venuePaint)
             if (r.test) c.drawCircle(m - 2.6f * u, yy - 1.6f * u, 0.8f * u, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ORANGE })
             yy += row * 0.28f
         }

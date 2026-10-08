@@ -126,6 +126,8 @@ data class JarvisContext(
     val wakeFirm: Boolean = true,
     /** What is happening, read before the day was planned, with the fused read added after ([Situation]). */
     val situation: com.jarvis.app.brain.Situation? = null,
+    /** What the free time could be used for today ([DayOptimizer]), best placed; he takes one with a tap. */
+    val suggestions: List<DayOptimizer.Suggestion> = emptyList(),
 ) {
     /**
      * The workout is over: every exercise ticked or skipped, or the session ended (2026-09-29: all

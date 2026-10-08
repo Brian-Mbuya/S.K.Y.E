@@ -35,6 +35,8 @@ data class DeviceSignals(
     /** "normal" / "vibrate" / "silent". */
     val ringer: String? = null,
     val powerSave: Boolean? = null,
+    /** Minutes the screen has been on since midnight (2026-10-08: "screen 0h05 today" was one session, not the day). */
+    val screenTodayMinutes: Int? = null,
 )
 
 data class AttentionInputs(

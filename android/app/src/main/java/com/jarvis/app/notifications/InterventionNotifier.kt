@@ -135,6 +135,27 @@ class InterventionReceiver : BroadcastReceiver() {
                 SensorWorker.enqueue(app)
                 return
             }
+            // A use for the free time: Take it puts it in his day (with a ring at its start), Not now drops it for today.
+            if (id.startsWith("suggest:")) {
+                val sid = id.removePrefix("suggest:")
+                val ctx = runCatching { app.container.context.build() }.getOrNull()
+                val s = ctx?.suggestions?.firstOrNull { it.id == sid }
+                val day = s?.start?.toLocalDate() ?: java.time.LocalDate.now()
+                if (response == InterventionAction.ACCEPT.response && s != null) {
+                    com.jarvis.app.brain.DayOptimizer.take(app, s)
+                    if (s.start.isAfter(java.time.ZonedDateTime.now().plusMinutes(5))) {
+                        runCatching { LocalReminders.add(app.container, app, s.title + (s.place?.let { " · ${it.lowercase().replace('_', ' ')}" } ?: ""), s.start) }
+                    }
+                    EventLog.record(db, EventType.RHYTHM_ADJUST, id, mapOf("took" to s.title, "start" to s.start.toLocalTime().toString()), outcome = "taken", at = now)
+                } else {
+                    com.jarvis.app.brain.DayOptimizer.decline(app, sid, day)
+                    EventLog.record(db, EventType.RHYTHM_ADJUST, id, mapOf("declined" to sid), outcome = "declined", at = now)
+                }
+                runCatching { db.interventionDao().respond(id, response, now) }
+                InterventionNotifier.cancel(app, id)
+                SensorWorker.enqueue(app)
+                return
+            }
             // "Applied — undo": Undo takes the change back and costs that person their trust; Keep is a yes.
             if (id.startsWith("applied:")) {
                 val rowId = id.removePrefix("applied:").toLongOrNull()

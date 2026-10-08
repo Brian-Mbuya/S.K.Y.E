@@ -112,7 +112,7 @@ object SelfHealing {
             newestNight = runCatching { store.healthSnapshot.first()?.nights?.maxOfOrNull { it.date } }.getOrNull(),
             today = java.time.LocalDate.now(),
             updateOutcome = runCatching { container.updates.state.value.report?.outcome?.name }.getOrNull(),
-            updateCheckedAt = runCatching { container.updates.state.value.report?.lastCheckMillis }.getOrNull(),
+            updateCheckedAt = runCatching { container.updates.state.value.report?.lastCheckMillis ?: container.updates.lastOkAt }.getOrNull(),
             watchDialledAt = container.watch.dialledAt,
         )
     }

@@ -50,7 +50,7 @@ object Telemetry {
             val phone =
                 listOfNotNull(
                     ctx.battery?.let { "${it.pct}%${if (it.charging) " charging" else ""}" },
-                    ctx.screenOnMinutes?.let { "screen ${it / 60}h${"%02d".format(it % 60)} today" },
+                    ctx.device.screenTodayMinutes?.let { "screen ${it / 60}h${"%02d".format(it % 60)} today" },
                 )
             if (phone.isNotEmpty()) add(Reading("PHONE", phone.joinToString(" · ")))
             ctx.money?.let { m ->

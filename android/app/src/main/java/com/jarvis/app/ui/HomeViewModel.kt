@@ -45,7 +45,9 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 /** One line on a timeline: a task that ticks, or a commitment that does not. */
@@ -246,7 +248,22 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             // Opening the app is a moment to look over the machinery too (§20).
             com.jarvis.app.sensors.SelfHealing.run(container.appContext, container, com.jarvis.app.sensors.SelfHealing.FROM_APP)
             refresh(now)
+            healthWhileSeen(now)
         }
+    }
+
+    /**
+     * Health Connect, read while he is looking (2026-10-08). On his Tecno the "AutoStart limit" refuses to start
+     * Health Connect's service for an app in the background, so the worker's half-hourly read failed all day and
+     * steps and sleep went missing; with the launcher in front the bind is allowed.
+     */
+    private suspend fun healthWhileSeen(now: ZonedDateTime) {
+        val store = container.sensors
+        val last = runCatching { store.healthSnapshot.first()?.at }.getOrNull()
+        if (last != null && System.currentTimeMillis() - last < 15 * 60_000L) return
+        val snap = withContext(Dispatchers.IO) { runCatching { com.jarvis.app.sensors.HealthConnect.read(container.appContext, now.zone, now.toInstant()) }.getOrNull() } ?: return
+        store.setHealthSnapshot(snap)
+        readAndRender(ZonedDateTime.now())
     }
 
     /** A tap on a SYSTEMS line the watchdog raised: look again, and try what can be tried. */

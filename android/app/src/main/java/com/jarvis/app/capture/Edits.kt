@@ -14,8 +14,12 @@ object Edits {
         /** Delete a task: [needle] its words, empty for "that task" (the last one he made). */
         data class DeleteTask(val needle: String) : Edit
 
-        /** Move a reminder: [needle] its words (empty: the next one), to [time] on [date] (null: same day). */
-        data class MoveReminder(val needle: String, val time: LocalTime, val date: LocalDate?) : Edit
+        /**
+         * Move a reminder: [needle] its words (empty: the next one), to [time] on [date] (null: the same day / the
+         * same time). [fromDate] and [fromTime] say which one when he names it by when it is ("tomorrow's game that's
+         * at 1:30pm", 2026-10-08).
+         */
+        data class MoveReminder(val needle: String, val time: LocalTime?, val date: LocalDate?, val fromDate: LocalDate? = null, val fromTime: LocalTime? = null) : Edit
 
         /** Not today: [what] is a plan block's key ("revision", "gym"), or null for the next flexible block. */
         data class NotToday(val what: String?) : Edit
@@ -80,12 +84,23 @@ object Edits {
             return Edit.NotToday(BLOCKS[word] ?: "word:$word")
         }
         MOVE.find(low)?.let { m ->
-            val target = NOISE.replace(m.groupValues[1], " ").replace(Regex("""\s+"""), " ").trim()
+            val said = m.groupValues[1]
+            // Which one, by when it is now: "tomorrow's game that's at 1:30pm".
+            val from = CaptureParser.parse(said.replace(Regex("""(\w)'s\b"""), "$1"), today)
+            val target =
+                NOISE.replace(said, " ")
+                    .replace(Regex("""\b(today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)'?s?\b"""), " ")
+                    .replace(Regex("""\b(that'?s|that is|which is|at|on|for)\b"""), " ")
+                    .replace(Regex("""\b\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?\b"""), " ")
+                    .replace(Regex("""(?<![a-z])'s\b"""), " ")
+                    .replace(Regex("""\s+"""), " ")
+                    .trim()
             val to = m.groupValues[2]
-            // The new time, read the way a capture is: "6" alone is "at 6".
+            // The new time, read the way a capture is: "6" alone is "at 6"; "today" alone keeps the time.
             val p = CaptureParser.parse(if (Regex("""^\d{1,2}$""").matches(to.trim())) "at $to" else to, today) ?: return null
-            val time = p.time ?: return null
-            return Edit.MoveReminder(target, time, p.date)
+            val date = p.date ?: if (Regex("""\btoday\b|\btonight\b""").containsMatchIn(to)) today else null
+            if (p.time == null && date == null) return null
+            return Edit.MoveReminder(target, p.time, date, fromDate = from?.date?.takeIf { Regex("""\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)""").containsMatchIn(said) }, fromTime = from?.time)
         }
         return null
     }

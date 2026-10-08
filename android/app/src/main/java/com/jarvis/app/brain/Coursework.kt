@@ -47,7 +47,8 @@ data class Coursework(
 
 object CourseworkBook {
     /** "COSC 435 — CAT 1 (individual)": a unit, a dash, and what the work is. */
-    private val TITLE = Regex("""^\s*([A-Za-z]{3,4})\s?-?\s?(\d{3})\s*[—–-]\s*(.+)$""")
+    // The dash is optional (2026-10-08): "COSC 464 CAT/test Tuesday", filed by the change reader, is coursework too.
+    private val TITLE = Regex("""^\s*([A-Za-z]{3,4})\s?-?\s?(\d{3})\s*(?:[—–-]\s*)?(.+)$""")
     private val WORK = Regex("""\b(cat\s?\d?|test|assignment|project|group|presentation|report|lab|practical|prototype|essay|proposal|write-?up|coursework)\b""")
     private val MARKS = Regex("""\b(\d{1,3})\s?(?:marks|%)""")
     private val CAT_NUMBER = Regex("""\bcat\s?(\d)\b""")

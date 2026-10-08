@@ -313,7 +313,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             ).let { items ->
                 // "Not today" takes today's block off; the routine itself is untouched (repair notes S).
                 val off = runCatching { NotToday.keys(appContext, today) }.getOrDefault(emptySet())
-                if (off.isEmpty()) items else items.filterNot { it.key in off }
+                // What he took from the suggestions today ([DayOptimizer]) is in his day like any block.
+                val picks = runCatching { DayOptimizer.asItems(DayOptimizer.picks(appContext, today), now.zone) }.getOrDefault(emptyList())
+                (if (off.isEmpty()) items else items.filterNot { it.key in off }) + picks
             }
         // Recovery (§8): a flexible block that slipped past reschedules around the
         // fixed classes, and the move explains itself. Gym keeps its own cycle.
@@ -828,7 +830,17 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val ctx =
             context(now, sig, com, inputs, day, money, cls, said, read, ahead, drainHistory, knownSockets, nags)
                 .copy(situation = situation.copy(assessment = read.assessment, nextPlace = ahead.nextPlace?.place, nextActivity = ahead.nextActivity?.token))
-        return withWeek(ctx, now, com, inputs, money, cls, said, ahead)
+        return withSuggestions(withWeek(ctx, now, com, inputs, money, cls, said, ahead), now)
+    }
+
+    /** The free time, offered a use ([DayOptimizer]); the first, as it comes up, said once ([InterventionEngine.forSuggestion]). */
+    private suspend fun withSuggestions(ctx: JarvisContext, now: ZonedDateTime): JarvisContext {
+        val weather = runCatching { com.jarvis.app.ai.WeatherBook.cached(appContext) }.getOrNull()
+        val errands = runCatching { container.database.errandDao().open() }.getOrDefault(emptyList()).map { it.title to it.place?.removePrefix("LEAVE:") }
+        val decided = runCatching { DayOptimizer.decided(appContext, now.toLocalDate()) }.getOrDefault(emptySet())
+        val s = runCatching { DayOptimizer.suggest(ctx, extra = DayOptimizer.Inputs(steps = ctx.watch.stepsToday, rainNext3h = weather?.rainNext3h, errands = errands, decided = decided)) }.getOrDefault(emptyList())
+        val nudge = runCatching { InterventionEngine.forSuggestion(s.firstOrNull(), ctx) }.getOrNull()
+        return ctx.copy(suggestions = s, interventions = ctx.interventions + listOfNotNull(nudge))
     }
 
     private fun context(
