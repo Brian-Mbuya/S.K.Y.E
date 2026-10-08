@@ -836,7 +836,12 @@ class ContextEngine(private val container: AppContainer, private val appContext:
     /** The free time, offered a use ([DayOptimizer]); the first, as it comes up, said once ([InterventionEngine.forSuggestion]). */
     private suspend fun withSuggestions(ctx: JarvisContext, now: ZonedDateTime): JarvisContext {
         val weather = runCatching { com.jarvis.app.ai.WeatherBook.cached(appContext) }.getOrNull()
-        val errands = runCatching { container.database.errandDao().open() }.getOrDefault(emptyList()).map { it.title to it.place?.removePrefix("LEAVE:") }
+        // Only errands to go and do today: not "as I leave home" ones, not ones whose window opens tomorrow.
+        val endOfToday = now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant().toEpochMilli()
+        val errands =
+            runCatching { container.database.errandDao().open() }.getOrDefault(emptyList())
+                .filter { e -> e.place?.startsWith("LEAVE:") != true && !PlaceCapabilities.samePlace(e.place, "HOME") && (e.windowStart == null || e.windowStart < endOfToday) }
+                .map { it.title to it.place }
         val decided = runCatching { DayOptimizer.decided(appContext, now.toLocalDate()) }.getOrDefault(emptySet())
         val s = runCatching { DayOptimizer.suggest(ctx, extra = DayOptimizer.Inputs(steps = ctx.watch.stepsToday, rainNext3h = weather?.rainNext3h, errands = errands, decided = decided)) }.getOrDefault(emptyList())
         val nudge = runCatching { InterventionEngine.forSuggestion(s.firstOrNull(), ctx) }.getOrNull()

@@ -372,7 +372,7 @@ object Headlines {
                 whenText = "until ${clock(live.end!!, now)}",
                 meta = meta(live, now),
                 consequence =
-                    listOf(if (live.kind == Commitment.Kind.ROUTINE) exerciseLine(live.exercises) else "", thenLine(rest, day, now))
+                    listOf(if (live.kind == Commitment.Kind.ROUTINE) exerciseLine(live.exercises) else "", thenLine(rest.take(1), day, now))
                         .filter { it.isNotBlank() }
                         .joinToString(" "),
                 live = true,
