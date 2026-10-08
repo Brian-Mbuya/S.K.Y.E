@@ -211,6 +211,8 @@ data class Body(
     val heartRate: Int? = null,
     /** "4 min ago". */
     val heartAge: String = "",
+    /** "today 77–108 · 8 readings", from the watch's own pulse log. */
+    val heartDay: String = "",
     /** "6h10" last night. */
     val slept: String = "",
     /** "23:45 → 05:45" tonight. */
@@ -427,6 +429,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             steps = ctx.watch.stepsToday,
             heartRate = ctx.watch.heartRate,
             heartAge = hrAt?.let { val m = (nowMs - it) / 60_000L; if (m < 1) "now" else if (m < 60) "$m min ago" else "${m / 60} h ago" }.orEmpty(),
+            heartDay = runCatching { container.watch.pulseLog() }.getOrDefault(emptyList()).map { it.second }.takeIf { it.isNotEmpty() }?.let { "today ${it.min()}–${it.max()} · ${it.size} readings" }.orEmpty(),
             slept = ctx.sleepNights.lastOrNull()?.let { hm(it.minutes) }.orEmpty(),
             tonight = sleep?.let { s -> s.start.format(DateTimeFormatter.ofPattern("HH:mm")) + (s.end?.let { " → " + it.format(DateTimeFormatter.ofPattern("HH:mm")) } ?: "") }.orEmpty(),
             watchLinked = container.watch.linked,

@@ -1594,7 +1594,7 @@ private fun BodyPage(state: HomeUiState, actions: HomeActions) {
     Spacer(Modifier.height(12.dp))
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         StatTile("STEPS", b.steps?.let { "%,d".format(it) } ?: "—", "of %,d".format(b.stepsGoal), PageTint.Body, Modifier.weight(1f).fillMaxHeight(), progress = b.steps?.let { it.toFloat() / b.stepsGoal })
-        StatTile("PULSE", b.heartRate?.let { "♥ $it" } ?: "—", b.heartAge.ifBlank { "tap to measure" }, Color(0xFFFF5C7A), Modifier.weight(1f).fillMaxHeight(), onClick = actions.pulse)
+        StatTile("PULSE", b.heartRate?.let { "♥ $it" } ?: "—", listOf(b.heartAge, b.heartDay).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "tap to measure" }, Color(0xFFFF5C7A), Modifier.weight(1f).fillMaxHeight(), onClick = actions.pulse)
     }
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
