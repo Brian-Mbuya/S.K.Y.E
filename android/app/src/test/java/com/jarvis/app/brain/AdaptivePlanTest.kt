@@ -25,8 +25,8 @@ class AdaptivePlanTest {
         val revision = out.first { it.key == "revision" }
         assertEquals(at(16, 0), revision.start) // pushed past the 13:00–16:00 class
         assertEquals(1, moves.size)
-        assertTrue(revision.note!!, revision.note!!.contains("moved to 16:00"))
-        assertTrue(revision.note!!, revision.note!!.contains("09:00 window passed"))
+        assertTrue(revision.note!!, revision.note!!.contains("moved from 09:00"))
+        // Short since 2026-10-08: where it came from; the class is said only because it shaped the move.
         assertTrue(revision.note!!, revision.note!!.contains("afternoon is class"))
     }
 

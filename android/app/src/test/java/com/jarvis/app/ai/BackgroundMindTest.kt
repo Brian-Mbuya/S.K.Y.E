@@ -38,6 +38,21 @@ class BackgroundMindTest {
     }
 
     @Test
+    fun `the rules decide what they are sure of and hand the model only the rest`() {
+        val slots = listOf("COSC 434" to 0, "COSC 451" to 4, "COSC 472" to 1, "COSC 435" to 2).map { (u, d) -> CachedSlot(u, "c", u, u, d, "13:00", "16:00", "BSL303", "Africa/Nairobi") }
+        val at = now.toInstant().toEpochMilli()
+        fun line(text: String, group: Boolean = true) = HeardMessage(text.hashCode().toString(), "c", if (group) "EB1/CS/23" else "Kevin", "Kevin", text, at, group, "FYI", "")
+        assertEquals(listOf("cancel"), MessageMind.candidates(line("472 imeahirishwa hadi wiki ijayo"), slots))
+        assertEquals(listOf("venue"), MessageMind.candidates(line("Tomorrow's 435 class will be in the new lab"), slots))
+        assertEquals(listOf("move"), MessageMind.candidates(line("COSC 451 practical moved to 9am Friday"), slots))
+        assertEquals(listOf("task"), MessageMind.candidates(line("Brian check the repo and fix the login bug"), slots))
+        assertEquals(listOf("event", "fyi"), MessageMind.candidates(line("Webinar on cloud careers tomorrow 6pm via Zoom"), slots))
+        assertEquals(listOf("ask", "fyi", "noise"), MessageMind.candidates(line("Uko wapi bro?", group = false), slots))
+        assertEquals("15:00", MessageMind.reading("move", line("The 1pm 434 class is now at 3pm"), slots, zone).time)
+        assertEquals("event", MessageMind.label("I think it is a meeting"))
+    }
+
+    @Test
     fun `only unplaced lines that say something, not yet read, are waiting`() {
         val at = now.toInstant().toEpochMilli()
         val msgs =

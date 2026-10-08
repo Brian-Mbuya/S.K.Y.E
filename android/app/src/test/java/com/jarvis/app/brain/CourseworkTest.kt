@@ -82,7 +82,7 @@ class CourseworkTest {
     @Test
     fun `revision aims at the coursework when no dated assessment is near`() {
         val open = CourseworkBook.open(listOf(cat435, cat434), emptyList(), today)
-        assertEquals("COSC 435 CAT 1 (individual) (no due date yet)", CourseworkBook.focus(open, now))
+        assertEquals("COSC 435 CAT 1", CourseworkBook.focus(open, now))
     }
 
     @Test
