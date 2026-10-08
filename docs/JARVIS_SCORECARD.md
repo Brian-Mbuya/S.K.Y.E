@@ -95,9 +95,10 @@ Weighted toward what he uses daily, that is roughly **35%**. The gap is not sens
    (`model_profile p4`, docs/TESLA_P4.md). Point the message reader at it (already the
    first reader); add an hourly "plan review" that reads the day's messages + plan and
    proposes changes. Phone stays primary and works without it.
-2. **Voice (≈ +5%).** Android's on-device SpeechRecognizer + TTS on the drawer and the
-   watch's find-phone button: ask out loud, hear the straight answer. With the Dell
-   reachable, open questions go to the P4 model with the Briefing as context.
+2. **Voice (≈ +5%) — first step shipped in OTA 346.** The drawer's mic opens the phone's own
+   recogniser; what he says goes down the typed path and the answer is spoken back
+   (`ai/Voice`, `Speaker`). Next: the watch's find-phone button as push-to-talk, and open
+   questions to the P4 model with the Briefing as context when the Dell is reachable.
 3. **Watch health (≈ +4%).** The watch keeps a 5-minute pulse log and its own sleep; Jarvis
    now asks for them hourly and logs the replies to learn their layout. Then: resting pulse
    trend, sleep debt from the watch itself, SpO2 at night, "you look run down" before an exam.
@@ -106,9 +107,10 @@ Weighted toward what he uses daily, that is roughly **35%**. The gap is not sens
    answer, and the Dell itself cannot reach the watch over BLE ("Unreachable") while the phone
    holds that side. One owner only: remove the watch from the Dell's Bluetooth and the phone
    relinks by itself (start-up relink race and rediscovery fixed in OTA 339–342).
-4. **Act, with undo (≈ +3%).** Auto-accept what the rules are sure of (the rep's bare
-   lines, a sender who is always right), auto-reply "in class till 16:00", silence and
-   un-silence by the real class — each reversible from the card.
+4. **Act, with undo (≈ +3%) — class changes shipped in OTA 346.** A class change from someone
+   whose every earlier word he accepted (3+, none ignored) is applied at once and said as
+   "Applied: … Undo" (`brain/Trust`); one undo and that person is back to cards. Next:
+   auto-reply "in class till 16:00", and the same trust for event organisers he always adds.
 5. **Phone limits, worked around.** Transsion's "AutoStart limit" blocked Jarvis's
    update broadcast this morning: allowing Jarvis under Phone Master → Auto-start keeps
    alarms re-armed after every update. Being the launcher already keeps it alive.
