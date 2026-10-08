@@ -9,7 +9,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.TextStyle
@@ -76,13 +75,6 @@ object JarvisType {
     val Data: FontFamily = FontFamily(Font(R.font.share_tech_mono_regular, FontWeight.Normal))
 }
 
-/** Spacing and radii, in one place, so screens stop inventing their own. */
-object JarvisSpacing {
-    val Screen = 18.dp
-    val Gap = 8.dp
-    val CardPadding = 14.dp
-    val SectionTop = 22.dp
-}
 
 /**
  * The crosshair brackets — drawn just inside the bounds. Kept from v6 for the
@@ -125,12 +117,6 @@ fun Modifier.dotMatrix(color: Color = Color(0x12FF7A1A), step: Dp = 14.dp, radiu
         }
         val width = radius.toPx() * 2
         onDrawBehind { drawPoints(points, PointMode.Points, color, strokeWidth = width, cap = StrokeCap.Round) }
-    }
-
-/** A dashed hairline — for what might happen (a proposal), not what will. */
-fun Modifier.dashedTop(color: Color): Modifier =
-    this.drawBehind {
-        drawLine(color, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
     }
 
 private val DarkScheme =

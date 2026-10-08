@@ -214,10 +214,15 @@ object ScheduleEngine {
         val from = departurePlace ?: place?.takeIf { it.uppercase() in AWAY || PlaceAreas.onCampus(it) } ?: "HOME"
         // On campus the trip is a walk to the room — by the map once the room is
         // learned, ten minutes until then. From off campus, his own trips.
+        // An online class is joined from wherever he is: no trip, no margin, never "missed" for
+        // not being in a room (repair notes M4, 2026-10-08).
+        val online = Links.online(slot.venue)
         val travel =
-            if (PlaceAreas.onCampus(from)) VenueBook.walk(room, fix, from, spots, nowMs)
+            if (online) TravelEstimate(0, 0, "online")
+            else if (PlaceAreas.onCampus(from)) VenueBook.walk(room, fix, from, spots, nowMs)
             else TravelTimeEstimator.estimate(travelHistory, from, CLASS_DESTINATION, slot.start, priors)
-        val leaveAt = slot.start.minusMinutes((travel.minutes + MARGIN_MINUTES).toLong())
+        val margin = if (online) 0 else MARGIN_MINUTES
+        val leaveAt = slot.start.minusMinutes((travel.minutes + margin).toLong())
         // A habitual late start brings the heads-up forward; the leave time stays the plan.
         val prepareAt = leaveAt.minusMinutes((prepareMinutes + Forecasts.slipMinutes(habit, travel.minutes, MARGIN_MINUTES)).toLong())
         // In the room: a sharp fix inside the learned room, or a lecture hall he named.
@@ -230,6 +235,7 @@ object ScheduleEngine {
             when {
                 response == "skipped" -> ClassState.SKIPPED
                 !now.isBefore(slot.end) -> ClassState.DONE
+                online -> if (!now.isBefore(slot.start)) ClassState.IN_CLASS else if (now.isBefore(prepareAt)) ClassState.UPCOMING else ClassState.PREPARE
                 !now.isBefore(slot.start) ->
                     when {
                         inRoom || response == "arrived" -> ClassState.IN_CLASS
@@ -255,7 +261,7 @@ object ScheduleEngine {
             destination = CLASS_DESTINATION,
             prepareMinutes = prepareMinutes,
             travel = travel,
-            marginMinutes = MARGIN_MINUTES,
+            marginMinutes = margin,
             departurePlace = from,
             state = state,
             habit = habit,

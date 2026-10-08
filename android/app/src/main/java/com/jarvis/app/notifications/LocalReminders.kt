@@ -27,9 +27,6 @@ import java.util.UUID
 object LocalReminders {
     private const val TAG = "JarvisReminders"
 
-    /** The link riding in a reminder's words, for the alarm's Join button. See [com.jarvis.app.brain.Links]. */
-    fun linkIn(vararg texts: String?): String? = com.jarvis.app.brain.Links.find(*texts)
-
     /** The words without the link, for the screen and the watch. */
     fun displayTitle(title: String): String = com.jarvis.app.brain.Links.strip(title)
 

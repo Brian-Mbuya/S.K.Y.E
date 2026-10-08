@@ -60,12 +60,6 @@ class OnPhoneModel(private val context: Context, private val scope: CoroutineSco
             }
         }
 
-    /** Start loading now (he has begun typing), so the first answer doesn't pay for the load. */
-    fun warm() {
-        if (engine != null || !present || lock.isLocked) return
-        scope.launch { runCatching { use { } } }
-    }
-
     /** A conversation on [e] with [config], closed after [block]. */
     suspend fun <T> converse(config: ConversationConfig, block: suspend (Conversation) -> T): T =
         use { e -> e.createConversation(config).use { c -> block(c) } }

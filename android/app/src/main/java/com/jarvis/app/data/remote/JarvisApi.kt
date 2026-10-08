@@ -6,7 +6,6 @@ import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.Multipart
-import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Part
@@ -58,13 +57,6 @@ interface JarvisApi {
         @Header("Authorization") auth: String,
         @Path("id") id: String,
     ): retrofit2.Response<Unit>
-
-    /** Undo a completion. Idempotent, so a retry is safe. */
-    @POST("tasks/{id}/reopen")
-    suspend fun reopenTask(
-        @Header("Authorization") auth: String,
-        @Path("id") id: String,
-    ): TaskDto
 
     // --- commitments: the timetable and deadlines ------------------------------------
     @GET("academics/onboarding")
@@ -131,13 +123,6 @@ interface JarvisApi {
         @Body body: ReminderCreate,
     ): ReminderDto
 
-    @PATCH("reminders/{id}")
-    suspend fun updateReminder(
-        @Header("Authorization") auth: String,
-        @Path("id") id: String,
-        @Body body: ReminderUpdate,
-    ): ReminderDto
-
     @DELETE("reminders/{id}")
     suspend fun deleteReminder(
         @Header("Authorization") auth: String,
@@ -159,12 +144,6 @@ interface JarvisApi {
         @Header("Authorization") auth: String,
         @Body body: ConsentIn,
     ): ConsentRowDto
-
-    @GET("learning/log")
-    suspend fun learningLog(
-        @Header("Authorization") auth: String,
-        @Query("limit") limit: Int = 30,
-    ): List<LearningLogDto>
 
     /** The thresholds the gates run on — quiet hours, the daily cap. Read-only here. */
     @GET("learning/stats")
@@ -205,10 +184,6 @@ interface JarvisApi {
         @Header("Authorization") auth: String,
         @Body body: DecisionsBatchIn,
     ): DecisionsBatchOut
-
-    /** What he has and what went out this week, from the parsed M-Pesa ledger. */
-    @GET("finance/summary")
-    suspend fun financeSummary(@Header("Authorization") auth: String): FinanceSummaryDto
 
     /** Today's messages a rule found worth a line, with the capture each suggests. */
     @GET("messages/important")

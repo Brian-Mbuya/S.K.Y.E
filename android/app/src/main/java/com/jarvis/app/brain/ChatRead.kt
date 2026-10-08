@@ -75,7 +75,9 @@ object ChatRead {
     const val MEETING_WINDOW_MIN = 120L
 
     private val MEET = Regex("""\b(meeting|meet|meetup|session|call|discussion|mkutano|tukutane|tuonane|kukutana)\b""")
-    private val ANNOUNCE = Regex("""\b(reminder|we are meeting|we're meeting|we will meet|we'll meet|meeting (?:is|will be|starts?|at)|meet at)\b""")
+    private val PLATFORM = Regex("""\b(?:google\s+meet|gmeet)\b|meet\.google\.com\S*""")
+    private const val YES_MAX_CHARS = 160
+    private val ANNOUNCE =Regex("""\b(reminder|we are meeting|we're meeting|we will meet|we'll meet|meeting (?:is|will be|starts?|at)|meet at)\b""")
     private val AGREE =
         Regex("""(?:^|[\s,.!])(ok|okay|sawa|poa|cool|that works|works|agreed|agree|yes|yeah|yep|yup|sure|fine|perfect|good idea|see you(?: all)?(?: then)?|i'?ll be there|tuonane|it'?s time|done)(?:$|[\s,.!])|[👍👌✅💯]""")
     private val ONLINE = Regex("""\b(online|zoom|google meet|gmeet|teams|virtual)\b|meet\.google\.com|zoom\.us""")
@@ -101,7 +103,7 @@ object ChatRead {
         if (!line.group) return null
         val low = line.text.lowercase(Locale.ROOT)
         val sent = sentAt(line, now)
-        if (MEET.containsMatchIn(low) && ANNOUNCE.containsMatchIn(low) && !MessageReader.isQuestion(line.text)) {
+        if (MEET.containsMatchIn(low.replace(PLATFORM, " ")) && ANNOUNCE.containsMatchIn(low) && !MessageReader.isQuestion(line.text)) {
             clock(line.text, sent)?.let { t ->
                 val at = dayOf(listOf(line.text), sent.toLocalDate()).atTime(t)
                 if (at.isAfter(now.toLocalDateTime())) return agreed(line, listOf(line), units, at)
@@ -111,12 +113,15 @@ object ChatRead {
             (history.filter { it.convo == line.convo && it.at <= line.at && line.at - it.at <= MEETING_WINDOW_MIN * 60_000L } + line)
                 .distinctBy { it.at to it.text }
                 .sortedBy { it.at }
-        val start = window.indexOfFirst { MEET.containsMatchIn(it.text.lowercase(Locale.ROOT)) }
+        // "Google Meet" is where, not a proposal to meet (2026-10-08: a club's game-night poster on Meet,
+        // then their installation poster with a ✅ in it, became "Rotaract meeting (online)").
+        val start = window.indexOfFirst { MEET.containsMatchIn(it.text.lowercase(Locale.ROOT).replace(PLATFORM, " ")) }
         if (start < 0) return null
         val thread = window.drop(start)
         val proposal = thread.first()
         val timed = thread.mapNotNull { l -> clock(l.text, sentAt(l, now))?.let { l to it } }.lastOrNull() ?: return null
-        fun yes(l: MessageReader.Line) = l !== proposal && AGREE.containsMatchIn(" ${l.text.lowercase(Locale.ROOT)} ") && !MessageReader.isQuestion(l.text)
+        // A yes is a short reply, not a poster that happens to hold a ✅.
+        fun yes(l: MessageReader.Line) = l !== proposal && l.text.length <= YES_MAX_CHARS && AGREE.containsMatchIn(" ${l.text.lowercase(Locale.ROOT)} ") && !MessageReader.isQuestion(l.text)
         val saidYes = thread.any(::yes)
         val completes = line === timed.first || yes(line)
         if (!saidYes || !completes) return null
@@ -154,7 +159,8 @@ object ChatRead {
     private val ASKING = Regex("""\b(kindly|please|pls|plz|help|can you|could you|would you|will you|unaeza|naomba|saidia|tusaidie|tuguide)\b""")
     /** …or an order straight after his name: "@Brian set up the repo", "Brian, add us". */
     private val ORDER = Regex("""^(set ?up|add|send|share|create|make|fix|check|review|push|upload|guide|post|finish|update|merge|deploy|install|look)\b""")
-    private val THANKS = Regex("""^\s*(thanks|thank you|thx|asante)\b""")
+    private const val LONG_POST = 240
+    private val THANKS =Regex("""^\s*(thanks|thank you|thx|asante)\b""")
     /** WhatsApp wraps a mention in isolate marks: "@⁨Brian⁩". */
     private val ISOLATES = Regex("[⁦-⁩]")
     /** "~ Msoo: …" — a sender left in the words (a line kept before WhatsApp's labels were read right). */
@@ -174,8 +180,14 @@ object ChatRead {
         val afterName =
             names.firstNotNullOfOrNull { n -> Regex("""@?\b${Regex.escape(n)}\b[\s,:!.-]*""").find(low)?.let { low.substring(it.range.last + 1) } }.orEmpty()
         if (!ASKING.containsMatchIn(low) && !ORDER.containsMatchIn(afterName)) return null
+        // In a long post, the ask is the line that names him, not the whole post (2026-10-08: the GDG
+        // "TEAM ALERTS" schedule named him in one line, "…team up with @Brian to support backend/frontend").
+        val about =
+            if (text.length <= LONG_POST) text
+            else text.split(Regex("""\n+|(?<=[.!?])\s+""")).firstOrNull { MessageReader.addressesHim(it, names) } ?: text
+        if (about !== text && !ASKING.containsMatchIn(about.lowercase(Locale.ROOT)) && !Regex("""(?i)\b(to|will|must|should|need|needs)\b""").containsMatchIn(about)) return null
         val ask =
-            text
+            about
                 .replace(Regex("""@\S+"""), " ")
                 .replace(Regex("""(?i)\b(${names.joinToString("|") { Regex.escape(it) }})\b,?"""), " ")
                 .replace(Regex("""(?i)\b(kindly|please|pls|plz)\b"""), " ")

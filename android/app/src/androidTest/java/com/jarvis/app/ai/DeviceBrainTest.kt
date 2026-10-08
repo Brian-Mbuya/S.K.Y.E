@@ -6,62 +6,64 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.jarvis.app.JarvisApp
+import com.jarvis.app.data.local.HeardMessage
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The on-phone brain on the phone itself (2026-10-07): loads the model the debug app holds
- * and times a turn. Runs in `com.jarvis.app.debug`, never his Jarvis. Skipped when the model
- * file is not on the phone (`adb push` it to the debug app's files/models first).
+ * The on-phone model doing its one job on the phone itself (2026-10-08): reading the message lines
+ * the rules could not place, in the background ([MessageMind]). Runs in `com.jarvis.app.debug`,
+ * never his Jarvis. Skipped when the model file is not on the phone (`adb push` it to the debug
+ * app's files/models first). The lines are made up in the shape of his groups; his own messages
+ * never leave his phone or go in the repo.
  */
 @RunWith(AndroidJUnit4::class)
 class DeviceBrainTest {
     private val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as JarvisApp
 
+    private data class Case(val chat: String, val sender: String, val text: String, val kinds: Set<String>)
+
+    private val cases =
+        listOf(
+            // None of these is one of the prompt's own examples: what is measured is reading, not recall.
+            Case("EB1/CS/23", "Isaac", "Guys the 434 lecturer says we meet at 2 instead of 1 tomorrow", setOf("move")),
+            Case("EB1/CS/23", "Silvia", "Hakuna lec ya 472 leo", setOf("cancel")),
+            Case("EB1/CS/23", "Kevin", "435 class has been shifted to LT 2", setOf("venue")),
+            Case("GDG Core Team 26/27", "Kelvin", "Join the AI/ML track kickoff tonight 8:30pm", setOf("event")),
+            Case("COSC 434 Group 7", "Ann", "Mbuya please send me the report by tomorrow", setOf("task", "ask")),
+            Case("Kevin", "Kevin", "Uko wapi bro?", setOf("ask")),
+            Case("EB1/CS/23", "Davis", "Happy birthday Kevin 🎉🎉", setOf("noise", "fyi")),
+            Case("EB1/CS/23", "Silvia", "The lecturer uploaded the CAT results", setOf("fyi")),
+            Case("Rotaract Chuka", "Secretary", "Installation dinner Saturday 6pm at Chuka hotel", setOf("event")),
+            Case("EB1/CS/23", "Osborne", "COSC 451 practical moved to 9am Friday", setOf("move")),
+        )
+
     @Test
-    fun aRealSizedBriefingIsAnsweredOnThePhone(): Unit = runBlocking {
+    fun messagesTheRulesCannotPlaceAreReadInTheBackground(): Unit = runBlocking {
         val model = app.container.brainModel
         assumeTrue("no model on the phone", model.present)
-        val briefing =
-            """
-            Now: Wed 7 Oct, 09:05. He is at home. Jarvis reads him as resting, available. Phone battery 64%. Screen on 41 min today.
-            Next class: COSC 428 today at 10:00 in SRP B01C; leave by 09:40 (10 min walk).
-            Plan for today (and reminders):
-            - 09:00 Revision — COSC 435 CAT 1 (individual)
-            - 10:00 COSC 428 (lecture hall)
-            - 13:00 COSC 435 (lecture hall)
-            - 16:00 COSC 464 (lecture hall)
-            - 19:00 Rotaract (BSR 302)
-            - 21:15 Supper
-            - 23:45 Sleep
-            - reminder Thu 19:50: Group meeting (online) at 20:00
-            Deadlines and coursework:
-            - COSC 435 — CAT 1 (individual) (no due date)
-            - COSC 464 CAT/test Tuesday
-            Open tasks:
-            - how to send money to my kcb account
-            Body: 7759 steps today, sleep: Tue 7 Oct 02:10-08:20 (6h10m), planned wake 06:30, planned bed 23:45.
-            Money: M-Pesa balance KSh 616, spent today KSh 0 of 200, this week KSh 2492 of 1500.
-            What Jarvis has learned about him:
-            - likely next place: library (42% from 27 times)
-            - home → campus takes about 6 min
-            - He starts 5 of 6 planned gym sessions
-            - Revision is seen on 8 of 12 planned days
-            """.trimIndent()
+        val slots =
+            listOf(
+                com.jarvis.app.data.local.CachedSlot("a", "c", "COSC 434", "SE", 0, "13:00", "16:00", "SRP R403", "Africa/Nairobi"),
+                com.jarvis.app.data.local.CachedSlot("b", "c", "COSC 451", "AI", 4, "07:00", "10:00", "BSR401", "Africa/Nairobi"),
+                com.jarvis.app.data.local.CachedSlot("d", "c", "COSC 464", "Cyber", 2, "16:00", "18:00", "BSR 302", "Africa/Nairobi"),
+            )
+        var parsed = 0
+        var right = 0
         val t0 = System.currentTimeMillis()
-        val answer =
-            model.converse(ConversationConfig(systemInstruction = Contents.of("You are Jarvis, Brian's assistant on his phone. Answer in one or two short sentences.\n\n$briefing"))) { c ->
-                c.sendMessage("When should I leave for my next class, and am I over budget?", mapOf<String, Any>("enable_thinking" to false)).toString()
-            }
-        Log.i("JarvisBrainTest", "raw turn ${System.currentTimeMillis() - t0} ms (load included) on ${model.backend}: $answer")
-        val t1 = System.currentTimeMillis()
-        val again =
-            model.converse(ConversationConfig(systemInstruction = Contents.of("You are Jarvis, Brian's assistant on his phone. Answer in one or two short sentences.\n\n$briefing"))) { c ->
-                c.sendMessage("What's my plan for this evening?", mapOf<String, Any>("enable_thinking" to false)).toString()
-            }
-        Log.i("JarvisBrainTest", "warm turn ${System.currentTimeMillis() - t1} ms: $again")
+        for ((i, c) in cases.withIndex()) {
+            val m = HeardMessage("t$i", c.chat.lowercase(), c.chat, c.sender, c.text, System.currentTimeMillis() - 60_000, c.chat != c.sender, "FYI", "")
+            val t = System.currentTimeMillis()
+            val out = MessageMind.read(model, m, null, slots)
+            if (out != null) parsed++
+            if (out?.kind in c.kinds) right++
+            Log.i("JarvisMindTest", "${System.currentTimeMillis() - t} ms on ${model.backend}: '${c.text}' → ${out?.kind} ${out?.unit} ${out?.date} ${out?.time} (${out?.confidence}) want ${c.kinds}")
+        }
+        Log.i("JarvisMindTest", "read ${cases.size} lines in ${System.currentTimeMillis() - t0} ms: $parsed parsed, $right of ${cases.size} the right kind")
+        assertTrue("the model must answer in its JSON shape", parsed >= cases.size - 1)
     }
 
     /** Where the time goes on his phone: threads, and a short prompt against a long one. */
@@ -74,7 +76,6 @@ class DeviceBrainTest {
         val longSystem = "You are Jarvis. " + "Brian has a class at 10:00 in SRP B01C and leaves at 09:40. ".repeat(40)
         for (b in (args.getString("backends") ?: "cpu4").split(",")) {
             val backend = if (b == "gpu") com.google.ai.edge.litertlm.Backend.GPU() else com.google.ai.edge.litertlm.Backend.CPU(numOfThreads = b.removePrefix("cpu").toIntOrNull() ?: 4)
-            val threads = b
             val e = com.google.ai.edge.litertlm.Engine(com.google.ai.edge.litertlm.EngineConfig(modelPath = file.path, backend = backend, cacheDir = app.cacheDir.path))
             val tl = System.currentTimeMillis()
             try {
@@ -91,18 +92,8 @@ class DeviceBrainTest {
             }
             val short = time("You are Jarvis.", "Say hi in three words.")
             val long = time(longSystem, "When do I leave? Answer in five words.")
-            Log.i("JarvisBrainTest", "${file.name} $threads load=$load ms short=$short long=$long")
+            Log.i("JarvisBrainTest", "${file.name} $b load=$load ms short=$short long=$long")
             e.close()
-        }
-    }
-
-    @Test
-    fun theMindAnswersThroughTheSeam(): Unit = runBlocking {
-        assumeTrue("no model on the phone", app.container.brainModel.present)
-        for (q in listOf("who is the president of Kenya?", "remind me to call mum at 6pm today", "should I go to the gym this evening or revise?", "am I over budget this week?")) {
-            val t0 = System.currentTimeMillis()
-            val turn = app.container.mind.turn(q)
-            Log.i("JarvisBrainTest", "mind '$q' in ${System.currentTimeMillis() - t0} ms: ${turn.decision} → ${turn.result?.status} ${turn.result?.message}")
         }
     }
 }

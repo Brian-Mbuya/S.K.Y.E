@@ -58,7 +58,7 @@ object MessageIntake {
     private const val HISTORY_MS = 24 * 60 * 60_000L
 
     /** The names he answers to in a group — a question needs him only then. */
-    private val HIS_NAMES = setOf("brian", "mbuya")
+    val HIS_NAMES = setOf("brian", "mbuya")
 
     /** "EB1/CS/23: Silvia" and "EB1/CS/23" are one conversation. */
     fun conversation(title: String): String = title.substringBefore(':').trim().lowercase(Locale.ROOT)
@@ -162,6 +162,9 @@ object MessageIntake {
                     ref = event.ref
                     val p = ClassChangeIntake.propose(app, event.event, nowMs)
                     if (p.carded) done += event.summary else summary = p.line(today).also { notes += it }
+                    // A post can be an event and a job for him at once (2026-10-08: the GDG tracks schedule named
+                    // him to support two tracks); the job is a task as well as the event a card.
+                    if (forHim != null && addTaskOnce(app, forHim, "Asked in ${line.convoTitle}", "asked_of_him")) done += "For you: $forHim"
                 }
                 agreed != null -> {
                     kind = MessageReader.Kind.EVENT
@@ -199,7 +202,8 @@ object MessageIntake {
                     }
                 }
                 MessageReader.isQuestion(line.text) -> {
-                    val forHim = !line.group || MessageReader.addressesHim(line.text, HIS_NAMES)
+                    // His own line, echoed back by the notification ("You"), asks nothing of him.
+                    val forHim = (!line.group || MessageReader.addressesHim(line.text, HIS_NAMES)) && !line.convoTitle.equals("You", true) && !line.sender.equals("You", true)
                     kind = if (forHim) MessageReader.Kind.ASK else MessageReader.Kind.FYI
                     summary = if (forHim) "${line.sender ?: line.convoTitle} asked: ${line.text.trim().take(80)}" else ""
                 }
@@ -223,8 +227,10 @@ object MessageIntake {
             EventLog.record(db, EventType.MESSAGE_READ, id, mapOf("kind" to kind.name, "in" to line.convoTitle), at = nowMs)
             // What the rules could not place, but that clearly says something: the Dell's model reads it —
             // unless he keeps his messages on the phone (Settings → Privacy).
-            // The phone's own model reads it first, in the background (ai/MessageMind, 2026-10-08); the Dell only without one.
-            if (kind == MessageReader.Kind.FYI && MessageReader.hasSignal(line) && !container.brainModel.present && com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) {
+            // The Dell's model reads first — it is the stronger reader, and the P4's from 2026-10-08. The phone's
+            // own model (ai/MessageMind) takes what the Dell has not read after [MessageMind.DELL_FIRST_MS]:
+            // offline, asleep, or kept on the phone by his privacy setting.
+            if (kind == MessageReader.Kind.FYI && MessageReader.hasSignal(line) && com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) {
                 container.scope.launch { runCatching { askModel(app, heard, history, slots, units) } }
             }
         }

@@ -113,6 +113,11 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         tellDell(container, ctx, nowMs, policy.episodes)
         // The forecast for his town, refreshed hourly when online (the screen and the planner read it).
         runCatching { com.jarvis.app.ai.WeatherBook.fresh(applicationContext, ctx.fix?.lat, ctx.fix?.lon) }
+        // Fences round the places an errand waits on, so a short stop there still wakes the brain.
+        runCatching {
+            val errands = container.database.errandDao().open().filter { it.doneAt == null }
+            com.jarvis.app.places.Geofences.sync(applicationContext, container.sensors.spots.first() + container.sensors.learnedPlaces(), errands.map { it.place })
+        }
         // The on-phone model's job (2026-10-08): read, in the background, the lines the rules could not place.
         runCatching {
             val read = com.jarvis.app.ai.MessageMind.pass(app, ctx.battery?.pct, ctx.battery?.charging == true)

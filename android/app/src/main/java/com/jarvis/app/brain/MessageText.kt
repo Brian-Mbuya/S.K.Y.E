@@ -23,4 +23,78 @@ object MessageText {
             .replace(' ', ' ')
             .replace(MERIDIEM_GLUED) { it.value + " " }
             .replace(UNIT_GLUED) { it.value + " " }
+
+    // --- what a club's post calls its event (2026-10-08, from his own groups) --------------------
+
+    private val URL = Regex("""https?://\S+|\b\S+\.(?:com|org|net|dev|gle|ly)/\S*""")
+    /** A date or a clock in it: "Thurs, 8th Oct, 8PM EAT" is when, not what. */
+    private val WHEN = Regex("""(?i)\b\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)\b|\b\d{1,2}:\d{2}\b|\b\d{1,2}(?:st|nd|rd|th)\b|\b(?:mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)\b,""")
+    private val INFO_LINE =Regex("""^\s*(?:📍|📅|🗓|⏰|🕐|🕒|💰|🔗|📌|☎|📞|💻)""")
+    private val SYMBOLS = Regex("""[^\p{L}\p{N}\s&'’:!?.,/+()-]""")
+
+    /** Openers that announce rather than name: "HAPPENING THIS SATURDAY", "TONIGHT:", "GDG CHUKA:". */
+    private val MARKER =
+        Regex(
+            """(?i)^(?:happening\s+(?:this|today|tomorrow|tonight)(?:\s+\w+day)?|tonight|today|tomorrow|this\s+\w+day|reminder|weekly\s+\w+\s+alert|team\s+alerts?|alert|update|announcement|gdg\s+chuka|rotaract|calling\s+all\s+\w+|breaking|new)\s*[:!-]*\s*""",
+        )
+
+    /** A line or sentence that is never the event's name. */
+    private val NOT_A_NAME =
+        Regex(
+            """(?i)^(?:hi|hello|hey|dear|good\s+\w+|greetings|register|rsvp|join|link|date|time|venue|platform|kindly|please|click|tag|bring|come|why|how|what|when|where|who|have you|ever|want|are you|do you|did you|if you|we are|we're|you|your|this is|here|it'?s|let'?s|for|and|but|so|also|note|nb|ps|\d+[.)])\b|(?:lead|host|hosted by|speaker|facilitator|guest|moderator|by|with)\b\s*:|google\s+meet|zoom|just got|more fun|don'?t|your turn|get ready|for you\b|thanks|thank you|good night|regards|be blessed|see you""",
+        )
+
+    /** An event's own noun, with the words naming it: "Cyber Masterclass", "joint GAME NIGHT", "family meeting". */
+    private val EVENT_NOUN =
+        Regex(
+            """(?i)\b((?:[\p{L}\p{N}&'’]+\s+){0,3}?)(game night|masterclass|webinar|hackathon|workshop|bootcamp|meetup|fellowship|installation|career talk|tech talk|study sprint|kickoff|kick-off|induction|training|seminar|conference|summit|mentorship series|family meeting|general meeting|team meeting|prayer meeting)\b""",
+        )
+    private val FILLER = setOf("a", "an", "the", "our", "this", "that", "weekly", "joint", "another", "with", "for", "to", "of", "in", "at", "on", "back", "us", "we", "are", "is", "will", "have", "be", "and", "your", "next")
+
+    /**
+     * The name a club's post gives its event — "Inside the Recruiter's Mind", "Cybersecurity &
+     * Networking Kickoff", "Cyber Masterclass" — or null when it gives none worth saying. Read from
+     * the first lines: announcers ("HAPPENING THIS SATURDAY", "TONIGHT:"), greetings, questions, hype
+     * and the date/venue/link lines are passed over. Styled letters (𝗠𝘁) are read as plain ones.
+     */
+    fun headline(raw: String): String? {
+        val text = java.text.Normalizer.normalize(normalize(raw), java.text.Normalizer.Form.NFKC)
+        val lines = text.split('\n').map { it.replace(URL, " ").trim() }.filter { it.isNotBlank() }.take(6)
+        for (l in lines) {
+            // "📍 Starwoods Garden", "📅 Tuesday", "⏰ 8 PM": the where and when, never the what.
+            if (INFO_LINE.containsMatchIn(l)) continue
+            val line = l.replace(SYMBOLS, " ").replace(Regex("""\s+"""), " ").trim()
+            for (piece in line.split(Regex("""(?<=[!?])\s+|(?<=[a-z]{2}\.)\s+|\s[–|]\s"""))) {
+                var s = piece.trim()
+                repeat(3) { s = s.replace(MARKER, "").trim() }
+                if (s.endsWith("?") || NOT_A_NAME.containsMatchIn(s) || WHEN.containsMatchIn(s)) continue
+                s = s.trimEnd('!', '.', ',', ' ')
+                if (':' in s) {
+                    val left = s.substringBefore(':').trim()
+                    s = if (left.split(' ').size >= 2) left else s.replace(Regex("""\s*:\s*"""), ": ")
+                }
+                s = s.replace(Regex("""(?i)\s+(kicks? off|kicking off|is here|starts?|starting|begins?|is coming|coming to|has arrived|is back)\b.*$"""), "").trim()
+                s = s.replace(Regex("""(?i)\s+(today|tonight|tomorrow|this\s+(?:week|weekend|\w+day))$"""), "").trim()
+                val words = s.split(' ').filter { it.isNotBlank() }
+                val acronym = words.size == 1 && s.length in 3..8 && s == s.uppercase() && s.any { it.isLetter() }
+                // A name is written like one — Title Case or capitals — where hype is a sentence ("Mid-week plot sorted!").
+                val long = words.filter { w -> w.count { it.isLetter() } > 3 }
+                val titled = long.isNotEmpty() && long.count { it.first().isUpperCase() } * 2 >= long.size
+                if ((words.size in 2..8 && s.length <= 48 && titled) || acronym) return tidy(s)
+            }
+        }
+        EVENT_NOUN.find(text.replace(URL, " "))?.let { m ->
+            val lead = m.groupValues[1].trim().split(Regex("""\s+""")).filter { it.isNotBlank() }.dropWhile { it.lowercase() in FILLER }
+            return tidy((lead + m.groupValues[2]).joinToString(" "))
+        }
+        return null
+    }
+
+    /** "TECH TRACKS KICKOFF" → "Tech Tracks Kickoff"; "AI" and mixed case stay as written. */
+    private fun tidy(s: String): String {
+        if (' ' !in s && s.length <= 8) return s // "RYLA" stays RYLA
+        val loud = s.count { it.isUpperCase() } > s.count { it.isLowerCase() }
+        val out = if (!loud) s else s.split(' ').joinToString(" ") { w -> if (w.length <= 3 && w.all { !it.isLowerCase() }) w else w.lowercase().replaceFirstChar { it.uppercase() } }
+        return out.replaceFirstChar { it.uppercase() }.take(48)
+    }
 }

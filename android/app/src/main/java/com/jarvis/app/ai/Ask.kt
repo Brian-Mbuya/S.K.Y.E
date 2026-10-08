@@ -15,7 +15,8 @@ object Ask {
             """^(what|what's|whats|when|where|who|whom|whose|why|how|which|should|shall|can|could|would|will|do|does|did|is|are|am|was|were|have|has|tell me|explain|help|summari[sz]e|plan|optimi[sz]e|organi[sz]e|suggest|give me|show me|catch me up|any|jarvis|hey jarvis|ok jarvis|nisaidie|ni nini|niko na)\b""",
             RegexOption.IGNORE_CASE,
         )
-    private val REMEMBER = Regex("""^(?:jarvis[, ]+)?(?:please\s+)?remember(?:\s+that)?\s+(.{3,200})$""", RegexOption.IGNORE_CASE)
+    private val WHY_START = Regex("""^(why|how come)\b""", RegexOption.IGNORE_CASE)
+    private val REMEMBER =Regex("""^(?:jarvis[, ]+)?(?:please\s+)?remember(?:\s+that)?\s+(.{3,200})$""", RegexOption.IGNORE_CASE)
 
     /** "remember that I don't gym on Fridays" → "I don't gym on Fridays"; null for anything else. */
     fun remember(text: String): String? = REMEMBER.find(text.trim())?.groupValues?.get(1)?.trim()?.removeSuffix(".")
@@ -24,6 +25,8 @@ object Ask {
     fun isForBrain(text: String, capture: Capture?): Boolean {
         val t = text.trim()
         if (t.isEmpty()) return false
+        // "why wake me at 5:45" is a question about a time, never a new alarm.
+        if (WHY_START.containsMatchIn(t)) return true
         // What the parser pins down exactly stays with it: no model between him and his alarm.
         if (capture != null) {
             if (capture.kind == CaptureKind.REMINDER && capture.time != null && !t.endsWith("?")) return false

@@ -42,10 +42,6 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[tokenKey] = value }
     }
 
-    suspend fun setConversationId(value: String) {
-        context.dataStore.edit { it[conversationKey] = value }
-    }
-
     companion object {
         // The Dell's Tailscale name. A fresh install talks to the right
         // machine before anything is typed; the old node is an old node.

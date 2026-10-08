@@ -124,8 +124,8 @@ class AppContainer(context: Context) {
     val brainModel: com.jarvis.app.ai.OnPhoneModel by lazy { com.jarvis.app.ai.OnPhoneModel(appContext, scope) }
 
     /**
-     * The same seam with the on-phone model plugged in (2026-10-07): his questions and
-     * free-form asks. Commands still go to the rules first, and every act still goes through
+     * The same seam for his questions and free-form asks, answered on the phone by [com.jarvis.app.ai.Direct]
+     * (2026-10-08: no model on any path he waits on). Commands still go to the rules first, and every act still goes through
      * [executor]. [reasoning] stays model-free for the capture bar's ordinary saves.
      */
     val mind: com.jarvis.app.reasoning.Reasoning by lazy {
@@ -133,7 +133,7 @@ class AppContainer(context: Context) {
             context = { _ -> kotlinx.serialization.json.JsonObject(emptyMap()) },
             registry = com.jarvis.app.reasoning.JarvisTools,
             executor = executor,
-            provider = com.jarvis.app.ai.PhoneMind(appContext as com.jarvis.app.JarvisApp, brainModel) { executor },
+            provider = com.jarvis.app.ai.PhoneMind(appContext as com.jarvis.app.JarvisApp),
         )
     }
 

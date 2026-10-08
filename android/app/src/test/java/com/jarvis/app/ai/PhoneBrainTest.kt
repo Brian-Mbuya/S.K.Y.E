@@ -59,16 +59,6 @@ class PhoneBrainTest {
     }
 
     @Test
-    fun `a tool call written as text is still a tool call, read in his zone`() {
-        val text = "<tool>\n{\"name\": \"remind\", \"arguments\": {\"title\": \"Call Mum\", \"at\": \"2026-10-07T18:00:00\"}}\n</tool>"
-        val calls = PhoneMind.textCalls(text, now)
-        assertEquals(1, calls.size)
-        assertEquals("remind", calls[0].tool)
-        assertEquals("Call Mum", calls[0].args["title"])
-        assertEquals("2026-10-07T18:00+03:00", calls[0].args["at"])
-    }
-
-    @Test
     fun `the web is asked the subject, not the question`() {
         assertEquals("president of Kenya", PhoneMind.webQuery("who is the president of Kenya?"))
         assertEquals("photosynthesis", PhoneMind.webQuery("Jarvis, what is photosynthesis"))
@@ -76,11 +66,10 @@ class PhoneBrainTest {
     }
 
     @Test
-    fun `only the tools the words could want are shown`() {
-        assertTrue(PhoneMind.toolsFor("how was your day").isEmpty())
-        assertTrue("web_lookup" in PhoneMind.toolsFor("who is the president of Kenya"))
-        assertTrue("search_messages" in PhoneMind.toolsFor("what did Davis say in the group"))
-        assertTrue("add_task" in PhoneMind.toolsFor("I need to buy chocolate for Tess"))
+    fun `a question about what someone said searches his messages, not the web`() {
+        assertTrue(PhoneMind.MESSAGE_ASK.containsMatchIn("what did davis say in the group"))
+        assertTrue(PhoneMind.MESSAGE_ASK.containsMatchIn("any message from angie"))
+        assertFalse(PhoneMind.MESSAGE_ASK.containsMatchIn("who is the president of kenya"))
     }
 
     @Test

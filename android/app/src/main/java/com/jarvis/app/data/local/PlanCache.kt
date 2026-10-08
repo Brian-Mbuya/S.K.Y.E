@@ -61,20 +61,6 @@ interface PlanDao {
     @Query("DELETE FROM cached_plan_items WHERE planDate = :day")
     suspend fun clearDay(day: String)
 
-    /**
-     * Replace one day's blocks.
-     *
-     * Scoped to the day rather than the whole table: a block the server
-     * dropped must vanish, but yesterday's record is the only evidence of what
-     * was actually planned then, and a plan nobody kept cannot be explained
-     * afterwards.
-     */
-    @Transaction
-    suspend fun replaceDay(day: String, rows: List<CachedPlanItem>) {
-        clearDay(day)
-        putItems(rows)
-    }
-
     @Query("DELETE FROM cached_plan_items WHERE planDate < :day")
     suspend fun prune(day: String)
 
@@ -84,10 +70,4 @@ interface PlanDao {
     suspend fun putSemesters(rows: List<CachedSemester>)
 
     @Query("DELETE FROM cached_semesters") suspend fun clearSemesters()
-
-    @Transaction
-    suspend fun replaceSemesters(rows: List<CachedSemester>) {
-        clearSemesters()
-        putSemesters(rows)
-    }
 }

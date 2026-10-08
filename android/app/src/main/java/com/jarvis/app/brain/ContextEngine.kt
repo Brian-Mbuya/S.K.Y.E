@@ -208,7 +208,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val db = container.database
         val store = container.sensors
         val today = now.toLocalDate()
-        val routine = store.routine.first()
+        val routine = store.routine.first().copy(gymLearned = GymLearned.read(appContext))
         // A chore done lately is not planned again.
         val choreDone = runCatching { db.eventDao().ofType(EventType.CHORE_DONE, nowMs - 60L * 86_400_000L) }.getOrDefault(emptyList())
         val workouts = runCatching { db.workoutDao().recent(30) }.getOrDefault(emptyList())
@@ -321,7 +321,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val classesToday =
             runCatching { ScheduleEngine.today(com.todaySlots, now).map { it.start to it.end } }.getOrDefault(emptyList()) +
                 inputs.calendar.filter { it.busy && !it.allDay && it.start.toLocalDate() == today }.map { it.start to it.end }
-        val choreDoneKeys = inputs.choreDoneOn.filterValues { it == today }.keys.map { "chore:$it" }.toSet()
+        // A habit answered "done" is filed under its own key ("habit:watch_a_movie"), a chore under "chore:".
+        val choreDoneKeys = inputs.choreDoneOn.filterValues { it == today }.keys.map { if (it.startsWith("habit:")) it else "chore:$it" }.toSet()
         // A moved block must be over by wind-down (else tonight's bedtime) — and never past midnight:
         // after a late bedtime the wind-down itself falls after midnight (2026-10-01).
         val tonightBed = RoutinePlanner.bedtime(routine, com.slots, today, now.zone, alarms, usualWake)
@@ -342,7 +343,13 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 plannedToday.firstOrNull { it.key == Recurring.KEY_REVISION }, studyToday, today.atTime(dayEnd).atZone(now.zone), nowMs,
                 measurable = studyMinutesToday.isNotEmpty(),
             )
-        val doneKeys = choreDoneKeys + setOfNotNull(Recurring.KEY_REVISION.takeIf { revision?.seen != null })
+        // Study sat earlier today counts too: a long library stay before the planned block is that
+        // block done, not a reason to ask again at night (2026-10-08, "asked to revise at 2am").
+        val studiedToday = studyToday.filter { it.kind == SessionKind.STUDY }.sumOf { (((it.end ?: nowMs) - it.start) / 60_000L).coerceAtLeast(0) }
+        val revisionLength = plannedToday.firstOrNull { it.key == Recurring.KEY_REVISION }?.let { r -> r.end?.let { java.time.Duration.between(r.start, it).toMinutes() } } ?: 0L
+        val studiedEnough = revisionLength > 0 && studiedToday >= minOf(revisionLength * 3 / 4, 90L)
+        val gymDone = setOfNotNull("gym".takeIf { today in inputs.gymDoneDates })
+        val doneKeys = choreDoneKeys + gymDone + setOfNotNull(Recurring.KEY_REVISION.takeIf { revision?.seen != null || studiedEnough })
         val routineToday = AdaptivePlan.replan(plannedToday, classesToday, now, doneKeys, dayEnd, occupied).first
         val workout = RoutinePlanner.workoutOn(routine, today, inputs.gymDoneDates, today)?.first
         val session = inputs.session
@@ -729,6 +736,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val stateLog = runCatching { db.eventDao().ofType(EventType.INTERVENTION_STATE, nowMs - 120L * 86_400_000L) }.getOrDefault(emptyList())
         val workouts = runCatching { db.workoutDao().recent(120) }.getOrDefault(emptyList())
         val gymHabit = runCatching { Forecasts.routine(cls.classLog + stateLog, workouts, now.zone) }.getOrNull()
+        // What was learned is what the next plan uses (repair notes G): kept, small, for the planner's phase.
+        gymHabit?.bestHour?.let { GymLearned.write(appContext, it) }
         // The day as stretches (§10), and what usually comes next.
         val since = nowMs - 14L * 86_400_000L
         val sessionEvents =

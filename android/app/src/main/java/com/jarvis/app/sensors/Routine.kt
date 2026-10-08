@@ -100,6 +100,11 @@ data class Routine(
     val dayRules: Map<DayOfWeek, DayRule> = emptyMap(),
     /** What he does again and again, at about a time, movable ([Habit]). */
     val habits: List<Habit> = emptyList(),
+    /**
+     * When he really trains, learned from his sessions (repair notes G, 2026-10-08): on a day with no
+     * class it is where the gym goes, not [gymStart]. Never stored with the routine — the learning sets it.
+     */
+    val gymLearned: LocalTime? = null,
 ) {
     /** The timetable with his weekly blocks in it, as the planner sees a day's fixed things. */
     fun withWeekly(slots: List<CachedSlot>): List<CachedSlot> =
@@ -636,6 +641,34 @@ object RoutinePlanner {
         usual: LocalTime? = null,
     ): LocalTime? = wakeOf(routine, slots, day, zone, alarm, usual)?.first
 
+    /**
+     * Why [day]'s wake is what it is, in his words, worked out by the same rules as [wakeTime]
+     * (repair notes M2 "decision provenance", 2026-10-08): "your alarm", "COSC 451 at 07:00",
+     * "the 06:00 gym", "Saturday mornings are yours", "when you usually get up".
+     */
+    fun wakeReason(
+        routine: Routine,
+        slots: List<CachedSlot>,
+        day: LocalDate,
+        zone: ZoneId,
+        alarm: LocalTime? = null,
+        usual: LocalTime? = null,
+    ): String? {
+        val wake = wakeTime(routine, slots, day, zone, alarm, usual) ?: return null
+        if (alarm != null) return "your alarm"
+        val gymStart = routine.gymStart
+        if (gymStart != null && day.dayOfWeek in routine.gymDays && gymWindow(routine, slots, day, zone)?.first == gymStart && wake == maxOf(gymStart.minusMinutes(20), LocalTime.of(5, 0))) {
+            return "the %02d:%02d gym".format(gymStart.hour, gymStart.minute)
+        }
+        classes(routine.withWeekly(slots), day, zone).firstOrNull()?.let { c ->
+            if (wake == maxOf(c.start.minusMinutes(CLASS_PREP_MINUTES), LocalTime.of(5, 0))) return "${c.code} at %02d:%02d".format(c.start.hour, c.start.minute)
+        }
+        val earliest = routine.dayRules[day.dayOfWeek]?.earliestWake
+        if (earliest != null && wake == earliest) return "${day.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }} mornings are yours — not before %02d:%02d".format(earliest.hour, earliest.minute)
+        if (routine.wakeTarget != null && wake == routine.wakeTarget) return "your wake time"
+        return if (usual != null && wake == usual) "nothing early — when you usually get up" else "nothing early"
+    }
+
     /** Whether something real sets [day]'s wake — his alarm, a stated time, a class, the gym — so a late start is worth a nudge. */
     fun wakeFirm(
         routine: Routine,
@@ -668,7 +701,10 @@ object RoutinePlanner {
 
         // The gym's own hours that day, when he gave them ("Saturdays 9 till 1"): never before it opens.
         val open = routine.gymOpen[day.dayOfWeek]
-        val start = routine.gymStart?.let { s -> if (open != null && s < open.first) open.first else s } ?: return null
+        // A day with no class trains when he usually does; a class day keeps the plan around the class.
+        val freeDay = classes(routine.withWeekly(slots), day, zone).isEmpty()
+        val wanted = if (freeDay) routine.gymLearned ?: routine.gymStart else routine.gymStart
+        val start = wanted?.let { s -> if (open != null && s < open.first) open.first else s } ?: return null
         val minutes = routine.gymMinutes ?: return null
         val early = start to start.plusMinutes(minutes.toLong())
         val closes = open?.second ?: LocalTime.of(12, 0)
@@ -895,7 +931,13 @@ object RoutinePlanner {
                     start = at(window.first),
                     end = at(window.second),
                     place = routine.places["gym"],
-                    note = listOfNotNull(if (carried) "moved off a missed day" else null, afterClass?.let { "after " + it.code }).joinToString(" · ").ifBlank { null },
+                    note =
+                        listOfNotNull(
+                            if (carried) "moved off a missed day" else null,
+                            afterClass?.let { "after " + it.code },
+                            // Decision provenance: the learned hour, said as the reason it is there.
+                            routine.gymLearned?.takeIf { it == window.first && busy.isEmpty() }?.let { "no class today — when you usually train" },
+                        ).joinToString(" · ").ifBlank { null },
                     exercises = workout?.exercises ?: emptyList(),
                     carried = carried,
                 )
@@ -970,7 +1012,13 @@ object RoutinePlanner {
                 start = at(it.first),
                 end = at(it.second),
                 place = routine.places["revision"],
-                note = if (revisionAt != null && it.first == revisionAt) "when you usually revise" else null,
+                // Why this slot, decided here (repair notes M2): his habit, the test it must come before, the protected evening, or the best stretch left.
+                note =
+                    when {
+                        revisionAt != null && it.first == revisionAt -> "when you usually revise"
+                        testToday != null && it.second <= testToday -> "before the %02d:%02d test".format(testToday.hour, testToday.minute)
+                        else -> routine.dayRules[day.dayOfWeek]?.studyUntil?.let { u -> "the best free stretch — the evening after %02d:%02d is yours".format(u.hour, u.minute) } ?: "the best free stretch left today"
+                    },
             )
         }
 
@@ -1040,7 +1088,11 @@ object RoutinePlanner {
                 // It lasts until he is up, so the screen can say "Sleep, until 08:00" while he is in it.
                 end = nextWake?.let { w -> day.plusDays(1).atTime(w).atZone(zone) }?.takeIf { it.isAfter(start) },
                 place = routine.places["sleep"],
-                note = nextWake?.let { w -> listOfNotNull(hours?.let { com.jarvis.app.brain.Costs.hm(it) + " of sleep" }, "up at $w").joinToString(" · ") },
+                note =
+                    nextWake?.let { w ->
+                        val why = wakeReason(routine, slots, day.plusDays(1), zone, alarms[day.plusDays(1)], usualWake)
+                        listOfNotNull(hours?.let { com.jarvis.app.brain.Costs.hm(it) + " of sleep" }, "up at $w" + (why?.let { " for $it" } ?: "")).joinToString(" · ")
+                    },
             )
         }
 

@@ -20,12 +20,21 @@ class BackgroundMindTest {
     private val now = ZonedDateTime.of(2026, 10, 8, 23, 0, 0, 0, zone)
 
     @Test
-    fun `the model's reading is taken from the first JSON object, nulls as nulls`() {
-        val out = MessageMind.parse("Sure! {\"kind\": \"event\", \"summary\": \"GDG talk tonight\", \"unit\": \"null\", \"title\": \"GDG talk\", \"date\": \"2026-10-08\", \"time\": \"20:30\", \"venue\": null, \"needs_reply\": false, \"confidence\": 0.7} hope that helps")!!
-        assertEquals("event", out.kind)
-        assertEquals("20:30", out.time)
-        assertNull(out.unit)
-        assertNull(MessageMind.parse("I think it is an event"))
+    fun `the model gives a label, the rules give the rest, and a label the rules cannot back is not sure`() {
+        assertEquals("event", MessageMind.label(" Event"))
+        assertEquals("move", MessageMind.label("-> move"))
+        assertNull(MessageMind.label("I am not sure"))
+        val slots = listOf(CachedSlot("a", "c", "COSC 434", "SE", 0, "13:00", "16:00", "SRP R403", "Africa/Nairobi"))
+        val at = now.toInstant().toEpochMilli()
+        val moved = MessageMind.reading("move", HeardMessage("1", "c", "EB1/CS/23", "Isaac", "434 lecturer says 2pm instead of 1 tomorrow", at, true, "FYI", ""), slots, zone)
+        assertEquals("COSC 434", moved.unit)
+        assertEquals("14:00", moved.time)
+        assertEquals(0.6, moved.confidence, 0.0)
+        val unsure = MessageMind.reading("move", HeardMessage("2", "c", "EB1/CS/23", "Isaac", "we move on guys", at, true, "FYI", ""), slots, zone)
+        assertEquals(0.3, unsure.confidence, 0.0)
+        val event = MessageMind.reading("event", HeardMessage("3", "c", "GDG Chuka Main", "Ann", "📷 Cyber Masterclass tonight at 8pm on Zoom", at, true, "FYI", ""), slots, zone)
+        assertEquals("Cyber Masterclass", event.title)
+        assertEquals("20:00", event.time)
     }
 
     @Test
@@ -33,15 +42,17 @@ class BackgroundMindTest {
         val at = now.toInstant().toEpochMilli()
         val msgs =
             listOf(
-                HeardMessage("1", "c", "COSC 434 GROUP", "Isaac", "meeting moved to 8pm tomorrow", at - 1000, true, "FYI", ""),
-                HeardMessage("2", "c", "COSC 434 GROUP", "Isaac", "lol", at - 900, true, "FYI", ""),
-                HeardMessage("3", "c", "COSC 434 GROUP", "Isaac", "class at 10 tomorrow", at - 800, true, "CHANGE", "", via = "rules"),
-                HeardMessage("4", "c", "COSC 434 GROUP", "Isaac", "deadline friday 5pm", at - 700, true, "FYI", "", modelAsked = true),
+                HeardMessage("1", "c", "COSC 434 GROUP", "Isaac", "meeting moved to 8pm tomorrow", at - 30 * 60_000L, true, "FYI", ""),
+                HeardMessage("2", "c", "COSC 434 GROUP", "Isaac", "lol", at - 31 * 60_000L, true, "FYI", ""),
+                HeardMessage("3", "c", "COSC 434 GROUP", "Isaac", "class at 10 tomorrow", at - 32 * 60_000L, true, "CHANGE", "", via = "rules"),
+                HeardMessage("4", "c", "COSC 434 GROUP", "Isaac", "deadline friday 5pm", at - 33 * 60_000L, true, "FYI", "", modelAsked = true),
             )
         assertEquals(listOf("1"), MessageMind.waiting(msgs, at).map { it.id })
-        val p = MessageMind.prompt(msgs[0], listOf(msgs[1]), listOf("COSC 434"), listOf("COSC 434 Mon 13:00-16:00"), zone)
-        assertTrue(p.contains("Earlier lines:"))
-        assertTrue(p.contains("meeting moved to 8pm tomorrow"))
+        // The Dell has the first twenty minutes.
+        assertTrue(MessageMind.waiting(msgs, at - 15 * 60_000L).isEmpty())
+        val p = MessageMind.prompt(msgs[0], msgs[1])
+        assertTrue(p.contains("Just before, Isaac said: \"lol\""))
+        assertTrue(p.endsWith("\"meeting moved to 8pm tomorrow\" ->"))
     }
 
     @Test

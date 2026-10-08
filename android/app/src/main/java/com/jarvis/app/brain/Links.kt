@@ -16,4 +16,9 @@ object Links {
 
     /** The words without the link. */
     fun strip(title: String): String = title.replace(TRAILING, "").trim().ifBlank { title }
+
+    private val ONLINE = Regex("""(?i)\b(online|zoom|google\s*meet|meet\.google|teams|webex|virtual|e-?learning)\b|https?://""")
+
+    /** A venue that is a call, not a room (repair notes M4, 2026-10-08: "online means no travel"). */
+    fun online(venue: String?): Boolean = venue != null && ONLINE.containsMatchIn(venue)
 }

@@ -155,6 +155,16 @@ object InterventionEngine {
                 event.slipMinutes > 0 -> " You usually set off at ${usual.format(CLOCK)}."
                 else -> ""
             }
+        if (Links.online(event.venue)) {
+            // Joined, not travelled to: "join at 09:00", never "time to leave".
+            return when (event.state) {
+                ClassState.PREPARE -> make(event.state, 1, Urgency.HIGH, "Join ${event.code} at $at", "Online — no travel. Until ${event.end.format(CLOCK)}.$said", listOf(InterventionAction.SKIP))
+                ClassState.IN_CLASS -> make(event.state, 5, Urgency.NONE, "In ${event.code}", "Online until ${event.end.format(CLOCK)}.", emptyList(), outcome = "in_class")
+                ClassState.SKIPPED -> make(event.state, 5, Urgency.NONE, "Skipped ${event.code}", "You said so.", emptyList(), outcome = "skipped")
+                ClassState.DONE -> make(event.state, 5, Urgency.NONE, "${event.code} done", "Ended ${event.end.format(CLOCK)}.", emptyList(), outcome = "completed")
+                else -> null
+            }
+        }
         return when (event.state) {
             ClassState.UPCOMING -> null
             ClassState.PREPARE ->
@@ -393,18 +403,6 @@ object InterventionEngine {
             outcome = if (reading?.horizon == Consequence.Horizon.OVER) "expired" else null,
             why = reading?.why.orEmpty(),
         )
-    }
-
-    /** When the class a change is about starts: the time it names, else that day's slot for the unit. */
-    fun changeStart(change: ScheduleChange, slots: List<com.jarvis.app.data.local.CachedSlot>, now: ZonedDateTime): ZonedDateTime? {
-        val time =
-            change.time
-                ?: slots
-                    .filter { it.courseCode.equals(change.unit, ignoreCase = true) && it.weekday == change.date.dayOfWeek.value - 1 }
-                    .mapNotNull { runCatching { java.time.LocalTime.parse(it.startTime) }.getOrNull() }
-                    .minOrNull()
-                ?: return null
-        return change.date.atTime(time).atZone(now.zone)
     }
 
     // --- errands ----------------------------------------------------------------------------

@@ -90,6 +90,24 @@ object ClassChanges {
             """\b(no (?:\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?\s+)?(?:[a-z]{3,4}\s?-?\d{3}\s+)?(?:class(?:es)?|lecture|lesson|session|lec\b)|cancel+ed|cancel|not (?:be )?(?:coming|there|in|available|happening|holding)|won'?t (?:be|make it|hold)|won'?t have (?:a )?(?:class|lecture)|will not (?:be|hold)|will not have (?:a )?(?:class|lecture)|there(?:'s| is| will be) no (?:class|lecture)|off today|is off|postponed|hakuna (?:class|lecture|darasa|lec)|(?:class|lecture|lec) haiko|haiko|haitakuwa|imeahirishwa)""",
         )
     private val CLASS_WORD = Regex("""\b(class(?:es)?|lecture|lesson|session|lec)\b""")
+    /** "S 207 for COSC 435 class!": a room said first, then what it is for. */
+    private val ROOM_FOR = Regex("""^\s*""" + ROOM_SHAPE + """\s+for\b""")
+    private val BARE_NOISE =
+        Regex("""\b(today|tonight|tomorrow|kesho|leo|monday|tuesday|wednesday|thursday|friday|saturday|sunday|at|from|in|is|will|be|the|class|classes|lecture|lec|venue|room|on|and|by|morning|evening|afternoon)\b""")
+
+    /** Nothing but a unit, a day, a time and maybe a room: the shape of a class rep's announcement. */
+    fun bare(low: String): Boolean {
+        val rest =
+            low.replace(UNIT, " ")
+                .replace(Regex("""\b\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?(?![\d])"""), " ")
+                .replace(ROOM, " ")
+                .replace(BARE_NOISE, " ")
+                .replace(Regex("""[^a-z]+"""), " ")
+                .trim()
+        return low.length <= 80 && (rest.isEmpty() || rest.split(' ').size <= 1)
+    }
+
+    private val GROUP_CHAT = Regex("""\b(group\s*work|group\s*\d+|project|team|discussion|study group)\b""")
     private val MOVE = Regex("""\b(moved|shifted|rescheduled|pushed|changed|instead|starts? at|will (?:now )?be at|now at)\b""")
     private val VENUE = Regex("""\b(venue|room|hall|lab|meet in|(?:we(?:'ll| will)|will|now) be in|shifted to|is in)\b""")
     private val EXTRA = Regex("""\b(make[- ]?up|extra (?:class|lecture|session)|additional (?:class|lecture)|double (?:class|lecture)|recovery (?:class|lecture))\b""")
@@ -113,9 +131,19 @@ object ClassChanges {
         // Named nowhere in the message: his class at the time it names ("no 1pm class"), else
         // the unit the conversation was just about — read in context, and less sure for it.
         val inferred =
-            if (named != null || !(CANCEL.containsMatchIn(low) || MOVE.containsMatchIn(low) || VENUE.containsMatchIn(low)) || !CLASS_WORD.containsMatchIn(low)) null
-            else classAt(parsed?.time, parsed?.date, slots, today) ?: recent.firstNotNullOfOrNull { r -> unitIn(MessageText.normalize(r).lowercase(Locale.ROOT), units) }?.let { it to null }
+            // "Note: Venue will be SGT 1" after a line about the class: the venue cue is enough to read it in context.
+            if (named != null || !(CANCEL.containsMatchIn(low) || MOVE.containsMatchIn(low) || VENUE.containsMatchIn(low)) || !(CLASS_WORD.containsMatchIn(low) || ROOM_AFTER_CUE.containsMatchIn(low))) null
+            else classAt(parsed?.time, parsed?.date, slots, today) ?: run {
+                // Only the class word ties it to any earlier class talk; a bare "Venue will be SGT 1" is about the line
+                // right before it (2026-10-08: it followed a career-talk poster, and became COSC 464's room).
+                val context = if (CLASS_WORD.containsMatchIn(low)) recent else recent.take(1)
+                context.firstNotNullOfOrNull { r -> unitIn(MessageText.normalize(r).lowercase(Locale.ROOT), units) }?.let { it to null }
+            }
         val unit = named ?: inferred?.first ?: return null
+        // A unit's group-work chat talks about its own meetings: "let's start at 11:20" and "for those not
+        // in the meeting" are the group's, not the class's (2026-10-08, his COSC 434 GROUP WORK chat).
+        // There a change is the class's only when the line says class, or names the unit itself.
+        if (unitIn(low, units) == null && GROUP_CHAT.containsMatchIn(title.lowercase(Locale.ROOT)) && !CLASS_WORD.containsMatchIn(low) && !ASSESS.containsMatchIn(low)) return null
         val time = parsed?.time
         val venue = room(low, slots, units)
         var kind =
@@ -124,14 +152,20 @@ object ClassChanges {
                 ASSESS.containsMatchIn(low) && (time != null || parsed?.date != null) -> ScheduleChange.Kind.ASSESSMENT
                 CANCEL.containsMatchIn(low) && !(MOVE.containsMatchIn(low) && time != null) -> ScheduleChange.Kind.CANCELLED
                 MOVE.containsMatchIn(low) && time != null -> ScheduleChange.Kind.MOVED
-                (VENUE.containsMatchIn(low) || ROOM_AFTER_CUE.containsMatchIn(low)) && venue != null -> ScheduleChange.Kind.VENUE
+                (VENUE.containsMatchIn(low) || ROOM_AFTER_CUE.containsMatchIn(low) || ROOM_FOR.containsMatchIn(low)) && venue != null -> ScheduleChange.Kind.VENUE
                 CANCEL.containsMatchIn(low) -> ScheduleChange.Kind.CANCELLED
+                // The class rep's bare line — "Cosc 451 tomorrow 7am", "Cosc 428 8am" — is the class at that time
+                // (2026-10-08, missed eight times in a week): a move off the timetable's time, an extra on a day it has none.
+                time != null && unitIn(low, units) != null && bare(low) -> ScheduleChange.Kind.MOVED
                 else -> return null
             }
         val date = resolveDate(parsed?.date ?: inferred?.second, unit, slots, today, kind)
         // "Moved to Thursday 2pm" for a unit that does not meet on Thursdays is a class on a day
         // he has none — an extra one. As a move it bent nothing (there was no Thursday class to move).
-        if (kind == ScheduleChange.Kind.MOVED && parsed?.date != null && slots.none { it.courseCode.equals(unit, ignoreCase = true) && it.weekday == date.dayOfWeek.value - 1 }) {
+        val onDay = slots.filter { it.courseCode.equals(unit, ignoreCase = true) && it.weekday == date.dayOfWeek.value - 1 }
+        // Said bare at the class's own time, it changes nothing: that is "it's on" ([MessageReader.confirmation]).
+        if (kind == ScheduleChange.Kind.MOVED && bare(low) && onDay.any { runCatching { LocalTime.parse(it.startTime) }.getOrNull() == time }) return null
+        if (kind == ScheduleChange.Kind.MOVED && (parsed?.date != null || bare(low)) && onDay.isEmpty()) {
             kind = ScheduleChange.Kind.EXTRA
         }
         // A room and a start that is not the class's own ("lab 4 … from 7:20 am", 2026-09-25):
@@ -173,6 +207,9 @@ object ClassChanges {
      * LT2"), else one of the known buildings, else a room from his timetable
      * written without its space. Never a unit code or a clock time.
      */
+    /** The room [text] names, by the same rules as a venue change; null when none. */
+    fun roomIn(text: String, slots: List<CachedSlot>): String? = room(MessageText.normalize(text).lowercase(Locale.ROOT), slots, slots.map { it.courseCode.uppercase(Locale.ROOT) }.toSet())
+
     private fun room(low: String, slots: List<CachedSlot>, units: Set<String>): String? {
         val prefixes = units.map { it.substringBefore(' ').lowercase(Locale.ROOT) }.toSet()
         fun ok(raw: String): String? {
@@ -184,6 +221,7 @@ object ClassChanges {
         }
         ROOM_AFTER_CUE.findAll(low).firstNotNullOfOrNull { ok(it.groupValues[1]) }?.let { return it }
         ROOM_AFTER_IN.findAll(low).firstNotNullOfOrNull { ok(it.groupValues[1]) }?.let { return it }
+        ROOM_FOR.find(low)?.let { ok(it.groupValues[1]) }?.let { return it }
         ROOM.find(low)?.groupValues?.get(1)?.let { ok(it) }?.let { return it }
         val compact = low.replace(" ", "")
         return slots.mapNotNull { it.venue }.firstOrNull { v -> v.length >= 3 && compact.contains(v.replace(" ", "").lowercase(Locale.ROOT)) }
