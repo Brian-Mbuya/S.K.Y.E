@@ -47,8 +47,13 @@ object Guidance {
         ctx.money?.let { parts += "KSh ${it.today.budgetKes.toInt()} for the day" }
         // The coursework he is carrying, every morning until it is ticked (2026-09-29: "no reminder or anywhere").
         CourseworkBook.briefLine(ctx.coursework, now.toLocalDateTime())?.let { parts += it }
+        // His exam season (CATs in November, finals in December): every morning of the run-up says how near.
+        ExamSeason.line(now.toLocalDate())?.let { parts += it }
+        // The day's rain, from a forecast of the last six hours.
+        ctx.weather?.takeIf { now.toInstant().toEpochMilli() - it.at in 0..6 * 60 * 60_000L }?.morningLine()?.let { parts += it }
         if (parts.isEmpty()) return null
-        return parts.joinToString(" · ") + "."
+        // Sentences, not a ticker: one fact each, the way it would be said.
+        return parts.joinToString(". ") { it.replaceFirstChar { c -> c.uppercase() } } + "."
     }
 
     /**

@@ -34,6 +34,14 @@ data class Weather(
                 ?: rainToday?.let { add("rain $it% today") }
         }.joinToString(" · ")
 
+    /** For the morning: rain worth an umbrella today, else null (2026-10-09: "weather prediction and warnings"). */
+    fun morningLine(): String? =
+        when {
+            (rainNext3h ?: 0) >= 60 -> "Rain likely soon ($rainNext3h% in the next 3 h) — take an umbrella"
+            (rainToday ?: 0) >= 50 -> "Rain likely later today ($rainToday%) — take an umbrella"
+            else -> null
+        }
+
     /** The answer to "will it rain", from the forecast. */
     fun rainAnswer(): String =
         when {

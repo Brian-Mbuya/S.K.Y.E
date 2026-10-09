@@ -675,7 +675,7 @@ object RoutinePlanner {
         val earliest = routine.dayRules[day.dayOfWeek]?.earliestWake
         if (earliest != null && wake == earliest) return "${day.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }} mornings are yours — not before %02d:%02d".format(earliest.hour, earliest.minute)
         if (routine.wakeTarget != null && wake == routine.wakeTarget) return "your wake time"
-        return if (usual != null && wake == usual) "nothing early — when you usually get up" else "nothing early"
+        return if (usual != null && wake == usual) "your usual morning" else "nothing early"
     }
 
     /** Whether something real sets [day]'s wake — his alarm, a stated time, a class, the gym — so a late start is worth a nudge. */
@@ -805,15 +805,29 @@ object RoutinePlanner {
      */
     fun sleepNow(items: List<RoutineItem>, now: ZonedDateTime, awake: Boolean): List<RoutineItem> {
         if (!awake) return items
-        return items.map { item ->
+        return items.mapNotNull { item ->
             val end = item.end
-            if (item.key != "sleep" || end == null || !now.isAfter(item.start) || !now.isBefore(end)) return@map item
+            if (item.key != "sleep" || end == null || !now.isAfter(item.start) || !now.isBefore(end)) return@mapNotNull item
+            // Up in the morning, the night is over: not "Sleep · 2h45 left" at 09:00 while he uses the phone
+            // (2026-10-09 simulation, a Monday whose 13:00 class put the planned wake at 11:45).
+            if (upForTheDay(now, awake)) return@mapNotNull null
             val start = now.withSecond(0).withNano(0)
             val left = java.time.Duration.between(start, end).toMinutes().toInt()
             // Short (2026-10-08: "it's wordy"): what is left, and the wake.
             item.copy(start = start, note = "${com.jarvis.app.brain.Costs.hm(left)} left · up at %02d:%02d".format(end.hour, end.minute))
         }
     }
+
+    /**
+     * From 05:00 his hand on the phone is a morning, not a late night (2026-10-09): up then, he is up for the
+     * day, whatever wake was planned. Before it he is still up late, and the night starts when he stops.
+     */
+    val UP_FROM: LocalTime = LocalTime.of(5, 0)
+
+    fun upForTheDay(now: ZonedDateTime, awake: Boolean): Boolean = awake && now.toLocalTime() >= UP_FROM && now.toLocalTime() < LocalTime.NOON
+
+    /** The latest a night is planned to start when he has not set one: his rule is wake minus six hours (02:00 for an 08:00 alarm), but past 03:00 nobody is "going to bed". */
+    val LATEST_BED: LocalTime = LocalTime.of(3, 0)
 
     /** The minimum sleep to defend under any bedtime: six hours (Brian, 2026-09-30). */
     const val MIN_SLEEP_MINUTES = 6 * 60L
@@ -834,7 +848,7 @@ object RoutinePlanner {
         usual: LocalTime?,
         awake: Boolean,
     ): LocalTime? {
-        if (!routine.enabled || !awake) return usual
+        if (!routine.enabled || !awake || upForTheDay(now, awake)) return usual
         val zone = now.zone
         val today = now.toLocalDate()
         val night = nightOf(now.toLocalDateTime(), wakeTime(routine, slots, today, zone, alarms[today], usual))
@@ -879,7 +893,10 @@ object RoutinePlanner {
 
         val need = maxOf(MIN_SLEEP_MINUTES, routine.sleepHours?.let { (it * 60).toLong() } ?: MIN_SLEEP_MINUTES)
         val fromSchedule = wake.minusMinutes(need)
-        val latest = routine.bedtimeLatest ?: return fromSchedule
+        // Wake minus six hours is his rule (2026-10-01), but before a 13:00 class with no alarm it planned
+        // a 05:45 "Sleep" (2026-10-09 simulation). Without a latest of his
+        // own, the night starts by [LATEST_BED] (03:00) whenever that still leaves the hours he needs.
+        val latest = routine.bedtimeLatest ?: LATEST_BED
         return if (sleepMinutes(latest, wake) >= need) latest else fromSchedule
     }
 
@@ -1119,7 +1136,7 @@ object RoutinePlanner {
                 note =
                     nextWake?.let { w ->
                         val why = wakeReason(routine, slots, day.plusDays(1), zone, alarms[day.plusDays(1)], usualOn(day.plusDays(1)))
-                        listOfNotNull(hours?.let { com.jarvis.app.brain.Costs.hm(it) + " of sleep" }, "up at $w" + (why?.let { " for $it" } ?: "")).joinToString(" · ")
+                        listOfNotNull(hours?.let { com.jarvis.app.brain.Costs.hm(it) + " of sleep" }, "up at $w" + (why?.let { " ($it)" } ?: "")).joinToString(" · ")
                     },
             )
         }

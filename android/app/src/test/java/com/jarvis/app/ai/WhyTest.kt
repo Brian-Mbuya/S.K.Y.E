@@ -32,14 +32,14 @@ class WhyTest {
         assertEquals("COSC 451 at 07:00", RoutinePlanner.wakeReason(routine, listOf(cosc451), monday, zone))
         assertEquals("your alarm", RoutinePlanner.wakeReason(routine, listOf(cosc451), monday, zone, alarm = LocalTime.of(6, 0)))
         assertEquals("Saturday mornings are yours — not before 07:00", RoutinePlanner.wakeReason(routine, emptyList(), saturday, zone, usual = LocalTime.of(5, 0)))
-        assertEquals("nothing early — when you usually get up", RoutinePlanner.wakeReason(routine, emptyList(), monday.plusDays(1), zone, usual = LocalTime.of(8, 30)))
+        assertEquals("your usual morning", RoutinePlanner.wakeReason(routine, emptyList(), monday.plusDays(1), zone, usual = LocalTime.of(8, 30)))
     }
 
     @Test
     fun `sunday night's sleep says it is for monday's class`() {
         val day = RoutinePlanner.day(routine, listOf(cosc451), sunday, zone, usualWake = LocalTime.of(8, 0))
         val sleep = day.single { it.key == "sleep" }
-        assertTrue(sleep.note, sleep.note!!.contains("up at 05:45 for COSC 451 at 07:00"))
+        assertTrue(sleep.note, sleep.note!!.contains("up at 05:45 (COSC 451 at 07:00)"))
     }
 
     @Test

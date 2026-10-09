@@ -453,7 +453,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             heartDay = logged.map { it.second }.takeIf { it.isNotEmpty() }?.let { "today ${it.min()}–${it.max()}" }.orEmpty(),
             slept = lastNight?.let { hm(it.minutes) }.orEmpty(),
             sleptLine = lastNight?.let { n -> "${n.bed.format(clock)} → ${n.wake.format(clock)}" + (sleptFrom(n)?.let { " · $it" } ?: "") }.orEmpty(),
-            stepsSplit = ctx.bodySteps?.takeIf { it.watch != null && it.phone != null }?.split.orEmpty(),
+            // Each counter that has spoken today, so "of 10,000" never hides which one counted (2026-10-09).
+            stepsSplit = ctx.bodySteps?.split.orEmpty(),
             resting = ctx.restingPulse?.let { "sitting ~$it" }.orEmpty(),
             watchSeen = ctx.watch.lastSeenAt?.takeIf { !container.watch.linked }?.let { "seen " + java.time.Instant.ofEpochMilli(it).atZone(ctx.now.zone).format(clock) }.orEmpty(),
             temp = weather?.nowC?.let { "${it.toInt()}°" }.orEmpty(),

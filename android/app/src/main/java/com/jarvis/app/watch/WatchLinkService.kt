@@ -39,6 +39,13 @@ import kotlinx.coroutines.runBlocking
 class WatchLinkService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /** `adb shell dumpsys activity service com.jarvis.app/.watch.WatchLinkService`: the day as Jarvis sees it ([com.jarvis.app.brain.Dump]), over USB only. */
+    override fun dump(fd: java.io.FileDescriptor?, writer: java.io.PrintWriter, args: Array<out String>?) {
+        val app = applicationContext as? JarvisApp ?: return
+        runCatching { runBlocking { kotlinx.coroutines.withTimeout(30_000L) { com.jarvis.app.brain.Dump.write(app.container, writer) } } }
+            .onFailure { writer.println("dump failed: $it") }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val app = applicationContext as? JarvisApp ?: return START_NOT_STICKY
         if (intent?.action == ACTION_STOP) {

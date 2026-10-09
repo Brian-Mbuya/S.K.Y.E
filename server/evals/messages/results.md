@@ -63,3 +63,61 @@ The extraction role's params with the model overridden for this run only.
 - m070 [heldout] 'Lecturer says 428 starts 11 today': cancel (0.50) want ['move']
 
 </details>
+
+### ollama_chat/qwen3:4b (extraction) — 2026-10-09 20:01
+
+| split | n | kind | fields | abstain | wrong_confident | p50_s | p95_s |
+|---|---|---|---|---|---|---|---|
+| dev | 30 | 25/30 | 44/52 | 2/30 | 0/30 | 2.02 | 3.62 |
+| heldout | 40 | 32/40 | 63/75 | 9/40 | 1/40 | 2.26 | 3.57 |
+| all | 70 | 57/70 | 107/127 | 11/70 | 1/70 | 2.07 | 3.57 |
+
+With the line-backing check (checked() marks a reading its words do not back 0.3).
+
+<details><summary>misses</summary>
+
+- m001 [dev] 'Guys the 434 lecturer says we meet at 2 instead ': fyi (0.50) want ['move']
+- m002 [dev] '472 imeahirishwa hadi wiki ijayo': fyi (1.00) want ['cancel']
+- m003 [dev] 'COSC 428 will be held in SRP 101 today': confirm (0.30) want ['venue']
+- m014 [dev] 'Prayer meeting tonight at 7 in the chapel': fyi (0.50) want ['event']
+- m019 [dev] 'The 1pm 434 class is now at 3pm': fyi (0.50) want ['move']
+- m032 [heldout] '428 lec imesongezwa hadi saa nane': cancel (0.30) want ['move']
+- m033 [heldout] '435 tutakuwa SGT 2 leo badala ya BSL303': fyi (0.50) want ['venue']
+- m037 [heldout] 'Meeting ya group 7 kesho 11am library': fyi (0.50) want ['event']
+- m042 [heldout] '451 practical starts at 8 today not 7': confirm (0.30) want ['move']
+- m044 [heldout] '472 tomorrow will be in BSR 302': fyi (0.50) want ['venue']
+- m060 [heldout] 'Brian nimekutumia pesa ya fare': task (0.50) want ['fyi', 'ask']
+- m062 [heldout] 'The 472 class has been pushed to 9am': fyi (0.95) want ['move']
+- m070 [heldout] 'Lecturer says 428 starts 11 today': confirm (0.30) want ['move']
+
+</details>
+
+### ollama_chat/qwen3:1.7b (extraction) — 2026-10-09 20:02
+
+| split | n | kind | fields | abstain | wrong_confident | p50_s | p95_s |
+|---|---|---|---|---|---|---|---|
+| dev | 30 | 24/30 | 48/52 | 2/30 | 0/30 | 0.57 | 1.11 |
+| heldout | 40 | 31/40 | 66/75 | 5/40 | 1/40 | 0.61 | 1.09 |
+| all | 70 | 55/70 | 114/127 | 7/70 | 1/70 | 0.58 | 1.09 |
+
+With the line-backing check.
+
+<details><summary>misses</summary>
+
+- m001 [dev] 'Guys the 434 lecturer says we meet at 2 instead ': cancel (0.30) want ['move']
+- m003 [dev] 'COSC 428 will be held in SRP 101 today': confirm (0.30) want ['venue']
+- m014 [dev] 'Prayer meeting tonight at 7 in the chapel': fyi (0.50) want ['event']
+- m018 [dev] 'Are you coming for the match today?': fyi (0.50) want ['ask']
+- m019 [dev] 'The 1pm 434 class is now at 3pm': fyi (0.50) want ['move']
+- m029 [dev] 'Get 1GB for 20 bob dial *544#': fyi (0.50) want ['noise']
+- m032 [heldout] '428 lec imesongezwa hadi saa nane': cancel (0.30) want ['move']
+- m033 [heldout] '435 tutakuwa SGT 2 leo badala ya BSL303': fyi (0.50) want ['venue']
+- m037 [heldout] 'Meeting ya group 7 kesho 11am library': fyi (0.50) want ['event']
+- m042 [heldout] '451 practical starts at 8 today not 7': fyi (0.50) want ['move']
+- m050 [heldout] 'The 464 lecturer will come at 5 instead of 4': cancel (0.30) want ['move']
+- m052 [heldout] 'Get 50% off pizza this weekend only!': fyi (0.50) want ['noise']
+- m054 [heldout] 'Brian remember to bring the extension cable tomo': fyi (0.50) want ['task']
+- m069 [heldout] '434 will be online today, link on Teams': confirm (0.50) want ['venue', 'fyi']
+- m070 [heldout] 'Lecturer says 428 starts 11 today': cancel (0.30) want ['move']
+
+</details>

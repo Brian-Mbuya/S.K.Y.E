@@ -156,7 +156,9 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 val words = e.needle.split(Regex("""\s+""")).filter { it.length > 2 }
                 val row =
                     (if (words.isEmpty()) rows.minByOrNull { it.fireAt } else rows.firstOrNull { r -> words.any { LocalReminders.displayTitle(r.title).lowercase(Locale.ROOT).contains(it) } })
-                        ?: return if (rows.isEmpty()) "No reminder then to move." else "No reminder says “${e.needle}”."
+                        // Not a reminder: an event from a chat, or a block of today's plan (2026-10-09: "move game"
+                        // answered "no reminder says game" — the game was an event, and moving it did nothing).
+                        ?: return moveElse(e, words, now, context) ?: if (rows.isEmpty()) "No reminder then to move." else "No reminder says “${e.needle}”."
                 val was = java.time.Instant.ofEpochMilli(row.fireAt).atZone(zone)
                 var at = LocalDateTime.of(e.date ?: was.toLocalDate(), e.time ?: was.toLocalTime()).atZone(zone)
                 if (e.date == null && !at.isAfter(now)) at = at.plusDays(1)
@@ -178,12 +180,13 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 "Habit added — ${h.name}, $days around ${"%02d:%02d".format(e.at.hour, e.at.minute)}; it moves when that time is taken."
             }
             is Edits.Edit.StopHabit -> {
+                // Whatever repeats under that name: a habit, a chore, a weekly block, a meal, revision (RoutineStop).
                 val routine = container.sensors.routine.first()
-                val gone = routine.habits.filter { it.name.lowercase(Locale.ROOT).contains(e.needle) || e.needle.contains(it.name.lowercase(Locale.ROOT)) }
-                if (gone.isEmpty()) return "No habit called “${e.needle}”."
-                container.sensors.setRoutineJson(routine.copy(habits = routine.habits - gone.toSet()).toJson())
+                val (kept, gone) = com.jarvis.app.sensors.RoutineStop.stop(routine, e.needle)
+                if (gone.isEmpty()) return "Nothing repeats as “${e.needle}”."
+                container.sensors.setRoutineJson(kept.toJson())
                 com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
-                "Stopped — ${gone.joinToString { it.name }}."
+                "Stopped — ${gone.joinToString()}. It won't come back; say it again to add it."
             }
             is Edits.Edit.NotToday -> {
                 val today = container.context.build().routineToday
@@ -340,6 +343,40 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         // so a reminder set a minute ago is armed a minute from now.
         if (capture.kind == CaptureKind.REMINDER) ReminderSyncWorker.enqueue(context.applicationContext)
         return label
+    }
+
+    /**
+     * A move that names no reminder: an event he accepted from a chat (a MOVED word of his own, which the day obeys
+     * like a class's), else a block on today's plan (where he puts it, as the edit sheet does). Null: nothing by that name.
+     */
+    private suspend fun moveElse(e: Edits.Edit.MoveReminder, words: List<String>, now: java.time.ZonedDateTime, context: Context): String? {
+        val time = e.time ?: return null
+        if (words.isEmpty()) return null
+        val day = e.fromDate ?: e.date ?: now.toLocalDate()
+        val db = container.database
+        val event =
+            runCatching { db.scheduleChangeDao().accepted(day.toString()) }.getOrDefault(emptyList())
+                .filter { it.kind == com.jarvis.app.brain.ScheduleChange.Kind.EVENT.name && it.date == day.toString() }
+                .firstOrNull { c -> words.any { w -> com.jarvis.app.brain.ClassChanges.eventName(c).lowercase(Locale.ROOT).contains(w) || c.unit.lowercase(Locale.ROOT).contains(w) } }
+        if (event != null) {
+            val at = System.currentTimeMillis()
+            val id =
+                db.scheduleChangeDao().put(
+                    com.jarvis.app.data.local.ScheduleChangeRow(
+                        unit = com.jarvis.app.brain.ClassChanges.eventName(event), kind = com.jarvis.app.brain.ScheduleChange.Kind.MOVED.name, date = day.toString(),
+                        time = "%02d:%02d".format(time.hour, time.minute), venue = null, source = "You", excerpt = "You moved it.", confidence = 1.0,
+                        status = com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED, createdAt = at, decidedAt = at,
+                    ),
+                )
+            com.jarvis.app.brain.ClassChangeIntake.settle(db, id, at)
+            com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
+            return "Moved ${com.jarvis.app.brain.ClassChanges.eventName(event)} to %02d:%02d".format(time.hour, time.minute)
+        }
+        if (day != now.toLocalDate()) return null
+        val block = container.context.build().routineToday.firstOrNull { item -> words.any { w -> item.title.lowercase(Locale.ROOT).contains(w) || item.key.lowercase(Locale.ROOT).contains(w) } } ?: return null
+        com.jarvis.app.brain.PlanMoves.move(context.applicationContext, day, block.key, time)
+        com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
+        return "Moved ${block.title} to %02d:%02d".format(time.hour, time.minute)
     }
 
     /**

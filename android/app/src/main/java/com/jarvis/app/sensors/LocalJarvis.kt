@@ -39,6 +39,8 @@ data class Situation(
     /** Something real sets [wake] (his alarm, a class): only then is sleeping past it worth a nag. */
     val wakeFirm: Boolean = true,
     val lastInteractiveAt: Long? = null,
+    /** His hand on the phone lately ([com.jarvis.app.brain.JarvisContext.upNow]); his lit screen alone is not him. */
+    val upNow: Boolean = true,
     val nagsEnabled: Boolean = true,
     /** When he must leave for the next class today (the schedule's leave time), while that is still ahead. */
     val leaveAt: ZonedDateTime? = null,
@@ -225,7 +227,8 @@ object LocalJarvis {
             // Lit now — a screen gone dark is a phone put down, which is all this asks. Said as a word on that
             // screen, never the alarm page (NudgeNotifier): his timeout is "never", so a lit screen at 03:00 can be
             // a phone left on the desk beside a sleeper (2026-10-01: six alarm-stream chimes, 02:48–04:03).
-            if (inNight && sinceBed in 0..300 && s.screenOn == true) {
+            // And his hand on it (2026-10-09): lit is not used — his screen never sleeps, so "lit" nagged a sleeper.
+            if (inNight && sinceBed in 0..300 && s.screenOn == true && s.upNow) {
                 val label = if (sinceBed < 5) "Bedtime." else "Bedtime was ${bedtime} — $sinceBed min ago."
                 val charger = if (s.battery?.charging == false) " Put it on the charger." else ""
                 out += Candidate("SLEEP_NOW", 0.9, listOf("$label Phone down.$charger"), urgent = sinceBed >= 45, repeatMinutes = SLEEP_NAG_MIN)

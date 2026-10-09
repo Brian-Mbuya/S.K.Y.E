@@ -609,8 +609,20 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         }
     }
 
+    /** Read the watch's live step counter (FEE1): a read, nothing written; each worker tick while linked. */
+    fun refreshSteps() {
+        gatt?.let { if (connected && ready) readSteps(it) }
+    }
+
     private fun noteSteps(raw: ByteArray) {
         val frame = Moyoung.stepsCandidate(raw)
+        // Its layout held on his watch (2026-10-09: 8,340 steps · 6,922 m · 484 kcal, 0.83 m a step): it is the
+        // watch's count for today, kept as a sample so the day's hours can be read from it.
+        frame?.takeIf { it.steps in 0..150_000 && (it.distanceM == null || it.distanceM <= it.steps * 3) }?.let { f ->
+            val now = System.currentTimeMillis()
+            watchSteps = maxOf(f.steps, watchSteps?.takeIf { sameDay(it.second) }?.first ?: 0) to now
+            runCatching { com.jarvis.app.sensors.BodyLog.watchSample(appContext, now, f.steps.toLong()) }
+        }
         // java.time, not [clock]: this runs on the Bluetooth thread, and SimpleDateFormat is not thread-safe.
         val health = healthSteps?.let { (n, at) -> "health connect $n (${java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).toLocalTime().withSecond(0).withNano(0)})" } ?: "health connect —"
         note("fee1 ${Moyoung.hex(raw)} → if steps/m/kcal: ${frame?.let { "${it.steps} / ${it.distanceM ?: "?"} / ${it.kcal ?: "?"}" } ?: "too short"} · $health")

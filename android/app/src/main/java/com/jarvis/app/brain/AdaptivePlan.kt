@@ -18,7 +18,9 @@ object AdaptivePlan {
     // replannable"); a gym day missed altogether still carries forward through Routine.gymCycle.
     private val FLEXIBLE = setOf("revision", "gym")
 
-    private fun isFlexible(key: String) = key in FLEXIBLE || key.startsWith("chore:") || key.startsWith("habit:") || key.startsWith("pick:")
+    // A taken offer ("pick:") is not flexible: it was a moment, and chasing it round the day sent him to the
+    // library at 21:57 (2026-10-09). It ends when its time is over ([DayOptimizer.live]).
+    private fun isFlexible(key: String) = key in FLEXIBLE || key.startsWith("chore:") || key.startsWith("habit:")
 
     data class Move(val key: String, val toStart: LocalTime, val reason: String)
 
