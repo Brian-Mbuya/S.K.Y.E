@@ -49,6 +49,8 @@ data class ClassEvent(
     val departedAt: Long? = null,
     /** How likely he is to make it, from this unit's own record — a prediction, never a verdict. */
     val attendance: Assessed<Double>? = null,
+    /** An event from a chat, not a class on his timetable ([ScheduleEngine.Slot.optional]). */
+    val optional: Boolean = false,
 ) {
     /** The plan: out of the door in time for the trip and the margin. A fact about the clock, not a forecast. */
     val leaveAt: ZonedDateTime
@@ -121,7 +123,8 @@ object ScheduleEngine {
 
     const val CLASS_DESTINATION = "CAMPUS"
 
-    data class Slot(val code: String, val venue: String?, val start: ZonedDateTime, val end: ZonedDateTime)
+    /** [optional]: an event from a chat, not a class — a heads-up if he is going, never "late" or "missed". */
+    data class Slot(val code: String, val venue: String?, val start: ZonedDateTime, val end: ZonedDateTime, val optional: Boolean = false)
 
     /** Today's classes, in order, in the phone's zone. */
     fun today(slots: List<CachedSlot>, now: ZonedDateTime): List<Slot> =
@@ -133,7 +136,7 @@ object ScheduleEngine {
                 val start = runCatching { LocalTime.parse(slot.startTime) }.getOrNull() ?: return@mapNotNull null
                 val end = runCatching { LocalTime.parse(slot.endTime) }.getOrNull() ?: start.plusHours(1)
                 val day = local.toLocalDate()
-                Slot(slot.courseCode, slot.venue, day.atTime(start).atZone(zone).withZoneSameInstant(now.zone), day.atTime(end).atZone(zone).withZoneSameInstant(now.zone))
+                Slot(slot.courseCode, slot.venue, day.atTime(start).atZone(zone).withZoneSameInstant(now.zone), day.atTime(end).atZone(zone).withZoneSameInstant(now.zone), optional = slot.id.startsWith("event:"))
             }
             .sortedBy { it.start }
 
@@ -251,10 +254,20 @@ object ScheduleEngine {
                 left(place, placeAt, from, leaveAt) -> ClassState.TRAVELLING
                 now.isBefore(leaveAt.plusMinutes(MARGIN_MINUTES.toLong())) -> ClassState.LEAVE_NOW
                 else -> ClassState.RUNNING_LATE
+            }.let { s ->
+                // An event from a chat he has not said he is going to (a club's fellowship, a movie night): never
+                // "running late", never "missed" — once it has started without him, it is simply not his (2026-10-09).
+                if (!slot.optional || response == "going") s
+                else when (s) {
+                    ClassState.RUNNING_LATE -> if (now.isBefore(slot.start)) ClassState.LEAVE_NOW else ClassState.SKIPPED
+                    ClassState.MISSED -> ClassState.SKIPPED
+                    else -> s
+                }
             }
         return ClassEvent(
             id = id,
             code = slot.code,
+            optional = slot.optional,
             venue = slot.venue,
             start = slot.start,
             end = slot.end,

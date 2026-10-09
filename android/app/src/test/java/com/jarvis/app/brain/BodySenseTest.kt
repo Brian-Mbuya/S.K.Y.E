@@ -38,6 +38,26 @@ class BodySenseTest {
     }
 
     @Test
+    fun `too much phone is said against his own usual, by what took it, in his exam season`() {
+        // 2026-10-09: "actual stuff to nag about, use of phone too much".
+        val usual = listOf(200, 210, 190, 230, 220)
+        val n = BodySense.phoneTime(at(18), 330, usual, "Instagram" to 140, awake = true)!!
+        assertEquals("Phone: 5h30 today", n.title)
+        assertTrue(n.body, n.body.startsWith("2h00 over your usual 3h30. Most of it Instagram (2h20). CATs in 23 days."))
+        assertTrue(n.pressing)
+        // Under four hours, or near his usual, or at night, or without enough days: nothing.
+        assertNull(BodySense.phoneTime(at(18), 230, listOf(100, 100, 100), null, awake = true))
+        assertNull(BodySense.phoneTime(at(18), 290, usual, null, awake = true))
+        assertNull(BodySense.phoneTime(at(23, 30), 400, usual, null, awake = true))
+        assertNull(BodySense.phoneTime(at(18), 400, listOf(200, 200), null, awake = true))
+        // Two hours further over: said again, under a new key.
+        assertTrue(BodySense.phoneTime(at(20), 450, usual, null, awake = true)!!.key != n.key)
+        assertEquals("CATs in 23 days", ExamSeason.line(day))
+        assertEquals("CATs this month · finals in 10 days", ExamSeason.line(LocalDate.of(2026, 11, 21)))
+        assertNull(ExamSeason.line(LocalDate.of(2026, 9, 20)))
+    }
+
+    @Test
     fun `a screen that never sleeps - the night is the stretch with no app opened`() {
         // 2026-10-09: his screen timeout is "never", so the screen went on at 20:00 and never off.
         val yesterday = day.minusDays(1)

@@ -49,6 +49,9 @@ object Dump {
         section("ROUTINE TODAY (as replanned)")
         ctx.routineToday.forEach { out.println("  ${it.key} ${t(it.start)}–${it.end?.toLocalTime()} «${it.title}» ${it.place ?: ""} · ${it.note ?: ""}") }
 
+        section("HIS ROUTINE (as stored)")
+        out.println("  " + ctx.routine.toJson().toString().take(3000))
+
         section("UPCOMING (what HOME reads)")
         safe(out, "upcoming") { com.jarvis.app.ui.Headlines.upcoming(ctx) }?.take(14)?.forEach { out.println("  ${it.kind} ${it.key ?: ""} ${t(it.start)}–${it.end?.toLocalTime()} «${it.title}» ${it.venue ?: ""}") }
 
@@ -108,6 +111,8 @@ object Dump {
         section("EVENTS (24 h, by type)")
         safe(out, "events") { db.eventDao().since(nowMs - 24 * 60 * 60_000L) }?.groupingBy { it.type }?.eachCount()?.entries?.sortedByDescending { it.value }
             ?.forEach { (k, v) -> out.println("  $k $v") }
+        safe(out, "cancels") { db.eventDao().ofType(EventType.REMINDER_CANCELLED, nowMs - 24 * 60 * 60_000L) }?.groupingBy { "${it.refId?.take(40)} ${it.context?.take(60)}" }?.eachCount()
+            ?.entries?.sortedByDescending { it.value }?.take(8)?.forEach { (k, v) -> out.println("  cancelled ${v}x $k") }
         section("DECISIONS (24 h, spoken)")
         safe(out, "decisions") { db.decisionDao().since(nowMs - 24 * 60 * 60_000L) }?.filter { it.spoke }?.take(25)?.forEach { out.println("  ${t(it.at)} ${it.action} ${it.response ?: ""}: ${it.reasons.replace("\n", " ").take(120)}") }
         out.flush()

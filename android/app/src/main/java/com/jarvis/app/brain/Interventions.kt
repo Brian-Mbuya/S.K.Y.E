@@ -159,6 +159,8 @@ object InterventionEngine {
                 outcome = outcome,
             )
         val going = listOf(InterventionAction.GOING, InterventionAction.SKIP)
+        // In his exam season a class is said with what is coming (2026-10-09: "cats begin in November").
+        val stake = if (event.optional) "" else ExamSeason.classStake(event.start.toLocalDate())?.let { " $it." } ?: ""
         // His own habit, when there is one: when he usually sets off, and what that costs.
         val usual = event.usualDeparture
         val habit =
@@ -168,6 +170,22 @@ object InterventionEngine {
                 event.slipMinutes > 0 -> " You usually set off at ${usual.format(CLOCK)}."
                 else -> ""
             }
+        if (event.optional) {
+            // An event from a chat: a heads-up he can take or leave, once, never a nag (2026-10-09: a club's
+            // fellowship and movie night said "running late" and "missed" for things he never said he would attend).
+            val online = Links.online(event.venue)
+            return when (event.state) {
+                ClassState.PREPARE, ClassState.LEAVE_NOW ->
+                    make(
+                        event.state, 1, Urgency.NORMAL, "${event.code} at $at",
+                        if (online) "Online — join at $at if you're going.$said" else "Leave by ${event.leaveAt.format(CLOCK)} if you're going — $trip, $where.$said",
+                        going,
+                    )
+                ClassState.TRAVELLING -> make(event.state, 5, Urgency.NONE, "On the way", "${event.code} at $at, $where.", listOf(InterventionAction.SKIP))
+                ClassState.IN_CLASS -> make(event.state, 5, Urgency.NONE, "At ${event.code}", "Until ${event.end.format(CLOCK)}.", emptyList(), outcome = "in_class")
+                else -> null
+            }
+        }
         if (Links.online(event.venue)) {
             // Joined, not travelled to: "join at 09:00", never "time to leave".
             return when (event.state) {
@@ -189,10 +207,10 @@ object InterventionEngine {
                     // Pressing, like "leave now" (2026-09-25: "not just time to leave but also start
                     // preparing"): as an ordinary line it waited whenever he was on the phone, so
                     // only "time to leave" ever reached him. In class the delivery goes quiet.
-                    make(event.state, 1, Urgency.HIGH, "Get ready for ${event.code}", "Leave by ${event.leaveAt.format(CLOCK)} — $trip, $where at $at.$habit$said", going)
+                    make(event.state, 1, Urgency.HIGH, "Get ready for ${event.code}", "Leave by ${event.leaveAt.format(CLOCK)} — $trip, $where at $at.$habit$said$stake", going)
                 }
             ClassState.LEAVE_NOW ->
-                make(event.state, 2, Urgency.HIGH, "Time to leave", "${event.code} at $at, $where · $trip.$said", going)
+                make(event.state, 2, Urgency.HIGH, "Time to leave", "${event.code} at $at, $where · $trip.$said$stake", going)
             ClassState.RUNNING_LATE ->
                 make(
                     event.state,

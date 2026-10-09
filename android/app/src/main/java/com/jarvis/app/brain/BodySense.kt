@@ -263,6 +263,28 @@ object BodySense {
         return Notice("rain:${what ?: "out"}:${leaveAt.toLocalDate()}:${leaveAt.hour}", title, body, "leaving at ${clock(leaveAt)}, ${weatherNow ?: "?"}, rain ${rainNext3h ?: "?"}%", pressing = true)
     }
 
+    /**
+     * Too much phone today, against his own usual (2026-10-09, Brian: "actual stuff to nag about, use of phone
+     * too much"). Said when today is past both four hours and his usual plus an hour and a half, then again at
+     * each further two hours, never in the night; named by what took the time, with his exam season when it is on.
+     */
+    fun phoneTime(now: ZonedDateTime, todayMin: Int?, earlierDays: List<Int>, top: Pair<String, Int>?, awake: Boolean): Notice? {
+        if (!awake || todayMin == null || earlierDays.size < 3 || now.hour !in 9..22) return null
+        val usual = earlierDays.sorted()[earlierDays.size / 2]
+        val over = todayMin - usual
+        if (todayMin < 240 || over < 90) return null
+        val step = (over - 90) / 120
+        val most = top?.takeIf { it.second >= 30 }?.let { (app, min) -> " Most of it $app (${hm(min)})." } ?: ""
+        val season = ExamSeason.line(now.toLocalDate())?.let { " $it." } ?: ""
+        return Notice(
+            "phone-long:${now.toLocalDate()}:$step",
+            "Phone: ${hm(todayMin)} today",
+            "${hm(over)} over your usual ${hm(usual)}.$most$season Put it down for an hour?",
+            "screen $todayMin min today, usual $usual over ${earlierDays.size} days",
+            pressing = true,
+        )
+    }
+
     /** The watch has not been with the phone for two hours while he is up (2026-10-09: "notify me"). */
     fun watchOff(now: ZonedDateTime, connected: Boolean, lastSeenAt: Long?, linkLostAt: Long?, awake: Boolean): Notice? {
         if (connected || !awake) return null

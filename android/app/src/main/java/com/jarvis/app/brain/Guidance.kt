@@ -47,6 +47,8 @@ object Guidance {
         ctx.money?.let { parts += "KSh ${it.today.budgetKes.toInt()} for the day" }
         // The coursework he is carrying, every morning until it is ticked (2026-09-29: "no reminder or anywhere").
         CourseworkBook.briefLine(ctx.coursework, now.toLocalDateTime())?.let { parts += it }
+        // His exam season (CATs in November, finals in December): every morning of the run-up says how near.
+        ExamSeason.line(now.toLocalDate())?.let { parts += it }
         if (parts.isEmpty()) return null
         return parts.joinToString(" · ") + "."
     }
