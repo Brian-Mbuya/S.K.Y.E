@@ -241,8 +241,15 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // The name is looked up and forgotten; the category is what is published.
         val wifi = Sensors.currentSsid(applicationContext)
         val wifiPlaces = store.places.first()
-        val resolved = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, store.spots.first(), previousPlace)
+        val sensed = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, store.spots.first(), previousPlace)
+        // A spot passed on the way is not an arrival: it counts once held for five minutes (PlaceDwell).
+        val dwell = com.jarvis.app.brain.PlaceDwell.step(previousPlace?.first, runCatching { store.pendingPlace.first() }.getOrNull(), sensed, nowMs)
+        runCatching { store.setPendingPlace(dwell.pending) }
+        if (dwell.holding) return Sensed(previousPlace, previousPlace?.first)
+        val resolved = sensed
         val place = resolved?.place
+        // Arrived when first seen there, not when it became sure.
+        val arrivedAt = dwell.since
         // On a Wi-Fi he named, with a sharp fix: learn where that place is.
         if (place != null && resolved.basis == "wifi" && fix != null && fix.accuracyM in 1..50 && nowMs - fix.atMillis <= 10 * 60_000L) {
             runCatching { store.learnPlaceFix(place, fix.lat, fix.lon) }
@@ -256,14 +263,15 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         if (place != null && resolved.basis != "history") {
             store.rememberPlace(place, nowMs)
             val features = JsonObject(mapOf("place" to JsonPrimitive(place)))
+            if (arrivedAt < nowMs && previousPlace?.first != place) db.readingDao().put(ReadingRow(source = "place", at = arrivedAt, json = features.toString()))
             db.readingDao().put(ReadingRow(source = "place", at = nowMs, json = features.toString()))
             // The Dell takes a closed list of places: his own (a church, a friend's) go as UNKNOWN, never by name.
             queue(container, "place", "place", JsonObject(mapOf("place" to JsonPrimitive(com.jarvis.app.brain.PlaceAreas.forDell(place)))), now)
         }
         if (previousPlace?.first != place && place != null) {
-            EventLog.record(db, EventType.PLACE_CHANGED, place, mapOf("from" to previousPlace?.first, "basis" to resolved?.basis), at = nowMs)
-            previousPlace?.first?.let { EventLog.record(db, EventType.LEFT_PLACE, it, mapOf("to" to place), at = nowMs) }
-            EventLog.record(db, EventType.ARRIVED_PLACE, place, mapOf("from" to previousPlace?.first), at = nowMs)
+            EventLog.record(db, EventType.PLACE_CHANGED, place, mapOf("from" to previousPlace?.first, "basis" to resolved?.basis), at = arrivedAt)
+            previousPlace?.first?.let { EventLog.record(db, EventType.LEFT_PLACE, it, mapOf("to" to place), at = arrivedAt) }
+            EventLog.record(db, EventType.ARRIVED_PLACE, place, mapOf("from" to previousPlace?.first), at = arrivedAt)
         }
         // A network he has not named: worth asking about once he has dwelt on it.
         if (wifi != null && wifi !in wifiPlaces) {
@@ -417,6 +425,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                         screenOn = ctx.screenOn,
                     ),
                 )
+            // The watch's live step count, every tick: a read, cheap, and the steps by hour need it.
+            runCatching { container.watch.refreshSteps() }
             if (plan.requestHeartRate) {
                 container.watch.requestHeartRate()
                 Log.i(TAG, "asked the watch for a pulse: ${plan.reason}")
