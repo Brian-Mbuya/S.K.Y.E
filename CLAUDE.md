@@ -354,6 +354,12 @@ re-litigate them:
   a band declined ≥ 70% (weighted ≥ 1.5) is not offered, and the band he takes it in is tried first ("the
   time you usually take it"). Offer and body notices now have their own kinds in `ResponseModel`
   (SUGGEST, BODY), so their land rates are learned like the rest.
+- **His answers are the phone model's training data, and it stays on the phone (2026-10-09, dual brain
+  M4, data first).** A model's reading carries `readBy` ("dell"/"phone") as data, not only the card's
+  words (F5). When it becomes a proposal card, `ai/LabelBook` keeps it pending under the card's id; his
+  Accept or Ignore makes it a label (the line, the chat, the kind, who read it, right or not). Unanswered
+  for a week is no label. The file never leaves the phone and never enters the repo; a better phone model
+  (a small classifier or a tuned 0.6B) is trained on it later and judged on the golden set's held-out lines.
 - **Message rules are tuned on his real notifications, replayed (2026-10-08).** Export the Dell's
   `context_events` (source notifications) to a file OUTSIDE the repo and run
   `JARVIS_CORPUS=<file> JARVIS_CORPUS_OUT=<tsv> ./gradlew testDebugUnitTest --tests '*CorpusReplayTest'`;
