@@ -96,3 +96,10 @@ a held-out number. On the shared golden set's 40 held-out lines: qwen3:4b 27/40,
 Still worth doing: the **R580 driver** (`B:\JarvisAI\drivers\582.16.exe`, `p4-install.ps1`, run
 elevated) — CUDA is faster than Vulkan on Pascal; after it, remove `CUDA_VISIBLE_DEVICES` and
 `OLLAMA_VULKAN`. Then `ollama pull qwen3:8b` and `model_profile p4-8b`.
+
+**Ollama after a reboot (2026-10-09).** After the Dell restarted, the tray app's server never came up
+(an empty `server.log`, "timeout waiting for Ollama server to be ready") and the P4 sat idle.
+`scripts/p4/p4-guardian.ps1` now restarts Ollama when its API has not answered for three checks
+(90 s), and runs unelevated from the Startup folder ("Jarvis P4 guardian.lnk"); tested by stopping
+Ollama: back in under two minutes. Its telemetry and `status.json` are in `B:\JarvisAI\p4`.
+
