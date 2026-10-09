@@ -28,8 +28,18 @@ data class HeardMessage(
     val ref: String? = null,
     /** "rules", or "model" once the Dell's model read it. */
     val via: String = "rules",
-    /** Sent to the Dell's model to read; not again. */
+    /**
+     * A model's reading landed (the Dell's or the phone's): no brain reads it again. Until 2026-10-09
+     * it meant "sent to the Dell", set before the call — so a line the Dell never answered (off,
+     * over budget, an error) was read by neither brain.
+     */
     val modelAsked: Boolean = false,
+    /** The Dell's side: asked / read / skipped / failed, and when it was asked ([com.jarvis.app.ai.ReadState]). */
+    val dellOutcome: String? = null,
+    val dellAt: Long? = null,
+    /** The phone model's side: read / failed, and how many times it tried (at most two). */
+    val phoneOutcome: String? = null,
+    val phoneTries: Int = 0,
 )
 
 /**

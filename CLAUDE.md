@@ -324,6 +324,20 @@ re-litigate them:
   and `applyModel` ignores it. **The Dell reads first** (it is the stronger reader, the P4's from
   2026-10-08); the phone's model takes what the Dell has not read in `MessageMind.DELL_FIRST_MS`
   (20 min). `DeviceBrainTest` measures it on the phone with lines that are not the prompt's examples.
+- **Each brain's read is recorded, and the phone reads what the Dell could not (2026-10-09, dual brain
+  M1).** `HeardMessage` (the JSON file, no Room migration) carries `dellOutcome` asked/read/skipped/failed
+  with `dellAt`, and `phoneOutcome` read/failed with `phoneTries`; `modelAsked` now means "a reading
+  landed". `askModel` writes "asked" before the call and the outcome after it; `ai/ReadState` decides:
+  a line the Dell skipped or failed is the phone model's at once, one it never answered after
+  `DELL_FIRST_MS`, one it read never again; the phone tries twice and leaves it failed. (Until then the
+  Dell's call set `modelAsked` first, so with the Dell off a line was read by neither brain.)
+- **One golden set for both brains (2026-10-09, dual brain M1).** `shared/evals/messages/golden.jsonl`:
+  70 synthetic lines (40 held out — never tuned on), one fixture timetable, the same metrics in three
+  runners: the Dell (`server/evals/messages`, opt-in, `results.md`), the phone's rules alone
+  (`GoldenRulesTest`, a floor in CI) and the phone's model (`DeviceBrainTest.goldenSet`, the same file as
+  a test asset). Wrong-and-confident (a wrong, non-fyi kind at ≥ 0.4) is the safety number. The
+  contract both keep is `shared/contracts/understand.v1.json`, with a drift test on each side. Earlier
+  single-number claims (12/12, 16/20) are superseded by these.
 - **Message rules are tuned on his real notifications, replayed (2026-10-08).** Export the Dell's
   `context_events` (source notifications) to a file OUTSIDE the repo and run
   `JARVIS_CORPUS=<file> JARVIS_CORPUS_OUT=<tsv> ./gradlew testDebugUnitTest --tests '*CorpusReplayTest'`;

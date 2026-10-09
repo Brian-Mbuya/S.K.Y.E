@@ -127,6 +127,7 @@ extension of Jarvis", "do some more tests on the model".
 | **M6 Launcher** — five pages, short, in colour | done | INBOX ‹‹ BODY ‹ HOME › TODAY ›› WEEK (`ui/HomeScreen.kt` `JarvisPage`, `PageTint`), coloured page dashes, mic on the home pill, the ring line cut to "SGT1 · leave 17:40 · then 20:00 …", plan notes "moved from 09:00". The launcher drives the one view model (no page ticks on its own) |
 | **M7 Watch** — part of Jarvis | pulse + steps in (OTA 353) | BODY page (steps, pulse, sleep, watch, phone, outside); tap PULSE to measure, WATCH to buzz it. On his phone the oraimo app holds the watch link: notifications reach Jarvis, but Jarvis's own requests sit unanswered behind the oraimo app's traffic. Jarvis now listens to the oraimo app's own syncs and logs every reply to learn the formats (steps by hour 0x59, pulse log 0x5c/0x5d, sleep 0x35/0x3c) |
 | **M8 Model** — better and faster | done for now | rules decide what they are sure of; the model only picks among 2–4 labels. On 20 unseen lines on his phone: 16 right, every miss marked unsure (not acted on), ~4 s a line (was 2/8 at 19 s this morning) |
+| | | *Correction 2026-10-09: the 16/20 mixed rule-decided lines with model-decided ones (~9 of 20 never reached the model). Measured apart on the shared golden set: `server/evals/messages/results.md` and `DeviceBrainTest.goldenSet`.* |
 
 Fixed on the way: screen time is the day's (was one stretch), "move tomorrow's game … to today", events
 named for their poster not their group, the lock-screen overlap, update checks only flagged after 6 h of
@@ -155,6 +156,7 @@ notice … I thought sleep was self adjustable … we finally have the P4".
 | **M6+ Editing** | done | tap any reminder/task/movable block: rename, day + time, +15/+1 h, not today, done, not doing (why), delete (`EditSheet`, `PlanMoves`); "move" alone lists what moves; the search's › shows 16 commands (`CommandMenu`) |
 | **Sleep that moves** | done | up inside the night (a hand on the phone, not a lit screen — his never sleeps): the night starts now, "56 m left · up at 05:45"; the moved morning is that morning only (`PlanInputs.lateWake`) |
 | **P4** | serving | Vulkan on the 511 driver (`docs/TESLA_P4.md`), qwen3:4b resident 24 h, the Dell's reader 12/12 at ~2 s, 600 reads a day |
+| | | *Correction 2026-10-09: the 12/12 was on 12 lines several of which then became the prompt's examples. On the golden set's 40 held-out lines: qwen3:4b 27/40 (9 wrong-and-confident), qwen3:1.7b 31/40 (4) — `server/evals/messages/results.md`.* |
 
 Fixed on the way: one drawer line saved six times (Enter repeated) — copies and the old parser's broken
 lines are cleared on sync, which took "move 's game …" off the Dell (7 rows); the serif "a setting".

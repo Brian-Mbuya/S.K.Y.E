@@ -1,0 +1,12 @@
+{
+  "frozen_at": "2026-10-09",
+  "golden_sha256": "9b15a189b36dffd28d7795bce50baa43ec14c8504e45ecb4bf81bd7f25526e59",
+  "case_count": 70,
+  "heldout_count": 40,
+  "built_against": "dual brain M1: app/messages/understand.py (prompt with a meaning field first and examples; checked() reading unit, day and clock from the text) on main 81edeaf + this branch.",
+  "baseline": {
+    "qwen3:4b": {"heldout_kind": "27/40", "heldout_wrong_confident": "9/40", "all_kind": "53/70", "p50_s": 2.5},
+    "qwen3:1.7b": {"heldout_kind": "31/40", "heldout_wrong_confident": "4/40", "all_kind": "55/70", "p50_s": 1.09}
+  },
+  "note": "Re-freezing (a new hash) needs a reviewed diff of golden.jsonl: held-out lines are never tuned on (shared/evals/messages/README.md)."
+}

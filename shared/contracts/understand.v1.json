@@ -1,0 +1,33 @@
+{
+  "contract": "understand/1",
+  "_": "The message-reading contract both brains keep (2026-10-09, dual brain M1). The Dell's POST /messages/understand (server/app/messages/understand.py) and the phone's model (android ai/MessageMind) both produce an UnderstandOut; MessageIntake.applyModel is the one place it is acted on. A drift test on each side checks the code against this file.",
+  "kinds": ["confirm", "cancel", "move", "venue", "event", "task", "ask", "fyi", "noise"],
+  "phone_labels": {
+    "kinds": ["move", "cancel", "venue", "event", "task", "ask", "fyi", "noise"],
+    "_": "A documented subset: confirm is Dell-only today (a 0.6B model cannot tell 'iko' from a move; the phone's rules read confirmations themselves)."
+  },
+  "acts_at": 0.4,
+  "UnderstandIn": {
+    "conversation": "string, max 120",
+    "group": "boolean",
+    "sender": "string | null, max 80",
+    "text": "string, max 1200",
+    "at": "ISO-8601 with offset",
+    "now": "ISO-8601 with offset",
+    "history": "list of {sender, text, at}, max 8",
+    "timetable": "list of {code, weekday 0-6 (Monday 0), start HH:MM, end HH:MM, venue}, max 40",
+    "units": "list of string, max 30"
+  },
+  "UnderstandOut": {
+    "kind": "one of kinds",
+    "summary": "string",
+    "unit": "string | null — one of his units",
+    "title": "string | null",
+    "date": "YYYY-MM-DD | null",
+    "time": "HH:MM | null",
+    "venue": "string | null",
+    "needs_reply": "boolean",
+    "confidence": "number 0..1; applyModel acts at acts_at and above",
+    "skipped": "string | null — why nothing was read (Dell only)"
+  }
+}

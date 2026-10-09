@@ -89,6 +89,9 @@ The message reader on the card (`app/messages/understand.py`), measured on 12 li
 prompt's examples: 1 of 6 right with the old prompt (a small model under a JSON schema picks the first
 kind it is offered); **12 of 12** with a `meaning` field first, examples in the prompt, and Python
 reading the unit, day and clock from the message itself; ~2 s a line.
+*Correction (same day): several of those 12 lines then became the prompt's examples, so 12/12 is not
+a held-out number. On the shared golden set's 40 held-out lines: qwen3:4b 27/40, qwen3:1.7b 31/40
+(`server/evals/messages/results.md`).*
 
 Still worth doing: the **R580 driver** (`B:\JarvisAI\drivers\582.16.exe`, `p4-install.ps1`, run
 elevated) — CUDA is faster than Vulkan on Pascal; after it, remove `CUDA_VISIBLE_DEVICES` and

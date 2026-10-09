@@ -36,6 +36,8 @@ from app.models import Preference
 logger = logging.getLogger(__name__)
 
 ROLE = "extraction"
+# shared/contracts/understand.v1.json; older phones ignore the field.
+CONTRACT = "understand/1"
 BUDGET_KEY = "llm.budget"
 CACHE_KEY = "llm.understand.cache"
 CACHE_SIZE = 200
@@ -325,6 +327,7 @@ def checked(
         "needs_reply": bool(reading.needs_reply) and kind == "ask",
         "confidence": round(float(reading.confidence), 2),
         "skipped": None,
+        "contract": CONTRACT,
     }
 
 
