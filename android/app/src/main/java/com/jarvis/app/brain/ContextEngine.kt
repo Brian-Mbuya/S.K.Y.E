@@ -129,9 +129,10 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val fix = if (placeOn || store.isEnabled(Sensor.LOCATION)) runCatching { Sensors.lastLocation(appContext) }.getOrNull() else null
         val lastPlace = runCatching { store.lastPlace.first() }.getOrNull()
         val saidPlace = runCatching { store.manualPlace.first() }.getOrNull()
+        val pendingPlace = runCatching { store.pendingPlace.first() }.getOrNull()
         val resolved =
             fresh.place?.let { ResolvedPlace(it, "fresh", nowMs) }
-                ?: if (placeOn) PlaceResolver.resolve(nowMs, wifi, store.places.first(), fix, store.spots.first(), lastPlace, saidPlace)
+                ?: if (placeOn) PlaceDwell.shown(PlaceResolver.resolve(nowMs, wifi, store.places.first(), fix, store.spots.first(), lastPlace, saidPlace), lastPlace, pendingPlace, nowMs)
                 else saidPlace?.takeIf { nowMs - it.second in 0..PlaceResolver.SAID_HOLD_MINUTES * 60_000L }?.let { ResolvedPlace(it.first, "you said", it.second) }
         val screen = if (fresh.screenOn == null) Sensors.readScreen(appContext, nowMs) else null
         val screenOn = fresh.screenOn ?: (screen?.get("screen_on") as? JsonPrimitive)?.content?.toBooleanStrictOrNull()
@@ -875,7 +876,11 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val app = appContext
         val today = now.toLocalDate()
         val nowMs = now.toInstant().toEpochMilli()
-        val watchHourly = runCatching { com.jarvis.app.sensors.BodyLog.watchSteps(app, today) }.getOrNull()
+        // The watch by hour: its own sync's hours (0x59) and its live counter read through the day (FEE1), the higher.
+        val watchHourly =
+            runCatching {
+                BodySense.maxHourly(com.jarvis.app.sensors.BodyLog.watchSteps(app, today), BodySense.phoneHourly(com.jarvis.app.sensors.BodyLog.watchSamples(app), today, now.zone))
+            }.getOrNull()
         val phoneHourly = runCatching { BodySense.phoneHourly(com.jarvis.app.sensors.BodyLog.phoneSamples(app), today, now.zone) }.getOrNull()
         val steps = BodySense.steps(watchHourly, phoneHourly, ctx.watch.stepsToday)
         val stepsToday = steps?.total ?: ctx.watch.stepsToday

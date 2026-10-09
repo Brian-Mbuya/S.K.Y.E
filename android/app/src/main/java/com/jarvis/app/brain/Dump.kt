@@ -1,0 +1,123 @@
+package com.jarvis.app.brain
+
+import com.jarvis.app.di.AppContainer
+import java.io.PrintWriter
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/**
+ * Everything Jarvis believes about his day, as text, for `adb shell dumpsys activity service
+ * com.jarvis.app/.watch.WatchLinkService` (2026-10-09, the whole-system audit). It goes to the USB cable
+ * and nowhere else: titles, places and messages may be in it, so it is never uploaded or logged. One
+ * read of the same context every surface reads, so what it shows is what he sees.
+ */
+object Dump {
+    private val CLOCK = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.ENGLISH)
+
+    suspend fun write(c: AppContainer, out: PrintWriter, now: ZonedDateTime = ZonedDateTime.now()) {
+        val zone = now.zone
+        val nowMs = now.toInstant().toEpochMilli()
+        val db = c.database
+        fun t(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).format(CLOCK)
+        fun t(z: ZonedDateTime?) = z?.withZoneSameInstant(zone)?.format(CLOCK) ?: "—"
+        fun section(name: String) = out.println("\n== $name")
+
+        out.println("JARVIS ${com.jarvis.app.BuildConfig.VERSION_NAME} at ${t(now)}")
+        val ctx = runCatching { c.context.build(now) }.getOrElse { out.println("context failed: $it"); return }
+
+        section("NOW")
+        out.println("  state ${ctx.state} · place ${ctx.place} since ${ctx.placeAt?.let { t(it) }} · up ${ctx.upNow} · wake ${ctx.wake} · bed ${ctx.bedtime}")
+        out.println("  assessment sleep=${ctx.assessment.sleep.value} movement=${ctx.assessment.movement.value} activity=${ctx.assessment.activity.value} attention=${ctx.attention.value}")
+        out.println("  fix ${ctx.fix?.let { "±${it.accuracyM} m ${it.provider} ${(nowMs - it.atMillis) / 60_000L} min old" }} · wifi ${ctx.wifi} · battery ${ctx.battery?.pct}% charging ${ctx.battery?.charging}")
+        ctx.situation?.let { out.println("  situation occupiedBy=${it.occupiedBy} commitment=${it.commitment?.name} still=${it.stillThere}") }
+
+        section("CLASSES TODAY (timetable with accepted changes)")
+        safe(out, "classes") { ScheduleEngine.today(ClassChanges.apply(ctx.slots, now.toLocalDate(), ctx.changes), now) }?.forEach {
+            out.println("  ${it.code} ${t(it.start)}–${it.end.toLocalTime()} ${it.venue}")
+        }
+        ctx.nextClass?.let { out.println("  NEXT ${it.id} ${it.state} leave ${t(it.leaveAt)} travel ${it.travel.minutes}m (${it.travel.basis}) from ${it.departurePlace}") }
+
+        section("SCHEDULE CHANGES (last 7 days on)")
+        safe(out, "changes") { db.scheduleChangeDao().from(now.toLocalDate().minusDays(7).toString()) }
+            ?.forEach { out.println("  #${it.id} ${it.status} ${it.kind} ${it.unit} ${it.date} ${it.time ?: ""}–${it.endTime ?: ""} ${it.venue ?: ""} (${it.source}, ${"%.2f".format(it.confidence)}) «${it.excerpt.take(70)}»") }
+
+        section("CALENDAR")
+        ctx.calendar.forEach { out.println("  ${t(it.start)}–${it.end.toLocalTime()} busy=${it.busy} allDay=${it.allDay} «${it.title}» ${it.location ?: ""} [${it.calendar}]") }
+
+        section("ROUTINE TODAY (as replanned)")
+        ctx.routineToday.forEach { out.println("  ${it.key} ${t(it.start)}–${it.end?.toLocalTime()} «${it.title}» ${it.place ?: ""} · ${it.note ?: ""}") }
+
+        section("UPCOMING (what HOME reads)")
+        safe(out, "upcoming") { com.jarvis.app.ui.Headlines.upcoming(ctx) }?.take(14)?.forEach { out.println("  ${it.kind} ${it.key ?: ""} ${t(it.start)}–${it.end?.toLocalTime()} «${it.title}» ${it.venue ?: ""}") }
+
+        section("OFFERS")
+        ctx.suggestions.forEach { out.println("  ${it.id} ${t(it.start)}–${it.end.toLocalTime()} «${it.title}» ${it.place ?: ""} · ${it.why} (${"%.2f".format(it.score)})") }
+        safe(out, "picks") { DayOptimizer.picks(c.appContext, now.toLocalDate()) }?.forEach { out.println("  taken: $it") }
+        safe(out, "moves") { PlanMoves.moves(c.appContext, now.toLocalDate()) }?.forEach { (k, v) -> out.println("  moved by him: $k → $v") }
+
+        section("INTERVENTIONS")
+        ctx.interventions.forEach { out.println("  ${it.id} ${it.type}/${it.status} L${it.level} ${it.urgency} «${it.title}» ${it.body.take(120)}") }
+        safe(out, "open") { db.interventionDao().open() }?.forEach { out.println("  open row ${it.id} ${it.status} L${it.level} response=${it.response} updated ${t(it.updatedAt)}") }
+
+        section("REMINDERS ON THE PHONE")
+        safe(out, "reminders") { db.reminderDao().all() }?.sortedBy { it.fireAt }?.forEach { out.println("  ${it.id.take(28)} ${it.kind} ${t(it.fireAt)} «${it.title.take(70)}» exact=${it.exact}") }
+
+        section("TASKS · COURSEWORK · DEADLINES")
+        ctx.tasks.forEach { out.println("  task ${it.id.take(8)} ${it.status} «${it.title}»") }
+        ctx.coursework.forEach { out.println("  coursework «${it.title}» ${CourseworkBook.meta(it, now.toLocalDateTime())}") }
+        ctx.deadlines.forEach { out.println("  deadline ${it.assessmentDate} ${it.dueTime ?: ""} ${it.courseCode} ${it.kind} ${it.title ?: ""}") }
+        safe(out, "errands") { db.errandDao().open() }?.forEach { out.println("  errand ${it.id.take(8)} «${it.title}» place=${it.place} window=${it.windowStart}–${it.windowEnd}") }
+
+        section("PLACES (24 h of readings, changes only)")
+        var last: String? = null
+        safe(out, "readings") { db.readingDao().since("place", nowMs - 24 * 60 * 60_000L) }?.forEach { r ->
+            val p = Regex(""""place"\s*:\s*"([^"]+)"""").find(r.json)?.groupValues?.get(1)
+            if (p != last) out.println("  ${t(r.at)} $p  ${r.json.take(140)}")
+            last = p
+        }
+        safe(out, "place events") { db.eventDao().ofType(EventType.PLACE_CHANGED, nowMs - 24 * 60 * 60_000L) }?.forEach { out.println("  event ${t(it.at)} ${it.refId} ${it.context}") }
+
+        section("SESSIONS")
+        ctx.sessions.forEach { s -> out.println("  ${s.kind} ${t(s.start)}–${s.end?.let { t(it) } ?: "…"} ${s.place ?: ""} ${"%.2f".format(s.confidence)} ${s.why.joinToString("; ")}") }
+
+        section("PREDICTION")
+        out.println("  next place ${ctx.nextPlace?.let { "${it.place} ${"%.2f".format(it.confidence)} n=${it.samples} when=${it.when_} ${it.why.joinToString("; ")}" }}")
+        out.println("  next activity ${ctx.nextActivity}")
+        out.println("  accuracy ${ctx.predictionAccuracy.joinToString { "${it.kind} ${it.right}/${it.total}" }} · probation ${ctx.probation}")
+
+        section("BODY")
+        out.println("  steps ${ctx.bodySteps?.let { "${it.total} (${it.split})" }} · watch ctx ${ctx.watch.stepsToday} · resting ${ctx.restingPulse} usual ${ctx.usualResting} · home since ${ctx.homeSince?.let { t(it) }}")
+        ctx.sleepNights.takeLast(4).forEach { out.println("  night ${it.date} ${it.bed}–${it.wake} ${it.minutes} min") }
+
+        section("WATCH")
+        out.println("  connected ${ctx.watch.connected} battery ${ctx.watch.batteryPct} hr ${ctx.watch.heartRate} (${ctx.watch.heartRateSource}) seen ${ctx.watch.lastSeenAt?.let { t(it) }} lost ${ctx.watch.linkLostAt?.let { t(it) }} offWrist ${ctx.watch.offWristAt?.let { t(it) }}")
+        c.watch.journal().takeLast(30).forEach { out.println("  $it") }
+
+        section("MONEY")
+        ctx.money?.let { m -> out.println("  today ${m.today.spentKes}/${m.today.budgetKes} · week ${m.week.spentKes}/${m.week.budgetKes} · balance ${m.position.balanceKes} · fuliza ${m.position.fulizaOutstandingKes}") }
+        safe(out, "ledger") { db.ledgerDao().since(nowMs - 3 * 24 * 60 * 60_000L) }?.takeLast(15)?.forEach { out.println("  ${t(it.at)} $it") }
+
+        section("BACKGROUND THINKING")
+        safe(out, "jobs") { c.jobs.all() }?.takeLast(12)?.forEach { out.println("  job ${it.id.take(48)} ${it.state} tries=${it.tries}") }
+        safe(out, "labels") { c.labels.labels() }?.let { out.println("  labels ${it.size} (accepted ${it.count { l -> l.accepted }})") }
+        safe(out, "heard") { c.messages.since(nowMs - 24 * 60 * 60_000L) }?.filter { it.kind != "NOISE" }?.takeLast(25)
+            ?.forEach { out.println("  heard ${t(it.at)} [${it.kind}/${it.via}] dell=${it.dellOutcome} phone=${it.phoneOutcome} ${it.summary.take(110)}") }
+
+        section("EVENTS (24 h, by type)")
+        safe(out, "events") { db.eventDao().since(nowMs - 24 * 60 * 60_000L) }?.groupingBy { it.type }?.eachCount()?.entries?.sortedByDescending { it.value }
+            ?.forEach { (k, v) -> out.println("  $k $v") }
+        section("DECISIONS (24 h, spoken)")
+        safe(out, "decisions") { db.decisionDao().since(nowMs - 24 * 60 * 60_000L) }?.filter { it.spoke }?.take(25)?.forEach { out.println("  ${t(it.at)} ${it.action} ${it.response ?: ""}: ${it.reasons.replace("\n", " ").take(120)}") }
+        out.flush()
+    }
+
+    private inline fun <T> safe(out: PrintWriter, name: String, f: () -> T): T? =
+        try {
+            f()
+        } catch (e: Exception) {
+            out.println("  ($name failed: ${e.javaClass.simpleName} ${e.message})")
+            null
+        }
+}

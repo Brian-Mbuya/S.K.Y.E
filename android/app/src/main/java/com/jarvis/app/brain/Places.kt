@@ -9,6 +9,38 @@ import com.jarvis.app.sensors.Sensors
 data class ResolvedPlace(val place: String, val basis: String, val at: Long)
 
 /**
+ * A place on the way is not a place he went (2026-10-09: library, then "kings" 14:34, the gym 14:37,
+ * campus 14:38, home 14:52, each logged as an arrival; the gym "prediction" and "you have charged at the
+ * gym before" came from walking past it). A sharp fix in one of his spots counts once it has held for
+ * [DWELL_MS]; his Wi-Fi, his word and a fresh reading count at once. Until then he is where he was.
+ */
+object PlaceDwell {
+    const val DWELL_MS = 5 * 60_000L
+    private val AT_ONCE = setOf("wifi", "wifi+spot", "you said", "fresh", "history")
+
+    /** [place] is where he is now (null: in none of his places); [since] when he got there; [pending] a place not yet sure of. */
+    data class Step(val place: String?, val since: Long, val pending: Pair<String, Long>?) {
+        /** Waiting to be sure of a new place: nothing new is known about where he is. */
+        val holding: Boolean get() = pending != null
+    }
+
+    fun step(previous: String?, pending: Pair<String, Long>?, resolved: ResolvedPlace?, nowMs: Long): Step {
+        val place = resolved?.place ?: return Step(null, nowMs, null)
+        if (place.equals(previous, ignoreCase = true) || resolved.basis in AT_ONCE) return Step(place, nowMs, null)
+        if (pending != null && pending.first == place) {
+            return if (nowMs - pending.second >= DWELL_MS) Step(place, pending.second, null) else Step(previous, nowMs, pending)
+        }
+        return Step(previous, nowMs, place to nowMs)
+    }
+
+    /** The place to show and plan by now: a spot not yet held for [DWELL_MS] shows as the last place. */
+    fun shown(resolved: ResolvedPlace?, last: Pair<String, Long>?, pending: Pair<String, Long>?, nowMs: Long): ResolvedPlace? {
+        val s = step(last?.first, pending, resolved, nowMs)
+        return if (s.holding && last != null) ResolvedPlace(last.first, "history", last.second) else resolved
+    }
+}
+
+/**
  * Places inside places (Brian, 2026-09-23: "Library is in campus"). The
  * library and the lecture halls are *on* campus: being there means no trip to
  * a class, a move between them is a walk across a courtyard rather than a

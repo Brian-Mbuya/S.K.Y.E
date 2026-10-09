@@ -31,6 +31,10 @@ object BodySense {
      * desk is the watch's, an hour the watch was charging is the phone's, and with both on him the one
      * that missed fewer steps (both undercount; neither overcounts by much).
      */
+    /** Two readings of the same counter's hours, the higher each hour; null when neither has any. */
+    fun maxHourly(a: IntArray?, b: IntArray?): IntArray? =
+        if (a == null && b == null) null else IntArray(24) { h -> maxOf(a?.getOrNull(h) ?: 0, b?.getOrNull(h) ?: 0) }
+
     fun steps(watch: IntArray?, phone: IntArray?, watchTotal: Int? = null): Steps? {
         if (watch == null && phone == null && watchTotal == null) return null
         val hourly = IntArray(24) { h -> maxOf(watch?.getOrNull(h) ?: 0, phone?.getOrNull(h) ?: 0) }
