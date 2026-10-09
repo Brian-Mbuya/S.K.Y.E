@@ -208,6 +208,10 @@ class InterventionReceiver : BroadcastReceiver() {
                     EventLog.record(db, EventType.CHORE_DONE, rest.substringBeforeLast(':'), mapOf("via" to "check-in"), outcome = "done", at = now)
                 }
             }
+            // The watch gone quiet: Accept redials it.
+            if (id.startsWith("body:watch-off:") && response == InterventionAction.ACCEPT.response) {
+                runCatching { app.container.watch.relink() }
+            }
             // An errand: Done ticks it; Not now keeps it quiet for a while.
             if (id.startsWith("errand:")) {
                 val errandId = id.removePrefix("errand:")

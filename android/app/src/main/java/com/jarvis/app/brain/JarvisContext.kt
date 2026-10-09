@@ -128,6 +128,13 @@ data class JarvisContext(
     val situation: com.jarvis.app.brain.Situation? = null,
     /** What the free time could be used for today ([DayOptimizer]), best placed; he takes one with a tap. */
     val suggestions: List<DayOptimizer.Suggestion> = emptyList(),
+    /** Today's steps from the watch and the phone, hour by hour ([BodySense.steps], 2026-10-09). */
+    val bodySteps: BodySense.Steps? = null,
+    /** His sitting pulse today and his usual one. */
+    val restingPulse: Int? = null,
+    val usualResting: Int? = null,
+    /** When he got home, while he is home. */
+    val homeSince: Long? = null,
 ) {
     /**
      * The workout is over: every exercise ticked or skipped, or the session ended (2026-09-29: all

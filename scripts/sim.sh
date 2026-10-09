@@ -24,8 +24,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SDK="${ANDROID_HOME:-C:/JarvisAI/android/sdk}"
-JAVA="${JAVA_HOME:-C:/JarvisAI/android/jdk}"
+SDK="${ANDROID_HOME:-B:/JarvisAI/android/sdk}"
+JAVA="${JAVA_HOME:-B:/JarvisAI/android/jdk}"
 ADB="$SDK/platform-tools/adb.exe"
 EMU="$SDK/emulator/emulator.exe"
 AVD="${AVD_NAME:-jarvis}"

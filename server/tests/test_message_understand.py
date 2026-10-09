@@ -196,3 +196,68 @@ def test_a_change_on_a_day_the_class_does_not_meet_is_nothing() -> None:
         kind="move", summary="x", unit="COSC 451", date="2026-09-25", time="10:00"
     )
     assert checked(friday, UNITS, table)["kind"] == "move"
+
+
+def test_the_words_a_small_model_gives_for_a_day_or_clock_are_resolved_against_now() -> None:
+    # The P4's 4B answers "tomorrow" and "2pm" where the schema asks for a date and HH:MM
+    # (measured 2026-10-09); with the message's own clock Python resolves them.
+    from datetime import datetime
+
+    now = datetime.fromisoformat("2026-10-08T21:05:00+03:00")  # a Thursday
+    out = checked(
+        MessageReading(
+            meaning="the 434 lecturer moved it to 2pm",
+            kind="move",
+            summary="COSC 434 at 14:00 tomorrow",
+            unit="COSC 464",
+            date="tomorrow",
+            time="2pm",
+        ),
+        UNITS,
+        now=now,
+    )
+    assert (out["kind"], out["date"], out["time"]) == ("move", "2026-10-09", "14:00")
+    event = checked(
+        MessageReading(kind="event", summary="x", date="Wednesday", time="7pm"), UNITS, now=now
+    )
+    assert (event["date"], event["time"]) == ("2026-10-14", "19:00")
+    assert (
+        checked(
+            MessageReading(kind="event", summary="x", date="next week", time="08:00-10:00"),
+            UNITS,
+            now=now,
+        )["time"]
+        == "08:00"
+    )
+
+
+def test_what_the_message_says_beats_what_the_model_wrote_back() -> None:
+    from datetime import datetime
+
+    now = datetime.fromisoformat("2026-10-08T21:05:00+03:00")  # a Thursday
+    event = checked(
+        MessageReading(kind="event", summary="x", date="2026-10-12", time="21:00", venue="none"),
+        UNITS,
+        now=now,
+        text="Fellowship this Wednesday 8pm at the Hall",
+    )
+    assert (event["date"], event["time"], event["venue"]) == ("2026-10-14", "20:00", None)
+    confirm = checked(
+        MessageReading(kind="confirm", summary="x", unit="434"),
+        {"COSC 434", "COSC 472"},
+        now=now,
+        text="Guys 434 iko kesho usual time",
+    )
+    said = (confirm["kind"], confirm["unit"], confirm["date"])
+    assert said == ("confirm", "COSC 434", "2026-10-09")
+
+
+def test_a_class_nobody_named_is_not_his_business() -> None:
+    reading = MessageReading(kind="confirm", summary="COSC 464 is on", unit="COSC 464")
+    table = [Slot(code="COSC 464", weekday=2, start="16:00", end="18:00")]
+    mum = checked(reading, UNITS, table, text="Brian umekula? Nipigie ukipata time")
+    assert mum["kind"] == "fyi"
+    named = checked(reading, UNITS, table, text="iko leo", earlier="who has the 464 notes")
+    assert named["kind"] == "confirm"
+    # "the 4pm one" is the class at 16:00 on his timetable.
+    assert checked(reading, UNITS, table, text="the 4pm one iko")["kind"] == "confirm"

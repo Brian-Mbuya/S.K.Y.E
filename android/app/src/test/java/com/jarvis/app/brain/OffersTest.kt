@@ -1,0 +1,81 @@
+package com.jarvis.app.brain
+
+import com.jarvis.app.data.local.CachedTask
+import com.jarvis.app.sensors.RoutineItem
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 2026-10-09, Brian: "still no gym and library or just going out, what's the prediction and recommendation
+ * doing … what is the purpose of prediction if it can't tell me what I want to do before I say it".
+ */
+class OffersTest {
+    private val zone = ZoneId.of("Africa/Nairobi")
+    private val now = ZonedDateTime.of(2026, 10, 9, 13, 0, 0, 0, zone) // a Friday
+    private fun at(h: Int, m: Int = 0) = now.withHour(h).withMinute(m)
+    private val ms = { h: Int -> at(h).toInstant().toEpochMilli() }
+
+    private fun day(revision: Boolean): JarvisContext {
+        val sleep = RoutineItem("sleep", "Sleep", at(23, 45), null, null)
+        val items = listOfNotNull(RoutineItem("revision", "Revision — COSC 464 CAT", at(14), at(16), null).takeIf { revision }, sleep)
+        val cat = CachedTask("t1", "COSC 464 CAT/test Tuesday", "", "pending", 0)
+        return Fixtures.context(now, place = "HOME", routineToday = items, bedtime = LocalTime.of(23, 45))
+            .copy(coursework = CourseworkBook.open(listOf(cat), emptyList(), now.toLocalDate()))
+    }
+
+    @Test
+    fun `no gym on record - it is still offered, late afternoon, saying so`() {
+        val s = DayOptimizer.suggest(day(revision = false), extra = DayOptimizer.Inputs(lastGym = null, rainNext3h = 10))
+        val gym = s.single { it.kind == "gym" }
+        assertEquals(17, gym.start.hour)
+        assertEquals("no gym on record yet", gym.why)
+        // Trained yesterday: not today.
+        val trained = DayOptimizer.suggest(day(revision = false), extra = DayOptimizer.Inputs(lastGym = now.toLocalDate().minusDays(1)))
+        assertTrue(trained.none { it.kind == "gym" })
+        val week = DayOptimizer.suggest(day(revision = false), extra = DayOptimizer.Inputs(lastGym = LocalDate.of(2026, 10, 1)))
+        assertEquals("no gym in 8 days", week.single { it.kind == "gym" }.why)
+    }
+
+    @Test
+    fun `home since the morning - the planned revision is offered at the library, and a walk`() {
+        val ctx = day(revision = true)
+        val s = DayOptimizer.suggest(ctx, extra = DayOptimizer.Inputs(homeSince = ms(7), rainNext3h = 10, lastGym = now.toLocalDate()))
+        val library = s.single { it.kind == "study" }
+        assertEquals("Revise COSC 464 at the library", library.title)
+        assertEquals("LIBRARY", library.place)
+        assertEquals(at(14), library.start)
+        assertEquals(at(16), library.end)
+        assertTrue(library.why, library.why.contains("home 6 h"))
+        assertTrue(s.any { it.kind == "walk" && it.why.startsWith("home 6 h") })
+        // Raining: nobody is sent out.
+        val wet = DayOptimizer.suggest(ctx, extra = DayOptimizer.Inputs(homeSince = ms(7), rainNext3h = 90, lastGym = now.toLocalDate()))
+        assertTrue(wet.none { it.kind == "walk" || it.kind == "study" })
+    }
+
+    @Test
+    fun `where he usually goes next is offered before he says it`() {
+        val ctx = day(revision = false).copy(nextPlace = Predictor.PlacePrediction("LIBRARY", 0.6, 9, listOf("Fri afternoons")))
+        val s = DayOptimizer.suggest(ctx, extra = DayOptimizer.Inputs(lastGym = now.toLocalDate()))
+        // The study offer already goes to the library; a separate "off to the library" is not added on top.
+        assertTrue(s.any { it.kind == "study" && it.place == "LIBRARY" })
+        assertTrue(s.none { it.kind == "place" })
+        val town = day(revision = false).copy(nextPlace = Predictor.PlacePrediction("TOWN", 0.5, 7, emptyList()), coursework = emptyList())
+        val offer = DayOptimizer.suggest(town, extra = DayOptimizer.Inputs(lastGym = now.toLocalDate())).single { it.kind == "place" }
+        assertEquals("Off to the town", offer.title)
+        assertEquals("you usually go about now (50%)", offer.why)
+    }
+
+    @Test
+    fun `a block moved by hand starts where he put it and keeps its length`() {
+        val gym = RoutineItem("pick:gym:gym", "Gym", at(17), at(18), "GYM", "you took this")
+        val moved = PlanMoves.apply(listOf(gym), mapOf("pick:gym:gym" to LocalTime.of(18, 30))).single()
+        assertEquals(at(18, 30), moved.start)
+        assertEquals(at(19, 30), moved.end)
+        assertEquals("moved by you · you took this", moved.note)
+    }
+}

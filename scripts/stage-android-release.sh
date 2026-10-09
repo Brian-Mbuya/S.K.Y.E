@@ -24,8 +24,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-: "${JAVA_HOME:=C:/JarvisAI/android/jdk}"
-: "${ANDROID_HOME:=C:/JarvisAI/android/sdk}"
+: "${JAVA_HOME:=B:/JarvisAI/android/jdk}"
+: "${ANDROID_HOME:=B:/JarvisAI/android/sdk}"
 export JAVA_HOME ANDROID_HOME
 BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
 SIGNING=".signing"

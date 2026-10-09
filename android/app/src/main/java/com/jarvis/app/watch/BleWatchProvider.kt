@@ -899,10 +899,28 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                                 }
                             }
                         // The oraimo app's sync, overheard: today's pulse log and steps by hour (2026-10-08).
-                        is Moyoung.Reply.PulseLog -> if (reply.today) onPulseLog(reply)
-                        is Moyoung.Reply.HourlySteps -> if (reply.day == Moyoung.STEPS_TODAY) {
-                            watchSteps = reply.total to System.currentTimeMillis()
-                            note("steps today ${reply.total} (from the watch)")
+                        is Moyoung.Reply.PulseLog -> if (reply.today) {
+                            onPulseLog(reply)
+                            runCatching { com.jarvis.app.sensors.BodyLog.putPulse(appContext, java.time.LocalDate.now(), reply.quarter, reply.bpm) }
+                        }
+                        is Moyoung.Reply.HourlySteps -> {
+                            // Kept by day (2026-10-09): the oraimo app's sync passes once; a restart must not lose it.
+                            val day = java.time.LocalDate.now().minusDays((Moyoung.STEPS_TODAY - reply.day).toLong())
+                            runCatching { com.jarvis.app.sensors.BodyLog.putWatchSteps(appContext, day, reply.steps) }
+                            if (reply.day == Moyoung.STEPS_TODAY) {
+                                watchSteps = reply.total to System.currentTimeMillis()
+                                note("steps today ${reply.total} (from the watch)")
+                                mark()
+                            }
+                        }
+                        is Moyoung.Reply.Sleep -> {
+                            // Logged whole as well: the layout is Gadgetbridge's reading until his watch's own night confirms it.
+                            Log.i(TAG, "watch sleep night-${reply.nightsAgo} ${reply.phases}")
+                            val wakeDay = java.time.LocalDate.now().minusDays(reply.nightsAgo.toLong())
+                            com.jarvis.app.brain.BodySense.watchNight(reply.phases, wakeDay)?.let { night ->
+                                runCatching { com.jarvis.app.sensors.BodyLog.putNight(appContext, "watch", night) }
+                                note("slept ${night.minutes} min (from the watch)")
+                            }
                             mark()
                         }
                         is Moyoung.Reply.FileRequest, is Moyoung.Reply.FileDone, is Moyoung.Reply.PacketLength,

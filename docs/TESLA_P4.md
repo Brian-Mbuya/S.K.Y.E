@@ -71,3 +71,25 @@ against **this** box: a **Dell OptiPlex 3060 SFF** (motherboard `04Y8V0`, BIOS
 - SFF-friendly active cooler for P4/T4: https://n3rdware.com/gpu-coolers/testa-t4-p4-active-cooler
 - 3D-printable P4 fan shroud: https://www.printables.com/model/910977-tesla-p4-fan-shroud/related
 - OptiPlex 3060 SFF board 04Y8V0: https://dstockmicro.com/en/motherboard/37349-carte-mere-04y8v0-pour-dell-optiplex-3060-sff.html
+
+## 2026-10-09: the card is in, running over Vulkan
+
+The P4 went in on 2026-10-08 with a fan; it idles at 30 °C. Windows gave it driver **511.65**
+(CUDA 11.6), too old for Ollama's CUDA 12 runner: GPU discovery hung and the server never came up
+("timeout waiting for Ollama server to be ready"). Ollama 0.40 also ships a **Vulkan** runner, and the
+511 driver speaks Vulkan, so the card works today without a driver install:
+
+- user environment: `OLLAMA_VULKAN=1`, `CUDA_VISIBLE_DEVICES=-1` (skips the hanging CUDA probe),
+  `OLLAMA_MODELS=B:\JarvisAI\models` (Jarvis's files moved to the HDD on 2026-10-08);
+- Ollama finds "Tesla P4, Vulkan, 7.6 GiB"; qwen3:4b loads fully into VRAM (the first load from the
+  HDD takes ~70 s, then it stays loaded) and generates ~38 tokens/s;
+- `model_profile p4` applied: default and extraction on qwen3:4b, cheap on qwen3:1.7b.
+
+The message reader on the card (`app/messages/understand.py`), measured on 12 lines that are not the
+prompt's examples: 1 of 6 right with the old prompt (a small model under a JSON schema picks the first
+kind it is offered); **12 of 12** with a `meaning` field first, examples in the prompt, and Python
+reading the unit, day and clock from the message itself; ~2 s a line.
+
+Still worth doing: the **R580 driver** (`B:\JarvisAI\drivers\582.16.exe`, `p4-install.ps1`, run
+elevated) — CUDA is faster than Vulkan on Pascal; after it, remove `CUDA_VISIBLE_DEVICES` and
+`OLLAMA_VULKAN`. Then `ollama pull qwen3:8b` and `model_profile p4-8b`.

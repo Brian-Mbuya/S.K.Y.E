@@ -26,6 +26,19 @@ class WatchHealthTest {
     }
 
     @Test
+    fun `a night comes as phases of three bytes - kind, hour, minute - and an empty one is no night`() {
+        // 0x32: 23:40 light, 01:00 deep, 05:30 up.
+        val night = Moyoung.parse(Moyoung.packet(0x32, hex("01172802010000051e"))) as Moyoung.Reply.Sleep
+        assertEquals(0, night.nightsAgo)
+        assertEquals(listOf(1 to 23 * 60 + 40, 2 to 60, 0 to 5 * 60 + 30), night.phases)
+        assertEquals(350, com.jarvis.app.brain.BodySense.watchNight(night.phases, java.time.LocalDate.of(2026, 10, 9))!!.minutes)
+        // What his watch sent at 13:31 on 10-08: nothing staged.
+        assertTrue((Moyoung.parse(Moyoung.packet(0x32, ByteArray(0))) as Moyoung.Reply.Sleep).phases.isEmpty())
+        // 0x33 with 1 first is the night before.
+        assertEquals(1, (Moyoung.parse(Moyoung.packet(0x33, hex("01" + "011600" + "000600"))) as Moyoung.Reply.Sleep).nightsAgo)
+    }
+
+    @Test
     fun `steps come by the hour, two bytes each, and the second day is today`() {
         val payload = "01" + "00000000c000" + "00".repeat(48 - 6)
         val reply = Moyoung.parse(Moyoung.packet(0x59, hex(payload))) as Moyoung.Reply.HourlySteps

@@ -24,7 +24,7 @@ object DayOptimizer {
     data class Suggestion(
         /** Stable for the day and the kind: "study:COSC 464:2026-10-08". */
         val id: String,
-        /** What it is, for the planner: "study", "gym", "walk", "errand". */
+        /** What it is, for the planner: "study", "gym", "walk", "out", "place", "errand". */
         val kind: String,
         val title: String,
         /** Where it is best done; null when anywhere will do. */
@@ -53,6 +53,10 @@ object DayOptimizer {
         val errands: List<Pair<String, String?>> = emptyList(),
         /** What he already took or turned down today. */
         val decided: Set<String> = emptySet(),
+        /** When he got home, while he is home (2026-10-09: "house too much"). */
+        val homeSince: Long? = null,
+        /** The last day he trained, when known. */
+        val lastGym: LocalDate? = null,
     )
 
     fun suggest(ctx: JarvisContext, windows: List<Advisor.Window> = Advisor.freeWindows(ctx), extra: Inputs = Inputs()): List<Suggestion> {
@@ -61,10 +65,18 @@ object DayOptimizer {
         if (free.isEmpty()) return emptyList()
         val candidates = mutableListOf<Candidate>()
 
-        // 1. Study: the coursework soonest due, where he really studies, for as long as he really sits.
+        // Home most of the day (2026-10-09, Brian: "house too much … no library, no gym … or just going out").
+        val homeHours = extra.homeSince?.let { (now.toInstant().toEpochMilli() - it) / 3_600_000L }
+        val housebound = homeHours != null && homeHours >= 5 && now.hour in 10..18
+        val dry = (extra.rainNext3h ?: 0) < 50
+
+        // 1. Study: the coursework soonest due, where he really studies, for as long as he really sits. A
+        // revision already planned at home is offered again at the library when he has not been out all day:
+        // taking it moves that sitting there (the planned block gives way to the one he took).
         val work = Advisor.urgentWork(ctx)
-        val planned = ctx.routineToday.any { it.key == "revision" && it.end?.isAfter(now) == true }
-        if (work != null && !planned && ctx.situation?.forbids(Doing.STUDY) != true) {
+        val plannedRevision = ctx.routineToday.firstOrNull { it.key == "revision" && it.end?.isAfter(now) == true }
+        val outForIt = plannedRevision != null && housebound && dry
+        if (work != null && (plannedRevision == null || outForIt) && ctx.situation?.forbids(Doing.STUDY) != true) {
             val (label, days) = work
             val unit = Regex("""^[A-Z]{3,4} \d{3}""").find(label)?.value ?: label.take(20)
             val urgency = when {
@@ -74,8 +86,10 @@ object DayOptimizer {
                 days <= 21 -> 0.7
                 else -> 0.6 // open, no date: still worth a sitting
             }
-            val library = studiesAtLibrary(ctx)
-            val sit = (ctx.revisionHabit?.durationMinutes?.toLong() ?: 90L).coerceIn(60L, 150L)
+            val library = studiesAtLibrary(ctx) || outForIt
+            val sit =
+                plannedRevision?.end?.let { java.time.Duration.between(plannedRevision.start, it).toMinutes() }?.takeIf { outForIt }
+                    ?: (ctx.revisionHabit?.durationMinutes?.toLong() ?: 90L).coerceIn(60L, 150L)
             val due = when {
                 days < 0 -> "overdue"
                 days == 0L -> "due today"
@@ -83,25 +97,62 @@ object DayOptimizer {
                 days <= 21 -> "due in $days days"
                 else -> "no date yet"
             }
-            candidates += Candidate("study", "Revise $unit", if (library) "LIBRARY" else null, sit, urgency, listOfNotNull(due, if (library) "you study best at the library" else null).joinToString(" · "), unit)
+            val where = when {
+                outForIt -> "home $homeHours h — same sitting, out of the house"
+                library -> "you study best at the library"
+                else -> null
+            }
+            candidates +=
+                Candidate(
+                    "study", if (library) "Revise $unit at the library" else "Revise $unit", if (library) "LIBRARY" else null, sit, urgency,
+                    listOfNotNull(due, where).joinToString(" · "), unit,
+                    preferredHour = plannedRevision?.start?.hour?.takeIf { outForIt },
+                )
         }
 
-        // 2. Gym: only on his own record (he started it before), never on a day his rules keep free of it.
+        // What he usually does next, from his own sessions: a prediction is worth something only as an offer
+        // (2026-10-09, Brian: "what's the purpose of prediction if it can't tell me what I want to do before I say it").
+        val usually = ctx.nextActivity?.takeIf { it.confidence >= 0.35 }?.token?.uppercase().orEmpty()
+
+        // 2. Gym: offered on a free afternoon once two days have gone by without it (2026-10-09, Brian twice:
+        // "still no gym today"), at the hour his record says, else late afternoon. Never on a day his rules
+        // keep free of it, never where the place forbids it. A tap puts it in; nothing is put in without one.
         val gym = ctx.gymHabit
         val noGymToday = ctx.routine.dayRules[now.dayOfWeek]?.noGym == true || ctx.routineToday.any { it.key == "gym" }
-        if (gym != null && gym.started >= 3 && !noGymToday && ctx.situation?.forbids(Doing.GYM) != true) {
-            val rate = gym.started.toDouble() / gym.decided.coerceAtLeast(1)
-            val mins = (gym.durationMinutes?.toLong() ?: 60L).coerceIn(40L, 90L)
-            candidates += Candidate("gym", "Gym", "GYM", mins, 0.45 + rate * 0.2, "you went ${gym.started} of ${gym.decided} times", null, afterHour = 15, preferredHour = gym.usualWindow?.first?.hour ?: gym.bestHour)
+        val sinceGym = extra.lastGym?.let { java.time.temporal.ChronoUnit.DAYS.between(it, now.toLocalDate()) }
+        if (!noGymToday && (sinceGym == null || sinceGym >= 2) && ctx.situation?.forbids(Doing.GYM) != true) {
+            val rate = gym?.let { it.started.toDouble() / it.decided.coerceAtLeast(1) } ?: 0.0
+            val mins = (gym?.durationMinutes?.toLong() ?: 60L).coerceIn(40L, 90L)
+            val why =
+                listOfNotNull(
+                    when {
+                        sinceGym == null -> if (gym == null) "no gym on record yet" else null
+                        sinceGym >= 7 -> "no gym in $sinceGym days"
+                        else -> "no gym since ${extra.lastGym?.dayOfWeek?.name?.take(3)?.lowercase()?.replaceFirstChar { it.uppercase() }}"
+                    },
+                    gym?.takeIf { it.decided > 0 }?.let { "you went ${it.started} of ${it.decided} times" },
+                    "you usually go about now".takeIf { "GYM" in usually },
+                ).joinToString(" · ")
+            val score = 0.5 + rate * 0.2 + (if ("GYM" in usually) 0.2 else 0.0)
+            candidates += Candidate("gym", "Gym", "GYM", mins, score, why, null, afterHour = 15, preferredHour = gym?.usualWindow?.first?.hour ?: gym?.bestHour ?: 17)
         }
 
-        // 3. A walk, when the day has had few steps and it is dry.
+        // 3. Out of the house: home most of the day, or few steps by the afternoon, and dry — a walk.
         val steps = extra.steps
-        if (steps != null && steps < 3_000 && now.hour >= 14 && (extra.rainNext3h ?: 0) < 50) {
-            candidates += Candidate("walk", "Walk 20 min", null, 20, 0.4, "%,d steps so far".format(steps), null, afterHour = 15)
+        if (dry && (housebound || (steps != null && steps < 3_000 && now.hour >= 14))) {
+            val why = listOfNotNull(homeHours?.takeIf { housebound }?.let { "home $it h" }, steps?.let { "%,d steps so far".format(it) }).joinToString(" · ")
+            candidates += Candidate("walk", "Walk 30 min", null, 30, if (housebound) 0.5 else 0.4, why, null, afterHour = if (housebound) 10 else 15)
         }
 
-        // 4. An errand, when he will be out anyway or has a long free stretch.
+        // 4. Where he usually goes next, when that is not home and he is: "the library about now".
+        ctx.nextPlace?.takeIf { it.confidence >= 0.4 && !PlaceCapabilities.samePlace(it.place, "HOME") && PlaceCapabilities.samePlace(ctx.place, "HOME") }?.let { p ->
+            val name = p.place.lowercase().replace('_', ' ')
+            if (candidates.none { c -> c.place?.let { PlaceCapabilities.samePlace(it, p.place) } == true }) {
+                candidates += Candidate("place", "Off to the $name", p.place, 60, 0.35 + p.confidence * 0.2, "you usually go about now (${(p.confidence * 100).toInt()}%)", p.place.lowercase())
+            }
+        }
+
+        // 5. An errand, when he will be out anyway or has a long free stretch.
         extra.errands.firstOrNull()?.let { (title, place) ->
             candidates += Candidate("errand", title.replaceFirstChar { it.uppercase() }, place, 30, 0.35, place?.let { "at the ${it.lowercase().replace('_', ' ')}" } ?: "an errand open", title.lowercase())
         }

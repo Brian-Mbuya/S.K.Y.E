@@ -16,7 +16,7 @@
 # for its own dialog, so grant them once in Jarvis → Settings → WATCH.
 set -uo pipefail
 
-SDK="${ANDROID_HOME:-C:/JarvisAI/android/sdk}"
+SDK="${ANDROID_HOME:-B:/JarvisAI/android/sdk}"
 ADB="$SDK/platform-tools/adb.exe"
 PKG="${PKG:-com.jarvis.app}"
 SERIAL="${SERIAL:-}"

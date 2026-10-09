@@ -363,6 +363,13 @@ object Moyoung {
          */
         data class PulseLog(val today: Boolean, val quarter: Int, val bpm: IntArray) : Reply
 
+        /**
+         * A night as the watch staged it (0x32 last night, 0x33 the nights before; layout as Gadgetbridge
+         * reads MoYoung watches, to be checked against his watch's own sync): [phases] are (kind, minute of
+         * the day it began), kind 0 awake, 1 light, 2 deep. [nightsAgo] 0 is the night just gone.
+         */
+        data class Sleep(val nightsAgo: Int, val phases: List<Pair<Int, Int>>) : Reply
+
         /** Steps by hour (0x59): [day] 1 is today and 0 yesterday, 24 counts from midnight. */
         data class HourlySteps(val day: Int, val steps: IntArray) : Reply {
             val total: Int get() = steps.sum()
@@ -413,6 +420,14 @@ object Moyoung {
         data class Unknown(val cmd: Int, val payload: ByteArray) : Reply
     }
 
+    /** Sleep phases, three bytes each (kind, hour, minute); anything else is not a night. */
+    private fun sleep(nightsAgo: Int, p: ByteArray): Reply.Sleep? {
+        if (p.size % 3 != 0) return null
+        val phases = (0 until p.size / 3).map { i -> (p[3 * i].toInt() and 0xFF) to ((p[3 * i + 1].toInt() and 0xFF) * 60 + (p[3 * i + 2].toInt() and 0xFF)) }
+        if (phases.any { (kind, minute) -> kind > 3 || minute >= 24 * 60 }) return null
+        return Reply.Sleep(nightsAgo, phases)
+    }
+
     /** Parse a complete [DATA_IN] packet (see [Reassembler]). Returns null if it is not a MoYoung frame. */
     fun parse(data: ByteArray): Reply? {
         if (data.size < 5) return null
@@ -423,6 +438,13 @@ object Moyoung {
             CMD_PULSE_LOG_TODAY, CMD_PULSE_LOG_YESTERDAY ->
                 if (payload.size >= 1 + PULSE_SLOTS) Reply.PulseLog(cmd == CMD_PULSE_LOG_TODAY, payload[0].toInt() and 0xFF, IntArray(PULSE_SLOTS) { payload[1 + it].toInt() and 0xFF })
                 else Reply.Unknown(cmd, payload)
+            CMD_SYNC_SLEEP -> sleep(0, payload) ?: Reply.Unknown(cmd, payload)
+            CMD_SYNC_SLEEP_STEP ->
+                when (payload.firstOrNull()?.toInt()) {
+                    1 -> sleep(1, payload.copyOfRange(1, payload.size))
+                    3 -> sleep(2, payload.copyOfRange(1, payload.size))
+                    else -> null
+                } ?: Reply.Unknown(cmd, payload)
             CMD_HOURLY_STEPS ->
                 if (payload.size >= 1 + 48) Reply.HourlySteps(payload[0].toInt() and 0xFF, IntArray(24) { (payload[1 + 2 * it].toInt() and 0xFF) or ((payload[2 + 2 * it].toInt() and 0xFF) shl 8) })
                 else Reply.Unknown(cmd, payload)

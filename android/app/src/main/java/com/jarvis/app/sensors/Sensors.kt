@@ -380,10 +380,17 @@ object Sensors {
      * events (API 28+, usage access). Null when that cannot be read.
      */
     fun screenToday(context: Context, nowMillis: Long = System.currentTimeMillis()): Int? {
+        val midnight = java.time.Instant.ofEpochMilli(nowMillis).atZone(java.time.ZoneId.systemDefault()).toLocalDate().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val marks = screenMarks(context, midnight - 6 * 60 * 60_000L, nowMillis) ?: return null
+        val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return ScreenTime.minutes(marks, midnight, nowMillis, onNow = power?.isInteractive == true)
+    }
+
+    /** The screen going on (true) and off (false) between [from] and [to]; null without usage access. */
+    fun screenMarks(context: Context, from: Long, to: Long): List<Pair<Long, Boolean>>? {
         if (Build.VERSION.SDK_INT < 28 || !usageAccessGranted(context)) return null
         val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
-        val midnight = java.time.Instant.ofEpochMilli(nowMillis).atZone(java.time.ZoneId.systemDefault()).toLocalDate().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val events = runCatching { manager.queryEvents(midnight - 6 * 60 * 60_000L, nowMillis) }.getOrNull() ?: return null
+        val events = runCatching { manager.queryEvents(from, to) }.getOrNull() ?: return null
         val marks = mutableListOf<Pair<Long, Boolean>>()
         val event = UsageEvents.Event()
         while (events.hasNextEvent()) {
@@ -393,8 +400,7 @@ object Sensors {
                 UsageEvents.Event.SCREEN_NON_INTERACTIVE -> marks += event.timeStamp to false
             }
         }
-        val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        return ScreenTime.minutes(marks, midnight, nowMillis, onNow = power?.isInteractive == true)
+        return marks
     }
 
     /** The package that last came to the front in the last ten minutes; null without usage access. */

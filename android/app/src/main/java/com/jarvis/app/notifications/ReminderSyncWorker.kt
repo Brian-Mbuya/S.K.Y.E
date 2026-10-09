@@ -98,6 +98,11 @@ class ReminderSyncWorker(context: Context, params: WorkerParameters) :
             NotificationChannels.ensure(applicationContext)
             val armed = ReminderScheduler(applicationContext).rebuild(dao, cancelled = removed)
             Log.i(ReminderScheduler.TAG, "sync: ${rows.size} cached, $armed armed")
+            // Copies of one reminder, and lines the old parser broke, go here and on the Dell (2026-10-09).
+            for (extra in ReminderDedupe.extras(dao.all())) {
+                runCatching { LocalReminders.remove(container, applicationContext, extra) }
+                Log.i(ReminderScheduler.TAG, "removed a copy: ${extra.id}")
+            }
             Result.success()
         } catch (e: Exception) {
             // The cache and its alarms are untouched on failure — an unreachable
