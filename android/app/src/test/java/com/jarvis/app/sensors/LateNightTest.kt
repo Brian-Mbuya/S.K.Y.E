@@ -30,6 +30,20 @@ class LateNightTest {
     }
 
     @Test
+    fun `the moved morning is that morning only - tonight's bedtime keeps his usual`() {
+        // 2026-10-09 04:41: up late, the morning-after moved to 10:41 and leaked into Friday night's plan
+        // as "tonight 04:41 → 10:41".
+        val thursday = LocalDate.of(2026, 10, 8)
+        val late = thursday to LocalTime.of(10, 41)
+        val plan = PlanInputs(usualWake = LocalTime.of(7, 30), lateWake = late)
+        assertEquals(LocalTime.of(10, 41), plan.usualOn(thursday))
+        assertEquals(LocalTime.of(7, 30), plan.usualOn(thursday.plusDays(1)))
+        val sleep = RoutinePlanner.day(routine, emptyList(), thursday, zone, usualWake = LocalTime.of(7, 30), lateWake = late).first { it.key == "sleep" }
+        assertEquals(LocalTime.of(7, 30), sleep.end?.toLocalTime())
+        assertEquals(LocalTime.of(1, 30), sleep.start.toLocalTime())
+    }
+
+    @Test
     fun `awake at 02 00 before Friday's 07 00 class - the class still sets the wake, a short night`() {
         val fri2am = ZonedDateTime.of(2026, 10, 9, 2, 0, 0, 0, zone)
         val usual = RoutinePlanner.lateUsual(routine, listOf(cosc451), fri2am, emptyMap(), LocalTime.of(5, 45), awake = true)

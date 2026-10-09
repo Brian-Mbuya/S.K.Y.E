@@ -231,7 +231,7 @@ object Headlines {
                 else RoutinePlanner.day(
                     routine, ClassChanges.apply(slots, date, changes), date, now.zone, plan.focus, plan.choreDoneOn, plan.gymDoneDates, now.toLocalDate(),
                     assessments = plan.assessments, busyExtra = plan.busy[date].orEmpty(), revisionAt = plan.revisionAt,
-                    alarms = plan.alarms, usualWake = plan.usualWake,
+                    alarms = plan.alarms, usualWake = plan.usualWake, lateWake = plan.lateWake,
                 )
             // Yesterday counts only for its night: after midnight the sleep he is in (or about to be
             // in) is yesterday's, and without it the screen skipped straight to the morning (2026-10-01).
