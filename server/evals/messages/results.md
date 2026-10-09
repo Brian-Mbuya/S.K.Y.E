@@ -1,0 +1,65 @@
+# The Dell's message reader on the golden set
+
+Appended by `python -m evals.messages run`. Metrics: `shared/evals/messages/README.md`.
+
+### ollama_chat/qwen3:4b (extraction) — 2026-10-09 10:17
+
+| split | n | kind | fields | abstain | wrong_confident | p50_s | p95_s |
+|---|---|---|---|---|---|---|---|
+| dev | 30 | 26/30 | 45/52 | 0/30 | 2/30 | 2.66 | 4.35 |
+| heldout | 40 | 27/40 | 64/75 | 0/40 | 9/40 | 2.4 | 3.85 |
+| all | 70 | 53/70 | 109/127 | 0/70 | 11/70 | 2.5 | 4.2 |
+
+P4 over Vulkan (driver 511), Ollama 0.40.1; the serving extraction role.
+
+<details><summary>misses</summary>
+
+- m002 [dev] '472 imeahirishwa hadi wiki ijayo': fyi (0.95) want ['cancel']
+- m003 [dev] 'COSC 428 will be held in SRP 101 today': confirm (0.50) want ['venue']
+- m019 [dev] 'The 1pm 434 class is now at 3pm': fyi (0.50) want ['move']
+- m025 [dev] 'Brian umekula? Nipigie ukipata time': task (0.50) want ['ask']
+- m032 [heldout] '428 lec imesongezwa hadi saa nane': confirm (0.50) want ['move']
+- m033 [heldout] '435 tutakuwa SGT 2 leo badala ya BSL303': move (0.50) want ['venue']
+- m034 [heldout] 'CAT ya 464 ni next Wednesday 4pm': confirm (0.50) want ['event', 'task', 'fyi']
+- m035 [heldout] 'Who has the 451 notes from Friday?': task (0.85) want ['fyi', 'ask', 'noise']
+- m042 [heldout] '451 practical starts at 8 today not 7': confirm (1.00) want ['move']
+- m044 [heldout] '472 tomorrow will be in BSR 302': fyi (0.50) want ['venue']
+- m050 [heldout] 'The 464 lecturer will come at 5 instead of 4': fyi (0.50) want ['move']
+- m053 [heldout] 'Hey Brian, lend me 200 till Friday?': task (0.50) want ['ask']
+- m055 [heldout] 'Venue for 428 today is SGT 1': fyi (0.50) want ['venue']
+- m060 [heldout] 'Brian nimekutumia pesa ya fare': task (0.50) want ['fyi', 'ask']
+- m062 [heldout] 'The 472 class has been pushed to 9am': fyi (0.50) want ['move']
+- m068 [heldout] 'Nimeshare notes kwa drive': task (0.50) want ['fyi', 'noise']
+- m070 [heldout] 'Lecturer says 428 starts 11 today': confirm (0.50) want ['move']
+
+</details>
+
+### ollama_chat/qwen3:1.7b (extraction) — 2026-10-09 10:19
+
+| split | n | kind | fields | abstain | wrong_confident | p50_s | p95_s |
+|---|---|---|---|---|---|---|---|
+| dev | 30 | 24/30 | 48/52 | 0/30 | 2/30 | 1.01 | 3.19 |
+| heldout | 40 | 31/40 | 66/75 | 0/40 | 4/40 | 1.1 | 2.27 |
+| all | 70 | 55/70 | 114/127 | 0/70 | 6/70 | 1.09 | 2.63 |
+
+The extraction role's params with the model overridden for this run only.
+
+<details><summary>misses</summary>
+
+- m001 [dev] 'Guys the 434 lecturer says we meet at 2 instead ': cancel (0.50) want ['move']
+- m003 [dev] 'COSC 428 will be held in SRP 101 today': confirm (0.50) want ['venue']
+- m014 [dev] 'Prayer meeting tonight at 7 in the chapel': fyi (0.50) want ['event']
+- m018 [dev] 'Are you coming for the match today?': fyi (0.50) want ['ask']
+- m019 [dev] 'The 1pm 434 class is now at 3pm': fyi (0.50) want ['move']
+- m029 [dev] 'Get 1GB for 20 bob dial *544#': fyi (0.50) want ['noise']
+- m032 [heldout] '428 lec imesongezwa hadi saa nane': cancel (0.50) want ['move']
+- m033 [heldout] '435 tutakuwa SGT 2 leo badala ya BSL303': fyi (0.50) want ['venue']
+- m035 [heldout] 'Who has the 451 notes from Friday?': task (0.50) want ['fyi', 'ask', 'noise']
+- m037 [heldout] 'Meeting ya group 7 kesho 11am library': fyi (0.50) want ['event']
+- m042 [heldout] '451 practical starts at 8 today not 7': fyi (0.50) want ['move']
+- m050 [heldout] 'The 464 lecturer will come at 5 instead of 4': cancel (0.50) want ['move']
+- m052 [heldout] 'Get 50% off pizza this weekend only!': fyi (0.50) want ['noise']
+- m054 [heldout] 'Brian remember to bring the extension cable tomo': fyi (0.50) want ['task']
+- m070 [heldout] 'Lecturer says 428 starts 11 today': cancel (0.50) want ['move']
+
+</details>

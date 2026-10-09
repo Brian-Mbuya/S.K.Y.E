@@ -529,8 +529,9 @@ object MessageIntake {
     private suspend fun askModel(app: JarvisApp, heard: HeardMessage, history: List<MessageReader.Line>, slots: List<com.jarvis.app.data.local.CachedSlot>, units: Set<String>) {
         val container = app.container
         val token = container.settings.token.first()
+        // No sign-in: never sent; the phone's model takes it after its window (ai/ReadState).
         if (token.isBlank()) return
-        container.messages.update(heard.id) { it.copy(modelAsked = true) }
+        container.messages.update(heard.id) { com.jarvis.app.ai.ReadState.dellAsked(it, System.currentTimeMillis()) }
         val zone = ZoneId.systemDefault()
         fun iso(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).toOffsetDateTime().toString()
         val body =
@@ -545,13 +546,18 @@ object MessageIntake {
                 timetable = slots.map { UnderstandSlot(it.courseCode, it.weekday, it.startTime, it.endTime, it.venue) },
                 units = units.toList(),
             )
-        val out = container.api(container.settings.baseUrl.first()).understandMessage("Bearer $token", body)
-        if (out.skipped != null) {
-            Log.i(TAG, "model skipped ${heard.id}: ${out.skipped}")
-            return
-        }
-        applyModel(app, heard, out)
+        // The outcome is written either way (2026-10-09): a Dell that is off, over its cap or failing hands the
+        // line to the phone's model at once instead of leaving it read by neither brain.
+        val out = runCatching { container.api(container.settings.baseUrl.first()).understandMessage("Bearer $token", body) }
+        val answer = out.getOrNull()
+        answer?.skipped?.let { Log.i(TAG, "model skipped ${heard.id}: $it") }
+        out.exceptionOrNull()?.let { Log.i(TAG, "the Dell could not read ${heard.id}: ${it.javaClass.simpleName}") }
+        val applied = answer != null && answer.skipped == null && runCatching { applyModel(app, heard, answer) }.isSuccess
+        container.messages.update(heard.id) { com.jarvis.app.ai.ReadState.dellAnswered(it, answer?.skipped, out.exceptionOrNull(), applied) }
     }
+
+    /** The kinds [applyModel] handles: every kind of shared/contracts/understand.v1.json ("fyi" changes nothing). */
+    val MODEL_KINDS = setOf("confirm", "cancel", "move", "venue", "event", "task", "ask", "fyi", "noise")
 
     /** The model's reading, through the same doors the rules use. */
     suspend fun applyModel(app: JarvisApp, heard: HeardMessage, out: UnderstandOut, by: String = "the Dell") {
@@ -565,6 +571,7 @@ object MessageIntake {
         val unit = out.unit?.uppercase(Locale.ROOT)?.replace(Regex("""^([A-Z]{3,4})\s?-?\s?(\d{3})$"""), "$1 $2")
         // Every model reading becomes a proposal he accepts or ignores, never an action,
         // so the bar is low; the model leaves 0.5 when it has no view.
+        if (out.kind.lowercase(Locale.ROOT) !in MODEL_KINDS) Log.w(TAG, "a kind outside the contract: ${out.kind}")
         if (out.confidence >= 0.4) {
             when (out.kind.lowercase(Locale.ROOT)) {
                 "confirm" -> if (unit != null) {
