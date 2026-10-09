@@ -264,3 +264,25 @@ def test_a_class_nobody_named_is_not_his_business() -> None:
     assert named["kind"] == "confirm"
     # "the 4pm one" is the class at 16:00 on his timetable.
     assert checked(reading, UNITS, table, text="the 4pm one iko")["kind"] == "confirm"
+
+
+def test_a_reading_its_line_does_not_back_is_marked_unsure() -> None:
+    # The model leaves confidence at 0.5 whatever it says; Python asks the line, as the phone does.
+    group_q = checked(
+        MessageReading(kind="task", summary="x", confidence=0.85),
+        UNITS,
+        text="Who has the 451 notes from Friday?",
+        group=True,
+    )
+    assert group_q["confidence"] == 0.3
+    to_him = checked(
+        MessageReading(kind="task", summary="x", confidence=0.85),
+        UNITS,
+        text="Brian push the ERD before Friday",
+        group=True,
+    )
+    assert to_him["confidence"] == 0.85
+    promo = checked(
+        MessageReading(kind="ask", summary="x"), UNITS, text="Get 50% off pizza today!", group=True
+    )
+    assert promo["confidence"] == 0.3
