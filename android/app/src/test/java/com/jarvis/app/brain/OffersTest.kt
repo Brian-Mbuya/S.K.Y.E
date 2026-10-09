@@ -1,5 +1,6 @@
 package com.jarvis.app.brain
 
+import com.jarvis.app.ai.Advisor
 import com.jarvis.app.data.local.CachedTask
 import com.jarvis.app.sensors.RoutineItem
 import java.time.LocalDate
@@ -68,6 +69,21 @@ class OffersTest {
         val offer = DayOptimizer.suggest(town, extra = DayOptimizer.Inputs(lastGym = now.toLocalDate())).single { it.kind == "place" }
         assertEquals("Off to the town", offer.title)
         assertEquals("you usually go about now (50%)", offer.why)
+    }
+
+    @Test
+    fun `nothing is offered in the night, and nothing is placed in it`() {
+        // 04:31 Friday, asleep with the screen lit: "05:00 Off to the campus" was offered (2026-10-09).
+        val night = ZonedDateTime.of(2026, 10, 9, 4, 31, 0, 0, zone)
+        val ctx =
+            Fixtures.context(night, place = "HOME", wake = LocalTime.of(5, 45), bedtime = LocalTime.of(23, 45), nextPlace = Predictor.PlacePrediction("CAMPUS", 0.47, 9, emptyList()))
+        assertEquals(RoutineState.SLEEP_WINDOW, ctx.state)
+        assertTrue(DayOptimizer.suggest(ctx, extra = DayOptimizer.Inputs(lastGym = null)).isEmpty())
+        // Up at 05:50: the day's offers start at the wake, never before it, and end before bed.
+        val morning = ctx.copy(now = night.withHour(5).withMinute(50))
+        val s = DayOptimizer.suggest(morning, windows = listOf(Advisor.Window(night.withHour(3), night.withHour(23).withMinute(59))), extra = DayOptimizer.Inputs(lastGym = null))
+        assertTrue(s.isNotEmpty())
+        assertTrue(s.all { !it.start.isBefore(morning.now) && !it.end.isAfter(night.withHour(23).withMinute(15)) })
     }
 
     @Test

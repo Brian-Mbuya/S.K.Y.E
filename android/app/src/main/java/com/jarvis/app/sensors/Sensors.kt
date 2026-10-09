@@ -281,6 +281,23 @@ object Sensors {
         return lastOff
     }
 
+    /**
+     * When an app last came to the front in the last half hour: a hand on the phone. With his screen set
+     * never to sleep (2026-10-01), "the screen is on" says nothing about being up; this does (2026-10-09).
+     */
+    fun lastAppUseAt(context: Context, nowMillis: Long = System.currentTimeMillis()): Long? {
+        if (!usageAccessGranted(context)) return null
+        val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
+        val events = runCatching { manager.queryEvents(nowMillis - 30 * 60_000L, nowMillis) }.getOrNull() ?: return null
+        val event = UsageEvents.Event()
+        var last: Long? = null
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            if (event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) last = event.timeStamp
+        }
+        return last
+    }
+
     /** When the current screen-on session began, from the usage event log. */
     private fun screenOnSince(context: Context, nowMillis: Long): Long? {
         if (Build.VERSION.SDK_INT < 28 || !usageAccessGranted(context)) return null

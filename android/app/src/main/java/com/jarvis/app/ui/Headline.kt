@@ -219,6 +219,7 @@ object Headlines {
         plan: PlanInputs = PlanInputs(),
         changes: List<ScheduleChangeRow> = emptyList(),
         today: List<com.jarvis.app.sensors.RoutineItem>? = null,
+        awake: Boolean = false,
     ): List<Commitment> =
         (-1L..2L).flatMap { offset ->
             val date = now.toLocalDate().plusDays(offset)
@@ -234,7 +235,8 @@ object Headlines {
                 )
             // Yesterday counts only for its night: after midnight the sleep he is in (or about to be
             // in) is yesterday's, and without it the screen skipped straight to the morning (2026-10-01).
-            (if (offset < 0L) items.filter { it.key == "sleep" || it.key == "wind_down" } else items).map { item ->
+            // Up inside last night: the night starts now (2026-10-09), as today's does in the context.
+            (if (offset < 0L) RoutinePlanner.sleepNow(items.filter { it.key == "sleep" || it.key == "wind_down" }, now, awake) else items).map { item ->
                 val place = if (item.place == "HOSTEL" && home == "HOME") "HOME" else item.place
                 Commitment(Commitment.Kind.ROUTINE, item.title, item.start, item.end, place, item.note, item.exercises, item.key)
             }
@@ -247,7 +249,7 @@ object Headlines {
      */
     fun upcoming(ctx: com.jarvis.app.brain.JarvisContext): List<Commitment> =
         (
-            upcoming(ctx.slots, ctx.reminders, ctx.deadlines, ctx.now, ctx.routine, ctx.place, ctx.changes, ctx.plan, today = ctx.routineToday) +
+            upcoming(ctx.slots, ctx.reminders, ctx.deadlines, ctx.now, ctx.routine, ctx.place, ctx.changes, ctx.plan, today = ctx.routineToday, awake = ctx.upNow) +
                 calendar(ctx.calendar, ctx.slots, ctx.now) + fuliza(ctx.money?.position, ctx.now)
         ).sortedBy { it.start }
 
@@ -296,8 +298,9 @@ object Headlines {
         changes: List<ScheduleChangeRow> = emptyList(),
         plan: PlanInputs = PlanInputs(),
         today: List<com.jarvis.app.sensors.RoutineItem>? = null,
+        awake: Boolean = false,
     ): List<Commitment> =
-        distinctClasses((classes(slots, now, changes) + reminders(reminders, now) + deadlines(deadlines, now) + (routine?.let { routine(it, slots, now, home, plan, changes, today) } ?: emptyList())).sortedBy { it.start })
+        distinctClasses((classes(slots, now, changes) + reminders(reminders, now) + deadlines(deadlines, now) + (routine?.let { routine(it, slots, now, home, plan, changes, today, awake) } ?: emptyList())).sortedBy { it.start })
 
     /**
      * The headline for this moment: what is next, said as a fact.
