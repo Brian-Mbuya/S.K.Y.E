@@ -31,10 +31,18 @@ object BodySense {
      * desk is the watch's, an hour the watch was charging is the phone's, and with both on him the one
      * that missed fewer steps (both undercount; neither overcounts by much).
      */
-    fun steps(watch: IntArray?, phone: IntArray?): Steps? {
-        if (watch == null && phone == null) return null
+    /** Two readings of the same counter's hours, the higher each hour; null when neither has any. */
+    fun maxHourly(a: IntArray?, b: IntArray?): IntArray? =
+        if (a == null && b == null) null else IntArray(24) { h -> maxOf(a?.getOrNull(h) ?: 0, b?.getOrNull(h) ?: 0) }
+
+    fun steps(watch: IntArray?, phone: IntArray?, watchTotal: Int? = null): Steps? {
+        if (watch == null && phone == null && watchTotal == null) return null
         val hourly = IntArray(24) { h -> maxOf(watch?.getOrNull(h) ?: 0, phone?.getOrNull(h) ?: 0) }
-        return Steps(hourly.sum(), watch?.sum(), phone?.sum(), hourly)
+        // The watch's count for the day without its hours (Health Connect, or a sync that did not pass by
+        // hour): the day is at least what either counted, and both are named (2026-10-09, "calculate the
+        // steps from both the watch and phone").
+        val watchSum = listOfNotNull(watch?.sum(), watchTotal).maxOrNull()
+        return Steps(maxOf(hourly.sum(), watchSum ?: 0), watchSum, phone?.sum(), hourly)
     }
 
     /**
@@ -99,6 +107,23 @@ object BodySense {
      * counted as sleep. Only a stretch that has ended (he picked the phone up) is a night: while it is
      * still dark the wake is not known. Three hours at least, begun by 06:00.
      */
+    /**
+     * His hand on the phone as on/off marks (2026-10-09). His screen never times out, so a lit screen alone
+     * never ends and never shows a night. Each touch (the screen coming on, an app brought up or put away,
+     * an unlock) is an "on"; touches [gapMs] or less apart are one sitting, and a minute after a sitting's
+     * last touch is an "off", as is the screen really going off. An hour with nothing touched is an hour
+     * nobody was using it, lit or not.
+     */
+    fun handMarks(screen: List<Pair<Long, Boolean>>, touches: List<Long>, gapMs: Long = 20 * 60_000L): List<Pair<Long, Boolean>> {
+        val hands = (touches + screen.filter { it.second }.map { it.first }).sorted()
+        val marks = screen.filter { !it.second }.toMutableList()
+        hands.forEachIndexed { i, t ->
+            marks += t to true
+            if (i == hands.lastIndex || hands[i + 1] - t > gapMs) marks += (t + 60_000L) to false
+        }
+        return marks.sortedBy { it.first }
+    }
+
     fun screenNight(marks: List<Pair<Long, Boolean>>, wakeDay: LocalDate, zone: ZoneId, nowMs: Long): SleepNight? {
         val from = wakeDay.minusDays(1).atTime(19, 0).atZone(zone).toInstant().toEpochMilli()
         val to = minOf(wakeDay.atTime(14, 0).atZone(zone).toInstant().toEpochMilli(), nowMs)
@@ -236,6 +261,28 @@ object BodySense {
         val title = if (raining) "Raining — take an umbrella" else "Rain likely — take an umbrella"
         val body = listOfNotNull(weatherNow?.takeIf { raining }?.let { "$it now" }, rainNext3h?.let { "$it% in the next 3 h" }, "leave ${clock(leaveAt)}" + (what?.let { " for $it" } ?: "")).joinToString(" · ")
         return Notice("rain:${what ?: "out"}:${leaveAt.toLocalDate()}:${leaveAt.hour}", title, body, "leaving at ${clock(leaveAt)}, ${weatherNow ?: "?"}, rain ${rainNext3h ?: "?"}%", pressing = true)
+    }
+
+    /**
+     * Too much phone today, against his own usual (2026-10-09, Brian: "actual stuff to nag about, use of phone
+     * too much"). Said when today is past both four hours and his usual plus an hour and a half, then again at
+     * each further two hours, never in the night; named by what took the time, with his exam season when it is on.
+     */
+    fun phoneTime(now: ZonedDateTime, todayMin: Int?, earlierDays: List<Int>, top: Pair<String, Int>?, awake: Boolean): Notice? {
+        if (!awake || todayMin == null || earlierDays.size < 3 || now.hour !in 9..22) return null
+        val usual = earlierDays.sorted()[earlierDays.size / 2]
+        val over = todayMin - usual
+        if (todayMin < 240 || over < 90) return null
+        val step = (over - 90) / 120
+        val most = top?.takeIf { it.second >= 30 }?.let { (app, min) -> " Most of it $app (${hm(min)})." } ?: ""
+        val season = ExamSeason.line(now.toLocalDate())?.let { " $it." } ?: ""
+        return Notice(
+            "phone-long:${now.toLocalDate()}:$step",
+            "Phone: ${hm(todayMin)} today",
+            "${hm(over)} over your usual ${hm(usual)}.$most$season Put it down for an hour?",
+            "screen $todayMin min today, usual $usual over ${earlierDays.size} days",
+            pressing = true,
+        )
     }
 
     /** The watch has not been with the phone for two hours while he is up (2026-10-09: "notify me"). */

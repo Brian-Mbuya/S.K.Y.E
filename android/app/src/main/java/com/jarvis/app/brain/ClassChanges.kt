@@ -344,11 +344,22 @@ object ClassChanges {
         // to midnight) must NEVER become a 00:00 "commitment": that was Jarvis telling him to leave
         // at 23:39 for a GDG meeting at the engineering drawing room at midnight and pushing his
         // sleep past it (2026-09-30). No real time → not a timed commitment.
-        for (c in today.filter { it.kind == ScheduleChange.Kind.EVENT.name && it.time != null && it.time != "00:00" }) {
-            val start = LocalTime.parse(c.time)
+        // His word about an event reaches it as it reaches a class (2026-10-09: "Game" said off twice stayed on
+        // the day): off takes it away, a new time moves it, a room changes it. And one event heard in two chats
+        // of the same group, or twice in one, is one event (the family meeting was on the day twice).
+        val events = mutableListOf<CachedSlot>()
+        for (c in today.filter { it.kind == ScheduleChange.Kind.EVENT.name && it.time != null && it.time != "00:00" }.sortedBy { it.createdAt }) {
+            val name = eventName(c)
+            val about = today.filter { it.kind != ScheduleChange.Kind.EVENT.name && (it.unit.equals(name, ignoreCase = true) || it.unit.equals(c.unit, ignoreCase = true)) && it.createdAt >= c.createdAt }
+            if (about.any { it.kind == ScheduleChange.Kind.CANCELLED.name }) continue
+            val moved = about.lastOrNull { it.kind == ScheduleChange.Kind.MOVED.name && it.time != null }
+            val start = LocalTime.parse(moved?.time ?: c.time)
+            val venue = (about.lastOrNull { it.kind == ScheduleChange.Kind.VENUE.name && it.venue != null }?.venue ?: moved?.venue ?: c.venue)?.let(::eventVenue)
+            val group = c.source.substringBefore(" · ").trim()
+            if (events.any { it.startTime == start.toString() && it.courseTitle.substringBefore(" · ").trim().equals(group, ignoreCase = true) }) continue
             val tz = slots.firstOrNull()?.tz ?: java.time.ZoneId.systemDefault().id
-            out += CachedSlot(id = "event:${c.id}", courseId = "", courseCode = eventName(c), courseTitle = c.source, weekday = weekday, startTime = start.toString(), endTime = start.plusHours(2).let { if (it < start) LocalTime.of(23, 59) else it }.toString(), venue = c.venue?.let(::eventVenue), tz = tz)
+            events += CachedSlot(id = "event:${c.id}", courseId = "", courseCode = name, courseTitle = c.source, weekday = weekday, startTime = start.toString(), endTime = start.plusHours(2).let { if (it < start) LocalTime.of(23, 59) else it }.toString(), venue = venue, tz = tz)
         }
-        return out
+        return out + events
     }
 }

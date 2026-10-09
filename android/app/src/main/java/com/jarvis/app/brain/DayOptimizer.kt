@@ -57,6 +57,8 @@ object DayOptimizer {
         val homeSince: Long? = null,
         /** The last day he trained, when known. */
         val lastGym: LocalDate? = null,
+        /** What his takes and declines taught ([OfferLearning], M3). */
+        val learned: OfferLearning.Model = OfferLearning.Model.EMPTY,
     )
 
     fun suggest(ctx: JarvisContext, windows: List<Advisor.Window> = Advisor.freeWindows(ctx), extra: Inputs = Inputs()): List<Suggestion> {
@@ -65,7 +67,12 @@ object DayOptimizer {
         // campus" while he slept): the day's offers live between this morning's wake and tonight's bedtime.
         if (ctx.state == RoutineState.SLEEP_WINDOW) return emptyList()
         val date = now.toLocalDate()
-        val dayStart = date.atTime(ctx.wake ?: java.time.LocalTime.of(6, 0)).atZone(now.zone)
+        // Up before the planned wake (a 13:00 class put it at 11:45), the morning is his: it starts now (2026-10-09).
+        // A protected morning stays his ("Saturday mornings are yours — not before 07:00") even when he is up.
+        val earliest = ctx.routine.dayRules[date.dayOfWeek]?.earliestWake?.let { date.atTime(it).atZone(now.zone) }
+        val dayStart =
+            if (com.jarvis.app.sensors.RoutinePlanner.upForTheDay(now, ctx.upNow)) listOfNotNull(now, earliest).max()
+            else date.atTime(ctx.wake ?: java.time.LocalTime.of(6, 0)).atZone(now.zone)
         val bed = ctx.bedtime?.let { b -> (if (b < java.time.LocalTime.NOON) date.plusDays(1) else date).atTime(b).atZone(now.zone) } ?: date.atTime(22, 30).atZone(now.zone)
         val free =
             windows
@@ -85,7 +92,13 @@ object DayOptimizer {
         val work = Advisor.urgentWork(ctx)
         val plannedRevision = ctx.routineToday.firstOrNull { it.key == "revision" && it.end?.isAfter(now) == true }
         val outForIt = plannedRevision != null && housebound && dry
-        if (work != null && (plannedRevision == null || outForIt) && ctx.situation?.forbids(Doing.STUDY) != true) {
+        // Already at it: at the library now, or a sitting of 90 minutes today. Five hours at the library were
+        // offered "Revise COSC 434" every quarter hour (2026-10-09 simulation; "I'm at the library already").
+        val nowMs = now.toInstant().toEpochMilli()
+        val dayStartMs = date.atStartOfDay(now.zone).toInstant().toEpochMilli()
+        val satToday = ctx.sessions.filter { it.kind == SessionKind.STUDY && it.start >= dayStartMs }.sumOf { ((it.end ?: nowMs) - it.start) / 60_000L }
+        val studying = PlaceCapabilities.samePlace(ctx.place, "LIBRARY") || satToday >= 90
+        if (work != null && !studying && (plannedRevision == null || outForIt) && ctx.situation?.forbids(Doing.STUDY) != true) {
             val (label, days) = work
             val unit = Regex("""^[A-Z]{3,4} \d{3}""").find(label)?.value ?: label.take(20)
             val urgency = when {
@@ -141,7 +154,7 @@ object DayOptimizer {
                         else -> "no gym since ${extra.lastGym?.dayOfWeek?.name?.take(3)?.lowercase()?.replaceFirstChar { it.uppercase() }}"
                     },
                     gym?.takeIf { it.decided > 0 }?.let { "you went ${it.started} of ${it.decided} times" },
-                    "you usually go about now".takeIf { "GYM" in usually },
+                    "it is usually what you do next".takeIf { "GYM" in usually },
                 ).joinToString(" · ")
             val score = 0.5 + rate * 0.2 + (if ("GYM" in usually) 0.2 else 0.0)
             candidates += Candidate("gym", "Gym", "GYM", mins, score, why, null, afterHour = 15, preferredHour = gym?.usualWindow?.first?.hour ?: gym?.bestHour ?: 17)
@@ -155,10 +168,13 @@ object DayOptimizer {
         }
 
         // 4. Where he usually goes next, when that is not home and he is: "the library about now".
-        ctx.nextPlace?.takeIf { PredictionKind.PLACE !in ctx.probation && it.confidence >= 0.4 && !PlaceCapabilities.samePlace(it.place, "HOME") && PlaceCapabilities.samePlace(ctx.place, "HOME") }?.let { p ->
+        // Only a guess about this part of the day, from a predictor that has earned it: the place guess was right
+        // 32 times in 109 on his phone (2026-10-09), and "about now" rested on all his moves at any hour.
+        val placeTrusted = ctx.predictionAccuracy.firstOrNull { it.kind == PredictionKind.PLACE }?.let { it.total < 20 || it.rate >= 0.5 } ?: true
+        ctx.nextPlace?.takeIf { it.when_ != null && placeTrusted && PredictionKind.PLACE !in ctx.probation && it.confidence >= 0.4 && !PlaceCapabilities.samePlace(it.place, "HOME") && PlaceCapabilities.samePlace(ctx.place, "HOME") }?.let { p ->
             val name = p.place.lowercase().replace('_', ' ')
             if (candidates.none { c -> c.place?.let { PlaceCapabilities.samePlace(it, p.place) } == true }) {
-                candidates += Candidate("place", "Off to the $name", p.place, 60, 0.35 + p.confidence * 0.2, "you usually go about now (${(p.confidence * 100).toInt()}%)", p.place.lowercase())
+                candidates += Candidate("place", "Off to the $name", p.place, 60, 0.35 + p.confidence * 0.2, "you often go ${p.when_} (${(p.confidence * 100).toInt()}%)", p.place.lowercase())
             }
         }
 
@@ -170,10 +186,16 @@ object DayOptimizer {
         // Greedy: best first, each into the best free stretch it fits, never two in one stretch's same minutes.
         val taken = mutableListOf<Pair<ZonedDateTime, ZonedDateTime>>()
         val out = mutableListOf<Suggestion>()
-        for (c in candidates.sortedByDescending { it.score }) {
-            val id = "${c.kind}:${c.tag ?: c.title}:${now.toLocalDate()}"
+        // His answers to past offers (M3): the band he takes a kind in is tried first; a band he keeps
+        // declining it in is not offered at all.
+        val dayType = OfferLearning.dayType(now.toLocalDate(), ctx.slots)
+        for (raw in candidates.sortedByDescending { it.score }) {
+            val id = "${raw.kind}:${raw.tag ?: raw.title}:${now.toLocalDate()}"
             if (id in extra.decided) continue
+            val learnedHour = extra.learned.preferredHour(raw.kind, dayType)?.takeIf { raw.preferredHour == null || raw.kind == "gym" || raw.kind == "walk" }
+            val c = if (learnedHour != null) raw.copy(preferredHour = learnedHour, afterHour = null, why = listOf(raw.why, "the time you usually take it").filter { it.isNotBlank() }.joinToString(" · ")) else raw
             val slot = place(c, free, taken, ctx.place) ?: continue
+            if (extra.learned.avoid(c.kind, dayType, slot.first.hour)) continue
             taken += slot
             out += Suggestion(id, c.kind, c.title, c.place, slot.first, slot.second, c.why, c.score)
             if (out.size >= MAX) break
@@ -258,7 +280,16 @@ object DayOptimizer {
         p.edit().putStringSet("no:$day", p.getStringSet("no:$day", emptySet()).orEmpty() + id).apply()
     }
 
-    /** Today's taken suggestions as plan blocks: flexible, so they move when the day moves. */
+    /**
+     * The taken offers still worth a place in the day (2026-10-09, his Friday: "Off to the library", taken for
+     * 10:15, was chased to 20:57 and shown as NOW while he sat at home, and the library sitting to 21:57). A
+     * taken offer is a moment, not a chore: it keeps its own time, ends when its time is over, and a trip to a
+     * place is done the moment he is there. Nothing here is moved by the replan ([AdaptivePlan] leaves picks be).
+     */
+    fun live(picks: List<Pick>, nowMs: Long, place: String?): List<Pick> =
+        picks.filter { p -> nowMs < p.endMs && !(p.kind == "place" && PlaceCapabilities.samePlace(p.place, place)) }
+
+    /** Today's taken suggestions as plan blocks, at the time he took them for. */
     fun asItems(picks: List<Pick>, zone: java.time.ZoneId): List<RoutineItem> =
         picks.map { p ->
             RoutineItem(

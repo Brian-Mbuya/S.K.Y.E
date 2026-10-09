@@ -363,6 +363,17 @@ data class UnderstandLine(val sender: String? = null, val text: String, val at: 
 @Serializable
 data class UnderstandSlot(val code: String, val weekday: Int, val start: String, val end: String, val venue: String? = null)
 
+/** His answer to a card from the Dell's reading (POST /messages/labels): what it reads with next. */
+@Serializable
+data class LabelIn(
+    @SerialName("message_id") val messageId: String,
+    val text: String,
+    val chat: String,
+    val kind: String,
+    val accepted: Boolean,
+    val at: String,
+)
+
 @Serializable
 data class UnderstandIn(
     val conversation: String,

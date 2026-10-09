@@ -54,8 +54,23 @@ object BodyLog {
         prefs(context).edit().putString("ps", kept.takeLast(400).joinToString(";") { "${it.first}:${it.second}" }).apply()
     }
 
-    fun phoneSamples(context: Context): List<Pair<Long, Long>> =
-        prefs(context).getString("ps", null)?.split(';')?.mapNotNull { s ->
+    fun phoneSamples(context: Context): List<Pair<Long, Long>> = samples(context, "ps")
+
+    /**
+     * One reading of the watch's own live counter (FEE1, steps since its midnight; 2026-10-09 on his watch:
+     * 8,340 steps · 6,922 m · 484 kcal while the phone had 4,624). The last two days are kept, read like the
+     * phone's: its midnight reset is a drop, and a drop counts as all new steps.
+     */
+    fun watchSample(context: Context, atMs: Long, count: Long) {
+        val keepFrom = atMs - 2 * 24 * 60 * 60_000L
+        val kept = samples(context, "wsl").filter { it.first >= keepFrom } + (atMs to count)
+        prefs(context).edit().putString("wsl", kept.takeLast(400).joinToString(";") { "${it.first}:${it.second}" }).apply()
+    }
+
+    fun watchSamples(context: Context): List<Pair<Long, Long>> = samples(context, "wsl")
+
+    private fun samples(context: Context, key: String): List<Pair<Long, Long>> =
+        prefs(context).getString(key, null)?.split(';')?.mapNotNull { s ->
             val (t, c) = s.split(':').takeIf { it.size == 2 } ?: return@mapNotNull null
             (t.toLongOrNull() ?: return@mapNotNull null) to (c.toLongOrNull() ?: return@mapNotNull null)
         }.orEmpty()

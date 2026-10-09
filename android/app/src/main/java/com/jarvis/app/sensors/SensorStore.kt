@@ -168,6 +168,25 @@ class SensorStore(private val context: Context) {
         rememberPlace(place, atMillis)
     }
 
+    private val pendingPlaceKey = stringPreferencesKey("pending_place")
+    private val pendingPlaceAtKey = longPreferencesKey("pending_place_at")
+
+    /** A place seen but not yet held long enough to count ([com.jarvis.app.brain.PlaceDwell]). */
+    val pendingPlace: Flow<Pair<String, Long>?> =
+        context.sensorStore.data.map { p -> p[pendingPlaceKey]?.let { it to (p[pendingPlaceAtKey] ?: 0L) } }
+
+    suspend fun setPendingPlace(pending: Pair<String, Long>?) {
+        context.sensorStore.edit { p ->
+            if (pending == null) {
+                p.remove(pendingPlaceKey)
+                p.remove(pendingPlaceAtKey)
+            } else {
+                p[pendingPlaceKey] = pending.first
+                p[pendingPlaceAtKey] = pending.second
+            }
+        }
+    }
+
     suspend fun rememberPlace(place: String, atMillis: Long) {
         context.sensorStore.edit { p ->
             p[lastPlaceKey] = place

@@ -1,5 +1,6 @@
 package com.jarvis.app.brain
 
+import com.jarvis.app.ai.WeatherBook
 import com.jarvis.app.capture.NotToday
 import android.content.Context
 import com.jarvis.app.data.local.CachedAssessment
@@ -129,9 +130,10 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val fix = if (placeOn || store.isEnabled(Sensor.LOCATION)) runCatching { Sensors.lastLocation(appContext) }.getOrNull() else null
         val lastPlace = runCatching { store.lastPlace.first() }.getOrNull()
         val saidPlace = runCatching { store.manualPlace.first() }.getOrNull()
+        val pendingPlace = runCatching { store.pendingPlace.first() }.getOrNull()
         val resolved =
             fresh.place?.let { ResolvedPlace(it, "fresh", nowMs) }
-                ?: if (placeOn) PlaceResolver.resolve(nowMs, wifi, store.places.first(), fix, store.spots.first(), lastPlace, saidPlace)
+                ?: if (placeOn) PlaceDwell.shown(PlaceResolver.resolve(nowMs, wifi, store.places.first(), fix, store.spots.first(), lastPlace, saidPlace), lastPlace, pendingPlace, nowMs)
                 else saidPlace?.takeIf { nowMs - it.second in 0..PlaceResolver.SAID_HOLD_MINUTES * 60_000L }?.let { ResolvedPlace(it.first, "you said", it.second) }
         val screen = if (fresh.screenOn == null) Sensors.readScreen(appContext, nowMs) else null
         val screenOn = fresh.screenOn ?: (screen?.get("screen_on") as? JsonPrimitive)?.content?.toBooleanStrictOrNull()
@@ -321,7 +323,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 // "Not today" takes today's block off; the routine itself is untouched (repair notes S).
                 val off = runCatching { NotToday.keys(appContext, today) }.getOrDefault(emptySet())
                 // What he took from the suggestions today ([DayOptimizer]) is in his day like any block.
-                val picks = runCatching { DayOptimizer.asItems(DayOptimizer.picks(appContext, today), now.zone) }.getOrDefault(emptyList())
+                val picks = runCatching { DayOptimizer.asItems(DayOptimizer.live(DayOptimizer.picks(appContext, today), nowMs, sig.resolved?.place), now.zone) }.getOrDefault(emptyList())
                 // A sitting he took at the library is that day's revision, not a second one.
                 val sitting = picks.any { it.key.startsWith("pick:study:") }
                 val kept = (if (off.isEmpty()) items else items.filterNot { it.key in off }).filterNot { sitting && it.key == Recurring.KEY_REVISION }
@@ -530,7 +532,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             wakeFirm = RoutinePlanner.wakeFirm(inputs.routine, com.todaySlots, now.toLocalDate(), now.zone, day.plan.alarms[now.toLocalDate()]),
             routineToday = day.routineToday, workout = day.workout, gymTicks = day.ticks, gymSkips = day.skips, gymSession = inputs.session, money = money.money, budgets = money.budgets,
             changes = com.changes, travelHistory = cls.travel, nextClass = cls.nextClass, interventions = emptyList(), watch = WatchState(), nagsEnabled = true,
-            coursework = com.coursework,
+            coursework = com.coursework, upNow = upNow(sig, now.toInstant().toEpochMilli()),
+            weather = runCatching { WeatherBook.cached(appContext) }.getOrNull(),
         )
 
     // --- phase 6: what Jarvis would say --------------------------------------------------
@@ -665,8 +668,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 InterventionEngine.forBrief(partial),
                 cls.nextClass?.let { InterventionEngine.forClass(it, sig.resolved?.place, now, classWord(it)) },
                 gymItem?.let { InterventionEngine.forRoutine(it, sig.resolved?.place, now, started = gymStarted, finished = gymFinished) },
-                summary?.let { InterventionEngine.forBudget("day", it.today, now.toLocalDate().toString()) },
-                summary?.let { InterventionEngine.forBudget("week", it.week, "from-${Money.weekStart(now).toLocalDate()}") },
+                summary?.let { InterventionEngine.forBudget("day", it.today, now.toLocalDate().toString(), InterventionEngine.moneyAdvice(it, now.toLocalDate(), week = false)) },
+                summary?.let { InterventionEngine.forBudget("week", it.week, "from-${Money.weekStart(now).toLocalDate()}", InterventionEngine.moneyAdvice(it, now.toLocalDate(), week = true)) },
             )
     }
 
@@ -875,14 +878,19 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val app = appContext
         val today = now.toLocalDate()
         val nowMs = now.toInstant().toEpochMilli()
-        val watchHourly = runCatching { com.jarvis.app.sensors.BodyLog.watchSteps(app, today) }.getOrNull()
+        // The watch by hour: its own sync's hours (0x59) and its live counter read through the day (FEE1), the higher.
+        val watchHourly =
+            runCatching {
+                BodySense.maxHourly(com.jarvis.app.sensors.BodyLog.watchSteps(app, today), BodySense.phoneHourly(com.jarvis.app.sensors.BodyLog.watchSamples(app), today, now.zone))
+            }.getOrNull()
         val phoneHourly = runCatching { BodySense.phoneHourly(com.jarvis.app.sensors.BodyLog.phoneSamples(app), today, now.zone) }.getOrNull()
-        val steps = BodySense.steps(watchHourly, phoneHourly)
-        val stepsToday = listOfNotNull(steps?.total, ctx.watch.stepsToday).maxOrNull()
+        val steps = BodySense.steps(watchHourly, phoneHourly, ctx.watch.stepsToday)
+        val stepsToday = steps?.total ?: ctx.watch.stepsToday
         // Last night as the screen saw it, kept once he is up.
         runCatching {
             val from = today.minusDays(1).atTime(18, 0).atZone(now.zone).toInstant().toEpochMilli()
-            Sensors.screenMarks(app, from, nowMs)?.let { marks -> BodySense.screenNight(marks, today, now.zone, nowMs)?.let { com.jarvis.app.sensors.BodyLog.putNight(app, "phone", it) } }
+            // The screen, and the apps he opens: his screen never sleeps, so the screen alone never shows a night.
+            Sensors.activityMarks(app, from, nowMs)?.let { marks -> BodySense.screenNight(marks, today, now.zone, nowMs)?.let { com.jarvis.app.sensors.BodyLog.putNight(app, "phone", it) } }
         }
         val nights =
             runCatching { BodySense.nights(com.jarvis.app.sensors.BodyLog.nights(app, "watch"), ctx.sleepNights, com.jarvis.app.sensors.BodyLog.nights(app, "phone")) }.getOrDefault(ctx.sleepNights)
@@ -913,8 +921,15 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             ).toMutableList()
         val next = ctx.nextClass
         val leaving = next?.leaveAt?.takeIf { next.state in setOf(ClassState.UPCOMING, ClassState.PREPARE, ClassState.LEAVE_NOW) }
-        BodySense.rain(now, leaving, next?.code, Links.online(next?.venue.orEmpty()), weather?.now, weather?.rainNext3h)?.let { notices += it }
+        // "Raining now" only from a reading of the last hour and a half; an older one says nothing about now (2026-10-09).
+        val fresh = weather?.takeIf { nowMs - it.at in 0..90 * 60_000L }
+        BodySense.rain(now, leaving, next?.code, Links.online(next?.venue.orEmpty()), fresh?.now, weather?.takeIf { nowMs - it.at in 0..3 * 60 * 60_000L }?.rainNext3h)?.let { notices += it }
         BodySense.watchOff(now, ctx.watch.connected, ctx.watch.lastSeenAt, ctx.watch.linkLostAt, awake)?.let { notices += it }
+        // Too much phone today, against his own usual (cached for 20 minutes by Sensors.dailyScreen).
+        runCatching {
+            val screen = Sensors.dailyScreen(app, nowMillis = nowMs).orEmpty()
+            BodySense.phoneTime(now, screen[today]?.first, screen.filterKeys { it != today }.values.map { it.first }, Sensors.topToday, awake && ctx.state != RoutineState.IN_CLASS)
+        }.getOrNull()?.let { notices += it }
         return ctx.copy(
             watch = ctx.watch.copy(stepsToday = stepsToday),
             sleepNights = nights,
@@ -922,6 +937,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             restingPulse = resting,
             usualResting = usualResting,
             homeSince = homeSince,
+            weather = weather,
             interventions = ctx.interventions + notices.map { InterventionEngine.forNotice(it, ctx) },
         )
     }
@@ -937,11 +953,15 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 .map { it.title to it.place }
         val decided = runCatching { DayOptimizer.decided(appContext, now.toLocalDate()) }.getOrDefault(emptySet())
         val lastGym = ctx.plan.gymDoneDates.maxOrNull()
+        // What his answers to past offers taught (M3): ninety days, the old ones counting for less.
+        val learned =
+            runCatching { OfferLearning.model(container.database.eventDao().ofType(EventType.SUGGESTION_DECIDED, now.toInstant().toEpochMilli() - 90L * 86_400_000L), now.toInstant().toEpochMilli()) }
+                .getOrDefault(OfferLearning.Model.EMPTY)
         val s =
             runCatching {
                 DayOptimizer.suggest(
                     ctx,
-                    extra = DayOptimizer.Inputs(steps = ctx.watch.stepsToday, rainNext3h = weather?.rainNext3h, errands = errands, decided = decided, homeSince = ctx.homeSince, lastGym = lastGym),
+                    extra = DayOptimizer.Inputs(steps = ctx.watch.stepsToday, rainNext3h = weather?.rainNext3h, errands = errands, decided = decided, homeSince = ctx.homeSince, lastGym = lastGym, learned = learned),
                 )
             }.getOrDefault(emptyList())
         val nudge = runCatching { InterventionEngine.forSuggestion(s.firstOrNull(), ctx) }.getOrNull()

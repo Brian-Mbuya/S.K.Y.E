@@ -57,6 +57,23 @@ class ScheduleEngineTest {
     }
 
     @Test
+    fun `an event from a chat is never running late or missed - unless he said he is going`() {
+        // 2026-10-09: a club's fellowship and movie night said "running late", then "missed".
+        val event = listOf(CachedSlot("event:34", "", "Weekly Fellowship", "Rotaract · Mel", 0, "13:00", "15:00", "BSR 302", "Africa/Nairobi"))
+        fun ev(now: ZonedDateTime, responses: Map<String, String> = emptyMap()) =
+            ScheduleEngine.current(event, now, "HOME", now.toInstant().toEpochMilli(), emptyList(), responses, departurePlaceOf = { "HOME" })
+        assertTrue(ev(at(12, 30))!!.optional)
+        assertEquals(ClassState.LEAVE_NOW, ev(at(12, 40))!!.state)
+        assertEquals(null, ev(at(13, 30)))
+        val i = InterventionEngine.forClass(ev(at(12, 30))!!, "HOME", at(12, 30))!!
+        assertEquals(1, i.level)
+        assertTrue(i.body, i.body.contains("if you're going"))
+        // He said he is going: then it is held to like a class.
+        val going = ev(at(13, 30), mapOf("class:Weekly Fellowship:2026-09-21" to "going"))
+        assertTrue(going != null && going.state != ClassState.SKIPPED)
+    }
+
+    @Test
     fun `leaving home is travelling, the room is arrived, the hour is in class, after it is done`() {
         assertEquals(ClassState.TRAVELLING, current(at(12, 40), "TOWN")!!.state)
         // The phone lost its place after the leave time: that is what walking looks like.

@@ -22,6 +22,8 @@ object Predictor {
         val confidence: Double,
         val samples: Int,
         val why: List<String>,
+        /** "on weekday afternoons" when the guess rests on this part of the day; null when on all his moves. */
+        val when_: String? = null,
     )
 
     enum class Daypart { MORNING, AFTERNOON, EVENING, NIGHT }
@@ -53,15 +55,20 @@ object Predictor {
      * are kept 14 — the reading-based history silently capped "30 days of
      * evidence" at two weeks (2026-09-24).
      */
-    fun transitionsFromEvents(events: List<com.jarvis.app.data.local.EventRow>): List<Transition> =
-        events
-            .filter { it.type == EventType.PLACE_CHANGED && it.refId != null }
-            .sortedBy { it.at }
-            .mapNotNull { e ->
-                val from = EventFields.string(e, "from")
-                val to = e.refId!!
-                if (from == null || from.equals(to, ignoreCase = true) || from == "UNKNOWN" || to == "UNKNOWN") null else Transition(from, to, e.at)
-            }
+    fun transitionsFromEvents(events: List<com.jarvis.app.data.local.EventRow>): List<Transition> {
+        val changes = events.filter { it.type == EventType.PLACE_CHANGED && it.refId != null }.sortedBy { it.at }
+        // A stay shorter than [PlaceDwell.DWELL_MS] was a place passed on the way (2026-10-09: library, "kings", the
+        // gym, campus, home in 18 minutes). Already on record from before the dwell rule: read past, so the moves
+        // are library → campus → home, not three "visits" — the history is clean today, not in 60 days.
+        val kept = changes.filterIndexed { i, e -> changes.getOrNull(i + 1)?.let { it.at - e.at >= PlaceDwell.DWELL_MS } ?: true }
+        var previous: String? = kept.firstOrNull()?.let { EventFields.string(it, "from") }
+        return kept.mapNotNull { e ->
+            val from = previous
+            val to = e.refId!!
+            previous = to
+            if (from == null || from.equals(to, ignoreCase = true) || from == "UNKNOWN" || to == "UNKNOWN") null else Transition(from, to, e.at)
+        }
+    }
 
     /** Recent moves count more: a move three weeks old weighs half a move today. */
     const val HALF_LIFE_DAYS = 21.0
@@ -144,7 +151,10 @@ object Predictor {
             if (usedPool === second) "$count of ${usedPool.size} times from ${from.lowercase()} after ${previous?.lowercase()} went to ${place.lowercase()}"
             else "$count of ${usedPool.size} times from ${from.lowercase()} $scope went to ${place.lowercase()}"
         if (expected != null && expected.first == place) why += expected.second
-        return PlacePrediction(place = place, confidence = share, samples = usedPool.size, why = why)
+        // Only a pool cut to this part of the day says anything about *now* (2026-10-09: "you usually go about
+        // now" rested on every move he ever made from home, and he has never gone to the library at noon).
+        val timed = usedPool === pool && scope != "overall"
+        return PlacePrediction(place = place, confidence = share, samples = usedPool.size, why = why, when_ = scope.takeIf { timed })
     }
 
     /** The verdict once reality is known — used to record CONFIRMED vs WRONG. */

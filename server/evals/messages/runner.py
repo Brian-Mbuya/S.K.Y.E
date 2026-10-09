@@ -46,7 +46,7 @@ async def read(
     except Exception as exc:  # a failed call is no reading, as on the phone
         print(f"  ! {case.id}: {type(exc).__name__}: {str(exc)[:200]}")
         return Reading(kind=None, seconds=clock.perf_counter() - start)
-    out = checked(reading, units, b.timetable, _when(b.now), b.text, "")
+    out = checked(reading, units, b.timetable, _when(b.now), b.text, "", b.group)
     return Reading(
         kind=out["kind"],
         confidence=float(out["confidence"]),

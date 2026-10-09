@@ -40,6 +40,8 @@ data class HeardMessage(
     /** The phone model's side: read / failed, and how many times it tried (at most two). */
     val phoneOutcome: String? = null,
     val phoneTries: Int = 0,
+    /** Which model read it, as data (dual brain M4): "dell" or "phone"; null while only the rules have. */
+    val readBy: String? = null,
 )
 
 /**

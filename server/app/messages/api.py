@@ -14,6 +14,7 @@ from app.auth.jwt import get_current_user_id
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.memory.recall import user_timezone
+from app.messages import learned
 from app.messages.triage import MESSAGING_PACKAGES, triage
 from app.messages.understand import UnderstandIn, budget, understand
 from app.models import ContextEvent, Course
@@ -118,3 +119,13 @@ async def understand_message(
 async def understand_budget(user_id: UserId, session: Db) -> dict[str, Any]:
     """What the message reader has spent today and in total."""
     return await budget(session, user_id)
+
+
+@router.post("/labels")
+async def labels(user_id: UserId, session: Db, body: list[learned.LabelIn]) -> dict[str, int]:
+    """His answers to the Dell's readings (Accept / Ignore on their cards): what it reads with next.
+
+    Idempotent on the message id; at most 200 at a time.
+    """
+    kept = await learned.store(session, user_id, body[:200])
+    return {"received": min(len(body), 200), "kept": kept}

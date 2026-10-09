@@ -71,6 +71,22 @@ class ClassChangesTest {
         assertEquals(1, extra.count { it.weekday == 5 && it.courseCode == "COSC 472" })
     }
 
+    @Test
+    fun `an event said off leaves the day, a new time moves it, and one event from two chats is one`() {
+        // 2026-10-09: "Game" (Davis, 13:30) said off twice stayed on the day; the family meeting was on it twice.
+        val day = LocalDate.of(2026, 10, 9)
+        fun ev(id: Long, unit: String, time: String?, source: String, at: Long, kind: ScheduleChange.Kind = ScheduleChange.Kind.EVENT) =
+            ScheduleChangeRow(id = id, unit = unit, kind = kind.name, date = day.toString(), time = time, venue = null, source = source, excerpt = unit, confidence = 0.6, status = ScheduleChangeRow.ACCEPTED, createdAt = at, decidedAt = at)
+        val game = ev(38, "Game", "13:30", "Davis · Davis", 1)
+        assertTrue(ClassChanges.apply(slots, day, listOf(game)).any { it.courseCode == "Game" })
+        val off = ev(41, "Game", null, "You", 2, ScheduleChange.Kind.CANCELLED)
+        assertTrue(ClassChanges.apply(slots, day, listOf(game, off)).none { it.courseCode == "Game" })
+        val later = ev(42, "Game", "15:00", "Davis · Davis", 3, ScheduleChange.Kind.MOVED)
+        assertEquals("15:00", ClassChanges.apply(slots, day, listOf(game, later)).single { it.courseCode == "Game" }.startTime)
+        val family = listOf(ev(12, "Ruth Mulaya Meeting", "09:00", "Ruth Mulaya's family · Linet", 1), ev(13, "Family meeting", "09:00", "Ruth Mulaya's family · Mum", 2))
+        assertEquals(1, ClassChanges.apply(slots, day, family).count { it.id.startsWith("event:") })
+    }
+
     // --- 2026-09-25, Brian's EB1/CS/23 group, as it was written ------------------------------
 
     /** Friday 25 September: COSC 451 in the morning; COSC 472 meets on Tuesdays, so Friday's is an extra. */

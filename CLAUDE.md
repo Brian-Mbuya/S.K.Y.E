@@ -347,6 +347,65 @@ re-litigate them:
   prediction WRONG three times running is reviewed (deterministic finding, `PredictionReviewed` in the
   event log) and goes on probation until CONFIRMED twice running — made and judged, steering nothing
   (no offers from it, no departure-habit nudge, no attendance forecast, "on probation" on the readings).
+- **His answers to offers teach (2026-10-09, dual brain M3).** Every take or decline of a day's offer is a
+  `SuggestionDecided` event (kind, hour band of three hours, kind of day: weekend / class day / free) — the
+  old three-day "not now" file only stops a re-offer the same day. `brain/OfferLearning` reads 90 days of
+  them, the old counting for less (half-life 14 days): with at least 3 answers for a kind and kind of day,
+  a band declined ≥ 70% (weighted ≥ 1.5) is not offered, and the band he takes it in is tried first ("the
+  time you usually take it"). Offer and body notices now have their own kinds in `ResponseModel`
+  (SUGGEST, BODY), so their land rates are learned like the rest.
+- **His answers are the phone model's training data, and it stays on the phone (2026-10-09, dual brain
+  M4, data first).** A model's reading carries `readBy` ("dell"/"phone") as data, not only the card's
+  words (F5). When it becomes a proposal card, `ai/LabelBook` keeps it pending under the card's id; his
+  Accept or Ignore makes it a label (the line, the chat, the kind, who read it, right or not). Unanswered
+  for a week is no label. The file never leaves the phone and never enters the repo; a better phone model
+  (a small classifier or a tuned 0.6B) is trained on it later and judged on the golden set's held-out lines.
+- **The Dell's reading must be backed by its line (2026-10-09, dual brain M5).** A small model leaves
+  confidence at 0.5 whatever it says, so every wrong Dell reading was one the phone would act on.
+  `checked()` asks the line, as the phone's rules do (a move needs a move word and a time, a cancel a word
+  for "off", a venue a room, a confirm a word for "on", a task words to him, an ask a question or a direct
+  chat); an unbacked reading keeps its kind at 0.3. Golden set, held out: wrong-and-confident 9 → 1 for the
+  serving 4B (kind 27 → 32/40), 4 → 1 for the 1.7B. qwen3:8b is owed: Ollama's store ran at ~100 KB/s here.
+- **His days are simulated through the whole engine (2026-10-09).** Brian: "simulate my days and activities
+  to look for other bugs". `DaySimulationTest` runs the real `ContextEngine` over Room, his timetable and stated
+  routine, a tick every quarter hour for six kinds of day. It checks rules that must never break: nothing
+  offered where he is, at night or over a class; no trip to where he is; no night after 03:00; no "late" in
+  class; "Raining" only from a reading under 90 minutes old. Each day's screen is written to `build/sim/`.
+  What it fixed:
+  - a taken offer is fixed, not flexible, and goes once over or once he is there;
+  - from 05:00, a hand on the phone means he is up for the day, so the night ends and offers start (a
+    protected morning still holds);
+  - no sitting is offered while he is at the library or after 90 minutes of study;
+  - a place offer needs a timed guess from a predictor that is not failing;
+  - last night is read from his touches, because his screen never sleeps;
+  - steps name both counters.
+- **The whole-system audit, read off his phone (2026-10-09/10).** Brian: "make it an ecosystem that
+  works together as one". `adb shell dumpsys activity service com.jarvis.app/.watch.WatchLinkService`
+  prints the day as the context sees it (`brain/Dump`). It runs over USB only and is never uploaded.
+  What it showed, and the rules now:
+  - **A place counts once held.** A spot or a network becomes an arrival only after 5 minutes, dated
+    from when he was first seen there (`PlaceDwell`). His word counts at once. Walking past "KINGS",
+    the gym and campus had been logged as visits, which taught the predictor "after campus, the gym".
+  - **The watch's live counter (FEE1) is its step count.** It read 8,340 steps · 6,922 m · 484 kcal
+    against the phone's 4,624. It is read every tick and kept as samples, so the watch has hours too.
+  - **An event from a chat is optional.** It gets one heads-up, "if you're going", and never "late"
+    or "missed" unless he said he is going. It obeys his CANCELLED, MOVED and VENUE words as a class
+    does: "Game", said off twice, had stayed. One event heard in two chats of a group is one event.
+  - **"Stop X" stops anything that repeats** (`RoutineStop`): a habit, a chore, a weekly block, a meal,
+    revision, the gym days. Before, it knew only habits. "Move X to T" reaches an event or a plan
+    block when no reminder is named X.
+  - **The Dell learns from his answers** (`server/app/messages/learned.py`). His Accept or Ignore on a
+    card made from a Dell reading goes back to the Dell, which reads with the nearest answers as
+    examples; an ignored card teaches "fyi". This narrows M4's "labels never leave the phone": only
+    verdicts on lines the Dell itself read go back. A phone model's labels stay on the phone.
+  - **No model voice yet.** A P4 voice for the brief was measured: the 4B narrated its reasoning,
+    the 1.7B restated the facts, and 2 of 6 kept every number. The brief now speaks in sentences with
+    a greeting, in code. Revisit with an instruct model (qwen3:8b or a 4B instruct).
+  - **His exam season is his word** (`ExamSeason`): CATs in November, finals in December. The brief
+    and every class heads-up say how near. Phone time is nagged against his own usual; "phone down"
+    needs his hand on the phone, not a lit screen.
+  - **A failed release build stages nothing.** `stage-android-release.sh` had signed the previous
+    APK under the new version name.
 - **Message rules are tuned on his real notifications, replayed (2026-10-08).** Export the Dell's
   `context_events` (source notifications) to a file OUTSIDE the repo and run
   `JARVIS_CORPUS=<file> JARVIS_CORPUS_OUT=<tsv> ./gradlew testDebugUnitTest --tests '*CorpusReplayTest'`;
