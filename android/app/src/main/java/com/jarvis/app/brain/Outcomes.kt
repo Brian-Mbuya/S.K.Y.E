@@ -99,6 +99,9 @@ object ResponseModel {
             "brief" -> "BRIEF"
             "change" -> "CHANGE"
             "adjust" -> "ADJUST"
+            // The day's offers and the body's notices learn their own land rates (M3, 2026-10-09).
+            "suggest" -> "SUGGEST"
+            "body" -> "BODY"
             else -> "OTHER"
         }
 
