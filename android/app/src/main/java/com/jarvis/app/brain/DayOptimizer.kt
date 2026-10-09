@@ -121,7 +121,8 @@ object DayOptimizer {
 
         // What he usually does next, from his own sessions: a prediction is worth something only as an offer
         // (2026-10-09, Brian: "what's the purpose of prediction if it can't tell me what I want to do before I say it").
-        val usually = ctx.nextActivity?.takeIf { it.confidence >= 0.35 }?.token?.uppercase().orEmpty()
+        // A prediction on probation (wrong three times running, M2) offers nothing.
+        val usually = ctx.nextActivity?.takeIf { it.confidence >= 0.35 && PredictionKind.ACTIVITY !in ctx.probation }?.token?.uppercase().orEmpty()
 
         // 2. Gym: offered on a free afternoon once two days have gone by without it (2026-10-09, Brian twice:
         // "still no gym today"), at the hour his record says, else late afternoon. Never on a day his rules
@@ -154,7 +155,7 @@ object DayOptimizer {
         }
 
         // 4. Where he usually goes next, when that is not home and he is: "the library about now".
-        ctx.nextPlace?.takeIf { it.confidence >= 0.4 && !PlaceCapabilities.samePlace(it.place, "HOME") && PlaceCapabilities.samePlace(ctx.place, "HOME") }?.let { p ->
+        ctx.nextPlace?.takeIf { PredictionKind.PLACE !in ctx.probation && it.confidence >= 0.4 && !PlaceCapabilities.samePlace(it.place, "HOME") && PlaceCapabilities.samePlace(ctx.place, "HOME") }?.let { p ->
             val name = p.place.lowercase().replace('_', ' ')
             if (candidates.none { c -> c.place?.let { PlaceCapabilities.samePlace(it, p.place) } == true }) {
                 candidates += Candidate("place", "Off to the $name", p.place, 60, 0.35 + p.confidence * 0.2, "you usually go about now (${(p.confidence * 100).toInt()}%)", p.place.lowercase())
@@ -216,7 +217,7 @@ object DayOptimizer {
     fun studiesAtLibrary(ctx: JarvisContext): Boolean {
         val sat = ctx.sessions.filter { it.kind == SessionKind.STUDY }
         if (sat.isNotEmpty() && sat.count { it.place == "LIBRARY" } * 2 >= sat.size) return true
-        return ctx.nextPlace?.place == "LIBRARY" && ctx.nextPlace.confidence >= 0.3
+        return PredictionKind.PLACE !in ctx.probation && ctx.nextPlace?.place == "LIBRARY" && ctx.nextPlace.confidence >= 0.3
     }
 
     /** "Free till 17:40": the stretch he is in now, said short. */

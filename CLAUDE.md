@@ -338,6 +338,15 @@ re-litigate them:
   a test asset). Wrong-and-confident (a wrong, non-fyi kind at ≥ 0.4) is the safety number. The
   contract both keep is `shared/contracts/understand.v1.json`, with a drift test on each side. Earlier
   single-number claims (12/12, 16/20) are superseded by these.
+- **The silent brain: background thinking is a job (2026-10-09, dual brain M2).** `cognition/`: a `Job`
+  (type, key, not-before, expiry, tries, how it ended) in one JSON file (`JobStore`, no Room migration),
+  queued once per id, run by `Cognition.tick` from the worker under a pure `Gate` — expiry for every
+  job; battery ≥ 30% or charging, thermal below moderate and his hands off the phone (unless charging)
+  for jobs that need the phone's model. Two types: `MESSAGE_READ` (the phone model's read of a line
+  `ReadState` hands it — the Dell still reads first, at intake) and `PREDICTION_REVIEW`: a kind of
+  prediction WRONG three times running is reviewed (deterministic finding, `PredictionReviewed` in the
+  event log) and goes on probation until CONFIRMED twice running — made and judged, steering nothing
+  (no offers from it, no departure-habit nudge, no attendance forecast, "on probation" on the readings).
 - **Message rules are tuned on his real notifications, replayed (2026-10-08).** Export the Dell's
   `context_events` (source notifications) to a file OUTSIDE the repo and run
   `JARVIS_CORPUS=<file> JARVIS_CORPUS_OUT=<tsv> ./gradlew testDebugUnitTest --tests '*CorpusReplayTest'`;
