@@ -917,7 +917,6 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         // "Raining now" only from a reading of the last hour and a half; an older one says nothing about now (2026-10-09).
         val fresh = weather?.takeIf { nowMs - it.at in 0..90 * 60_000L }
         BodySense.rain(now, leaving, next?.code, Links.online(next?.venue.orEmpty()), fresh?.now, weather?.takeIf { nowMs - it.at in 0..3 * 60 * 60_000L }?.rainNext3h)?.let { notices += it }
-        android.util.Log.i("JarvisBody", "steps watch=${steps?.watch} phone=${steps?.phone} fused=${steps?.total} ctxWatch=${ctx.watch.stepsToday} nights=${nights.takeLast(2).map { "${it.date} ${it.minutes}m" }}")
         BodySense.watchOff(now, ctx.watch.connected, ctx.watch.lastSeenAt, ctx.watch.linkLostAt, awake)?.let { notices += it }
         return ctx.copy(
             watch = ctx.watch.copy(stepsToday = stepsToday),
