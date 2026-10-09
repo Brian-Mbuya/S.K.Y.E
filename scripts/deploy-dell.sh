@@ -93,6 +93,8 @@ echo "==> Recording what changed"
 echo "==> Recording the deployment"
 DEPLOY_SHA="$(git rev-parse HEAD)"
 DEPLOY_VERSION="$(git describe --tags --always --dirty 2>/dev/null || git rev-parse --short HEAD)"
+# The column holds 32 characters; "android-latest-339-g20e1de6-dirty" is 33 and the record failed (2026-10-09).
+DEPLOY_VERSION="${DEPLOY_VERSION:0:32}"
 PREVIOUS_SHA="$(git rev-parse HEAD~1 2>/dev/null || true)"
 TOKEN="$(cd server && uv run python -c 'from app.auth.jwt import mint_token; from app.config import get_settings; print(mint_token(get_settings()))' 2>/dev/null || true)"
 if [[ -n "$TOKEN" ]]; then

@@ -120,10 +120,11 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             val errands = container.database.errandDao().open().filter { it.doneAt == null }
             com.jarvis.app.places.Geofences.sync(applicationContext, container.sensors.spots.first() + container.sensors.learnedPlaces(), errands.map { it.place })
         }
-        // The on-phone model's job (2026-10-08): read, in the background, the lines the rules could not place.
+        // The silent brain (dual brain M2, 2026-10-09): message lines for the phone's model, reviews of predictions
+        // that keep failing — queued once, run when the phone can afford it (cognition/Cognition).
         runCatching {
-            val read = com.jarvis.app.ai.MessageMind.pass(app, ctx.battery?.pct, ctx.battery?.charging == true)
-            if (read > 0) Log.i(TAG, "mind read $read message(s)")
+            val ended = com.jarvis.app.cognition.Cognition.tick(app, ctx)
+            if (ended > 0) Log.i(TAG, "silent brain: $ended job(s) ended")
         }
         // Last, because it replaces the app: a waiting update, installed only when it cannot touch him.
         runCatching {

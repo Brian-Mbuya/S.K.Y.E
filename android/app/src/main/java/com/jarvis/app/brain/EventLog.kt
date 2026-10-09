@@ -74,6 +74,8 @@ object EventType {
     const val PREDICTION_CREATED = "PredictionCreated"
     const val PREDICTION_CONFIRMED = "PredictionConfirmed"
     const val PREDICTION_WRONG = "PredictionWrong"
+    /** A kind of prediction was wrong three times running and was reviewed (refId = the kind; 2026-10-09). */
+    const val PREDICTION_REVIEWED = "PredictionReviewed"
     /** A button on the watch did something: dismissed an alarm, asked what is next. */
     const val WATCH_ACTION = "WatchAction"
 

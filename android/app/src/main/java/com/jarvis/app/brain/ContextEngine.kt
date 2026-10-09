@@ -449,6 +449,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         /** The class log, for his habits: when he really sets off, and how each unit goes. */
         val classLog: List<EventRow>,
         val nextClass: ClassEvent?,
+        /** The kinds of prediction on probation ([PredictionReview]): made and judged, steering nothing. */
+        val probation: Set<String> = emptySet(),
     )
 
     private suspend fun classes(now: ZonedDateTime, nowMs: Long, sig: Signals, com: Commitments, inputs: DayInputs): Classes {
@@ -466,8 +468,14 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val open = runCatching { db.interventionDao().open() }.getOrDefault(emptyList())
         val classLog = runCatching { db.eventDao().ofType(EventType.CLASS_STATE, nowMs - 120L * 86_400_000L) }.getOrDefault(emptyList())
         val responses = classAnswers(saidRows) + open.mapNotNull { row -> row.response?.let { row.id to it } }.toMap()
-        val nextClass = nextClass(now, nowMs, sig, com, inputs, travel, priors, spots, placeLog, classLog, responses)
-        return Classes(travel, priors, classLog, nextClass)
+        // A kind of prediction wrong three times running and reviewed steers nothing until it is right twice (M2).
+        val probation =
+            runCatching {
+                val since = nowMs - 60L * 86_400_000L
+                PredictionReview.onProbation(listOf(EventType.PREDICTION_CONFIRMED, EventType.PREDICTION_WRONG, EventType.PREDICTION_REVIEWED).flatMap { db.eventDao().ofType(it, since) })
+            }.getOrDefault(emptySet())
+        val nextClass = nextClass(now, nowMs, sig, com, inputs, travel, priors, spots, placeLog, classLog, responses, probation)
+        return Classes(travel, priors, classLog, nextClass, probation)
     }
 
     private fun classAnswers(rows: List<EventRow>): Map<String, String> =
@@ -488,6 +496,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         placeLog: List<Pair<Long, String>>,
         classLog: List<EventRow>,
         responses: Map<String, String>,
+        probation: Set<String> = emptySet(),
     ): ClassEvent? {
         val departures = Forecasts.departures(classLog) { row -> Forecasts.startOf(row, com.slots, now.zone) }
         return ScheduleEngine.current(
@@ -503,9 +512,10 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             venues = inputs.venues,
             fix = sig.fix,
             spots = spots,
-            habitOf = { slot -> Forecasts.habit(departures, slot.code, slot.start) },
+            // On probation, his "usual departure" stops moving the heads-up (Interventions.usualPassed).
+            habitOf = { slot -> if (PredictionKind.DEPARTURE in probation) null else Forecasts.habit(departures, slot.code, slot.start) },
             departedAtOf = { id -> classLog.filter { it.refId == id && EventFields.string(it, "state") == ClassState.TRAVELLING.name }.minByOrNull { it.at }?.let { Forecasts.departedAt(it) } },
-            attendanceOf = { code -> Forecasts.attendance(Forecasts.record(classLog, code)) },
+            attendanceOf = { code -> if (PredictionKind.ATTENDANCE in probation) null else Forecasts.attendance(Forecasts.record(classLog, code)) },
         )
     }
 
@@ -999,6 +1009,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             revisionDays = Recurring.days(inputs.judged).filter { it.first.isAfter(now.toLocalDate().minusDays(15)) },
             calendar = inputs.calendar,
             predictionAccuracy = ahead.accuracy,
+            probation = cls.probation,
             sessions = ahead.sessions,
             nextActivity = ahead.nextActivity,
             coursework = com.coursework,

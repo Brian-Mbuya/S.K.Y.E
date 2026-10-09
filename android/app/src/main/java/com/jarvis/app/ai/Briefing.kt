@@ -170,8 +170,8 @@ object Briefing {
 
     private fun learned(ctx: JarvisContext): String? {
         val lines = mutableListOf<String>()
-        ctx.nextPlace?.let { lines += "- likely next place: ${it.place.lowercase()} (${(it.confidence * 100).toInt()}% from ${it.samples} times)" }
-        ctx.nextActivity?.let { lines += "- likely next: ${it.token.lowercase()} (${(it.confidence * 100).toInt()}%)" }
+        ctx.nextPlace?.takeIf { com.jarvis.app.brain.PredictionKind.PLACE !in ctx.probation }?.let { lines += "- likely next place: ${it.place.lowercase()} (${(it.confidence * 100).toInt()}% from ${it.samples} times)" }
+        ctx.nextActivity?.takeIf { com.jarvis.app.brain.PredictionKind.ACTIVITY !in ctx.probation }?.let { lines += "- likely next: ${it.token.lowercase()} (${(it.confidence * 100).toInt()}%)" }
         ctx.gymHabit?.bestHour?.let { lines += "- usually gyms around $it:00" }
         ctx.revisionHabit?.bestHour?.let { lines += "- usually revises around $it:00" }
         ctx.memory.filter { it.kind == MemoryKind.PATTERN || it.kind == MemoryKind.PREFERENCE }
