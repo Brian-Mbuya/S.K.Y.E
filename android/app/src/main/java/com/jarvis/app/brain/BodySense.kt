@@ -31,10 +31,14 @@ object BodySense {
      * desk is the watch's, an hour the watch was charging is the phone's, and with both on him the one
      * that missed fewer steps (both undercount; neither overcounts by much).
      */
-    fun steps(watch: IntArray?, phone: IntArray?): Steps? {
-        if (watch == null && phone == null) return null
+    fun steps(watch: IntArray?, phone: IntArray?, watchTotal: Int? = null): Steps? {
+        if (watch == null && phone == null && watchTotal == null) return null
         val hourly = IntArray(24) { h -> maxOf(watch?.getOrNull(h) ?: 0, phone?.getOrNull(h) ?: 0) }
-        return Steps(hourly.sum(), watch?.sum(), phone?.sum(), hourly)
+        // The watch's count for the day without its hours (Health Connect, or a sync that did not pass by
+        // hour): the day is at least what either counted, and both are named (2026-10-09, "calculate the
+        // steps from both the watch and phone").
+        val watchSum = listOfNotNull(watch?.sum(), watchTotal).maxOrNull()
+        return Steps(maxOf(hourly.sum(), watchSum ?: 0), watchSum, phone?.sum(), hourly)
     }
 
     /**
@@ -99,6 +103,23 @@ object BodySense {
      * counted as sleep. Only a stretch that has ended (he picked the phone up) is a night: while it is
      * still dark the wake is not known. Three hours at least, begun by 06:00.
      */
+    /**
+     * His hand on the phone as on/off marks (2026-10-09). His screen never times out, so a lit screen alone
+     * never ends and never shows a night. Each touch (the screen coming on, an app brought up or put away,
+     * an unlock) is an "on"; touches [gapMs] or less apart are one sitting, and a minute after a sitting's
+     * last touch is an "off", as is the screen really going off. An hour with nothing touched is an hour
+     * nobody was using it, lit or not.
+     */
+    fun handMarks(screen: List<Pair<Long, Boolean>>, touches: List<Long>, gapMs: Long = 20 * 60_000L): List<Pair<Long, Boolean>> {
+        val hands = (touches + screen.filter { it.second }.map { it.first }).sorted()
+        val marks = screen.filter { !it.second }.toMutableList()
+        hands.forEachIndexed { i, t ->
+            marks += t to true
+            if (i == hands.lastIndex || hands[i + 1] - t > gapMs) marks += (t + 60_000L) to false
+        }
+        return marks.sortedBy { it.first }
+    }
+
     fun screenNight(marks: List<Pair<Long, Boolean>>, wakeDay: LocalDate, zone: ZoneId, nowMs: Long): SleepNight? {
         val from = wakeDay.minusDays(1).atTime(19, 0).atZone(zone).toInstant().toEpochMilli()
         val to = minOf(wakeDay.atTime(14, 0).atZone(zone).toInstant().toEpochMilli(), nowMs)

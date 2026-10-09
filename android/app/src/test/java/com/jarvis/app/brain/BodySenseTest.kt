@@ -30,6 +30,27 @@ class BodySenseTest {
         assertEquals("watch 2,000 · phone 2,400", s.split)
         assertNull(BodySense.steps(null, null))
         assertEquals(2_000, BodySense.steps(watch, null)!!.total)
+        // The watch's day without its hours (Health Connect): both named, the day at least what either counted.
+        val both = BodySense.steps(null, phone, watchTotal = 3_100)!!
+        assertEquals(3_100, both.total)
+        assertEquals("watch 3,100 · phone 2,400", both.split)
+        assertEquals("phone 2,400", BodySense.steps(null, phone)!!.split)
+    }
+
+    @Test
+    fun `a screen that never sleeps - the night is the stretch with no app opened`() {
+        // 2026-10-09: his screen timeout is "never", so the screen went on at 20:00 and never off.
+        val yesterday = day.minusDays(1)
+        val screen = listOf(ms(20, 0, yesterday) to true)
+        // In bed on the phone till 01:05 (an app every 20 minutes or less), a glance at 03:20, up at 07:40.
+        val opens =
+            listOf(ms(22, 10, yesterday), ms(23, 50, yesterday), ms(23, 55, yesterday), ms(0, 10), ms(0, 25), ms(0, 45), ms(1, 5), ms(3, 20), ms(7, 40), ms(7, 45), ms(8, 15))
+        val n = BodySense.screenNight(BodySense.handMarks(screen, opens), day, zone, ms(9, 0))!!
+        assertEquals(LocalTime.of(1, 6), n.bed)
+        assertEquals(LocalTime.of(7, 40), n.wake)
+        assertEquals(6 * 60 + 34 - 1, n.minutes)
+        // The screen alone shows no night at all.
+        assertNull(BodySense.screenNight(screen, day, zone, ms(9, 0)))
     }
 
     @Test
