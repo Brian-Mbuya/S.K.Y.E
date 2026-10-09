@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     # sparingly"). Calls are capped per day for any model; dollars only for a
     # hosted one. The per-token rates price a model LiteLLM cannot.
     llm_daily_calls: int = 60
+    # The P4 (2026-10-09) costs nothing a call: its cap only stops a runaway loop.
+    llm_daily_calls_local: int = 600
     llm_daily_usd: float = 0.25
     llm_total_usd: float = 2.40
     llm_usd_per_mtok_in: float = 0.25

@@ -363,8 +363,9 @@ async def budget(session: AsyncSession, user_id: str) -> dict[str, Any]:
 
 
 def over_budget(spent: dict[str, Any], settings: Settings, hosted: bool) -> str | None:
-    if int(spent.get("calls", 0)) >= settings.llm_daily_calls:
-        return f"daily call cap ({settings.llm_daily_calls}) reached"
+    calls = settings.llm_daily_calls if hosted else settings.llm_daily_calls_local
+    if int(spent.get("calls", 0)) >= calls:
+        return f"daily call cap ({calls}) reached"
     if hosted and float(spent.get("usd_day", 0.0)) >= settings.llm_daily_usd:
         return f"daily spend cap (${settings.llm_daily_usd:.2f}) reached"
     if hosted and float(spent.get("usd_total", 0.0)) >= settings.llm_total_usd:

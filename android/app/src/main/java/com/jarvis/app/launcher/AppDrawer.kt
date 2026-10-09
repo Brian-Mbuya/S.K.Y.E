@@ -107,6 +107,8 @@ fun AppDrawer(
             val header =
                 when {
                     showHidden -> "HIDDEN · ${hiddenApps.size}"
+                    CommandMenu.isMenu(query) -> "COMMANDS · ${CommandMenu.ITEMS.size}"
+                    CommandMenu.isMoveOnly(query) -> "MOVE · ${upcoming.size}"
                     searching -> "MATCHES · ${matches.size}"
                     else -> "APPS · ${apps.size}" + if (order == DrawerPages.Order.BY_USE) " · BY USE" else " · A–Z"
                 }
@@ -137,7 +139,7 @@ fun AppDrawer(
             when {
                 showHidden -> Hidden(hiddenApps, actions, onDone = { onShowHidden(false) })
                 // The › or "/" shows every command; "move" alone, what can be moved (2026-10-09).
-                CommandMenu.isMenu(query) -> CommandList(onPick = onQuery)
+                CommandMenu.isMenu(query) -> CommandList(onPick = { line -> onQuery(line); runCatching { focus.requestFocus() } })
                 CommandMenu.isMoveOnly(query) -> UpcomingList(upcoming, onEditRow)
                 searching -> Results(query, matches, tell, actions, onTell)
                 else -> Pages(apps, actions, resetKey)
