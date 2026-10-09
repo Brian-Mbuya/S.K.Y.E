@@ -32,8 +32,9 @@ class MessageFixesTest {
     fun `P - a reminder read off a message says the group, who, and their words, and every group it came from`(): Unit = runBlocking {
         val f = File.createTempFile("prov", ".json").also { it.delete() }
         val book = ProvenanceBook(f)
-        book.add("Online session at 20:30 · https://meet.google.com/x", ms, Source("GDG Core Team 26/27", "Isaac Kahura", ms - 3_600_000, "TECH TRACKS KICKOFF TODAY 8:30pm"))
-        book.add("Online session at 20:30", ms + 60_000, Source("GDG Chuka Main", "Osborne", ms - 3_000_000, "Join us tonight 8:30"))
+        // Kept three days from "now": the test's own clock, not the wall's (it failed once the 6th was 3 days gone).
+        book.add("Online session at 20:30 · https://meet.google.com/x", ms, Source("GDG Core Team 26/27", "Isaac Kahura", ms - 3_600_000, "TECH TRACKS KICKOFF TODAY 8:30pm"), nowMs = ms)
+        book.add("Online session at 20:30", ms + 60_000, Source("GDG Chuka Main", "Osborne", ms - 3_000_000, "Join us tonight 8:30"), nowMs = ms)
         val p = book.of("Online session at 20:30", ms)!!
         assertEquals(2, p.sources.size)
         val line = book.line(p)

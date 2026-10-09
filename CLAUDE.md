@@ -347,6 +347,38 @@ re-litigate them:
   prediction WRONG three times running is reviewed (deterministic finding, `PredictionReviewed` in the
   event log) and goes on probation until CONFIRMED twice running — made and judged, steering nothing
   (no offers from it, no departure-habit nudge, no attendance forecast, "on probation" on the readings).
+- **His answers to offers teach (2026-10-09, dual brain M3).** Every take or decline of a day's offer is a
+  `SuggestionDecided` event (kind, hour band of three hours, kind of day: weekend / class day / free) — the
+  old three-day "not now" file only stops a re-offer the same day. `brain/OfferLearning` reads 90 days of
+  them, the old counting for less (half-life 14 days): with at least 3 answers for a kind and kind of day,
+  a band declined ≥ 70% (weighted ≥ 1.5) is not offered, and the band he takes it in is tried first ("the
+  time you usually take it"). Offer and body notices now have their own kinds in `ResponseModel`
+  (SUGGEST, BODY), so their land rates are learned like the rest.
+- **His answers are the phone model's training data, and it stays on the phone (2026-10-09, dual brain
+  M4, data first).** A model's reading carries `readBy` ("dell"/"phone") as data, not only the card's
+  words (F5). When it becomes a proposal card, `ai/LabelBook` keeps it pending under the card's id; his
+  Accept or Ignore makes it a label (the line, the chat, the kind, who read it, right or not). Unanswered
+  for a week is no label. The file never leaves the phone and never enters the repo; a better phone model
+  (a small classifier or a tuned 0.6B) is trained on it later and judged on the golden set's held-out lines.
+- **The Dell's reading must be backed by its line (2026-10-09, dual brain M5).** A small model leaves
+  confidence at 0.5 whatever it says, so every wrong Dell reading was one the phone would act on.
+  `checked()` asks the line, as the phone's rules do (a move needs a move word and a time, a cancel a word
+  for "off", a venue a room, a confirm a word for "on", a task words to him, an ask a question or a direct
+  chat); an unbacked reading keeps its kind at 0.3. Golden set, held out: wrong-and-confident 9 → 1 for the
+  serving 4B (kind 27 → 32/40), 4 → 1 for the 1.7B. qwen3:8b is owed: Ollama's store ran at ~100 KB/s here.
+- **His days are simulated through the whole engine (2026-10-09).** Brian: "simulate my days and activities
+  to look for other bugs". `DaySimulationTest` runs the real `ContextEngine` over Room, his timetable and stated
+  routine, a tick every quarter hour for six kinds of day. It checks rules that must never break: nothing
+  offered where he is, at night or over a class; no trip to where he is; no night after 03:00; no "late" in
+  class; "Raining" only from a reading under 90 minutes old. Each day's screen is written to `build/sim/`.
+  What it fixed:
+  - a taken offer is fixed, not flexible, and goes once over or once he is there;
+  - from 05:00, a hand on the phone means he is up for the day, so the night ends and offers start (a
+    protected morning still holds);
+  - no sitting is offered while he is at the library or after 90 minutes of study;
+  - a place offer needs a timed guess from a predictor that is not failing;
+  - last night is read from his touches, because his screen never sleeps;
+  - steps name both counters.
 - **Message rules are tuned on his real notifications, replayed (2026-10-08).** Export the Dell's
   `context_events` (source notifications) to a file OUTSIDE the repo and run
   `JARVIS_CORPUS=<file> JARVIS_CORPUS_OUT=<tsv> ./gradlew testDebugUnitTest --tests '*CorpusReplayTest'`;

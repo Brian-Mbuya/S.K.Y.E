@@ -141,6 +141,12 @@ class InterventionReceiver : BroadcastReceiver() {
                 val ctx = runCatching { app.container.context.build() }.getOrNull()
                 val s = ctx?.suggestions?.firstOrNull { it.id == sid }
                 val day = s?.start?.toLocalDate() ?: java.time.LocalDate.now()
+                // Every answer is evidence for next time (M3): the kind, the hour band, the kind of day.
+                val kind = s?.kind ?: sid.substringBefore(':')
+                val hour = s?.start?.hour ?: java.time.LocalTime.now().hour
+                val dayType = com.jarvis.app.brain.OfferLearning.dayType(day, ctx?.slots.orEmpty())
+                val decision = if (response == InterventionAction.ACCEPT.response && s != null) com.jarvis.app.brain.OfferLearning.TAKEN else com.jarvis.app.brain.OfferLearning.DECLINED
+                EventLog.record(db, EventType.SUGGESTION_DECIDED, kind, com.jarvis.app.brain.OfferLearning.logged(kind, hour, dayType, decision, s?.title ?: sid), outcome = decision, at = now)
                 if (response == InterventionAction.ACCEPT.response && s != null) {
                     com.jarvis.app.brain.DayOptimizer.take(app, s)
                     if (s.start.isAfter(java.time.ZonedDateTime.now().plusMinutes(5))) {
@@ -176,6 +182,8 @@ class InterventionReceiver : BroadcastReceiver() {
                 if (rowId != null) {
                     val status = if (response == InterventionAction.ACCEPT.response) com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED else com.jarvis.app.data.local.ScheduleChangeRow.IGNORED
                     runCatching { db.scheduleChangeDao().decide(rowId, status, now) }
+                    // A model's reading behind this card: his answer is its label (dual brain M4).
+                    runCatching { app.container.labels.decided(rowId, status == com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED, now) }
                     // Accepted: an earlier word it contradicts is superseded, so the day bends one way.
                     if (status == com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED) com.jarvis.app.brain.ClassChangeIntake.settle(db, rowId, now)
                     // One event heard under several names: his answer to one is his answer to all.

@@ -275,6 +275,50 @@ def _time(raw: str | None, lenient: bool = False) -> str | None:
     return f"{hour:02d}:{minute:02d}"
 
 
+# What a line must say for a kind to be backed by its own words (the phone's rules ask the same).
+_MOVED = re.compile(
+    r"\b(moved?|shift\w*|instead|reschedul\w*|postpon\w*|pushed|now at|changed|badala|starts? at"
+    r"|will (?:now )?be at|from \d.* to \d|not \d)",
+    re.IGNORECASE,
+)
+_OFF = re.compile(
+    r"\b(no (?:\w+ )?(?:class|classes|lec|lecture)|cancel\w*|postpon\w*|off|hakuna|haiko|hatakuja"
+    r"|haitakuwa|imeahirishwa|won'?t|will not|not happening)\b",
+    re.IGNORECASE,
+)
+_ROOM = re.compile(
+    r"\b([A-Z]{2,4}\s?-?\s?[A-Z]?\d{1,3}[A-Z]?|lab|hall|room|venue|online|zoom|meet|teams)\b",
+    re.IGNORECASE,
+)
+_ON = re.compile(r"\b(iko|ipo|on|as usual|usual time|confirmed|happening|tuko)\b", re.IGNORECASE)
+_HIM = re.compile(r"\b(brian|mbuya)\b", re.IGNORECASE)
+
+
+def _backed(kind: str, text: str, group: bool | None, when: str | None) -> bool:
+    """Whether the line's own words back [kind]. A small model leaves its confidence at 0.5
+    whatever it says (measured on the golden set, 2026-10-09: the Dell never abstained, and
+    every wrong reading was one the phone would act on); a reading its line does not back is
+    marked unsure (0.3), as the phone's rules mark its model's, and nothing acts on it."""
+    to_him = group is False or bool(_HIM.search(text))
+    match kind:
+        case "move":
+            return bool(_MOVED.search(text)) and when is not None
+        case "cancel":
+            return bool(_OFF.search(text))
+        case "venue":
+            return bool(_ROOM.search(text))
+        case "confirm":
+            return bool(_ON.search(text))
+        case "event":
+            return when is not None
+        case "task":
+            return to_him
+        case "ask":
+            return "?" in text or to_him
+        case _:
+            return True
+
+
 def checked(
     reading: MessageReading,
     units: set[str],
@@ -282,6 +326,7 @@ def checked(
     now: datetime | None = None,
     text: str | None = None,
     earlier: str = "",
+    group: bool | None = None,
 ) -> dict[str, Any]:
     """The model's answer, as far as Python will vouch for it.
 
@@ -325,7 +370,12 @@ def checked(
         "time": when,
         "venue": None if (place := (reading.venue or "").strip()[:40]).lower() in _JUNK else place,
         "needs_reply": bool(reading.needs_reply) and kind == "ask",
-        "confidence": round(float(reading.confidence), 2),
+        "confidence": round(
+            float(reading.confidence)
+            if text is None or _backed(kind, text, group, when)
+            else min(float(reading.confidence), 0.3),
+            2,
+        ),
         "skipped": None,
         "contract": CONTRACT,
     }
@@ -431,7 +481,7 @@ async def understand(
             + usage.completion_tokens * settings.llm_usd_per_mtok_out
         ) / 1_000_000
     earlier = " ".join(h.text for h in body.history)
-    out = checked(reading, units, body.timetable, _when(body.now), body.text, earlier)
+    out = checked(reading, units, body.timetable, _when(body.now), body.text, earlier, body.group)
     spent["calls"] = int(spent.get("calls", 0)) + 1
     spent["calls_total"] = int(spent.get("calls_total", 0)) + 1
     if hosted:
