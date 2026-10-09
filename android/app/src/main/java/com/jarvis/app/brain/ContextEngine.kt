@@ -294,7 +294,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 RhythmAnalytics.usualWake(screenOnReadings(inputs.screen), now, inputs.watchNights) { d -> com.slots.none { it.weekday == d.dayOfWeek.value - 1 } }
             }.getOrNull()
         // Still up past bedtime: a free morning moves to give him his hours (2026-10-08). A class or his alarm still wins.
-        val awake = sig.screenOn == true || sig.lastInteractive?.let { nowMs - it in 0..AWAKE_RECENT_MS } == true
+        val awake = upNow(sig, nowMs)
         val usualWake = runCatching { RoutinePlanner.lateUsual(routine, com.slots, now, alarms, usualHabit, awake) }.getOrDefault(usualHabit)
         // The night in progress runs to this morning's wake, not to 04:00 (2026-10-01 04:03: Friday's 07:00 class
         // made "bedtime" tonight's 23:45, read back as last night's — "Bedtime was 23:45 — 258 min ago" in a
@@ -835,7 +835,18 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val ctx =
             context(now, sig, com, inputs, day, money, cls, said, read, ahead, drainHistory, knownSockets, nags)
                 .copy(situation = situation.copy(assessment = read.assessment, nextPlace = ahead.nextPlace?.place, nextActivity = ahead.nextActivity?.token))
-        return withSuggestions(withBody(withWeek(ctx, now, com, inputs, money, cls, said, ahead), now), now)
+        return withSuggestions(withBody(withWeek(ctx, now, com, inputs, money, cls, said, ahead).copy(upNow = upNow(sig, nowMs)), now), now)
+    }
+
+    /**
+     * Up and using the phone: the screen came on in the last quarter hour, or an app came to the front.
+     * Not "the screen is on" — his never sleeps (2026-10-09: at 04:31 it was lit while he slept, and a
+     * screen-on test would have moved his night to "now" all night long).
+     */
+    private fun upNow(sig: Signals, nowMs: Long): Boolean {
+        val freshScreen = sig.screenOn == true && (sig.screenOnMinutes ?: Int.MAX_VALUE) < AWAKE_RECENT_MS / 60_000L
+        val used = runCatching { Sensors.lastAppUseAt(appContext, nowMs) }.getOrNull()?.let { nowMs - it in 0..AWAKE_RECENT_MS } == true
+        return freshScreen || used
     }
 
     /**
@@ -864,8 +875,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val usualResting = runCatching { BodySense.median(com.jarvis.app.sensors.BodyLog.restingBefore(app, today).takeLast(14)) }.getOrNull()
         val usualSleep = BodySense.median(nights.filter { it.date.isBefore(today) }.takeLast(14).map { it.minutes })
         val asleep = ctx.assessment.sleep.value == SleepState.ASLEEP
-        val inSleep = ctx.routineToday.any { it.key == "sleep" && !now.isBefore(it.start) && it.end?.isAfter(now) == true }
-        val awake = !asleep && (!inSleep || ctx.screenOn == true)
+        val awake = !asleep && (ctx.state != RoutineState.SLEEP_WINDOW || ctx.upNow)
         // Home since: back through today's place readings while they say home, never before this morning's wake.
         val homeSince =
             if (!PlaceCapabilities.samePlace(ctx.place, "HOME")) null

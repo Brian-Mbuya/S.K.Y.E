@@ -61,7 +61,16 @@ object DayOptimizer {
 
     fun suggest(ctx: JarvisContext, windows: List<Advisor.Window> = Advisor.freeWindows(ctx), extra: Inputs = Inputs()): List<Suggestion> {
         val now = ctx.now
-        val free = windows.filter { it.minutes >= MIN_WINDOW_MIN && it.end.isAfter(now) }.map { w -> Advisor.Window(maxOf(w.start, now.plusMinutes(5)), w.end) }
+        // Nothing is offered in the night, and nothing is placed in it (2026-10-09, 04:31: "05:00 Off to the
+        // campus" while he slept): the day's offers live between this morning's wake and tonight's bedtime.
+        if (ctx.state == RoutineState.SLEEP_WINDOW) return emptyList()
+        val date = now.toLocalDate()
+        val dayStart = date.atTime(ctx.wake ?: java.time.LocalTime.of(6, 0)).atZone(now.zone)
+        val bed = ctx.bedtime?.let { b -> (if (b < java.time.LocalTime.NOON) date.plusDays(1) else date).atTime(b).atZone(now.zone) } ?: date.atTime(22, 30).atZone(now.zone)
+        val free =
+            windows
+                .map { w -> Advisor.Window(maxOf(w.start, now.plusMinutes(5), dayStart), minOf(w.end, bed.minusMinutes(30))) }
+                .filter { it.end.isAfter(it.start) && it.minutes >= MIN_WINDOW_MIN && it.end.isAfter(now) }
         if (free.isEmpty()) return emptyList()
         val candidates = mutableListOf<Candidate>()
 

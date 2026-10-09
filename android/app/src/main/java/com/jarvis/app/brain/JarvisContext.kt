@@ -135,6 +135,8 @@ data class JarvisContext(
     val usualResting: Int? = null,
     /** When he got home, while he is home. */
     val homeSince: Long? = null,
+    /** His hand is on the phone: the screen came on lately or an app came to the front (2026-10-09). */
+    val upNow: Boolean = false,
 ) {
     /**
      * The workout is over: every exercise ticked or skipped, or the session ended (2026-09-29: all
