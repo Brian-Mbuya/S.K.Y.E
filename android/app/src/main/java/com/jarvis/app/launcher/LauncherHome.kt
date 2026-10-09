@@ -445,9 +445,10 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
             HomeBottom(
                 HOME_PAGES, pager.currentPage, dockApps, actions, onDrawer = { openDrawer() }, onSearch = { openDrawer(search = true) }, modifier = homeDrag,
                 onMic = { runCatching { listen.launch(com.jarvis.app.ai.Voice.listen()) } },
+                // The menu opens without the keyboard over it; a pick puts the cursor in the field.
                 onCommands = {
                     capture.onTextChange("/")
-                    openDrawer(search = true)
+                    openDrawer()
                 },
             )
         }

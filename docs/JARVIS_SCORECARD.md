@@ -139,3 +139,25 @@ hour (index 1 = today, 0 = yesterday; 24 × uint16 LE); `0x5C`/`0x5D` 24 × uint
 energy, units unconfirmed); `0x5F` 48 bytes per day (zeros so far); `0xAB` value + watch-time stamps
 (manual measurements). Jarvis takes the pulse and steps as they pass (`Moyoung.PulseLog`, `HourlySteps`,
 `WatchHealthTest`).
+
+## 7. Milestones added 2026-10-09 (night), and where they stand
+
+Brian, after a day on OTA 353: "Jarvis doesn't register the stuff from oraimo … use both sensors …
+notify if there's an anomaly … still no gym … what is the purpose of prediction if it can't tell me what
+I want to do before I say it … it's set in stone, can't be edited … a reveal menu … it's raining and no
+notice … I thought sleep was self adjustable … we finally have the P4".
+
+| Milestone | State | Where |
+|---|---|---|
+| **M9 Body** — two sensors, one reading | done (OTA 354–357) | `brain/BodySense`, `sensors/BodyLog`, `PhoneSteps`: watch hourly steps + the phone's hardware pedometer, the higher per hour; last night from the watch's staging (0x32/0x33, Gadgetbridge's layout, logged whole until his watch's night confirms it), Health Connect, or the screen's dark stretch with glances bridged; sitting pulse vs his usual. `BodySenseTest`, `WatchHealthTest` |
+| **M10 Notices** — said once | done | short/long night, racing pulse while sitting, < 1,500 steps by 15:00, home 8 h, rain from 45 min before a leave-by, watch away 2 h (Accept relinks). Interventions `BODY`/`RAIN`/`WATCH`, through the one policy |
+| **M5+ Offers** | done | gym once two days pass without it (his hour, else 17:00), the planned revision at the library after 5 h home, a walk, "off to the X — you usually go about now"; nothing offered or placed in the night (`OffersTest`) |
+| **M6+ Editing** | done | tap any reminder/task/movable block: rename, day + time, +15/+1 h, not today, done, not doing (why), delete (`EditSheet`, `PlanMoves`); "move" alone lists what moves; the search's › shows 16 commands (`CommandMenu`) |
+| **Sleep that moves** | done | up inside the night (a hand on the phone, not a lit screen — his never sleeps): the night starts now, "56 m left · up at 05:45"; the moved morning is that morning only (`PlanInputs.lateWake`) |
+| **P4** | serving | Vulkan on the 511 driver (`docs/TESLA_P4.md`), qwen3:4b resident 24 h, the Dell's reader 12/12 at ~2 s, 600 reads a day |
+
+Fixed on the way: one drawer line saved six times (Enter repeated) — copies and the old parser's broken
+lines are cleared on sync, which took "move 's game …" off the Dell (7 rows); the serif "a setting".
+
+**JARVIS estimate: ~45%** (was ~40%): Health 25 → 45, Acts on its own 25 → 30, Reads messages 50 → 60,
+Runs his day 60 → 65. Still the gap: talking (open questions on the P4) and acting with undo beyond classes.

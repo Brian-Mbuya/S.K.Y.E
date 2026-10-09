@@ -111,7 +111,10 @@ def test_needs_reply_only_rides_on_a_question() -> None:
 
 def test_caps_stop_hosted_spend_but_a_local_model_only_counts_calls() -> None:
     s = get_settings()
-    assert over_budget({"calls": s.llm_daily_calls}, s, hosted=False) is not None
+    assert over_budget({"calls": s.llm_daily_calls}, s, hosted=True) is not None
+    # The card on the desk reads ten times as many before its runaway guard.
+    assert over_budget({"calls": s.llm_daily_calls}, s, hosted=False) is None
+    assert over_budget({"calls": s.llm_daily_calls_local}, s, hosted=False) is not None
     assert over_budget({"calls": 0, "usd_day": s.llm_daily_usd}, s, hosted=True) is not None
     assert (
         over_budget({"calls": 0, "usd_day": 0.0, "usd_total": s.llm_total_usd}, s, hosted=True)

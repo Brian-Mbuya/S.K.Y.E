@@ -111,7 +111,7 @@ fun EditSheet(row: Row, kind: EditKind, actions: EditActions, onClose: () -> Uni
                             value = title,
                             onValueChange = { title = it },
                             singleLine = true,
-                            textStyle = TextStyle(color = JarvisColors.Text, fontSize = 15.sp),
+                            textStyle = TextStyle(color = JarvisColors.Text, fontSize = 15.sp, fontFamily = JarvisType.Words),
                             cursorBrush = SolidColor(JarvisColors.Accent),
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).border(1.dp, JarvisColors.Hairline, RoundedCornerShape(4.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
                         )
