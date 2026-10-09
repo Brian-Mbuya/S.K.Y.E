@@ -1,5 +1,6 @@
 package com.jarvis.app.brain
 
+import com.jarvis.app.ai.WeatherBook
 import com.jarvis.app.capture.NotToday
 import android.content.Context
 import com.jarvis.app.data.local.CachedAssessment
@@ -532,6 +533,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             routineToday = day.routineToday, workout = day.workout, gymTicks = day.ticks, gymSkips = day.skips, gymSession = inputs.session, money = money.money, budgets = money.budgets,
             changes = com.changes, travelHistory = cls.travel, nextClass = cls.nextClass, interventions = emptyList(), watch = WatchState(), nagsEnabled = true,
             coursework = com.coursework, upNow = upNow(sig, now.toInstant().toEpochMilli()),
+            weather = runCatching { WeatherBook.cached(appContext) }.getOrNull(),
         )
 
     // --- phase 6: what Jarvis would say --------------------------------------------------
@@ -935,6 +937,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             restingPulse = resting,
             usualResting = usualResting,
             homeSince = homeSince,
+            weather = weather,
             interventions = ctx.interventions + notices.map { InterventionEngine.forNotice(it, ctx) },
         )
     }
