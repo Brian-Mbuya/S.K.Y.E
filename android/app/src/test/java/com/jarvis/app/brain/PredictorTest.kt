@@ -120,7 +120,8 @@ class PredictorTest {
     @Test
     fun `the event store is the transition log`() {
         fun changed(at: Long, to: String, from: String?) =
-            com.jarvis.app.data.local.EventRow(at = at, type = EventType.PLACE_CHANGED, refId = to, context = EventLog.json(mapOf("from" to from, "basis" to "wifi")), outcome = null)
+            // Ten minutes apart: a stay under five is a place passed on the way (PlaceDwell).
+            com.jarvis.app.data.local.EventRow(at = at * 600_000L, type = EventType.PLACE_CHANGED, refId = to, context = EventLog.json(mapOf("from" to from, "basis" to "wifi")), outcome = null)
         val events =
             listOf(
                 changed(3, "CAMPUS", "HOME"),
@@ -131,7 +132,7 @@ class PredictorTest {
             )
         val t = Predictor.transitionsFromEvents(events)
         assertEquals(listOf("HOME" to "CAMPUS", "CAMPUS" to "HOME"), t.map { it.from to it.to })
-        assertEquals(listOf(3L, 5L), t.map { it.at })
+        assertEquals(listOf(3L * 600_000L, 5L * 600_000L), t.map { it.at })
     }
 
     @Test

@@ -675,7 +675,7 @@ object RoutinePlanner {
         val earliest = routine.dayRules[day.dayOfWeek]?.earliestWake
         if (earliest != null && wake == earliest) return "${day.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }} mornings are yours — not before %02d:%02d".format(earliest.hour, earliest.minute)
         if (routine.wakeTarget != null && wake == routine.wakeTarget) return "your wake time"
-        return if (usual != null && wake == usual) "nothing early — when you usually get up" else "nothing early"
+        return if (usual != null && wake == usual) "your usual morning" else "nothing early"
     }
 
     /** Whether something real sets [day]'s wake — his alarm, a stated time, a class, the gym — so a late start is worth a nudge. */
@@ -1136,7 +1136,7 @@ object RoutinePlanner {
                 note =
                     nextWake?.let { w ->
                         val why = wakeReason(routine, slots, day.plusDays(1), zone, alarms[day.plusDays(1)], usualOn(day.plusDays(1)))
-                        listOfNotNull(hours?.let { com.jarvis.app.brain.Costs.hm(it) + " of sleep" }, "up at $w" + (why?.let { " for $it" } ?: "")).joinToString(" · ")
+                        listOfNotNull(hours?.let { com.jarvis.app.brain.Costs.hm(it) + " of sleep" }, "up at $w" + (why?.let { " ($it)" } ?: "")).joinToString(" · ")
                     },
             )
         }

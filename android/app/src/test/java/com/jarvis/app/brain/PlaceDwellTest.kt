@@ -55,4 +55,13 @@ class PlaceDwellTest {
         assertEquals("GYM", held.place)
         assertTrue(PlaceDwell.step("LIBRARY", "GYM" to 10 * m, spot("GYM", 12 * m), 12 * m).holding)
     }
+
+    @Test
+    fun `the predictor reads past passes already on record`() {
+        fun ev(place: String, from: String, min: Long) =
+            com.jarvis.app.data.local.EventRow(at = min * m, type = EventType.PLACE_CHANGED, refId = place, context = """{"from":"$from"}""", outcome = null)
+        val log = listOf(ev("LIBRARY", "HOME", 0), ev("KINGS", "LIBRARY", 143), ev("GYM", "KINGS", 146), ev("CAMPUS", "GYM", 147), ev("HOME", "CAMPUS", 161))
+        val moves = Predictor.transitionsFromEvents(log).map { it.from to it.to }
+        assertEquals(listOf("HOME" to "LIBRARY", "LIBRARY" to "CAMPUS", "CAMPUS" to "HOME"), moves)
+    }
 }

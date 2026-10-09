@@ -379,6 +379,33 @@ re-litigate them:
   - a place offer needs a timed guess from a predictor that is not failing;
   - last night is read from his touches, because his screen never sleeps;
   - steps name both counters.
+- **The whole-system audit, read off his phone (2026-10-09/10).** Brian: "make it an ecosystem that
+  works together as one". `adb shell dumpsys activity service com.jarvis.app/.watch.WatchLinkService`
+  prints the day as the context sees it (`brain/Dump`). It runs over USB only and is never uploaded.
+  What it showed, and the rules now:
+  - **A place counts once held.** A spot or a network becomes an arrival only after 5 minutes, dated
+    from when he was first seen there (`PlaceDwell`). His word counts at once. Walking past "KINGS",
+    the gym and campus had been logged as visits, which taught the predictor "after campus, the gym".
+  - **The watch's live counter (FEE1) is its step count.** It read 8,340 steps · 6,922 m · 484 kcal
+    against the phone's 4,624. It is read every tick and kept as samples, so the watch has hours too.
+  - **An event from a chat is optional.** It gets one heads-up, "if you're going", and never "late"
+    or "missed" unless he said he is going. It obeys his CANCELLED, MOVED and VENUE words as a class
+    does: "Game", said off twice, had stayed. One event heard in two chats of a group is one event.
+  - **"Stop X" stops anything that repeats** (`RoutineStop`): a habit, a chore, a weekly block, a meal,
+    revision, the gym days. Before, it knew only habits. "Move X to T" reaches an event or a plan
+    block when no reminder is named X.
+  - **The Dell learns from his answers** (`server/app/messages/learned.py`). His Accept or Ignore on a
+    card made from a Dell reading goes back to the Dell, which reads with the nearest answers as
+    examples; an ignored card teaches "fyi". This narrows M4's "labels never leave the phone": only
+    verdicts on lines the Dell itself read go back. A phone model's labels stay on the phone.
+  - **No model voice yet.** A P4 voice for the brief was measured: the 4B narrated its reasoning,
+    the 1.7B restated the facts, and 2 of 6 kept every number. The brief now speaks in sentences with
+    a greeting, in code. Revisit with an instruct model (qwen3:8b or a 4B instruct).
+  - **His exam season is his word** (`ExamSeason`): CATs in November, finals in December. The brief
+    and every class heads-up say how near. Phone time is nagged against his own usual; "phone down"
+    needs his hand on the phone, not a lit screen.
+  - **A failed release build stages nothing.** `stage-android-release.sh` had signed the previous
+    APK under the new version name.
 - **Message rules are tuned on his real notifications, replayed (2026-10-08).** Export the Dell's
   `context_events` (source notifications) to a file OUTSIDE the repo and run
   `JARVIS_CORPUS=<file> JARVIS_CORPUS_OUT=<tsv> ./gradlew testDebugUnitTest --tests '*CorpusReplayTest'`;

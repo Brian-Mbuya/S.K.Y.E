@@ -73,7 +73,7 @@ object Why {
         val at = if (day == ctx.now.toLocalDate()) w else RoutinePlanner.wakeTime(ctx.routine, ctx.slots, day, ctx.now.zone, ctx.plan.alarms[day], ctx.plan.usualWake) ?: w
         val why = RoutinePlanner.wakeReason(ctx.routine, ctx.slots, day, ctx.now.zone, ctx.plan.alarms[day], ctx.plan.usualWake) ?: "nothing early"
         val sleep = ctx.routineToday.firstOrNull { it.key == "sleep" }?.note?.substringBefore(" · ")?.takeIf { "sleep" in it }?.let { " That gives you $it." }.orEmpty()
-        return "Up at ${clock(at)} for $why.$sleep"
+        return "Up at ${clock(at)} — $why.$sleep"
     }
 
     /** The last thing Jarvis said out loud, and the reasons it was as loud as it was. */

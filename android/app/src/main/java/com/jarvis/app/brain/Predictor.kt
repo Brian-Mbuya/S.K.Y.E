@@ -55,15 +55,20 @@ object Predictor {
      * are kept 14 — the reading-based history silently capped "30 days of
      * evidence" at two weeks (2026-09-24).
      */
-    fun transitionsFromEvents(events: List<com.jarvis.app.data.local.EventRow>): List<Transition> =
-        events
-            .filter { it.type == EventType.PLACE_CHANGED && it.refId != null }
-            .sortedBy { it.at }
-            .mapNotNull { e ->
-                val from = EventFields.string(e, "from")
-                val to = e.refId!!
-                if (from == null || from.equals(to, ignoreCase = true) || from == "UNKNOWN" || to == "UNKNOWN") null else Transition(from, to, e.at)
-            }
+    fun transitionsFromEvents(events: List<com.jarvis.app.data.local.EventRow>): List<Transition> {
+        val changes = events.filter { it.type == EventType.PLACE_CHANGED && it.refId != null }.sortedBy { it.at }
+        // A stay shorter than [PlaceDwell.DWELL_MS] was a place passed on the way (2026-10-09: library, "kings", the
+        // gym, campus, home in 18 minutes). Already on record from before the dwell rule: read past, so the moves
+        // are library → campus → home, not three "visits" — the history is clean today, not in 60 days.
+        val kept = changes.filterIndexed { i, e -> changes.getOrNull(i + 1)?.let { it.at - e.at >= PlaceDwell.DWELL_MS } ?: true }
+        var previous: String? = kept.firstOrNull()?.let { EventFields.string(it, "from") }
+        return kept.mapNotNull { e ->
+            val from = previous
+            val to = e.refId!!
+            previous = to
+            if (from == null || from.equals(to, ignoreCase = true) || from == "UNKNOWN" || to == "UNKNOWN") null else Transition(from, to, e.at)
+        }
+    }
 
     /** Recent moves count more: a move three weeks old weighs half a move today. */
     const val HALF_LIFE_DAYS = 21.0
