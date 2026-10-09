@@ -360,6 +360,12 @@ re-litigate them:
   Accept or Ignore makes it a label (the line, the chat, the kind, who read it, right or not). Unanswered
   for a week is no label. The file never leaves the phone and never enters the repo; a better phone model
   (a small classifier or a tuned 0.6B) is trained on it later and judged on the golden set's held-out lines.
+- **The Dell's reading must be backed by its line (2026-10-09, dual brain M5).** A small model leaves
+  confidence at 0.5 whatever it says, so every wrong Dell reading was one the phone would act on.
+  `checked()` asks the line, as the phone's rules do (a move needs a move word and a time, a cancel a word
+  for "off", a venue a room, a confirm a word for "on", a task words to him, an ask a question or a direct
+  chat); an unbacked reading keeps its kind at 0.3. Golden set, held out: wrong-and-confident 9 → 1 for the
+  serving 4B (kind 27 → 32/40), 4 → 1 for the 1.7B. qwen3:8b is owed: Ollama's store ran at ~100 KB/s here.
 - **Message rules are tuned on his real notifications, replayed (2026-10-08).** Export the Dell's
   `context_events` (source notifications) to a file OUTSIDE the repo and run
   `JARVIS_CORPUS=<file> JARVIS_CORPUS_OUT=<tsv> ./gradlew testDebugUnitTest --tests '*CorpusReplayTest'`;
