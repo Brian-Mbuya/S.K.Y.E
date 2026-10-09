@@ -37,9 +37,6 @@ object MessageMind {
     /** Lines read per background pass. */
     const val PER_PASS = 6
 
-    /** Below this battery, unplugged, the reading waits. */
-    const val MIN_BATTERY = 30
-
     private val MOVED_WORDS = Regex("""\b(moved|move|shifted|instead|rescheduled|postponed|pushed|now at|changed|badala)\b""")
 
     val LABELS = listOf("move", "cancel", "venue", "event", "task", "ask", "fyi", "noise")
@@ -58,32 +55,28 @@ object MessageMind {
             .sortedByDescending { it.at }
             .take(PER_PASS)
 
-    /** One background pass: read what is waiting, apply each reading. Returns how many were read. */
-    suspend fun pass(app: JarvisApp, battery: Int?, charging: Boolean): Int {
+    /**
+     * One line read by the phone's model, as a [com.jarvis.app.cognition.Job] (dual brain M2): true read,
+     * false no reading (it counts as a try), null when the line is gone or no longer the phone's to read.
+     */
+    suspend fun readLine(app: JarvisApp, id: String, nowMs: Long = System.currentTimeMillis()): Boolean? {
         val c = app.container
-        if (!c.brainModel.present) return 0
-        if (!charging && (battery ?: 100) < MIN_BATTERY) return 0
-        val nowMs = System.currentTimeMillis()
-        val waiting = waiting(c.messages.since(nowMs - 24 * 60 * 60_000L), nowMs)
-        if (waiting.isEmpty()) return 0
+        if (!c.brainModel.present) return null
+        val m = c.messages.byId(id)?.takeIf { it.kind == MessageReader.Kind.FYI.name && it.via == "rules" && ReadState.phoneMayRead(it, nowMs) } ?: return null
         val slots = runCatching { c.database.academicDao().slots() }.getOrDefault(emptyList())
-        var read = 0
-        for (m in waiting) {
-            // The try is counted before the model runs: a crash or a kill mid-read still uses one up.
-            c.messages.update(m.id) { ReadState.phoneTrying(it) }
-            val before = c.messages.conversation(m.convo, m.at - 12 * 60 * 60_000L).lastOrNull { it.at < m.at }
-            val out = runCatching { read(c.brainModel, m, before, slots) }.onFailure { Log.w(TAG, "model read failed for ${m.id}", it) }.getOrNull()
-            if (out == null) {
-                c.messages.update(m.id) { ReadState.phoneAnswered(it, read = false) }
-                Log.i(TAG, "no reading for ${m.id} (try ${m.phoneTries + 1} of ${ReadState.PHONE_TRIES})")
-                continue
-            }
-            runCatching { MessageIntake.applyModel(app, m, out, by = "Jarvis on the phone") }
-            c.messages.update(m.id) { ReadState.phoneAnswered(it, read = true) }
-            read++
-            Log.i(TAG, "read ${m.id}: ${out.kind} (${out.confidence})")
+        // The try is counted before the model runs: a crash or a kill mid-read still uses one up.
+        c.messages.update(m.id) { ReadState.phoneTrying(it) }
+        val before = c.messages.conversation(m.convo, m.at - 12 * 60 * 60_000L).lastOrNull { it.at < m.at }
+        val out = runCatching { read(c.brainModel, m, before, slots) }.onFailure { Log.w(TAG, "model read failed for ${m.id}", it) }.getOrNull()
+        if (out == null) {
+            c.messages.update(m.id) { ReadState.phoneAnswered(it, read = false) }
+            Log.i(TAG, "no reading for ${m.id} (try ${m.phoneTries + 1} of ${ReadState.PHONE_TRIES})")
+            return false
         }
-        return read
+        runCatching { MessageIntake.applyModel(app, m, out, by = "Jarvis on the phone") }
+        c.messages.update(m.id) { ReadState.phoneAnswered(it, read = true) }
+        Log.i(TAG, "read ${m.id}: ${out.kind} (${out.confidence})")
+        return true
     }
 
     /** [m] read: the model's label, the rest from the rules. Null when the model gave no label. */

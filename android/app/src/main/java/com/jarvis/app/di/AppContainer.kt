@@ -83,6 +83,8 @@ class AppContainer(context: Context) {
 
     /** The conversations Jarvis read, with his reading of each line (2026-09-23). */
     val messages = com.jarvis.app.data.local.MessageMemory(java.io.File(context.applicationContext.filesDir, "messages.json"))
+    /** The silent brain's jobs (dual brain M2, 2026-10-09): what to think about in the background, and how it ended. */
+    val jobs = com.jarvis.app.cognition.JobStore(java.io.File(context.applicationContext.filesDir, "cognition_jobs.json"))
 
     /** The moment the worker last decided, so an open screen re-renders at once. */
     val ticks = kotlinx.coroutines.flow.MutableStateFlow(0L)

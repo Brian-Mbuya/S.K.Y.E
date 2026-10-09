@@ -137,6 +137,8 @@ data class JarvisContext(
     val homeSince: Long? = null,
     /** His hand is on the phone: the screen came on lately or an app came to the front (2026-10-09). */
     val upNow: Boolean = false,
+    /** Kinds of prediction on probation ([PredictionReview], M2): made and judged, steering nothing. */
+    val probation: Set<String> = emptySet(),
 ) {
     /**
      * The workout is over: every exercise ticked or skipped, or the session ended (2026-09-29: all
