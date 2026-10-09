@@ -182,6 +182,8 @@ class InterventionReceiver : BroadcastReceiver() {
                 if (rowId != null) {
                     val status = if (response == InterventionAction.ACCEPT.response) com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED else com.jarvis.app.data.local.ScheduleChangeRow.IGNORED
                     runCatching { db.scheduleChangeDao().decide(rowId, status, now) }
+                    // A model's reading behind this card: his answer is its label (dual brain M4).
+                    runCatching { app.container.labels.decided(rowId, status == com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED, now) }
                     // Accepted: an earlier word it contradicts is superseded, so the day bends one way.
                     if (status == com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED) com.jarvis.app.brain.ClassChangeIntake.settle(db, rowId, now)
                     // One event heard under several names: his answer to one is his answer to all.

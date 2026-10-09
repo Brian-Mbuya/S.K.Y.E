@@ -73,7 +73,7 @@ object MessageMind {
             Log.i(TAG, "no reading for ${m.id} (try ${m.phoneTries + 1} of ${ReadState.PHONE_TRIES})")
             return false
         }
-        runCatching { MessageIntake.applyModel(app, m, out, by = "Jarvis on the phone") }
+        runCatching { MessageIntake.applyModel(app, m, out, by = "Jarvis on the phone", readBy = MessageIntake.READ_BY_PHONE) }
         c.messages.update(m.id) { ReadState.phoneAnswered(it, read = true) }
         Log.i(TAG, "read ${m.id}: ${out.kind} (${out.confidence})")
         return true
