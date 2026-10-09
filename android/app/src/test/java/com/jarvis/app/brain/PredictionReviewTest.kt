@@ -57,7 +57,7 @@ class PredictionReviewTest {
     fun `a place guess on probation offers nothing`() {
         val zone = ZoneId.of("Africa/Nairobi")
         val now = ZonedDateTime.of(2026, 10, 9, 13, 0, 0, 0, zone)
-        val ctx = Fixtures.context(now, place = "HOME", bedtime = LocalTime.of(23, 45), nextPlace = Predictor.PlacePrediction("TOWN", 0.6, 9, emptyList()))
+        val ctx = Fixtures.context(now, place = "HOME", bedtime = LocalTime.of(23, 45), nextPlace = Predictor.PlacePrediction("TOWN", 0.6, 9, emptyList(), when_ = "on weekday afternoons"))
         val inputs = DayOptimizer.Inputs(lastGym = now.toLocalDate())
         assertTrue(DayOptimizer.suggest(ctx, extra = inputs).any { it.kind == "place" })
         assertTrue(DayOptimizer.suggest(ctx.copy(probation = setOf(PredictionKind.PLACE)), extra = inputs).none { it.kind == "place" })

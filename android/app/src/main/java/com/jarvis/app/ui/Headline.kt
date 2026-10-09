@@ -459,7 +459,9 @@ object Headlines {
     /** Still to come today, with anything in progress: the day's timeline. */
     fun today(commitments: List<Commitment>, now: ZonedDateTime): List<Commitment> {
         val endOfDay = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
-        return commitments.filter { it.start.isBefore(endOfDay) }
+        // Tonight's sleep is today's even when it starts after midnight (a 02:15 bedtime fell off the day, 2026-10-09).
+        val tonight = endOfDay.plusHours(6)
+        return commitments.filter { it.start.isBefore(endOfDay) || ((it.key == "sleep" || it.key == "wind_down") && it.start.isBefore(tonight) && now.hour >= 12) }
     }
 
     /** The routine items worth seeing a day early: the workout, and the revision window. */

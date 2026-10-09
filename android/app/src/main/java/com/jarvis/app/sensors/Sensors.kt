@@ -403,6 +403,29 @@ object Sensors {
         return ScreenTime.minutes(marks, midnight, nowMillis, onNow = power?.isInteractive == true)
     }
 
+    /**
+     * His hand on the phone, as on/off marks between [from] and [to] (2026-10-09): the screen going on and off,
+     * an app brought up or put away, the phone unlocked ([com.jarvis.app.brain.BodySense.handMarks]). His screen never times out, so the screen alone never
+     * goes dark at night and last night could not be read from it; the apps he opens still can.
+     */
+    fun activityMarks(context: Context, from: Long, to: Long): List<Pair<Long, Boolean>>? {
+        if (Build.VERSION.SDK_INT < 28 || !usageAccessGranted(context)) return null
+        val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
+        val events = runCatching { manager.queryEvents(from, to) }.getOrNull() ?: return null
+        val screen = mutableListOf<Pair<Long, Boolean>>()
+        val hands = mutableListOf<Long>()
+        val event = UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            when (event.eventType) {
+                UsageEvents.Event.SCREEN_INTERACTIVE -> screen += event.timeStamp to true
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE -> screen += event.timeStamp to false
+                UsageEvents.Event.MOVE_TO_FOREGROUND, UsageEvents.Event.MOVE_TO_BACKGROUND, UsageEvents.Event.KEYGUARD_HIDDEN -> hands += event.timeStamp
+            }
+        }
+        return com.jarvis.app.brain.BodySense.handMarks(screen, hands)
+    }
+
     /** The screen going on (true) and off (false) between [from] and [to]; null without usage access. */
     fun screenMarks(context: Context, from: Long, to: Long): List<Pair<Long, Boolean>>? {
         if (Build.VERSION.SDK_INT < 28 || !usageAccessGranted(context)) return null

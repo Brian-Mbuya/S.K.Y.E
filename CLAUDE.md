@@ -366,6 +366,19 @@ re-litigate them:
   for "off", a venue a room, a confirm a word for "on", a task words to him, an ask a question or a direct
   chat); an unbacked reading keeps its kind at 0.3. Golden set, held out: wrong-and-confident 9 → 1 for the
   serving 4B (kind 27 → 32/40), 4 → 1 for the 1.7B. qwen3:8b is owed: Ollama's store ran at ~100 KB/s here.
+- **His days are simulated through the whole engine (2026-10-09).** Brian: "simulate my days and activities
+  to look for other bugs". `DaySimulationTest` runs the real `ContextEngine` over Room, his timetable and stated
+  routine, a tick every quarter hour for six kinds of day. It checks rules that must never break: nothing
+  offered where he is, at night or over a class; no trip to where he is; no night after 03:00; no "late" in
+  class; "Raining" only from a reading under 90 minutes old. Each day's screen is written to `build/sim/`.
+  What it fixed:
+  - a taken offer is fixed, not flexible, and goes once over or once he is there;
+  - from 05:00, a hand on the phone means he is up for the day, so the night ends and offers start (a
+    protected morning still holds);
+  - no sitting is offered while he is at the library or after 90 minutes of study;
+  - a place offer needs a timed guess from a predictor that is not failing;
+  - last night is read from his touches, because his screen never sleeps;
+  - steps name both counters.
 - **Message rules are tuned on his real notifications, replayed (2026-10-08).** Export the Dell's
   `context_events` (source notifications) to a file OUTSIDE the repo and run
   `JARVIS_CORPUS=<file> JARVIS_CORPUS_OUT=<tsv> ./gradlew testDebugUnitTest --tests '*CorpusReplayTest'`;

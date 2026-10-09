@@ -27,7 +27,7 @@ class ProvenanceBook(private val file: File) {
     private val json = Json { ignoreUnknownKeys = true }
     private val ser = ListSerializer(Provenance.serializer())
 
-    suspend fun add(title: String, fireAt: Long, source: Source) =
+    suspend fun add(title: String, fireAt: Long, source: Source, nowMs: Long = System.currentTimeMillis()) =
         lock.withLock {
             val all = read().toMutableList()
             val i = all.indexOfFirst { match(it, title, fireAt) }
@@ -37,7 +37,7 @@ class ProvenanceBook(private val file: File) {
             } else {
                 all += Provenance(title, fireAt, listOf(source))
             }
-            write(all.filter { it.fireAt > System.currentTimeMillis() - KEEP_MS }.takeLast(MAX))
+            write(all.filter { it.fireAt > nowMs - KEEP_MS }.takeLast(MAX))
         }
 
     /** The sources of the reminder with these words, ringing within a few minutes of [fireAt]. */
