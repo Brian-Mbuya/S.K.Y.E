@@ -205,6 +205,7 @@ data class JarvisContext(
             wake = wake,
             wakeFirm = wakeFirm,
             lastInteractiveAt = lastInteractiveAt,
+            upNow = upNow,
             nagsEnabled = nagsEnabled,
             leaveAt = nextClass?.takeIf { it.state in setOf(ClassState.UPCOMING, ClassState.PREPARE, ClassState.LEAVE_NOW) && it.leaveAt.isAfter(now) }?.leaveAt,
             assessments = plan.assessments,
