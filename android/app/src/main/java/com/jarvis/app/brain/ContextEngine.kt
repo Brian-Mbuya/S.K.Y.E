@@ -937,11 +937,15 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 .map { it.title to it.place }
         val decided = runCatching { DayOptimizer.decided(appContext, now.toLocalDate()) }.getOrDefault(emptySet())
         val lastGym = ctx.plan.gymDoneDates.maxOrNull()
+        // What his answers to past offers taught (M3): ninety days, the old ones counting for less.
+        val learned =
+            runCatching { OfferLearning.model(container.database.eventDao().ofType(EventType.SUGGESTION_DECIDED, now.toInstant().toEpochMilli() - 90L * 86_400_000L), now.toInstant().toEpochMilli()) }
+                .getOrDefault(OfferLearning.Model.EMPTY)
         val s =
             runCatching {
                 DayOptimizer.suggest(
                     ctx,
-                    extra = DayOptimizer.Inputs(steps = ctx.watch.stepsToday, rainNext3h = weather?.rainNext3h, errands = errands, decided = decided, homeSince = ctx.homeSince, lastGym = lastGym),
+                    extra = DayOptimizer.Inputs(steps = ctx.watch.stepsToday, rainNext3h = weather?.rainNext3h, errands = errands, decided = decided, homeSince = ctx.homeSince, lastGym = lastGym, learned = learned),
                 )
             }.getOrDefault(emptyList())
         val nudge = runCatching { InterventionEngine.forSuggestion(s.firstOrNull(), ctx) }.getOrNull()

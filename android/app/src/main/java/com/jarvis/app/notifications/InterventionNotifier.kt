@@ -141,6 +141,12 @@ class InterventionReceiver : BroadcastReceiver() {
                 val ctx = runCatching { app.container.context.build() }.getOrNull()
                 val s = ctx?.suggestions?.firstOrNull { it.id == sid }
                 val day = s?.start?.toLocalDate() ?: java.time.LocalDate.now()
+                // Every answer is evidence for next time (M3): the kind, the hour band, the kind of day.
+                val kind = s?.kind ?: sid.substringBefore(':')
+                val hour = s?.start?.hour ?: java.time.LocalTime.now().hour
+                val dayType = com.jarvis.app.brain.OfferLearning.dayType(day, ctx?.slots.orEmpty())
+                val decision = if (response == InterventionAction.ACCEPT.response && s != null) com.jarvis.app.brain.OfferLearning.TAKEN else com.jarvis.app.brain.OfferLearning.DECLINED
+                EventLog.record(db, EventType.SUGGESTION_DECIDED, kind, com.jarvis.app.brain.OfferLearning.logged(kind, hour, dayType, decision, s?.title ?: sid), outcome = decision, at = now)
                 if (response == InterventionAction.ACCEPT.response && s != null) {
                     com.jarvis.app.brain.DayOptimizer.take(app, s)
                     if (s.start.isAfter(java.time.ZonedDateTime.now().plusMinutes(5))) {
