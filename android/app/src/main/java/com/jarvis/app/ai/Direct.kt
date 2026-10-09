@@ -19,6 +19,8 @@ object Direct {
     /** The answer, or a short line saying what it can answer. Never a model's words. */
     suspend fun answer(app: JarvisApp, ctx: JarvisContext, text: String): String {
         val q = text.trim()
+        // The time, the date, the day: the phone's clock, before any branch that could reach the web.
+        Clock.answer(q, ctx.now)?.let { return it }
         val low = q.lowercase()
         val notes = runCatching { app.container.notebook.notes().map { it.text } }.getOrDefault(emptyList())
         // "Why is revision at 6?": the reason it was given when it was placed, first.

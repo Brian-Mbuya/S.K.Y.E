@@ -47,9 +47,13 @@ object MessageMind {
     /** How long the Dell's reader has a line to itself before the phone's model reads it. */
     const val DELL_FIRST_MS = 20 * 60_000L
 
-    /** The lines waiting for a reading: placed by nothing, saying something, not read by the Dell in its time, from the last day. */
+    /**
+     * The lines waiting for a reading: placed by nothing, saying something, from the last day, and the
+     * phone's to read by [ReadState.phoneMayRead] — at once when the Dell could not read it, after
+     * [DELL_FIRST_MS] when it never answered, never when it did.
+     */
     fun waiting(all: List<HeardMessage>, nowMs: Long): List<HeardMessage> =
-        all.filter { it.kind == MessageReader.Kind.FYI.name && !it.modelAsked && it.via == "rules" && nowMs - it.at in DELL_FIRST_MS..24 * 60 * 60_000L }
+        all.filter { it.kind == MessageReader.Kind.FYI.name && it.via == "rules" && ReadState.phoneMayRead(it, nowMs) }
             .filter { MessageReader.hasSignal(MessageReader.Line(it.convoTitle, it.sender, it.text, it.at, it.group)) }
             .sortedByDescending { it.at }
             .take(PER_PASS)
@@ -65,10 +69,17 @@ object MessageMind {
         val slots = runCatching { c.database.academicDao().slots() }.getOrDefault(emptyList())
         var read = 0
         for (m in waiting) {
-            c.messages.update(m.id) { it.copy(modelAsked = true) }
+            // The try is counted before the model runs: a crash or a kill mid-read still uses one up.
+            c.messages.update(m.id) { ReadState.phoneTrying(it) }
             val before = c.messages.conversation(m.convo, m.at - 12 * 60 * 60_000L).lastOrNull { it.at < m.at }
-            val out = runCatching { read(c.brainModel, m, before, slots) }.onFailure { Log.w(TAG, "model read failed for ${m.id}", it) }.getOrNull() ?: continue
+            val out = runCatching { read(c.brainModel, m, before, slots) }.onFailure { Log.w(TAG, "model read failed for ${m.id}", it) }.getOrNull()
+            if (out == null) {
+                c.messages.update(m.id) { ReadState.phoneAnswered(it, read = false) }
+                Log.i(TAG, "no reading for ${m.id} (try ${m.phoneTries + 1} of ${ReadState.PHONE_TRIES})")
+                continue
+            }
             runCatching { MessageIntake.applyModel(app, m, out, by = "Jarvis on the phone") }
+            c.messages.update(m.id) { ReadState.phoneAnswered(it, read = true) }
             read++
             Log.i(TAG, "read ${m.id}: ${out.kind} (${out.confidence})")
         }

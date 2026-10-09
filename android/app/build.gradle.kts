@@ -81,6 +81,11 @@ android {
     sourceSets.getByName("debug").assets.srcDir("$projectDir/schemas")
     // On the phone the helper reads them from the test APK's own assets.
     sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
+    // One golden message set for both brains (2026-10-09): the scorer is shared by the JVM rules floor and
+    // the device test, and the device test reads the very file the Dell's eval reads — not a copy.
+    sourceSets.getByName("test").java.srcDir("src/sharedTest/java")
+    sourceSets.getByName("androidTest").java.srcDir("src/sharedTest/java")
+    sourceSets.getByName("androidTest").assets.srcDir("$rootDir/../shared/evals/messages")
 }
 
 kotlin {
