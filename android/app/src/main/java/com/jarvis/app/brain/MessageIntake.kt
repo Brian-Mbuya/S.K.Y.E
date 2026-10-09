@@ -556,11 +556,23 @@ object MessageIntake {
         container.messages.update(heard.id) { com.jarvis.app.ai.ReadState.dellAnswered(it, answer?.skipped, out.exceptionOrNull(), applied) }
     }
 
+    const val READ_BY_DELL = "dell"
+    const val READ_BY_PHONE = "phone"
+
+    /** His Accept or Ignore on the card this reading made will be its label (dual brain M4, ai/LabelBook). */
+    private suspend fun labelLater(app: JarvisApp, changeId: Long, heard: HeardMessage, kind: String, readBy: String) {
+        runCatching {
+            app.container.labels.proposed(
+                com.jarvis.app.ai.LabelBook.Pending(changeId, heard.id, heard.text.take(300), heard.convoTitle, heard.group, kind.lowercase(Locale.ROOT), readBy, System.currentTimeMillis()),
+            )
+        }
+    }
+
     /** The kinds [applyModel] handles: every kind of shared/contracts/understand.v1.json ("fyi" changes nothing). */
     val MODEL_KINDS = setOf("confirm", "cancel", "move", "venue", "event", "task", "ask", "fyi", "noise")
 
     /** The model's reading, through the same doors the rules use. */
-    suspend fun applyModel(app: JarvisApp, heard: HeardMessage, out: UnderstandOut, by: String = "the Dell") {
+    suspend fun applyModel(app: JarvisApp, heard: HeardMessage, out: UnderstandOut, by: String = "the Dell", readBy: String = READ_BY_DELL) {
         val db = app.container.database
         val today = LocalDate.now()
         val date = out.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
@@ -588,6 +600,7 @@ object MessageIntake {
                         val p = ClassChangeIntake.propose(app, ScheduleChange(k, unit, date ?: today, time, out.venue, source, heard.text.take(160), out.confidence.coerceAtMost(0.7)))
                         // A reading that changed nothing (said already, a class over) stays out of HEARD's list.
                         if (p.carded) {
+                            p.id?.let { labelLater(app, it, heard, out.kind, readBy) }
                             kind = MessageReader.Kind.CHANGE
                             ref = "change:${p.id}"
                         }
@@ -595,7 +608,8 @@ object MessageIntake {
                 }
                 "event" -> if (time != null) {
                     val title = out.title?.take(28)?.ifBlank { null } ?: MessageReader.shortName(heard.convoTitle).ifBlank { "Event" }
-                    ClassChangeIntake.propose(app, ScheduleChange(ScheduleChange.Kind.EVENT, title, date ?: today, time, out.venue, source, heard.text.take(160), out.confidence.coerceAtMost(0.7)))
+                    val p = ClassChangeIntake.propose(app, ScheduleChange(ScheduleChange.Kind.EVENT, title, date ?: today, time, out.venue, source, heard.text.take(160), out.confidence.coerceAtMost(0.7)))
+                    if (p.carded) p.id?.let { labelLater(app, it, heard, out.kind, readBy) }
                     kind = MessageReader.Kind.EVENT
                     ref = "event:${heard.convo}:${date ?: today}"
                 }
@@ -611,7 +625,7 @@ object MessageIntake {
                 "noise" -> kind = MessageReader.Kind.NOISE
             }
         }
-        app.container.messages.update(heard.id) { it.copy(kind = kind.name, summary = out.summary.take(140), ref = ref ?: it.ref, via = "model") }
+        app.container.messages.update(heard.id) { it.copy(kind = kind.name, summary = out.summary.take(140), ref = ref ?: it.ref, via = "model", readBy = readBy) }
         if (kind != MessageReader.Kind.FYI && kind != MessageReader.Kind.NOISE) SensorWorker.enqueue(app)
     }
 
