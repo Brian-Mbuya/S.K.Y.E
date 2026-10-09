@@ -923,6 +923,11 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val fresh = weather?.takeIf { nowMs - it.at in 0..90 * 60_000L }
         BodySense.rain(now, leaving, next?.code, Links.online(next?.venue.orEmpty()), fresh?.now, weather?.takeIf { nowMs - it.at in 0..3 * 60 * 60_000L }?.rainNext3h)?.let { notices += it }
         BodySense.watchOff(now, ctx.watch.connected, ctx.watch.lastSeenAt, ctx.watch.linkLostAt, awake)?.let { notices += it }
+        // Too much phone today, against his own usual (cached for 20 minutes by Sensors.dailyScreen).
+        runCatching {
+            val screen = Sensors.dailyScreen(app, nowMillis = nowMs).orEmpty()
+            BodySense.phoneTime(now, screen[today]?.first, screen.filterKeys { it != today }.values.map { it.first }, Sensors.topToday, awake && ctx.state != RoutineState.IN_CLASS)
+        }.getOrNull()?.let { notices += it }
         return ctx.copy(
             watch = ctx.watch.copy(stepsToday = stepsToday),
             sleepNights = nights,

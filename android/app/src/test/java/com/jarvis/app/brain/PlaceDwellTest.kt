@@ -32,8 +32,10 @@ class PlaceDwellTest {
     }
 
     @Test
-    fun `his wifi and his word count at once, and staying is staying`() {
-        assertEquals("HOME", PlaceDwell.step("LIBRARY", null, ResolvedPlace("HOME", "wifi", 0), 0).place)
+    fun `his word counts at once, a network passed is not a visit, and staying is staying`() {
+        // "KINGS" by Wi-Fi at 14:34, gone by 14:37: the phone joined it in passing.
+        assertTrue(PlaceDwell.step("LIBRARY", null, ResolvedPlace("KINGS", "wifi", 0), 0).holding)
+        assertEquals("HOME" to 0L, PlaceDwell.step("CAMPUS", "HOME" to 0L, ResolvedPlace("HOME", "wifi", 6 * m), 6 * m).let { it.place to it.since })
         assertEquals("GYM", PlaceDwell.step("HOME", null, ResolvedPlace("GYM", "you said", 0), 0).place)
         val still = PlaceDwell.step("LIBRARY", null, spot("LIBRARY", 0), 0)
         assertEquals("LIBRARY", still.place)

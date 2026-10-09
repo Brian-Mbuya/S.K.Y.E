@@ -11,12 +11,13 @@ data class ResolvedPlace(val place: String, val basis: String, val at: Long)
 /**
  * A place on the way is not a place he went (2026-10-09: library, then "kings" 14:34, the gym 14:37,
  * campus 14:38, home 14:52, each logged as an arrival; the gym "prediction" and "you have charged at the
- * gym before" came from walking past it). A sharp fix in one of his spots counts once it has held for
- * [DWELL_MS]; his Wi-Fi, his word and a fresh reading count at once. Until then he is where he was.
+ * gym before" came from walking past it). A spot or a network counts once it has held for [DWELL_MS] —
+ * "KINGS" came from a Wi-Fi the phone joined in passing — and is dated from when he was first seen there;
+ * his word counts at once. Until then he is where he was.
  */
 object PlaceDwell {
     const val DWELL_MS = 5 * 60_000L
-    private val AT_ONCE = setOf("wifi", "wifi+spot", "you said", "fresh", "history")
+    private val AT_ONCE = setOf("you said", "fresh", "history")
 
     /** [place] is where he is now (null: in none of his places); [since] when he got there; [pending] a place not yet sure of. */
     data class Step(val place: String?, val since: Long, val pending: Pair<String, Long>?) {

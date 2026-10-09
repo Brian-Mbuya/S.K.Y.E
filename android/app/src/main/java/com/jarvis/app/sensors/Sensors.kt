@@ -213,12 +213,20 @@ object Sensors {
             val total = (byPackage.values.sum() / 60_000L).toInt()
             val social = (byPackage.filterKeys { categoryOf(it) == "social" }.values.sum() / 60_000L).toInt()
             out[day] = total to social
+            if (d == 0) topToday = byPackage.maxByOrNull { it.value }?.let { (pkg, ms) -> appLabel(context, pkg) to (ms / 60_000L).toInt() }
         }
         dailyCache = nowMillis to out
         return out
     }
 
     private var dailyCache: Pair<Long, Map<java.time.LocalDate, Pair<Int, Int>>>? = null
+
+    /** Today's most-used app and its minutes, as of the last [dailyScreen]. */
+    @Volatile var topToday: Pair<String, Int>? = null
+        private set
+
+    private fun appLabel(context: Context, pkg: String): String =
+        runCatching { context.packageManager.let { pm -> pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() } }.getOrDefault(pkg.substringAfterLast('.'))
     private const val DAILY_TTL_MS = 20 * 60_000L
 
     /** Marks a usage reading cut from the events — a real window, not a day's bucket. */
