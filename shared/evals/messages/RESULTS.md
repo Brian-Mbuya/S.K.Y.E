@@ -24,3 +24,20 @@ What the numbers say (read, not tuned on):
   `ask` (a direct chat counts as "to him").
 - Phone model lines took 4–8 s each; a 70-line run takes ~6 minutes and Transsion's memory manager
   killed the first attempt (signal 9 at ~5 min) — the test now logs line by line.
+
+## Update — the Dell marks a reading its line does not back as unsure (2026-10-09, M5)
+
+`checked()` now asks the line, as the phone's rules ask theirs: a move needs a move word and a time, a
+cancel a word for "off", a venue a room, a confirm a word for "on", a task words to him, an ask a
+question or a direct chat. A reading its own words do not back keeps its kind at confidence 0.3, which
+`applyModel` does not act on. Built from the phone's rules, not from the held-out lines.
+
+| Reader | held-out kind | held-out wrong & confident | p50 |
+|---|---|---|---|
+| Dell, qwen3:4b (serving) | 27/40 → **32/40** | 9 → **1** | 2.3 s |
+| Dell, qwen3:1.7b | 31/40 → 31/40 | 4 → **1** | 0.6 s |
+
+The 4B stays the reader (one more held-out line right); the 1.7B is the fallback that is nearly as good
+at a quarter of the time. qwen3:8b could not be measured: the download from Ollama's store ran at
+~100 KB/s and stalled at 0 of 5 GB, so it was stopped — it needs a night on this link.
+
