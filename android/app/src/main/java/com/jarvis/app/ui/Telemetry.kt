@@ -46,7 +46,9 @@ object Telemetry {
                     ctx.freshHeartRate?.let { "♥ $it" },
                     ctx.sleepNights.lastOrNull()?.let { "slept ${it.minutes / 60}h${"%02d".format(it.minutes % 60)}" },
                 )
-            if (body.isNotEmpty()) add(Reading("BODY", body.joinToString(" · "), if (ctx.watch.connected) "from the watch" else "from Health Connect"))
+            // Where each number came from, as it is (2026-10-09: "from Health Connect" under a night the phone read).
+            val from = listOfNotNull(ctx.bodySteps?.split?.ifBlank { null }, ctx.freshHeartRate?.let { "pulse from the watch" }).joinToString(" · ").ifBlank { null }
+            if (body.isNotEmpty()) add(Reading("BODY", body.joinToString(" · "), from ?: ""))
             val phone =
                 listOfNotNull(
                     ctx.battery?.let { "${it.pct}%${if (it.charging) " charging" else ""}" },
