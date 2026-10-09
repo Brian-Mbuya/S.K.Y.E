@@ -22,6 +22,8 @@ class JarvisApp : Application() {
         ReminderSyncWorker.enqueue(this)
         // Observed motion (§25): a no-op without the ACTIVITY_RECOGNITION grant or Play Services.
         MotionSensor.register(this)
+        // The phone's pedometer, listened to while the process lives (2026-10-09): it only speaks on a step.
+        com.jarvis.app.sensors.PhoneSteps.start(this)
         // The watch's buttons become Jarvis's the moment the process is up.
         container.wrist.start(container.scope)
         // The watch he wears is linked without a tap once Bluetooth is granted (2026-09-23).

@@ -438,14 +438,19 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val clock = DateTimeFormatter.ofPattern("HH:mm")
         // Last night, or the one before when last night is not read yet — never an old one passed off as last night.
         val lastNight = ctx.sleepNights.lastOrNull()?.takeIf { !it.date.isBefore(ctx.now.toLocalDate().minusDays(1)) }
-        val hrAt = ctx.watch.heartRateAt
+        // The live pulse, else the newest in the watch's own log (kept across restarts, 2026-10-09).
+        val logged = runCatching { com.jarvis.app.sensors.BodyLog.pulse(container.appContext, ctx.now.toLocalDate()) }.getOrDefault(emptyList())
+        val fromLog = logged.lastOrNull()?.let { (minute, bpm) -> ctx.now.toLocalDate().atStartOfDay(ctx.now.zone).plusMinutes(minute.toLong()).toInstant().toEpochMilli() to bpm }
+        val live = ctx.watch.heartRateAt?.let { at -> ctx.watch.heartRate?.let { at to it } }
+        val pulse = listOfNotNull(live, fromLog).maxByOrNull { it.first }
+        val hrAt = pulse?.first
         val nowMs = ctx.now.toInstant().toEpochMilli()
         val sleep = ctx.routineToday.firstOrNull { it.key == "sleep" }
         return Body(
             steps = ctx.watch.stepsToday,
-            heartRate = ctx.watch.heartRate,
+            heartRate = pulse?.second,
             heartAge = hrAt?.let { val m = (nowMs - it) / 60_000L; if (m < 1) "now" else if (m < 60) "$m min ago" else "${m / 60} h ago" }.orEmpty(),
-            heartDay = runCatching { com.jarvis.app.sensors.BodyLog.pulse(container.appContext, ctx.now.toLocalDate()) }.getOrDefault(emptyList()).map { it.second }.takeIf { it.isNotEmpty() }?.let { "today ${it.min()}–${it.max()}" }.orEmpty(),
+            heartDay = logged.map { it.second }.takeIf { it.isNotEmpty() }?.let { "today ${it.min()}–${it.max()}" }.orEmpty(),
             slept = lastNight?.let { hm(it.minutes) }.orEmpty(),
             sleptLine = lastNight?.let { n -> "${n.bed.format(clock)} → ${n.wake.format(clock)}" + (sleptFrom(n)?.let { " · $it" } ?: "") }.orEmpty(),
             stepsSplit = ctx.bodySteps?.takeIf { it.watch != null && it.phone != null }?.split.orEmpty(),
