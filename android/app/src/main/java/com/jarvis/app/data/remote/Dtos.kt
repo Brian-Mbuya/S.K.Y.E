@@ -390,4 +390,6 @@ data class UnderstandOut(
     val confidence: Double = 0.0,
     /** Why nothing was read: over budget, no model configured, … */
     val skipped: String? = null,
+    /** "understand/1" (shared/contracts/understand.v1.json); absent from an older Dell. */
+    val contract: String? = null,
 )

@@ -1,0 +1,12 @@
+{
+  "_": "The fixture week the golden lines are read against: DeviceBrainTest's slots. weekday 0 = Monday. Units are his real unit codes; rooms are made up.",
+  "zone": "Africa/Nairobi",
+  "slots": [
+    {"code": "COSC 434", "weekday": 0, "start": "13:00", "end": "16:00", "venue": "SRP R403"},
+    {"code": "COSC 472", "weekday": 1, "start": "07:00", "end": "10:00", "venue": "BSR401"},
+    {"code": "COSC 428", "weekday": 2, "start": "10:00", "end": "13:00", "venue": "SRP B01C"},
+    {"code": "COSC 435", "weekday": 2, "start": "13:00", "end": "16:00", "venue": "BSL303"},
+    {"code": "COSC 464", "weekday": 2, "start": "16:00", "end": "18:00", "venue": "BSR 302"},
+    {"code": "COSC 451", "weekday": 4, "start": "07:00", "end": "10:00", "venue": "BSR401"}
+  ]
+}

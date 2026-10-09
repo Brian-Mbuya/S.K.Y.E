@@ -79,6 +79,39 @@ class DeviceBrainTest {
         assertTrue("the model must give a label", parsed >= cases.size - 2)
     }
 
+    /**
+     * The shared golden set (`shared/evals/messages`, the same file the Dell's eval reads), scored as the
+     * Dell is scored, split into the lines the rules decide alone and the lines the model decides. Logs
+     * the numbers; asserts nothing new, so the device run stays steady.
+     */
+    @Test
+    fun goldenSet(): Unit = runBlocking {
+        val model = app.container.brainModel
+        assumeTrue("no model on the phone", model.present)
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val cases = GoldenSet.parse(assets.open("golden.jsonl").bufferedReader().readText())
+        val slots = GoldenSet.slots(assets.open("timetable.json").bufferedReader().readText())
+        val zone = java.time.ZoneId.of("Africa/Nairobi")
+        val rules = GoldenSet.Score()
+        val byModel = GoldenSet.Score()
+        val held = GoldenSet.Score()
+        for (c in cases) {
+            val m = c.heard()
+            val decided = MessageMind.candidates(m, slots).size == 1
+            val t = System.currentTimeMillis()
+            val out = MessageMind.read(model, m, null, slots, zone)
+            val ms = System.currentTimeMillis() - t
+            val ok = GoldenSet.score(c, out, ms, if (decided) rules else byModel)
+            if (c.split == "heldout") GoldenSet.score(c, out, ms, held)
+            // Line by line: Transsion's memory manager can kill a long run, and what was read still counts.
+            Log.i("JarvisGolden", "${c.id} ${c.split} ${if (decided) "rules" else "model"} ${out?.kind} (${out?.confidence}) ${if (ok) "ok" else "MISS"} ${ms}ms")
+        }
+        Log.i("JarvisGolden", "rules-decided: ${rules.line()}")
+        Log.i("JarvisGolden", "model-decided: ${byModel.line()}")
+        Log.i("JarvisGolden", "heldout (both): ${held.line()}")
+        (rules.misses + byModel.misses).forEach { Log.i("JarvisGolden", "  miss $it") }
+    }
+
     /** Where the time goes on his phone: threads, and a short prompt against a long one. */
     @Test
     fun speedProfile(): Unit = runBlocking {
