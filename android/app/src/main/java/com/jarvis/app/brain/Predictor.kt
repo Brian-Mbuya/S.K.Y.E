@@ -22,6 +22,8 @@ object Predictor {
         val confidence: Double,
         val samples: Int,
         val why: List<String>,
+        /** "on weekday afternoons" when the guess rests on this part of the day; null when on all his moves. */
+        val when_: String? = null,
     )
 
     enum class Daypart { MORNING, AFTERNOON, EVENING, NIGHT }
@@ -144,7 +146,10 @@ object Predictor {
             if (usedPool === second) "$count of ${usedPool.size} times from ${from.lowercase()} after ${previous?.lowercase()} went to ${place.lowercase()}"
             else "$count of ${usedPool.size} times from ${from.lowercase()} $scope went to ${place.lowercase()}"
         if (expected != null && expected.first == place) why += expected.second
-        return PlacePrediction(place = place, confidence = share, samples = usedPool.size, why = why)
+        // Only a pool cut to this part of the day says anything about *now* (2026-10-09: "you usually go about
+        // now" rested on every move he ever made from home, and he has never gone to the library at noon).
+        val timed = usedPool === pool && scope != "overall"
+        return PlacePrediction(place = place, confidence = share, samples = usedPool.size, why = why, when_ = scope.takeIf { timed })
     }
 
     /** The verdict once reality is known — used to record CONFIRMED vs WRONG. */

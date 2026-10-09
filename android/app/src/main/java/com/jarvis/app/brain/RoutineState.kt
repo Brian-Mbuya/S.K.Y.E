@@ -39,7 +39,9 @@ object RoutineEngine {
         if ((place == "GYM" || (ctx.gymLive && ctx.gymTicks.isNotEmpty())) && !ctx.gymFinished) return RoutineState.AT_GYM
         val bedtime = ctx.bedtime
         val wake = ctx.wake
-        if (bedtime != null && wake != null && inNight(t, bedtime, wake)) return RoutineState.SLEEP_WINDOW
+        // Up in the morning before the planned wake: he is up, and the day starts now (2026-10-09).
+        val upEarly = com.jarvis.app.sensors.RoutinePlanner.upForTheDay(ctx.now, ctx.upNow)
+        if (bedtime != null && wake != null && inNight(t, bedtime, wake) && !upEarly) return RoutineState.SLEEP_WINDOW
         // Wind-down runs from its time until bedtime — never "all afternoon" because it falls after midnight.
         val windDown = com.jarvis.app.sensors.RoutinePlanner.windDown(ctx.routine, bedtime)
         if (windDown != null && (bedtime?.let { inNight(t, windDown, it) } ?: (t >= windDown))) return RoutineState.WINDING_DOWN
