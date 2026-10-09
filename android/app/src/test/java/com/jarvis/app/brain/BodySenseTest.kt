@@ -143,8 +143,8 @@ class BodySenseTest {
         val sleep = com.jarvis.app.sensors.RoutineItem("sleep", "Sleep", at(23, 45, day.minusDays(1)), at(5, 45), null, "6 h of sleep · up at 05:45 for COSC 451 at 07:00")
         val now = ZonedDateTime.of(2026, 10, 9, 0, 3, 0, 0, zone)
         val moved = com.jarvis.app.sensors.RoutinePlanner.sleepNow(listOf(sleep), now, awake = true).single()
-        assertEquals(at(0, 5), moved.start)
-        assertEquals("5 h 40 m if you sleep now · up at 05:45 for COSC 451 at 07:00", moved.note)
+        assertEquals(at(0, 3), moved.start)
+        assertEquals("5 h 42 m left · up at 05:45", moved.note)
         assertEquals(sleep, com.jarvis.app.sensors.RoutinePlanner.sleepNow(listOf(sleep), now, awake = false).single())
     }
 }

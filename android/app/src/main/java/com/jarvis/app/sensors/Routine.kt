@@ -543,7 +543,16 @@ data class PlanInputs(
      * else the screen): the wake for a free day when he gave no target. Null until enough mornings.
      */
     val usualWake: LocalTime? = null,
-)
+    /**
+     * The one morning a late night moved ([RoutinePlanner.lateUsual]): its date and wake. Only that
+     * morning — at 04:41 the moved wake (10:41) leaked into the next night's plan as a 04:41 bedtime
+     * (2026-10-09).
+     */
+    val lateWake: Pair<LocalDate, LocalTime>? = null,
+) {
+    /** The usual wake on [date]: the moved one for the morning after a late night, else the usual. */
+    fun usualOn(date: LocalDate): LocalTime? = lateWake?.takeIf { it.first == date }?.second ?: usualWake
+}
 
 data class RoutineItem(
     val key: String,
@@ -792,17 +801,17 @@ object RoutinePlanner {
     /**
      * Still up inside the night (2026-10-09, Brian at 00:03 with a 07:00 class: "I thought sleep was self
      * adjustable"): the wake a class or his alarm sets cannot move, so the night does — the sleep block
-     * starts now (to the next five minutes), not at a bedtime already gone, and says what is left of it.
+     * starts now, not at a bedtime already gone, and says what is left of it.
      */
     fun sleepNow(items: List<RoutineItem>, now: ZonedDateTime, awake: Boolean): List<RoutineItem> {
         if (!awake) return items
         return items.map { item ->
             val end = item.end
             if (item.key != "sleep" || end == null || !now.isAfter(item.start) || !now.isBefore(end)) return@map item
-            val start = now.plusMinutes(((5 - now.minute % 5) % 5).toLong()).withSecond(0).withNano(0).let { if (it.isBefore(end)) it else now }
+            val start = now.withSecond(0).withNano(0)
             val left = java.time.Duration.between(start, end).toMinutes().toInt()
-            val up = item.note?.substringAfter("up at ", "")?.takeIf { it.isNotBlank() }?.let { "up at $it" }
-            item.copy(start = start, note = listOfNotNull("${com.jarvis.app.brain.Costs.hm(left)} if you sleep now", up).joinToString(" · "))
+            // Short (2026-10-08: "it's wordy"): what is left, and the wake.
+            item.copy(start = start, note = "${com.jarvis.app.brain.Costs.hm(left)} left · up at %02d:%02d".format(end.hour, end.minute))
         }
     }
 
@@ -921,8 +930,10 @@ object RoutinePlanner {
         revisionAt: LocalTime? = null,
         alarms: Map<LocalDate, LocalTime> = emptyMap(),
         usualWake: LocalTime? = null,
+        lateWake: Pair<LocalDate, LocalTime>? = null,
     ): List<RoutineItem> {
         if (!routine.enabled) return emptyList()
+        fun usualOn(date: LocalDate) = lateWake?.takeIf { it.first == date }?.second ?: usualWake
 
         fun at(time: LocalTime) = day.atTime(time).atZone(zone)
 
@@ -932,7 +943,7 @@ object RoutinePlanner {
         for (b in routine.weekly.filter { it.day == day.dayOfWeek }) {
             items += RoutineItem(key = "weekly:${b.name}", title = b.name, start = at(b.start), end = at(b.end), place = b.place, note = "every ${b.day.name.lowercase().replaceFirstChar { it.uppercase() }}")
         }
-        val wake = wakeTime(routine, slots, day, zone, alarms[day], usualWake)
+        val wake = wakeTime(routine, slots, day, zone, alarms[day], usualOn(day))
         val gym = gymWindow(routine, slots, day, zone)
         val picked = workoutOn(routine, day, gymDoneDates, today)
         val workout = picked?.first
@@ -1078,7 +1089,7 @@ object RoutinePlanner {
         // the next date (2026-10-01: "Sleep 00:50" was filed under the same morning — already past — so
         // the screen dropped it and led with tomorrow's gym instead of sleep, then wake).
         fun atNight(time: LocalTime) = (if (time < LocalTime.NOON) day.plusDays(1) else day).atTime(time).atZone(zone)
-        val tonight = bedtime(routine, slots, day, zone, alarms, usualWake)
+        val tonight = bedtime(routine, slots, day, zone, alarms, usualOn(day.plusDays(1)))
 
         // A wind-down he set is a step on the timeline; the derived one (an hour before bedtime) only
         // colours the evening — the next thing he sees at night is sleep, then the wake (2026-10-01).
@@ -1094,7 +1105,7 @@ object RoutinePlanner {
         }
 
         tonight?.let { bedtime ->
-            val nextWake = wakeTime(routine, slots, day.plusDays(1), zone, alarms[day.plusDays(1)], usualWake)
+            val nextWake = wakeTime(routine, slots, day.plusDays(1), zone, alarms[day.plusDays(1)], usualOn(day.plusDays(1)))
             val start = atNight(bedtime)
             // The hours it gives him, said with it (2026-09-28: "show me the hours I should sleep").
             val hours = nextWake?.let { w -> sleepMinutes(bedtime, w).toInt() }
@@ -1107,7 +1118,7 @@ object RoutinePlanner {
                 place = routine.places["sleep"],
                 note =
                     nextWake?.let { w ->
-                        val why = wakeReason(routine, slots, day.plusDays(1), zone, alarms[day.plusDays(1)], usualWake)
+                        val why = wakeReason(routine, slots, day.plusDays(1), zone, alarms[day.plusDays(1)], usualOn(day.plusDays(1)))
                         listOfNotNull(hours?.let { com.jarvis.app.brain.Costs.hm(it) + " of sleep" }, "up at $w" + (why?.let { " for $it" } ?: "")).joinToString(" · ")
                     },
             )

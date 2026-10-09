@@ -295,21 +295,28 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             }.getOrNull()
         // Still up past bedtime: a free morning moves to give him his hours (2026-10-08). A class or his alarm still wins.
         val awake = upNow(sig, nowMs)
-        val usualWake = runCatching { RoutinePlanner.lateUsual(routine, com.slots, now, alarms, usualHabit, awake) }.getOrDefault(usualHabit)
+        val late = runCatching { RoutinePlanner.lateUsual(routine, com.slots, now, alarms, usualHabit, awake) }.getOrDefault(usualHabit)
+        // Only the morning after the night in progress moves; every other night keeps his usual (2026-10-09).
+        val lateWake =
+            late?.takeIf { it != usualHabit }?.let {
+                RoutinePlanner.nightOf(now.toLocalDateTime(), RoutinePlanner.wakeTime(routine, com.todaySlots, today, now.zone, alarms[today], usualHabit)).plusDays(1) to it
+            }
+        val usualWake = usualHabit
+        fun usualOn(date: LocalDate) = lateWake?.takeIf { it.first == date }?.second ?: usualWake
         // The night in progress runs to this morning's wake, not to 04:00 (2026-10-01 04:03: Friday's 07:00 class
         // made "bedtime" tonight's 23:45, read back as last night's — "Bedtime was 23:45 — 258 min ago" in a
         // sleep meant to last until his 08:00 alarm).
-        val night = RoutinePlanner.nightOf(now.toLocalDateTime(), RoutinePlanner.wakeTime(routine, com.todaySlots, today, now.zone, alarms[today], usualWake))
+        val night = RoutinePlanner.nightOf(now.toLocalDateTime(), RoutinePlanner.wakeTime(routine, com.todaySlots, today, now.zone, alarms[today], usualOn(today)))
         val plan =
             PlanInputs(
                 focus, inputs.choreDoneOn, inputs.gymDoneDates, assessmentsAhead, busyByDay, revisionAt = revisionHabit?.usualWindow?.first,
-                alarms = alarms, usualWake = usualWake,
+                alarms = alarms, usualWake = usualWake, lateWake = lateWake,
             )
         val plannedToday =
             RoutinePlanner.day(
                 routine, com.todaySlots, today, now.zone, focus, inputs.choreDoneOn, inputs.gymDoneDates, today,
                 assessments = assessmentsAhead, busyExtra = busyByDay[today].orEmpty(), revisionAt = plan.revisionAt,
-                alarms = alarms, usualWake = usualWake,
+                alarms = alarms, usualWake = usualWake, lateWake = lateWake,
             ).let { items ->
                 // "Not today" takes today's block off; the routine itself is untouched (repair notes S).
                 val off = runCatching { NotToday.keys(appContext, today) }.getOrDefault(emptySet())
@@ -331,7 +338,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val choreDoneKeys = inputs.choreDoneOn.filterValues { it == today }.keys.map { if (it.startsWith("habit:")) it else "chore:$it" }.toSet()
         // A moved block must be over by wind-down (else tonight's bedtime) — and never past midnight:
         // after a late bedtime the wind-down itself falls after midnight (2026-10-01).
-        val tonightBed = RoutinePlanner.bedtime(routine, com.slots, today, now.zone, alarms, usualWake)
+        val tonightBed = RoutinePlanner.bedtime(routine, com.slots, today, now.zone, alarms, usualOn(today.plusDays(1)))
         val dayEnd =
             (RoutinePlanner.windDown(routine, tonightBed) ?: tonightBed ?: routine.bedtimeLatest ?: LocalTime.of(22, 0))
                 .let { if (it < LocalTime.NOON) LocalTime.of(23, 59) else it }
@@ -508,8 +515,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             now = now, place = sig.resolved?.place, placeAt = sig.resolved?.at, wifi = sig.wifi, fix = sig.fix, battery = sig.battery, drainPctPerHour = sig.drain,
             drainHistory = emptyList(), knownSockets = emptyList(), screenOn = sig.screenOn, screenOnMinutes = sig.screenOnMinutes, lastInteractiveAt = sig.lastInteractive,
             slots = com.slots, deadlines = com.deadlines, reminders = com.reminders, tasks = com.tasks, routine = inputs.routine, plan = day.plan,
-            wake = RoutinePlanner.wakeTime(inputs.routine, com.todaySlots, now.toLocalDate(), now.zone, day.plan.alarms[now.toLocalDate()], day.plan.usualWake),
-            bedtime = RoutinePlanner.bedtime(inputs.routine, com.slots, day.night, now.zone, day.plan.alarms, day.plan.usualWake),
+            wake = RoutinePlanner.wakeTime(inputs.routine, com.todaySlots, now.toLocalDate(), now.zone, day.plan.alarms[now.toLocalDate()], day.plan.usualOn(now.toLocalDate())),
+            bedtime = RoutinePlanner.bedtime(inputs.routine, com.slots, day.night, now.zone, day.plan.alarms, day.plan.usualOn(day.night.plusDays(1))),
             wakeFirm = RoutinePlanner.wakeFirm(inputs.routine, com.todaySlots, now.toLocalDate(), now.zone, day.plan.alarms[now.toLocalDate()]),
             routineToday = day.routineToday, workout = day.workout, gymTicks = day.ticks, gymSkips = day.skips, gymSession = inputs.session, money = money.money, budgets = money.budgets,
             changes = com.changes, travelHistory = cls.travel, nextClass = cls.nextClass, interventions = emptyList(), watch = WatchState(), nagsEnabled = true,
