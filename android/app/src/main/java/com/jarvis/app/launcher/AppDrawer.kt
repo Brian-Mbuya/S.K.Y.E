@@ -86,6 +86,9 @@ fun AppDrawer(
     onBrainClose: () -> Unit = {},
     /** Ask out loud; null hides the mic. */
     onMic: (() -> Unit)? = null,
+    /** What is ahead and can be moved, for "move" on its own (2026-10-09). */
+    upcoming: List<com.jarvis.app.ui.Row> = emptyList(),
+    onEditRow: (com.jarvis.app.ui.Row) -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
     val matches = remember(query, apps) { found(apps, query) }
@@ -133,6 +136,9 @@ fun AppDrawer(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 showHidden -> Hidden(hiddenApps, actions, onDone = { onShowHidden(false) })
+                // The › or "/" shows every command; "move" alone, what can be moved (2026-10-09).
+                CommandMenu.isMenu(query) -> CommandList(onPick = onQuery)
+                CommandMenu.isMoveOnly(query) -> UpcomingList(upcoming, onEditRow)
                 searching -> Results(query, matches, tell, actions, onTell)
                 else -> Pages(apps, actions, resetKey)
             }

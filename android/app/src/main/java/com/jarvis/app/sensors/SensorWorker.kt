@@ -91,6 +91,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val (reading, drain) = senseBattery(container, now, nowMs)
         val sensed = sensePlace(container, now, nowMs, reading)
         val (screenOn, screenOnMinutes) = senseScreen(container, now, nowMs)
+        // The phone's own step counter, for the hours the watch is off his wrist (2026-10-09).
+        runCatching { PhoneSteps.sample(applicationContext, nowMs) }
         housekeeping(container, now, nowMs)
 
         // --- decide, here, from the one context ------------------------------------

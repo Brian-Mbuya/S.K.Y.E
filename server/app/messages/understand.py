@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 from datetime import UTC, date, datetime, time
 from typing import Any, Literal
 
@@ -80,8 +81,18 @@ class UnderstandIn(BaseModel):
 
 
 class MessageReading(BaseModel):
-    """What the model is asked for. Every field is checked again after it answers."""
+    """What the model is asked for. Every field is checked again after it answers.
 
+    ``meaning`` comes first on purpose: a small model under a JSON schema picks the
+    first enum value it is offered unless it has said in words what the line means
+    before it chooses (measured on the P4, 2026-10-09: 1 of 6 right without it,
+    10 of 12 with it and the examples below).
+    """
+
+    meaning: str = Field(
+        default="",
+        description="Under 12 words: what the sender says, e.g. 'the lecturer moved it to 2pm'.",
+    )
     kind: Kind = Field(description="What this message means for Brian.")
     summary: str = Field(
         description="One short line for his screen, e.g. 'Silvia: COSC 464 at 16:00 is on'."
@@ -107,7 +118,9 @@ class MessageReading(BaseModel):
 PROMPT = """You read ONE chat message for Brian, a 4th-year Computer Science student at \
 Chuka University, Kenya. Messages mix English, Swahili and Sheng: "iko"/"ipo" = it is on, \
 "haiko"/"hakuna" = it is not on / there is none, "leo" = today, "kesho" = tomorrow, \
-"mbogi" = crew. Class groups announce, confirm, move and cancel classes; clubs announce events.
+"mbogi" = crew, "hatakuja" = (the lecturer) will not come, "imeahirishwa" = postponed, \
+"badala" = instead, "nitumie" = send me. Class groups announce, confirm, move and cancel \
+classes; clubs announce events.
 
 Decide what the message means for HIM, using his timetable and the conversation:
 - confirm: someone says one of HIS classes is on (give unit, date, time)
@@ -119,7 +132,20 @@ Decide what the message means for HIM, using his timetable and the conversation:
 
 Rules: never invent a unit that is not in his list; a class change is only about a day that \
 class meets on his timetable; a forwarded post that says "this Wednesday which is tomorrow" \
-means Wednesday; dates are relative to NOW. Keep the summary under 12 words."""
+means Wednesday; dates are relative to NOW. Keep the summary under 12 words.
+
+Examples (message -> kind):
+"COSC 451 practical moved to 9am Friday" -> move
+"The 1pm 434 class is now at 3pm" -> move
+"472 imeahirishwa hadi wiki ijayo" -> cancel
+"Lecturer of 435 hatakuja leo" -> cancel
+"Tomorrow's 435 class will be in the new lab" -> venue
+"464 iko leo 4pm" -> confirm
+"Webinar on cloud careers tomorrow 6pm via Zoom" -> event
+"Brian please send the slides before Friday" -> task
+"Uko wapi bro?" -> ask
+"Happy birthday Ann!" -> fyi
+"Buy 2 get 1 free at Naivas" -> noise"""
 
 
 def _render(body: UnderstandIn) -> str:
@@ -154,29 +180,106 @@ def _unit(raw: str | None, units: set[str]) -> str | None:
     for u in units:
         if u.replace(" ", "") == compact:
             return u
+    # "434", as the class groups write it: his one unit with that number.
+    if compact.isdigit():
+        same = [u for u in units if u.replace(" ", "").endswith(compact)]
+        if len(same) == 1:
+            return same[0]
     return None
 
 
-def _date(raw: str | None) -> str | None:
+_JUNK = {"none", "null", "n/a", "na", "tba", "tbd", "unknown", "-", ""}
+
+
+def _from_text(
+    text: str, units: set[str], now: datetime | None
+) -> tuple[str | None, str | None, str | None]:
+    """Unit, day and clock as the message itself says them, read by Python.
+
+    What the text says beats what the model wrote back: on the P4 the 4B turned
+    "tonight at 8pm" into 21:00 and "this Wednesday" into a Monday (2026-10-09).
+    Only an unambiguous mention counts — one unit, one clock, one day word ("the 4pm
+    one has been pushed to 5" has two clocks, so the model's reading of it stands).
+    """
+    low = text.lower()
+    nums = set(re.findall(r"\b(\d{3})\b", text))
+    found = {u for u in units for n in nums if u.replace(" ", "").endswith(n)}
+    unit = next(iter(found)) if len(found) == 1 else None
+    clocks = list(_CLOCK.finditer(text))
+    sure = len(clocks) == 1 and bool(clocks[0].group(3) or clocks[0].group(2))
+    when = _time(clocks[0].group(0), lenient=True) if sure else None
+    day = None
+    if now is not None:
+        said = ("today", "tonight", "leo", "tomorrow", "kesho", *_FULL_DAYS)
+        words = [w for w in said if re.search(rf"\b{w}\b", low)]
+        if len(words) == 1:
+            day = _date(words[0], now)
+    return unit, day, when
+
+
+_FULL_DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+_CLOCK = re.compile(r"\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?\b", re.IGNORECASE)
+
+
+def _date(raw: str | None, now: datetime | None = None) -> str | None:
+    """A real date. With ``now`` (the message's own clock), the words a small model
+    gives back instead of one — "tomorrow", "kesho", "Wednesday" — are resolved here."""
     if not raw:
         return None
     try:
         return date.fromisoformat(raw[:10]).isoformat()
     except ValueError:
+        pass
+    if now is None:
         return None
+    words = raw.strip().lower()
+    today = now.date()
+    if any(w in words for w in ("today", "tonight", "leo")):
+        return today.isoformat()
+    if any(w in words for w in ("tomorrow", "kesho")):
+        return date.fromordinal(today.toordinal() + 1).isoformat()
+    if "next week" in words or "wiki ijayo" in words:
+        return None
+    for i, day in enumerate(_DAYS):
+        if re.search(rf"\b{day}", words):
+            ahead = (i - today.weekday()) % 7
+            return date.fromordinal(today.toordinal() + ahead).isoformat()
+    return None
 
 
-def _time(raw: str | None) -> str | None:
+def _time(raw: str | None, lenient: bool = False) -> str | None:
+    """HH:MM. ``lenient`` also takes "2pm", "8 pm", "08:00-10:00" (the first clock),
+    and a bare 1–6 as the afternoon a class or event means."""
     if not raw:
         return None
     try:
         return time.fromisoformat(raw.strip()[:5]).strftime("%H:%M")
     except ValueError:
+        pass
+    if not lenient or (m := _CLOCK.search(raw)) is None:
         return None
+    hour, minute, half = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()
+    if half == "pm" and hour < 12:
+        hour += 12
+    elif half == "am" and hour == 12:
+        hour = 0
+    elif not half and 1 <= hour <= 6:
+        hour += 12
+    if hour > 23 or minute > 59:
+        return None
+    return f"{hour:02d}:{minute:02d}"
 
 
 def checked(
-    reading: MessageReading, units: set[str], timetable: list[Slot] | None = None
+    reading: MessageReading,
+    units: set[str],
+    timetable: list[Slot] | None = None,
+    now: datetime | None = None,
+    text: str | None = None,
+    earlier: str = "",
 ) -> dict[str, Any]:
     """The model's answer, as far as Python will vouch for it.
 
@@ -187,8 +290,22 @@ def checked(
     """
     kind: str = reading.kind if reading.kind in KINDS else "fyi"
     unit = _unit(reading.unit, units)
-    when = _time(reading.time)
-    day = _date(reading.date)
+    when = _time(reading.time, lenient=now is not None)
+    day = _date(reading.date, now)
+    if text:
+        said_unit, said_day, said_when = _from_text(text, units, now)
+        unit = said_unit or unit
+        day = said_day or day
+        when = said_when or when
+        # A class is only his business when the line or the chat names it, or names
+        # its hour ("the 4pm one"): the 4B once read "umekula? nipigie" from his
+        # mother as COSC 435 being on. Without his timetable there is nothing to check.
+        number = (unit or "").split(" ")[-1]
+        hours = {_time(m.group(0), lenient=True) for m in _CLOCK.finditer(text)}
+        its_hour = any(_unit(s.code, units) == unit and s.start in hours for s in timetable or [])
+        named = number in f"{text} {earlier}" or its_hour or not timetable
+        if kind in ("confirm", "cancel", "move", "venue") and not named:
+            kind = "fyi"
     if kind in ("confirm", "cancel", "move", "venue") and unit is None:
         kind = "fyi"
     if kind in ("confirm", "cancel", "move", "venue") and timetable and day is not None:
@@ -204,7 +321,7 @@ def checked(
         "title": (reading.title or "").strip()[:40] or None,
         "date": day,
         "time": when,
-        "venue": (reading.venue or "").strip()[:40] or None,
+        "venue": None if (place := (reading.venue or "").strip()[:40]).lower() in _JUNK else place,
         "needs_reply": bool(reading.needs_reply) and kind == "ask",
         "confidence": round(float(reading.confidence), 2),
         "skipped": None,
@@ -255,6 +372,13 @@ def over_budget(spent: dict[str, Any], settings: Settings, hosted: bool) -> str 
     return None
 
 
+def _when(raw: str) -> datetime | None:
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+
+
 def _key(body: UnderstandIn) -> str:
     raw = f"{body.conversation}|{body.sender}|{body.text}|{body.now[:10]}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
@@ -302,7 +426,8 @@ async def understand(
             usage.prompt_tokens * settings.llm_usd_per_mtok_in
             + usage.completion_tokens * settings.llm_usd_per_mtok_out
         ) / 1_000_000
-    out = checked(reading, units, body.timetable)
+    earlier = " ".join(h.text for h in body.history)
+    out = checked(reading, units, body.timetable, _when(body.now), body.text, earlier)
     spent["calls"] = int(spent.get("calls", 0)) + 1
     spent["calls_total"] = int(spent.get("calls_total", 0)) + 1
     if hosted:

@@ -105,6 +105,15 @@ data class Intervention(
 
         /** A use for the free time now ([DayOptimizer], 2026-10-08): Take it, or not now. */
         const val TYPE_SUGGEST = "SUGGEST"
+
+        /** Something unusual about his body (2026-10-09): pulse, sleep, steps, home all day. */
+        const val TYPE_BODY = "BODY"
+
+        /** Rain as he is about to leave (2026-10-09). */
+        const val TYPE_RAIN = "RAIN"
+
+        /** The watch has been away from the phone a while (2026-10-09). */
+        const val TYPE_WATCH = "WATCH"
     }
 }
 
@@ -469,6 +478,33 @@ object InterventionEngine {
 
     /** How long before a suggestion's start it is said. */
     const val SUGGEST_LEAD_MIN = 20L
+
+    /** Something about his body, the rain at the door, or the watch gone quiet: said once ([BodySense]). */
+    fun forNotice(n: BodySense.Notice, ctx: JarvisContext): Intervention {
+        val watch = n.key.startsWith("watch-off:")
+        return Intervention(
+            id = "body:${n.key}",
+            type =
+                when {
+                    n.key.startsWith("rain:") -> Intervention.TYPE_RAIN
+                    watch -> Intervention.TYPE_WATCH
+                    else -> Intervention.TYPE_BODY
+                },
+            eventId = n.key.substringBefore(':'),
+            status = "RAISED",
+            level = if (n.pressing) 2 else 1,
+            urgency = if (n.pressing) Urgency.NORMAL else Urgency.LOW,
+            title = n.title,
+            body = n.body,
+            startsAt = null,
+            leaveAt = null,
+            destination = null,
+            currentPlace = ctx.place,
+            actions = if (watch) listOf(InterventionAction.ACCEPT, InterventionAction.DISMISS) else listOf(InterventionAction.DISMISS),
+            outcome = null,
+            why = listOf(n.why),
+        )
+    }
 
     // --- errands ----------------------------------------------------------------------------
 

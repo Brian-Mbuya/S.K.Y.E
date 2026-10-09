@@ -104,6 +104,7 @@ object WatchControls {
             // The face's transfer and queries are the link's own business (BleWatchProvider.sendFace), never a button.
             is Moyoung.Reply.HeartRate, is Moyoung.Reply.Unknown, is Moyoung.Reply.FileRequest, is Moyoung.Reply.FileDone,
             is Moyoung.Reply.PacketLength, is Moyoung.Reply.Layout, is Moyoung.Reply.Face, is Moyoung.Reply.PulseLog, is Moyoung.Reply.HourlySteps,
+            is Moyoung.Reply.Sleep,
             -> WatchCommand.Ignore
         }
 

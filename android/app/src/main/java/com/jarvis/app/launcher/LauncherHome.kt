@@ -62,7 +62,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.JarvisApp
 import com.jarvis.app.capture.CaptureViewModel
+import com.jarvis.app.ui.EditSheet
 import com.jarvis.app.ui.HomeFocus
+import com.jarvis.app.ui.editActions
+import com.jarvis.app.ui.editKind
 import com.jarvis.app.ui.HomeScreen
 import com.jarvis.app.ui.HomeViewModel
 import com.jarvis.app.ui.missingSystems
@@ -439,7 +442,14 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                     )
                 }
             }
-            HomeBottom(HOME_PAGES, pager.currentPage, dockApps, actions, onDrawer = { openDrawer() }, onSearch = { openDrawer(search = true) }, modifier = homeDrag, onMic = { runCatching { listen.launch(com.jarvis.app.ai.Voice.listen()) } })
+            HomeBottom(
+                HOME_PAGES, pager.currentPage, dockApps, actions, onDrawer = { openDrawer() }, onSearch = { openDrawer(search = true) }, modifier = homeDrag,
+                onMic = { runCatching { listen.launch(com.jarvis.app.ai.Voice.listen()) } },
+                onCommands = {
+                    capture.onTextChange("/")
+                    openDrawer(search = true)
+                },
+            )
         }
 
         if (drawerReady || drawerShown) {
@@ -480,6 +490,13 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                     capture.dismissAnswer()
                 },
                 onMic = { runCatching { listen.launch(com.jarvis.app.ai.Voice.listen()) } },
+                // "move" alone: today's and tomorrow's movable things; a tap opens the edit sheet (2026-10-09).
+                upcoming = remember(home.today, home.tomorrow) { (home.today + home.tomorrow).filter { r -> r.editKind() != null && r.at?.isAfter(ZonedDateTime.now().minusMinutes(30)) != false } },
+                onEditRow = { row ->
+                    capture.onTextChange("")
+                    closeDrawer()
+                    focus.editing = row
+                },
                 modifier =
                     Modifier.fillMaxSize()
                         .drawBehind { drawRect(JarvisColors.Background.copy(alpha = 0.94f * drawer.value.coerceIn(0f, 1f))) }
@@ -509,6 +526,9 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                 }
             }
         }
+
+        // One thing on his day, opened from any page or from "move" in the search (2026-10-09).
+        focus.editing?.let { row -> row.editKind()?.let { kind -> EditSheet(row, kind, editActions(homeVm)) { focus.editing = null } } }
 
         if (editing) {
             HomeOptions(
@@ -565,11 +585,11 @@ fun DrawScope.homeScrim(jarvis: Float) {
 
 /** The bottom of home, the same on both pages: which page, his five apps, the one field. */
 @Composable
-fun HomeBottom(pages: Int, page: Int, dock: List<AppEntry>, actions: AppActions, onDrawer: () -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier, onMic: (() -> Unit)? = null) {
+fun HomeBottom(pages: Int, page: Int, dock: List<AppEntry>, actions: AppActions, onDrawer: () -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier, onMic: (() -> Unit)? = null, onCommands: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth().then(modifier).navigationBarsPadding().padding(bottom = 10.dp)) {
         PageDots(pages, page, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
         Dock(dock, actions, onDrawer = onDrawer)
-        SearchPill(onClick = onSearch, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), onMic = onMic)
+        SearchPill(onClick = onSearch, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), onMic = onMic, onCommands = onCommands)
     }
 }
 

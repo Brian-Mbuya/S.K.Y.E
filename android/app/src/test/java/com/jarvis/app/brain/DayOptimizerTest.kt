@@ -36,7 +36,7 @@ class DayOptimizerTest {
         assertEquals("the CAT title without a dash is coursework", 1, ctx.coursework.size)
         val s = DayOptimizer.suggest(ctx)
         val study = s.first { it.kind == "study" }
-        assertEquals("Revise COSC 464", study.title)
+        assertEquals("Revise COSC 464 at the library", study.title)
         assertEquals("LIBRARY", study.place)
         assertTrue(study.why, study.why.contains("library"))
         // Walk to the library first: 11:55 + 15 min, on the quarter hour.

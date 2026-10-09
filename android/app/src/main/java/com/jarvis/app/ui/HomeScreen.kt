@@ -215,39 +215,9 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
     }
 
     // A long press on a reminder asks once, then takes it back.
-    var removing by remember { mutableStateOf<Row?>(null) }
-    removing?.let { row ->
-        HudDialog(
-            title = "Remove this reminder?",
-            body = "“${row.title}” at ${row.time} won't ring.",
-            confirm = "Remove" to { vm.removeReminder(row); removing = null },
-            dismiss = "Keep" to { removing = null },
-        )
-    }
-    // A long press on a task asks why, in one tap, and keeps the answer.
-    var skipping by remember { mutableStateOf<Row?>(null) }
-    skipping?.let { row ->
-        AlertDialog(
-            onDismissRequest = { skipping = null },
-            containerColor = JarvisColors.Surface2,
-            titleContentColor = JarvisColors.Text,
-            textContentColor = JarvisColors.TextMuted,
-            title = { Text("Not doing “${row.title}”?", fontSize = 18.sp) },
-            text = {
-                Column {
-                    Text("Say why — it is kept, not judged.", fontSize = 13.sp, color = JarvisColors.TextMuted)
-                    Spacer(Modifier.height(10.dp))
-                    SKIP_REASONS.chunked(2).forEach { pair ->
-                        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            pair.forEach { reason -> Chip(reason) { vm.skipTask(row.taskId ?: row.id, reason); skipping = null } }
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { skipping = null }) { Text("Keep it", color = JarvisColors.TextMuted) } },
-        )
-    }
+    // The edit sheet, when no launcher shows it for us (the app's own screen).
+    var editing by remember { mutableStateOf<Row?>(null) }
+    editing?.let { row -> row.editKind()?.let { kind -> EditSheet(row, kind, editActions(vm)) { editing = null } } }
     // A long press on coursework: when it is due (it then rings the evening before and on the day), or not his.
     var dating by remember { mutableStateOf<Row?>(null) }
     dating?.let { row ->
@@ -368,7 +338,14 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 namePlace = { ssid, place -> vm.namePlace(ssid, place) },
                 declinePlace = { vm.declinePlace(it) },
                 tick = { vm.completeTask(it) },
-                hold = { r -> if (r.id.startsWith("suggest:")) vm.declineSuggestion(r) else if (r.coursework && r.taskId != null) dating = r else if (r.reminderId != null) removing = r else if (r.taskId != null) skipping = r else if (r.classId != null) classing = r },
+                hold = { r ->
+                    when {
+                        r.id.startsWith("suggest:") -> vm.declineSuggestion(r)
+                        r.coursework && r.taskId != null -> dating = r
+                        r.editKind() != null -> if (focus != null) focus.editing = r else editing = r
+                        r.classId != null -> classing = r
+                    }
+                },
                 maybe = { if (it.id.startsWith("suggest:")) vm.takeSuggestion(it) else maybe = it },
                 gym = gym,
                 where = { where = true },
@@ -563,6 +540,9 @@ fun HomeContent(state: HomeUiState, systems: List<SystemItem>, actions: HomeActi
 class HomeFocus {
     var needs by mutableStateOf(false)
     var hunches by mutableStateOf(false)
+
+    /** The row open in the edit sheet; the launcher shows the one sheet for every page (2026-10-09). */
+    var editing by mutableStateOf<Row?>(null)
 }
 
 /** Everything that waits on him, split the way the home screen shows it ([needs]). */
@@ -903,8 +883,9 @@ internal fun NeedsYouLine(count: Int, open: Boolean, what: String, onWallpaper: 
         Text("NEEDS YOU · $count", style = TextStyle(fontSize = 12.sp, fontFamily = JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Warn, shadow = shadow))
         Spacer(Modifier.weight(1f))
         Text(
-            if (open) "fold" else what,
-            style = TextStyle(fontSize = 13.sp, color = if (onWallpaper) JarvisColors.Text.copy(alpha = 0.82f) else JarvisColors.TextFaint, shadow = shadow),
+            (if (open) "fold" else what).uppercase(),
+            // The same face as the count: a bare TextStyle fell back to the phone's serif (2026-10-09 screenshot).
+            style = TextStyle(fontSize = 11.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = if (onWallpaper) JarvisColors.Text.copy(alpha = 0.82f) else JarvisColors.TextFaint, shadow = shadow),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1160,7 +1141,6 @@ private fun NewPlaceCard(place: NewPlace, onName: (String) -> Unit, onDecline: (
 }
 
 private val PLACE_NAMES = listOf("HOME", "HOSTEL", "CAMPUS", "LIBRARY", "GYM", "TOWN", "LECTURE_HALL", "MARKET", "CHURCH")
-private val SKIP_REASONS = listOf("forgot", "busy", "too tired", "already done", "couldn't", "didn't want to")
 
 // --- sections -------------------------------------------------------------------------------
 
@@ -1275,7 +1255,8 @@ private fun TimelineRow(row: Row, last: Boolean, onTick: (String) -> Unit, gym: 
             row.tentative -> Modifier.combinedClickable(onClick = { onMaybe(row) }, onLongClick = { onHold(row) })
             hasChecklist -> Modifier.clickable { expanded = !expanded }
             !row.fixed -> Modifier.combinedClickable(onClick = { onTick(row.id) }, onLongClick = { onHold(row) })
-            row.reminderId != null || row.classId != null -> Modifier.combinedClickable(onClick = {}, onLongClick = { onHold(row) })
+            // A tap opens it (2026-10-09: "click them and set the time"): a reminder, a class, a block that moves.
+            row.reminderId != null || row.classId != null || row.editKind() != null -> Modifier.combinedClickable(onClick = { onHold(row) }, onLongClick = { onHold(row) })
             else -> Modifier
         }
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).then(tap)) {
@@ -1593,18 +1574,22 @@ private fun BodyPage(state: HomeUiState, actions: HomeActions) {
     PageHead("BODY", PageTint.Body, right = if (b.watchLinked) "WATCH LINKED" else "WATCH NOT LINKED")
     Spacer(Modifier.height(12.dp))
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        StatTile("STEPS", b.steps?.let { "%,d".format(it) } ?: "—", "of %,d".format(b.stepsGoal), PageTint.Body, Modifier.weight(1f).fillMaxHeight(), progress = b.steps?.let { it.toFloat() / b.stepsGoal })
-        StatTile("PULSE", b.heartRate?.let { "♥ $it" } ?: "—", listOf(b.heartAge, b.heartDay).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "tap to measure" }, Color(0xFFFF5C7A), Modifier.weight(1f).fillMaxHeight(), onClick = actions.pulse)
+        StatTile("STEPS", b.steps?.let { "%,d".format(it) } ?: "—", b.stepsSplit.ifBlank { "of %,d".format(b.stepsGoal) }, PageTint.Body, Modifier.weight(1f).fillMaxHeight(), progress = b.steps?.let { it.toFloat() / b.stepsGoal })
+        StatTile("PULSE", b.heartRate?.let { "♥ $it" } ?: "—", listOf(b.heartAge, b.heartDay, b.resting).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "tap to measure" }, Color(0xFFFF5C7A), Modifier.weight(1f).fillMaxHeight(), onClick = actions.pulse)
     }
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        StatTile("SLEPT", b.slept.ifBlank { "—" }, b.tonight.takeIf { it.isNotBlank() }?.let { "tonight $it" } ?: "no night read yet", PageTint.Week, Modifier.weight(1f).fillMaxHeight())
-        StatTile("WATCH", b.watchBattery?.let { "$it%" } ?: "—", if (b.watchLinked) "tap to find it" else "not linked", PageTint.Inbox, Modifier.weight(1f).fillMaxHeight(), progress = b.watchBattery?.let { it / 100f }, onClick = actions.findWatch)
+        StatTile("SLEPT", b.slept.ifBlank { "—" }, b.sleptLine.ifBlank { b.tonight.takeIf { it.isNotBlank() }?.let { "tonight $it" } ?: "no night read yet" }, PageTint.Week, Modifier.weight(1f).fillMaxHeight())
+        StatTile(
+            "WATCH", b.watchBattery?.let { "$it%" } ?: if (b.watchLinked) "ON" else "OFF",
+            if (b.watchLinked) "linked · tap to buzz" else listOf(b.watchSeen, "tap to relink").filter { it.isNotBlank() }.joinToString(" · "),
+            PageTint.Inbox, Modifier.weight(1f).fillMaxHeight(), progress = b.watchBattery?.let { it / 100f }, onClick = actions.findWatch,
+        )
     }
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         StatTile("PHONE", b.phoneBattery?.let { "$it%${if (b.charging) "+" else ""}" } ?: "—", b.screen.takeIf { it.isNotBlank() }?.let { "screen $it today" } ?: "", PageTint.Today, Modifier.weight(1f).fillMaxHeight(), progress = b.phoneBattery?.let { it / 100f })
-        StatTile("OUTSIDE", b.weather.substringBefore(" · ").ifBlank { "—" }, listOf(b.weather.substringAfter(" · ", ""), b.place).filter { it.isNotBlank() }.joinToString(" · "), JarvisColors.Warn, Modifier.weight(1f).fillMaxHeight())
+        StatTile("OUTSIDE", b.temp.ifBlank { "—" }, listOf(b.sky, b.place).filter { it.isNotBlank() }.joinToString(" · "), JarvisColors.Warn, Modifier.weight(1f).fillMaxHeight())
     }
     if (state.readings.isNotEmpty()) {
         SubHead("READINGS", PageTint.Body)
@@ -1659,3 +1644,16 @@ private fun WeekPage(state: HomeUiState) {
         w.lines.take(4).forEach { Faint(it) }
     }
 }
+
+/** The edit sheet's actions, on the one view model. */
+fun editActions(vm: HomeViewModel): EditActions =
+    EditActions(
+        saveReminder = { row, title, date, time -> vm.editReminder(row, title, date, time) },
+        deleteReminder = { vm.removeReminder(it) },
+        moveBlock = { row, time -> vm.moveBlock(row, time) },
+        notToday = { vm.blockNotToday(it) },
+        done = { vm.completeTask(it.taskId ?: it.id) },
+        notDoing = { row, reason -> vm.skipTask(row.taskId ?: row.id, reason) },
+        remindAt = { row, time -> vm.remindTask(row, time) },
+        deleteTask = { vm.deleteTask(it) },
+    )

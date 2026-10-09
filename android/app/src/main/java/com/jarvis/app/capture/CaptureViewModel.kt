@@ -74,40 +74,54 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             _state.value.copy(parse = CaptureParser.parse(text, LocalDate.now(zone), units.keys))
     }
 
+    /** One line is one save, however many times Enter arrives (2026-10-09: six copies in 0.3 s). */
+    private var committing: String? = null
+
     fun commit(context: Context) {
         val text = _state.value.text.trim()
-        if (text.isEmpty() || _state.value.thinking) return
+        if (text.isEmpty() || _state.value.thinking || committing == text) return
+        committing = text
         val capture = _state.value.parse
         viewModelScope.launch {
-            // A command ("open whatsapp", "timer 20", "what's next") is done, not saved —
-            // through the seam: the rules, then the executor, no model.
-            val rules =
-                withContext(Dispatchers.IO) { runCatching { container.reasoning.turn(text) }.getOrNull()?.result }
-            if (rules != null && rules.status != com.jarvis.app.reasoning.ToolResult.Status.NOT_A_TOOL) {
-                _state.value = CaptureUiState(saved = rules.message)
-                return@launch
+            try {
+                commitLine(context, text, capture)
+            } finally {
+                // The same words again, a moment later, are a new line he means; the repeat Enter is not.
+                kotlinx.coroutines.delay(1_500)
+                if (committing == text) committing = null
             }
-            // "Delete that task", "move that reminder to 6", "not today": done, not saved (repair notes M, N, S).
-            Edits.parse(text, LocalDate.now(zone))?.let { e ->
-                val said = withContext(Dispatchers.IO) { runCatching { edit(e, context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
-                _state.value = CaptureUiState(saved = said)
-                return@launch
-            }
-            // "Remember that …" is kept as said: no model needed to write a note down.
-            com.jarvis.app.ai.Ask.remember(text)?.let { fact ->
-                val n = withContext(Dispatchers.IO) { container.notebook.remember(fact) }
-                _state.value = CaptureUiState(saved = "Noted — ${n.text}")
-                return@launch
-            }
-            // A question, or an ask the parser can't pin down, goes to the brain on the phone.
-            if (com.jarvis.app.ai.Ask.isForBrain(text, capture)) {
-                ask(text)
-                return@launch
-            }
-            val c = capture ?: return@launch
-            val label = withContext(Dispatchers.IO) { save(c, context) }
-            _state.value = CaptureUiState(saved = label)
         }
+    }
+
+    private suspend fun commitLine(context: Context, text: String, capture: com.jarvis.app.capture.Capture?) {
+        // A command ("open whatsapp", "timer 20", "what's next") is done, not saved —
+        // through the seam: the rules, then the executor, no model.
+        val rules =
+            withContext(Dispatchers.IO) { runCatching { container.reasoning.turn(text) }.getOrNull()?.result }
+        if (rules != null && rules.status != com.jarvis.app.reasoning.ToolResult.Status.NOT_A_TOOL) {
+            _state.value = CaptureUiState(saved = rules.message)
+            return
+        }
+        // "Delete that task", "move that reminder to 6", "not today": done, not saved (repair notes M, N, S).
+        Edits.parse(text, LocalDate.now(zone))?.let { e ->
+            val said = withContext(Dispatchers.IO) { runCatching { edit(e, context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
+            _state.value = CaptureUiState(saved = said)
+            return
+        }
+        // "Remember that …" is kept as said: no model needed to write a note down.
+        com.jarvis.app.ai.Ask.remember(text)?.let { fact ->
+            val n = withContext(Dispatchers.IO) { container.notebook.remember(fact) }
+            _state.value = CaptureUiState(saved = "Noted — ${n.text}")
+            return
+        }
+        // A question, or an ask the parser can't pin down, goes to the brain on the phone.
+        if (com.jarvis.app.ai.Ask.isForBrain(text, capture)) {
+            ask(text)
+            return
+        }
+        val c = capture ?: return
+        val label = withContext(Dispatchers.IO) { save(c, context) }
+        _state.value = CaptureUiState(saved = label)
     }
 
     /** Do an edit he said in words, and say what was done. */

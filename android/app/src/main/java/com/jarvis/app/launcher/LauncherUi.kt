@@ -304,7 +304,7 @@ fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
  * taps it.
  */
 @Composable
-fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier, onMic: (() -> Unit)? = null) {
+fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier, onMic: (() -> Unit)? = null, onCommands: (() -> Unit)? = null) {
     Row(
         modifier.fillMaxWidth()
             .height(48.dp)
@@ -312,11 +312,13 @@ fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier, onMic: (() ->
             .background(JarvisColors.Background.copy(alpha = 0.6f))
             .border(1.dp, JarvisColors.Text.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
             .clickable { onClick() }
-            .padding(horizontal = 18.dp),
+            .padding(start = 4.dp, end = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("›", fontSize = 19.sp, fontFamily = JarvisType.Data, color = JarvisColors.Accent)
-        Spacer(Modifier.width(10.dp))
+        // The ›: every command Jarvis takes (2026-10-09).
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).clickable { (onCommands ?: onClick)() }, contentAlignment = Alignment.Center) {
+            Text("›", fontSize = 19.sp, fontFamily = JarvisType.Data, color = JarvisColors.Accent)
+        }
         Text(SEARCH_HINT, fontSize = 15.sp, color = JarvisColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         // Ask out loud straight from home (2026-10-08).
         if (onMic != null) {
@@ -338,11 +340,13 @@ fun SearchField(query: String, onQuery: (String) -> Unit, onGo: () -> Unit, focu
             .clip(RoundedCornerShape(24.dp))
             .background(JarvisColors.Surface2)
             .border(1.dp, JarvisColors.Hairline, RoundedCornerShape(24.dp))
-            .padding(start = 18.dp, end = 6.dp),
+            .padding(start = 4.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("›", fontSize = 19.sp, fontFamily = JarvisType.Data, color = JarvisColors.Accent)
-        Spacer(Modifier.width(10.dp))
+        // The ›: every command Jarvis takes, or back to the apps (2026-10-09).
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).clickable { onQuery(if (query.trim() == "/") "" else "/") }, contentAlignment = Alignment.Center) {
+            Text(if (query.trim() == "/") "‹" else "›", fontSize = 19.sp, fontFamily = JarvisType.Data, color = JarvisColors.Accent)
+        }
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (query.isEmpty()) Text(SEARCH_HINT, fontSize = 15.sp, color = JarvisColors.TextFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
             BasicTextField(

@@ -789,6 +789,23 @@ object RoutinePlanner {
         return fit - late + length / 6000.0
     }
 
+    /**
+     * Still up inside the night (2026-10-09, Brian at 00:03 with a 07:00 class: "I thought sleep was self
+     * adjustable"): the wake a class or his alarm sets cannot move, so the night does — the sleep block
+     * starts now (to the next five minutes), not at a bedtime already gone, and says what is left of it.
+     */
+    fun sleepNow(items: List<RoutineItem>, now: ZonedDateTime, awake: Boolean): List<RoutineItem> {
+        if (!awake) return items
+        return items.map { item ->
+            val end = item.end
+            if (item.key != "sleep" || end == null || !now.isAfter(item.start) || !now.isBefore(end)) return@map item
+            val start = now.plusMinutes(((5 - now.minute % 5) % 5).toLong()).withSecond(0).withNano(0).let { if (it.isBefore(end)) it else now }
+            val left = java.time.Duration.between(start, end).toMinutes().toInt()
+            val up = item.note?.substringAfter("up at ", "")?.takeIf { it.isNotBlank() }?.let { "up at $it" }
+            item.copy(start = start, note = listOfNotNull("${com.jarvis.app.brain.Costs.hm(left)} if you sleep now", up).joinToString(" · "))
+        }
+    }
+
     /** The minimum sleep to defend under any bedtime: six hours (Brian, 2026-09-30). */
     const val MIN_SLEEP_MINUTES = 6 * 60L
 

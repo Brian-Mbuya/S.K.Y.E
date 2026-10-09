@@ -226,6 +226,17 @@ data class Body(
     val place: String = "",
     /** "22° drizzle · rain 60%". */
     val weather: String = "",
+    /** "watch 1,920 · phone 2,310": how each counter saw the day (2026-10-09). */
+    val stepsSplit: String = "",
+    /** "00:40 → 05:45 · watch": last night, and which sensor said so. */
+    val sleptLine: String = "",
+    /** "sitting ~74". */
+    val resting: String = "",
+    /** "seen 14:20" when the watch is not linked. */
+    val watchSeen: String = "",
+    /** "23°" and "drizzle · rain 84% · 3 h", for a tile that does not cut the word off. */
+    val temp: String = "",
+    val sky: String = "",
 )
 
 /** The week in one line ("Classes 9/10 · Gym 2/3 · …"), the review a tap under it, and the week ahead. */
@@ -288,6 +299,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
      * steps and sleep went missing; with the launcher in front the bind is allowed.
      */
     private suspend fun healthWhileSeen(now: ZonedDateTime) {
+        // The phone's step counter too, each time the launcher is looked at (2026-10-09).
+        withContext(Dispatchers.IO) { runCatching { com.jarvis.app.sensors.PhoneSteps.sample(container.appContext) } }
         val store = container.sensors
         val last = runCatching { store.healthSnapshot.first()?.at }.getOrNull()
         if (last != null && System.currentTimeMillis() - last < 15 * 60_000L) return
@@ -422,6 +435,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     private fun body(ctx: JarvisContext, weather: com.jarvis.app.ai.Weather?): Body {
         fun hm(m: Int) = "${m / 60}h${"%02d".format(m % 60)}"
+        val clock = DateTimeFormatter.ofPattern("HH:mm")
+        // Last night, or the one before when last night is not read yet — never an old one passed off as last night.
+        val lastNight = ctx.sleepNights.lastOrNull()?.takeIf { !it.date.isBefore(ctx.now.toLocalDate().minusDays(1)) }
         val hrAt = ctx.watch.heartRateAt
         val nowMs = ctx.now.toInstant().toEpochMilli()
         val sleep = ctx.routineToday.firstOrNull { it.key == "sleep" }
@@ -429,8 +445,14 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             steps = ctx.watch.stepsToday,
             heartRate = ctx.watch.heartRate,
             heartAge = hrAt?.let { val m = (nowMs - it) / 60_000L; if (m < 1) "now" else if (m < 60) "$m min ago" else "${m / 60} h ago" }.orEmpty(),
-            heartDay = runCatching { container.watch.pulseLog() }.getOrDefault(emptyList()).map { it.second }.takeIf { it.isNotEmpty() }?.let { "today ${it.min()}–${it.max()} · ${it.size} readings" }.orEmpty(),
-            slept = ctx.sleepNights.lastOrNull()?.let { hm(it.minutes) }.orEmpty(),
+            heartDay = runCatching { com.jarvis.app.sensors.BodyLog.pulse(container.appContext, ctx.now.toLocalDate()) }.getOrDefault(emptyList()).map { it.second }.takeIf { it.isNotEmpty() }?.let { "today ${it.min()}–${it.max()}" }.orEmpty(),
+            slept = lastNight?.let { hm(it.minutes) }.orEmpty(),
+            sleptLine = lastNight?.let { n -> "${n.bed.format(clock)} → ${n.wake.format(clock)}" + (sleptFrom(n)?.let { " · $it" } ?: "") }.orEmpty(),
+            stepsSplit = ctx.bodySteps?.takeIf { it.watch != null && it.phone != null }?.split.orEmpty(),
+            resting = ctx.restingPulse?.let { "sitting ~$it" }.orEmpty(),
+            watchSeen = ctx.watch.lastSeenAt?.takeIf { !container.watch.linked }?.let { "seen " + java.time.Instant.ofEpochMilli(it).atZone(ctx.now.zone).format(clock) }.orEmpty(),
+            temp = weather?.nowC?.let { "${it.toInt()}°" }.orEmpty(),
+            sky = listOfNotNull(weather?.now, weather?.rainNext3h?.takeIf { it >= 30 }?.let { "rain $it% · 3 h" }).joinToString(" · "),
             tonight = sleep?.let { s -> s.start.format(DateTimeFormatter.ofPattern("HH:mm")) + (s.end?.let { " → " + it.format(DateTimeFormatter.ofPattern("HH:mm")) } ?: "") }.orEmpty(),
             watchLinked = container.watch.linked,
             watchBattery = ctx.watch.batteryPct,
@@ -440,6 +462,16 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             place = ctx.place?.lowercase()?.replace('_', ' ')?.replaceFirstChar { it.uppercase() }.orEmpty(),
             weather = weather?.line().orEmpty(),
         )
+    }
+
+    /** Which sensor a night came from: the watch's staging, else the screen's dark stretch, else Health Connect. */
+    private fun sleptFrom(n: com.jarvis.app.sensors.SleepNight): String? {
+        val app = container.appContext
+        return when {
+            com.jarvis.app.sensors.BodyLog.nights(app, "watch").any { it == n } -> "watch"
+            com.jarvis.app.sensors.BodyLog.nights(app, "phone").any { it == n } -> "phone"
+            else -> null
+        }
     }
 
     /** He took a suggestion: in his day, with a ring at its start. */
@@ -1139,6 +1171,75 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             val entity = runCatching { container.database.reminderDao().byId(id) }.getOrNull()
             if (entity != null) runCatching { LocalReminders.remove(container, container.appContext, entity) }
+            drainOutbox()
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    // --- the edit sheet (2026-10-09) -----------------------------------------------------
+
+    /** A reminder renamed and moved in one go: the old one is gone, here and on the Dell; where it came from moves with it. */
+    fun editReminder(row: Row, title: String, date: java.time.LocalDate, time: java.time.LocalTime) {
+        val id = row.reminderId ?: return
+        viewModelScope.launch {
+            val entity = runCatching { container.database.reminderDao().byId(id) }.getOrNull() ?: return@launch
+            val at = date.atTime(time).atZone(ZonedDateTime.now().zone)
+            val words = title.trim().ifBlank { entity.title }
+            runCatching {
+                LocalReminders.remove(container, container.appContext, entity)
+                LocalReminders.add(container, container.appContext, words, at)
+                container.provenance.of(entity.title, entity.fireAt)?.sources?.forEach { container.provenance.add(words, at.toInstant().toEpochMilli(), it) }
+            }
+            drainOutbox()
+            _state.value = _state.value.copy(toast = "Moved — ${LocalReminders.displayTitle(words)} · ${at.format(DateTimeFormatter.ofPattern("EEE HH:mm"))}")
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /** A plan block moved by hand: it keeps its length and starts where he put it. */
+    fun moveBlock(row: Row, time: java.time.LocalTime) {
+        val key = row.blockKey() ?: return
+        val day = row.at?.toLocalDate() ?: java.time.LocalDate.now()
+        _state.value = _state.value.copy(toast = "${row.title} → %02d:%02d".format(time.hour, time.minute))
+        viewModelScope.launch {
+            com.jarvis.app.brain.PlanMoves.move(container.appContext, day, key, time)
+            EventLog.record(container.database, EventType.RHYTHM_ADJUST, "move:$key", mapOf("to" to time.toString(), "via" to "edit sheet"), outcome = "moved")
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /** A plan block off today; the routine itself is untouched. */
+    fun blockNotToday(row: Row) {
+        val key = row.blockKey() ?: return
+        val day = row.at?.toLocalDate() ?: java.time.LocalDate.now()
+        _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id == row.id }, toast = "Off today — ${row.title}.")
+        viewModelScope.launch {
+            com.jarvis.app.capture.NotToday.add(container.appContext, day, key)
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /** A ring for a task, today at [time] (tomorrow when that has passed). */
+    fun remindTask(row: Row, time: java.time.LocalTime) {
+        viewModelScope.launch {
+            val now = ZonedDateTime.now()
+            var at = now.toLocalDate().atTime(time).atZone(now.zone)
+            if (!at.isAfter(now)) at = at.plusDays(1)
+            runCatching { LocalReminders.add(container, container.appContext, row.title, at) }
+            drainOutbox()
+            _state.value = _state.value.copy(toast = "Reminder — ${row.title} · ${at.format(DateTimeFormatter.ofPattern("EEE HH:mm"))}")
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /** A task gone for good, here and on the Dell. */
+    fun deleteTask(row: Row) {
+        val id = row.taskId ?: row.id
+        _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id == row.id }, toast = "Deleted — ${row.title}.")
+        viewModelScope.launch {
+            runCatching { container.database.taskDao().setStatus(id, "skipped") }
+            if (!id.startsWith("local:")) runCatching { container.outbox.queueTaskDelete(id) }
+            EventLog.record(container.database, EventType.TASK_SKIPPED, id, mapOf("reason" to "deleted"), outcome = "deleted")
             drainOutbox()
             readAndRender(ZonedDateTime.now())
         }

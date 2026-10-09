@@ -206,8 +206,8 @@ private fun SuggestionCard(free: String, s: com.jarvis.app.ui.Row, onTake: () ->
             Text(listOf(free.uppercase(), "SUGGESTED").filter { it.isNotBlank() }.joinToString(" · "), style = TextStyle(fontSize = 10.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = tint, shadow = LauncherText.shadow), modifier = Modifier.weight(1f))
             Text("TAKE ›", style = TextStyle(fontSize = 10.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = tint))
         }
-        Text("${s.time}  ${s.title}", style = TextStyle(fontSize = 17.sp, color = JarvisColors.Text, shadow = LauncherText.shadow), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-        if (s.meta.isNotBlank()) Text(s.meta, style = TextStyle(fontSize = 12.sp, color = JarvisColors.TextMuted, shadow = LauncherText.shadow), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("${s.time}  ${s.title}", style = TextStyle(fontSize = 17.sp, fontFamily = JarvisType.Words, color = JarvisColors.Text, shadow = LauncherText.shadow), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        if (s.meta.isNotBlank()) Text(s.meta, style = TextStyle(fontSize = 12.sp, fontFamily = JarvisType.Words, color = JarvisColors.TextMuted, shadow = LauncherText.shadow), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
