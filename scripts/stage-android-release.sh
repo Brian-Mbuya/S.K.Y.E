@@ -59,8 +59,14 @@ sha="$(git rev-parse HEAD)"
 export JARVIS_VERSION_CODE=$(( ($(date -u +%s) - 1704067200) / 60 ))
 export JARVIS_VERSION_NAME="0.2.local.${count}"
 echo "==> Building ${JARVIS_VERSION_NAME} (${JARVIS_VERSION_CODE}) from ${sha:0:12}"
-(cd android && ./gradlew --no-daemon -q :app:assembleRelease 2>&1 | grep -v -E '^\s*$|^Warning: SDK processing' || true)
 unsigned="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+# A failed build must stop here (2026-10-09: the old `|| true` signed the previous APK and staged it under
+# the new version name, so the Dell offered "372" that was 371 and the phone would fetch it again and again).
+rm -f "$unsigned"
+if ! (set +eo pipefail; cd android; ./gradlew --no-daemon -q :app:assembleRelease 2>&1 | grep -v -E '^\s*$|^Warning: SDK processing'; exit "${PIPESTATUS[0]}"); then
+    echo "!!  the release build failed; nothing staged" >&2
+    exit 1
+fi
 [[ -f "$unsigned" ]] || { echo "!!  no APK at $unsigned" >&2; exit 1; }
 
 # --- sign ------------------------------------------------------------------------------

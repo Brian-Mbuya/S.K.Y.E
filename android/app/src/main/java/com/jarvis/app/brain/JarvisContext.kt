@@ -139,6 +139,8 @@ data class JarvisContext(
     val upNow: Boolean = false,
     /** Kinds of prediction on probation ([PredictionReview], M2): made and judged, steering nothing. */
     val probation: Set<String> = emptySet(),
+    /** The forecast the phone last fetched for his town ([com.jarvis.app.ai.WeatherBook]), and when. */
+    val weather: com.jarvis.app.ai.Weather? = null,
 ) {
     /**
      * The workout is over: every exercise ticked or skipped, or the session ended (2026-09-29: all
