@@ -50,7 +50,8 @@ object Guidance {
         // His exam season (CATs in November, finals in December): every morning of the run-up says how near.
         ExamSeason.line(now.toLocalDate())?.let { parts += it }
         if (parts.isEmpty()) return null
-        return parts.joinToString(" · ") + "."
+        // Sentences, not a ticker: one fact each, the way it would be said.
+        return parts.joinToString(". ") { it.replaceFirstChar { c -> c.uppercase() } } + "."
     }
 
     /**

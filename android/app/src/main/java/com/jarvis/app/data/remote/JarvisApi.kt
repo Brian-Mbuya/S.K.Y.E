@@ -173,6 +173,12 @@ interface JarvisApi {
      * (2026-09-23): Gemini on a small budget today, the P4 tomorrow. Never waited
      * on — the answer, when it comes, is a proposal like any other.
      */
+    @POST("messages/labels")
+    suspend fun putLabels(
+        @Header("Authorization") auth: String,
+        @Body body: List<LabelIn>,
+    ): kotlinx.serialization.json.JsonObject
+
     @POST("messages/understand")
     suspend fun understandMessage(
         @Header("Authorization") auth: String,

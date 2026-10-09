@@ -581,7 +581,8 @@ object InterventionEngine {
             status = "MORNING",
             level = 1,
             urgency = Urgency.NORMAL,
-            title = "${day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)}, ${day.dayOfMonth} ${day.month.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)}",
+            // Said as Jarvis would (2026-10-09: "make jarvis seem like a real person"): a greeting, then the day.
+            title = "Good morning, Brian — ${day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)} ${day.dayOfMonth} ${day.month.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)}",
             body = body,
             startsAt = null,
             leaveAt = null,
@@ -630,7 +631,7 @@ object InterventionEngine {
     /** "day" → "today", "week" → "this week", as a sentence starts. */
     private fun periodWord(period: String) = if (period == "day") "today" else "this week"
 
-    fun forBudget(period: String, pace: Pace, periodKey: String): Intervention? {
+    fun forBudget(period: String, pace: Pace, periodKey: String, advice: String? = null): Intervention? {
         val band = band(pace)
         if (band == BudgetBand.NONE) return null
         val word = periodWord(period)
@@ -646,7 +647,8 @@ object InterventionEngine {
         val body =
             "${Money.format(pace.spentKes)} of ${Money.format(pace.budgetKes)} · $pct% used" +
                 (if (band == BudgetBand.APPROACHING) " · ${Money.format(pace.budgetKes - pace.spentKes)} left" else "") +
-                (if (pace.elapsed < 0.85 && band != BudgetBand.OVER && pace.projectedKes > pace.budgetKes) " · at this rate ${Money.format(pace.projectedKes)}" else "") + "."
+                (if (pace.elapsed < 0.85 && band != BudgetBand.OVER && pace.projectedKes > pace.budgetKes) " · at this rate ${Money.format(pace.projectedKes)}" else "") + "." +
+                (advice?.let { " $it" } ?: "")
         return Intervention(
             id = "budget:$period:$periodKey",
             type = Intervention.TYPE_BUDGET,
@@ -664,6 +666,34 @@ object InterventionEngine {
             outcome = null,
         )
     }
+
+    /**
+     * What a budget line is worth saying with (2026-10-09, Brian: "spending assistant and advisor … overspending"):
+     * where the week's money went, by kind, and how long what he has lasts at his own pace.
+     */
+    fun moneyAdvice(summary: com.jarvis.app.sensors.MoneySummary, today: java.time.LocalDate, week: Boolean): String? {
+        val parts = mutableListOf<String>()
+        if (week) {
+            summary.byKindThisWeek.entries.filter { it.value > 0 }.sortedByDescending { it.value }.take(2)
+                .takeIf { it.isNotEmpty() }?.let { top -> parts += "Most on " + top.joinToString(" and ") { "${kindWord(it.key)} ${Money.format(it.value)}" } + "." }
+        }
+        summary.runway?.takeIf { it.samples >= 3 && it.days.isFinite() && it.haveKes > 0 }?.let { r ->
+            val until = r.until(today)
+            val day = if (until == today) "today" else until.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)
+            parts += "At your usual ${Money.format(r.perDayKes)} a day, ${Money.format(r.haveKes)} lasts till $day."
+        }
+        return parts.joinToString(" ").ifBlank { null }
+    }
+
+    private fun kindWord(kind: String): String =
+        when (kind) {
+            "buygoods" -> "shops"
+            "paybill" -> "bills"
+            "send" -> "sending"
+            "withdraw" -> "cash"
+            "airtime" -> "airtime"
+            else -> kind.replace('_', ' ')
+        }
 
     // --- reconciling with the record ------------------------------------------------------
 

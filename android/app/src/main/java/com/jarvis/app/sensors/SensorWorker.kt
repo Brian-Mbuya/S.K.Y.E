@@ -734,6 +734,15 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         episodes: List<com.jarvis.app.brain.Episode>,
     ) {
         val store = container.sensors
+        // His answers to the Dell's readings go back to it: its next readings are made with them (learned.py).
+        runCatching {
+            val owed = container.labels.dellBound().take(200)
+            if (owed.isNotEmpty()) {
+                val zone = java.time.ZoneId.systemDefault()
+                api.putLabels(auth, owed.map { com.jarvis.app.data.remote.LabelIn(it.messageId, it.text.take(600), it.chat.take(120), it.kind.lowercase(), it.accepted, java.time.Instant.ofEpochMilli(it.at).atZone(zone).toOffsetDateTime().toString()) })
+                container.labels.markSent(owed.map { it.messageId }.toSet())
+            }
+        }
         val last = store.brainUploadAt() ?: 0L
         if (nowMs - last < 55 * 60_000L) return
         val db = container.database

@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.brain.model_config import build_brain, load_models, resolve, unavailable_reason
 from app.config import Settings
+from app.messages import learned
 from app.models import Preference
 
 logger = logging.getLogger(__name__)
@@ -150,7 +151,7 @@ Examples (message -> kind):
 "Buy 2 get 1 free at Naivas" -> noise"""
 
 
-def _render(body: UnderstandIn) -> str:
+def _render(body: UnderstandIn, learned: str = "") -> str:
     days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     table = "\n".join(
         f"- {days[s.weekday]} {s.start}-{s.end} {s.code}" + (f" in {s.venue}" if s.venue else "")
@@ -161,7 +162,7 @@ def _render(body: UnderstandIn) -> str:
     )
     kind = "group" if body.group else "direct chat"
     return (
-        f"{PROMPT}\n\nNOW: {body.now}\nHis units: {', '.join(body.units) or '(none)'}\n"
+        f"{PROMPT}{learned}\n\nNOW: {body.now}\nHis units: {', '.join(body.units) or '(none)'}\n"
         f"His weekly timetable:\n{table or '(none)'}\n\n"
         f"Conversation: {body.conversation} ({kind})\n"
         f"Earlier lines:\n{history or '(none)'}\n\n"
@@ -461,7 +462,9 @@ async def understand(
         return {"kind": "fyi", "summary": "", "skipped": why}
 
     brain = await build_brain(session, settings)
-    messages = [{"role": "user", "content": _render(body)}]
+    # His own answers to earlier readings, nearest first (learned.py): how the Dell learns from him.
+    taught = learned.render(learned.examples(await learned.load(session, user_id), body.text))
+    messages = [{"role": "user", "content": _render(body, taught)}]
     try:
         reading, usage, cost = await brain.reason_structured(
             messages, response_model=MessageReading, role=ROLE

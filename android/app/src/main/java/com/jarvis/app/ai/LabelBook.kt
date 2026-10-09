@@ -35,6 +35,8 @@ class LabelBook(private val file: File) {
         /** Accepted: [kind] was right. Ignored: it was not. */
         val accepted: Boolean,
         val at: Long,
+        /** Given back to the Dell, which read it ([dellBound]); a phone model's label never leaves. */
+        val sent: Boolean = false,
     )
 
     @Serializable
@@ -72,6 +74,12 @@ class LabelBook(private val file: File) {
     }
 
     suspend fun labels(): List<Label> = lock.withLock { read().labels }
+
+    /** His answers to the Dell's own readings, not yet given back to it (2026-10-09: "training the p4 model"). */
+    suspend fun dellBound(): List<Label> = lock.withLock { read().labels.filter { !it.sent && it.readBy.startsWith("dell") } }
+
+    suspend fun markSent(ids: Set<String>) =
+        lock.withLock { read().let { b -> write(b.copy(labels = b.labels.map { if (it.messageId in ids) it.copy(sent = true) else it })) } }
 
     companion object {
         const val PENDING_MS = 7L * 24 * 60 * 60_000L
