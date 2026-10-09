@@ -347,6 +347,13 @@ re-litigate them:
   prediction WRONG three times running is reviewed (deterministic finding, `PredictionReviewed` in the
   event log) and goes on probation until CONFIRMED twice running — made and judged, steering nothing
   (no offers from it, no departure-habit nudge, no attendance forecast, "on probation" on the readings).
+- **His answers to offers teach (2026-10-09, dual brain M3).** Every take or decline of a day's offer is a
+  `SuggestionDecided` event (kind, hour band of three hours, kind of day: weekend / class day / free) — the
+  old three-day "not now" file only stops a re-offer the same day. `brain/OfferLearning` reads 90 days of
+  them, the old counting for less (half-life 14 days): with at least 3 answers for a kind and kind of day,
+  a band declined ≥ 70% (weighted ≥ 1.5) is not offered, and the band he takes it in is tried first ("the
+  time you usually take it"). Offer and body notices now have their own kinds in `ResponseModel`
+  (SUGGEST, BODY), so their land rates are learned like the rest.
 - **Message rules are tuned on his real notifications, replayed (2026-10-08).** Export the Dell's
   `context_events` (source notifications) to a file OUTSIDE the repo and run
   `JARVIS_CORPUS=<file> JARVIS_CORPUS_OUT=<tsv> ./gradlew testDebugUnitTest --tests '*CorpusReplayTest'`;

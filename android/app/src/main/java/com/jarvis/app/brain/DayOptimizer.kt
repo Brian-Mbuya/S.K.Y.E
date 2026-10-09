@@ -57,6 +57,8 @@ object DayOptimizer {
         val homeSince: Long? = null,
         /** The last day he trained, when known. */
         val lastGym: LocalDate? = null,
+        /** What his takes and declines taught ([OfferLearning], M3). */
+        val learned: OfferLearning.Model = OfferLearning.Model.EMPTY,
     )
 
     fun suggest(ctx: JarvisContext, windows: List<Advisor.Window> = Advisor.freeWindows(ctx), extra: Inputs = Inputs()): List<Suggestion> {
@@ -170,10 +172,16 @@ object DayOptimizer {
         // Greedy: best first, each into the best free stretch it fits, never two in one stretch's same minutes.
         val taken = mutableListOf<Pair<ZonedDateTime, ZonedDateTime>>()
         val out = mutableListOf<Suggestion>()
-        for (c in candidates.sortedByDescending { it.score }) {
-            val id = "${c.kind}:${c.tag ?: c.title}:${now.toLocalDate()}"
+        // His answers to past offers (M3): the band he takes a kind in is tried first; a band he keeps
+        // declining it in is not offered at all.
+        val dayType = OfferLearning.dayType(now.toLocalDate(), ctx.slots)
+        for (raw in candidates.sortedByDescending { it.score }) {
+            val id = "${raw.kind}:${raw.tag ?: raw.title}:${now.toLocalDate()}"
             if (id in extra.decided) continue
+            val learnedHour = extra.learned.preferredHour(raw.kind, dayType)?.takeIf { raw.preferredHour == null || raw.kind == "gym" || raw.kind == "walk" }
+            val c = if (learnedHour != null) raw.copy(preferredHour = learnedHour, afterHour = null, why = listOf(raw.why, "the time you usually take it").filter { it.isNotBlank() }.joinToString(" · ")) else raw
             val slot = place(c, free, taken, ctx.place) ?: continue
+            if (extra.learned.avoid(c.kind, dayType, slot.first.hour)) continue
             taken += slot
             out += Suggestion(id, c.kind, c.title, c.place, slot.first, slot.second, c.why, c.score)
             if (out.size >= MAX) break
