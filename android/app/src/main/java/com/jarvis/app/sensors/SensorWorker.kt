@@ -270,7 +270,20 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // The name is looked up and forgotten; the category is what is published.
         val wifi = Sensors.currentSsid(applicationContext)
         val wifiPlaces = store.places.first()
-        val sensed = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, store.spots.first(), previousPlace)
+        var sensed = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, store.spots.first(), previousPlace)
+        // None of his places, or only a public network that reaches here: ask the map what is at this point
+        // (OpenStreetMap: the gym, the library, the church), keep it as his place, and read again (2026-10-11).
+        if (fix != null && fix.accuracyM in 1..PlaceResolver.SPOT_ACCURACY_M && nowMs - fix.atMillis <= 10 * 60_000L &&
+            (sensed == null || (sensed.basis == "wifi" && sensed.place.uppercase() !in PlaceResolver.PRIVATE_NETWORKS))
+        ) {
+            runCatching {
+                com.jarvis.app.places.OsmPlaces.at(com.jarvis.app.places.OsmPlaces.near(applicationContext, fix.lat, fix.lon, nowMs), fix.lat, fix.lon, fix.accuracyM)
+            }.getOrNull()?.takeIf { poi -> sensed == null || poi.kind != sensed!!.place }?.let { poi ->
+                store.addSpot(NamedSpot(label = poi.name, lat = poi.lat, lon = poi.lon, radiusM = if (poi.kind == "CAMPUS") 150 else 60, place = poi.kind))
+                EventLog.record(db, EventType.PLACE_NAMED, poi.kind, mapOf("label" to poi.name, "via" to "openstreetmap"), at = nowMs)
+                sensed = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, store.spots.first(), previousPlace)
+            }
+        }
         // A spot passed on the way is not an arrival: it counts once held for five minutes (PlaceDwell).
         val dwell = com.jarvis.app.brain.PlaceDwell.step(previousPlace?.first, runCatching { store.pendingPlace.first() }.getOrNull(), sensed, nowMs)
         runCatching { store.setPendingPlace(dwell.pending) }
