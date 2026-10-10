@@ -151,6 +151,20 @@
             android:foregroundServiceType="mediaPlayback" />
 
         <!-- Keeps the Oraimo link — and with it Jarvis's process — alive (2026-09-23). -->
+        <!-- Jarvis's hands: press, type, scroll, read the screen, on his word (2026-10-11). -->
+        <service
+            android:name=".control.HandsService"
+            android:exported="false"
+            android:label="Jarvis"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/hands_service" />
+        </service>
+
         <!-- Listens for "Jarvis" while he is using the phone or it charges (2026-10-11). -->
         <service
             android:name=".voice.VoiceService"

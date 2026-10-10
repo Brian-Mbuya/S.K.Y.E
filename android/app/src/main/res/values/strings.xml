@@ -5,4 +5,5 @@
     <string name="shortcut_next">"What's next"</string>
     <string name="shortcut_tell">Tell Jarvis</string>
     <string name="tile_label">Jarvis</string>
+    <string name="hands_description">Lets Jarvis press, type, scroll and read the screen when you ask him to (“go back”, “tap send”, “read the screen”). He does nothing on his own, and nothing on the screen is kept or sent anywhere.</string>
 </resources>

@@ -47,6 +47,24 @@ sealed interface Command {
     /** "pause music", "next song". */
     data class Media(val key: String) : Command { override val tier = CommandTier.DEVICE }
 
+    /** "go back", "home screen", "lock the phone", "take a screenshot" — the phone's own buttons (2026-10-11). */
+    data class Phone(val key: String) : Command { override val tier = CommandTier.DEVICE }
+
+    /** "tap send" — press what is labelled so on the screen. */
+    data class Tap(val label: String) : Command { override val tier = CommandTier.DEVICE }
+
+    /** "type I'm on my way" — into the field with the cursor, as he said it. */
+    data class Type(val text: String) : Command { override val tier = CommandTier.DEVICE }
+
+    /** "scroll down". */
+    data class Scroll(val down: Boolean) : Command { override val tier = CommandTier.DEVICE }
+
+    /** "what's on my screen" — read only, and someone else's words. */
+    data object ReadScreen : Command { override val tier = CommandTier.READ }
+
+    /** "reply to Kevin: on my way" — through the chat's own reply box, always on his yes. */
+    data class Reply(val who: String, val text: String) : Command { override val tier = CommandTier.WRITE }
+
     /** Anything else: the capture parser's (a reminder, a deadline, a task, a removal). */
     data class Capture(val text: String) : Command { override val tier = CommandTier.WRITE }
 }
@@ -85,6 +103,32 @@ object Commands {
             Regex("""^(?:previous|last|back)\s+(?:song|track)$""") to "previous",
         )
 
+    private val PHONE =
+        listOf(
+            Regex("""^(?:go\s+)?back$""") to "back",
+            Regex("""^(?:go\s+to\s+(?:the\s+)?)?home\s*screen$|^press\s+home$""") to "home",
+            Regex("""^(?:show\s+)?(?:recent\s+apps|recents|app\s+switcher)$""") to "recents",
+            Regex("""^(?:show|open|pull\s+down)\s+(?:the\s+|my\s+)?notifications$""") to "notifications",
+            Regex("""^(?:open\s+|show\s+)?quick\s+settings$""") to "quick_settings",
+            Regex("""^lock\s+(?:the\s+|my\s+)?(?:phone|screen)$|^lock\s+it$""") to "lock",
+            Regex("""^(?:take\s+)?(?:a\s+)?screenshot(?:\s+(?:this|that|it))?$""") to "screenshot",
+        )
+    private val TAP = Regex("""^(?:tap|press|click|hit)\s+(?:on\s+)?(?:the\s+)?(.+?)(?:\s+button)?$""")
+    private val TYPE = Regex("""^type\s+(.+)$""", RegexOption.IGNORE_CASE)
+    private val SCROLL = Regex("""^scroll(?:\s+(down|up))?$""")
+    private val READ_SCREEN = Regex("""^(?:read|what'?s\s+on|what\s+is\s+on)\s+(?:the\s+|my\s+|this\s+)?screen\??$|^read\s+(?:this|it)(?:\s+out)?(?:\s+to\s+me)?$""")
+    private val REPLY_SAID =
+        listOf(
+            Regex("""^(?:reply|respond|answer)\s+(?:to\s+)?(.+?)\s*[:,]\s*(.+)$""", RegexOption.IGNORE_CASE),
+            Regex("""^(?:reply|respond)\s+(?:to\s+)?(.+?)\s+(?:saying|that)\s+(.+)$""", RegexOption.IGNORE_CASE),
+            Regex("""^(?:tell|text|message)\s+(.+?)\s*(?:[:,]|\s+that|\s+saying)\s*(.+)$""", RegexOption.IGNORE_CASE),
+        )
+    private val PRONOUNS = setOf("me", "us", "him", "her", "them", "it", "you")
+    private val REPLY_BARE = Regex("""^(?:reply|respond)\s+to\s+(.+)$""", RegexOption.IGNORE_CASE)
+
+    /** The line as he wrote it, less "Jarvis," and a closing "please": the words to type or send keep their case. */
+    private fun said(line: String): String = line.trim().replace(Regex(FILLER.pattern, RegexOption.IGNORE_CASE), "").trim()
+
     fun normalize(line: String): String = line.trim().lowercase().replace(FILLER, "").replace(TRAILING, "").replace(Regex("""\s+"""), " ").trim()
 
     fun parse(line: String): Command {
@@ -105,6 +149,17 @@ object Commands {
         if (GYM_START.matches(s)) return Command.Gym(start = true)
         if (GYM_STOP.matches(s)) return Command.Gym(start = false)
         if (FIND_WATCH.matches(s)) return Command.FindWatch
+        // Words he dictates are his, times and all: read before a time can make them a reminder.
+        if (!s.startsWith("remind")) {
+            val raw = said(line)
+            TYPE.matchEntire(raw)?.let { return Command.Type(it.groupValues[1].trim()) }
+            // "tell me that story" is a question, not a message to someone called "me".
+            for (re in REPLY_SAID) re.matchEntire(raw)?.takeIf { it.groupValues[1].trim().lowercase() !in PRONOUNS }?.let { m -> return Command.Reply(m.groupValues[1].trim(), m.groupValues[2].trim()) }
+            REPLY_BARE.matchEntire(raw)?.let { return Command.Reply(it.groupValues[1].trim(), "") }
+        }
+        for ((re, key) in PHONE) if (re.matches(s)) return Command.Phone(key)
+        SCROLL.matchEntire(s)?.let { return Command.Scroll(it.groupValues[1] != "up") }
+        if (READ_SCREEN.matches(s)) return Command.ReadScreen
         for ((re, key) in MEDIA) if (re.matches(s)) return Command.Media(key)
         // A date or a time makes it something to remember, not something to do now.
         if (!HAS_TIME.containsMatchIn(s)) {
@@ -117,6 +172,7 @@ object Commands {
                 // "start the timer" and "start gym" are handled above; a bare "start" is nothing.
                 if (q.isNotBlank() && q !in setOf("timer", "gym", "workout")) return Command.OpenApp(q)
             }
+            TAP.matchEntire(s)?.let { m -> m.groupValues[1].trim().takeIf { it.isNotBlank() }?.let { return Command.Tap(it) } }
         }
         return Command.Capture(line.trim())
     }
@@ -139,11 +195,18 @@ object Commands {
                     is Command.Navigate -> { put("command", JsonPrimitive("navigate")); put("place", JsonPrimitive(c.place)) }
                     is Command.Media -> { put("command", JsonPrimitive("media")); put("key", JsonPrimitive(c.key)) }
                     is Command.Capture -> { put("command", JsonPrimitive("capture")); put("text", JsonPrimitive(c.text)) }
+                    is Command.Phone -> { put("command", JsonPrimitive("phone")); put("key", JsonPrimitive(c.key)) }
+                    is Command.Tap -> { put("command", JsonPrimitive("tap")); put("label", JsonPrimitive(c.label)) }
+                    is Command.Type -> { put("command", JsonPrimitive("type_text")); put("text", JsonPrimitive(c.text)) }
+                    is Command.Scroll -> { put("command", JsonPrimitive("scroll")); put("direction", JsonPrimitive(if (c.down) "down" else "up")) }
+                    Command.ReadScreen -> put("command", JsonPrimitive("read_screen"))
+                    is Command.Reply -> { put("command", JsonPrimitive("reply")); put("who", JsonPrimitive(c.who)); put("text", JsonPrimitive(c.text)) }
                 }
             },
         )
 
     private val MEDIA_KEYS = setOf("pause", "play", "next", "previous")
+    val PHONE_KEYS = setOf("back", "home", "recents", "notifications", "quick_settings", "lock", "screenshot")
 
     /**
      * A command from structured JSON — a model's output, say. Anything outside
@@ -166,6 +229,12 @@ object Commands {
             "navigate" -> str("place")?.take(60)?.let { Command.Navigate(it) }
             "media" -> str("key")?.takeIf { it in MEDIA_KEYS }?.let { Command.Media(it) }
             "capture" -> str("text")?.take(500)?.let { Command.Capture(it) }
+            "phone" -> str("key")?.takeIf { it in PHONE_KEYS }?.let { Command.Phone(it) }
+            "tap" -> str("label")?.take(60)?.let { Command.Tap(it) }
+            "type_text" -> str("text")?.take(500)?.let { Command.Type(it) }
+            "scroll" -> str("direction")?.takeIf { it == "down" || it == "up" }?.let { Command.Scroll(it == "down") }
+            "read_screen" -> Command.ReadScreen
+            "reply" -> str("who")?.take(60)?.let { Command.Reply(it, ((o["text"] as? JsonPrimitive)?.contentOrNull ?: "").take(500)) }
             else -> null
         }
     }

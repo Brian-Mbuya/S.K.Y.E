@@ -301,6 +301,15 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                         com.jarvis.app.voice.VoiceService.setEnabled(context, wakes)
                     }
                 }
+                // App control (2026-10-11): the phone's Accessibility switch is his; this row opens it.
+                val hands = remember(grantList) { com.jarvis.app.control.HandsService.enabled(context) }
+                ToggleRow(
+                    "App control",
+                    if (hands) "On: “go back”, “tap send”, “type …”, “scroll down”, “read the screen”, “reply to Kevin: …” (asked before sending)" else "Off: opens Accessibility; choose Jarvis and turn it on",
+                    hands,
+                ) {
+                    runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
             }
 
             // --- places ----------------------------------------------------------------
