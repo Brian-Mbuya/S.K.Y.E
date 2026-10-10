@@ -1024,6 +1024,17 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             val nowMs = System.currentTimeMillis()
             container.sensors.setManualPlace(place, nowMs)
             EventLog.record(container.database, EventType.PLACE_CHANGED, place, mapOf("via" to "him"), at = nowMs)
+            // His word with a sharp fix teaches where that place is, so next time the phone knows it untold
+            // (2026-10-10: "tried adding gym to places but it remained at campus").
+            runCatching {
+                val fix = com.jarvis.app.sensors.Sensors.freshLocation(container.appContext) ?: ctx?.fix
+                val spots = container.sensors.spots.first()
+                if (fix != null && fix.accuracyM in 1..60 && nowMs - fix.atMillis <= 10 * 60_000L &&
+                    spots.none { it.place.equals(place, ignoreCase = true) && com.jarvis.app.sensors.Geo.distanceM(fix.lat, fix.lon, it.lat, it.lon) <= it.radiusM + 50 }
+                ) {
+                    container.sensors.addSpot(NamedSpot(label = "${place.lowercase().replace('_', ' ')} · you said", lat = fix.lat, lon = fix.lon, radiusM = 80, place = place))
+                }
+            }
             SensorWorker.enqueue(container.appContext)
             readAndRender(ZonedDateTime.now())
         }

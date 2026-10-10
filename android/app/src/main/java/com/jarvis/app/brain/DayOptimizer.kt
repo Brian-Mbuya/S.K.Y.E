@@ -141,9 +141,14 @@ object DayOptimizer {
         // "still no gym today"), at the hour his record says, else late afternoon. Never on a day his rules
         // keep free of it, never where the place forbids it. A tap puts it in; nothing is put in without one.
         val gym = ctx.gymHabit
-        val noGymToday = ctx.routine.dayRules[now.dayOfWeek]?.noGym == true || ctx.routineToday.any { it.key == "gym" }
+        // Not on a day his rules keep free of it, not over a gym block, and not while he is at the gym already
+        // (2026-10-10 simulation: ten minutes into his session, "Gym" was offered).
+        val noGymToday = ctx.routine.dayRules[now.dayOfWeek]?.noGym == true || ctx.routineToday.any { it.key == "gym" } || PlaceCapabilities.samePlace(ctx.place, "GYM")
         val sinceGym = extra.lastGym?.let { java.time.temporal.ChronoUnit.DAYS.between(it, now.toLocalDate()) }
-        if (!noGymToday && (sinceGym == null || sinceGym >= 2) && ctx.situation?.forbids(Doing.GYM) != true) {
+        // The offer is a trip to the gym: what matters is that nothing holds him (a class, church), not whether his
+        // current place "allows" gym — home never does, so until 2026-10-10 the gym was never offered from home,
+        // the only place he decides from ("five days, no mention of it").
+        if (!noGymToday && (sinceGym == null || sinceGym >= 2) && ctx.situation?.occupiedBy == null) {
             val rate = gym?.let { it.started.toDouble() / it.decided.coerceAtLeast(1) } ?: 0.0
             val mins = (gym?.durationMinutes?.toLong() ?: 60L).coerceIn(40L, 90L)
             val why =
@@ -157,7 +162,14 @@ object DayOptimizer {
                     "it is usually what you do next".takeIf { "GYM" in usually },
                 ).joinToString(" · ")
             val score = 0.5 + rate * 0.2 + (if ("GYM" in usually) 0.2 else 0.0)
-            candidates += Candidate("gym", "Gym", "GYM", mins, score, why, null, afterHour = 15, preferredHour = gym?.usualWindow?.first?.hour ?: gym?.bestHour ?: 17)
+            // His gym's hours that day, as he wrote them in How I Live (2026-10-10: "9am to 1pm on Saturdays, yet I'm
+            // recommended 5pm"): the offer falls inside them or is not made. Else his own hour, else late afternoon.
+            val open = ctx.routine.gymOpen[now.dayOfWeek]
+            val learned = gym?.usualWindow?.first?.hour ?: gym?.bestHour
+            candidates +=
+                if (open != null) Candidate("gym", "Gym", "GYM", mins, score, why, null, preferredHour = learned?.takeIf { it in open.first.hour until open.second.hour }, within = open)
+                // No hours of his: an afternoon, and over by 20:00 — never "Gym 21:15" (2026-10-10 simulation).
+                else Candidate("gym", "Gym", "GYM", mins, score, why, null, afterHour = 15, preferredHour = learned ?: 17, within = java.time.LocalTime.of(6, 0) to java.time.LocalTime.of(20, 0))
         }
 
         // 3. Out of the house: home most of the day, or few steps by the afternoon, and dry — a walk.
@@ -213,13 +225,21 @@ object DayOptimizer {
         val tag: String?,
         val afterHour: Int? = null,
         val preferredHour: Int? = null,
+        /** Hours it must fall within, when the place keeps hours (the gym on a Saturday, 09:00–13:00). */
+        val within: Pair<java.time.LocalTime, java.time.LocalTime>? = null,
     )
 
     /** The slot for [c]: in the first free stretch it fits (or its preferred hour), clear of what is already taken. */
     private fun place(c: Candidate, free: List<Advisor.Window>, taken: List<Pair<ZonedDateTime, ZonedDateTime>>, here: String?): Pair<ZonedDateTime, ZonedDateTime>? {
         // Going somewhere costs the walk there: a library sitting starts a quarter of an hour into the stretch.
         val lead = if (c.place != null && !PlaceCapabilities.samePlace(c.place, here)) 15L else 0L
-        for (w in free) {
+        for (w0 in free) {
+            val w =
+                c.within?.let { (a, b) ->
+                    val day = w0.start.toLocalDate()
+                    Advisor.Window(maxOf(w0.start, day.atTime(a).atZone(w0.start.zone)), minOf(w0.end, day.atTime(b).atZone(w0.start.zone)))
+                } ?: w0
+            if (!w.end.isAfter(w.start)) continue
             var start = w.start.plusMinutes(lead)
             c.afterHour?.let { h -> if (start.hour < h) start = start.toLocalDate().atTime(h, 0).atZone(start.zone) }
             c.preferredHour?.let { h ->
@@ -288,6 +308,19 @@ object DayOptimizer {
      */
     fun live(picks: List<Pick>, nowMs: Long, place: String?): List<Pick> =
         picks.filter { p -> nowMs < p.endMs && !(p.kind == "place" && PlaceCapabilities.samePlace(p.place, place)) }
+
+    /**
+     * The reminder made when he took [p] (its words, at its start — InterventionNotifier): one thing, said once.
+     * Until 2026-10-10 the day showed both, "Gym · gym" and "Gym", and kept the reminder after he had been.
+     */
+    fun madeFor(r: com.jarvis.app.data.local.ReminderEventEntity, title: String, startMs: Long): Boolean =
+        r.kind == "reminder" && kotlin.math.abs(r.fireAt - startMs) < 60_000L &&
+            com.jarvis.app.notifications.LocalReminders.displayTitle(r.title).substringBefore(" · ").equals(title, ignoreCase = true)
+
+    /** Reminders still ahead for a taken offer that is over — done, or he is already there. */
+    fun orphans(reminders: List<com.jarvis.app.data.local.ReminderEventEntity>, taken: List<Pick>, live: List<RoutineItem>, nowMs: Long): List<com.jarvis.app.data.local.ReminderEventEntity> =
+        taken.filter { p -> live.none { it.key.startsWith("pick:${p.kind}:") && it.title == p.title } }
+            .flatMap { p -> reminders.filter { r -> r.fireAt > nowMs && madeFor(r, p.title, p.startMs) } }
 
     /** Today's taken suggestions as plan blocks, at the time he took them for. */
     fun asItems(picks: List<Pick>, zone: java.time.ZoneId): List<RoutineItem> =

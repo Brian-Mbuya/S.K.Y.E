@@ -482,6 +482,17 @@ object RoutineSeeds {
 
     const val KEY_2026_10_07 = "stated_2026_10_07"
 
+    const val KEY_2026_10_10 = "stated_2026_10_10"
+
+    /**
+     * What he said on 2026-10-10: "I only revise at the library". Revision is planned there (a trip, said with
+     * its leave time), never as "revise" while he sits at home. Applied once; a place he sets himself stands.
+     */
+    fun stated20261010(routine: Routine): Routine? {
+        if (!routine.enabled || routine.places.containsKey("revision")) return null
+        return routine.copy(places = routine.places + ("revision" to "LIBRARY"))
+    }
+
     /** His days, as his repair notes put them (2026-10-07): Friday no gym and no early wake; Saturday and Sunday no 05:00 wake; no study on Saturday night. */
     val DAY_RULES =
         mapOf(

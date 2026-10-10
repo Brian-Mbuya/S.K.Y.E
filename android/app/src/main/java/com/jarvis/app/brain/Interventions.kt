@@ -275,6 +275,36 @@ object InterventionEngine {
      * Only the gym nudges for now; the softer blocks (meals, wind-down) stay
      * quiet on the timeline.
      */
+    /**
+     * A block of his day that happens somewhere else — revision at the library, a gym he took — said as a trip
+     * while he is not there (2026-10-10: "I'm at home, it's saying revise; I only revise at the library"): where,
+     * and when to leave, once, from 30 minutes before. Nothing once he is there.
+     */
+    fun forTrip(item: com.jarvis.app.sensors.RoutineItem, place: String?, now: ZonedDateTime, leaveAt: ZonedDateTime): Intervention? {
+        val where = item.place ?: return null
+        if (PlaceCapabilities.samePlace(where, place)) return null
+        if (now.isBefore(item.start.minusMinutes(30)) || now.isAfter(item.start.plusMinutes(10))) return null
+        val name = where.lowercase().replace('_', ' ')
+        val title = item.title.substringBefore(" — ").removeSuffix(" at the $name")
+        val leave = if (leaveAt.isAfter(now)) "Leave by ${leaveAt.format(CLOCK)}" else "Leave now"
+        return Intervention(
+            id = "trip:${item.key}:${item.start.toLocalDate()}",
+            type = Intervention.TYPE_ROUTINE,
+            eventId = item.key,
+            status = "DUE",
+            level = 1,
+            urgency = Urgency.NORMAL,
+            title = "$title at the $name, ${item.start.format(CLOCK)}",
+            body = "$leave${place?.let { " — you're at ${it.lowercase().replace('_', ' ')}" } ?: ""}.",
+            startsAt = item.start,
+            leaveAt = leaveAt,
+            destination = where,
+            currentPlace = place,
+            actions = listOf(InterventionAction.DISMISS),
+            outcome = null,
+        )
+    }
+
     fun forRoutine(item: com.jarvis.app.sensors.RoutineItem, place: String?, now: ZonedDateTime, started: Boolean, finished: Boolean = false): Intervention? {
         if (item.key != "gym") return null
         val start = item.start
@@ -481,7 +511,8 @@ object InterventionEngine {
             eventId = s.kind,
             status = "OFFERED",
             level = 1,
-            urgency = Urgency.LOW,
+            // The gym is his core habit (2026-10-10: "five days, no mention of it"): said out loud, once. The rest stay cards.
+            urgency = if (s.kind == "gym") Urgency.NORMAL else Urgency.LOW,
             title = listOfNotNull(free, s.title).joinToString(" · "),
             body = "${s.title}$where ${s.start.format(CLOCK)}–${s.end.format(CLOCK)} · ${s.why}",
             startsAt = s.start,

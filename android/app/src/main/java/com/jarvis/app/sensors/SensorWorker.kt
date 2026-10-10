@@ -98,6 +98,13 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // --- decide, here, from the one context ------------------------------------
         val zoned = ZonedDateTime.now()
         val ctx = container.context.build(zoned, FreshSignals(battery = reading, drainPctPerHour = drain, place = sensed.place, screenOn = screenOn, screenOnMinutes = screenOnMinutes))
+        // A taken offer that is over (the gym done, the library reached) takes its reminder with it (2026-10-10).
+        runCatching {
+            val taken = com.jarvis.app.brain.DayOptimizer.picks(applicationContext, zoned.toLocalDate())
+            for (r in com.jarvis.app.brain.DayOptimizer.orphans(ctx.reminders, taken, ctx.routineToday, nowMs)) {
+                com.jarvis.app.notifications.LocalReminders.remove(container, applicationContext, r)
+            }
+        }
         val situation = ctx.situation()
         val inClass = surfaces(container, ctx, zoned, nowMs)
         val policy = policy(container, ctx, zoned, nowMs)
@@ -183,6 +190,12 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     mapOf("changed" to "gym paused; sleep need 6 h; wake from his alarms, classes and real mornings; bedtime and wind-down follow it"),
                     outcome = "adjusted", at = nowMs,
                 )
+            }
+            val routineLib = store.routine.first()
+            if (!prefs.getBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_10_10, false) && routineLib.enabled) {
+                com.jarvis.app.sensors.RoutineSeeds.stated20261010(routineLib)?.let { store.setRoutineJson(it.toJson()) }
+                prefs.edit().putBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_10_10, true).apply()
+                EventLog.record(container.database, EventType.RHYTHM_ADJUST, "seed:2026-10-10", mapOf("changed" to "revision at the library (his word)"), outcome = "adjusted", at = nowMs)
             }
             // His chats read again with the 2026-10-01 rules, once: what slipped and is still ahead lands now.
             if (!prefs.getBoolean(CHAT_REREAD_KEY, false)) {

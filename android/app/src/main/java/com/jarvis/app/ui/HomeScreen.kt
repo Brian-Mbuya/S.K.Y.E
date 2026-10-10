@@ -310,6 +310,17 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
             dismissButton = { TextButton(onClick = { where = false; onOpenSettings() }) { Text("Add a place", color = JarvisColors.Accent) } },
         )
     }
+    // A tap on a task is a question, not a tick (2026-10-10: "any accidental hit and it's marked as completed").
+    var confirming by remember { mutableStateOf<String?>(null) }
+    confirming?.let { id ->
+        val title = (state.today + state.coursework).firstOrNull { it.id == id }?.title ?: "this"
+        HudDialog(
+            title = "Done: $title?",
+            body = "Only if it's really done — a tap by mistake changes nothing.",
+            confirm = "Done" to { vm.completeTask(id); confirming = null },
+            dismiss = "Not yet" to { confirming = null },
+        )
+    }
     // A "maybe" (an event read off a group): add it, or not.
     var maybe by remember { mutableStateOf<Row?>(null) }
     maybe?.let { row ->
@@ -337,7 +348,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 dismiss = { vm.dismiss(it) },
                 namePlace = { ssid, place -> vm.namePlace(ssid, place) },
                 declinePlace = { vm.declinePlace(it) },
-                tick = { vm.completeTask(it) },
+                tick = { confirming = it },
                 hold = { r ->
                     when {
                         r.id.startsWith("suggest:") -> vm.declineSuggestion(r)

@@ -20,7 +20,7 @@ object CheckIns {
     /** How long after a task's due it is still asked about. */
     const val TASK_WINDOW_MS = 2L * 24 * 60 * 60_000L
 
-    fun cards(now: ZonedDateTime, today: List<RoutineItem>, due: Map<String, Long>, answered: Set<String>): List<Intervention> {
+    fun cards(now: ZonedDateTime, today: List<RoutineItem>, due: Map<String, Long>, answered: Set<String>, overdue: Map<String, Long> = emptyMap()): List<Intervention> {
         val nowMs = now.toInstant().toEpochMilli()
         val date = now.toLocalDate()
         val out = mutableListOf<Intervention>()
@@ -31,6 +31,14 @@ object CheckIns {
             val id = "$PREFIX${h.key}:$date"
             if (id in answered) continue
             out += card(id, "Did you ${h.title.replaceFirstChar { it.lowercase() }}?", "It was planned for %02d:%02d.".format(h.start.hour, h.start.minute), h.key)
+        }
+        // Coursework whose due date has passed and is still open: only he knows if it went in — asked once a day, a card.
+        for ((title, dueMs) in overdue) {
+            if (nowMs < dueMs || title in due) continue
+            val id = "${PREFIX}task:$title:$date"
+            if (id in answered) continue
+            val at = Instant.ofEpochMilli(dueMs).atZone(now.zone)
+            out += card(id, "Done: $title?", "It was due ${at.dayOfMonth} ${at.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }}. Done takes it off; Not yet keeps it open.", title)
         }
         for ((title, dueMs) in due) {
             if (nowMs < dueMs || nowMs - dueMs > TASK_WINDOW_MS) continue

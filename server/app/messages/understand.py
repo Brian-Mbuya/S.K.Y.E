@@ -350,10 +350,16 @@ def checked(
         # mother as COSC 435 being on. Without his timetable there is nothing to check.
         number = (unit or "").split(" ")[-1]
         hours = {_time(m.group(0), lenient=True) for m in _CLOCK.finditer(text)}
-        its_hour = any(_unit(s.code, units) == unit and s.start in hours for s in timetable or [])
+        # "The 4pm one" names a class only where classes are talked about: in a direct chat a
+        # time is a plan, not a unit (2026-10-10: a friend's "Its from 4:00pm" became COSC 464).
+        its_hour = group is not False and any(
+            _unit(s.code, units) == unit and s.start in hours for s in timetable or []
+        )
         named = number in f"{text} {earlier}" or its_hour or not timetable
         if kind in ("confirm", "cancel", "move", "venue") and not named:
             kind = "fyi"
+        if not named:
+            unit = None
     if kind in ("confirm", "cancel", "move", "venue") and unit is None:
         kind = "fyi"
     if kind in ("confirm", "cancel", "move", "venue") and timetable and day is not None:

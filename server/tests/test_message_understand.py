@@ -264,6 +264,11 @@ def test_a_class_nobody_named_is_not_his_business() -> None:
     assert named["kind"] == "confirm"
     # "the 4pm one" is the class at 16:00 on his timetable.
     assert checked(reading, UNITS, table, text="the 4pm one iko")["kind"] == "confirm"
+    # In a direct chat a time is a plan, not a class (2026-10-10: "Its from 4:00pm" was 464).
+    friend = MessageReading(kind="fyi", summary="COSC 464 at 4pm today", unit="COSC 464")
+    plan = checked(friend, UNITS, table, text="Its from 4:00pm", group=False)
+    assert plan["unit"] is None
+    assert checked(reading, UNITS, table, text="the 4pm one iko", group=False)["kind"] == "fyi"
 
 
 def test_a_reading_its_line_does_not_back_is_marked_unsure() -> None:

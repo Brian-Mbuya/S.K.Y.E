@@ -96,6 +96,32 @@ class DaySimulationTest {
         )
 
     @Test
+    fun `saturday 10 october as he lived it - campus, the gym, home - gym in his hours, the visit counted, revision a trip`() =
+        simulate(
+            Day(
+                "saturday-gym", LocalDate.of(2026, 10, 10),
+                listOf("00:00" to "HOME", "10:37" to "CAMPUS", "10:50" to "GYM", "11:58" to "CAMPUS", "12:17" to "HOME"),
+                weather = { t -> wx(t.minusMinutes(20), "partly cloudy", 10) },
+            ),
+        ) { _, trace ->
+            // 2026-10-10, Brian: "gym was stated in How I Live 9am to 1pm on Saturdays yet I'm recommended 5pm"; "I was at the
+            // gym, yet it didn't register it"; "I'm at home, it's saying revise — I only revise at the library".
+            val gymOutside = trace.filter { k -> k.offers.any { it.startsWith("gym ") && !it.endsWith("in-hours") } }
+            val counted = trace.any { it.time.hour == 11 && it.time.minute >= 15 && it.notices.any { n -> n.contains("At the gym") || n.contains("Gym done") } }
+            val gymAfter = trace.filter { it.time.hour >= 12 }.filter { k -> k.offers.any { it.startsWith("gym ") } }
+            val reviseHome = trace.filter { it.place == "HOME" && it.line.contains("NOW Revision") && !it.notices.any { n -> n.contains("at the library") } }
+            // And offered at all, from home, in its hours: it never was, because home "does not allow gym".
+            val offeredFromHome = trace.any { it.place == "HOME" && it.time.hour in 7..10 && it.offers.any { o -> o.startsWith("gym ") } }
+            listOfNotNull(
+                "the gym was never offered from home in its hours".takeIf { !offeredFromHome },
+                gymOutside.firstOrNull()?.let { "%02d:%02d gym offered outside his Saturday hours: ${it.offers}".format(it.time.hour, it.time.minute) },
+                "the gym visit was never noticed".takeIf { !counted },
+                gymAfter.firstOrNull()?.let { "%02d:%02d gym still offered after he went: ${it.offers}".format(it.time.hour, it.time.minute) },
+                reviseHome.firstOrNull()?.let { "%02d:%02d told to revise at home, not sent to the library".format(it.time.hour, it.time.minute) },
+            ).joinToString("; ").ifBlank { null }
+        }
+
+    @Test
     fun `sunday - church in the morning`() =
         simulate(Day("sunday", LocalDate.of(2026, 10, 11), listOf("00:00" to "HOME", "09:50" to "CHURCH", "13:10" to "HOME")))
 
@@ -106,7 +132,7 @@ class DaySimulationTest {
     private fun wx(at: ZonedDateTime, now: String, rain: Int) = Weather(at.toInstant().toEpochMilli(), 21.0, now, 15.0, 26.0, rain, rain, 15.0, 26.0, 20)
 
     /** What the screen showed at one tick, for the trace and the day's own checks. */
-    private data class Tick(val time: ZonedDateTime, val place: String, val line: String, val notices: List<String>)
+    private data class Tick(val time: ZonedDateTime, val place: String, val line: String, val notices: List<String>, val offers: List<String> = emptyList())
 
     private fun simulate(day: Day, check: (Day, List<Tick>) -> String? = { _, _ -> null }) = runBlocking {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
@@ -114,7 +140,11 @@ class DaySimulationTest {
         val db = c.database
         fun at(hm: String) = day.date.atTime(java.time.LocalTime.parse(hm)).atZone(zone)
         fun placeAt(t: ZonedDateTime) = day.places.last { !at(it.first).isAfter(t) }.second
-        val routine = Routine(enabled = true).let { RoutineSeeds.stated20261001(it) ?: it }.let { RoutineSeeds.stated20261007(it) ?: it }
+        // His routine as it is stored on his phone: the week he stated (church, Rotaract, the gym's Saturday 09–13),
+        // the 10-01 and 10-07 words, and "I only revise at the library" (10-10).
+        val routine =
+            Routine(enabled = true).let { RoutineSeeds.stated(it) ?: it }.let { RoutineSeeds.stated20261001(it) ?: it }
+                .let { RoutineSeeds.stated20261007(it) ?: it }.let { RoutineSeeds.stated20261010(it) ?: it }
         c.sensors.setRoutineJson(routine.toJson())
         db.academicDao().replaceAll(slots.map { CachedCourse(it.courseId, it.courseCode, it.courseCode, "Y4S1", null) }.distinctBy { it.id }, slots, emptyList())
         db.taskDao().put(listOf(CachedTask("t1", "COSC 434 — CAT (group project)", "", "pending", 0)))
@@ -214,7 +244,13 @@ class DaySimulationTest {
             val line =
                 "NOW ${now?.let { "${it.title} ${it.start.toLocalTime()}–${it.end?.toLocalTime()}" } ?: "—"} · NEXT $next · CLASS ${ctx.nextClass?.let { "${it.code} ${it.state} leave ${it.leaveAt.toLocalTime()}" } ?: "—"}" +
                     " · OFFERS ${ctx.suggestions.joinToString(", ") { "${it.title} ${it.start.toLocalTime()}" }.ifEmpty { "—" }}"
-            trace += Tick(t, place, line, ctx.interventions.map { "${it.type} ${it.title} · ${it.body}" })
+            val open = ctx.routine.gymOpen[t.dayOfWeek]
+            val offers =
+                ctx.suggestions.map { s ->
+                    val inHours = open == null || (!s.start.toLocalTime().isBefore(open.first) && !s.end.toLocalTime().isAfter(open.second))
+                    "${s.kind} ${s.start.toLocalTime()}" + if (inHours) " in-hours" else ""
+                }
+            trace += Tick(t, place, line, ctx.interventions.map { "${it.type} ${it.title} · ${it.body}" }, offers)
             t = t.plusMinutes(15)
         }
         check(day, trace)?.let { breaches += it }
