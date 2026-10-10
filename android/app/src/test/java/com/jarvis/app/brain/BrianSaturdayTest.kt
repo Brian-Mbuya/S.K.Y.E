@@ -158,4 +158,18 @@ class BrianSaturdayTest {
         assertNull(ChatRead.plan(line("It was at 9am", group = false), units, at(11, 45)))
         assertNull(ChatRead.plan(line("It's 150 bob", group = false), units, at(11, 45)))
     }
+
+    @Test
+    fun `the plan card is a plan with that person - never a class, never "check the group", never renamed`() {
+        val row =
+            com.jarvis.app.data.local.ScheduleChangeRow(
+                id = 44, unit = "With @michelle.kobe", kind = ScheduleChange.Kind.EVENT.name, date = "2026-10-10", time = "16:00", venue = null,
+                source = "@michelle.kobe · @michelle.kobe", excerpt = "Its from 4:00pm", confidence = 0.5, status = "proposed", createdAt = ms(13, 47), decidedAt = null,
+            )
+        val card = InterventionEngine.forChange(row, at(14))
+        assertEquals("With @michelle.kobe · today 16:00?", card.title)
+        assertEquals("@michelle.kobe: “Its from 4:00pm” — add it to your day?", card.body)
+        assertTrue(!Consequence.namedForChat(row))
+        assertTrue(Consequence.fromDirectChat(row))
+    }
 }
