@@ -81,6 +81,9 @@ object Voice {
         main.post { runCatching { tts?.stop() } }
     }
 
+    /** Is he being spoken to now, or about to be? (The wake word waits: Jarvis must not wake himself.) */
+    fun speaking(): Boolean = pending.isNotEmpty() || runCatching { tts?.isSpeaking == true }.getOrDefault(false)
+
     /** British English, as the films have it — the best offline voice the phone has for it; its own language otherwise. */
     private fun configure(t: TextToSpeech) {
         runCatching {

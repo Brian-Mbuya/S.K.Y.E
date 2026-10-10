@@ -62,6 +62,14 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
+    <!-- Hands free (2026-10-11): "Jarvis" heard on the phone, then the phone's recogniser hears the ask. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
     <!-- "Uninstall" from the launcher's app menu. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- A swipe down on the home screen pulls the notification shade, as on any
@@ -143,6 +151,12 @@
             android:foregroundServiceType="mediaPlayback" />
 
         <!-- Keeps the Oraimo link — and with it Jarvis's process — alive (2026-09-23). -->
+        <!-- Listens for "Jarvis" while he is using the phone or it charges (2026-10-11). -->
+        <service
+            android:name=".voice.VoiceService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
         <service
             android:name=".watch.WatchLinkService"
             android:exported="false"

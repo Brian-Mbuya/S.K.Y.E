@@ -210,6 +210,11 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
         }
     }
 
+    // Hands free: the mic may be taken only while he is using the phone, so HOME (re)starts the listening.
+    LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { com.jarvis.app.voice.VoiceService.sync(context) }
+    }
+
     // --- voice: heard through the system's listening sheet, the reply spoken back -----------
     var spoken by remember { mutableStateOf(false) }
     var heardAt by remember { mutableLongStateOf(0L) }
