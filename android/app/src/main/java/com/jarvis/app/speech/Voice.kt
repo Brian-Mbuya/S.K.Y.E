@@ -87,7 +87,8 @@ object Voice {
             if (t.isLanguageAvailable(Locale.UK) >= TextToSpeech.LANG_AVAILABLE) t.language = Locale.UK
             t.voices
                 ?.filter { it.locale.language == "en" && it.locale.country == "GB" && !it.isNetworkConnectionRequired }
-                ?.maxByOrNull { it.quality }
+                // A man's voice, as the films have it: Google's British male voices first (rjs, gbd, gbb), then quality.
+                ?.maxWithOrNull(compareBy({ v -> listOf("rjs", "gbd", "gbb").indexOfFirst { v.name.contains(it) }.let { if (it < 0) -1 else 3 - it } }, { it.quality }))
                 ?.let { t.voice = it }
         }
         t.setPitch(0.92f)

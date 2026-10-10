@@ -379,6 +379,15 @@ re-litigate them:
   - a place offer needs a timed guess from a predictor that is not failing;
   - last night is read from his touches, because his screen never sleeps;
   - steps name both counters.
+- **Jarvis talks again, on the P4 (2026-10-10, superseding 2026-10-08's "do not put the model back in front
+  of him").** Brian: "make jarvis like the real fictional jarvis … that's what the p4 is for … full experimental
+  mode, keep me in the loop". A question goes to the Dell (`POST /jarvis/talk`, `server/app/talk.py`) with the
+  phone's own briefing and the last turns. The Dell's model (default role, qwen3 4B Instruct) answers as
+  J.A.R.V.I.S. and may propose one act (reminder, task, remember) in the phone's closed contract. The executor
+  still asks his tap and checks every argument. Python vouches for the answer: every time and number must come
+  from the facts, the web or his words, else one retry, and a second miss falls back to the phone's own `Direct`
+  answer. General-knowledge questions read the web on the Dell first. Answers are spoken in the British voice.
+  Android's Accessibility service for app control was also approved (reverses ADR 0007's rejection).
 - **The whole-system audit, read off his phone (2026-10-09/10).** Brian: "make it an ecosystem that
   works together as one". `adb shell dumpsys activity service com.jarvis.app/.watch.WatchLinkService`
   prints the day as the context sees it (`brain/Dump`). It runs over USB only and is never uploaded.

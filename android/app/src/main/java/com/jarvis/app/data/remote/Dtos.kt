@@ -363,6 +363,17 @@ data class UnderstandLine(val sender: String? = null, val text: String, val at: 
 @Serializable
 data class UnderstandSlot(val code: String, val weekday: Int, val start: String, val end: String, val venue: String? = null)
 
+/** One turn of the conversation, as the Dell's Jarvis reads it (POST /jarvis/talk). */
+@Serializable
+data class TalkTurn(val who: String, val text: String)
+
+@Serializable
+data class TalkIn(val text: String, val briefing: String, val history: List<TalkTurn> = emptyList(), val now: String, val next: String = "")
+
+/** Jarvis's answer: a decision in the phone's closed contract, and whether Python on the Dell could vouch for it. */
+@Serializable
+data class TalkOut(val decision: JsonObject? = null, val checked: Boolean = false, val web: Boolean = false, val why: String? = null)
+
 /** His answer to a card from the Dell's reading (POST /messages/labels): what it reads with next. */
 @Serializable
 data class LabelIn(
