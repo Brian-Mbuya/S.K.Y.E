@@ -197,6 +197,12 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 prefs.edit().putBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_10_10, true).apply()
                 EventLog.record(container.database, EventType.RHYTHM_ADJUST, "seed:2026-10-10", mapOf("changed" to "revision at the library (his word)"), outcome = "adjusted", at = nowMs)
             }
+            // His one-to-one chats read again for plans, once (2026-10-10): a time said to him before the rule existed.
+            if (!prefs.getBoolean(PLANS_REREAD_KEY, false)) {
+                val caught = runCatching { com.jarvis.app.brain.MessageIntake.catchUpPlans(applicationContext as com.jarvis.app.JarvisApp, nowMs) }.getOrDefault(emptyList())
+                prefs.edit().putBoolean(PLANS_REREAD_KEY, true).apply()
+                EventLog.record(container.database, EventType.MESSAGE_READ, "reread:plans:2026-10-10", mapOf("caught" to caught.joinToString(" · ").take(400)), outcome = "reread", at = nowMs)
+            }
             // His chats read again with the 2026-10-01 rules, once: what slipped and is still ahead lands now.
             if (!prefs.getBoolean(CHAT_REREAD_KEY, false)) {
                 val caught = runCatching { com.jarvis.app.brain.MessageIntake.catchUp(applicationContext as com.jarvis.app.JarvisApp, nowMs) }.getOrDefault(emptyList())
@@ -436,6 +442,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                         gymLive = ctx.gymLive,
                         gymConfirmed = ctx.interventions.any { it.type == com.jarvis.app.brain.Intervention.TYPE_ROUTINE && it.outcome == "in_progress" },
                         screenOn = ctx.screenOn,
+                        atGym = com.jarvis.app.brain.PlaceCapabilities.samePlace(ctx.place, "GYM"),
                     ),
                 )
             // The watch's live step count, every tick: a read, cheap, and the steps by hour need it.
@@ -865,6 +872,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         const val TAG = "jarvis.sensors"
         /** The one catch-up read of his chats with the 2026-10-01 rules. */
         private const val CHAT_REREAD_KEY = "chat_reread_2026_10_01"
+        private const val PLANS_REREAD_KEY = "plans_reread_2026_10_10"
         private const val PERIODIC = "jarvis-sensors"
         private const val ONE_SHOT = "jarvis-sensors-now"
         private const val ONE_SHOT_AGAIN = "jarvis-sensors-again"
