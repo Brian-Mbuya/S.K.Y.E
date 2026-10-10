@@ -115,6 +115,7 @@ class AppContainer(context: Context) {
             registry = com.jarvis.app.reasoning.JarvisTools,
             executor = executor,
             provider = null,
+            asking = com.jarvis.app.control.Replies::asking,
         )
     }
 
@@ -141,6 +142,7 @@ class AppContainer(context: Context) {
             registry = com.jarvis.app.reasoning.JarvisTools,
             executor = executor,
             provider = com.jarvis.app.ai.PhoneMind(appContext as com.jarvis.app.JarvisApp),
+            asking = com.jarvis.app.control.Replies::asking,
         )
     }
 

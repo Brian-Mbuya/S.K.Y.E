@@ -98,6 +98,11 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         // through the seam: the rules, then the executor, no model.
         val rules =
             withContext(Dispatchers.IO) { runCatching { container.reasoning.turn(text) }.getOrNull()?.result }
+        if (rules != null && rules.status == com.jarvis.app.reasoning.ToolResult.Status.NEEDS_CONFIRMATION) {
+            // Asked back before it is done (a reply he dictated): the same yes as the brain's proposals.
+            _state.value = CaptureUiState(asked = text, answer = rules.message, confirmToken = rules.token)
+            return
+        }
         if (rules != null && rules.status != com.jarvis.app.reasoning.ToolResult.Status.NOT_A_TOOL) {
             _state.value = CaptureUiState(saved = rules.message)
             return

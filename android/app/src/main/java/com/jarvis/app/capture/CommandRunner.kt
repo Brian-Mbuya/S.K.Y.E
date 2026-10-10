@@ -117,8 +117,39 @@ object CommandRunner {
                 audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
                 done("Done.")
             }
+            is Command.Phone -> {
+                val hands = hands() ?: return off()
+                if (hands.global(command.key)) done("Done.") else ToolResult(ToolResult.Status.FAILED, "The phone wouldn't do that.")
+            }
+            is Command.Tap -> {
+                val hands = hands() ?: return off()
+                hands.tap(command.label)?.let { done("Pressed “$it”.") } ?: nothing("Nothing on the screen says “${command.label}”.")
+            }
+            is Command.Type -> {
+                val hands = hands() ?: return off()
+                if (hands.type(command.text)) done("Typed.") else nothing("There's no box to type into on the screen.")
+            }
+            is Command.Scroll -> {
+                val hands = hands() ?: return off()
+                if (hands.scroll(command.down)) done("Scrolled.") else nothing("Nothing on the screen scrolls.")
+            }
+            Command.ReadScreen -> {
+                val hands = hands() ?: return off()
+                val (pkg, lines) = hands.read() ?: return nothing("I can't see the screen just now.")
+                val name = runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+                if (lines.isEmpty()) nothing("$name shows no words.") else done("On $name:\n" + lines.take(15).joinToString("\n"))
+            }
+            is Command.Reply -> {
+                // Only ever reached through his yes ([JarvisTools.ALWAYS_ASK]): the chat was made exact when asked.
+                val (chat, words) = com.jarvis.app.control.Replies.resolve(command.who, command.text) ?: return nothing("That chat's reply box has gone (the notification was cleared), sir.")
+                if (com.jarvis.app.control.Replies.send(context, chat, words)) done("Sent to ${chat.name}.") else ToolResult(ToolResult.Status.FAILED, "${com.jarvis.app.control.Replies.appName(chat.app)} wouldn't take the reply.")
+            }
         }
     }
+
+    private fun hands(): com.jarvis.app.control.HandsService? = com.jarvis.app.control.HandsService.live()
+
+    private fun off() = ToolResult(ToolResult.Status.FAILED, "My hands are off, sir: turn on Jarvis in the phone's Accessibility settings (Settings → App control).")
 
     /** Today's session, started or finished by word — the same row the gym card ticks. */
     private suspend fun gym(container: com.jarvis.app.di.AppContainer, start: Boolean): ToolResult {

@@ -34,6 +34,8 @@ class JarvisNotificationListener : NotificationListenerService() {
         badges()
         val app = applicationContext as? JarvisApp ?: return
         if (sbn.packageName == app.packageName) return
+        // A chat's reply box, kept so "reply to Kevin: …" can answer through it on his yes (2026-10-11).
+        if (sbn.packageName in MESSAGING_PACKAGES) runCatching { com.jarvis.app.control.Replies.heard(sbn) }
         val extras = sbn.notification.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text =
@@ -158,6 +160,7 @@ class JarvisNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         badges()
+        runCatching { activeNotifications?.filter { it.packageName in MESSAGING_PACKAGES }?.sortedBy { it.postTime }?.forEach { com.jarvis.app.control.Replies.heard(it) } }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
