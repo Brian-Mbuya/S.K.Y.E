@@ -415,6 +415,28 @@ object InterventionEngine {
         confirmed: Pair<Long, String>? = null,
         leaveAt: (ZonedDateTime) -> ZonedDateTime = { it.minusMinutes(Consequence.DEFAULT_LEAD_MINUTES) },
     ): Intervention {
+        // A plan from a one-to-one chat (2026-10-10): only the other side is heard, so it is his to confirm — said as
+        // a plan with that person, never as a class or "check the group".
+        if (row.kind == ScheduleChange.Kind.EVENT.name && row.unit.startsWith(Consequence.PLAN_PREFIX)) {
+            val day = now?.toLocalDate()?.let { d -> if (row.date == d.toString()) "today" else if (row.date == d.plusDays(1).toString()) "tomorrow" else row.date } ?: row.date
+            val startsAt = now?.let { n -> row.time?.let { t -> runCatching { java.time.LocalDate.parse(row.date).atTime(java.time.LocalTime.parse(t)).atZone(n.zone) }.getOrNull() } }
+            return Intervention(
+                id = "change:${row.id}",
+                type = Intervention.TYPE_CHANGE,
+                eventId = row.unit,
+                status = row.status.uppercase(),
+                level = 2,
+                urgency = Urgency.NORMAL,
+                title = "${row.unit} · $day ${row.time ?: ""}?".replace(" ?", "?"),
+                body = "${Consequence.chatOf(row.source)}: “${row.excerpt}” — add it to your day?",
+                startsAt = startsAt,
+                leaveAt = null,
+                destination = row.venue,
+                currentPlace = null,
+                actions = listOf(InterventionAction.ACCEPT, InterventionAction.IGNORE),
+                outcome = if (startsAt != null && now != null && now.isAfter(startsAt.plusHours(2))) "expired" else null,
+            )
+        }
         val change =
             ClassChanges.fromRow(row)
                 ?: return Intervention("change:${row.id}", Intervention.TYPE_CHANGE, row.unit, row.status.uppercase(), 5, Urgency.NONE, row.unit, "", null, null, null, null, emptyList(), outcome = "unreadable")
