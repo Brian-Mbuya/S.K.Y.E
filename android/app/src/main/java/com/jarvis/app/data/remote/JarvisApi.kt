@@ -173,6 +173,12 @@ interface JarvisApi {
      * (2026-09-23): Gemini on a small budget today, the P4 tomorrow. Never waited
      * on — the answer, when it comes, is a proposal like any other.
      */
+    @POST("jarvis/talk")
+    suspend fun talk(
+        @Header("Authorization") auth: String,
+        @Body body: TalkIn,
+    ): TalkOut
+
     @POST("messages/labels")
     suspend fun putLabels(
         @Header("Authorization") auth: String,

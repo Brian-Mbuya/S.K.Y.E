@@ -3,8 +3,6 @@ package com.jarvis.app.ai
 import android.content.Context
 import android.content.Intent
 import android.speech.RecognizerIntent
-import android.speech.tts.TextToSpeech
-import android.util.Log
 import java.util.Locale
 
 /**
@@ -39,29 +37,17 @@ object Voice {
             .take(400)
 }
 
-/** The phone's voice, made once and kept; speaks one thing at a time. */
+/**
+ * The phone's voice for his answers: the same British voice as everything else Jarvis says
+ * ([com.jarvis.app.speech.Voice]) — until 2026-10-10 answers came in the phone's default voice.
+ */
 class Speaker(context: Context) {
-    private var ready = false
-    private var waiting: String? = null
-    private val tts: TextToSpeech =
-        TextToSpeech(context.applicationContext) { status ->
-            ready = status == TextToSpeech.SUCCESS
-            if (ready) waiting?.let { say(it) }
-            waiting = null
-            if (!ready) Log.i("jarvis.voice", "text-to-speech unavailable ($status)")
-        }
+    private val app = context.applicationContext
 
     fun say(text: String) {
         val words = Voice.speakable(text)
-        if (words.isBlank()) return
-        if (!ready) {
-            waiting = words
-            return
-        }
-        tts.speak(words, TextToSpeech.QUEUE_FLUSH, null, "jarvis")
+        if (words.isNotBlank()) com.jarvis.app.speech.Voice.say(app, words)
     }
 
-    fun stop() {
-        runCatching { tts.stop() }
-    }
+    fun stop() = com.jarvis.app.speech.Voice.stop()
 }

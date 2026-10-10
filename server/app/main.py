@@ -41,6 +41,7 @@ from app.notifications.api import router as reminders_router
 from app.scheduling.scheduler import start_scheduler, stop_scheduler
 from app.self_knowledge.api import router as self_router
 from app.self_knowledge.health import readiness
+from app.talk import router as talk_router
 from app.tasks_api import router as tasks_router
 
 # Surface app INFO logs (scheduler fires, brain cost/latency, extraction) to stdout.
@@ -71,6 +72,7 @@ app.include_router(messages_router)
 app.include_router(self_router)
 app.include_router(tasks_router)
 app.include_router(app_updates_router)
+app.include_router(talk_router)
 
 
 @app.get("/healthz")

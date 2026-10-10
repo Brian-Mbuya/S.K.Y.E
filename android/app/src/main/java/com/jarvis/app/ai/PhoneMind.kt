@@ -6,6 +6,7 @@ import com.jarvis.app.reasoning.Decision
 import com.jarvis.app.reasoning.Decisions
 import com.jarvis.app.reasoning.ReasoningProvider
 import com.jarvis.app.reasoning.ReasoningRequest
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -22,6 +23,16 @@ class PhoneMind(private val app: JarvisApp) : ReasoningProvider {
         val started = System.currentTimeMillis()
         val c = app.container
         val ctx = c.context.build()
+        // Jarvis himself, on the P4 (2026-10-10, Brian: "make jarvis like the real fictional jarvis … that's what the p4
+        // is for"): his words with the day's briefing; a decision in the closed contract back, which the executor still
+        // checks and asks his tap for. Unvouched, unreachable or slow: the phone's own straight answer, as before.
+        dell(ctx, request.utterance)?.let { decision ->
+            val said = (decision["text"] ?: decision["summary"])?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.orEmpty()
+            val ms = System.currentTimeMillis() - started
+            runCatching { c.notebook.log(Exchange(started, request.utterance, said.take(600), "dell", ms)) }
+            Log.i(TAG, "turn answered by the Dell in $ms ms")
+            return decision
+        }
         val text = runCatching { Direct.answer(app, ctx, request.utterance) }.getOrElse { "I couldn't work that out (${it.javaClass.simpleName})." }
         val ms = System.currentTimeMillis() - started
         runCatching { c.notebook.log(Exchange(started, request.utterance, text.take(600), "direct", ms)) }
@@ -29,8 +40,31 @@ class PhoneMind(private val app: JarvisApp) : ReasoningProvider {
         return Decisions.toJson(Decision.Respond(text.take(Decisions.MAX_TEXT)))
     }
 
+    private suspend fun dell(ctx: com.jarvis.app.brain.JarvisContext, utterance: String): JsonObject? =
+        runCatching {
+            val c = app.container
+            val token = c.settings.token.first() ?: return null
+            val notes = runCatching { c.notebook.notes().map { it.text } }.getOrDefault(emptyList())
+            val history =
+                c.notebook.recent(limit = 3).flatMap { e -> listOf(com.jarvis.app.data.remote.TalkTurn("him", e.asked.take(600)), com.jarvis.app.data.remote.TalkTurn("jarvis", e.said.take(600))) }
+            // The next thing on his day as HOME shows it: what a greeting says back.
+            val next =
+                runCatching {
+                    com.jarvis.app.ui.Headlines.upcoming(ctx).firstOrNull { it.start.isAfter(ctx.now) && !it.allDay }?.let { n ->
+                        val day = if (n.start.toLocalDate() == ctx.now.toLocalDate()) "today" else n.start.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
+                        "${n.title}, $day %02d:%02d".format(n.start.hour, n.start.minute)
+                    }
+                }.getOrNull().orEmpty()
+            val body = com.jarvis.app.data.remote.TalkIn(utterance.take(600), Briefing.of(ctx, notes, maxChars = 5000), history, ctx.now.toOffsetDateTime().toString(), next.take(160))
+            val out = kotlinx.coroutines.withTimeoutOrNull(DELL_WAIT_MS) { c.api(c.settings.baseUrl.first()).talk("Bearer $token", body) } ?: return null
+            out.decision?.takeIf { out.checked }
+        }.getOrNull()
+
     companion object {
         private const val TAG = "JarvisBrain"
+
+        /** How long he waits for the Dell's Jarvis before the phone answers itself. */
+        const val DELL_WAIT_MS = 20_000L
 
         /** A question about himself or his day, which the web cannot answer. */
         val PERSONAL = Regex("""\b(my|me|i|i'm|im|tonight|today|tomorrow|kesho|leo)\b""")
