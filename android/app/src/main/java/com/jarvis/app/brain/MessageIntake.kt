@@ -363,6 +363,26 @@ object MessageIntake {
      * slip and is still ahead lands now — a meeting agreed for tomorrow, the project's presentation date,
      * a job someone gave him by name in the last day. Nothing already past; nothing said twice.
      */
+    /**
+     * The last day's one-to-one chats read again for plans, once after the 2026-10-10 update: "Its from 4:00pm"
+     * came before [ChatRead.plan] existed and was filed as nothing, with the plan still ahead that afternoon.
+     */
+    suspend fun catchUpPlans(app: JarvisApp, nowMs: Long = System.currentTimeMillis()): List<String> {
+        val container = app.container
+        val db = container.database
+        val now = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault())
+        val courses = runCatching { db.academicDao().courses() }.getOrDefault(emptyList())
+        val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+        val units = (courses.map { it.code } + slots.map { it.courseCode }).map { it.uppercase(Locale.ROOT) }.toSet()
+        val done = mutableListOf<String>()
+        for (heard in container.messages.since(nowMs - 24 * 60 * 60_000L).filter { !it.group }) {
+            val line = MessageReader.line(heard.convoTitle, heard.text, heard.at, conversationTitle = heard.convoTitle, isGroup = false, sender = heard.sender)
+            if (MessageReader.isNoise(line)) continue
+            ChatRead.plan(line, units, now)?.let { p -> runCatching { done += proposePlan(app, p, line, now.toLocalDate(), nowMs) } }
+        }
+        return done
+    }
+
     suspend fun catchUp(app: JarvisApp, nowMs: Long = System.currentTimeMillis()): List<String> {
         val container = app.container
         val db = container.database

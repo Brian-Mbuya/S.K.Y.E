@@ -963,6 +963,7 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         if (bpm !in 30..230) return
         heartRate = bpm
         heartRateAt = System.currentTimeMillis()
+        runCatching { com.jarvis.app.sensors.BodyLog.pulseSample(appContext, heartRateAt!!, bpm) }
         mark()
     }
 

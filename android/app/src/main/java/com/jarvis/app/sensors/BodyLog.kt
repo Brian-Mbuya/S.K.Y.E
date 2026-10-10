@@ -41,6 +41,21 @@ object BodyLog {
 
     private fun pulseArray(context: Context, day: LocalDate): IntArray? = ints(prefs(context).getString("pl:$day", null), 288)
 
+    /**
+     * One live reading from the watch, kept in its day's five-minute slot — the higher one when two land in the
+     * same slot, so a peak is not lost (2026-10-10: the pulse log held only what oraimo's own sync passed on,
+     * and on a day it did not, the gym hour had no pulse at all).
+     */
+    fun pulseSample(context: Context, atMs: Long, bpm: Int) {
+        if (bpm !in 30..230) return
+        val at = java.time.Instant.ofEpochMilli(atMs).atZone(java.time.ZoneId.systemDefault())
+        val day = at.toLocalDate()
+        val all = pulseArray(context, day) ?: IntArray(288)
+        val slot = (at.hour * 60 + at.minute) / 5
+        all[slot] = maxOf(all[slot], bpm)
+        prefs(context).edit().putString("pl:$day", all.joinToString(",")).apply()
+    }
+
     /** [day]'s readings, oldest first, as (minute of the day, bpm). */
     fun pulse(context: Context, day: LocalDate): List<Pair<Int, Int>> =
         pulseArray(context, day)?.withIndex()?.filter { it.value in 30..230 }?.map { it.index * 5 to it.value }.orEmpty()
