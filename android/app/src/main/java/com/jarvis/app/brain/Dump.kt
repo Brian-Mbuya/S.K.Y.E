@@ -6,6 +6,7 @@ import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.flow.first
 
 /**
  * Everything Jarvis believes about his day, as text, for `adb shell dumpsys activity service
@@ -93,6 +94,10 @@ object Dump {
         section("BODY")
         out.println("  steps ${ctx.bodySteps?.let { "${it.total} (${it.split})" }} · watch ctx ${ctx.watch.stepsToday} · resting ${ctx.restingPulse} usual ${ctx.usualResting} · home since ${ctx.homeSince?.let { t(it) }}")
         ctx.sleepNights.takeLast(4).forEach { out.println("  night ${it.date} ${it.bed}–${it.wake} ${it.minutes} min") }
+        safe(out, "pulse") { com.jarvis.app.sensors.BodyLog.pulse(c.appContext, now.toLocalDate()) }?.let { p ->
+            out.println("  pulse log today: ${p.size} readings" + (p.takeIf { it.isNotEmpty() }?.let { l -> " · max ${l.maxOf { it.second }} at %02d:%02d".format(l.maxBy { it.second }.first / 60, l.maxBy { it.second }.first % 60) + " · last ${l.takeLast(6).joinToString { (m, b) -> "%02d:%02d %d".format(m / 60, m % 60, b) }}" } ?: ""))
+        }
+        safe(out, "spots") { c.sensors.spots.first() }?.forEach { out.println("  spot «${it.label}» ${it.place} r=${it.radiusM}") }
 
         section("WATCH")
         out.println("  connected ${ctx.watch.connected} battery ${ctx.watch.batteryPct} hr ${ctx.watch.heartRate} (${ctx.watch.heartRateSource}) seen ${ctx.watch.lastSeenAt?.let { t(it) }} lost ${ctx.watch.linkLostAt?.let { t(it) }} offWrist ${ctx.watch.offWristAt?.let { t(it) }}")

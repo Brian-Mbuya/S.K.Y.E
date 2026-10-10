@@ -140,6 +140,30 @@ object ChatRead {
         return Agreed(if (online) "$name (online)" else name, at, online, link, "agreed in ${line.convoTitle.take(40)}")
     }
 
+    // --- a plan in a direct chat -------------------------------------------------------------------
+
+    /** A plan someone made with him one-to-one: who, and when. */
+    data class Plan(val who: String, val at: LocalDateTime)
+
+    /**
+     * A time said to him in a direct chat (2026-10-10: Michelle, "Its from 4:00pm" — he had made plans, and the
+     * reader filed it as nothing; [meeting] reads group chats only). Only the other side is heard — his own words
+     * never reach the phone — so this is a card he answers with one tap, never an act. Not a class (a unit named),
+     * an explicit time only ("4pm", "16:00", "at 4"), never one already gone or more than a week off.
+     */
+    fun plan(line: MessageReader.Line, units: Set<String>, now: ZonedDateTime): Plan? {
+        if (line.group) return null
+        val low = line.text.lowercase(Locale.ROOT)
+        if (MessageReader.unitIn(low, units) != null) return null
+        if (!(AMPM.containsMatchIn(low) || Regex("""\b\d{1,2}:\d{2}\b""").containsMatchIn(low) || BARE.containsMatchIn(low))) return null
+        val sent = sentAt(line, now)
+        val t = clock(line.text, sent) ?: return null
+        val at = dayOf(listOf(line.text), sent.toLocalDate()).atTime(t)
+        if (!at.isAfter(now.toLocalDateTime()) || at.isAfter(now.toLocalDateTime().plusDays(7))) return null
+        val who = MessageReader.shortName(line.convoTitle).ifBlank { line.sender ?: line.convoTitle }.trim()
+        return Plan(who, at)
+    }
+
     /** The day the thread means: the first day word in it, else the day the proposal was made. */
     private fun dayOf(texts: List<String>, base: LocalDate): LocalDate {
         for (t in texts) {

@@ -224,10 +224,12 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val screenRows = runCatching { db.readingDao().since("screen", nowMs - 14L * 86_400_000L) }.getOrDefault(emptyList())
         val dayStartMs = today.atStartOfDay(now.zone).toInstant().toEpochMilli()
         val placeChangesToday = runCatching { db.eventDao().ofType(EventType.PLACE_CHANGED, dayStartMs) }.getOrDefault(emptyList())
+        // The gym days he really went, by place, beside the ticked ones (2026-10-10: an hour at the gym counted for nothing).
+        val gymVisits = runCatching { GymConfirm.visitDays(db.eventDao().ofType(EventType.PLACE_CHANGED, nowMs - 30L * 86_400_000L), now.zone, nowMs) }.getOrDefault(emptySet())
         return DayInputs(
             routine = routine,
             choreDoneOn = choreDoneDays(choreDone, now),
-            gymDoneDates = gymDoneDates(workouts),
+            gymDoneDates = gymDoneDates(workouts) + gymVisits,
             calendar = calendar,
             judged = judged,
             workouts = workouts,
@@ -282,7 +284,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val routine = inputs.routine
         // Revision aims at the nearest dated assessment; with none near, at the coursework open
         // (2026-09-29: two CATs in progress, no dates, and the block said just "Revision").
-        val focus = revisionFocus(com.deadlines, today) ?: CourseworkBook.focus(com.coursework, now.toLocalDateTime())
+        val focus = revisionFocus(com.deadlines, today) ?: CourseworkBook.focus(com.coursework, now.toLocalDateTime()) ?: ExamSeason.revisionFocus(today, com.slots)
         val assessmentsAhead = assessmentsAhead(com.deadlines, today)
         val busyByDay = busyByDay(com.reminders, inputs.calendar, now)
         // How revision really goes, from the days already judged (§5.5): when he actually
@@ -323,7 +325,12 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 // "Not today" takes today's block off; the routine itself is untouched (repair notes S).
                 val off = runCatching { NotToday.keys(appContext, today) }.getOrDefault(emptySet())
                 // What he took from the suggestions today ([DayOptimizer]) is in his day like any block.
-                val picks = runCatching { DayOptimizer.asItems(DayOptimizer.live(DayOptimizer.picks(appContext, today), nowMs, sig.resolved?.place), now.zone) }.getOrDefault(emptyList())
+                val picks =
+                    runCatching {
+                        // A gym he took is done once he has been today, whatever time he took it for (2026-10-10).
+                        val live = DayOptimizer.live(DayOptimizer.picks(appContext, today), nowMs, sig.resolved?.place).filterNot { it.kind == "gym" && today in inputs.gymDoneDates }
+                        DayOptimizer.asItems(live, now.zone)
+                    }.getOrDefault(emptyList())
                 // A sitting he took at the library is that day's revision, not a second one.
                 val sitting = picks.any { it.key.startsWith("pick:study:") }
                 val kept = (if (off.isEmpty()) items else items.filterNot { it.key in off }).filterNot { sitting && it.key == Recurring.KEY_REVISION }
@@ -598,7 +605,13 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                     Errands.due(open, sig.resolved?.place, nowMs, previous = moved?.let { EventFields.string(it, "from") }, changedAt = moved?.at)
                         .map { (e, why) -> InterventionEngine.forErrand(e, why, now) } +
                         // "Did you do it?" once a habit's time or a task's due has passed (2026-10-08).
-                        runCatching { CheckIns.cards(now, day.routineToday, CheckIns.dueTasks(appContext), CheckIns.answered(appContext)) }.getOrDefault(emptyList())
+                        runCatching {
+                            val overdue =
+                                com.coursework.filter { it.taskId != null && it.due?.isBefore(now.toLocalDateTime()) == true }
+                                    .mapNotNull { cw -> com.tasks.firstOrNull { it.id == cw.taskId }?.let { t -> t.title to cw.due!!.atZone(now.zone).toInstant().toEpochMilli() } }
+                                    .toMap()
+                            CheckIns.cards(now, day.routineToday, CheckIns.dueTasks(appContext), CheckIns.answered(appContext), overdue)
+                        }.getOrDefault(emptyList())
                 }, gymItem, gymStarted, gymFinished,
             )
         return Said(list, watchState, gymStarted, watchNights)
@@ -668,6 +681,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 InterventionEngine.forBrief(partial),
                 cls.nextClass?.let { InterventionEngine.forClass(it, sig.resolved?.place, now, classWord(it)) },
                 gymItem?.let { InterventionEngine.forRoutine(it, sig.resolved?.place, now, started = gymStarted, finished = gymFinished) },
+                // Revision at the library, a gym he took: when he is not there, said as a trip with its leave time.
+                partial.routineToday.filter { it.key == "revision" || it.key.startsWith("pick:") }
+                    .firstNotNullOfOrNull { InterventionEngine.forTrip(it, sig.resolved?.place, now, leaveFor(it.start)) },
                 summary?.let { InterventionEngine.forBudget("day", it.today, now.toLocalDate().toString(), InterventionEngine.moneyAdvice(it, now.toLocalDate(), week = false)) },
                 summary?.let { InterventionEngine.forBudget("week", it.week, "from-${Money.weekStart(now).toLocalDate()}", InterventionEngine.moneyAdvice(it, now.toLocalDate(), week = true)) },
             )
@@ -925,6 +941,13 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val fresh = weather?.takeIf { nowMs - it.at in 0..90 * 60_000L }
         BodySense.rain(now, leaving, next?.code, Links.online(next?.venue.orEmpty()), fresh?.now, weather?.takeIf { nowMs - it.at in 0..3 * 60 * 60_000L }?.rainNext3h)?.let { notices += it }
         BodySense.watchOff(now, ctx.watch.connected, ctx.watch.lastSeenAt, ctx.watch.linkLostAt, awake)?.let { notices += it }
+        // The gym, noticed from where he was, with the watch's pulse (2026-10-10).
+        runCatching {
+            val dayStart = today.atStartOfDay(now.zone).toInstant().toEpochMilli()
+            GymConfirm.visitToday(container.database.eventDao().ofType(EventType.PLACE_CHANGED, dayStart), nowMs)?.let { (arrived, left) ->
+                notices += BodySense.gymLogged(now, arrived, left, pulse)
+            }
+        }
         // Too much phone today, against his own usual (cached for 20 minutes by Sensors.dailyScreen).
         runCatching {
             val screen = Sensors.dailyScreen(app, nowMillis = nowMs).orEmpty()

@@ -223,6 +223,9 @@ object PlaceResolver {
     /** How long his own word about where he is outranks the phone's guess (2026-09-28: "I arrive late sometimes"). */
     const val SAID_HOLD_MINUTES = 90L
 
+    /** Networks that stay inside their walls: a home's. A campus or a café's reaches the places around it. */
+    val PRIVATE_NETWORKS = setOf("HOME", "HOSTEL")
+
     fun resolve(
         now: Long,
         wifi: String?,
@@ -238,7 +241,9 @@ object PlaceResolver {
         // His word stands for a while. It gives way only to a network or a sharp fix that puts him in another area
         // entirely (he said "library" and has since walked home), never to a guess within the same area.
         said?.takeIf { (_, at) -> now - at in 0..SAID_HOLD_MINUTES * 60_000L }?.let { (place, at) ->
-            val byWifi = wifi?.let { wifiPlaces[it] }
+            // A public network reaches past its walls (2026-10-10: campus Wi-Fi at the gym overrode "I'm at the gym"):
+            // only his home's own network, or a sharp fix in another of his places, outranks his word.
+            val byWifi = wifi?.let { wifiPlaces[it] }?.takeIf { it.uppercase() in PRIVATE_NETWORKS }
             val bySpot =
                 if (sharp) spots.map { it to Geo.distanceM(fix!!.lat, fix.lon, it.lat, it.lon) }.filter { (sp, d) -> d <= sp.radiusM + fix!!.accuracyM.coerceAtMost(50) }.minByOrNull { it.second }?.first?.place else null
             val elsewhere = listOfNotNull(byWifi, bySpot).firstOrNull { PlaceAreas.area(it) != PlaceAreas.area(place) }
@@ -259,6 +264,11 @@ object PlaceResolver {
                 // Campus Wi-Fi covers the whole campus; a sharp fix in the library says which part.
                 if (spotHit != null && spotHit.place != byWifi && PlaceAreas.area(spotHit.place) == PlaceAreas.area(byWifi)) {
                     return ResolvedPlace(spotHit.place, "wifi+spot", now)
+                }
+                // A sharp fix inside another of his places beats a public network that reaches there (2026-10-10: at the
+                // gym on campus Wi-Fi the phone said "campus" for half an hour). His home's network is not overruled.
+                if (spotHit != null && spotHit.place != byWifi && byWifi.uppercase() !in PRIVATE_NETWORKS) {
+                    return ResolvedPlace(spotHit.place, "spot", fix!!.atMillis)
                 }
                 return ResolvedPlace(byWifi, "wifi", now)
             }

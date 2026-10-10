@@ -79,15 +79,22 @@ object CourseworkBook {
                 val time = d.dueTime?.let { runCatching { LocalTime.parse(it.take(5)) }.getOrNull() }
                 d to date.atTime(time ?: LocalTime.of(23, 59))
             }
+        // A task's own due date is known however long ago it was (2026-10-10: the COSC 434 group CAT, due 5 Oct, fell
+        // out of the three-day window, read "no due date yet", and drove a daily "Revision — COSC 434 CAT" for days).
+        val everDated =
+            deadlines.mapNotNull { d ->
+                val date = runCatching { LocalDate.parse(d.assessmentDate) }.getOrNull() ?: return@mapNotNull null
+                val time = d.dueTime?.let { runCatching { LocalTime.parse(it.take(5)) }.getOrNull() }
+                d to date.atTime(time ?: LocalTime.of(23, 59))
+            }
         val used = mutableSetOf<String>()
         val fromTasks =
             tasks.filter { it.status != "done" }.mapNotNull { t ->
                 val (unit, label) = parse(t.title) ?: return@mapNotNull null
                 val text = "${t.title} ${t.detail.orEmpty()}".lowercase(Locale.ROOT)
                 val match =
-                    dated
-                        .filter { (d, _) -> d.id !in used && d.courseCode.equals(unit, ignoreCase = true) && sameWork(label, d) }
-                        .minByOrNull { it.second }
+                    (dated.filter { (d, _) -> d.id !in used && d.courseCode.equals(unit, ignoreCase = true) && sameWork(label, d) }.minByOrNull { it.second }
+                        ?: everDated.filter { (d, _) -> d.id !in used && d.courseCode.equals(unit, ignoreCase = true) && sameWork(label, d) }.maxByOrNull { it.second })
                 match?.let { used += it.first.id }
                 Coursework(
                     unit = unit,

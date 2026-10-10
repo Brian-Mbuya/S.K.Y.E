@@ -139,6 +139,8 @@ object MessageIntake {
             // a job someone gave him by name, a file posted for a unit.
             val agreed = if (confirmed == null && event?.event == null) ChatRead.meeting(line, history, units, now) else null
             val moved = if (confirmed == null && event?.event == null && agreed == null && !pasted) followUpMovedAnEvent(app, line, today, nowMs) else null
+            // A time said to him one-to-one: plans he made, offered as a card (2026-10-10: "Its from 4:00pm").
+            val plan = if (confirmed == null && event?.event == null && agreed == null && moved == null && !pasted) ChatRead.plan(line, units, now) else null
             val forHim = if (!pasted && agreed == null) ChatRead.requestForHim(line, HIS_NAMES) else null
             val posted = if (agreed == null && forHim == null) ChatRead.posted(line, units) else null
             // "COSC 434 venue TBA": no room to propose, but he should not just walk to the usual one.
@@ -170,6 +172,12 @@ object MessageIntake {
                     kind = MessageReader.Kind.EVENT
                     summary = addAgreedMeeting(app, agreed, line, today, nowMs)
                     ref = "event:${line.convo}:${agreed.at.toLocalDate()}"
+                    done += summary
+                }
+                plan != null -> {
+                    kind = MessageReader.Kind.EVENT
+                    summary = proposePlan(app, plan, line, today, nowMs)
+                    ref = "event:${line.convo}:${plan.at.toLocalDate()}"
                     done += summary
                 }
                 unsettled != null && unsettledWhat != null -> {
@@ -259,6 +267,25 @@ object MessageIntake {
      * (a duplicate is "already heard"), then taken the way his "Add" tap takes it — agreed in the chat
      * is enough (Brian: "automated … without me telling it"). Returns the HEARD line.
      */
+    /** A plan from a direct chat, as a card: "With michelle.kobe · today 16:00?" — his tap adds it, an ignore drops it. */
+    private suspend fun proposePlan(app: JarvisApp, p: ChatRead.Plan, line: MessageReader.Line, today: LocalDate, nowMs: Long): String {
+        val change =
+            ScheduleChange(
+                kind = ScheduleChange.Kind.EVENT,
+                unit = "With ${p.who}".take(40),
+                date = p.at.toLocalDate(),
+                time = p.at.toLocalTime(),
+                venue = null,
+                source = listOfNotNull(line.convoTitle.take(40), line.sender).joinToString(" · "),
+                excerpt = line.text.take(160),
+                confidence = 0.5,
+            )
+        ClassChangeIntake.propose(app, change, nowMs)
+        val date = p.at.toLocalDate()
+        val day = when (date) { today -> "today"; today.plusDays(1) -> "tomorrow"; else -> date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH) }
+        return "With ${p.who} · $day %02d:%02d?".format(p.at.hour, p.at.minute)
+    }
+
     private suspend fun addAgreedMeeting(app: JarvisApp, m: ChatRead.Agreed, line: MessageReader.Line, today: LocalDate, nowMs: Long): String {
         val change =
             ScheduleChange(

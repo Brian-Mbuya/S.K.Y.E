@@ -31,6 +31,21 @@ object ExamSeason {
         }
     }
 
+    /**
+     * What revision is for when nothing dated is near, in the run-up (2026-10-10, Brian: "i gave you my semester
+     * dates … you haven't acted on them"): the unit of his next class, so each day readies the next lecture and the
+     * whole timetable is gone over before the CATs. Null out of season.
+     */
+    fun revisionFocus(day: LocalDate, slots: List<com.jarvis.app.data.local.CachedSlot>): String? {
+        val season = line(day) ?: return null
+        val next =
+            (1..7).asSequence().map { day.plusDays(it.toLong()) }.firstNotNullOfOrNull { d ->
+                slots.filter { it.weekday == d.dayOfWeek.value - 1 && !it.id.startsWith("event:") && !it.id.startsWith("weekly:") }
+                    .minByOrNull { it.startTime }?.let { d to it.courseCode }
+            }
+        return next?.let { (d, unit) -> "$unit for ${d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)} · $season" } ?: season
+    }
+
     /** What a class means now: said in its heads-up, so a skip has a cost he can see. */
     fun classStake(day: LocalDate): String? = line(day)?.let { "$it — this class counts" }
 

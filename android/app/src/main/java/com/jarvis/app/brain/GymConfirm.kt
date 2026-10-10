@@ -53,4 +53,32 @@ object GymConfirm {
         val count = workout?.exercises?.size ?: session?.exerciseCount ?: return false
         return count > 0 && (ticks + skips).count { it in 0 until count } >= count
     }
+
+    /** Today's stay at the gym that counts as a session, as (arrived, left — null while still there). */
+    fun visitToday(placeChanges: List<com.jarvis.app.data.local.EventRow>, nowMs: Long): Pair<Long, Long?>? {
+        val changes = placeChanges.filter { it.type == EventType.PLACE_CHANGED && it.refId != null }.sortedBy { it.at }
+        return changes.mapIndexedNotNull { i, e ->
+            if (!e.refId.equals("GYM", ignoreCase = true)) return@mapIndexedNotNull null
+            val left = changes.getOrNull(i + 1)?.at
+            if ((left ?: nowMs) - e.at < VISIT_MINUTES * 60_000L) null else e.at to left
+        }.lastOrNull()
+    }
+
+    /** A stay at the gym this long is a session, ticked or not. */
+    const val VISIT_MINUTES = 20L
+
+    /**
+     * The days he went to the gym, by where he was (2026-10-10: he trained 11:22–11:53, nothing was ticked, so
+     * Jarvis still offered "Gym 17:00", counted him five days without, and kept the slot he had taken). A stay of
+     * [VISIT_MINUTES] at GYM is a session; the stay still going counts from its arrival to [nowMs].
+     */
+    fun visitDays(placeChanges: List<com.jarvis.app.data.local.EventRow>, zone: java.time.ZoneId, nowMs: Long): Set<java.time.LocalDate> {
+        val changes = placeChanges.filter { it.type == EventType.PLACE_CHANGED && it.refId != null }.sortedBy { it.at }
+        return changes.mapIndexedNotNull { i, e ->
+            if (!e.refId.equals("GYM", ignoreCase = true)) return@mapIndexedNotNull null
+            val until = changes.getOrNull(i + 1)?.at ?: nowMs
+            if (until - e.at < VISIT_MINUTES * 60_000L) return@mapIndexedNotNull null
+            java.time.Instant.ofEpochMilli(e.at).atZone(zone).toLocalDate()
+        }.toSet()
+    }
 }

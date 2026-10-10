@@ -285,6 +285,24 @@ object BodySense {
         )
     }
 
+    /**
+     * The gym, noticed (2026-10-10, Brian: "i was at the gym, yet it didn't register it … heart rate increased a lot
+     * yet nothing happened"): once a stay there counts as a session, said once — how long, and his pulse at its
+     * highest when the watch logged it. The day's gym offer and any gym he took are done with it.
+     */
+    fun gymLogged(now: ZonedDateTime, arrived: Long, left: Long?, pulse: List<Pair<Int, Int>>): Notice {
+        val zone = now.zone
+        val start = Instant.ofEpochMilli(arrived).atZone(zone)
+        val end = left?.let { Instant.ofEpochMilli(it).atZone(zone) }
+        val minutes = Duration.between(start, end ?: now).toMinutes()
+        val from = start.hour * 60 + start.minute
+        val until = end?.let { it.hour * 60 + it.minute } ?: (now.hour * 60 + now.minute)
+        val peak = pulse.filter { (m, _) -> m in from..until }.maxOfOrNull { it.second }
+        val title = if (end == null) "At the gym — ${minutes} min in" else "Gym done — $minutes min"
+        val body = listOfNotNull("${clock(start)}–${end?.let { clock(it) } ?: "now"}", peak?.let { "pulse up to $it" }, "counted for today").joinToString(" · ") + "."
+        return Notice("gym-logged:${now.toLocalDate()}", title, body, "at the gym ${minutes} min${peak?.let { ", peak pulse $it" } ?: ""}")
+    }
+
     /** The watch has not been with the phone for two hours while he is up (2026-10-09: "notify me"). */
     fun watchOff(now: ZonedDateTime, connected: Boolean, lastSeenAt: Long?, linkLostAt: Long?, awake: Boolean): Notice? {
         if (connected || !awake) return null

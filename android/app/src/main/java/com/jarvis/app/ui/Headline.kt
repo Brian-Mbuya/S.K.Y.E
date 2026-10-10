@@ -249,9 +249,15 @@ object Headlines {
      */
     fun upcoming(ctx: com.jarvis.app.brain.JarvisContext): List<Commitment> =
         (
-            upcoming(ctx.slots, ctx.reminders, ctx.deadlines, ctx.now, ctx.routine, ctx.place, ctx.changes, ctx.plan, today = ctx.routineToday, awake = ctx.upNow) +
+            upcoming(ctx.slots, withoutPickCopies(ctx), ctx.deadlines, ctx.now, ctx.routine, ctx.place, ctx.changes, ctx.plan, today = ctx.routineToday, awake = ctx.upNow) +
                 calendar(ctx.calendar, ctx.slots, ctx.now) + fuliza(ctx.money?.position, ctx.now)
         ).sortedBy { it.start }
+
+    /** His reminders less the ones that only ring a taken offer already on the day as a block ("two gym", 2026-10-10). */
+    private fun withoutPickCopies(ctx: com.jarvis.app.brain.JarvisContext) =
+        ctx.reminders.filterNot { r ->
+            ctx.routineToday.any { it.key.startsWith("pick:") && com.jarvis.app.brain.DayOptimizer.madeFor(r, it.title, it.start.toInstant().toEpochMilli()) }
+        }
 
     /**
      * Fuliza owed, on the day Safaricom's own message says it is due: a deadline
