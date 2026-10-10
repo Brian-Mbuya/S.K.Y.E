@@ -51,3 +51,6 @@ android/release-key.properties
 # Host-run server log (scripts/run-jarvis-server.ps1)
 server/logs/
 .sim/
+
+# The "Jarvis" wake-word model (68 MB): fetched by scripts/fetch-wake-model.sh, never committed.
+android/app/src/main/assets/model-en-us/
