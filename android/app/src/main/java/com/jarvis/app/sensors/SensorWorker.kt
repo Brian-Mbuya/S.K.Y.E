@@ -197,6 +197,16 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 prefs.edit().putBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_10_10, true).apply()
                 EventLog.record(container.database, EventType.RHYTHM_ADJUST, "seed:2026-10-10", mapOf("changed" to "revision at the library (his word)"), outcome = "adjusted", at = nowMs)
             }
+            // A plan renamed by the poster rule before it knew plans (2026-10-10: Michelle's 16:00 became "Yeah definitely").
+            if (!prefs.getBoolean(PLANS_RENAMED_KEY, false)) {
+                runCatching {
+                    val dao = container.database.scheduleChangeDao()
+                    for (r in dao.from(java.time.LocalDate.now().toString()).filter { it.kind == com.jarvis.app.brain.ScheduleChange.Kind.EVENT.name && com.jarvis.app.brain.Consequence.fromDirectChat(it) && !it.unit.startsWith(com.jarvis.app.brain.Consequence.PLAN_PREFIX) }) {
+                        dao.rename(r.id, "${com.jarvis.app.brain.Consequence.PLAN_PREFIX}${com.jarvis.app.brain.MessageReader.shortName(com.jarvis.app.brain.Consequence.chatOf(r.source))}".take(40))
+                    }
+                }
+                prefs.edit().putBoolean(PLANS_RENAMED_KEY, true).apply()
+            }
             // His one-to-one chats read again for plans, once (2026-10-10): a time said to him before the rule existed.
             if (!prefs.getBoolean(PLANS_REREAD_KEY, false)) {
                 val caught = runCatching { com.jarvis.app.brain.MessageIntake.catchUpPlans(applicationContext as com.jarvis.app.JarvisApp, nowMs) }.getOrDefault(emptyList())
@@ -873,6 +883,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         /** The one catch-up read of his chats with the 2026-10-01 rules. */
         private const val CHAT_REREAD_KEY = "chat_reread_2026_10_01"
         private const val PLANS_REREAD_KEY = "plans_reread_2026_10_10"
+        private const val PLANS_RENAMED_KEY = "plans_renamed_2026_10_10"
         private const val PERIODIC = "jarvis-sensors"
         private const val ONE_SHOT = "jarvis-sensors-now"
         private const val ONE_SHOT_AGAIN = "jarvis-sensors-again"

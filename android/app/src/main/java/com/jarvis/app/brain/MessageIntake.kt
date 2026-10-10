@@ -272,7 +272,7 @@ object MessageIntake {
         val change =
             ScheduleChange(
                 kind = ScheduleChange.Kind.EVENT,
-                unit = "With ${p.who}".take(40),
+                unit = "${Consequence.PLAN_PREFIX}${p.who}".take(40),
                 date = p.at.toLocalDate(),
                 time = p.at.toLocalTime(),
                 venue = null,
