@@ -42,11 +42,18 @@ object PlaceKinds {
             // A church (2026-10-07): "PCEA Chuka Parish" was filed under its own name, so the weekly
             // Church block (place CHURCH) never matched where he stood. After the gym: "Iron Temple Gym".
             Regex("""\b(church|parish|cathedral|chapel|mosque|masjid|temple|sanctuary|pcea|ack|sda|catholic|aipca|tabernacle|ministries)\b""") to "CHURCH",
+            // A hospital, a clinic, a chemist (2026-10-11, World): quiet, and nothing that can wait.
+            Regex("""\b(hospital|clinic|dispensary|health cent(?:re|er)|medical cent(?:re|er)|pharmacy|chemist|maternity)\b""") to "HOSPITAL",
             Regex("""\b(hostel|hostels|halls of residence)\b""") to "HOSTEL",
             Regex("""\b(university|college|campus|polytechnic|institute of|school of)\b""") to "CAMPUS",
+            // Somewhere to eat; in Kenya a "hotel" is usually a restaurant.
+            Regex("""\b(restaurant|cafe|café|cafeteria|canteen|eatery|hotel|kibanda|fast food|pizza|chicken|grill|kitchen|java house|kfc)\b""") to "EATERY",
             // The market is its own kind, inside the town area (PlaceAreas): errands are done there.
             Regex("""\b(market|supermarket|mall|shopping|naivas|quickmart|carrefour|magunas|chandarana|tuskys|shop|duka)\b""") to "MARKET",
-            Regex("""\b(stage|bus park|bus station|matatu|cbd|town centre|town center|plaza|arcade|bank)\b""") to "TOWN",
+            // Where matatus leave from: a journey is starting.
+            Regex("""\b(stage|bus park|bus station|matatu|terminus|bus stop)\b""") to "STAGE",
+            Regex("""\b(stadium|pitch|sports ground|playing field|football field|sports field|sports complex)\b""") to "FIELD",
+            Regex("""\b(cbd|town centre|town center|plaza|arcade|bank)\b""") to "TOWN",
         )
 
     /** The kind a name says ("PCEA_CHUKA_PARISH" → CHURCH), or null when it says none. */

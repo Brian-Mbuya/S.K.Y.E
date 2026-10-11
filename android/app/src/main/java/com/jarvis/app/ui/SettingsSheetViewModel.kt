@@ -539,6 +539,6 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
     }
 
     private companion object {
-        val KINDS = setOf("HOME", "HOSTEL", "CAMPUS", "LECTURE_HALL", "LIBRARY", "GYM", "TOWN", "MARKET", "CHURCH")
+        val KINDS = com.jarvis.app.brain.World.PICKABLE.toSet()
     }
 }

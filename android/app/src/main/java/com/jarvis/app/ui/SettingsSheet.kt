@@ -78,7 +78,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 /** The place categories the server's rules know. Closed list, by design. */
-private val PLACES = listOf("HOME", "HOSTEL", "CAMPUS", "LECTURE_HALL", "LIBRARY", "GYM", "TOWN", "MARKET", "CHURCH")
+private val PLACES = com.jarvis.app.brain.World.PICKABLE
 
 private val DAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -265,8 +265,8 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 // Class mode (2026-09-25): nothing rings in class; the wrist buzzes instead.
                 var classMode by remember { mutableStateOf(com.jarvis.app.notifications.ClassMode.enabled(context)) }
                 ToggleRow(
-                    "Class mode",
-                    if (classMode) "In class the phone goes to vibrate, reminders buzz the watch instead of ringing, and it switches back when class ends" else "Off — the phone rings in class like anywhere else",
+                    "Quiet places",
+                    if (classMode) "In class, at church, the library or a hospital the phone goes to vibrate, reminders buzz the watch instead of ringing, and it switches back when you leave" else "Off — the phone rings in class and at church like anywhere else",
                     classMode,
                 ) {
                     classMode = !classMode

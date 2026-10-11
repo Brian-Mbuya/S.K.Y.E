@@ -56,7 +56,7 @@ class ReminderReceiver : BroadcastReceiver() {
             // A reminder read off a message says where it came from (repair notes P): the group, who, their words.
             val said = sourceLine(context, title, intent.getLongExtra(ReminderScheduler.EXTRA_FIRE_AT, 0L)) ?: body
             // In class nothing rings (2026-09-25): the wrist buzzes and says it, the shade keeps it.
-            if (ClassMode.inClassNow(context)) {
+            if (ClassMode.quietNow(context)) {
                 ClassMode.quietReminder(context, id, title, said)
                 return
             }

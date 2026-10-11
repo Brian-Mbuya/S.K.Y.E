@@ -279,7 +279,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             runCatching {
                 com.jarvis.app.places.OsmPlaces.at(com.jarvis.app.places.OsmPlaces.near(applicationContext, fix.lat, fix.lon, nowMs), fix.lat, fix.lon, fix.accuracyM)
             }.getOrNull()?.takeIf { poi -> sensed == null || poi.kind != sensed!!.place }?.let { poi ->
-                store.addSpot(NamedSpot(label = poi.name, lat = poi.lat, lon = poi.lon, radiusM = if (poi.kind == "CAMPUS") 150 else 60, place = poi.kind))
+                store.addSpot(NamedSpot(label = poi.name, lat = poi.lat, lon = poi.lon, radiusM = if (poi.kind == "CAMPUS") 150 else minOf(60, (com.jarvis.app.brain.World.kind(poi.kind)?.reachM ?: 60) + 10), place = poi.kind))
                 EventLog.record(db, EventType.PLACE_NAMED, poi.kind, mapOf("label" to poi.name, "via" to "openstreetmap"), at = nowMs)
                 sensed = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, store.spots.first(), previousPlace)
             }
@@ -422,8 +422,17 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             runCatching {
                 com.jarvis.app.brain.ClassQuiet.asLived(com.jarvis.app.brain.ClassQuiet.windows(ctx.slots, ctx.changes, zoned.toLocalDate(), zoned.zone).filter { it.from != gone }, ctx, nowMs)
             }.getOrDefault(emptyList())
-        val inClass = com.jarvis.app.brain.ClassQuiet.inClass(ctx) || com.jarvis.app.brain.ClassQuiet.inClass(classWindows, nowMs)
+        // Somewhere quiet by its nature (2026-10-11, World): church, the library, a hospital — as in class.
+        val quietHere = runCatching { com.jarvis.app.brain.World.read(ctx.situation!!) }.getOrNull()?.takeIf { it.quiet }
+        val inClass = com.jarvis.app.brain.ClassQuiet.inClass(ctx) || com.jarvis.app.brain.ClassQuiet.inClass(classWindows, nowMs) || quietHere != null
         runCatching { com.jarvis.app.notifications.ClassMode.remember(applicationContext, classWindows) }
+        runCatching {
+            com.jarvis.app.notifications.ClassMode.holdQuiet(
+                applicationContext,
+                if (quietHere != null) nowMs + com.jarvis.app.notifications.ClassMode.PLACE_HOLD_MS else 0L,
+                quietHere?.let { "you're ${it.kind.at.replaceFirstChar { c -> c.lowercase() }}" },
+            )
+        }
         runCatching { com.jarvis.app.notifications.ClassMode.apply(applicationContext, inClass) }
         // The wrist's status line, from the same context as the screen.
         runCatching { container.wrist.onTick(ctx) }

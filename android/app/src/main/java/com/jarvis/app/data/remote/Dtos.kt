@@ -415,3 +415,33 @@ data class UnderstandOut(
     /** "understand/1" (shared/contracts/understand.v1.json); absent from an older Dell. */
     val contract: String? = null,
 )
+
+/** A revision drill (POST /jarvis/drill/next): which unit, and what was asked already this sitting. */
+@Serializable
+data class DrillNextIn(val unit: String? = null, val avoid: List<String> = emptyList())
+
+@Serializable
+data class DrillAsked(
+    @SerialName("question_id") val questionId: String,
+    val text: String,
+    val marks: Int,
+    val unit: String? = null,
+    val why: String = "",
+)
+
+@Serializable
+data class DrillGradeIn(@SerialName("question_id") val questionId: String, val answer: String)
+
+/** The Dell's marking: the score, what earned it, what was missed, and a line to say. */
+@Serializable
+data class DrillGraded(
+    val score: Int,
+    val marks: Int,
+    val passed: Boolean = false,
+    val got: List<String> = emptyList(),
+    val missed: List<String> = emptyList(),
+    @SerialName("model_answer") val modelAnswer: String = "",
+    @SerialName("from_notes") val fromNotes: Boolean = false,
+    val say: String = "",
+    val sources: List<String> = emptyList(),
+)

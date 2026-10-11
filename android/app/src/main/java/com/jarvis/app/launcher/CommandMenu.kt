@@ -35,7 +35,8 @@ object CommandMenu {
 
     val ITEMS =
         listOf(
-            Item("Remind me", "remind me to ", "remind me to call mum at 6pm"),
+            Item("Quiz me", "quiz me on ", "quiz me on 434 · past-paper questions, marked"),
+            Item("Remind me", "remind me to ", "remind me to call mum at 6pm · kesho saa nane"),
             Item("Move something", "move", "pick it, then set the time"),
             Item("Not today", "not today ", "not today gym"),
             Item("Delete a task", "delete task ", "delete task buy rice"),
@@ -43,7 +44,7 @@ object CommandMenu {
             Item("Stop a habit", "stop ", "stop reading every night"),
             Item("Timer", "timer ", "timer 25"),
             Item("What's next", "what's next", "the next thing, and when to leave"),
-            Item("Status", "status", "the day, said out loud"),
+            Item("Status", "status", "where the day stands"),
             Item("Why …?", "why ", "why is revision at 15:00?"),
             Item("Will it rain?", "will it rain?", "the next three hours"),
             Item("Remember", "remember that ", "remember that the lab is S 207"),
@@ -51,6 +52,8 @@ object CommandMenu {
             Item("Gym", "start gym", "start gym · finish gym"),
             Item("Directions", "directions to ", "directions to the library"),
             Item("Open an app", "open ", "open whatsapp"),
+            Item("Reply to a chat", "reply to ", "reply to Kevin: on my way · asked before sending"),
+            Item("Control the phone", "read the screen", "go back · tap send · type … · scroll down · read the screen"),
         )
 
     /** "move" (or "edit") with nothing after it: show what can be moved. */

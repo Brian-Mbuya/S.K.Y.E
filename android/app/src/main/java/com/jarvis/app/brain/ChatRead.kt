@@ -41,6 +41,7 @@ object ChatRead {
      */
     fun clock(text: String, sentAt: LocalDateTime): LocalTime? {
         val low = text.lowercase(Locale.ROOT)
+        SwahiliTime.time(low)?.let { return it }
         AMPM.find(low)?.let { m ->
             var h = m.groupValues[1].toInt()
             val min = m.groupValues[2].ifEmpty { "0" }.toInt()

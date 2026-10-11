@@ -20,9 +20,9 @@ class OsmPlacesTest {
         ]}"""
 
     @Test
-    fun `the map's places are read with their kinds - a cafe is not one of his`() {
+    fun `the map's places are read with their kinds - a cafe too, since 2026-10-11`() {
         val pois = OsmPlaces.parse(body)
-        assertEquals(listOf("GYM", "LIBRARY", "CAMPUS"), pois.map { it.kind })
+        assertEquals(listOf("GYM", "LIBRARY", "CAMPUS", "EATERY"), pois.map { it.kind })
         assertEquals("Chuka Fitness", pois.first().name)
     }
 
@@ -34,6 +34,23 @@ class OsmPlacesTest {
         assertEquals("CAMPUS", OsmPlaces.at(pois, -0.32150, 37.65500, 30)?.kind)
         // Far from all of them: nothing.
         assertNull(OsmPlaces.at(pois, -0.40, 37.70, 20))
+    }
+
+    @Test
+    fun `clinics, cafes, stages and pitches are read too, each with its own reach`() {
+        val pois =
+            OsmPlaces.parse(
+                """{"elements":[
+                  {"type":"node","id":5,"lat":-0.33000,"lon":37.66000,"tags":{"amenity":"clinic","name":"Chuka Medical Clinic"}},
+                  {"type":"node","id":6,"lat":-0.33100,"lon":37.66100,"tags":{"amenity":"restaurant","name":"Mama's Kitchen"}},
+                  {"type":"node","id":7,"lat":-0.33200,"lon":37.66200,"tags":{"amenity":"bus_station","name":"Chuka Stage"}},
+                  {"type":"way","id":8,"center":{"lat":-0.33300,"lon":37.66300},"tags":{"leisure":"pitch"}}
+                ]}""",
+            )
+        assertEquals(listOf("HOSPITAL", "EATERY", "STAGE", "FIELD"), pois.map { it.kind })
+        // A café is a doorway: 70 m away is not in it, even with a 20 m fix.
+        assertNull(OsmPlaces.at(pois.filter { it.kind == "EATERY" }, -0.33100 + 0.00063, 37.66100, 20))
+        assertEquals("EATERY", OsmPlaces.at(pois.filter { it.kind == "EATERY" }, -0.33100 + 0.00018, 37.66100, 10)?.kind)
     }
 
     @Test
