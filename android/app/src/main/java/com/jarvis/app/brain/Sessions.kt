@@ -276,7 +276,7 @@ object Sessions {
         val changes = i.events.filter { it.type == EventType.PLACE_CHANGED }.sortedBy { it.at }
         val stays = mutableListOf<Pair<Long, Long?>>()
         changes.forEachIndexed { idx, e ->
-            if (e.refId != "LIBRARY") return@forEachIndexed
+            if (!StudyPlaces.isStudy(e.refId)) return@forEachIndexed
             val leftAt = changes.getOrNull(idx + 1)?.at
             val last = stays.lastOrNull()
             if (last != null && last.second != null && e.at - last.second!! <= LIBRARY_GAP_MINUTES * 60_000L) stays[stays.lastIndex] = last.first to leftAt

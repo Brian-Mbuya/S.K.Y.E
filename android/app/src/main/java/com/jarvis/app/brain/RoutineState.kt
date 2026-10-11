@@ -45,7 +45,7 @@ object RoutineEngine {
         // Wind-down runs from its time until bedtime — never "all afternoon" because it falls after midnight.
         val windDown = com.jarvis.app.sensors.RoutinePlanner.windDown(ctx.routine, bedtime)
         if (windDown != null && (bedtime?.let { inNight(t, windDown, it) } ?: (t >= windDown))) return RoutineState.WINDING_DOWN
-        if (ctx.revisionLive && (place == "LIBRARY" || place == null || place in ScheduleEngine.ON_CAMPUS)) return RoutineState.STUDYING
+        if (ctx.revisionLive && (StudyPlaces.isStudy(place) || place == null || place in ScheduleEngine.ON_CAMPUS)) return RoutineState.STUDYING
         if (place != null && place in ScheduleEngine.ON_CAMPUS) return RoutineState.AT_CAMPUS
         if (place == "HOME" || place == "HOSTEL") {
             ctx.routine.supperPrep?.let { if (ctx.routine.enabled && t >= it) return RoutineState.RESTING }

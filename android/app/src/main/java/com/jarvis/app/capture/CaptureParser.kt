@@ -70,7 +70,7 @@ object CaptureParser {
     private val REMOVE = Regex("""^\s*(remove|delete|cancel|clear|forget)\b""")
     private val REMOVE_NOISE = Regex("""\b(the|that|my|reminder|reminders|alarm|alarms)\b""")
     // "wake me up", "wake up", "alarm": the alarm clock, whatever he called it.
-    private val WAKE = Regex("""\b(wake\s+(?:me\s+)?up|alarm)\b""")
+    private val WAKE = Regex("""\b(wake(?:\s+me)?(?:\s+up)?|alarm)\b""")
     // "remind me to", "reminder:" — the instruction, not the reminder.
     private val LEAD_IN = Regex("""^(remind\s+me\s+(?:to|of|about)?|reminder:?|set\s+(?:an?\s+)?(?:alarm|reminder)\s*(?:for|to|at)?)\s+""", RegexOption.IGNORE_CASE)
     // A preposition left dangling once its date or time was taken out: "wake me up at".

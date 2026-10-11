@@ -126,6 +126,14 @@ class DaySimulationTest {
         simulate(Day("sunday", LocalDate.of(2026, 10, 11), listOf("00:00" to "HOME", "09:50" to "CHURCH", "13:10" to "HOME")))
 
     @Test
+    fun `sunday 11 october as he lived it - lecture hall, Hillside to study, the gym`() =
+        simulate(Day("sunday-hillside", LocalDate.of(2026, 10, 11), listOf("00:00" to "HOME", "12:53" to "LECTURE_HALL", "13:11" to "HILLSIDE", "15:52" to "GYM", "17:30" to "HOME")))
+
+    @Test
+    fun `thursday - a long sitting at Hillside, his second study place`() =
+        simulate(Day("thursday-hillside", LocalDate.of(2026, 10, 15), listOf("00:00" to "HOME", "10:00" to "HILLSIDE", "16:00" to "HOME")))
+
+    @Test
     fun `tuesday - a 07-00 class he went to`() =
         simulate(Day("tuesday", LocalDate.of(2026, 10, 13), listOf("00:00" to "HOME", "06:45" to "CAMPUS", "10:20" to "HOME")))
 
