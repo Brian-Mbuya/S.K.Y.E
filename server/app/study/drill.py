@@ -89,8 +89,9 @@ You are J.A.R.V.I.S., marking Brian's revision answer like a fair university exa
   grammar do not matter; a spoken answer is brief, so credit the idea, not the wording.
 - got: the points he made that earn marks. missed: the main points he left out (at most 4).
 - model_answer: a short full-marks answer. Build it from the passages of his notes when they
-  cover the question, and then set from_notes true. Otherwise use your own knowledge and set
-  from_notes false. Questions from his past papers are context only: they are not answers.
+  cover the question, and then set from_notes true. Otherwise build it from the reference when
+  one is given, else from your own knowledge, and set from_notes false. Questions from his past
+  papers are context only: they are not answers.
 - say: one or two sentences to him, in the voice of a British butler ("sir"): the score, then
   the single most useful thing to add. No praise beyond the facts.
 - If his answer is empty or "I don't know", score 0 and teach the answer in say.
@@ -116,6 +117,7 @@ def render(
     answer: str,
     passages: list[Passage],
     papers: list[Passage] | None = None,
+    reference: str | None = None,
 ) -> list[dict[str, str]]:
     notes = (
         "\n\n".join(
@@ -135,6 +137,7 @@ def render(
                 f"Question ({marks} marks): {question}\n\n"
                 f"Passages from his notes:\n{notes}\n\n"
                 + (f"Related questions from his past papers:\n{related}\n\n" if related else "")
+                + (f"Reference (from the web):\n{reference[:900]}\n\n" if reference else "")
                 + f"His answer: {answer.strip() or '(no answer)'}"
             ),
         },
@@ -222,11 +225,33 @@ async def next_question(
     user_id: Annotated[str, Depends(get_current_user_id)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> Asked:
-    course_id = await _course_id(session, user_id, body.unit)
+    q, why = await _choose(session, user_id, body.unit, set(body.avoid))
+    course = await session.get(Course, q.course_id) if q.course_id else None
+    code = course.code if course else None
+    return Asked(question_id=q.id, text=clean(q.text), marks=marks_of(q), unit=code, why=why)
+
+
+def wrist_sized(q: Question) -> bool:
+    """A question that fits a watch's screen and a moment: short, and worth a few marks."""
+    return len(" ".join(q.text.split())) <= WRIST_CHARS and marks_of(q) <= WRIST_MARKS
+
+
+WRIST_CHARS = 170
+WRIST_MARKS = 6
+
+
+async def _choose(
+    session: AsyncSession,
+    user_id: str,
+    unit: str | None,
+    avoid: set[str],
+    fits: Callable[[Question], bool] | None = None,
+) -> tuple[Question, str]:
+    course_id = await _course_id(session, user_id, unit)
     stmt = select(Question).where(Question.user_id == user_id)
     if course_id:
         stmt = stmt.where(Question.course_id == course_id)
-    pool = list((await session.execute(stmt)).scalars().all())
+    pool = [q for q in (await session.execute(stmt)).scalars().all() if fits is None or fits(q)]
     if not pool:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND, "No questions for that unit yet. Upload a past paper."
@@ -259,16 +284,13 @@ async def next_question(
     ).all()
     tried = {qid for qid, _ in latest}
     wrong = {qid for qid, ok in latest if not ok}
-    chosen = pick(pool, due, wrong, tried, set(body.avoid), random.Random())
+    chosen = pick(pool, due, wrong, tried, avoid, random.Random())
     if chosen is None:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,
             "You've been through every question in that unit this sitting.",
         )
-    q, why = chosen
-    course = await session.get(Course, q.course_id) if q.course_id else None
-    code = course.code if course else None
-    return Asked(question_id=q.id, text=clean(q.text), marks=marks_of(q), unit=code, why=why)
+    return chosen
 
 
 @router.post("/grade")
@@ -293,10 +315,16 @@ async def grade(
         for p in await _material(session, user_id, q, settings, PAPERS)
         if q.text[:40] not in p.text
     ]
+    # A reference for the full-marks answer: the 4B's own memory got course terms wrong (10-11).
+    from app.talk import relevant, web
+
+    reference = None if passages else await web(q.text)
+    if reference and not relevant(reference, q.text):
+        reference = None
     brain = await build_brain(session, settings)
     try:
         marking, _usage, _cost = await brain.reason_structured(
-            render(q.text, marks, body.answer, passages, papers),
+            render(q.text, marks, body.answer, passages, papers, reference),
             response_model=Marking,
             role=ROLE,
         )
@@ -319,8 +347,143 @@ async def grade(
         "missed": m.missed,
         "model_answer": m.model_answer,
         "from_notes": m.from_notes,
+        # Where the full-marks answer stands: his notes, a reference, or only the model's word.
+        "grounded": m.from_notes or reference is not None,
         "say": short(m.say),
         "sources": sorted({f"{p.document_title} p.{p.page_no}" for p in passages})
         if m.from_notes
         else [],
     }
+
+
+# --- the wrist: a flashcard, and his own verdict on it ------------------------------------------
+
+# v2 (10-11): only cards built from a reference. v1 held two answers the 4B wrote from memory,
+# one of them wrong ("ways of instantiating a bean" answered with kinds of injection).
+CARDS_KEY = "drill_cards_v2"
+
+
+class Back(BaseModel):
+    """The back of a flashcard, as the model writes it."""
+
+    points: list[str] = Field(
+        default_factory=list,
+        description="the key points of a full-marks answer, each under 8 words",
+    )
+    sure: bool = Field(description="true only if you know this topic well")
+
+
+CARD_PROMPT = """\
+You write the back of a revision flashcard for Brian's watch: the key points a full-marks answer
+needs, at most four, each under eight words, plain words, no numbering. Build the points ONLY from
+the reference text. If the reference does not answer the question, set sure=false: a wrong card
+teaches him wrong. Answer as JSON only."""
+
+
+class SelfIn(BaseModel):
+    question_id: str
+    correct: bool
+
+
+def back_of(b: Back, limit: int = 160) -> str | None:
+    """The answer side, or None when the model was not sure or said nothing."""
+    points = [" ".join(p.split()).strip(" .;") for p in b.points if p.strip()][:4]
+    if not b.sure or not points:
+        return None
+    # Whole points only: a card that ends "via facto" reads as broken (10-11).
+    kept: list[str] = []
+    for p in points:
+        if len("; ".join([*kept, p])) > limit:
+            break
+        kept.append(p)
+    return "; ".join(kept) if kept else points[0][:limit].rsplit(" ", 1)[0]
+
+
+@router.post("/card")
+async def card(
+    body: NextIn,
+    user_id: Annotated[str, Depends(get_current_user_id)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict[str, Any]:
+    """A question that fits the wrist, with an answer side Jarvis can stand behind."""
+    from app.messages.understand import _pref, _put
+    from app.talk import relevant, unsure_terms, web
+    from app.world import PRIMER
+
+    row = await _pref(session, user_id, CARDS_KEY)
+    cached: dict[str, Any] = (
+        dict(row.value) if row is not None and isinstance(row.value, dict) else {}
+    )
+    avoid = set(body.avoid)
+    brain = None
+    for _ in range(8):
+        q, why = await _choose(session, user_id, body.unit, avoid, fits=wrist_sized)
+        avoid.add(q.id)
+        course = await session.get(Course, q.course_id) if q.course_id else None
+        answer = cached.get(q.id)
+        if answer is None:
+            # A card is built from a reference or not at all: the 4B and the 8B both answered
+            # "BOA and POA" and "ways of instantiating a bean" wrongly from memory (10-11).
+            found = await web(q.text)
+            if not found or not relevant(found, q.text) or unsure_terms(q.text, found):
+                continue
+            if brain is None:
+                models = await load_models(session, settings)
+                if (why_not := unavailable_reason(models, settings, ROLE)) is not None:
+                    raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, why_not)
+                brain = await build_brain(session, settings)
+            unit = f"{course.code} {course.title}" if course else "his course"
+            ask = (
+                f"Unit: {unit}\nQuestion ({marks_of(q)} marks): {clean(q.text)}"
+                f"\n\nReference:\n{found[:900]}"
+            )
+            try:
+                b, _usage, _cost = await brain.reason_structured(
+                    [
+                        {"role": "system", "content": f"{CARD_PROMPT}\n\n{PRIMER}"},
+                        {"role": "user", "content": ask},
+                    ],
+                    response_model=Back,
+                    role=ROLE,
+                )
+            except Exception as exc:
+                logger.warning("card failed: %s", exc)
+                continue
+            answer = back_of(b)
+            if answer is None:
+                continue
+            cached[q.id] = answer
+            await _put(session, user_id, CARDS_KEY, cached)
+            await session.commit()
+        return {
+            "question_id": q.id,
+            "text": clean(q.text),
+            "marks": marks_of(q),
+            "unit": course.code if course else None,
+            "why": why,
+            "answer": answer,
+        }
+    raise HTTPException(status.HTTP_404_NOT_FOUND, "No card I can vouch for just now.")
+
+
+@router.post("/self")
+async def self_mark(
+    body: SelfIn,
+    user_id: Annotated[str, Depends(get_current_user_id)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> dict[str, Any]:
+    """His own verdict from the wrist ("got it" / "missed it"): the schedule moves, no model."""
+    attempt = await record_attempt(
+        session,
+        user_id=user_id,
+        question_id=body.question_id,
+        is_correct=body.correct,
+        confidence=None,
+    )
+    if attempt is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such question.")
+    await schedule_review(session, user_id, body.question_id, is_correct=body.correct)
+    await update_topic_rating(session, user_id, body.question_id, is_correct=body.correct)
+    await session.commit()
+    return {"ok": True}
