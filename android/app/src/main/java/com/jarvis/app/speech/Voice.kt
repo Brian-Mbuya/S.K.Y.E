@@ -32,10 +32,11 @@ object Voice {
     private var ready = false
     private val pending = ArrayDeque<String>()
 
-    fun enabled(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("on", true)
+    // Off unless he turns it on (2026-10-11, Brian: "the voice is robot … strip the voice stuff for now").
+    fun enabled(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("on2", false)
 
     fun setEnabled(context: Context, on: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("on", on).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("on2", on).apply()
         if (on) say(context, "At your service, sir.") else stop()
     }
 
@@ -80,9 +81,6 @@ object Voice {
     fun stop() {
         main.post { runCatching { tts?.stop() } }
     }
-
-    /** Is he being spoken to now, or about to be? (The wake word waits: Jarvis must not wake himself.) */
-    fun speaking(): Boolean = pending.isNotEmpty() || runCatching { tts?.isSpeaking == true }.getOrDefault(false)
 
     /** British English, as the films have it — the best offline voice the phone has for it; its own language otherwise. */
     private fun configure(t: TextToSpeech) {

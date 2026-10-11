@@ -125,9 +125,6 @@ class AppContainer(context: Context) {
     /** What the on-phone brain keeps: the facts he told it, and the last exchanges (2026-10-07). */
     val notebook = com.jarvis.app.ai.Notebook(java.io.File(context.applicationContext.filesDir, "brain"))
 
-    /** Jarvis's voice: the phone's text-to-speech, made on first use (2026-10-08). */
-    val speaker: com.jarvis.app.ai.Speaker by lazy { com.jarvis.app.ai.Speaker(appContext) }
-
     /** The small language model on the phone, loaded on first question, let go when idle. */
     val brainModel: com.jarvis.app.ai.OnPhoneModel by lazy { com.jarvis.app.ai.OnPhoneModel(appContext, scope) }
 

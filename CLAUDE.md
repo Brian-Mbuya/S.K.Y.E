@@ -386,8 +386,14 @@ re-litigate them:
   J.A.R.V.I.S. and may propose one act (reminder, task, remember) in the phone's closed contract. The executor
   still asks his tap and checks every argument. Python vouches for the answer: every time and number must come
   from the facts, the web or his words, else one retry, and a second miss falls back to the phone's own `Direct`
-  answer. General-knowledge questions read the web on the Dell first. Answers are spoken in the British voice.
-  Android's Accessibility service for app control was also approved (reverses ADR 0007's rejection).
+  answer. General-knowledge questions read the web on the Dell first. Android's Accessibility service for app
+  control was also approved (reverses ADR 0007's rejection): `control/HandsService` presses, types, scrolls and
+  reads the screen on his word; a reply goes through a chat's own notification reply box, always asked first.
+- **No voice for now (2026-10-11, superseding the wake word and spoken answers of 10-10).** Brian, after trying it:
+  "the voice is robot and turns on even when you don't say jarvis … it doesn't listen fullway … strip the voice
+  stuff". Removed: the Vosk wake word and its 68 MB model, the hands-free service, the microphone permission, the mic
+  buttons and the spoken answers. "Jarvis speaks" (the morning brief, status, earbud alerts) stays in Settings but is
+  off unless he turns it on. Revisit only with a voice he chooses to try again.
 - **The whole-system audit, read off his phone (2026-10-09/10).** Brian: "make it an ecosystem that
   works together as one". `adb shell dumpsys activity service com.jarvis.app/.watch.WatchLinkService`
   prints the day as the context sees it (`brain/Dump`). It runs over USB only and is never uploaded.

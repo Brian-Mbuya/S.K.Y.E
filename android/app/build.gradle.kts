@@ -155,7 +155,4 @@ dependencies {
     // The on-phone brain (2026-10-07): LiteRT-LM runs a small language model on the phone itself,
     // so Jarvis can talk and act with no Dell and no internet. Nothing else here can run a model.
     implementation(libs.litertlm.android)
-    // The "Jarvis" wake word: offline keyword grammar on the phone (2026-10-11).
-    implementation(libs.vosk.android)
-    implementation(libs.jna) { artifact { type = "aar" } }
 }
