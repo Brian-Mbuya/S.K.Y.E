@@ -31,6 +31,15 @@ from app.config import Settings, get_settings
 from app.db import get_session
 from app.messages.understand import BUDGET_KEY, _put, budget, over_budget
 from app.models import Course, Document, Question
+from app.talk_rules import (
+    ASKS_FOR_ACT,
+    asked_for,
+    days_backed,
+    fixed_answer,
+    mend_days,
+    proposal_line,
+    without_false_deeds,
+)
 from app.world import PRIMER, in_english, swahili_clock, swahili_day, without_when
 
 logger = logging.getLogger(__name__)
@@ -48,7 +57,8 @@ PERSONA = (
     "if the facts do not say, say you do not know rather than guess. Copy times, places and "
     "amounts exactly. If he asks you to do something, put it in 'action' (one of: reminder, "
     "task, remember) and say what you propose; you never claim it is done, he approves it "
-    "first. Otherwise action.kind is 'none'."
+    "first. Otherwise action.kind is 'none'. Nothing is ever done by saying it: never say a "
+    "thing was sent, deleted, set or noted. You are an AI assistant; if asked, say so plainly."
 )
 
 # How he sounds, shown once before the conversation (made-up facts, marked so): the 4B copied
@@ -310,23 +320,41 @@ def decision(said: Said, now: str, text_said: str = "") -> dict[str, Any]:
     """The phone's closed contract: respond, or propose one act for his tap."""
     text = " ".join(said.say.split())[:MAX_SAY]
     a = said.action.model_copy(update={"title": tidy(said.action.title)})
+    # He asked for it in so many words, and the model forgot to propose it (10-11 exam: "Remind me
+    # to buy bread tomorrow at 8am" came back as "I will ensure it is in your memory").
+    wanted = asked_for(text_said)
+    if wanted is not None and a.kind in ("none", wanted[0]):
+        # His own words name the act better than the model's retelling ("Locker number 42").
+        a = a.model_copy(update={"kind": wanted[0], "title": tidy(wanted[1])})
+    # An act only when his words ask for one: "I'm stressed about the CAT" came back as a reminder
+    # for the CAT "tomorrow at 09:00" — it is on 3 November (10-11 exam).
+    if a.kind != "none" and text_said and not ASKS_FOR_ACT.search(text_said):
+        a = Action()
+    if a.kind == "reminder" and text_said:
+        # The time is his, never the model's: from his words, or he is asked.
+        said_at = when_said(text_said, now)
+        if said_at is None:
+            return {"type": "respond", "text": f"When shall I remind you to {a.title}, sir?"}
+        a = a.model_copy(update={"at": said_at})
     if a.kind == "reminder" and a.title and not (a.at and _LOCAL.match(a.at)):
         a = a.model_copy(update={"at": when_said(text_said, now)})
+    call: dict[str, Any] | None = None
     if a.kind == "reminder" and a.title and a.at and _LOCAL.match(a.at):
         call = {"tool": "remind", "args": {"title": a.title[:120], "at": with_offset(a.at, now)}}
-        return {"type": "propose", "summary": text, "calls": [call]}
-    if a.kind == "task" and a.title:
+    elif a.kind == "task" and a.title:
+        call = {"tool": "add_task", "args": {"title": a.title[:120]}}
+    elif a.kind == "remember" and a.title:
+        call = {"tool": "remember", "args": {"fact": a.title[:200]}}
+    if call is not None:
+        # Said as a question by Python: the model wrote "Already reminded" for a card still waiting.
         return {
             "type": "propose",
-            "summary": text,
-            "calls": [{"tool": "add_task", "args": {"title": a.title[:120]}}],
+            "summary": proposal_line(call["tool"], call["args"]),
+            "calls": [call],
         }
-    if a.kind == "remember" and a.title:
-        return {
-            "type": "propose",
-            "summary": text,
-            "calls": [{"tool": "remember", "args": {"fact": a.title[:200]}}],
-        }
+    # "All tasks have been deleted, sir." or "I will remind you then" with nothing proposed (10-11
+    # exam): the sentence goes, the rest of the answer stays.
+    text = without_false_deeds(text)
     return {"type": "respond", "text": text}
 
 
@@ -423,7 +451,10 @@ def render(
             + papers
         )
     if strict:
-        system += "\n\nYour last answer used a time not in the facts. Use only the times above."
+        system += (
+            "\n\nYour last answer used a time or a day not in the facts. Use only the times above, "
+            "and call something today or tomorrow only when the facts put it there."
+        )
     msgs = [{"role": "system", "content": system}, *VOICE]
     for t in body.history[-6:]:
         msgs.append({"role": "user" if t.who == "him" else "assistant", "content": t.text})
@@ -441,6 +472,8 @@ async def talk(
     """Jarvis's answer, in the phone's decision contract, with whether Python could vouch for it."""
     if (hello := greeting(body)) is not None:
         return {"decision": {"type": "respond", "text": hello}, "checked": True, "web": False}
+    if (fixed := fixed_answer(body.text, body.next)) is not None:
+        return {"decision": {"type": "respond", "text": fixed}, "checked": True, "web": False}
     models = await load_models(session, settings)
     if (why := unavailable_reason(models, settings, ROLE)) is not None:
         return {"decision": None, "checked": False, "why": why}
@@ -461,6 +494,7 @@ async def talk(
             said, usage, _cost = await brain.reason_structured(
                 render(body, found, strict, papers), response_model=Said, role=ROLE
             )
+            said = said.model_copy(update={"say": mend_days(said.say, body.briefing)})
         except Exception as exc:  # the phone has its own answer; a failure costs nothing
             logger.warning("talk failed: %s", exc)
             return {"decision": None, "checked": False, "why": f"model error: {type(exc).__name__}"}
@@ -468,7 +502,9 @@ async def talk(
         spent["calls_total"] = int(spent.get("calls_total", 0)) + 1
         spent["tokens_in"] = int(spent.get("tokens_in", 0)) + usage.prompt_tokens
         spent["tokens_out"] = int(spent.get("tokens_out", 0)) + usage.completion_tokens
-        if backed(said.say, body.briefing, found or "", body.text, papers):
+        if backed(said.say, body.briefing, found or "", body.text, papers) and days_backed(
+            said.say, body.briefing, body.text
+        ):
             checked = True
             break
     await _put(session, user_id, BUDGET_KEY, spent)
@@ -478,9 +514,14 @@ async def talk(
     if papers and not re.search(r"\b(paper|exam|asked)\b", said.say, re.IGNORECASE):
         said = said.model_copy(update={"say": f"{said.say.strip()} {exam_note(papers)}".strip()})
     said = said.model_copy(update={"say": in_english(said.say)})
+    d = decision(said, body.now, body.text)
     return {
-        "decision": decision(said, body.now, body.text),
-        "checked": checked,
+        "decision": d,
+        # A proposal is Python's own question about his own words and time: nothing to vouch for.
+        # ...and so is asking him when: Python's words, no facts in them.
+        "checked": checked
+        or d["type"] == "propose"
+        or str(d.get("text", "")).startswith("When shall I remind you to "),
         "web": found is not None,
         "why": None,
     }
