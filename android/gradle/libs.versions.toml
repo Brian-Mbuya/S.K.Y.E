@@ -13,7 +13,6 @@ okhttp = "4.12.0"
 kotlinxSerialization = "1.7.3"
 coroutines = "1.9.0"
 litertlm = "0.16.1"
-vosk = "0.3.75"
 work = "2.9.1"
 healthConnect = "1.1.0-alpha07"
 playServicesLocation = "21.0.1"
@@ -46,8 +45,6 @@ androidx-work-runtime = { group = "androidx.work", name = "work-runtime-ktx", ve
 androidx-health-connect = { group = "androidx.health.connect", name = "connect-client", version.ref = "healthConnect" }
 play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
 litertlm-android = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version.ref = "litertlm" }
-vosk-android = { group = "com.alphacephei", name = "vosk-android", version.ref = "vosk" }
-jna = { group = "net.java.dev.jna", name = "jna", version = "5.18.1" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }

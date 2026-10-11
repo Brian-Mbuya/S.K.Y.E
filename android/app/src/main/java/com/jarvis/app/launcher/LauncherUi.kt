@@ -304,7 +304,7 @@ fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
  * taps it.
  */
 @Composable
-fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier, onMic: (() -> Unit)? = null, onCommands: (() -> Unit)? = null) {
+fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier, onCommands: (() -> Unit)? = null) {
     Row(
         modifier.fillMaxWidth()
             .height(48.dp)
@@ -320,12 +320,6 @@ fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier, onMic: (() ->
             Text("›", fontSize = 19.sp, fontFamily = JarvisType.Data, color = JarvisColors.Accent)
         }
         Text(SEARCH_HINT, fontSize = 15.sp, color = JarvisColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        // Ask out loud straight from home (2026-10-08).
-        if (onMic != null) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).clickable { onMic() }, contentAlignment = Alignment.Center) {
-                androidx.compose.material3.Icon(com.jarvis.app.ui.JarvisIcons.Mic, contentDescription = "Ask out loud", tint = JarvisColors.Accent, modifier = Modifier.size(20.dp))
-            }
-        }
     }
 }
 
@@ -333,7 +327,7 @@ const val SEARCH_HINT = "Search apps, or tell Jarvis"
 
 /** The drawer's field: the same pill, typed into. Enter does [onGo]; ✕ clears it. */
 @Composable
-fun SearchField(query: String, onQuery: (String) -> Unit, onGo: () -> Unit, focus: FocusRequester, onFocused: (Boolean) -> Unit, modifier: Modifier = Modifier, onMic: (() -> Unit)? = null) {
+fun SearchField(query: String, onQuery: (String) -> Unit, onGo: () -> Unit, focus: FocusRequester, onFocused: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     Row(
         modifier.fillMaxWidth()
             .height(48.dp)
@@ -363,11 +357,6 @@ fun SearchField(query: String, onQuery: (String) -> Unit, onGo: () -> Unit, focu
         if (query.isNotEmpty()) {
             Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).clickable { onQuery("") }, contentAlignment = Alignment.Center) {
                 Text("✕", fontSize = 14.sp, color = JarvisColors.TextMuted)
-            }
-        } else if (onMic != null) {
-            // Ask out loud: the answer is spoken back (ai/Voice).
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).clickable { onMic() }, contentAlignment = Alignment.Center) {
-                androidx.compose.material3.Icon(com.jarvis.app.ui.JarvisIcons.Mic, contentDescription = "Ask out loud", tint = JarvisColors.Accent, modifier = Modifier.size(20.dp))
             }
         }
     }

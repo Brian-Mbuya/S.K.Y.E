@@ -210,31 +210,6 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
         }
     }
 
-    // Hands free: the mic may be taken only while he is using the phone, so HOME (re)starts the listening.
-    LaunchedEffect(owner) {
-        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { com.jarvis.app.voice.VoiceService.sync(context) }
-    }
-
-    // --- voice: heard through the system's listening sheet, the reply spoken back -----------
-    var spoken by remember { mutableStateOf(false) }
-    var heardAt by remember { mutableLongStateOf(0L) }
-    val listen =
-        androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
-            com.jarvis.app.ai.Voice.heard(r.data)?.let { words ->
-                spoken = true
-                heardAt = System.currentTimeMillis()
-                capture.onTextChange(words)
-                capture.commit(context)
-            }
-        }
-    // What he asked out loud is answered out loud: the saved line, or the brain's answer once it is in.
-    LaunchedEffect(told.saved, told.answer, told.thinking) {
-        if (!spoken || told.thinking) return@LaunchedEffect
-        val reply = told.answer ?: told.saved ?: return@LaunchedEffect
-        spoken = false
-        app.container.speaker.say(reply)
-    }
-
     // --- the drawer: 0 closed, 1 open, anything between is a finger on the glass ----------
     val drawer = remember { Animatable(0f) }
     val drawerShown by remember { derivedStateOf { drawer.value > 0.001f } }
@@ -256,11 +231,6 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
     fun openDrawer(search: Boolean = false) {
         wantSearch = search
         scope.launch { drawer.animateTo(1f, OPEN_SPRING) }
-    }
-
-    // Asked out loud from home: the answer card is in the drawer, so the drawer comes up to show it.
-    LaunchedEffect(told.asked, told.saved) {
-        if ((told.asked != null || told.saved != null) && System.currentTimeMillis() - heardAt < 60_000L && drawer.value < 0.01f) openDrawer()
     }
 
     fun closeDrawer(animated: Boolean = true) {
@@ -449,7 +419,6 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
             }
             HomeBottom(
                 HOME_PAGES, pager.currentPage, dockApps, actions, onDrawer = { openDrawer() }, onSearch = { openDrawer(search = true) }, modifier = homeDrag,
-                onMic = { runCatching { listen.launch(com.jarvis.app.ai.Voice.listen()) } },
                 // The menu opens without the keyboard over it; a pick puts the cursor in the field.
                 onCommands = {
                     capture.onTextChange("/")
@@ -466,10 +435,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                 order = order,
                 actions = actions,
                 query = told.text,
-                onQuery = {
-                    spoken = false
-                    capture.onTextChange(it)
-                },
+                onQuery = { capture.onTextChange(it) },
                 tell = TellLine.of(told.text, told.parse, matched),
                 saved = told.saved,
                 onTell = {
@@ -491,11 +457,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                 resetKey = closes,
                 brain = told.takeIf { it.asked != null },
                 onBrainYes = { capture.confirm() },
-                onBrainClose = {
-                    app.container.speaker.stop()
-                    capture.dismissAnswer()
-                },
-                onMic = { runCatching { listen.launch(com.jarvis.app.ai.Voice.listen()) } },
+                onBrainClose = { capture.dismissAnswer() },
                 // "move" alone: today's and tomorrow's movable things; a tap opens the edit sheet (2026-10-09).
                 upcoming = remember(home.today, home.tomorrow) { (home.today + home.tomorrow).filter { r -> r.editKind() != null && r.at?.isAfter(ZonedDateTime.now().minusMinutes(30)) != false } },
                 onEditRow = { row ->
@@ -591,11 +553,11 @@ fun DrawScope.homeScrim(jarvis: Float) {
 
 /** The bottom of home, the same on both pages: which page, his five apps, the one field. */
 @Composable
-fun HomeBottom(pages: Int, page: Int, dock: List<AppEntry>, actions: AppActions, onDrawer: () -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier, onMic: (() -> Unit)? = null, onCommands: (() -> Unit)? = null) {
+fun HomeBottom(pages: Int, page: Int, dock: List<AppEntry>, actions: AppActions, onDrawer: () -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier, onCommands: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth().then(modifier).navigationBarsPadding().padding(bottom = 10.dp)) {
         PageDots(pages, page, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
         Dock(dock, actions, onDrawer = onDrawer)
-        SearchPill(onClick = onSearch, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), onMic = onMic, onCommands = onCommands)
+        SearchPill(onClick = onSearch, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), onCommands = onCommands)
     }
 }
 

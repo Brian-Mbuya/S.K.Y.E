@@ -84,8 +84,6 @@ fun AppDrawer(
     brain: com.jarvis.app.capture.CaptureUiState? = null,
     onBrainYes: () -> Unit = {},
     onBrainClose: () -> Unit = {},
-    /** Ask out loud; null hides the mic. */
-    onMic: (() -> Unit)? = null,
     /** What is ahead and can be moved, for "move" on its own (2026-10-09). */
     upcoming: List<com.jarvis.app.ui.Row> = emptyList(),
     onEditRow: (com.jarvis.app.ui.Row) -> Unit = {},
@@ -152,7 +150,7 @@ fun AppDrawer(
         if (brain?.asked != null) {
             Box(Modifier.padding(horizontal = 14.dp)) { com.jarvis.app.capture.AnswerCard(brain, onYes = onBrainYes, onClose = onBrainClose) }
         }
-        SearchField(query, onQuery, onGo = { go() }, focus = focus, onFocused = onFocused, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp), onMic = onMic)
+        SearchField(query, onQuery, onGo = { go() }, focus = focus, onFocused = onFocused, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp))
     }
 }
 
