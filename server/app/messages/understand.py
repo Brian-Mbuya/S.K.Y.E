@@ -33,6 +33,7 @@ from app.brain.model_config import build_brain, load_models, resolve, unavailabl
 from app.config import Settings
 from app.messages import learned
 from app.models import Preference
+from app.world import swahili_clock, swahili_day
 
 logger = logging.getLogger(__name__)
 
@@ -211,12 +212,16 @@ def _from_text(
     clocks = list(_CLOCK.finditer(text))
     sure = len(clocks) == 1 and bool(clocks[0].group(3) or clocks[0].group(2))
     when = _time(clocks[0].group(0), lenient=True) if sure else None
+    # "saa nane" is 14:00, never 08:00: Swahili hours are read here, not by the model (2026-10-11).
+    when = swahili_clock(text) or when
     day = None
     if now is not None:
         said = ("today", "tonight", "leo", "tomorrow", "kesho", *_FULL_DAYS)
         words = [w for w in said if re.search(rf"\b{w}\b", low)]
         if len(words) == 1:
             day = _date(words[0], now)
+        elif not words and (sw := swahili_day(text, now.date())) is not None:
+            day = sw.isoformat()
     return unit, day, when
 
 
