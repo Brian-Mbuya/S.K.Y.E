@@ -394,6 +394,25 @@ re-litigate them:
   stuff". Removed: the Vosk wake word and its 68 MB model, the hands-free service, the microphone permission, the mic
   buttons and the spoken answers. "Jarvis speaks" (the morning brief, status, earbud alerts) stays in Settings but is
   off unless he turns it on. Revisit only with a voice he chooses to try again.
+- **Jarvis knows his world (2026-10-11).** Brian: "make sure … they know what real world stuff is, like church
+  and campus". `brain/World` is the one table of place kinds (adds HOSPITAL, EATERY, STAGE, FIELD) with what he is
+  likely doing there, what follows, whether money goes and whether a high pulse is expected; the planner, the namers,
+  the map and every briefing read it. **Quiet places**: church, the library, a hospital and a lecture hall do what
+  class mode does (vibrate, reminders to the wrist); the setting is "Quiet places". Swahili time ("saa nane" = 14:00)
+  is read by Python on both sides from one shared case file. On the Dell, `app/world.py`'s PRIMER goes to the talking
+  model only: a wider glossary in the message reader's prompt cost 3 held-out lines and was removed.
+- **School mode is past papers, marked honestly (2026-10-11).** His Dell held 496 past-paper questions and no lecture
+  notes. `/jarvis/drill/*` (under /jarvis: the v5 study tower stays unmounted) asks them ("quiz me on 434"), marks
+  answers with the P4 against a relevant reference when the web has one, and says when the full-marks answer is only
+  the model's word. Wrist cards (`study/WristCards`, exam season, at most 3 a day at free moments) are built only from
+  a reference: the 4B and the 8B both answered course acronyms wrongly from memory. No test attempts are ever written
+  to his FSRS tables; evaluate marking in-process and read-only.
+- **The teacher's exam keeps the talking model honest (2026-10-11).** `server/evals/teacher` (live, opt-in) and
+  `PhoneExamTest` (every push); `docs/JARVIS_EXAM.md` has the scores and what each sitting found. Rules now in
+  `app/talk_rules.py`, never the model's: what's next, money and delete-all are answered by Python; an act is proposed
+  only when he asked, in his words and with his time (else "When?"); a proposal is a question; a claimed or promised
+  deed with nothing proposed is dropped; today/tomorrow must match the facts; a deadline weeks away is mended onto its
+  day. An answer Python will not vouch for is not shown on the phone and does not pass the exam.
 - **The whole-system audit, read off his phone (2026-10-09/10).** Brian: "make it an ecosystem that
   works together as one". `adb shell dumpsys activity service com.jarvis.app/.watch.WatchLinkService`
   prints the day as the context sees it (`brain/Dump`). It runs over USB only and is never uploaded.
