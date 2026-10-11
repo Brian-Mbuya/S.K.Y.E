@@ -282,25 +282,6 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                     speaks = !speaks
                     com.jarvis.app.speech.Voice.setEnabled(context, speaks)
                 }
-                // Hands free (2026-10-11): "Jarvis" heard on the phone; the ask, answered aloud.
-                var wakes by remember { mutableStateOf(com.jarvis.app.voice.VoiceService.enabled(context) && com.jarvis.app.voice.VoiceService.micGranted(context)) }
-                val mic =
-                    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-                        wakes = granted
-                        com.jarvis.app.voice.VoiceService.setEnabled(context, granted)
-                    }
-                ToggleRow(
-                    "Listen for “Jarvis”",
-                    if (wakes) "Say “Jarvis”, then what you want: he answers aloud and asks before doing anything. Heard on the phone only, while the screen is on or it charges" else "Off — tap the mic to talk to Jarvis",
-                    wakes,
-                ) {
-                    if (!wakes && !com.jarvis.app.voice.VoiceService.micGranted(context)) {
-                        mic.launch(Manifest.permission.RECORD_AUDIO)
-                    } else {
-                        wakes = !wakes
-                        com.jarvis.app.voice.VoiceService.setEnabled(context, wakes)
-                    }
-                }
                 // App control (2026-10-11): the phone's Accessibility switch is his; this row opens it.
                 val hands = remember(grantList) { com.jarvis.app.control.HandsService.enabled(context) }
                 ToggleRow(
