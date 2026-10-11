@@ -100,3 +100,32 @@ def test_past_papers_are_context_not_notes() -> None:
     msgs = render("Explain TCP's handshake.", 4, "syn", [], [_p()])
     assert "(none of his notes cover this)" in msgs[1]["content"]
     assert "Related questions from his past papers" in msgs[1]["content"]
+
+
+def test_a_card_jarvis_is_not_sure_of_is_no_card() -> None:
+    from app.study.drill import Back, back_of, wrist_sized
+
+    assert back_of(
+        Back(points=["Reusability", " maintainability. ", "", "modularity"], sure=True)
+    ) == ("Reusability; maintainability; modularity")
+    assert back_of(Back(points=["Before Onsite Activity"], sure=False)) is None
+    assert back_of(Back(points=[], sure=True)) is None
+    assert wrist_sized(_q("a", marks=4))
+    assert not wrist_sized(_q("b", marks=10))
+    assert not wrist_sized(_q("c", marks=4, text="x " * 120))
+
+
+def test_a_card_keeps_whole_points_and_the_examiner_gets_the_reference() -> None:
+    from app.study.drill import Back, back_of
+
+    long = Back(
+        points=[
+            "Constructor of the bean class",
+            "Static factory method",
+            "Instance factory method",
+        ],
+        sure=True,
+    )
+    assert back_of(long, limit=60) == "Constructor of the bean class; Static factory method"
+    msgs = render("What is CORBA?", 2, "a standard", [], None, "CORBA is a standard by the OMG.")
+    assert "Reference (from the web):\nCORBA is a standard by the OMG." in msgs[1]["content"]
