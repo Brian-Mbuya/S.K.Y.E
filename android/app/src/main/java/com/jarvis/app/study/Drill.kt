@@ -61,7 +61,11 @@ object Drill {
             if (g.say.isNotBlank()) append(" — ").append(g.say)
             if (g.got.isNotEmpty()) append("\n✓ ").append(g.got.joinToString("; "))
             if (g.missed.isNotEmpty()) append("\n✗ ").append(g.missed.joinToString("; "))
-            if (g.modelAnswer.isNotBlank()) append("\n\nFull marks: ").append(g.modelAnswer)
+            if (g.modelAnswer.isNotBlank()) {
+                append("\n\nFull marks: ").append(g.modelAnswer)
+                // Said plainly when nothing backs it: a wrong model answer must not pass for a fact.
+                if (!g.grounded) append("\n(Jarvis's own answer, not from your notes — check it against them.)")
+            }
             if (g.fromNotes && g.sources.isNotEmpty()) append("\n(from your notes: ${g.sources.joinToString()})")
         }
 

@@ -197,6 +197,8 @@ object BodySense {
         /** When he got home, while he is home. */
         val homeSince: Long? = null,
         val rainNext3h: Int? = null,
+        /** Where a racing pulse is the point (the gym, a pitch: World.exertion) or a session is on. */
+        val exerting: Boolean = false,
     )
 
     /** Something worth one notification: [key] makes it once (per day, per hour block, per departure). */
@@ -214,7 +216,9 @@ object BodySense {
         r.pulse?.takeIf { (at, _) -> nowMs - at in 0..20 * 60_000L }?.let { (_, bpm) ->
             val base = r.resting ?: r.usualResting ?: 75
             val sitting = (r.stepsThisHour ?: 0) < 300
-            if (r.awake && sitting && bpm >= maxOf(100, base + 25)) {
+            // On a bench between sets the steps are few and the pulse is high: that is the gym working,
+            // not a worry (2026-10-11, World) — no "pulse high while sitting" at the gym or a pitch.
+            if (r.awake && sitting && !r.exerting && bpm >= maxOf(100, base + 25)) {
                 out += Notice("pulse-high:$today:${r.now.hour / 3}", "Pulse $bpm while sitting", "About $base is your sitting pulse. If you feel off: sit, breathe slowly, drink water.", "pulse $bpm, sitting pulse $base, ${r.stepsThisHour ?: 0} steps this hour")
             }
             if (r.awake && bpm <= 40) {

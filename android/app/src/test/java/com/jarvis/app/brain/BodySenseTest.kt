@@ -142,6 +142,8 @@ class BodySenseTest {
         assertEquals("Pulse 118 while sitting", BodySense.anomalies(sitting).single().title)
         // Walking up a hill is not an anomaly.
         assertTrue(BodySense.anomalies(sitting.copy(stepsThisHour = 1_400)).isEmpty())
+        // On a bench at the gym, few steps and a racing pulse are the workout (2026-10-11, World).
+        assertTrue(BodySense.anomalies(sitting.copy(exerting = true)).isEmpty())
 
         val idle = BodySense.Reading(at(16), awake = true, steps = 640, homeSince = ms(7, 30), rainNext3h = 10)
         val said = BodySense.anomalies(idle).map { it.key.substringBefore(':') }

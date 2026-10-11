@@ -44,7 +44,7 @@ class DrillTest {
     fun `the card shows the question, then the marking`() {
         val q = DrillAsked("q1", "List any four goals for component-oriented programming.", 4, "COSC 434", "not tried yet")
         assertEquals("Q1 · COSC 434 · 4 marks · not tried yet\n\nList any four goals for component-oriented programming.\n\nType your answer, “skip”, or “stop”.", Drill.show(q, 1))
-        val g = DrillGraded(score = 2, marks = 4, got = listOf("reusability", "maintainability"), missed = listOf("modularity"), modelAnswer = "Reusability, maintainability, modularity, portability.", say = "Two of four, sir.")
+        val g = DrillGraded(score = 2, marks = 4, got = listOf("reusability", "maintainability"), missed = listOf("modularity"), modelAnswer = "Reusability, maintainability, modularity, portability.", say = "Two of four, sir.", grounded = true)
         assertEquals(
             "2/4 — Two of four, sir.\n✓ reusability; maintainability\n✗ modularity\n\nFull marks: Reusability, maintainability, modularity, portability.",
             Drill.marked(g),

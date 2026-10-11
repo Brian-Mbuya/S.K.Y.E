@@ -272,6 +272,16 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                     classMode = !classMode
                     com.jarvis.app.notifications.ClassMode.setEnabled(context, classMode)
                 }
+                // Revision on the wrist (2026-10-11): a few past-paper cards a day in exam season.
+                var cards by remember { mutableStateOf(com.jarvis.app.study.WristCards.enabled(context)) }
+                ToggleRow(
+                    "Wrist flashcards",
+                    if (cards) "In exam season, up to ${com.jarvis.app.study.WristCards.PER_DAY} past-paper questions a day on the watch at free moments: ⏭ shows the answer, ▶ got it, ⏮ missed it" else "Off — no quiz cards on the watch",
+                    cards,
+                ) {
+                    cards = !cards
+                    com.jarvis.app.study.WristCards.setEnabled(context, cards)
+                }
                 // Jarvis speaks (2026-09-25): the phone's own offline voice, British when it has one.
                 var speaks by remember { mutableStateOf(com.jarvis.app.speech.Voice.enabled(context)) }
                 ToggleRow(

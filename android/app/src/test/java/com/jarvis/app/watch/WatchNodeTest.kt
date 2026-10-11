@@ -109,6 +109,17 @@ class WatchNodeTest {
     }
 
     @Test
+    fun `a revision card on the wrist takes the buttons - next shows the answer, play got it, previous missed it`() {
+        val card = ControlMoment(null, false, null, null, now, card = true)
+        assertEquals(WatchCommand.CardReveal, WatchControls.map(op(Moyoung.Operation.NEXT), card))
+        assertEquals(WatchCommand.CardMark(correct = true), WatchControls.map(op(Moyoung.Operation.PLAY), card))
+        assertEquals(WatchCommand.CardMark(correct = false), WatchControls.map(op(Moyoung.Operation.PREVIOUS), card))
+        // An alarm or music still comes first.
+        assertEquals(WatchCommand.DismissAlarm, WatchControls.map(op(Moyoung.Operation.PLAY), card.copy(ringing = "r1")))
+        assertEquals(WatchCommand.Media(MediaKey.NEXT), WatchControls.map(op(Moyoung.Operation.NEXT), card.copy(musicActive = true)))
+    }
+
+    @Test
     fun `find-my-phone says what is next, and pressed twice rings the phone`() {
         assertEquals(WatchCommand.WhatsNext, WatchControls.map(Moyoung.Reply.FindPhone, moment()))
         assertEquals(WatchCommand.RingPhone, WatchControls.map(Moyoung.Reply.FindPhone, moment(lastFind = now - 8_000)))
