@@ -35,7 +35,6 @@ object CommandMenu {
 
     val ITEMS =
         listOf(
-            Item("Quiz me", "quiz me on ", "quiz me on 434 · past-paper questions, marked"),
             Item("Remind me", "remind me to ", "remind me to call mum at 6pm · kesho saa nane"),
             Item("Move something", "move", "pick it, then set the time"),
             Item("Not today", "not today ", "not today gym"),

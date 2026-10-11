@@ -30,12 +30,6 @@ sealed interface WatchCommand {
     data class Unsupported(val what: String) : WatchCommand
 
     data object Ignore : WatchCommand
-
-    /** A revision card is on the wrist: show its answer (2026-10-11). */
-    data object CardReveal : WatchCommand
-
-    /** A revision card is on the wrist: his own verdict on it. */
-    data class CardMark(val correct: Boolean) : WatchCommand
 }
 
 /** The intervention the wrist is showing, if any, and what its buttons may say to it. */
@@ -56,8 +50,6 @@ data class ControlMoment(
     /** When find-my-phone was last pressed. */
     val lastFindPhoneAt: Long?,
     val nowMs: Long,
-    /** A revision card is up on the wrist (WristCards). */
-    val card: Boolean = false,
 )
 
 /**
@@ -88,7 +80,6 @@ object WatchControls {
                         when {
                             m.ringing != null -> WatchCommand.DismissAlarm
                             m.musicActive -> WatchCommand.Media(MediaKey.PLAY_PAUSE)
-                            m.card -> WatchCommand.CardMark(correct = true)
                             m.live?.primary != null -> WatchCommand.Answer(m.live.id, m.live.primary)
                             else -> WatchCommand.Media(MediaKey.PLAY_PAUSE)
                         }
@@ -96,11 +87,10 @@ object WatchControls {
                         when {
                             m.ringing != null -> WatchCommand.SnoozeAlarm
                             m.musicActive -> WatchCommand.Media(MediaKey.PREVIOUS)
-                            m.card -> WatchCommand.CardMark(correct = false)
                             m.live?.snoozable == true -> WatchCommand.Answer(m.live.id, "snoozed")
                             else -> WatchCommand.Media(MediaKey.PREVIOUS)
                         }
-                    Moyoung.Operation.NEXT -> if (m.musicActive) WatchCommand.Media(MediaKey.NEXT) else if (m.card) WatchCommand.CardReveal else WatchCommand.WhatsNext
+                    Moyoung.Operation.NEXT -> if (m.musicActive) WatchCommand.Media(MediaKey.NEXT) else WatchCommand.WhatsNext
                     Moyoung.Operation.VOLUME_UP -> WatchCommand.Media(MediaKey.VOLUME_UP)
                     Moyoung.Operation.VOLUME_DOWN -> WatchCommand.Media(MediaKey.VOLUME_DOWN)
                     // The phone's own call handling answers the call buttons.
