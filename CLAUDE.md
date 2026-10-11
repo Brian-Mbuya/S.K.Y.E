@@ -401,12 +401,13 @@ re-litigate them:
   class mode does (vibrate, reminders to the wrist); the setting is "Quiet places". Swahili time ("saa nane" = 14:00)
   is read by Python on both sides from one shared case file. On the Dell, `app/world.py`'s PRIMER goes to the talking
   model only: a wider glossary in the message reader's prompt cost 3 held-out lines and was removed.
-- **School mode is past papers, marked honestly (2026-10-11).** His Dell held 496 past-paper questions and no lecture
-  notes. `/jarvis/drill/*` (under /jarvis: the v5 study tower stays unmounted) asks them ("quiz me on 434"), marks
-  answers with the P4 against a relevant reference when the web has one, and says when the full-marks answer is only
-  the model's word. Wrist cards (`study/WristCards`, exam season, at most 3 a day at free moments) are built only from
-  a reference: the 4B and the 8B both answered course acronyms wrongly from memory. No test attempts are ever written
-  to his FSRS tables; evaluate marking in-process and read-only.
+- **No school mode; a bar that knows what he means (2026-10-11, evening).** Brian: "Remove school mode … our
+  models aren't smart enough to give me lesson stuff … I study in only two places, library and hillside … when I type
+  something in that bar it should be smart and know what I want". Quizzes and wrist cards are gone (phone and Dell).
+  `brain/StudyPlaces` = LIBRARY and HILLSIDE: revision is never placed or offered anywhere else, and the trip is a
+  daytime one. `capture/Bar` reads a line before anything is saved (greeting, look-up for Jarvis, where he is, a
+  repeat, his alarm clock); its tests are his own lines that had been saved as tasks. Repeats live on the phone
+  (`notifications/RepeatBook`), only the next one armed; "stop X" ends one.
 - **The teacher's exam keeps the talking model honest (2026-10-11).** `server/evals/teacher` (live, opt-in) and
   `PhoneExamTest` (every push); `docs/JARVIS_EXAM.md` has the scores and what each sitting found. Rules now in
   `app/talk_rules.py`, never the model's: what's next, money and delete-all are answered by Python; an act is proposed
