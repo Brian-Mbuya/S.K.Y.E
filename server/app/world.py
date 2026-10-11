@@ -33,7 +33,9 @@ a fee every day it is owed. "Hotel" in Kenya usually means a cheap restaurant. M
 - Swahili and Sheng he uses: leo = today, kesho = tomorrow, keshokutwa = the day after, \
 jana = yesterday, wiki ijayo = next week; asubuhi = morning, mchana = afternoon, jioni = \
 evening, usiku = night. Swahili hours start at 06:00: saa moja = 07:00, saa nane = 14:00, \
-saa moja usiku = 19:00."""
+saa moja usiku = 19:00. "Saa ngapi?" = what time?; "tukutane" = let's meet (so "tukutane saa \
+ngapi kesho?" asks what time to meet tomorrow: answer with when he is free); "uko wapi?" = \
+where are you?; "niko njiani" = I'm on my way; "sawa" = okay."""
 
 _NUMBERS = {
     "moja": 1,

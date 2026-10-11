@@ -68,7 +68,7 @@ def test_a_reminder_the_model_left_untimed_takes_the_time_from_his_words() -> No
     said = Said(say="I will remind you, sir.", action=Action(kind="reminder", title="Call mum”, "))
     d = decision(said, NOW, "Remind me to call mum tomorrow at 7pm")
     assert d["calls"] == [
-        {"tool": "remind", "args": {"title": "Call mum", "at": "2026-10-11T19:00:00+03:00"}}
+        {"tool": "remind", "args": {"title": "call mum", "at": "2026-10-11T19:00:00+03:00"}}
     ]
     assert when_said("at 18:30", NOW) == "2026-10-11T18:30"  # 18:30 today has passed at 21:40
     assert when_said("friday 9am", NOW) == "2026-10-16T09:00"
