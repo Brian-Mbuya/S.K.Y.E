@@ -52,7 +52,7 @@ class WatchBridge(private val app: JarvisApp) {
         val db = app.container.database
         val ringing = AlarmService.ringing.value
         val now = System.currentTimeMillis()
-        val moment = ControlMoment(ringing, musicPlaying(), lastContext?.let { WatchControls.live(it.interventions) }, lastFindPhoneAt, now, card = com.jarvis.app.study.WristCards.live(app, now) != null)
+        val moment = ControlMoment(ringing, musicPlaying(), lastContext?.let { WatchControls.live(it.interventions) }, lastFindPhoneAt, now)
         if (event == Moyoung.Reply.FindPhone) lastFindPhoneAt = now
         val button = (event as? Moyoung.Reply.PhoneOperation)?.operation?.name ?: event::class.simpleName
         when (val command = WatchControls.map(event, moment)) {
@@ -83,11 +83,6 @@ class WatchBridge(private val app: JarvisApp) {
             WatchCommand.RefreshStatus -> lastContext?.let { pushStatus(it, force = true) }
             is WatchCommand.Unsupported -> EventLog.record(db, EventType.WATCH_ACTION, "unsupported", mapOf("button" to button, "did" to "unsupported", "what" to command.what))
             WatchCommand.Ignore -> Unit
-            WatchCommand.CardReveal -> {
-                com.jarvis.app.study.WristCards.reveal(app)
-                EventLog.record(db, EventType.WATCH_ACTION, "card", mapOf("button" to button, "did" to "card_reveal"))
-            }
-            is WatchCommand.CardMark -> com.jarvis.app.study.WristCards.mark(app, command.correct)
         }
     }
 

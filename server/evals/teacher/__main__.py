@@ -118,7 +118,7 @@ async def main(base: str, token: str, note: str) -> int:
             )
             for f in failed:
                 print(f"         ✗ {f}")
-    marks = await marking()
+    marks: list[tuple[str, bool, str]] = []  # school mode (drill marking) was removed at his word, 10-11
     for name, ok, got in marks:
         by_area.setdefault("marking", []).append(ok)
         print(f"{'PASS' if ok else 'FAIL'} {name} ({got})")

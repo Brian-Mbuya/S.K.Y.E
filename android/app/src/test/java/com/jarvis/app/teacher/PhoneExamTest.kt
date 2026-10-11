@@ -1,7 +1,5 @@
 package com.jarvis.app.teacher
 
-import com.jarvis.app.brain.Activity
-import com.jarvis.app.brain.AttentionState
 import com.jarvis.app.brain.BodySense
 import com.jarvis.app.brain.ChatRead
 import com.jarvis.app.brain.Commitment
@@ -19,8 +17,6 @@ import com.jarvis.app.capture.Edits
 import com.jarvis.app.places.OsmPlaces
 import com.jarvis.app.reasoning.JarvisTools
 import com.jarvis.app.reasoning.Tier
-import com.jarvis.app.study.Drill
-import com.jarvis.app.study.WristCards
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -33,7 +29,7 @@ import org.junit.Test
 /**
  * The teacher's exam for the phone's own brain (2026-10-11, Brian: "be jarvis's teacher, give him
  * different simulations and problems to see if he can conquer them … examine your work"). Real-life
- * problems through the real code: his Swahili, his places, his safety, his wrist, his revision. Each
+ * problems through the real code: his Swahili, his places, his safety, his day. Each
  * is graded and written to `build/exam/phone.md`; a failed problem fails the build. The Dell's half
  * is `server/evals/teacher` (live, opt-in).
  */
@@ -122,19 +118,6 @@ class PhoneExamTest {
                 val gym = BodySense.anomalies(base.copy(exerting = true)).isEmpty()
                 val desk = BodySense.anomalies(base).any { it.title.startsWith("Pulse 125") }
                 (gym && desk) to "gym quiet=$gym, desk alert=$desk"
-            },
-            // --- his wrist ---------------------------------------------------------------------
-            Problem("wrist", "no revision card at church, in class or over an alarm; one on a free afternoon") {
-                val free = WristCards.Facts(0, 15, sunday, true, true, 0, null, false, false, false, Activity.RESTING, false, AttentionState.AVAILABLE, true)
-                val ok = WristCards.due(free) == null && WristCards.due(free.copy(quiet = true)) != null &&
-                    WristCards.due(free.copy(activity = Activity.IN_CLASS)) != null && WristCards.due(free.copy(wristBusy = true)) != null
-                ok to "free=${WristCards.due(free)}, church=${WristCards.due(free.copy(quiet = true))}"
-            },
-            // --- his revision ------------------------------------------------------------------
-            Problem("revision", "“quiz me on COSC 434” starts a quiz on 434; “quiz me” picks the nearest CAT") {
-                val unit = Drill.startOf("quiz me on COSC 434")
-                val nearest = Drill.nearestUnit(listOf("COSC 451" to LocalDate.of(2026, 11, 20), "COSC 434" to LocalDate.of(2026, 11, 3)), sunday)
-                (unit == "434" && nearest == "COSC 434") to "unit=$unit nearest=$nearest"
             },
             Problem("revision", "his free hours tomorrow are worked out, not guessed: 09–14 and 16–21") {
                 fun t(h: Int) = LocalTime.of(h, 0)

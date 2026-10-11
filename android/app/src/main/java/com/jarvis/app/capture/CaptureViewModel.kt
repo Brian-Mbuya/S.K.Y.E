@@ -94,16 +94,6 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private suspend fun commitLine(context: Context, text: String, capture: com.jarvis.app.capture.Capture?) {
-        // A quiz under way (2026-10-11): his line is his answer, or "skip", or "stop".
-        if (com.jarvis.app.study.Drill.active) {
-            quiz(text) { com.jarvis.app.study.Drill.answer(container, text) }
-            return
-        }
-        // "quiz me on 434" — or just "quiz me": the unit of his nearest CAT or exam.
-        com.jarvis.app.study.Drill.startOf(text)?.let { unit ->
-            quiz(text) { com.jarvis.app.study.Drill.begin(container, unit.ifBlank { nearestUnit() }) }
-            return
-        }
         // A command ("open whatsapp", "timer 20", "what's next") is done, not saved —
         // through the seam: the rules, then the executor, no model.
         val rules =
@@ -258,27 +248,8 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Close the answer card. */
     fun dismissAnswer() {
-        // Closing the card ends a quiz: his next line is his own again.
-        com.jarvis.app.study.Drill.drop()
         _state.value = _state.value.copy(asked = null, answer = null, confirmToken = null, thinking = false)
     }
-
-    /** A quiz turn: thinking while the Dell marks, then its words on the card. */
-    private suspend fun quiz(text: String, turn: suspend () -> String) {
-        _state.value = CaptureUiState(asked = text, thinking = true)
-        val said = withContext(Dispatchers.IO) { runCatching { turn() }.getOrElse { "The quiz hit a snag (${it.javaClass.simpleName}), sir." } }
-        _state.value = CaptureUiState(asked = text, answer = said)
-    }
-
-    /** The unit of his nearest CAT or exam ahead, for "quiz me" with no unit. */
-    private suspend fun nearestUnit(): String? =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val today = LocalDate.now(zone)
-                val ahead = container.database.academicDao().assessments().mapNotNull { a -> runCatching { a.courseCode to LocalDate.parse(a.assessmentDate) }.getOrNull() }
-                com.jarvis.app.study.Drill.nearestUnit(ahead, today)
-            }.getOrNull()
-        }
 
     private fun describe(d: com.jarvis.app.reasoning.Decision): String =
         when (d) {

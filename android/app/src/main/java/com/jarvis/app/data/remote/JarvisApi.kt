@@ -179,34 +179,6 @@ interface JarvisApi {
         @Body body: TalkIn,
     ): TalkOut
 
-    /** A question from his past papers, for a revision drill (2026-10-11). */
-    @POST("jarvis/drill/next")
-    suspend fun drillNext(
-        @Header("Authorization") auth: String,
-        @Body body: DrillNextIn,
-    ): DrillAsked
-
-    /** A wrist-sized question with an answer side a reference backs (2026-10-11). */
-    @POST("jarvis/drill/card")
-    suspend fun drillCard(
-        @Header("Authorization") auth: String,
-        @Body body: DrillNextIn,
-    ): DrillCard
-
-    /** His own "got it" / "missed it" from the wrist: the schedule moves, no model. */
-    @POST("jarvis/drill/self")
-    suspend fun drillSelf(
-        @Header("Authorization") auth: String,
-        @Body body: DrillSelfIn,
-    ): kotlinx.serialization.json.JsonObject
-
-    /** His answer, marked by the Dell against his notes; the schedule moves with it. */
-    @POST("jarvis/drill/grade")
-    suspend fun drillGrade(
-        @Header("Authorization") auth: String,
-        @Body body: DrillGradeIn,
-    ): DrillGraded
-
     @POST("messages/labels")
     suspend fun putLabels(
         @Header("Authorization") auth: String,
