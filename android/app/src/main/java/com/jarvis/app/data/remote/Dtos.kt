@@ -442,6 +442,23 @@ data class DrillGraded(
     val missed: List<String> = emptyList(),
     @SerialName("model_answer") val modelAnswer: String = "",
     @SerialName("from_notes") val fromNotes: Boolean = false,
+    /** The full-marks answer stands on his notes or a reference, not only the model's word. */
+    val grounded: Boolean = false,
     val say: String = "",
     val sources: List<String> = emptyList(),
 )
+
+/** A flashcard for the wrist (POST /jarvis/drill/card): a short question and an answer a reference backs. */
+@Serializable
+data class DrillCard(
+    @SerialName("question_id") val questionId: String,
+    val text: String,
+    val marks: Int,
+    val unit: String? = null,
+    val why: String = "",
+    val answer: String,
+)
+
+/** His own verdict on a wrist card (POST /jarvis/drill/self). */
+@Serializable
+data class DrillSelfIn(@SerialName("question_id") val questionId: String, val correct: Boolean)

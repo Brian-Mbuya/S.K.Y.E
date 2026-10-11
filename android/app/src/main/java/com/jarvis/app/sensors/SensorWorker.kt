@@ -107,6 +107,11 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
         val situation = ctx.situation()
         val inClass = surfaces(container, ctx, zoned, nowMs)
+        // Revision on the wrist at a free moment in exam season (2026-10-11): its own scope, never the tick's.
+        runCatching {
+            val app = applicationContext as com.jarvis.app.JarvisApp
+            container.scope.launch { runCatching { com.jarvis.app.study.WristCards.tick(app, ctx, quiet = inClass) } }
+        }
         val policy = policy(container, ctx, zoned, nowMs)
         val (decision, heldNudge) = nudge(container, ctx, situation, policy, nowMs)
         val spoke = interventions(container, ctx, zoned, nowMs, policy, inClass, sensed.previousPlace)

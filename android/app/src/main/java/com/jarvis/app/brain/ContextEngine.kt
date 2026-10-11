@@ -933,6 +933,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 BodySense.Reading(
                     now, awake, ctx.watch.heartRate?.let { bpm -> ctx.watch.heartRateAt?.let { it to bpm } }, resting, usualResting,
                     steps?.hourly?.getOrNull(now.hour), stepsToday, nights.lastOrNull(), usualSleep, homeSince, weather?.rainNext3h,
+                    exerting = ctx.gymLive || World.kind(ctx.place)?.exertion == true,
                 ),
             ).toMutableList()
         val next = ctx.nextClass
