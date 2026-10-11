@@ -47,7 +47,7 @@ class OffersTest {
         val ctx = day(revision = true)
         val s = DayOptimizer.suggest(ctx, extra = DayOptimizer.Inputs(homeSince = ms(7), rainNext3h = 10, lastGym = now.toLocalDate()))
         val library = s.single { it.kind == "study" }
-        assertEquals("Revise COSC 464 at the library", library.title)
+        assertEquals("Revise COSC 464 at the library or Hillside", library.title)
         assertEquals("LIBRARY", library.place)
         assertEquals(at(14), library.start)
         assertEquals(at(16), library.end)

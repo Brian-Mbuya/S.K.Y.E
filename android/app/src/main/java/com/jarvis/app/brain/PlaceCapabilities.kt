@@ -27,7 +27,10 @@ object PlaceCapabilities {
     }
 
     /** What [place] allows; null when its kind is not known (nothing is forbidden then). */
-    fun allowed(place: String?): Set<Doing>? = kindOf(place)?.let { ALLOWED[it] }
+    fun allowed(place: String?): Set<Doing>? =
+        kindOf(place)?.let { ALLOWED[it] }
+            // His study places that are no kind (Hillside): for study, rest and deep work.
+            ?: place?.takeIf { StudyPlaces.isStudy(it) }?.let { setOf(Doing.STUDY, Doing.DEEP_WORK, Doing.REST) }
 
     fun forbids(place: String?, doing: Doing): Boolean = allowed(place)?.let { doing !in it } ?: false
 

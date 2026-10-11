@@ -77,7 +77,11 @@ object World {
 
     fun read(s: Situation): Reading? {
         if (!s.placeFresh) return null
-        val k = kind(s.placeKind ?: s.place) ?: return null
+        val k =
+            kind(s.placeKind ?: s.place)
+                // Hillside: his own study place, no kind on any map (2026-10-11).
+                ?: s.place?.takeIf { StudyPlaces.isStudy(it) }?.let { Kind(it.uppercase(Locale.ROOT), "At ${StudyPlaces.said(it)}", "studying, at one of your two study places", setOf(Doing.STUDY, Doing.DEEP_WORK, Doing.REST)) }
+                ?: return null
         val c = s.commitment
         val here = c != null && PlaceCapabilities.samePlace(c.place, k.key)
         val doing =
@@ -102,4 +106,18 @@ object World {
     fun quiet(s: Situation?): Boolean = s?.let { read(it)?.quiet } ?: false
 
     private fun clock(t: ZonedDateTime) = "%02d:%02d".format(t.hour, t.minute)
+}
+
+/**
+ * Where he studies (2026-10-11, Brian: "I kinda study in only two places, library and hillside, so work with
+ * that info"). Being at either is being at revision; revision is never placed or offered anywhere else, and
+ * a trip for it goes to the library unless he is at Hillside already.
+ */
+object StudyPlaces {
+    val ALL = listOf("LIBRARY", "HILLSIDE")
+
+    fun isStudy(place: String?): Boolean = place != null && ALL.any { PlaceCapabilities.samePlace(place, it) }
+
+    /** How a place is said: "Hillside", "the library". */
+    fun said(place: String): String = if (PlaceCapabilities.samePlace(place, "LIBRARY")) "the library" else place.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
 }

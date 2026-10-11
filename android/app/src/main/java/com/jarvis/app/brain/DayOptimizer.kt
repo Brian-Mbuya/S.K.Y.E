@@ -97,7 +97,7 @@ object DayOptimizer {
         val nowMs = now.toInstant().toEpochMilli()
         val dayStartMs = date.atStartOfDay(now.zone).toInstant().toEpochMilli()
         val satToday = ctx.sessions.filter { it.kind == SessionKind.STUDY && it.start >= dayStartMs }.sumOf { ((it.end ?: nowMs) - it.start) / 60_000L }
-        val studying = PlaceCapabilities.samePlace(ctx.place, "LIBRARY") || satToday >= 90
+        val studying = StudyPlaces.isStudy(ctx.place) || satToday >= 90
         if (work != null && !studying && (plannedRevision == null || outForIt) && ctx.situation?.forbids(Doing.STUDY) != true) {
             val (label, days) = work
             val unit = Regex("""^[A-Z]{3,4} \d{3}""").find(label)?.value ?: label.take(20)
@@ -122,13 +122,15 @@ object DayOptimizer {
             val where = when {
                 outForIt -> "home $homeHours h — same sitting, out of the house"
                 library -> "you study best at the library"
-                else -> null
+                else -> "your two study places"
             }
             candidates +=
                 Candidate(
-                    "study", if (library) "Revise $unit at the library" else "Revise $unit", if (library) "LIBRARY" else null, sit, urgency,
+                    "study", "Revise $unit at the library or Hillside", "LIBRARY", sit, urgency,
                     listOfNotNull(due, where).joinToString(" · "), unit,
                     preferredHour = plannedRevision?.start?.hour?.takeIf { outForIt },
+                    // A trip to his study place is a daytime one (2026-10-11: study only at the library or Hillside).
+                    within = java.time.LocalTime.of(6, 0) to java.time.LocalTime.of(20, 0),
                 )
         }
 
@@ -258,7 +260,7 @@ object DayOptimizer {
     /** He studies at the library: his record of sittings says so, or it is where he goes next from here. */
     fun studiesAtLibrary(ctx: JarvisContext): Boolean {
         val sat = ctx.sessions.filter { it.kind == SessionKind.STUDY }
-        if (sat.isNotEmpty() && sat.count { it.place == "LIBRARY" } * 2 >= sat.size) return true
+        if (sat.isNotEmpty() && sat.count { StudyPlaces.isStudy(it.place) } * 2 >= sat.size) return true
         return PredictionKind.PLACE !in ctx.probation && ctx.nextPlace?.place == "LIBRARY" && ctx.nextPlace.confidence >= 0.3
     }
 

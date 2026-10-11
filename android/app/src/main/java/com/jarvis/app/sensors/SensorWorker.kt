@@ -107,6 +107,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
         val situation = ctx.situation()
         val inClass = surfaces(container, ctx, zoned, nowMs)
+        // His repeating reminders and alarms: the next of each armed, here, with the Dell off or on (2026-10-11).
+        runCatching { com.jarvis.app.notifications.RepeatBook.arm(container, applicationContext, zoned) }
         val policy = policy(container, ctx, zoned, nowMs)
         val (decision, heldNudge) = nudge(container, ctx, situation, policy, nowMs)
         val spoke = interventions(container, ctx, zoned, nowMs, policy, inClass, sensed.previousPlace)

@@ -94,6 +94,19 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private suspend fun commitLine(context: Context, text: String, capture: com.jarvis.app.capture.Capture?) {
+        // What he means, read before anything is saved (2026-10-11, Bar): a greeting, a look-up for
+        // Jarvis, where he is, a repeat, his alarm clock — never a task called "hello".
+        Bar.read(text, LocalDate.now(zone))?.let { intent ->
+            when (intent) {
+                is Bar.Intent.Hello -> ask(text)
+                is Bar.Intent.Lookup -> ask("tell me about ${intent.query}", shown = text)
+                else -> {
+                    val said = withContext(Dispatchers.IO) { runCatching { bar(intent, context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
+                    _state.value = CaptureUiState(saved = said)
+                }
+            }
+            return
+        }
         // A command ("open whatsapp", "timer 20", "what's next") is done, not saved —
         // through the seam: the rules, then the executor, no model.
         val rules =
@@ -127,6 +140,61 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         val c = capture ?: return
         val label = withContext(Dispatchers.IO) { save(c, context) }
         _state.value = CaptureUiState(saved = label)
+    }
+
+    /** His alarm clock, his repeats, where he is: done, and said back (Bar). */
+    private suspend fun bar(intent: Bar.Intent, context: Context): String {
+        val now = ZonedDateTime.now(zone)
+        val nowMs = now.toInstant().toEpochMilli()
+        suspend fun wakes() = container.database.reminderDao().upcoming(nowMs).filter { it.kind == "reminder" && (it.title == "Wake up" || WAKE_WORDS.containsMatchIn(it.title)) }.sortedBy { it.fireAt }
+        fun at(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(zone)
+        return when (intent) {
+            is Bar.Intent.SaysPlace -> {
+                val label = com.jarvis.app.brain.World.kind(intent.place)?.at?.replaceFirstChar { it.lowercase() } ?: "at ${intent.place.lowercase().replace('_', ' ')}"
+                if (intent.going) {
+                    "On your way — Jarvis will know you're there when you arrive."
+                } else {
+                    container.sensors.setManualPlace(intent.place, nowMs)
+                    com.jarvis.app.brain.EventLog.record(container.database, com.jarvis.app.brain.EventType.PLACE_CHANGED, intent.place, mapOf("via" to "him"), at = nowMs)
+                    com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
+                    "Noted — you're $label. Jarvis goes by that."
+                }
+            }
+            is Bar.Intent.Repeat -> {
+                val r = com.jarvis.app.notifications.RepeatBook.add(context, intent.title, intent.days, intent.at)
+                com.jarvis.app.notifications.RepeatBook.arm(container, context, now)
+                com.jarvis.app.notifications.RepeatBook.said(r) + ". Say “stop ${intent.title.lowercase()}” to end it."
+            }
+            is Bar.Intent.AlarmMove -> {
+                val old = wakes().firstOrNull { intent.date == null || at(it.fireAt).toLocalDate() == intent.date }
+                val day = intent.date ?: old?.let { at(it.fireAt).toLocalDate() } ?: now.toLocalDate()
+                var target = day.atTime(intent.at).atZone(zone)
+                if (!target.isAfter(now)) target = target.plusDays(1)
+                old?.let {
+                    com.jarvis.app.notifications.RepeatBook.skip(context, it.title, at(it.fireAt).toLocalDate())
+                    LocalReminders.remove(container, context, it)
+                }
+                LocalReminders.add(container, context, old?.title ?: "Wake up", target)
+                (if (old != null) "Alarm moved to " else "Alarm set for ") + whenLabel(target, now) + "."
+            }
+            is Bar.Intent.AlarmOff -> {
+                val hit = wakes().filter { r -> (intent.date == null || at(r.fireAt).toLocalDate() == intent.date) && (intent.at == null || at(r.fireAt).toLocalTime().withSecond(0).withNano(0) == intent.at) }
+                val gone = if (intent.date == null && intent.at == null) hit.take(1) else hit
+                if (gone.isEmpty()) return "No alarm set " + (intent.date?.let { if (it == now.toLocalDate().plusDays(1)) "for tomorrow" else "for ${it.dayOfWeek.name.lowercase().replaceFirstChar { c -> c.uppercase() }}" } ?: "ahead") + "."
+                gone.forEach {
+                    com.jarvis.app.notifications.RepeatBook.skip(context, it.title, at(it.fireAt).toLocalDate())
+                    LocalReminders.remove(container, context, it)
+                }
+                "Off — " + gone.joinToString { whenLabel(at(it.fireAt), now) } + ". A repeating alarm comes back the day after."
+            }
+            Bar.Intent.Alarms -> {
+                val list = wakes().take(5).map { "${whenLabel(at(it.fireAt), now)} — ${LocalReminders.displayTitle(it.title)}" }
+                val repeats = com.jarvis.app.notifications.RepeatBook.all(context).map { com.jarvis.app.notifications.RepeatBook.said(it) }
+                if (list.isEmpty() && repeats.isEmpty()) "No alarms set. Say “wake me at 6:30” or “wake me at 6:30 every weekday”."
+                else (listOf("Alarms:") + list + (if (repeats.isNotEmpty()) listOf("Repeating:") + repeats else emptyList())).joinToString("\n")
+            }
+            else -> ""
+        }
     }
 
     /** Do an edit he said in words, and say what was done. */
@@ -185,6 +253,13 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 "Habit added — ${h.name}, $days around ${"%02d:%02d".format(e.at.hour, e.at.minute)}; it moves when that time is taken."
             }
             is Edits.Edit.StopHabit -> {
+                // A repeating reminder or alarm first (2026-10-11): "stop reminding me to drink water".
+                val needle = e.needle.replace(STOP_LEAD, "").replace(Regex("""\s+reminders?$"""), "").trim()
+                val repeats = com.jarvis.app.notifications.RepeatBook.remove(context, needle)
+                if (repeats.isNotEmpty()) {
+                    container.database.reminderDao().upcoming(System.currentTimeMillis()).filter { r -> repeats.any { it.title == r.title } }.forEach { LocalReminders.remove(container, context, it) }
+                    return "Stopped — " + repeats.joinToString { com.jarvis.app.notifications.RepeatBook.said(it) } + ". It won't ring again."
+                }
                 // Whatever repeats under that name: a habit, a chore, a weekly block, a meal, revision (RoutineStop).
                 val routine = container.sensors.routine.first()
                 val (kept, gone) = com.jarvis.app.sensors.RoutineStop.stop(routine, e.needle)
@@ -222,8 +297,8 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /** Hand [text] to the on-phone brain and keep its answer on screen. */
-    private suspend fun ask(text: String) {
-        _state.value = CaptureUiState(asked = text, thinking = true)
+    private suspend fun ask(text: String, shown: String = text) {
+        _state.value = CaptureUiState(asked = shown, thinking = true)
         val turn = withContext(Dispatchers.IO) { runCatching { container.mind.turn(text) } }
         val out = turn.getOrNull()
         val answer =
@@ -420,6 +495,9 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     companion object {
+        private val WAKE_WORDS = Regex("""\b(?:wake|alarm)\b""", RegexOption.IGNORE_CASE)
+        private val STOP_LEAD = Regex("""^(?:reminding me to|reminding me about|reminding me|reminders? (?:to|for|about)|the|my)\s+""")
+
         /** "all", "every", "everything": a sweep, which no single edit carries out. */
         val SWEEP = Regex("""\b(?:all|every|everything)\b""")
 

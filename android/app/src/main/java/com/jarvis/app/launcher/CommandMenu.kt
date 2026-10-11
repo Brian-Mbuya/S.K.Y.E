@@ -36,6 +36,11 @@ object CommandMenu {
     val ITEMS =
         listOf(
             Item("Remind me", "remind me to ", "remind me to call mum at 6pm · kesho saa nane"),
+            Item("Repeat a reminder", "remind me to ", "remind me to take vitamins every day at 8am"),
+            Item("Wake me", "wake me at ", "wake me at 6:30 · every weekday · move my alarm to 7 · no alarm tomorrow · my alarms"),
+            Item("Deadline", "COSC ", "COSC 451 assignment due Friday 5pm · CAT 434 on 3 Nov 9am"),
+            Item("Look it up", "look up ", "look up Chuka University · search for cheap flights"),
+            Item("Stop something repeating", "stop ", "stop take vitamins · stop wake up"),
             Item("Move something", "move", "pick it, then set the time"),
             Item("Not today", "not today ", "not today gym"),
             Item("Delete a task", "delete task ", "delete task buy rice"),
