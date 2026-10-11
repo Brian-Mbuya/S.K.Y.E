@@ -1151,7 +1151,7 @@ private fun NewPlaceCard(place: NewPlace, onName: (String) -> Unit, onDecline: (
     }
 }
 
-private val PLACE_NAMES = listOf("HOME", "HOSTEL", "CAMPUS", "LIBRARY", "GYM", "TOWN", "LECTURE_HALL", "MARKET", "CHURCH")
+private val PLACE_NAMES = com.jarvis.app.brain.World.PICKABLE
 
 // --- sections -------------------------------------------------------------------------------
 

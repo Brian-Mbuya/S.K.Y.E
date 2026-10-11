@@ -51,7 +51,7 @@ object PlaceAreas {
     val CAMPUS_PARTS = setOf("CAMPUS", "LECTURE_HALL", "LIBRARY")
 
     /** The parts of town (2026-10-07): the market is in town, and goes to the Dell as town. */
-    val TOWN_PARTS = setOf("TOWN", "MARKET")
+    val TOWN_PARTS = setOf("TOWN", "MARKET", "STAGE")
 
     /** The area a place belongs to: CAMPUS for the library and the halls, TOWN for the market, itself otherwise. */
     fun area(place: String?): String? =

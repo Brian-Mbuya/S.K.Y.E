@@ -22,6 +22,15 @@ data class TellLine(val kind: String, val detail: String) {
         fun of(text: String, parse: Capture?, appsMatched: Boolean): TellLine? {
             val line = text.trim()
             if (line.isEmpty()) return null
+            // A quiz under way: the line is an answer for the Dell to mark (2026-10-11).
+            if (com.jarvis.app.study.Drill.active) {
+                return when {
+                    com.jarvis.app.study.Drill.isStop(line) -> TellLine("STOP", "end the quiz")
+                    com.jarvis.app.study.Drill.isSkip(line) -> TellLine("SKIP", "the next question")
+                    else -> TellLine("ANSWER", "marked against the question's marks")
+                }
+            }
+            com.jarvis.app.study.Drill.startOf(line)?.let { unit -> return TellLine("QUIZ", unit.ifBlank { "your nearest CAT or exam" }.let { if (it.all(Char::isDigit)) "unit $it" else it } + " · past-paper questions, marked") }
             val command = Commands.parse(line)
             if (command !is Command.Capture) return said(command)
             // An edit is said as the edit, never as a new reminder ("move tomorrow's game to today", 2026-10-08).

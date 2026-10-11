@@ -179,6 +179,20 @@ interface JarvisApi {
         @Body body: TalkIn,
     ): TalkOut
 
+    /** A question from his past papers, for a revision drill (2026-10-11). */
+    @POST("jarvis/drill/next")
+    suspend fun drillNext(
+        @Header("Authorization") auth: String,
+        @Body body: DrillNextIn,
+    ): DrillAsked
+
+    /** His answer, marked by the Dell against his notes; the schedule moves with it. */
+    @POST("jarvis/drill/grade")
+    suspend fun drillGrade(
+        @Header("Authorization") auth: String,
+        @Body body: DrillGradeIn,
+    ): DrillGraded
+
     @POST("messages/labels")
     suspend fun putLabels(
         @Header("Authorization") auth: String,

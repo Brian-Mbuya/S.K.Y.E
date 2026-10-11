@@ -98,6 +98,9 @@ object Briefing {
         val a = ctx.assessment
         parts += "Jarvis reads him as ${a.activity.value.name.lowercase().replace('_', ' ')}, ${a.availability.value.name.lowercase().replace('_', ' ')}."
         ctx.situation?.occupiedBy?.let { parts += "Right now: $it." }
+        // What being there means, as a person would put it (2026-10-11, World): "At church: most likely
+        // in the Sunday service; the phone keeps quiet; lunch usually follows."
+        ctx.situation?.let { s -> com.jarvis.app.brain.World.read(s)?.let { parts += it.line } }
         ctx.situation?.placeKind?.let { k -> PlaceCapabilitiesLine.of(k)?.let { parts += it } }
         ctx.battery?.let { parts += "Phone battery ${it.pct}%${if (it.charging) ", charging" else ""}." }
         ctx.screenOnMinutes?.let { parts += "Screen on $it min today." }

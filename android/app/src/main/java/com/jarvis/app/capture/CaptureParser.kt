@@ -155,7 +155,12 @@ object CaptureParser {
         }
 
         var time: LocalTime? = null
-        TIME_12.find(low)?.let { m ->
+        // Swahili hours first (2026-10-11): "saa nane" is 14:00, and "saa 2:30" is 08:30, not 02:30.
+        com.jarvis.app.brain.SwahiliTime.find(low)?.let { f ->
+            time = f.time
+            strip += f.range
+        }
+        if (time == null) TIME_12.find(low)?.let { m ->
             var hour = m.groupValues[1].toInt()
             val minute = m.groupValues[2].ifEmpty { "0" }.toInt()
             if (m.groupValues[3] == "pm" && hour < 12) hour += 12
@@ -243,6 +248,14 @@ object CaptureParser {
                 date = today.plusWeeks(1)
                 dayLabel = date!!.format(shortDate)
                 strip += m.range
+            }
+        }
+        if (date == null) {
+            // keshokutwa, jana, Jumatano: the Swahili days his groups write (2026-10-11).
+            com.jarvis.app.brain.SwahiliTime.dayAt(low, today)?.let { (d, range) ->
+                date = d
+                dayLabel = d.format(shortDate)
+                strip += range
             }
         }
         if (date == null) {

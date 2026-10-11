@@ -38,6 +38,11 @@ object OsmPlaces {
             amenity == "place_of_worship" -> "CHURCH"
             amenity == "university" || amenity == "college" -> "CAMPUS"
             amenity == "marketplace" -> "MARKET"
+            // The rest of a town's life (2026-10-11, World): where he would be quiet, eat, travel, play.
+            amenity in setOf("hospital", "clinic", "doctors", "pharmacy") -> "HOSPITAL"
+            amenity in setOf("restaurant", "cafe", "fast_food", "food_court") -> "EATERY"
+            amenity == "bus_station" -> "STAGE"
+            leisure in setOf("stadium", "pitch", "sports_centre") -> "FIELD"
             else -> null
         }
     }
@@ -45,11 +50,18 @@ object OsmPlaces {
     /** The Overpass question: every place of those kinds within [radius] metres. */
     fun query(lat: Double, lon: Double, radius: Int = CAMPUS_REACH_M): String {
         val at = "around:$radius,%.6f,%.6f".format(Locale.ROOT, lat, lon)
+        // The small places are asked for nearby only: a café 400 m away says nothing about where he is.
+        val near = "around:${minOf(radius, NEAR_M)},%.6f,%.6f".format(Locale.ROOT, lat, lon)
         return "[out:json][timeout:20];(" +
             "nwr($at)[leisure=fitness_centre];nwr($at)[amenity=gym];nwr($at)[amenity=library];" +
             "nwr($at)[amenity=place_of_worship];nwr($at)[amenity=university];nwr($at)[amenity=college];nwr($at)[amenity=marketplace];" +
+            "nwr($near)[amenity~\"^(hospital|clinic|doctors|pharmacy|restaurant|cafe|fast_food|food_court|bus_station)$\"];" +
+            "nwr($near)[leisure~\"^(stadium|pitch|sports_centre)$\"];" +
             ");out center tags;"
     }
+
+    /** How far the small places (clinics, cafés, stages, pitches) are asked for. */
+    const val NEAR_M = 150
 
     fun parse(body: String): List<Poi> {
         val elements = JSONObject(body).optJSONArray("elements") ?: return emptyList()
@@ -74,10 +86,21 @@ object OsmPlaces {
         val slack = accuracyM.coerceIn(0, 50)
         return pois
             .map { it to Geo.distanceM(lat, lon, it.lat, it.lon) }
-            .filter { (p, d) -> d <= (if (p.kind == "CAMPUS") CAMPUS_REACH_M else 60) + slack }
-            .sortedWith(compareBy({ if (it.first.kind == "CAMPUS") 1 else 0 }, { it.second }))
+            // Each kind's own reach (World): a campus is wide, a café is a doorway.
+            .filter { (p, d) -> d <= (com.jarvis.app.brain.World.kind(p.kind)?.reachM ?: 60) + slack }
+            // The places of his life before the ones around them: a gym with a café downstairs is the gym.
+            .sortedWith(compareBy({ rank(it.first.kind) }, { it.second }))
             .firstOrNull()?.first
     }
+
+    /** Which of two places in reach he is more likely at: the purposeful ones first, the wide campus last. */
+    fun rank(kind: String): Int =
+        when (kind) {
+            "GYM", "LIBRARY", "CHURCH", "HOSPITAL" -> 0
+            "MARKET", "FIELD", "STAGE" -> 1
+            "EATERY" -> 2
+            else -> 3
+        }
 
     /** The places around a point, from the ~110 m square's cache or the map; empty offline. */
     suspend fun near(context: Context, lat: Double, lon: Double, nowMs: Long = System.currentTimeMillis()): List<Poi> {

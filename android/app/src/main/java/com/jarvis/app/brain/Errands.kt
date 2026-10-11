@@ -27,7 +27,7 @@ object Errands {
     const val CLOSING_MS = 3 * 60 * 60_000L
 
     /** The place categories he can name, besides his own spots. */
-    val CATEGORIES = setOf("HOME", "HOSTEL", "CAMPUS", "LIBRARY", "GYM", "TOWN", "LECTURE_HALL", "MARKET", "CHURCH")
+    val CATEGORIES = com.jarvis.app.brain.World.PICKABLE.toSet()
 
     /** An errand that waits for him to leave a place is filed under this prefix ("LEAVE:HOME"). */
     const val LEAVE = "LEAVE:"
@@ -39,6 +39,7 @@ object Errands {
             "market" to "MARKET", "supermarket" to "MARKET", "shop" to "MARKET", "shops" to "MARKET", "naivas" to "MARKET",
             "town" to "TOWN", "church" to "CHURCH", "campus" to "CAMPUS", "school" to "CAMPUS", "uni" to "CAMPUS", "university" to "CAMPUS",
             "library" to "LIBRARY", "gym" to "GYM", "class" to "LECTURE_HALL",
+            "hospital" to "HOSPITAL", "clinic" to "HOSPITAL", "stage" to "STAGE", "pitch" to "FIELD",
         )
     private val GOING = Regex("""^(?:remind me to\s+|remind me\s+)?(.+?)\s+(?:when|once|next time)\s+(?:i|i'm|im)\s+(?:go|get|reach|arrive|am)\s+(?:to|at|in)?\s*(?:the\s+)?(\w+)\s*$""", RegexOption.IGNORE_CASE)
     private val GOING_LEAD = Regex("""^(?:remind me\s+)?(?:when|once|next time)\s+(?:i|i'm|im)\s+(?:go|get|reach|arrive|am)\s+(?:to|at|in)?\s*(?:the\s+)?(\w+)\s*[:,\-–]?\s+(?:remind me to\s+)?(.+)$""", RegexOption.IGNORE_CASE)
