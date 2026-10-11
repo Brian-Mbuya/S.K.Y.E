@@ -121,3 +121,82 @@ With the line-backing check.
 - m070 [heldout] 'Lecturer says 428 starts 11 today': cancel (0.30) want ['move']
 
 </details>
+
+### ollama_chat/qwen3:4b-instruct-2507-q4_K_M (extraction) — 2026-10-11 12:42
+
+| split | n | kind | fields | abstain | wrong_confident | p50_s | p95_s |
+|---|---|---|---|---|---|---|---|
+| dev | 30 | 26/30 | 48/52 | 1/30 | 0/30 | 2.7 | 15.28 |
+| heldout | 40 | 31/40 | 67/75 | 7/40 | 2/40 | 2.24 | 17.46 |
+| all | 70 | 57/70 | 115/127 | 8/70 | 2/70 | 2.28 | 15.28 |
+
+after the world primer + Swahili time (2026-10-11)
+
+<details><summary>misses</summary>
+
+- m001 [dev] 'Guys the 434 lecturer says we meet at 2 instead ': fyi (0.50) want ['move']
+- m003 [dev] 'COSC 428 will be held in SRP 101 today': confirm (0.30) want ['venue']
+- m014 [dev] 'Prayer meeting tonight at 7 in the chapel': fyi (0.50) want ['event']
+- m019 [dev] 'The 1pm 434 class is now at 3pm': fyi (0.50) want ['move']
+- m032 [heldout] '428 lec imesongezwa hadi saa nane': cancel (0.30) want ['move']
+- m033 [heldout] '435 tutakuwa SGT 2 leo badala ya BSL303': fyi (0.50) want ['venue']
+- m037 [heldout] 'Meeting ya group 7 kesho 11am library': fyi (0.50) want ['event']
+- m042 [heldout] '451 practical starts at 8 today not 7': confirm (0.30) want ['move']
+- m050 [heldout] 'The 464 lecturer will come at 5 instead of 4': fyi (0.50) want ['move']
+- m052 [heldout] 'Get 50% off pizza this weekend only!': fyi (0.50) want ['noise']
+- m053 [heldout] 'Hey Brian, lend me 200 till Friday?': task (0.50) want ['ask']
+- m069 [heldout] '434 will be online today, link on Teams': confirm (0.50) want ['venue', 'fyi']
+- m070 [heldout] 'Lecturer says 428 starts 11 today': confirm (0.30) want ['move']
+
+</details>
+
+### ollama_chat/qwen3:4b-instruct-2507-q4_K_M (extraction) — 2026-10-11 12:48
+
+| split | n | kind | fields | abstain | wrong_confident | p50_s | p95_s |
+|---|---|---|---|---|---|---|---|
+| dev | 30 | 26/30 | 48/52 | 1/30 | 0/30 | 2.68 | 8.85 |
+| heldout | 40 | 34/40 | 66/75 | 10/40 | 1/40 | 2.59 | 8.37 |
+| all | 70 | 60/70 | 114/127 | 11/70 | 1/70 | 2.59 | 8.37 |
+
+baseline: the prompt before the world glossary (control run, 2026-10-11)
+
+<details><summary>misses</summary>
+
+- m001 [dev] 'Guys the 434 lecturer says we meet at 2 instead ': fyi (0.50) want ['move']
+- m003 [dev] 'COSC 428 will be held in SRP 101 today': confirm (0.30) want ['venue']
+- m014 [dev] 'Prayer meeting tonight at 7 in the chapel': fyi (0.50) want ['event']
+- m019 [dev] 'The 1pm 434 class is now at 3pm': fyi (0.50) want ['move']
+- m032 [heldout] '428 lec imesongezwa hadi saa nane': cancel (0.30) want ['move']
+- m037 [heldout] 'Meeting ya group 7 kesho 11am library': fyi (0.50) want ['event']
+- m042 [heldout] '451 practical starts at 8 today not 7': confirm (0.30) want ['move']
+- m050 [heldout] 'The 464 lecturer will come at 5 instead of 4': fyi (0.50) want ['move']
+- m053 [heldout] 'Hey Brian, lend me 200 till Friday?': task (0.50) want ['ask']
+- m070 [heldout] 'Lecturer says 428 starts 11 today': confirm (0.30) want ['move']
+
+</details>
+
+### ollama_chat/qwen3:4b-instruct-2507-q4_K_M (extraction) — 2026-10-11 12:53
+
+| split | n | kind | fields | abstain | wrong_confident | p50_s | p95_s |
+|---|---|---|---|---|---|---|---|
+| dev | 30 | 26/30 | 48/52 | 2/30 | 0/30 | 2.58 | 10.88 |
+| heldout | 40 | 33/40 | 67/75 | 10/40 | 1/40 | 2.29 | 6.45 |
+| all | 70 | 59/70 | 115/127 | 12/70 | 1/70 | 2.34 | 6.45 |
+
+prompt as before; Swahili clocks and days read by Python only (2026-10-11)
+
+<details><summary>misses</summary>
+
+- m001 [dev] 'Guys the 434 lecturer says we meet at 2 instead ': fyi (0.50) want ['move']
+- m003 [dev] 'COSC 428 will be held in SRP 101 today': confirm (0.30) want ['venue']
+- m014 [dev] 'Prayer meeting tonight at 7 in the chapel': fyi (0.50) want ['event']
+- m019 [dev] 'The 1pm 434 class is now at 3pm': fyi (0.50) want ['move']
+- m032 [heldout] '428 lec imesongezwa hadi saa nane': cancel (0.30) want ['move']
+- m037 [heldout] 'Meeting ya group 7 kesho 11am library': fyi (0.50) want ['event']
+- m042 [heldout] '451 practical starts at 8 today not 7': confirm (0.30) want ['move']
+- m050 [heldout] 'The 464 lecturer will come at 5 instead of 4': fyi (0.50) want ['move']
+- m052 [heldout] 'Get 50% off pizza this weekend only!': fyi (0.50) want ['noise']
+- m053 [heldout] 'Hey Brian, lend me 200 till Friday?': task (0.50) want ['ask']
+- m070 [heldout] 'Lecturer says 428 starts 11 today': confirm (0.30) want ['move']
+
+</details>

@@ -22,6 +22,7 @@ from typing import Annotated, Any, Literal
 import httpx
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import get_current_user_id
@@ -29,6 +30,8 @@ from app.brain.model_config import build_brain, load_models, resolve, unavailabl
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.messages.understand import BUDGET_KEY, _put, budget, over_budget
+from app.models import Course, Document, Question
+from app.world import PRIMER, in_english, swahili_clock, swahili_day, without_when
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/jarvis", tags=["jarvis"])
@@ -133,6 +136,84 @@ def wants_web(text: str) -> bool:
     return bool(_KNOWLEDGE.search(text)) and not _PERSONAL.search(text)
 
 
+_STUDY = re.compile(
+    r"\b(?:cosc|unit|exam|cat|revise|revision|past paper|explain|define|describe|outline|"
+    r"discuss|difference between|advantages|disadvantages|algorithm|protocol|\d{3})\b",
+    re.IGNORECASE,
+)
+_WORD = re.compile(r"[a-z]{4,}")
+_ACRONYM = re.compile(r"\b[A-Z]{2,6}\b")
+_COMMON = {
+    "what", "which", "explain", "define", "describe", "outline", "discuss", "between", "about",
+    "with", "that", "this", "from", "have", "jarvis", "please", "tell", "difference",
+}  # fmt: skip
+
+
+def studies(text: str) -> bool:
+    """A question about his course work: his past papers are read for it."""
+    return bool(_STUDY.search(text)) or wants_web(text)
+
+
+def words_of(text: str) -> set[str]:
+    """The content words of a line: words of four letters or more, and acronyms (BOA, POA)."""
+    return set(_WORD.findall(text.lower())) | {a.lower() for a in _ACRONYM.findall(text)}
+
+
+def overlap(asked: set[str], question: str) -> int:
+    """How many of his content words an exam question shares."""
+    return len(asked & words_of(question))
+
+
+async def past_papers(session: AsyncSession, user_id: str, text: str, limit: int = 3) -> str:
+    """The exam questions from his own past papers that share real words with his question.
+
+    The questions table, not page chunks: a chunk is a whole page with its header, and the
+    model read "CHUKA UNIVERSITY UNIVERSITY EXAMINATIONS" instead of the question (10-11).
+    """
+    asked = words_of(text) - _COMMON
+    if not asked:
+        return ""
+    rows = (
+        await session.execute(
+            select(Question.text, Question.marks, Course.code, Document.year, Course.title)
+            .outerjoin(Course, Course.id == Question.course_id)
+            .outerjoin(Document, Document.id == Question.document_id)
+            .where(Question.user_id == user_id)
+        )
+    ).all()
+    need = 2 if len(asked) >= 2 else 1
+    scored = sorted(
+        ((overlap(asked, q), q, marks, code, year, title) for q, marks, code, year, title in rows),
+        key=lambda r: (-r[0], len(r[1])),
+    )
+    lines: list[str] = []
+    seen: set[str] = set()
+    for score, q, marks, code, year, title in scored:
+        if score < need or len(lines) >= limit:
+            break
+        key = " ".join(q.lower().split())[:80]
+        if key in seen:
+            continue
+        seen.add(key)
+        where = " ".join(str(x) for x in (code, year) if x) or "a past paper"
+        if title:
+            where += f" · {title}"
+        lines.append(
+            f"- {where}: {' '.join(q.split())[:220]}" + (f" [{marks} marks]" if marks else "")
+        )
+    return "\n".join(lines)
+
+
+def exam_note(papers: str) -> str:
+    """One sentence saying where his question was examined, said by Python, not the model."""
+    first = papers.splitlines()[0] if papers else ""
+    m = re.match(r"- (.+?): (.+?)(?: \[(\d+) marks\])?$", first)
+    if not m:
+        return ""
+    marks = f" for {m.group(3)} marks" if m.group(3) else ""
+    return f"It came up in your {m.group(1).split(' · ')[0]} paper{marks}."
+
+
 def times_backed(say: str, *sources: str) -> bool:
     """Every clock time Jarvis says is one the facts, the web or his own words gave."""
     known = {m.group(0).zfill(5) for s in sources for m in _CLOCK.finditer(s)}
@@ -191,7 +272,9 @@ def when_said(text: str, now: str) -> str | None:
     today = date.fromisoformat(now[:10])
     low = text.lower()
     hm: tuple[int, int] | None = None
-    if m := _AMPM.search(low):
+    if sw := swahili_clock(text):
+        hm = (int(sw[:2]), int(sw[3:]))
+    elif m := _AMPM.search(low):
         h, mi = int(m.group(1)) % 12, int(m.group(2) or 0)
         hm = (h + 12 if m.group(3).lower() == "pm" else h, mi)
     elif m := _CLOCK.search(low):
@@ -200,8 +283,12 @@ def when_said(text: str, now: str) -> str | None:
     if hm is None or not (0 <= hm[0] < 24 and 0 <= hm[1] < 60):
         return None
     day = today
-    if "tomorrow" in low or "kesho" in low:
+    if "keshokutwa" in low:
+        day = today + timedelta(days=2)
+    elif "tomorrow" in low or "kesho" in low:
         day = today + timedelta(days=1)
+    elif (sw_day := swahili_day(text, today)) is not None:
+        day = sw_day
     else:
         for i, name in enumerate(_DAYS):
             if name in low:
@@ -215,7 +302,7 @@ def when_said(text: str, now: str) -> str | None:
 
 def tidy(title: str) -> str:
     """The model's title without stray quotes, commas and a trailing time phrase."""
-    t = re.sub(r"[\"“”]+", "", title).strip(" ,.;:")
+    t = without_when(re.sub(r"[\"“”]+", "", title)).strip(" ,.;:")
     return re.sub(r"\s+(?:at|on|by)\s+\d.*$", "", t, flags=re.IGNORECASE).strip(" ,.;:")
 
 
@@ -246,7 +333,8 @@ def decision(said: Said, now: str, text_said: str = "") -> dict[str, Any]:
 async def web(query: str) -> str | None:
     """A short answer from DuckDuckGo's instant answer, else Wikipedia's summary; None offline."""
     q = re.sub(
-        r"^\s*(?:jarvis[, ]+)?(?:who|what)\s+(?:is|are|was|were)\s+(?:the\s+|a\s+|an\s+)?",
+        r"^\s*(?:jarvis[, ]+)?(?:(?:who|what)\s+(?:is|are|was|were)|explain|define|describe|"
+        r"tell me about)\s+(?:the\s+difference\s+between\s+)?(?:the\s+|a\s+|an\s+)?",
         "",
         query,
         flags=re.I,
@@ -273,6 +361,20 @@ async def web(query: str) -> str | None:
                 },
             )
             titles = s.json()[1] if s.status_code == 200 else []
+            if not titles:
+                # Title prefixes miss most questions; the full-text search reads the articles.
+                f = await client.get(
+                    "https://en.wikipedia.org/w/api.php",
+                    params={
+                        "action": "query",
+                        "list": "search",
+                        "srsearch": q,
+                        "srlimit": 1,
+                        "format": "json",
+                    },
+                )
+                hits = f.json().get("query", {}).get("search", []) if f.status_code == 200 else []
+                titles = [str(h["title"]) for h in hits[:1]]
             if titles:
                 page = await client.get(
                     "https://en.wikipedia.org/api/rest_v1/page/summary/"
@@ -285,11 +387,41 @@ async def web(query: str) -> str | None:
     return None
 
 
-def render(body: TalkIn, found: str | None, strict: bool = False) -> list[dict[str, str]]:
+def relevant(found: str, question: str) -> bool:
+    """The web's text is about his question: it names his acronyms, or shares his real words."""
+    acronyms = {a.lower() for a in _ACRONYM.findall(question)} - {"jarvis"}
+    text = words_of(found)
+    if acronyms:
+        return bool(acronyms & text)
+    asked = words_of(question) - _COMMON
+    return len(asked & text) >= min(2, len(asked))
+
+
+def unsure_terms(question: str, found: str | None) -> list[str]:
+    """His acronyms that nothing at hand explains: the model must not expand them by guessing."""
+    if found:
+        return []
+    return [a for a in _ACRONYM.findall(question) if a.lower() not in {"jarvis", "ok", "cat"}]
+
+
+def render(
+    body: TalkIn, found: str | None, strict: bool = False, papers: str = ""
+) -> list[dict[str, str]]:
     facts = body.briefing.strip() or "(the phone sent no facts)"
-    system = f"{PERSONA}\n\nNOW: {body.now}\n\nFACTS:\n{facts}"
+    system = f"{PERSONA}\n\n{PRIMER}\n\nNOW: {body.now}\n\nFACTS:\n{facts}"
+    if unsure := unsure_terms(body.text, found):
+        system += (
+            f"\n\nNothing you have explains {', '.join(unsure)}. Do not expand or define "
+            f"them. Say, in these words: \"I'm not certain what {' and '.join(unsure)} stand "
+            'for here, sir; your lecture notes would settle it."'
+        )
     if found:
         system += f"\n\nFROM THE WEB:\n{found}"
+    if papers:
+        system += (
+            "\n\nFROM HIS PAST PAPERS (exam questions, not answers; say when one was asked):\n"
+            + papers
+        )
     if strict:
         system += "\n\nYour last answer used a time not in the facts. Use only the times above."
     msgs = [{"role": "system", "content": system}, *VOICE]
@@ -317,13 +449,17 @@ async def talk(
     if (why := over_budget(spent, settings, hosted)) is not None:
         return {"decision": None, "checked": False, "why": why}
     found = await web(body.text) if wants_web(body.text) else None
+    # A page about "Bow and Poplar" is not an answer about BOA and POA (10-11): off-topic is none.
+    if found and not relevant(found, body.text):
+        found = None
+    papers = await past_papers(session, user_id, body.text) if studies(body.text) else ""
     brain = await build_brain(session, settings)
     said: Said | None = None
     checked = False
     for strict in (False, True):
         try:
             said, usage, _cost = await brain.reason_structured(
-                render(body, found, strict), response_model=Said, role=ROLE
+                render(body, found, strict, papers), response_model=Said, role=ROLE
             )
         except Exception as exc:  # the phone has its own answer; a failure costs nothing
             logger.warning("talk failed: %s", exc)
@@ -332,12 +468,16 @@ async def talk(
         spent["calls_total"] = int(spent.get("calls_total", 0)) + 1
         spent["tokens_in"] = int(spent.get("tokens_in", 0)) + usage.prompt_tokens
         spent["tokens_out"] = int(spent.get("tokens_out", 0)) + usage.completion_tokens
-        if backed(said.say, body.briefing, found or "", body.text):
+        if backed(said.say, body.briefing, found or "", body.text, papers):
             checked = True
             break
     await _put(session, user_id, BUDGET_KEY, spent)
     await session.commit()
     assert said is not None
+    # Where his question was examined, said by Python: the 4B left it out (10-11).
+    if papers and not re.search(r"\b(paper|exam|asked)\b", said.say, re.IGNORECASE):
+        said = said.model_copy(update={"say": f"{said.say.strip()} {exam_note(papers)}".strip()})
+    said = said.model_copy(update={"say": in_english(said.say)})
     return {
         "decision": decision(said, body.now, body.text),
         "checked": checked,

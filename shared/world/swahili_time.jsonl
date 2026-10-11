@@ -1,0 +1,25 @@
+{"text": "Tukutane saa nane", "time": "14:00", "why": "Swahili hours count from 06:00: saa nane is the 8th hour, 2 pm"}
+{"text": "434 lec ni saa nane badala ya saa saba", "time": "14:00", "why": "the first clock said is the new one"}
+{"text": "Class ni saa mbili asubuhi", "time": "08:00"}
+{"text": "saa tatu na nusu", "time": "09:30", "why": "na nusu = and a half"}
+{"text": "Tuonane saa nne kasorobo", "time": "09:45", "why": "kasorobo = quarter to"}
+{"text": "saa tano na robo", "time": "11:15", "why": "na robo = and a quarter"}
+{"text": "Meeting ni saa tisa", "time": "15:00"}
+{"text": "saa kumi jioni", "time": "16:00"}
+{"text": "saa kumi na moja", "time": "17:00"}
+{"text": "saa kumi na mbili jioni", "time": "18:00"}
+{"text": "Fellowship saa moja usiku", "time": "19:00"}
+{"text": "saa sita mchana", "time": "12:00"}
+{"text": "saa sita usiku", "time": "00:00"}
+{"text": "saa nane usiku", "time": "02:00"}
+{"text": "saa saba", "time": "13:00", "why": "no time-of-day word: a daytime hour"}
+{"text": "Practical saa 8", "time": "14:00", "why": "digits are counted the Swahili way too"}
+{"text": "saa 2 asubuhi", "time": "08:00"}
+{"text": "saa 3:30", "time": "09:30"}
+{"text": "Tutakuwa class saa 8pm", "time": "20:00", "why": "am/pm means English hours"}
+{"text": "saa 8 asubuhi", "time": "08:00", "why": "saa 8 in Swahili is 2 pm, which is not morning: the English 8 am is meant"}
+{"text": "saa ngapi sasa?", "time": null, "why": "a question: what time is it"}
+{"text": "Nitakaa huko kwa saa moja", "time": null, "why": "kwa saa moja = for one hour: a duration"}
+{"text": "masaa mawili", "time": null, "why": "two hours: a duration"}
+{"text": "saa hii niko class", "time": null, "why": "saa hii = right now"}
+{"text": "See you at 4pm", "time": null, "why": "English time: not this reader's"}

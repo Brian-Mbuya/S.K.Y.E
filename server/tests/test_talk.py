@@ -96,3 +96,47 @@ def test_a_greeting_is_answered_by_python_with_his_next_real_thing() -> None:
         == "Good morning, sir. Nothing else on the calendar."
     )
     assert greeting(TalkIn(text="What's next?", now=NOW)) is None
+
+
+def test_a_reminder_said_in_swahili_lands_at_the_right_hour() -> None:
+    from app.talk import Action, Said, decision
+
+    said = Said(
+        say="I will remind you to call mum kesho saa nane.",
+        action=Action(kind="reminder", title="call mum kesho saa nane"),
+    )
+    d = decision(said, "2026-10-11T12:30:00+03:00", "remind me to call mum kesho saa nane")
+    assert d["type"] == "propose"
+    assert d["calls"][0]["args"] == {"title": "call mum", "at": "2026-10-12T14:00:00+03:00"}
+
+
+def test_where_a_question_was_examined_is_said_by_python() -> None:
+    from app.talk import exam_note, overlap
+
+    papers = "- COSC 434 2021: List any Four goals for component-oriented programming. [4 marks]"
+    assert exam_note(papers) == "It came up in your COSC 434 2021 paper for 4 marks."
+    assert (
+        overlap({"component", "oriented", "programming"}, "Goals of component-oriented programming")
+        == 3
+    )
+    assert exam_note("") == ""
+
+
+def test_acronyms_count_as_words_when_finding_his_exam_questions() -> None:
+    from app.talk import exam_note, words_of
+
+    assert {"boa", "poa", "difference"} <= words_of("Explain the difference between BOA and POA")
+    line = "- COSC 434 2021 · Component Based Architectures: BOA vs POA? [4 marks]"
+    assert exam_note(line) == "It came up in your COSC 434 2021 paper for 4 marks."
+
+
+def test_an_off_topic_page_is_no_answer_and_unknown_acronyms_are_not_guessed() -> None:
+    from app.talk import TalkIn, relevant, render, unsure_terms
+
+    q = "explain the difference between BOA and POA"
+    assert not relevant("Bow and Poplar is a ward in London.", q)
+    assert relevant("The Portable Object Adapter (POA) replaced the BOA in CORBA.", q)
+    assert unsure_terms(q, None) == ["BOA", "POA"]
+    assert unsure_terms(q, "The POA replaced the BOA.") == []
+    system = render(TalkIn(text=q, now="2026-10-11T12:30:00+03:00"), None)[0]["content"]
+    assert "Do not expand or define" in system
