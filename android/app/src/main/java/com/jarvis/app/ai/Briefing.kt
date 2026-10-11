@@ -73,10 +73,32 @@ object Briefing {
         val reminders = ctx.reminders.filter { it.fireAt in dayStart until dayEnd }
         val events = ctx.calendar.filter { !it.start.withZoneSameInstant(zone).toLocalDate().isAfter(day) && it.end.withZoneSameInstant(zone).toLocalDate() >= day }
         val lines =
-            classes.map { "- ${it.start.format(HM)} ${it.code}${it.venue?.let { v -> " in $v" }.orEmpty()}" } +
+            classes.map { "- ${it.start.format(HM)}-${it.end.format(HM)} ${it.code}${it.venue?.let { v -> " in $v" }.orEmpty()}" } +
                 reminders.map { "- reminder ${Instant.ofEpochMilli(it.fireAt).atZone(zone).format(HM)}: ${it.title}" } +
                 events.map { "- ${if (it.allDay) "all day" else it.start.withZoneSameInstant(zone).format(HM)} ${it.title}" }
-        return if (lines.isEmpty()) "Tomorrow (${day.format(DAY)}): no classes, reminders or events." else "Tomorrow (${day.format(DAY)}):\n" + lines.joinToString("\n")
+        // When he is free, worked out here (2026-10-11): asked "tukutane saa ngapi kesho?", the 4B
+        // invented free hours; now it reads them.
+        val busy =
+            classes.map { it.start.toLocalTime() to it.end.toLocalTime() } +
+                events.filter { !it.allDay && it.busy }.map { it.start.withZoneSameInstant(zone).toLocalTime() to it.end.withZoneSameInstant(zone).toLocalTime() }
+        val freeLine = free(busy, java.time.LocalTime.of(8, 0), java.time.LocalTime.of(21, 0)).takeIf { it.isNotEmpty() }?.let { w ->
+            "\nFree: " + w.joinToString(", ") { (a, b) -> "${a.format(HM)}-${b.format(HM)}" }
+        }.orEmpty()
+        return if (lines.isEmpty()) "Tomorrow (${day.format(DAY)}): no classes, reminders or events.$freeLine" else "Tomorrow (${day.format(DAY)}):\n" + lines.joinToString("\n") + freeLine
+    }
+
+    /** The stretches of an hour or more between [from] and [to] that nothing in [busy] covers. */
+    fun free(busy: List<Pair<java.time.LocalTime, java.time.LocalTime>>, from: java.time.LocalTime, to: java.time.LocalTime, minMinutes: Long = 60): List<Pair<java.time.LocalTime, java.time.LocalTime>> {
+        val out = mutableListOf<Pair<java.time.LocalTime, java.time.LocalTime>>()
+        var at = from
+        for ((s, e) in busy.filter { it.second.isAfter(it.first) }.sortedBy { it.first }) {
+            if (!e.isAfter(at)) continue
+            if (s.isAfter(at) && java.time.Duration.between(at, minOf(s, to)).toMinutes() >= minMinutes) out += at to minOf(s, to)
+            if (e.isAfter(at)) at = e
+            if (!at.isBefore(to)) break
+        }
+        if (at.isBefore(to) && java.time.Duration.between(at, to).toMinutes() >= minMinutes) out += at to to
+        return out
     }
 
     private inline fun section(block: () -> String?): String? = runCatching(block).getOrNull()
@@ -135,10 +157,19 @@ object Briefing {
             .sortedBy { it.first }
         val work = ctx.coursework.filter { it.due == null || !it.due.toLocalDate().isBefore(today) }
         if (soon.isEmpty() && work.isEmpty()) return null
-        val lines = soon.take(6).map { (date, d) -> "- ${d.courseCode} ${d.title ?: d.kind} due ${date.format(DAY)}${d.dueTime?.let { " $it" }.orEmpty()}" } +
-            work.take(4).map { "- ${it.title}${it.due?.let { d -> " due ${d.format(DAY)}" } ?: " (no due date)"}" }
+        // "(in 23 days)" said outright (2026-10-11): the 4B read "CAT due Tue 3 Nov" as tomorrow's.
+        val lines = soon.take(6).map { (date, d) -> "- ${d.courseCode} ${d.title ?: d.kind} due ${date.format(DAY)}${d.dueTime?.let { " $it" }.orEmpty()} (${away(date, today)})" } +
+            work.take(4).map { "- ${it.title}${it.due?.let { d -> " due ${d.format(DAY)} (${away(d.toLocalDate(), today)})" } ?: " (no due date)"}" }
         return "Deadlines and coursework:\n" + lines.distinct().joinToString("\n")
     }
+
+    /** How far a day is, in words a small model cannot misread. */
+    fun away(day: LocalDate, today: LocalDate): String =
+        when (val n = java.time.temporal.ChronoUnit.DAYS.between(today, day)) {
+            0L -> "today"
+            1L -> "tomorrow"
+            else -> if (n < 0) "${-n} days ago" else "in $n days"
+        }
 
     private fun tasks(ctx: JarvisContext): String? {
         val open = ctx.tasks.filter { it.status == "pending" }

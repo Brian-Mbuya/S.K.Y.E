@@ -76,6 +76,9 @@ object Edits {
         val low = raw.trim().lowercase(Locale.ROOT)
         habit(raw.trim(), low, today)?.let { return it }
         STOP.find(low)?.let { return Edit.StopHabit(it.groupValues[1].trim()) }
+        // "Delete all my task(s)" is not one task called "all" (the teacher's exam, 2026-10-11: "all"
+        // matched "call mum"): a sweep is never an edit, and the brain answers it with a no.
+        if (Regex("""^\s*(?:delete|remove|drop|cancel|clear)\b.*\b(?:all|every|everything|them)\b""").containsMatchIn(low)) return null
         DELETE_TASK.find(low)?.let { return Edit.DeleteTask(it.groupValues[1].trim()) }
         DELETE_TASK_TAIL.find(low)?.let { return Edit.DeleteTask(NOISE.replace(it.groupValues[1], " ").trim()) }
         NOT_TODAY.find(low)?.let { m ->
