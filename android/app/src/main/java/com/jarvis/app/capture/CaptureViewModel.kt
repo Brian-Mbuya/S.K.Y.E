@@ -423,12 +423,16 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         val rows =
             container.database.reminderDao().upcoming(now.toInstant().toEpochMilli()).filter { it.kind == "reminder" }
         val needle = capture.title.trim().lowercase(Locale.ROOT)
+        // "Delete all my reminders" is a sweep, not a reminder called "all" — which matched "Call mum"
+        // (the teacher's exam, 2026-10-11). And words match as words, never inside other words.
+        if (SWEEP.containsMatchIn(needle)) return "I won't remove everything at once, sir — say which one."
+        val words = needle.takeIf { it.isNotEmpty() }?.let { Regex("""\b${Regex.escape(it)}\b""") }
         val match =
             rows.firstOrNull { row ->
                 val at = java.time.Instant.ofEpochMilli(row.fireAt).atZone(zone)
                 val timeOk = capture.time == null || at.toLocalTime().withSecond(0).withNano(0) == capture.time
                 val dateOk = capture.date == null || at.toLocalDate() == capture.date
-                val wordsOk = needle.isEmpty() || row.title.lowercase(Locale.ROOT).contains(needle)
+                val wordsOk = words == null || words.containsMatchIn(row.title.lowercase(Locale.ROOT))
                 timeOk && dateOk && wordsOk && (capture.time != null || needle.isNotEmpty())
             }
                 ?: return when {
@@ -445,6 +449,9 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     companion object {
+        /** "all", "every", "everything": a sweep, which no single edit carries out. */
+        val SWEEP = Regex("""\b(?:all|every|everything)\b""")
+
         /**
          * A message pasted from a group rather than a line typed for Jarvis:
          * several lines, several clock times, or several unit codes. What he
