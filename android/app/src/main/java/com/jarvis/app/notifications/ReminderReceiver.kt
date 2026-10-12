@@ -35,6 +35,11 @@ class ReminderReceiver : BroadcastReceiver() {
         val channel = intent.getStringExtra(ReminderScheduler.EXTRA_CHANNEL).orEmpty()
         val kind = intent.getStringExtra(ReminderScheduler.EXTRA_KIND).orEmpty()
         val deepLink = intent.getStringExtra(ReminderScheduler.EXTRA_DEEP_LINK).orEmpty()
+        // How late the OS delivered it (2026-10-12: his TECNO lists Jarvis's exact alarms with a one-hour window;
+        // this measures whether it fires them late). Read with `adb logcat -s JarvisReminders`.
+        intent.getLongExtra(ReminderScheduler.EXTRA_FIRE_AT, 0L).takeIf { it > 0 }?.let { at ->
+            Log.i(ReminderScheduler.TAG, "fired $kind ${(System.currentTimeMillis() - at) / 1000} s after its time")
+        }
 
         if (
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
