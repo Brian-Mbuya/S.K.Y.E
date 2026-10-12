@@ -51,6 +51,16 @@ LINES = [
     ("why is revision at 15:00?", True),
     ("Tukutane saa ngapi kesho?", True),
     ("saa 8 asubuhi", False),
+    # 2026-10-12, the hard lines: each was misread before.
+    ("heading to campus", False),
+    ("I'm home", False),
+    ("done with the 451 assignment", False),
+    ("don't remind me about vitamins anymore", False),
+    ("skip 428 today", False),
+    ("buy bread when I'm in town", False),
+    ("COSC 434 CAT next week Wednesday", False),
+    ("nikumbushe kununua maziwa jioni", False),
+    ("gym at 6 every morning", False),
     ("50% off pizza [promo] (today) {now} \\ / | ? * +", False),
     ("/", False),
 ]
@@ -112,8 +122,12 @@ class Phone:
     def type(self, text: str) -> None:
         # adb's input text: spaces as %s, shell metacharacters escaped.
         # No outer quotes: each character the device's shell would read is escaped on its own.
-        safe = re.sub(r"([\\'\"`$&|;<>()\[\]{}*?!#~^])", r"\\\1", text).replace(" ", "%s")
-        self.adb("shell", f"input text {safe}")
+        # In pieces, as fingers would: adb's one long burst of key events outran a slow emulator.
+        for i in range(0, len(text), 8):
+            piece = text[i : i + 8]
+            safe = re.sub(r"([\\'\"`$&|;<>()\[\]{}*?!#~^])", r"\\\1", piece).replace(" ", "%s")
+            self.adb("shell", f"input text {safe}")
+            time.sleep(0.25)
 
     def key(self, k: str) -> None:
         self.shell(f"input keyevent {k}")
@@ -171,7 +185,7 @@ def run(serial: str, enter_all: bool) -> int:
         status = "crash" if p.crashed(f"type “{line}”") else "ok"
         if status == "ok" and (safe or enter_all):
             p.key("KEYCODE_ENTER")
-            time.sleep(8 if safe else 2)
+            time.sleep(1.0 if not safe else 3)
             status = "crash" if p.crashed(f"enter “{line}”") else "entered"
             after = [l for l, _ in p.ui() if l not in baseline and l != typed]
             answer = " · ".join(after)[:240]

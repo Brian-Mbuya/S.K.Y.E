@@ -46,7 +46,10 @@ object Bar {
         )
     private val INFO = Regex("""^(?:(?:some\s+)?(?:information|info|details|news)\s+(?:about|on|for))\s+(.{2,120}?)[.?!]*$""")
     private val AT_PLACE = Regex("""^(?:i'?m|i\s+am|am|we'?re|we\s+are|im)\s+(?:now\s+|already\s+)?(?:at|in)\s+(?:the\s+|my\s+)?([a-z' ]{3,30}?)(?:\s+now)?[.!]*$""")
-    private val GOING = Regex("""^(?:i'?m|i\s+am|am|we'?re|we\s+are|im)\s+(?:going|heading|off|on\s+my\s+way|leaving\s+for|walking)\s+(?:back\s+)?(?:to\s+)?(?:the\s+|my\s+)?([a-z' ]{3,30}?)(?:\s+now)?[.!]*$""")
+    // "heading to campus", "off to class", "on my way to the library": the "I'm" is often left out (2026-10-12).
+    private val GOING = Regex("""^(?:(?:i'?m|i\s+am|am|we'?re|we\s+are|im)\s+)?(?:going|heading|headed|off|on\s+my\s+way|leaving\s+for|walking|nakuja|naenda|enroute)\s+(?:back\s+)?(?:to\s+)?(?:the\s+|my\s+)?([a-z' ]{3,30}?)(?:\s+now)?[.!]*$""")
+    /** "I'm home", "back home", "home now", "niko library", "nimefika hostel". */
+    private val HOME_NOW = Regex("""^(?:(?:i'?m|i\s+am|im|am|we'?re)\s+(?:back\s+)?(home|hostel)|back\s+(?:at\s+)?(home|hostel)|(home|hostel)\s+now|(?:niko|nimefika|tuko|tumefika)\s+(?:kwa\s+|ku\s+)?([a-z' ]{3,30}?))(?:\s+now)?[.!]*$""")
     private val EVERY =
         Regex("""\b(?:every\s+(day|night|evening|morning|weekday|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?|(daily|nightly|weekdays|weekends)|kila\s+siku)\b""")
     private val REMINDISH = Regex("""\b(?:remind|reminder|alarm|wake)\b""")
@@ -94,6 +97,7 @@ object Bar {
         INFO.matchEntire(low)?.let { return Intent.Lookup(it.groupValues[1].trim()) }
         GOING.matchEntire(low)?.let { m -> place(m.groupValues[1])?.let { return Intent.SaysPlace(it, going = true) } }
         AT_PLACE.matchEntire(low)?.let { m -> place(m.groupValues[1])?.let { return Intent.SaysPlace(it, going = false) } }
+        HOME_NOW.matchEntire(low)?.let { m -> place((1..4).map { m.groupValues[it] }.first { it.isNotBlank() })?.let { return Intent.SaysPlace(it, going = false) } }
         return null
     }
 
@@ -116,8 +120,10 @@ object Bar {
             line.replace(Regex(EVERY.pattern, RegexOption.IGNORE_CASE), " ")
                 .replace(Regex("""\b(?:and\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?\b""", RegexOption.IGNORE_CASE), " ")
                 .replace(Regex("""\s+"""), " ").trim()
-        val c = CaptureParser.parse(stripped, today) ?: return null
         val part = Regex("""\b(morning|evening|night)\b""").find(low)?.groupValues?.get(1)
+        // "every morning at 6" is 06:00: the hour is read beside its part of the day (2026-10-12).
+        val c0 = CaptureParser.parse(stripped, today) ?: return null
+        val c = if (part == null || c0.time == null) c0 else CaptureParser.parse("$stripped $part", today)?.copy(title = c0.title) ?: c0
         val at = c.time ?: when (part ?: word) { "night", "nightly" -> LocalTime.of(21, 0); "evening" -> LocalTime.of(19, 0); "morning" -> LocalTime.of(7, 0); else -> return null }
         val wake = WAKE.containsMatchIn(low) && !Regex("""\bremind\b""").containsMatchIn(low)
         val title = if (wake) "Wake up" else c.title.ifBlank { return null }

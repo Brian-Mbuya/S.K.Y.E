@@ -83,7 +83,7 @@ object Commands {
 
     private val STATUS = Regex("""^(?:status(?: report)?|brief me|briefing|how(?:'s| is) my day\??|what'?s my status\??|good morning(?: jarvis)?)$""")
     private val WHATS_NEXT = Regex("""^(?:what'?s|whats|what is)\s+next\??$|^next\??$|^what now\??$""")
-    private val SNOOZE = Regex("""^snooze(?:\s+(?:it|that|this))?$|^not now$""")
+    private val SNOOZE = Regex("""^snooze(?:\s+(?:it|that|this|(?:my|the|this|that)\s+(?:alarm|reminder|alert)))?$|^not now$""")
     private val DONE = Regex("""^(?:done|i'?m done|did it|i'?m going|going)$""")
     private val TIMER =
         listOf(
