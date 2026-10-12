@@ -86,7 +86,7 @@ object ClassListing {
     private val TIME = Regex("""\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)(?![a-z])|\b([01]?\d|2[0-3])[:.]([0-5]\d)\b""", RegexOption.IGNORE_CASE)
     private val UNIT = Regex("""\b([A-Za-z]{4})\s?-?\s?(\d{3})\b""")
     // Chuka's rooms print as a block and a number: SRPR 604, SRP B01A, BSL303, SRP R403, LH 2, S303.
-    private val VENUE = Regex("""^\W*([A-Z]{1,5}\s?[A-Z]?\d{1,4}[A-Z]?)\b""")
+    private val VENUE = Regex("""^\W*([A-Z]{1,5}\s?[A-Z]?\d{1,4}[A-Z]?|[a-z]{1,4}\d{2,4}[a-z]?)\b""")
     private val HEADER = Regex("""\b(classes|lectures|timetable|schedule)\b""", RegexOption.IGNORE_CASE)
     private val CHANGE_WORDS =
         Regex("""\b(cancel+ed|cancel|postponed|no (?:class|lecture)|won'?t|will not|not be|moved|shifted|rescheduled|instead|make[- ]?up|cat\s?\d?|exam|quiz|test)\b""", RegexOption.IGNORE_CASE)
@@ -169,7 +169,7 @@ object ClassListing {
                 else listOf(found.first.last + 1 until nextUnitAt, range.last + 1 until found.first.first)
             val venue =
                 regions.firstNotNullOfOrNull { r ->
-                    if (r.isEmpty()) null else VENUE.find(text.substring(r.first, r.last + 1))?.groupValues?.get(1)?.replace(Regex("""\s+"""), " ")
+                    if (r.isEmpty()) null else VENUE.find(text.substring(r.first, r.last + 1))?.groupValues?.get(1)?.replace(Regex("""\s+"""), " ")?.uppercase(Locale.ROOT)
                 }
             out += Entry(time, code, venue, end)
         }

@@ -709,7 +709,10 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         // The same wake and bedtime the partial context already worked out, from the same inputs.
         val wake = partial.wake
         val bedtime = partial.bedtime
-        val assessment = assess(now, sig, inputs, cls, partial, said, wake, bedtime, observedMotion, situation)
+        // When the place last CHANGED, not when it was last confirmed: the resolver re-dates every tick, so a phone
+        // asleep at home read "place changed in the last few minutes" → VEHICLE all night (2026-10-12, his dump at 05:25).
+        val placeChangedAt = runCatching { db.eventDao().ofType(EventType.PLACE_CHANGED, nowMs - 2 * 60 * 60_000L).maxOfOrNull { it.at } }.getOrNull()
+        val assessment = assess(now, sig, inputs, cls, partial, said, wake, bedtime, observedMotion, situation, placeChangedAt)
         // Whether now is a useful time to speak: the fused read, the device, the watch,
         // and how he has been answering Jarvis this last hour.
         val device = fresh.device ?: runCatching { Sensors.device(appContext, sig.screenOn, nowMs) }.getOrDefault(DeviceSignals())
@@ -738,12 +741,13 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         bedtime: LocalTime?,
         observedMotion: Pair<String, Long>?,
         situation: Situation,
+        placeChangedAt: Long?,
     ): Assessment =
         Assessor.assess(
             Perception(
                 now = now,
                 place = sig.resolved?.place,
-                placeAt = sig.resolved?.at,
+                placeAt = placeChangedAt,
                 screenOn = sig.screenOn,
                 lastInteractiveAt = sig.lastInteractive,
                 screenOnMinutes = sig.screenOnMinutes,
