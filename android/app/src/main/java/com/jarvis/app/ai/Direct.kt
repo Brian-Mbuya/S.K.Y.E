@@ -14,7 +14,8 @@ import com.jarvis.app.brain.JarvisContext
  */
 object Direct {
     private val WEATHER = Regex("""\b(weather|rain|raining|umbrella|forecast|temperature|hot|cold|sunny|jua|mvua)\b""")
-    private val KNOWLEDGE = Regex("""^(?:who|what|when|where|how many|how far|define|meaning of)\b""")
+    private val KNOWLEDGE = Regex("""^(?:who|what|when|where|how many|how far|define|meaning of|tell me about|look up|search(?: for)?|browse)\b""")
+    private val HELLO = Regex("""^(?:hi|hello|hey|hallo|yo|habari|sasa|niaje|mambo|good\s+(?:morning|afternoon|evening|night)|morning|evening)\b""")
 
     /** The answer, or a short line saying what it can answer. Never a model's words. */
     suspend fun answer(app: JarvisApp, ctx: JarvisContext, text: String): String {
@@ -22,7 +23,12 @@ object Direct {
         // The time, the date, the day: the phone's clock, before any branch that could reach the web.
         Clock.answer(q, ctx.now)?.let { return it }
         val low = q.lowercase()
-        val notes = runCatching { app.container.notebook.notes().map { it.text } }.getOrDefault(emptyList())
+        // A greeting, answered with the day (2026-10-12: with the Dell out of reach "hello" got the help line).
+        if (HELLO.containsMatchIn(low) && low.split(Regex("""\s+""")).size <= 4) {
+            val part = when (ctx.now.hour) { in 4..11 -> "morning"; in 12..16 -> "afternoon"; else -> "evening" }
+            return "Good $part, sir. " + com.jarvis.app.watch.WatchLine.whatsNext(ctx)
+        }
+        val notes =runCatching { app.container.notebook.notes().map { it.text } }.getOrDefault(emptyList())
         // "Why is revision at 6?": the reason it was given when it was placed, first.
         Why.answer(ctx, q)?.let { return it }
         Advisor.direct(ctx, q)?.let { return it }

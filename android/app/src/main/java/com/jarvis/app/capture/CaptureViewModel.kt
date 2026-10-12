@@ -63,15 +63,24 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    private var parsing: kotlinx.coroutines.Job? = null
+
     fun onTextChange(value: String) {
         _state.value = _state.value.copy(text = value, saved = null)
-        reparse()
+        // Read once he pauses, off the main thread (2026-10-12): a parse per keystroke on the main
+        // thread made the field drop letters while he typed.
+        parsing?.cancel()
+        parsing =
+            viewModelScope.launch {
+                kotlinx.coroutines.delay(90)
+                reparse()
+            }
     }
 
-    private fun reparse() {
+    private suspend fun reparse() {
         val text = _state.value.text
-        _state.value =
-            _state.value.copy(parse = CaptureParser.parse(text, LocalDate.now(zone), units.keys))
+        val parsed = withContext(Dispatchers.Default) { CaptureParser.parse(text, LocalDate.now(zone), units.keys) }
+        if (_state.value.text == text) _state.value = _state.value.copy(parse = parsed)
     }
 
     /** One line is one save, however many times Enter arrives (2026-10-09: six copies in 0.3 s). */
@@ -81,7 +90,8 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         val text = _state.value.text.trim()
         if (text.isEmpty() || _state.value.thinking || committing == text) return
         committing = text
-        val capture = _state.value.parse
+        // The reading of exactly these words, never a stale one from a keystroke ago.
+        val capture = CaptureParser.parse(text, LocalDate.now(zone), units.keys)
         viewModelScope.launch {
             try {
                 commitLine(context, text, capture)

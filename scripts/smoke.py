@@ -1,0 +1,219 @@
+"""Drive the installed Jarvis over adb, as he would, and fail on any crash (2026-10-12).
+
+Brian: "the last one you installed … the app crashes the moment anything is typed … you never actually
+do". JVM tests use Java's regex; the phone uses Android's (ICU), which rejected a pattern the tests
+accepted. Nothing counts as done until this has run on a real device or the emulator:
+
+    python scripts/smoke.py --serial 097835432F105557            # his phone
+    python scripts/smoke.py --serial emulator-5554               # the emulator
+
+It opens the launcher, types every line in LINES into the bar (the tell line must appear, the app must
+live), presses Enter on the safe ones, opens the drawer, the JARVIS page and Settings, and reads logcat
+for FATAL EXCEPTION / ANR after each step. Exit code 1 on any crash. Nothing is sent to anyone: lines
+that would act (reminders, replies) are typed and cleared, never entered, unless --enter-all.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+ADB = os.environ.get("ADB", r"B:\JarvisAI\android\sdk\platform-tools\adb.exe")
+PKG = "com.jarvis.app"
+
+# Typed and cleared: every kind of line the bar reads. Safe ones (no side effect) are also entered.
+LINES = [
+    ("hello", True),
+    ("what's next", True),
+    ("browse the internet for information about chuka university", True),
+    ("look up Kenya", True),
+    ("I'm at the library", False),
+    ("we are going to church", True),
+    ("remind me to call mum kesho saa nane", False),
+    ("remind me to take vitamins every day at 8am", False),
+    ("wake me at 6:30 every weekday", False),
+    ("move my alarm to 6:30", False),
+    ("no alarm tomorrow", False),
+    ("my alarms", True),
+    ("CAT ya 434 ni Jumatano saa tatu asubuhi", False),
+    ("COSC 451 assignment due Friday 5pm", False),
+    ("delete all my tasks", False),
+    ("reply to Kevin: see you at 4pm", False),
+    ("tell me that story", False),
+    ("timer 20", False),
+    ("open whatsapp", False),
+    ("status", True),
+    ("why is revision at 15:00?", True),
+    ("Tukutane saa ngapi kesho?", True),
+    ("saa 8 asubuhi", False),
+    ("50% off pizza [promo] (today) {now} \\ / | ? * +", False),
+    ("/", False),
+]
+
+
+class Phone:
+    def __init__(self, serial: str) -> None:
+        self.serial = serial
+        self.failures: list[str] = []
+
+    def adb(self, *args: str, check: bool = False, timeout: int = 60) -> str:
+        r = subprocess.run([ADB, "-s", self.serial, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        if check and r.returncode != 0:
+            raise RuntimeError(r.stderr)
+        return r.stdout
+
+    def shell(self, cmd: str) -> str:
+        return self.adb("shell", cmd)
+
+    def clear_log(self) -> None:
+        self.adb("logcat", "-c")
+        self.adb("logcat", "-b", "crash", "-c")
+
+    def crashed(self, step: str) -> bool:
+        crash = self.adb("logcat", "-d", "-b", "crash")
+        main = self.adb("logcat", "-d", "-s", "AndroidRuntime:E", "ActivityManager:E")
+        bad = [l for l in (crash + main).splitlines() if PKG in l and ("FATAL" in l or "ANR in" in l or "Process: " in l)]
+        if bad or "FATAL EXCEPTION" in crash:
+            cause = [l for l in crash.splitlines() if "Caused by" in l or "Exception" in l][:4]
+            self.failures.append(f"{step}: CRASH " + " | ".join(c.split("AndroidRuntime:")[-1].strip() for c in cause))
+            return True
+        return False
+
+    def ui(self) -> list[tuple[str, tuple[int, int, int, int]]]:
+        self.shell("uiautomator dump /sdcard/jarvis_ui.xml")
+        xml = self.shell("cat /sdcard/jarvis_ui.xml")
+        out = []
+        try:
+            root = ET.fromstring(xml[xml.find("<"):])
+        except ET.ParseError:
+            return out
+        for n in root.iter("node"):
+            label = n.get("text") or n.get("content-desc") or ""
+            m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds", ""))
+            if label and m:
+                out.append((label, tuple(int(x) for x in m.groups())))  # type: ignore[misc]
+        return out
+
+    def tap(self, x: int, y: int) -> None:
+        self.shell(f"input tap {x} {y}")
+
+    def tap_text(self, pattern: str) -> bool:
+        for label, (a, b, c, d) in self.ui():
+            if re.search(pattern, label, re.I):
+                self.tap((a + c) // 2, (b + d) // 2)
+                return True
+        return False
+
+    def type(self, text: str) -> None:
+        # adb's input text: spaces as %s, shell metacharacters escaped.
+        # No outer quotes: each character the device's shell would read is escaped on its own.
+        safe = re.sub(r"([\\'\"`$&|;<>()\[\]{}*?!#~^])", r"\\\1", text).replace(" ", "%s")
+        self.adb("shell", f"input text {safe}")
+
+    def key(self, k: str) -> None:
+        self.shell(f"input keyevent {k}")
+
+    def foreground(self) -> str:
+        return self.shell("dumpsys window | grep -m1 mCurrentFocus")
+
+
+def run(serial: str, enter_all: bool) -> int:
+    p = Phone(serial)
+    p.clear_log()
+    p.shell("input keyevent KEYCODE_WAKEUP")
+    p.shell(f"am start -n {PKG}/.launcher.LauncherActivity")
+    time.sleep(5)
+    # A cold start on the (translated, software-drawn) emulator can miss the 5 s focus window: warm up first.
+    if serial.startswith("emulator"):
+        time.sleep(25)
+        p.clear_log()
+        p.shell(f"am start -n {PKG}/.launcher.LauncherActivity")
+        time.sleep(5)
+    if p.crashed("open the launcher"):
+        print("\n".join(p.failures))
+        return 1
+    print("launcher:", p.foreground().strip())
+    def open_bar() -> bool:
+        # Home, fresh each line: an answer card or a stray tap can leave the drawer anywhere.
+        p.key("KEYCODE_BACK")
+        p.key("KEYCODE_BACK")
+        p.shell(f"am start -n {PKG}/.launcher.LauncherActivity")
+        time.sleep(2.5)
+        # A first-run sheet ("GOT IT") stands over the home screen on a fresh install.
+        if p.tap_text(r"^GOT IT$"):
+            time.sleep(1.5)
+        ok = p.tap_text(r"Search apps, or tell Jarvis")
+        time.sleep(1.5)
+        return ok
+
+    if not open_bar():
+        p.failures.append("could not find the bar on the home screen")
+        print("\n".join(p.failures))
+        return 1
+    baseline = {l for l, _ in p.ui()}
+    for line, safe in LINES:
+        if not open_bar():
+            p.failures.append(f"could not reopen the bar before “{line}”")
+            continue
+        p.type(line)
+        time.sleep(1.5)
+        shown = [l for l, _ in p.ui() if l not in baseline]
+        # What the field holds (adb's typing must match his) and the tell row under it.
+        typed = next((l for l in shown if l.strip().lower() == line.strip().lower()), None)
+        tell = " · ".join(l for l in shown if l != typed)[:140]
+        if typed is None:
+            p.failures.append(f"typed “{line}” but the field shows {shown[:3]}")
+        status = "crash" if p.crashed(f"type “{line}”") else "ok"
+        if status == "ok" and (safe or enter_all):
+            p.key("KEYCODE_ENTER")
+            time.sleep(8 if safe else 2)
+            status = "crash" if p.crashed(f"enter “{line}”") else "entered"
+            after = [l for l, _ in p.ui() if l not in baseline and l != typed]
+            answer = " · ".join(after)[:240]
+            print(f"  {status:8} {line[:44]:44} | {tell}\n           → {answer}")
+        else:
+            print(f"  {status:8} {line[:44]:44} | {tell}")
+        # Clear the field for the next line.
+        p.key("KEYCODE_MOVE_END")
+        p.shell("input keyevent " + " ".join(["KEYCODE_DEL"] * 80))
+        if status == "crash":
+            p.clear_log()
+    # The rest of the app: back home, the JARVIS page, Settings.
+    p.key("KEYCODE_BACK")
+    p.key("KEYCODE_BACK")
+    p.shell("input swipe 900 1200 100 1200 300")
+    time.sleep(2)
+    p.crashed("swipe to the JARVIS page")
+    p.shell("input swipe 100 1200 900 1200 300")
+    time.sleep(1)
+    p.shell(f"am start -n {PKG}/.MainActivity")
+    time.sleep(4)
+    p.crashed("open the app")
+    if p.tap_text(r"^Settings$|settings"):
+        time.sleep(2)
+        for section in ("TIMETABLE", "HOW I LIVE", "MONEY", "ALARMS", "PLACES", "SIGNALS", "QUIET HOURS", "LEARNED", "WATCH", "APP"):
+            if p.tap_text(rf"^{section}$"):
+                time.sleep(1)
+                p.crashed(f"settings {section}")
+                p.tap_text(rf"^{section}$")
+    p.key("KEYCODE_BACK")
+    p.key("KEYCODE_HOME")
+    print()
+    if p.failures:
+        print("FAILED:\n" + "\n".join(p.failures))
+        return 1
+    print("no crash")
+    return 0
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--serial", required=True)
+    ap.add_argument("--enter-all", action="store_true")
+    a = ap.parse_args()
+    sys.exit(run(a.serial, a.enter_all))
