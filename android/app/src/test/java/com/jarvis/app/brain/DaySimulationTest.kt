@@ -222,6 +222,11 @@ class DaySimulationTest {
                 val note = item.note.orEmpty()
                 if (note.startsWith("moved from")) breaches += "$clock a taken offer was chased: \"${item.title}\" $note"
             }
+            // 3b. Revision on a day is never "for" that same day's class (2026-10-12: Tuesday's block said "COSC 472 for Tue").
+            for (r in upcoming.filter { it.key == "revision" }) {
+                val own = r.start.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)
+                if (r.title.contains(" for $own ")) breaches += "$clock ${r.start.toLocalDate()} \"${r.title}\" is for its own day"
+            }
             // 4. No night starts after 03:00 ("Sleep 05:45–11:45" before a 13:00 class).
             for (n in upcoming.filter { it.key == "sleep" }) {
                 if (n.start.hour in 4..11 || (n.start.hour == 3 && n.start.minute > 0)) breaches += "$clock a night planned to start at ${n.start.toLocalTime()} (${n.start.toLocalDate()})"
