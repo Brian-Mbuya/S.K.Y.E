@@ -47,8 +47,9 @@ object NewsBook {
         return out.distinctBy { it.title.lowercase(Locale.ROOT) }.sortedByDescending { it.at }
     }
 
+    // Styled letters ("𝗞𝗮𝗶𝗺𝗼𝘀𝗶", seen in the strike's feed 10-12) read as plain ones.
     private fun unescape(s: String) =
-        s.replace("<![CDATA[", "").replace("]]>", "").replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&apos;", "'")
+        java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKC).replace("<![CDATA[", "").replace("]]>", "").replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&apos;", "'")
 
     /** The feed for [topic] (null: Kenya's top stories), from the last week. */
     fun url(topic: String?): String =
