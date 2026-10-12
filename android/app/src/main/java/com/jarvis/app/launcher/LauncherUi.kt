@@ -343,27 +343,9 @@ fun SearchField(query: String, onQuery: (String) -> Unit, onGo: () -> Unit, focu
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (query.isEmpty()) Text(SEARCH_HINT, fontSize = 15.sp, color = JarvisColors.TextFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // The field keeps its own text (2026-10-12): it showed the view model's, which arrives a frame
-            // late, so fast typing lost letters ("browse the internet for informat"). What comes back from
-            // outside — a clear after Enter, the › menu — still lands, unless it is our own text catching up.
-            var local by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(query, androidx.compose.ui.text.TextRange(query.length))) }
-            val sent = remember { mutableSetOf<String>() }
-            if (query == local.text) {
-                sent.clear()
-            } else if (query !in sent) {
-                local = androidx.compose.ui.text.input.TextFieldValue(query, androidx.compose.ui.text.TextRange(query.length))
-                sent.clear()
-            }
             BasicTextField(
-                value = local,
-                onValueChange = {
-                    val changed = it.text != local.text
-                    local = it
-                    if (changed) {
-                        sent += it.text
-                        onQuery(it.text)
-                    }
-                },
+                value = query,
+                onValueChange = onQuery,
                 singleLine = true,
                 textStyle = TextStyle(color = JarvisColors.Text, fontSize = 15.sp, fontFamily = JarvisType.Words),
                 cursorBrush = SolidColor(JarvisColors.Accent),

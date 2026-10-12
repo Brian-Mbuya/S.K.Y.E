@@ -94,6 +94,10 @@ object Dump {
         section("BODY")
         out.println("  steps ${ctx.bodySteps?.let { "${it.total} (${it.split})" }} · watch ctx ${ctx.watch.stepsToday} · resting ${ctx.restingPulse} usual ${ctx.usualResting} · home since ${ctx.homeSince?.let { t(it) }}")
         ctx.sleepNights.takeLast(4).forEach { out.println("  night ${it.date} ${it.bed}–${it.wake} ${it.minutes} min") }
+        // Each source on its own, to judge them against each other (2026-10-12: phone over watch).
+        for (src in listOf("phone", "watch")) {
+            safe(out, "nights $src") { com.jarvis.app.sensors.BodyLog.nights(c.appContext, src) }?.takeLast(5)?.forEach { out.println("    $src ${it.date} ${it.bed}–${it.wake} ${it.minutes} min") }
+        }
         safe(out, "pulse") { com.jarvis.app.sensors.BodyLog.pulse(c.appContext, now.toLocalDate()) }?.let { p ->
             out.println("  pulse log today: ${p.size} readings" + (p.takeIf { it.isNotEmpty() }?.let { l -> " · max ${l.maxOf { it.second }} at %02d:%02d".format(l.maxBy { it.second }.first / 60, l.maxBy { it.second }.first % 60) + " · last ${l.takeLast(6).joinToString { (m, b) -> "%02d:%02d %d".format(m / 60, m % 60, b) }}" } ?: ""))
         }

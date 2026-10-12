@@ -123,12 +123,22 @@ class BodySenseTest {
     }
 
     @Test
-    fun `the watch's night wins, then Health Connect's, then the phone's`() {
+    fun `the phone's night wins (his word, 2026-10-12), the watch only fills a gap`() {
         val phone = SleepNight(day, LocalTime.of(0, 40), LocalTime.of(5, 45), 300)
         val watch = SleepNight(day, LocalTime.of(0, 50), LocalTime.of(5, 40), 280)
         val older = SleepNight(day.minusDays(1), LocalTime.of(23, 0), LocalTime.of(6, 0), 420)
-        val nights = BodySense.nights(listOf(watch), emptyList(), listOf(older, phone))
-        assertEquals(listOf(older, watch), nights)
+        assertEquals(listOf(older, phone), BodySense.nights(listOf(watch), emptyList(), listOf(older, phone)))
+        // A date the phone missed: the watch's night stands.
+        assertEquals(listOf(older, watch), BodySense.nights(listOf(watch), emptyList(), listOf(older)))
+    }
+
+    @Test
+    fun `his watch replayed one night three times - none of them is a night`() {
+        // Read off his phone, 2026-10-12: 22:10–00:01, 111 min, on 9, 10 and 11 October.
+        val replay = (9..11).map { SleepNight(java.time.LocalDate.of(2026, 10, it), LocalTime.of(22, 10), LocalTime.of(0, 1), 111) }
+        assertEquals(emptyList<SleepNight>(), BodySense.nights(replay, emptyList(), emptyList()))
+        // A two-hour "night" is not one either.
+        assertEquals(emptyList<SleepNight>(), BodySense.nights(listOf(SleepNight(day, LocalTime.of(22, 42), LocalTime.of(1, 33), 107)), emptyList(), emptyList()))
     }
 
     @Test
