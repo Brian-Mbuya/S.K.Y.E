@@ -51,6 +51,8 @@ data class TellLine(val kind: String, val detail: String) {
                     CaptureKind.TASK -> "TASK"
                     CaptureKind.REMOVE -> "REMOVE"
                 }
+            // A sweep is refused on Enter: the row says so before he presses it.
+            if (p.kind == CaptureKind.REMOVE && com.jarvis.app.capture.CaptureViewModel.SWEEP.containsMatchIn(p.title.lowercase())) return TellLine("REMOVE", "not everything at once — name the one")
             val clock = p.time?.let { "%02d:%02d".format(it.hour, it.minute) }
             val title = p.title.ifBlank { line }
             return TellLine(kind, (listOfNotNull(p.unitCode, p.dayLabel, clock) + "“$title”").joinToString(" · "))
@@ -70,7 +72,7 @@ data class TellLine(val kind: String, val detail: String) {
         private fun said(c: Command): TellLine =
             when (c) {
                 Command.WhatsNext -> TellLine("ASK", "what's next")
-                Command.Status -> TellLine("STATUS", "said out loud")
+                Command.Status -> TellLine("STATUS", "where the day stands")
                 Command.Snooze -> TellLine("SNOOZE", "what's ringing or on show")
                 Command.Done -> TellLine("DONE", "answer what's on show")
                 Command.FindWatch -> TellLine("FIND WATCH", "buzz it")

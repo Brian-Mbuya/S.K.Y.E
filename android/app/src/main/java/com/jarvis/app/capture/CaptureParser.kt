@@ -75,6 +75,16 @@ object CaptureParser {
     private val LEAD_IN = Regex("""^(remind\s+me\s+(?:to|of|about)?|reminder:?|set\s+(?:an?\s+)?(?:alarm|reminder)\s*(?:for|to|at)?)\s+""", RegexOption.IGNORE_CASE)
     // A preposition left dangling once its date or time was taken out: "wake me up at".
     private val DANGLING = Regex("""\s+(at|on|in|by|for|to|the|a|an|and|of)$""", RegexOption.IGNORE_CASE)
+
+    /** Edge words that say nothing once the rest is read: English and the Swahili his groups write. */
+    private val EDGE_WORDS = setOf("due", "by", "on", "is", "at", "the", "ya", "ni", "na", "kwa", "la", "za", "wa", "cha", "itakuwa", "iko")
+
+    fun tidyEnds(title: String): String {
+        val words = title.split(Regex("""\s+""")).filter { it.isNotBlank() }.toMutableList()
+        while (words.isNotEmpty() && words.first().lowercase(Locale.ROOT).trim(',', '.', ':') in EDGE_WORDS) words.removeAt(0)
+        while (words.isNotEmpty() && words.last().lowercase(Locale.ROOT).trim(',', '.', ':') in EDGE_WORDS) words.removeAt(words.lastIndex)
+        return words.joinToString(" ")
+    }
     private val DAYS =
         mapOf(
             "monday" to DayOfWeek.MONDAY,
@@ -331,6 +341,9 @@ object CaptureParser {
                 .replace(LEAD_IN, "")
                 .replace(DANGLING, "")
                 .trim(' ', ',', '-', '—', ':')
+                // Words left at the edges once the unit, day and time are taken (2026-10-12, seen on the
+                // emulator: "COSC 451 assignment due Friday 5pm" was titled "due", a Swahili CAT "ya 434 ni").
+                .let { tidyEnds(it) }
                 .let { left ->
                     when {
                         // The alarm clock is called what it is, not "wake me up at".

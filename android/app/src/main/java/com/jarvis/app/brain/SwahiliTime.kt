@@ -19,7 +19,7 @@ object SwahiliTime {
     private const val NUMBER = """kumi\s+na\s+(?:moja|mbili)|moja|mbili|tatu|nne|tano|sita|saba|nane|tisa|kumi|1[0-2]|[1-9]"""
     private val SAA =
         Regex(
-            """(?<![a-z])saa\s+($NUMBER)(?:[:.]([0-5]\d))?(?![\d:])""" +
+            """(?<![a-z])saa\s+($NUMBER)(?:[:.]([0-5]\d))?(?!\d|:)""" +
                 """(?:\s*(am|pm|a\.m\.|p\.m\.)(?![a-z]))?""" +
                 """(\s+(?:na\s+nusu|na\s+robo|kasoro\s*robo|kasorobo))?""" +
                 """(?:\s+(asubuhi|mchana|jioni|usiku|alfajiri))?""",

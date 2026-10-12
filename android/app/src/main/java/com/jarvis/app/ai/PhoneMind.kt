@@ -79,7 +79,7 @@ class PhoneMind(private val app: JarvisApp) : ReasoningProvider {
 
         /** "who is the president of Kenya?" → "president of Kenya". */
         fun webQuery(utterance: String): String =
-            utterance.replace(ASK_NOISE, "").replace(Regex("""(?i)^(who|what)\s+(is|are|was|were)\s+(the\s+|a\s+|an\s+)?|^define\s+|^meaning of\s+"""), "").trim().trimEnd('?', '.', '!').trim()
+            utterance.replace(ASK_NOISE, "").replace(Regex("""(?i)^(who|what)\s+(is|are|was|were)\s+(the\s+|a\s+|an\s+)?|^define\s+|^meaning of\s+|^tell me about\s+|^look\s*up\s+|^search(?:\s+for)?\s+|^browse(?:\s+for)?\s+"""), "").trim().trimEnd('?', '.', '!').trim()
 
         private val STOP = setOf("what", "did", "does", "the", "say", "said", "about", "any", "message", "messages", "from", "group", "whatsapp", "text", "chat", "email", "who", "was", "were", "is", "are", "in", "on", "my", "me", "to", "of", "a", "an", "and", "today", "yesterday", "jarvis", "have", "has", "i", "get", "got", "there", "new", "sent", "posted", "wrote")
 
