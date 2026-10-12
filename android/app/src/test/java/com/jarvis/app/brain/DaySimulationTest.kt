@@ -166,13 +166,17 @@ class DaySimulationTest {
         val trace = mutableListOf<Tick>()
         var t = at("06:00")
         var last: String? = null
+        var changedAt: Long? = null
         var took = false
         while (!t.isAfter(at("23:45"))) {
             val nowMs = t.toInstant().toEpochMilli()
             val place = placeAt(t)
             // What the worker writes as it senses: the place reading, and a change when there is one.
             db.readingDao().put(ReadingRow(source = "place", at = nowMs, json = """{"place":"$place"}"""))
-            if (place != last) EventLog.record(db, EventType.PLACE_CHANGED, place, mapOf("from" to last), at = nowMs)
+            if (place != last) {
+                EventLog.record(db, EventType.PLACE_CHANGED, place, mapOf("from" to last), at = nowMs)
+                changedAt = nowMs
+            }
             last = place
             val weather = day.weather(t)
             weather?.let { weatherPrefs.edit().putString("last", Json.encodeToString(Weather.serializer(), it)).commit() }
@@ -246,6 +250,13 @@ class DaySimulationTest {
                     breaches += "$clock \"${i.title} · ${i.body}\" from a reading ${weather?.let { (nowMs - it.at) / 60_000L }} min old"
                 }
                 if ("null" in i.title || "null" in i.body) breaches += "$clock notice \"${i.title} · ${i.body}\" says null"
+            }
+
+            // 9. Put down, an hour after he last moved: not in a vehicle (2026-10-12: VEHICLE all night at home, because
+            //    the place's last confirmation — every tick — was read as the time it changed).
+            if (place == last && t.minute == 0 && changedAt?.let { nowMs - it >= 60 * 60_000L } == true) {
+                val still = c.context.build(t, FreshSignals(place = place, screenOn = false, screenOnMinutes = 0))
+                if (still.assessment.movement.value == Movement.VEHICLE) breaches += "$clock at $place for an hour, screen off, read as ${still.assessment.movement.value} (${still.assessment.movement.why.joinToString()})"
             }
 
             val next = upcoming.filter { it.start.isAfter(t) }.take(2).joinToString(" | ") { "${it.title} ${it.start.toLocalTime()}" + (it.venue?.let { v -> " @$v" } ?: "") }

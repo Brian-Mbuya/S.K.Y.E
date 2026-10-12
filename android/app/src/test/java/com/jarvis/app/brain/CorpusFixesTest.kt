@@ -172,4 +172,13 @@ class CorpusFixesTest {
         assertTrue(ask!!, ask.contains("support the backend and frontend tracks"))
         assertFalse(ask, ask.contains("TECH TRACKS"))
     }
+
+    @Test
+    fun `a room typed in small letters is still the room`() {
+        // 2026-10-12, his class chat: "Tomorrow 7am COSC 428 s306 4pm. COSC 464 SRP B01A" lost s306.
+        val e = ClassListing.entries("Tomorrow  7am   COSC 428    s306 4pm.  COSC 464 SRP B01A")
+        assertEquals(listOf("COSC 428", "COSC 464"), e.map { it.unit })
+        assertEquals(listOf(LocalTime.of(7, 0), LocalTime.of(16, 0)), e.map { it.time })
+        assertEquals(listOf("S306", "SRP B01A"), e.map { it.venue })
+    }
 }

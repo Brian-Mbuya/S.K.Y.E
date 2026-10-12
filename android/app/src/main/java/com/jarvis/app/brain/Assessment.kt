@@ -70,6 +70,7 @@ data class Assessment(
 data class Perception(
     val now: ZonedDateTime,
     val place: String?,
+    /** When the place last changed (a PLACE_CHANGED event), never its last confirmation: that is every tick. */
     val placeAt: Long?,
     val screenOn: Boolean?,
     val lastInteractiveAt: Long?,
