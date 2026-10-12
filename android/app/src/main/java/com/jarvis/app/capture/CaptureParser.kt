@@ -67,6 +67,7 @@ object CaptureParser {
         Regex("""\b($MONTH_ALT)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?""")
     private val IN_DAYS = Regex("""\bin\s+(\d{1,2}|a couple of|couple of|an?|one|two|three|four|five|six|seven|eight|nine|ten)\s+(day|days|week|weeks)\b""")
     private val NEXT_WEEK = Regex("""\bnext\s+week\b""")
+    private val ORDINAL_DAY = Regex("""\b(?:on|by|to|till|until|before|due)\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b(?!\s+(?:floor|year|time|place|edition|anniversary))""")
     /** "Wednesday next week", "next week Wednesday": that day of the week after this one (2026-10-12: read as next Monday). */
     private val WEEKDAY_NEXT_WEEK = Regex("""\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\s+(?:of\s+)?next\s+week\b|\bnext\s+week(?:'?s)?\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\b""")
     private val DEADLINE_WORDS =
@@ -250,6 +251,19 @@ object CaptureParser {
                     date = it
                     dayLabel = it.format(shortDate)
                     strip += m.range
+                }
+            }
+        }
+        if (date == null) {
+            // "extended to 20th", "due by the 5th": a day of this month, or next month's once it has passed (2026-10-12).
+            ORDINAL_DAY.find(low)?.let { m ->
+                val d = m.groupValues[1].toInt()
+                val thisMonth = runCatching { today.withDayOfMonth(d) }.getOrNull()
+                val day = if (thisMonth != null && !thisMonth.isBefore(today)) thisMonth else runCatching { today.plusMonths(1).withDayOfMonth(d) }.getOrNull()
+                if (day != null) {
+                    date = day
+                    dayLabel = day.format(shortDate)
+                    strip += m.groups[1]!!.range.first..m.range.last
                 }
             }
         }

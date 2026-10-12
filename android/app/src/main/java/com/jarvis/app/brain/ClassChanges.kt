@@ -108,7 +108,11 @@ object ClassChanges {
     }
 
     private val GROUP_CHAT = Regex("""\b(group\s*work|group\s*\d+|project|team|discussion|study group)\b""")
-    private val MOVE = Regex("""\b(moved|shifted|rescheduled|pushed|changed|instead|starts? at|will (?:now )?be at|now at)\b""")
+    private val MOVE = Regex("""\b(moved|shifted|rescheduled|pushed|changed|instead|starts? at|will (?:now )?be at|now at|is now|postponed (?:to|till|until)|brought forward|imeahirishwa (?:hadi|mpaka)|imesogezwa|imehamishwa|imerudishwa)\b""")
+    /** Who teaches: "lecturer won't make it today" is about the class, though it never says class. */
+    private val TEACHER = Regex("""\b(lecturer|lec|mwalimu|madam|madame|tutor|dr|prof|professor)\b""")
+    /** "moved from Friday to Monday": the day it was is not the day it is. */
+    private val FROM_DAY = Regex("""\bfrom\s+(?:today|tomorrow|kesho|leo|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""", RegexOption.IGNORE_CASE)
     private val VENUE = Regex("""\b(venue|room|hall|lab|meet in|(?:we(?:'ll| will)|will|now) be in|shifted to|is in)\b""")
     private val EXTRA = Regex("""\b(make[- ]?up|extra (?:class|lecture|session)|additional (?:class|lecture)|double (?:class|lecture)|recovery (?:class|lecture))\b""")
     private val ASSESS = Regex("""\b(cat\s?\d?|test|quiz|exam|assignment)\b""")
@@ -125,15 +129,30 @@ object ClassChanges {
     ): ScheduleChange? {
         val text = MessageText.normalize(raw)
         val low = text.lowercase(Locale.ROOT)
+        // "No class tomorrow lol just kidding": taken back in the same breath.
+        if (Regex("""\b(just kidding|jk|kidding|utani tu|natania)\b""").containsMatchIn(low)) return null
         val units = slots.map { it.courseCode.uppercase(Locale.ROOT) }.toSet()
-        val parsed = CaptureParser.parse(text, today, units)
+        val parsed0 = CaptureParser.parse(text.replace(FROM_DAY, " "), today, units)
+        // "Tomorrow's 7am has been pushed to 9am": the time before the move word names the class, the one after is its
+        // new start (2026-10-12: read as nothing; a moved time was otherwise taken from whichever came first).
+        val shift =
+            MOVE.find(low)?.let { m ->
+                val before = CaptureParser.parse(text.substring(0, m.range.first), today, units)
+                val after = CaptureParser.parse(text.substring(m.range.last + 1).replace(FROM_DAY, " "), today, units)
+                if (before?.time != null && after?.time != null && before.time != after.time) Triple(before.time, after.time, after.date ?: before.date) else null
+            }
+        val parsed = if (shift != null) parsed0?.copy(time = shift.second, date = shift.third ?: parsed0.date) else parsed0
         val named = unitIn(low, units) ?: unitIn(title.lowercase(Locale.ROOT), units)
         // Named nowhere in the message: his class at the time it names ("no 1pm class"), else
         // the unit the conversation was just about — read in context, and less sure for it.
+        val classCue = CLASS_WORD.containsMatchIn(low) || ROOM_AFTER_CUE.containsMatchIn(low) || TEACHER.containsMatchIn(low) || shift != null
         val inferred =
             // "Note: Venue will be SGT 1" after a line about the class: the venue cue is enough to read it in context.
-            if (named != null || !(CANCEL.containsMatchIn(low) || MOVE.containsMatchIn(low) || VENUE.containsMatchIn(low)) || !(CLASS_WORD.containsMatchIn(low) || ROOM_AFTER_CUE.containsMatchIn(low))) null
-            else classAt(parsed?.time, parsed?.date, slots, today) ?: run {
+            if (named != null || !(CANCEL.containsMatchIn(low) || MOVE.containsMatchIn(low) || VENUE.containsMatchIn(low)) || !classCue) null
+            else (if (shift != null) classAt(shift.first, shift.third, slots, today) else classAt(parsed?.time, parsed?.date, slots, today))
+                // "The lecturer won't make it today": his only class that day.
+                ?: (if (TEACHER.containsMatchIn(low) && CANCEL.containsMatchIn(low)) onlyClass(parsed?.date ?: today, slots) else null)
+                ?: run {
                 // Only the class word ties it to any earlier class talk; a bare "Venue will be SGT 1" is about the line
                 // right before it (2026-10-08: it followed a career-talk poster, and became COSC 464's room).
                 val context = if (CLASS_WORD.containsMatchIn(low)) recent else recent.take(1)
@@ -201,6 +220,10 @@ object ClassChanges {
         }
         return null
     }
+
+    /** His one class on [day], when there is exactly one: "the lecturer won't make it today" can mean nothing else. */
+    private fun onlyClass(day: LocalDate, slots: List<CachedSlot>): Pair<String, LocalDate>? =
+        slots.filter { it.weekday == day.dayOfWeek.value - 1 }.map { it.courseCode.uppercase(Locale.ROOT) }.distinct().singleOrNull()?.let { it to day }
 
     /**
      * The room a message names: one said after a cue ("venue will be SGT1", "in
