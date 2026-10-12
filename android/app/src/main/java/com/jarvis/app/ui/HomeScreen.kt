@@ -1646,7 +1646,8 @@ private fun WeekPage(state: HomeUiState) {
         state.predictions.forEach { ReadingRow(it) }
     }
     if (state.costs.isNotEmpty()) {
-        SubHead("WHAT IT IS COSTING", PageTint.Week)
+        // The card says its own name ("WHAT IT'S COSTING"); a heading above it said it twice (2026-10-12, emulator).
+        Spacer(Modifier.height(12.dp))
         CostsLine(state.costs, open = true) {}
     }
     state.week?.let { w ->
