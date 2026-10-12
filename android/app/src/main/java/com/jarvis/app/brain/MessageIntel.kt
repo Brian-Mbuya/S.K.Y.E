@@ -55,6 +55,7 @@ object MessageIntel {
     /** How long before a hard deadline ("respond by 4pm", "form closes 5:45") Jarvis rings. */
     const val DEADLINE_LEAD_MINUTES = 30L
     private val CLASS_WORD = Regex("""\b(class|lecture|lesson|session)\b""")
+    private val LECTURER = Regex("""\b(lecturer|lec|mwalimu|dr|prof|professor)\b""")
     /**
      * A task the old reader filed as "Class — assignment" from words that were never coursework (a club's "submit
      * your plan … presentations"): the reader since 2026-10-08 would not file it. Such tasks are taken back.
@@ -111,7 +112,9 @@ object MessageIntel {
         val link = LINK.find(text)?.value ?: recentLink?.takeIf { parsed?.time != null && JOIN.containsMatchIn(low) }
 
         // 1) A timetable change is the strongest signal — reuse the pinned detector.
-        ClassChanges.detect(title, text, slots, today, source, recent)?.let { c ->
+        // An assignment's due date is the assignment task's (step 4), not a "CAT/test" card beside it (2026-10-12:
+        // "COSC 472 assignment deadline extended to 20th" made both).
+        ClassChanges.detect(title, text, slots, today, source, recent)?.takeUnless { it.kind == ScheduleChange.Kind.ASSESSMENT && ASSIGNMENT.containsMatchIn(low) && !catLike(low) }?.let { c ->
             val kind = when (c.kind) {
                 ScheduleChange.Kind.MOVED -> Kind.RESCHEDULE
                 ScheduleChange.Kind.CANCELLED -> Kind.CANCELLED
@@ -130,7 +133,8 @@ object MessageIntel {
         //    the start, and carries the link.
         // A bare link is not an event (it is remembered for the next message);
         // a link counts once it comes with a time, or a unit names the class.
-        val onlineNamed = ONLINE.containsMatchIn(low) && (CLASS_WORD.containsMatchIn(low) || link != null) && (unit != null || (link != null && at != null))
+        // "COSC 428 lecturer says we meet online tomorrow at 8": the lecturer makes it the class (2026-10-12, missed).
+        val onlineNamed = ONLINE.containsMatchIn(low) && (CLASS_WORD.containsMatchIn(low) || LECTURER.containsMatchIn(low) || link != null) && (unit != null || (link != null && at != null))
         val linkedStart = link != null && parsed?.time != null && JOIN.containsMatchIn(low)
         // It rings only at a time the message gave: "tonight's session … 14 minutes to go" with no clock
         // became "Online class at 08:00" — the day's default hour, said back as fact (2026-10-01).

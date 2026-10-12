@@ -18,6 +18,9 @@ object Direct {
     private val HELLO = Regex("""^(?:hi|hello|hey|hallo|yo|habari|sasa|niaje|mambo|good\s+(?:morning|afternoon|evening|night)|morning|evening)\b""")
 
     /** The answer, or a short line saying what it can answer. Never a model's words. */
+    /** A plain fact for the web: "tell me about Kenya", "who is the president of Kenya" — never "what's my next class". */
+    fun isLookup(q: String): Boolean = KNOWLEDGE.containsMatchIn(q.trim().lowercase()) && !PhoneMind.PERSONAL.containsMatchIn(PhoneMind.webQuery(q.trim()).lowercase())
+
     suspend fun answer(app: JarvisApp, ctx: JarvisContext, text: String): String {
         val q = text.trim()
         // The time, the date, the day: the phone's clock, before any branch that could reach the web.
@@ -58,7 +61,9 @@ object Direct {
             return opts.take(3).mapIndexed { i, o -> "${if (i == 0) "→" else "·"} ${o.what} — ${o.why}" }.joinToString("\n")
         }
         Answers.direct(q, Briefing.sections(ctx, notes))?.let { return it }
-        if (KNOWLEDGE.containsMatchIn(low) && !PhoneMind.PERSONAL.containsMatchIn(low)) {
+        // Personal words are judged on what is looked up: "tell ME about Kenya" is not about him (2026-10-12, seen
+        // on the emulator: every look-up from the bar got the help line).
+        if (isLookup(q)) {
             val r = BrainTools.web(PhoneMind.webQuery(q))
             return if (r.done) PhoneMind.firstSentences(r.message, 3) else r.message
         }
