@@ -381,7 +381,8 @@ object CaptureParser {
                         // "at", "on", "today" on their own are what is left of a line
                         // that was all date and time — the line itself is the title;
                         // for a removal it means "whatever is at that time".
-                        left.isEmpty() || left.lowercase(Locale.ROOT) in STOPWORDS -> if (remove != null) "" else deadlineKind ?: text
+                        // A line that was only a time ("saa 8 asubuhi", "at 5") is a reminder called Reminder, not the time again (2026-10-12).
+                        left.isEmpty() || left.lowercase(Locale.ROOT) in STOPWORDS -> if (remove != null) "" else deadlineKind ?: if (kind == CaptureKind.REMINDER && time != null) "Reminder" else text
                         else -> left
                     }
                 }
