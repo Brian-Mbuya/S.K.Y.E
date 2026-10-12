@@ -123,15 +123,15 @@ class Phone:
                 return True
         return False
 
-    def type(self, text: str) -> None:
+    def type(self, text: str, chunk: int = 8, pause: float = 0.25) -> None:
         # adb's input text: spaces as %s, shell metacharacters escaped.
         # No outer quotes: each character the device's shell would read is escaped on its own.
         # In pieces, as fingers would: adb's one long burst of key events outran a slow emulator.
-        for i in range(0, len(text), 8):
-            piece = text[i : i + 8]
+        for i in range(0, len(text), chunk):
+            piece = text[i : i + chunk]
             safe = re.sub(r"([\\'\"`$&|;<>()\[\]{}*?!#~^])", r"\\\1", piece).replace(" ", "%s")
             self.adb("shell", f"input text {safe}")
-            time.sleep(0.25)
+            time.sleep(pause)
 
     def key(self, k: str) -> None:
         self.shell(f"input keyevent {k}")
@@ -192,6 +192,15 @@ def run(serial: str, enter_all: bool) -> int:
         # What the field holds (adb's typing must match his) and the tell row under it.
         typed = next((l for l in shown if l.strip().lower() == line.strip().lower()), None)
         tell = " · ".join(l for l in shown if l != typed)[:140]
+        if typed is None:
+            # adb's key events can drop on a busy emulator: clear and type once more, slower, before calling it a fault.
+            p.key("KEYCODE_MOVE_END")
+            p.shell("input keyevent " + " ".join(["KEYCODE_DEL"] * 80))
+            p.type(line, chunk=4, pause=0.6)
+            time.sleep(1.5)
+            shown = [l for l, _ in p.ui() if l not in baseline]
+            typed = next((l for l in shown if l.strip().lower() == line.strip().lower()), None)
+            tell = " · ".join(l for l in shown if l != typed)[:140]
         if typed is None:
             p.failures.append(f"typed “{line}” but the field shows {shown[:3]}")
         status = "crash" if p.crashed(f"type “{line}”") else "ok"
