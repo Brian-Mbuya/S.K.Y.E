@@ -93,7 +93,10 @@ class Phone:
         main = self.adb("logcat", "-d", "-s", "AndroidRuntime:E", "ActivityManager:E")
         bad = [l for l in (crash + main).splitlines() if PKG in l and ("FATAL" in l or "ANR in" in l or "Process: " in l)]
         if bad or "FATAL EXCEPTION" in crash:
-            cause = [l for l in crash.splitlines() if "Caused by" in l or "Exception" in l][:4]
+            cause = [l for l in crash.splitlines() if "Caused by" in l or "Exception" in l][:4] or bad[:3]
+            # An ANR leaves no exception: keep what the main log said, and the trace's subject, before the log is cleared.
+            if any("ANR in" in l for l in bad):
+                cause += [l for l in main.splitlines() if "Reason:" in l][:2]
             self.failures.append(f"{step}: CRASH " + " | ".join(c.split("AndroidRuntime:")[-1].strip() for c in cause))
             return True
         return False

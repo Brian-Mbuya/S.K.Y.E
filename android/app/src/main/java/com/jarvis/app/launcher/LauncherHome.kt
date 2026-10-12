@@ -429,6 +429,11 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
 
         if (drawerReady || drawerShown) {
             val matched = remember(told.text, drawerApps) { found(drawerApps, told.text).isNotEmpty() }
+            // What Enter will do, read off the main thread and only when the line changes (2026-10-12: read in every
+            // recomposition on the main thread, the readers held a keystroke past the 5 s input limit on the emulator).
+            val tell by androidx.compose.runtime.produceState<TellLine?>(null, told.text, told.parse, matched) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { TellLine.of(told.text, told.parse, matched) }.getOrNull() }
+            }
             AppDrawer(
                 apps = drawerApps,
                 hiddenApps = hiddenApps,
@@ -438,7 +443,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                 // letters typed quickly (2026-10-12, found by driving it on the emulator).
                 query = capture.state.value.text,
                 onQuery = { capture.onTextChange(it) },
-                tell = TellLine.of(told.text, told.parse, matched),
+                tell = tell,
                 saved = told.saved,
                 onTell = {
                     keyboard?.hide()
