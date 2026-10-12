@@ -160,7 +160,9 @@ object InterventionEngine {
             )
         val going = listOf(InterventionAction.GOING, InterventionAction.SKIP)
         // In his exam season a class is said with what is coming (2026-10-09: "cats begin in November").
-        val stake = if (event.optional) "" else ExamSeason.classStake(event.start.toLocalDate())?.let { " $it." } ?: ""
+        val stake = (if (event.optional) "" else ExamSeason.classStake(event.start.toLocalDate())?.let { " $it." } ?: "") +
+            // The lecturers' strike in the news (2026-10-12): the class may not run, so he checks before he walks.
+            (if (event.optional) "" else com.jarvis.app.ai.NewsBook.strike?.let { " Lecturers' strike in the news — check your class group before you go." } ?: "")
         // His own habit, when there is one: when he usually sets off, and what that costs.
         val usual = event.usualDeparture
         val habit =

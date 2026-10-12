@@ -23,6 +23,15 @@ class PhoneMind(private val app: JarvisApp) : ReasoningProvider {
         val started = System.currentTimeMillis()
         val c = app.container
         val ctx = c.context.build()
+        // The news is read in code from the papers' own headlines, before any model (2026-10-12): a headline is
+        // what was printed, and a model asked about today's news invents it.
+        if (NewsBook.ASKS.containsMatchIn(request.utterance) && !PERSONAL_DAY.containsMatchIn(request.utterance)) {
+            val topic = NewsBook.topic(request.utterance)
+            val got = runCatching { NewsBook.items(app, topic) }.getOrNull()
+            val text = NewsBook.answer(got?.first.orEmpty(), got?.second ?: 0L, topic, System.currentTimeMillis())
+            runCatching { c.notebook.log(Exchange(started, request.utterance, text.take(600), "news", System.currentTimeMillis() - started)) }
+            return Decisions.toJson(Decision.Respond(text.take(Decisions.MAX_TEXT)))
+        }
         // Jarvis himself, on the P4 (2026-10-10, Brian: "make jarvis like the real fictional jarvis … that's what the p4
         // is for"): his words with the day's briefing; a decision in the closed contract back, which the executor still
         // checks and asks his tap for. Unvouched, unreachable or slow: the phone's own straight answer, as before.
@@ -68,6 +77,9 @@ class PhoneMind(private val app: JarvisApp) : ReasoningProvider {
 
         /** A question about himself or his day, which the web cannot answer. */
         val PERSONAL = Regex("""\b(my|me|i|i'm|im|tonight|today|tomorrow|kesho|leo)\b""")
+
+        /** "What's happening in my groups", "any news from my class": his messages, not the papers. */
+        val PERSONAL_DAY = Regex("""(?i)\b(my|our)\s+(groups?|class(?:es)?|chats?|day|messages?|whatsapp)\b|\b(groups?|whatsapp|chat)\b""")
 
         /** "what's new in my groups", "summarise my messages", "anything important on WhatsApp". */
         val DIGEST = Regex("""\b(what'?s new|summar|catch me up|anything important|important messages|what did i miss|missed)\b.*\b(message|messages|group|groups|whatsapp|chats?|texts?)\b|\b(messages|groups|chats)\b.*\b(today|summar|important|new)\b""")

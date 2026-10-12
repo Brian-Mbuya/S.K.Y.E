@@ -124,6 +124,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         tellDell(container, ctx, nowMs, policy.episodes)
         // The forecast for his town, refreshed hourly when online (the screen and the planner read it).
         runCatching { com.jarvis.app.ai.WeatherBook.fresh(applicationContext, ctx.fix?.lat, ctx.fix?.lon) }
+        // The news on the lecturers' strike, every two hours when online: a class heads-up says it (NewsBook).
+        runCatching { com.jarvis.app.ai.NewsBook.refreshStrike(applicationContext, nowMs) }
         // Fences round the places an errand waits on, so a short stop there still wakes the brain.
         runCatching {
             val errands = container.database.errandDao().open().filter { it.doneAt == null }
