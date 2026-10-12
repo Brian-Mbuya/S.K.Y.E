@@ -112,7 +112,8 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 is Bar.Intent.Lookup -> ask("tell me about ${intent.query}", shown = text)
                 else -> {
                     val said = withContext(Dispatchers.IO) { runCatching { bar(intent, context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
-                    _state.value = CaptureUiState(saved = said)
+                    // "My alarms" is a question: its answer stays to be read, not a 1.6 s confirmation (2026-10-12, seen on the emulator).
+                    _state.value = if (intent == Bar.Intent.Alarms) CaptureUiState(asked = text, answer = said) else CaptureUiState(saved = said)
                 }
             }
             return
@@ -228,6 +229,38 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 com.jarvis.app.brain.EventLog.record(db, com.jarvis.app.brain.EventType.TASK_SKIPPED, target.id, mapOf("why" to "deleted"), outcome = "deleted")
                 drain()
                 "Deleted — ${target.title}"
+            }
+            is Edits.Edit.DoneTask -> {
+                // A task or coursework first, then an errand (2026-10-12: "done with the 451 assignment" was saved as a deadline).
+                val open = db.taskDao().pending()
+                val task = com.jarvis.app.ai.BrainTools.bestMatch(e.needle, open)
+                if (task != null) {
+                    db.taskDao().setStatus(task.id, "done")
+                    com.jarvis.app.brain.EventLog.record(db, com.jarvis.app.brain.EventType.TASK_COMPLETED, task.id, mapOf("via" to "bar"), outcome = "completed")
+                    container.outbox.queueTaskComplete(task.id)
+                    drain()
+                    return "Done — ${task.title}. Ticked off."
+                }
+                val words = e.needle.lowercase(Locale.ROOT).split(Regex("""\W+""")).filter { it.length > 2 }
+                val errand = db.errandDao().open().firstOrNull { r -> words.any { r.title.lowercase(Locale.ROOT).contains(it) } }
+                if (errand != null) {
+                    db.errandDao().done(errand.id, now.toInstant().toEpochMilli())
+                    com.jarvis.app.brain.EventLog.record(db, com.jarvis.app.brain.EventType.TASK_COMPLETED, "errand:${errand.id}", mapOf("via" to "bar"), outcome = "completed")
+                    return "Done — ${errand.title}."
+                }
+                if (open.isEmpty()) "No open tasks to tick." else "No open task matches “${e.needle}”."
+            }
+            is Edits.Edit.SkipClass -> {
+                // As the class card's Skip: the answer on that class id, so nothing sends him to it (2026-10-12).
+                val ctx = container.context.build(now)
+                val digits = e.unit.takeLast(3)
+                val units = ctx.slots.filter { s -> (s.courseCode.equals(e.unit, ignoreCase = true) || s.courseCode.endsWith(" $digits")) }
+                val slot = units.firstOrNull { it.weekday == e.date.dayOfWeek.value - 1 }
+                val day = if (e.date == now.toLocalDate()) "today" else e.date.dayOfWeek.name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() }
+                if (slot == null) return if (units.isEmpty()) "No class ${e.unit} on your timetable." else "${units.first().courseCode} isn't on $day."
+                val app = context.applicationContext as com.jarvis.app.JarvisApp
+                com.jarvis.app.notifications.InterventionReceiver.respond(app, "class:${slot.courseCode}:${e.date}", com.jarvis.app.brain.InterventionAction.SKIP.response)
+                "Skipping ${slot.courseCode} $day. Jarvis won't send you to it."
             }
             is Edits.Edit.MoveReminder -> {
                 val rows =

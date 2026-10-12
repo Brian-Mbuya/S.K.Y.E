@@ -29,11 +29,44 @@ object Edits {
 
         /** "Stop the movie": the habit whose name holds [needle] is dropped. */
         data class StopHabit(val needle: String) : Edit
+
+        /** "Done with the 451 assignment", "mark laundry as done": the open task whose title holds [needle] is ticked (2026-10-12). */
+        data class DoneTask(val needle: String) : Edit
+
+        /** "Skip 428 today", "I won't attend 482 tomorrow": his answer to that class on that day, as the card's Skip (2026-10-12). */
+        data class SkipClass(val unit: String, val date: LocalDate) : Edit
+    }
+
+    private val SKIP_CLASS =
+        Regex(
+            """^\s*(?:skip(?:ping)?|i'?ll\s+skip|i'?m\s+skipping|i\s+won'?t\s+(?:attend|go\s+to|make\s+it\s+to|be\s+(?:at|in))|i'?m\s+not\s+(?:attending|going\s+to)|not\s+(?:attending|going\s+to)|i\s+can'?t\s+(?:attend|make\s+it\s+to|make))\s+""" +
+                """(?:the\s+|my\s+)?((?:[a-z]{4}\s*)?\d{3})(?:\s+(?:class|lecture|lec))?(?:\s+(today|tonight|tomorrow|kesho|leo|monday|tuesday|wednesday|thursday|friday|saturday|sunday))?\s*[.!]?$""",
+        )
+
+    private fun skipClass(low: String, today: LocalDate): Edit.SkipClass? {
+        val m = SKIP_CLASS.find(low) ?: return null
+        val date =
+            when (val d = m.groupValues[2]) {
+                "", "today", "tonight", "leo" -> today
+                "tomorrow", "kesho" -> today.plusDays(1)
+                else -> today.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.valueOf(d.uppercase(Locale.ROOT))))
+            }
+        return Edit.SkipClass(m.groupValues[1].uppercase(Locale.ROOT).replace(Regex("""\s+"""), " "), date)
     }
 
     private val EVERY = Regex("""\b(?:every\s+(day|night|evening|morning|afternoon|weekday|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?|(daily|nightly))\b""")
     private val STOP = Regex("""^\s*(?:stop|no more|quit)\s+(?:the\s+|my\s+)?(.+?)(?:\s+every\s+\w+)?\s*$""")
-    private val FOR_MINUTES = Regex("""\bfor\s+(\d{1,3})\s*(min|mins|minutes|h|hr|hrs|hour|hours)\b""")
+    /** "Don't remind me about vitamins anymore", "stop reminding me to drink water" (2026-10-12: it became a reminder). */
+    private val DONT_REMIND = Regex("""^\s*(?:don'?t|do not|never|stop)\s+remind(?:ing)?\s+me\s+(?:to\s+|about\s+|of\s+)?(.+?)(?:\s+(?:anymore|any more|again|ever again))?\s*[.!]?$""")
+    /** "Done with the 451 assignment", "mark laundry as done", "I've submitted the 434 CAT", "laundry is done". */
+    private val DONE_WITH =
+        Regex(
+            """^\s*(?:(?:i'?m|i am|im)\s+)?(?:done|finished)\s+(?:with\s+)?(?:the\s+|my\s+)?(.+?)\s*[.!]?$""" +
+                """|^\s*(?:mark|tick)\s+(?:off\s+)?(?:the\s+|my\s+)?(.+?)(?:\s+(?:as\s+)?(?:done|complete|completed|finished))?(?:\s+off)?\s*[.!]?$""" +
+                """|^\s*(?:i'?ve|i have|i)\s+(?:done|finished|submitted|completed)\s+(?:the\s+|my\s+)?(.+?)\s*[.!]?$""" +
+                """|^\s*(?:the\s+|my\s+)?(.+?)\s+(?:is|are)\s+(?:done|finished|submitted|complete)\s*[.!]?$""",
+        )
+    private val FOR_MINUTES =Regex("""\bfor\s+(\d{1,3})\s*(min|mins|minutes|h|hr|hrs|hour|hours)\b""")
 
     private fun habit(raw: String, low: String, today: LocalDate): Edit.AddHabit? {
         val m = EVERY.find(low) ?: return null
@@ -47,7 +80,12 @@ object Edits {
             }
         val minutes = FOR_MINUTES.find(low)?.let { f -> f.groupValues[1].toInt() * (if (f.groupValues[2].startsWith("h")) 60 else 1) }?.coerceIn(10, 480) ?: 60
         val stripped = raw.replace(Regex(EVERY.pattern, RegexOption.IGNORE_CASE), " ").replace(Regex(FOR_MINUTES.pattern, RegexOption.IGNORE_CASE), " ").replace(Regex("""\s+"""), " ").trim()
-        val p = CaptureParser.parse(stripped, today)
+        // "gym at 6 every morning": the hour is read with its part of the day, so 6 is 06:00, not 18:00 (2026-10-12).
+        val part0 = Regex("""\b(morning|afternoon|evening|night)\b""").find(low)?.groupValues?.get(1)
+        val p =
+            CaptureParser.parse(stripped, today)?.let { q ->
+                if (part0 == null || q.time == null) q else CaptureParser.parse("$stripped $part0", today)?.copy(title = q.title) ?: q
+            }
         // "every weekday morning": the part of the day sets the time when no clock time is said.
         val part = Regex("""\b(morning|afternoon|evening|night)\b""").find(low)?.groupValues?.get(1) ?: word
         val at =
@@ -75,7 +113,14 @@ object Edits {
     fun parse(raw: String, today: LocalDate): Edit? {
         val low = raw.trim().lowercase(Locale.ROOT)
         habit(raw.trim(), low, today)?.let { return it }
+        skipClass(low, today)?.let { return it }
+        DONT_REMIND.find(low)?.let { return Edit.StopHabit(it.groupValues[1].trim()) }
         STOP.find(low)?.let { return Edit.StopHabit(it.groupValues[1].trim()) }
+        DONE_WITH.find(low)?.let { m ->
+            val what = (1..4).map { m.groupValues[it] }.firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+            // "done" alone answers what is on show (Commands); "done with it" names nothing to find.
+            if (what.isNotBlank() && what !in setOf("it", "that", "this", "today", "for today", "now", "for now")) return Edit.DoneTask(what)
+        }
         // "Delete all my task(s)" is not one task called "all" (the teacher's exam, 2026-10-11: "all"
         // matched "call mum"): a sweep is never an edit, and the brain answers it with a no.
         if (Regex("""^\s*(?:delete|remove|drop|cancel|clear)\b.*\b(?:all|every|everything|them)\b""").containsMatchIn(low)) return null

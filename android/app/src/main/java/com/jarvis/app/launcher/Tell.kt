@@ -42,6 +42,13 @@ data class TellLine(val kind: String, val detail: String) {
             val asking = line.endsWith("?") || line.split(Regex("""\s+""")).size >= 4
             if (com.jarvis.app.ai.Ask.isForBrain(line, parse) && (!appsMatched || asking)) return TellLine("ASK", "“$line” — Jarvis works it out")
             val p = parse ?: return null
+            // An errand waits for a place or a window (2026-10-12: "buy bread when I'm in town" said TASK, then saved an errand).
+            if (p.kind == CaptureKind.TASK || p.kind == CaptureKind.REMINDER && p.time == null) {
+                com.jarvis.app.brain.Errands.parse(line, java.time.ZonedDateTime.now())?.let { e ->
+                    val where = e.place?.let { pl -> if (pl.startsWith(com.jarvis.app.brain.Errands.LEAVE)) "when you leave " + pl.removePrefix(com.jarvis.app.brain.Errands.LEAVE).lowercase().replace('_', ' ') else "at " + pl.lowercase().replace('_', ' ') }
+                    return TellLine("ERRAND", listOfNotNull("“${e.title}”", where, e.windowEnd?.let { "in its window" }).joinToString(" · "))
+                }
+            }
             val telling = p.time != null || p.date != null || p.unitCode != null || p.kind != CaptureKind.TASK
             if (appsMatched && !telling && line.split(Regex("""\s+""")).size < 3) return null
             val kind =
@@ -66,6 +73,8 @@ data class TellLine(val kind: String, val detail: String) {
                 is com.jarvis.app.capture.Edits.Edit.NotToday -> TellLine("NOT TODAY", e.what?.removePrefix("word:") ?: "the next block")
                 is com.jarvis.app.capture.Edits.Edit.AddHabit -> TellLine("HABIT", "${e.name} · %02d:%02d".format(e.at.hour, e.at.minute))
                 is com.jarvis.app.capture.Edits.Edit.StopHabit -> TellLine("STOP", "“${e.needle}”")
+                is com.jarvis.app.capture.Edits.Edit.DoneTask -> TellLine("DONE", "tick off “${e.needle}”")
+                is com.jarvis.app.capture.Edits.Edit.SkipClass -> TellLine("SKIP CLASS", "${e.unit} · " + if (e.date == java.time.LocalDate.now()) "today" else e.date.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() })
                 null -> null
             }
 
