@@ -165,8 +165,16 @@ def run(serial: str, enter_all: bool) -> int:
         time.sleep(1.5)
         return ok
 
-    if not open_bar():
-        p.failures.append("could not find the bar on the home screen")
+    ok = open_bar()
+    # The emulator draws in software: a cold one can stall its render thread past an ANR (10-12: "No response to
+    # onStopJob", main waiting on hwui). Say Wait once and go on; logged, so a real hang still shows.
+    if not ok and serial.startswith("emulator") and "Not Responding" in p.foreground():
+        print("  (emulator ANR dialog — tapping Wait once)")
+        p.tap_text(r"^Wait$")
+        time.sleep(10)
+        ok = open_bar()
+    if not ok:
+        p.failures.append("could not find the bar on the home screen: " + p.foreground().strip())
         print("\n".join(p.failures))
         return 1
     baseline = {l for l, _ in p.ui()}

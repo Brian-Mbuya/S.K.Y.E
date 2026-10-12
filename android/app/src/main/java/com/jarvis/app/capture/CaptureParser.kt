@@ -67,7 +67,10 @@ object CaptureParser {
         Regex("""\b($MONTH_ALT)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?""")
     private val IN_DAYS = Regex("""\bin\s+(\d{1,2}|a couple of|couple of|an?|one|two|three|four|five|six|seven|eight|nine|ten)\s+(day|days|week|weeks)\b""")
     private val NEXT_WEEK = Regex("""\bnext\s+week\b""")
-    private val ORDINAL_DAY = Regex("""\b(?:on|by|to|till|until|before|due)\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b(?!\s+(?:floor|year|time|place|edition|anniversary))""")
+    private val IN_SPAN =
+        Regex("""\b(?:in|after|baada ya)\s+(\d{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|half an?)\s*(minutes?|mins?|hours?|hrs?|h|dakika|masaa|saa)(\s+and a half)?\b""")
+    private val NOON = Regex("""\b(?:at\s+)?(noon|midday|midnight)\b""")
+    private val ORDINAL_DAY =Regex("""\b(?:on|by|to|till|until|before|due)\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b(?!\s+(?:floor|year|time|place|edition|anniversary))""")
     /** "Wednesday next week", "next week Wednesday": that day of the week after this one (2026-10-12: read as next Monday). */
     private val WEEKDAY_NEXT_WEEK = Regex("""\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\s+(?:of\s+)?next\s+week\b|\bnext\s+week(?:'?s)?\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\b""")
     private val DEADLINE_WORDS =
@@ -80,12 +83,13 @@ object CaptureParser {
     // "wake me up", "wake up", "alarm": the alarm clock, whatever he called it.
     private val WAKE = Regex("""\b(wake(?:\s+me)?(?:\s+up)?|alarm)\b""")
     // "remind me to", "reminder:" — the instruction, not the reminder.
-    private val LEAD_IN = Regex("""^(remind\s+me\s+(?:to|of|about)?|u?nikumbushe(?:\s+ku)?|(?:i|we)\s+(?:have|got|'ve\s+got)\s+(?:a|an|my|our|the)\b|there(?:'s|\s+is)\s+(?:a|an)|reminder:?|set\s+(?:an?\s+)?(?:alarm|reminder)\s*(?:for|to|at)?)(?:\s+|$)""", RegexOption.IGNORE_CASE)
+    // "remind me on to buy airtime": what was left once "Friday morning" was taken out (2026-10-12).
+    private val LEAD_IN = Regex("""^(remind\s+me\s+(?:(?:on|at|in|by|every|this|the|and)\s+)*(?:to|of|about)?|u?nikumbushe(?:\s+ku)?|(?:i|we)\s+(?:have|got|'ve\s+got)\s+(?:a|an|my|our|the)\b|there(?:'s|\s+is)\s+(?:a|an)|reminder:?|set\s+(?:an?\s+)?(?:alarm|reminder)\s*(?:for|to|at)?)(?:\s+|$)""", RegexOption.IGNORE_CASE)
     // A preposition left dangling once its date or time was taken out: "wake me up at".
     private val DANGLING = Regex("""\s+(at|on|in|by|for|to|the|a|an|and|of)$""", RegexOption.IGNORE_CASE)
 
     /** Edge words that say nothing once the rest is read: English and the Swahili his groups write. */
-    private val EDGE_WORDS = setOf("due", "by", "on", "is", "at", "the", "ya", "ni", "na", "kwa", "la", "za", "wa", "cha", "itakuwa", "iko")
+    private val EDGE_WORDS = setOf("due", "by", "on", "is", "at", "the", "a", "an", "before", "until", "till", "ya", "ni", "na", "kwa", "la", "za", "wa", "cha", "itakuwa", "iko")
 
     fun tidyEnds(title: String): String {
         val words = title.split(Regex("""\s+""")).filter { it.isNotBlank() }.toMutableList()
@@ -146,7 +150,13 @@ object CaptureParser {
      * @param knownUnits unit codes the phone has cached ("COSC 451"), so a bare
      *   "451" resolves only to a unit that exists and "300 pages" stays text.
      */
-    fun parse(raw: String, today: LocalDate, knownUnits: Set<String> = emptySet()): Capture? {
+    fun parse(
+        raw: String,
+        today: LocalDate,
+        knownUnits: Set<String> = emptySet(),
+        /** Now, for "in 30 minutes"; the phone's clock when not given (tests give it). */
+        clock: java.time.LocalDateTime? = null,
+    ): Capture? {
         val text = raw.trim()
         if (text.isEmpty()) return null
         val low = text.lowercase(Locale.ROOT)
@@ -174,8 +184,30 @@ object CaptureParser {
         }
 
         var time: LocalTime? = null
+        var relDate: LocalDate? = null
+        // "in 30 minutes", "in 2 hours", "in an hour", "baada ya dakika 20": from now (2026-10-12: all were saved with no time).
+        IN_SPAN.find(low)?.let { m ->
+            val n = m.groupValues[1].let { w -> if (w.startsWith("half")) 0 else w.toIntOrNull() ?: NUMBER_WORDS[w] ?: 1 }
+            val unitWord = m.groupValues[2]
+            val minutes = when {
+                m.groupValues[1].startsWith("half") -> 30L
+                unitWord.startsWith("h") || unitWord.startsWith("saa") || unitWord.startsWith("masaa") -> n * 60L + if (m.groupValues[3].isNotBlank()) 30 else 0
+                else -> n.toLong()
+            }
+            if (minutes in 1..24 * 60) {
+                val at = (clock ?: java.time.LocalDateTime.now()).plusMinutes(minutes)
+                time = at.toLocalTime().withSecond(0).withNano(0)
+                relDate = at.toLocalDate()
+                strip += m.range
+            }
+        }
+        // "at noon", "at midnight".
+        if (time == null) NOON.find(low)?.let { m ->
+            time = if (m.groupValues[1] == "midnight") LocalTime.of(23, 59) else LocalTime.NOON
+            strip += m.range
+        }
         // Swahili hours first (2026-10-11): "saa nane" is 14:00, and "saa 2:30" is 08:30, not 02:30.
-        com.jarvis.app.brain.SwahiliTime.find(low)?.let { f ->
+        if (time == null) com.jarvis.app.brain.SwahiliTime.find(low)?.let { f ->
             time = f.time
             strip += f.range
         }
@@ -201,7 +233,8 @@ object CaptureParser {
         if (time == null) {
             BARE_AT.find(low)?.let { m ->
                 val h = m.groupValues[1].toInt()
-                val morning = Regex("""\b(morning|asubuhi|am|dawn|wake)\b""").containsMatchIn(low)
+                // "am" only after a number: "am I free tomorrow at 2" is not the morning (2026-10-12: it read 02:00).
+                val morning = Regex("""\b(morning|asubuhi|dawn|wake)\b|\d\s*am\b""").containsMatchIn(low)
                 val evening = Regex("""\b(evening|tonight|night|jioni|usiku|pm|afternoon)\b""").containsMatchIn(low)
                 val hour =
                     when {
@@ -325,6 +358,11 @@ object CaptureParser {
                 }
                 strip += m.range
             }
+        }
+
+        if (date == null && relDate != null) {
+            date = relDate
+            dayLabel = if (relDate == today) "Today" else if (relDate == today.plusDays(1)) "Tomorrow" else relDate!!.format(shortDate)
         }
 
         var daypart: String? = null
