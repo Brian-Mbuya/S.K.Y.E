@@ -41,8 +41,14 @@ object MessageText {
     /** A line or sentence that is never the event's name. */
     private val NOT_A_NAME =
         Regex(
-            """(?i)^(?:hi|hello|hey|dear|good\s+\w+|greetings|register|rsvp|join|link|date|time|venue|platform|kindly|please|click|tag|bring|come|why|how|what|when|where|who|have you|ever|want|are you|do you|did you|if you|we are|we're|you|your|this is|here|it'?s|let'?s|for|and|but|so|also|note|nb|ps|\d+[.)])\b|(?:lead|host|hosted by|speaker|facilitator|guest|moderator|by|with)\b\s*:|google\s+meet|zoom|just got|more fun|don'?t|your turn|get ready|for you\b|thanks|thank you|good night|regards|be blessed|see you""",
+            """(?i)^(?:hi|hello|hey|dear|good\s+\w+|greetings|register|rsvp|join|link|date|time|venue|platform|kindly|please|click|tag|bring|come|why|how|what|when|where|who|have you|ever|want|are you|do you|did you|if you|we are|we're|you|your|this is|here|it'?s|let'?s|for|and|but|so|also|note|nb|ps|\d+[.)])\b|(?:lead|host|hosted by|speaker|facilitator|guest|moderator|by|with)\b\s*:|google\s+meet|zoom|just got|more fun|don'?t|your turn|get ready|for you\b|thanks|thank you|good night|regards|be blessed|see you""" +
+                // Labels ("Meeting point: Gate F", "Destination: Mungoni Primary") and reassurance ("Worry not!"), from his groups (2026-10-12).
+                """|(?:meeting\s+point|destination|location|dress\s+code|theme|fee|charges|contact|deadline|pick\s*up|assembly\s+point)\s*:|worry\s+not|no\s+worries|guess\s+what|good\s+news|big\s+news|exciting\s+news|attention""",
         )
+
+    /** Shouting words inside a sentence name the thing: "our initiative is ADOPT A TREE". */
+    private val LOUD = Regex("""\b([A-Z]{2,}(?:\s+[A-Z]{1,}){1,5})\b""")
+    private val NOT_LOUD = setOf("REMINDER", "RSVP", "EAT", "PM", "AM", "GDG", "CHUKA", "UPDATE", "ALERT", "NB", "TONIGHT", "TODAY", "TOMORROW", "ALL")
 
     /** An event's own noun, with the words naming it: "Cyber Masterclass", "joint GAME NIGHT", "family meeting". */
     private val EVENT_NOUN =
@@ -66,7 +72,7 @@ object MessageText {
             val line = l.replace(SYMBOLS, " ").replace(Regex("""\s+"""), " ").trim()
             for (piece in line.split(Regex("""(?<=[!?])\s+|(?<=[a-z]{2}\.)\s+|\s[–|]\s"""))) {
                 var s = piece.trim()
-                repeat(3) { s = s.replace(MARKER, "").trim() }
+                repeat(3) { s = s.replace(MARKER, "").trim().trimStart(',', ';', '-', ':', ' ') }
                 if (s.endsWith("?") || NOT_A_NAME.containsMatchIn(s) || WHEN.containsMatchIn(s)) continue
                 s = s.trimEnd('!', '.', ',', ' ')
                 if (':' in s) {
@@ -75,6 +81,8 @@ object MessageText {
                 }
                 s = s.replace(Regex("""(?i)\s+(kicks? off|kicking off|is here|starts?|starting|begins?|is coming|coming to|has arrived|is back)\b.*$"""), "").trim()
                 s = s.replace(Regex("""(?i)\s+(today|tonight|tomorrow|this\s+(?:week|weekend|\w+day))$"""), "").trim()
+                // "Backend Track Kickoff is (TONIGHT)", "Day 1 of the Build with Google AI".
+                s = s.replace(Regex("""(?i)\s+(?:is|are|was|on|at|this)$"""), "").replace(Regex("""(?i)^day\s+\d+\s+of\s+(?:the\s+)?"""), "").trim()
                 val words = s.split(' ').filter { it.isNotBlank() }
                 val acronym = words.size == 1 && s.length in 3..8 && s == s.uppercase() && s.any { it.isLetter() }
                 // A name is written like one — Title Case or capitals — where hype is a sentence ("Mid-week plot sorted!").
@@ -86,6 +94,12 @@ object MessageText {
         EVENT_NOUN.find(text.replace(URL, " "))?.let { m ->
             val lead = m.groupValues[1].trim().split(Regex("""\s+""")).filter { it.isNotBlank() }.dropWhile { it.lowercase() in FILLER }
             return tidy((lead + m.groupValues[2]).joinToString(" "))
+        }
+        for (l in lines) {
+            if (INFO_LINE.containsMatchIn(l)) continue
+            val shout = LOUD.findAll(l).map { it.groupValues[1].trim() }
+                .firstOrNull { p -> p.length >= 8 && p.split(Regex("""\s+""")).none { it in NOT_LOUD } }
+            if (shout != null) return tidy(shout)
         }
         return null
     }
