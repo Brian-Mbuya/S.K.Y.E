@@ -159,11 +159,19 @@ object BodySense {
     }
 
     /** One night per morning: the watch's when it staged one, else Health Connect's, else the phone's. */
+    /**
+     * His nights, one a date. The phone first (2026-10-12, Brian: "the phone is a better measure of sleep
+     * than the watch"): on his phone the watch had given the same 22:10–00:01, 111 minutes, three nights
+     * running while he was up past 03:00. The watch fills only a date the phone has no night for, and
+     * never with a night it already gave for another date (a stale record replayed), nor one under two
+     * hours (a nap or a glitch, not a night).
+     */
     fun nights(watch: List<SleepNight>, health: List<SleepNight>, phone: List<SleepNight>): List<SleepNight> {
         val byDate = LinkedHashMap<LocalDate, SleepNight>()
-        for (n in phone) byDate[n.date] = n
+        val replayed = watch.groupBy { it.bed to it.wake }.filterValues { it.size > 1 }.keys
+        for (n in watch) if (n.minutes >= 120 && (n.bed to n.wake) !in replayed) byDate[n.date] = n
         for (n in health) byDate[n.date] = n
-        for (n in watch) byDate[n.date] = n
+        for (n in phone) byDate[n.date] = n
         return byDate.values.sortedBy { it.date }
     }
 

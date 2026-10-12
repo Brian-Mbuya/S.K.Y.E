@@ -434,7 +434,9 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                 hiddenApps = hiddenApps,
                 order = order,
                 actions = actions,
-                query = told.text,
+                // The live text, never the collected copy a frame behind: that copy reset the field and lost
+                // letters typed quickly (2026-10-12, found by driving it on the emulator).
+                query = capture.state.value.text,
                 onQuery = { capture.onTextChange(it) },
                 tell = TellLine.of(told.text, told.parse, matched),
                 saved = told.saved,
