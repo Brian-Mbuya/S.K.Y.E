@@ -120,6 +120,12 @@ object BrainTools {
     // His own details never go into a web query, whatever the model wrote.
     private val PRIVATE = Regex("""(?:\+?254|\b0)7\d{8}\b|\b[\w.+-]+@[\w-]+\.[\w.]+\b|-?\d{1,3}\.\d{4,}""")
 
+    /** An answer is about the question when it names one of its words: "about kenya" came back as KeePass (2026-10-12). */
+    fun about(answer: String, query: String): Boolean {
+        val words = query.lowercase().split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length > 3 }
+        return words.isEmpty() || words.any { answer.lowercase().contains(it) }
+    }
+
     suspend fun web(raw: String): ToolResult =
         withContext(Dispatchers.IO) {
             val q = raw.replace(PRIVATE, "").trim()
@@ -130,7 +136,7 @@ object BrainTools {
             val answer = ddg.getOrNull()?.let { body ->
                 val o = runCatching { Json.parseToJsonElement(body) as JsonObject }.getOrNull()
                 listOf("Answer", "AbstractText", "Definition").firstNotNullOfOrNull { k -> (o?.get(k) as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } }
-            }
+            }?.takeIf { about(it, q) }
             val wiki = answer ?: runCatching {
                 val search = Json.parseToJsonElement(get("https://en.wikipedia.org/w/api.php?action=opensearch&limit=1&namespace=0&format=json&search=$enc")) as JsonArray
                 val title = ((search.getOrNull(1) as? JsonArray)?.firstOrNull() as? JsonPrimitive)?.contentOrNull ?: return@runCatching null
