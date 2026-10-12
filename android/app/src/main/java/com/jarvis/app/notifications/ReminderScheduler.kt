@@ -74,17 +74,12 @@ class ReminderScheduler(private val context: Context) {
         val manager = alarms ?: return
         if (event.fireAt <= now) return
         val pending = intentFor(event) ?: return
-        // His TECNO armed the class heads-ups inexact (a one-hour window) while App ops says the exact-alarm grant is
-        // "allow" (2026-10-12, dumpsys alarm): canScheduleExactAlarms() answered no at a background start. The exact call
-        // is tried whenever the grant is not known to be missing; a refusal still falls back below.
-        val exactOk = canScheduleExact() || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        if (!canScheduleExact()) Log.w(TAG, "canScheduleExactAlarms() said no; trying exact anyway for ${event.kind}")
         try {
-            if (event.kind == "reminder" && exactOk) {
+            if (event.kind == "reminder" && canScheduleExact()) {
                 // A reminder he typed is an alarm clock to the OS too: never
                 // deferred by Doze, and the clock icon shows in the status bar.
                 manager.setAlarmClock(AlarmManager.AlarmClockInfo(event.fireAt, pending), pending)
-            } else if (event.exact && exactOk) {
+            } else if (event.exact && canScheduleExact()) {
                 manager.setExactAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
                     event.fireAt,
