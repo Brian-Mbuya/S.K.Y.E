@@ -51,7 +51,11 @@ LINES = [
     ("why is revision at 15:00?", True),
     ("Tukutane saa ngapi kesho?", True),
     ("saa 8 asubuhi", False),
-    # 2026-10-12, the hard lines: each was misread before.
+    # 2026-10-12: the news, and lines that were misread before.
+    ("what's the news", True),
+    ("is the lecturers strike still on?", True),
+    ("remind me in 30 minutes to check the food", False),
+    ("am I free tomorrow at 2", True),
     ("heading to campus", False),
     ("I'm home", False),
     ("done with the 451 assignment", False),
