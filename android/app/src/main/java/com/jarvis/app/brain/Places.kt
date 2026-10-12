@@ -253,11 +253,15 @@ object PlaceResolver {
         // spots on one campus (CAMPUS, LIBRARY) overlap; the closer is the one.
         val spotHit =
             if (sharp) {
-                spots
-                    .map { it to Geo.distanceM(fix!!.lat, fix.lon, it.lat, it.lon) }
-                    .filter { (spot, d) -> d <= spot.radiusM + fix!!.accuracyM.coerceAtMost(50) }
-                    .minByOrNull { it.second }
-                    ?.first
+                val hits =
+                    spots
+                        .map { it to Geo.distanceM(fix!!.lat, fix.lon, it.lat, it.lon) }
+                        .filter { (spot, d) -> d <= spot.radiusM + fix!!.accuracyM.coerceAtMost(50) }
+                val nearest = hits.minByOrNull { it.second }
+                // Where he already is holds while the fix cannot tell it from the nearer one: his library and gym are
+                // 120 m apart, and a ±50 m fix wandering 70 m made a gym visit out of an afternoon of reading (2026-10-12).
+                val stay = lastPlace?.let { (p, _) -> hits.filter { it.first.place.equals(p, ignoreCase = true) }.minByOrNull { it.second } }
+                if (stay != null && nearest != null && stay.second - nearest.second < fix!!.accuracyM) stay.first else nearest?.first
             } else null
         wifi?.let { name ->
             wifiPlaces[name]?.let { byWifi ->

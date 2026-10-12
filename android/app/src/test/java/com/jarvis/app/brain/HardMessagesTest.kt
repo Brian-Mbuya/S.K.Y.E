@@ -80,6 +80,20 @@ class HardMessagesTest {
     }
 
     @Test
+    fun `a request in a chat with one person is his, named by her`() {
+        val him = setOf("Brian", "Mbuya")
+        val at = monday.atTime(7, 30).atZone(java.time.ZoneId.of("Africa/Nairobi")).toInstant().toEpochMilli()
+        fun direct(who: String, text: String) = MessageReader.Line(who, null, text, at, group = false)
+        // From his corpus: only "asked" before.
+        assertEquals("Call Michelle at 7:50 — Michelle Easycoach", ChatRead.requestForHim(direct("Michelle Easycoach", "Can you call me at 7:50 please"), him))
+        assertEquals("Send Faith the notes — Faith", ChatRead.requestForHim(direct("Faith", "can you send me the notes"), him))
+        // A question that asks no deed, his own line, and a group line not naming him are not his tasks.
+        assertNull(ChatRead.requestForHim(direct("Davis", "Can you believe this weather?"), him))
+        assertNull(ChatRead.requestForHim(direct("You", "can you call me later"), him))
+        assertNull(ChatRead.requestForHim(MessageReader.Line("EB1/CS/23", "Kevin", "can you send me the notes", at, group = true), him))
+    }
+
+    @Test
     fun `an assignment extended to a date is one task with that date`() {
         val notices = MessageIntel.read("EB1/CS/23: Rep", "COSC 472 assignment deadline extended to 20th", week, monday, myUnits = mine)
         assertEquals(notices.toString(), 1, notices.size)

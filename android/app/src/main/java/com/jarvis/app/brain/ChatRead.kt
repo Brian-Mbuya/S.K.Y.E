@@ -184,6 +184,11 @@ object ChatRead {
     private val ASKING = Regex("""\b(kindly|please|pls|plz|help|can you|could you|would you|will you|unaeza|naomba|saidia|tusaidie|tuguide)\b""")
     /** …or an order straight after his name: "@Brian set up the repo", "Brian, add us". */
     private val ORDER = Regex("""^(set ?up|add|send|share|create|make|fix|check|review|push|upload|guide|post|finish|update|merge|deploy|install|look)\b""")
+    /** A deed someone can ask of him in a one-to-one chat. */
+    // Asked, in so many words, as the line's opening: "can you call me", "please send", "naomba unitumie". A bank's
+    // "please check your balance" or "I went to help my friend" is not (the replay of his 3,901 notifications).
+    private val DEED =
+        Regex("""^(?:hi|hey|hello|sasa|niaje|babe|bro|sis)?[\s,!.]*(?:(?:can|could|would|will) you (?:please |pls |kindly )?|(?:please|pls|plz|kindly) (?:can you )?)(call|ring|send|bring|pick|buy|come|meet|pay|text|share|forward|lend|remind|book|print)\b|^(?:naomba|tafadhali)?\s*(nipigie|niletee|nitumie|unipigie|uniletee|unitumie)\b""")
     private const val LONG_POST = 240
     private val THANKS =Regex("""^\s*(thanks|thank you|thx|asante)\b""")
     /** WhatsApp wraps a mention in isolate marks: "@⁨Brian⁩". */
@@ -199,12 +204,17 @@ object ChatRead {
      */
     fun requestForHim(line: MessageReader.Line, names: Set<String>): String? {
         val text = line.text.replace(ISOLATES, "").replaceFirst(SENDER_PREFIX, "")
-        if (!MessageReader.addressesHim(text, names)) return null
         val low = text.lowercase(Locale.ROOT)
+        // In a chat with one person, a request is to him whether or not it names him: "Can you call me at 7:50
+        // please" (2026-10-12, his corpus: it was only "asked"). It must ask, and ask for a deed.
+        val direct = !line.group && DEED.containsMatchIn(low) && !line.convoTitle.equals("You", true) && !line.sender.equals("You", true)
+        if (!direct && !MessageReader.addressesHim(text, names)) return null
         if (THANKS.containsMatchIn(low)) return null
+        // A bank's notice names him in full and says "please contact customer care": a receipt, not a request (KCB, 09-25).
+        if (Regex("""\b(kes|ksh|m-?pesa|transaction|account|customer care|balance)\b""").containsMatchIn(low) && Regex("""\d""").containsMatchIn(low)) return null
         val afterName =
             names.firstNotNullOfOrNull { n -> Regex("""@?\b${Regex.escape(n)}\b[\s,:!.-]*""").find(low)?.let { low.substring(it.range.last + 1) } }.orEmpty()
-        if (!ASKING.containsMatchIn(low) && !ORDER.containsMatchIn(afterName)) return null
+        if (!direct && !ASKING.containsMatchIn(low) && !ORDER.containsMatchIn(afterName)) return null
         // In a long post, the ask is the line that names him, not the whole post (2026-10-08: the GDG
         // "TEAM ALERTS" schedule named him in one line, "…team up with @Brian to support backend/frontend").
         val about =
@@ -216,13 +226,17 @@ object ChatRead {
                 .replace(Regex("""@\S+"""), " ")
                 .replace(Regex("""(?i)\b(${names.joinToString("|") { Regex.escape(it) }})\b,?"""), " ")
                 .replace(Regex("""(?i)\b(kindly|please|pls|plz)\b"""), " ")
-                .replace(Regex("""[^\p{L}\p{N}\s.,'&/-]"""), " ")
+                .replace(Regex("""[^\p{L}\p{N}\s.,:'&/-]"""), " ")
                 .replace(Regex("""\s+"""), " ")
                 .trim()
                 .trimEnd('.', ',', '!', '?')
         if (ask.length < 6) return null
         val who = line.sender?.trim()?.takeIf { it.isNotBlank() } ?: line.convoTitle
-        return "${ask.replaceFirstChar { it.uppercase() }} — $who".take(110)
+        // "Can you call me at 7:50" from Michelle is "Call Michelle at 7:50".
+        val first = who.split(Regex("""\s+""")).firstOrNull()?.trim('~', '@', ' ').orEmpty()
+        val said =
+            if (direct && first.length >= 2) ask.replace(Regex("""(?i)^(?:can|could|would|will) you\s+"""), "").replace(Regex("""(?i)\bme\b"""), first) else ask
+        return "${said.replaceFirstChar { it.uppercase() }} — $who".take(110)
     }
 
     // --- when coursework is due ---------------------------------------------------------------------
