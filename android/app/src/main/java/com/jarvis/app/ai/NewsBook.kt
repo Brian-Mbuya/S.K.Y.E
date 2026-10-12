@@ -102,7 +102,11 @@ object NewsBook {
     fun answer(items: List<Item>, fetchedAt: Long, topic: String?, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
         if (items.isEmpty()) return if (topic == null) "No headlines — the phone couldn't reach the news." else "Nothing in the news on that this week."
         val day = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)
-        val lines = items.take(5).map { i -> "• ${i.title}" + listOfNotNull(i.source.takeIf { it.isNotBlank() }, i.at.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(zone).format(day) }).joinToString(", ", " (", ")") }
+        // On a topic, what is about it leads (2026-10-12, the robot: "teacher recognition programme" led the strike).
+        val words = topic?.lowercase(Locale.ROOT)?.split(Regex("""\s+"""))?.filter { it.length > 3 && it != "kenya" }.orEmpty()
+        fun relevance(i: Item) = words.count { i.title.lowercase(Locale.ROOT).contains(it.trimEnd('s')) } + (if (topic?.contains("strike") == true && STRIKE.containsMatchIn(i.title)) 3 else 0)
+        val ranked = if (words.isEmpty()) items else items.filter { relevance(it) > 0 }.ifEmpty { items }.sortedWith(compareByDescending<Item> { relevance(it) }.thenByDescending { it.at })
+        val lines = ranked.take(5).map { i -> "• ${i.title}" + listOfNotNull(i.source.takeIf { it.isNotBlank() }, i.at.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(zone).format(day) }).joinToString(", ", " (", ")") }
         val strike = strikeOn(items, nowMs)
         val means = strike?.let { "\nFor you: the lecturers' strike is still in the news — a class may not run. Check your class group before you go in." }.orEmpty()
         val age = ((nowMs - fetchedAt) / 60_000L).let { if (it >= 60) "\n(as of ${it / 60} h ago)" else "" }
