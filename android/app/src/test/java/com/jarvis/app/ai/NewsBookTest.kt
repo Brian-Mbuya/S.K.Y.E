@@ -43,6 +43,9 @@ class NewsBookTest {
         val answer = NewsBook.answer(items, now, "lecturers strike Kenya", now, zone)
         assertTrue(answer, answer.contains("• Lecturers' strike enters fourth week as talks stall (Daily Paper, Sun)"))
         assertTrue(answer, answer.contains("a class may not run"))
+        // What is about the strike leads; the shilling is not on a strike answer.
+        assertTrue(answer, answer.startsWith("• Lecturers' strike"))
+        assertTrue(answer, !answer.contains("Shilling"))
         // Called off: no longer said as on.
         val off = NewsBook.parse(item("Lecturers call off strike after deal", "Daily Paper", "Mon, 12 Oct 2026 08:00:00 GMT") + feed)
         assertNull(NewsBook.strikeOn(off, now))

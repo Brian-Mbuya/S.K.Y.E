@@ -203,12 +203,23 @@ object Advisor {
     // --- answers that need no model --------------------------------------------------------------
 
     private val FREE_Q = Regex("""(?i)\b(when am i free|am i free|free time|free today|when (?:can|could) i)\b""")
-    private val AFFORD = Regex("""(?i)\bcan i (?:afford|spend|buy)\b.*?(\d[\d,]*)""")
+    private val OTHER_DAY = Regex("""(?i)\b(tomorrow|kesho|keshokutwa|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next week|weekend)\b""")
+    private val AFFORD =Regex("""(?i)\bcan i (?:afford|spend|buy)\b.*?(\d[\d,]*)""")
 
     /** "when am I free" and "can I afford 800" answered exactly; null for anything else. */
     fun direct(ctx: JarvisContext, question: String): String? {
+        // "Am I free tomorrow at 2" is about tomorrow: the day's own answer reads it (2026-10-12: it got today's hours).
+        if (FREE_Q.containsMatchIn(question) && OTHER_DAY.containsMatchIn(question)) return null
         if (FREE_Q.containsMatchIn(question)) {
             val w = freeWindows(ctx)
+            // A time asked about: yes or no, from the same windows.
+            val at = com.jarvis.app.capture.CaptureParser.parse(question, ctx.now.toLocalDate())?.time
+            if (at != null) {
+                val t = ctx.now.toLocalDate().atTime(at).atZone(ctx.now.zone)
+                val hit = w.firstOrNull { !t.isBefore(it.start) && t.isBefore(it.end) }
+                return if (hit != null) "Yes — free at ${hm(t)} (${hm(hit.start)}–${hm(hit.end)})."
+                else "No — ${hm(t)} is taken." + (w.firstOrNull { it.start.isAfter(t) }?.let { " Next free: ${hm(it.start)}–${hm(it.end)}." } ?: "")
+            }
             return if (w.isEmpty()) "Nothing free before bed today." else "Free today: " + w.joinToString(", ") { "${hm(it.start)}–${hm(it.end)}" } + "."
         }
         AFFORD.find(question)?.let { m ->
