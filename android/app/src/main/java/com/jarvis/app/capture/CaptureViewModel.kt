@@ -104,6 +104,11 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private suspend fun commitLine(context: Context, text: String, capture: com.jarvis.app.capture.Capture?) {
+        // "/" opens the command list; a line with no word in it is never a task (2026-10-12: "/" was saved as one).
+        if (text.none { it.isLetterOrDigit() }) {
+            _state.value = CaptureUiState()
+            return
+        }
         // What he means, read before anything is saved (2026-10-11, Bar): a greeting, a look-up for
         // Jarvis, where he is, a repeat, his alarm clock — never a task called "hello".
         Bar.read(text, LocalDate.now(zone))?.let { intent ->
