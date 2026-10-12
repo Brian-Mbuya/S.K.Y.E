@@ -145,7 +145,7 @@ object DayOptimizer {
         val gym = ctx.gymHabit
         // Not on a day his rules keep free of it, not over a gym block, and not while he is at the gym already
         // (2026-10-10 simulation: ten minutes into his session, "Gym" was offered).
-        val noGymToday = ctx.routine.dayRules[now.dayOfWeek]?.noGym == true || ctx.routineToday.any { it.key == "gym" } || PlaceCapabilities.samePlace(ctx.place, "GYM")
+        val noGymToday = ctx.routine.dayRules[now.dayOfWeek]?.noGym == true || ctx.routineToday.any { it.key == "gym" || (it.key.startsWith("habit:") && Regex("""(?i)\b(gym|workout|training)\b""").containsMatchIn(it.title)) } || PlaceCapabilities.samePlace(ctx.place, "GYM")
         val sinceGym = extra.lastGym?.let { java.time.temporal.ChronoUnit.DAYS.between(it, now.toLocalDate()) }
         // The offer is a trip to the gym: what matters is that nothing holds him (a class, church), not whether his
         // current place "allows" gym — home never does, so until 2026-10-10 the gym was never offered from home,

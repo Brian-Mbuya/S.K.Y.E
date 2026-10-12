@@ -40,6 +40,10 @@ class OffersTest {
         assertTrue(trained.none { it.kind == "gym" })
         val week = DayOptimizer.suggest(day(revision = false), extra = DayOptimizer.Inputs(lastGym = LocalDate.of(2026, 10, 1)))
         assertEquals("no gym in 8 days", week.single { it.kind == "gym" }.why)
+        // His own gym habit already on the day: no second gym offered beside it (2026-10-12, the emulator's HOME:
+        // NOW "Gym 16:07–17:07" and SUGGESTED "17:30 Gym · no gym on record yet").
+        val withHabit = day(revision = false).let { c -> c.copy(routineToday = c.routineToday + RoutineItem("habit:gym", "Gym", at(16), at(17), null)) }
+        assertTrue(DayOptimizer.suggest(withHabit, extra = DayOptimizer.Inputs(lastGym = null, rainNext3h = 10)).none { it.kind == "gym" })
     }
 
     @Test
