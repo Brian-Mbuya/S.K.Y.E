@@ -126,6 +126,8 @@ object Briefing {
         ctx.situation?.placeKind?.let { k -> PlaceCapabilitiesLine.of(k)?.let { parts += it } }
         ctx.battery?.let { parts += "Phone battery ${it.pct}%${if (it.charging) ", charging" else ""}." }
         ctx.screenOnMinutes?.let { parts += "Screen on $it min today." }
+        // The world beyond his day, when it touches it (2026-10-12): "should I go to class tomorrow?" reads the strike.
+        NewsBook.strike?.let { parts += "In the news: \"${it.title}\" (${it.source}) — a lecturers' strike; a class may not run." }
         return parts.joinToString(" ")
     }
 
