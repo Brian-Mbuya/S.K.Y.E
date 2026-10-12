@@ -35,7 +35,7 @@ class PhoneMind(private val app: JarvisApp) : ReasoningProvider {
         // Jarvis himself, on the P4 (2026-10-10, Brian: "make jarvis like the real fictional jarvis … that's what the p4
         // is for"): his words with the day's briefing; a decision in the closed contract back, which the executor still
         // checks and asks his tap for. Unvouched, unreachable or slow: the phone's own straight answer, as before.
-        dell(ctx, request.utterance)?.let { decision ->
+        (if (System.currentTimeMillis() < dellSlowUntil) null else dell(ctx, request.utterance))?.let { decision ->
             val said = (decision["text"] ?: decision["summary"])?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.orEmpty()
             val ms = System.currentTimeMillis() - started
             runCatching { c.notebook.log(Exchange(started, request.utterance, said.take(600), "dell", ms)) }
@@ -65,7 +65,14 @@ class PhoneMind(private val app: JarvisApp) : ReasoningProvider {
                     }
                 }.getOrNull().orEmpty()
             val body = com.jarvis.app.data.remote.TalkIn(utterance.take(600), Briefing.of(ctx, notes, maxChars = 5000), history, ctx.now.toOffsetDateTime().toString(), next.take(160))
-            val out = kotlinx.coroutines.withTimeoutOrNull(DELL_WAIT_MS) { c.api(c.settings.baseUrl.first()).talk("Bearer $token", body) } ?: return null
+            val out =
+                kotlinx.coroutines.withTimeoutOrNull(DELL_WAIT_MS) { c.api(c.settings.baseUrl.first()).talk("Bearer $token", body) }
+                    ?: run {
+                        // Too slow once (the P4 idle, the model on the CPU at 5 tok/s, 2026-10-12): the phone answers
+                        // itself for a while rather than make him wait 20 s each time.
+                        dellSlowUntil = System.currentTimeMillis() + DELL_REST_MS
+                        return null
+                    }
             out.decision?.takeIf { out.checked }
         }.getOrNull()
 
@@ -74,6 +81,11 @@ class PhoneMind(private val app: JarvisApp) : ReasoningProvider {
 
         /** How long he waits for the Dell's Jarvis before the phone answers itself. */
         const val DELL_WAIT_MS = 20_000L
+
+        /** After a Dell turn that ran out of time, this long before the Dell is asked again. */
+        const val DELL_REST_MS = 15 * 60_000L
+
+        @Volatile private var dellSlowUntil = 0L
 
         /** A question about himself or his day, which the web cannot answer. */
         val PERSONAL = Regex("""\b(my|me|i|i'm|im|tonight|today|tomorrow|kesho|leo)\b""")
