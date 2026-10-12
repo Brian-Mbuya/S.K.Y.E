@@ -524,6 +524,11 @@ object RoutineSeeds {
 /** What the day's plan reads besides the routine: what revision is for, and when each chore was last done. */
 data class PlanInputs(
     val focus: String? = null,
+    /**
+     * What revision is for on another day, when [focus] is the exam season's "COSC 472 for Tue": worked out for
+     * that day (2026-10-12, his phone: Tuesday's block, after Tuesday's 472 class, said "COSC 472 for Tue").
+     */
+    val focusOn: ((LocalDate) -> String?)? = null,
     val choreDoneOn: Map<String, LocalDate> = emptyMap(),
     /** The dates a gym session was actually done, so a missed one carries forward. */
     val gymDoneDates: Set<LocalDate> = emptySet(),

@@ -284,7 +284,10 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val routine = inputs.routine
         // Revision aims at the nearest dated assessment; with none near, at the coursework open
         // (2026-09-29: two CATs in progress, no dates, and the block said just "Revision").
-        val focus = revisionFocus(com.deadlines, today) ?: CourseworkBook.focus(com.coursework, now.toLocalDateTime()) ?: ExamSeason.revisionFocus(today, com.slots)
+        val aimed = revisionFocus(com.deadlines, today) ?: CourseworkBook.focus(com.coursework, now.toLocalDateTime())
+        val focus = aimed ?: ExamSeason.revisionFocus(today, com.slots)
+        // The season's "next class" focus is per day; a deadline's or coursework's is the same every day.
+        val focusOn: ((LocalDate) -> String?)? = if (aimed == null) { d -> ExamSeason.revisionFocus(d, com.slots) } else null
         val assessmentsAhead = assessmentsAhead(com.deadlines, today)
         val busyByDay = busyByDay(com.reminders, inputs.calendar, now)
         // How revision really goes, from the days already judged (§5.5): when he actually
@@ -313,7 +316,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val night = RoutinePlanner.nightOf(now.toLocalDateTime(), RoutinePlanner.wakeTime(routine, com.todaySlots, today, now.zone, alarms[today], usualOn(today)))
         val plan =
             PlanInputs(
-                focus, inputs.choreDoneOn, inputs.gymDoneDates, assessmentsAhead, busyByDay, revisionAt = revisionHabit?.usualWindow?.first,
+                focus, focusOn, inputs.choreDoneOn, inputs.gymDoneDates, assessmentsAhead, busyByDay, revisionAt = revisionHabit?.usualWindow?.first,
                 alarms = alarms, usualWake = usualWake, lateWake = lateWake,
             )
         val plannedToday =

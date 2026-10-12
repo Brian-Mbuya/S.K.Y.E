@@ -229,7 +229,7 @@ object Headlines {
             val items =
                 if (offset == 0L && today != null) today
                 else RoutinePlanner.day(
-                    routine, ClassChanges.apply(slots, date, changes), date, now.zone, plan.focus, plan.choreDoneOn, plan.gymDoneDates, now.toLocalDate(),
+                    routine, ClassChanges.apply(slots, date, changes), date, now.zone, plan.focusOn?.invoke(date) ?: plan.focus, plan.choreDoneOn, plan.gymDoneDates, now.toLocalDate(),
                     assessments = plan.assessments, busyExtra = plan.busy[date].orEmpty(), revisionAt = plan.revisionAt,
                     alarms = plan.alarms, usualWake = plan.usualWake, lateWake = plan.lateWake,
                 )
