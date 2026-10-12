@@ -72,6 +72,26 @@ class HardLinesTest {
     }
 
     @Test
+    fun `from now, at noon, and questions about a time`() {
+        val at = monday.atTime(15, 40)
+        fun p(s: String) = CaptureParser.parse(s, monday, clock = at)!!
+        assertEquals(LocalTime.of(16, 10), p("remind me in 30 minutes to check the food").time)
+        assertEquals("check the food", p("remind me in 30 minutes to check the food").title)
+        assertEquals(LocalTime.of(17, 40), p("remind me in 2 hours to call dad").time)
+        assertEquals(LocalTime.of(16, 40), p("in an hour remind me to leave").time)
+        assertEquals(LocalTime.of(16, 10), p("remind me in half an hour to stretch").time)
+        // Past midnight is tomorrow.
+        val late = CaptureParser.parse("remind me in 3 hours to sleep", monday, clock = monday.atTime(22, 30))!!
+        assertEquals(monday.plusDays(1), late.date)
+        assertEquals(LocalTime.NOON, p("remind me at noon to eat").time)
+        assertEquals("buy airtime", p("remind me on Friday morning to buy airtime").title)
+        assertEquals("482 proposal", p("submit 482 proposal tomorrow before 10am").title)
+        assertEquals("Reminder", p("saa 8 asubuhi").title)
+        assertTrue(com.jarvis.app.ai.Ask.isForBrain("am I free tomorrow at 2", p("am I free tomorrow at 2")))
+        assertEquals(LocalTime.of(14, 0), p("am I free tomorrow at 2").time)
+    }
+
+    @Test
     fun `an hour said with its part of the day`() {
         assertEquals(LocalTime.of(6, 0), (Edits.parse("gym at 6 every morning", monday) as Edits.Edit.AddHabit).at)
         assertEquals(LocalTime.of(22, 0), (Edits.parse("read every night at 10", monday) as Edits.Edit.AddHabit).at)

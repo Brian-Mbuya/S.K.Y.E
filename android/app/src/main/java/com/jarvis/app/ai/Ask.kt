@@ -16,6 +16,8 @@ object Ask {
             RegexOption.IGNORE_CASE,
         )
     private val WHY_START = Regex("""^(why|how come)\b""", RegexOption.IGNORE_CASE)
+    /** "Am I free tomorrow at 2", "do I have class at 10": asking about a time, never setting one (2026-10-12). */
+    private val YES_NO = Regex("""^(am i|are we|is there|is it|is my|do i|did i|have i|will i|can i make|should i)\b""", RegexOption.IGNORE_CASE)
     private val REMEMBER =Regex("""^(?:jarvis[, ]+)?(?:please\s+)?remember(?:\s+that)?\s+(.{3,200})$""", RegexOption.IGNORE_CASE)
 
     /** "remember that I don't gym on Fridays" → "I don't gym on Fridays"; null for anything else. */
@@ -26,7 +28,7 @@ object Ask {
         val t = text.trim()
         if (t.isEmpty()) return false
         // "why wake me at 5:45" is a question about a time, never a new alarm.
-        if (WHY_START.containsMatchIn(t)) return true
+        if (WHY_START.containsMatchIn(t) || YES_NO.containsMatchIn(t)) return true
         // What the parser pins down exactly stays with it: no model between him and his alarm.
         if (capture != null) {
             if (capture.kind == CaptureKind.REMINDER && capture.time != null && !t.endsWith("?")) return false
