@@ -194,7 +194,7 @@ object DayOptimizer {
 
         // 5. An errand, when he will be out anyway or has a long free stretch.
         extra.errands.firstOrNull()?.let { (title, place) ->
-            candidates += Candidate("errand", title.replaceFirstChar { it.uppercase() }, place, 30, 0.35, place?.let { "at the ${it.lowercase().replace('_', ' ')}" } ?: "an errand open", title.lowercase())
+            candidates += Candidate("errand", title.replaceFirstChar { it.uppercase() }, place, 30, 0.35, if (place != null) "on your errands" else "an errand open", title.lowercase())
         }
 
         // Greedy: best first, each into the best free stretch it fits, never two in one stretch's same minutes.

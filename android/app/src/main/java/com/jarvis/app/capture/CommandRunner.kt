@@ -96,7 +96,10 @@ object CommandRunner {
                 val label = Commands.bestMatch(command.query, apps.map { it.label })
                 val entry = apps.firstOrNull { it.label == label }
                 // No app by that name: the words go to the capture parser, as they always did.
-                if (entry == null) ToolResult(ToolResult.Status.NOT_A_TOOL, "No app called “${command.query}”.")
+                // An app's name (one word, "open whatsapp") that is not on the phone is said so, not saved as a task
+                // called "open whatsapp" (2026-10-12, the emulator's TODAY).
+                if (entry == null && !command.query.trim().contains(' ')) ToolResult(ToolResult.Status.FAILED, "No app called “${command.query}” on this phone.")
+                else if (entry == null) ToolResult(ToolResult.Status.NOT_A_TOOL, "No app called “${command.query}”.")
                 else if (runCatching { AppCatalog.launch(context, entry) }.isSuccess) done("Opening ${entry.label}.")
                 else ToolResult(ToolResult.Status.FAILED, "${entry.label} would not open.")
             }
