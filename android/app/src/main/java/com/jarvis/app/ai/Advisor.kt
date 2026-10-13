@@ -126,7 +126,9 @@ object Advisor {
         val dated =
             ctx.deadlines.mapNotNull { d -> runCatching { LocalDate.parse(d.assessmentDate) }.getOrNull()?.let { "${d.courseCode} ${d.title ?: d.kind}" to ChronoUnit.DAYS.between(today, it) } }
                 .filter { it.second in -3..21 }
-        val work = ctx.coursework.map { it.title to (it.due?.toLocalDate()?.let { d -> ChronoUnit.DAYS.between(today, d) } ?: 30L) }
+        // Work more than three days overdue is asked about ("Done: …?", CheckIns), not revised for every day: on his
+        // phone a CAT due 5 Oct still sent him to "Revise COSC 434" daily on the 13th (2026-10-13).
+        val work = ctx.coursework.map { it.title to (it.due?.toLocalDate()?.let { d -> ChronoUnit.DAYS.between(today, d) } ?: 30L) }.filter { it.second >= -3 }
         return (dated + work).minByOrNull { it.second }
     }
 
