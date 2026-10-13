@@ -106,7 +106,8 @@ object Edits {
     private val DELETE_TASK_TAIL = Regex("""^\s*(?:delete|remove|drop)\s+(.+?)\s+(?:task|from my tasks|off my list)\s*$""")
     private val MOVE = Regex("""^\s*(?:move|push|shift|change|reschedule|postpone)\s+(.+?)\s+to\s+(.+?)\s*$""")
     private val NOISE = Regex("""\b(that|the|this|my|reminder|reminders|alarm|alarms|one)\b""")
-    private val NOT_TODAY = Regex("""^\s*(?:not today|skip (?:it )?today|no (\w+) today|skip (?:the |my )?(\w+) today|(\w+) not today)\s*[.!]?$""")
+    // "not today gym", as the command menu shows it (2026-10-13: it was saved as a task called "not walk").
+    private val NOT_TODAY = Regex("""^\s*(?:not today|skip (?:it )?today|no (\w+) today|skip (?:the |my )?(\w+) today|(\w+) not today|not today,? (?:the |my )?(\w+(?: \w+)?)|(?:the |my )?(\w+) is off today)\s*[.!]?$""")
 
     private val BLOCKS = mapOf("revision" to "revision", "revise" to "revision", "study" to "revision", "studying" to "revision", "gym" to "gym", "workout" to "gym", "training" to "gym")
 
@@ -127,7 +128,7 @@ object Edits {
         DELETE_TASK.find(low)?.let { return Edit.DeleteTask(it.groupValues[1].trim()) }
         DELETE_TASK_TAIL.find(low)?.let { return Edit.DeleteTask(NOISE.replace(it.groupValues[1], " ").trim()) }
         NOT_TODAY.find(low)?.let { m ->
-            val word = listOf(m.groupValues[1], m.groupValues[2], m.groupValues[3]).firstOrNull { it.isNotBlank() }
+            val word = (1..5).map { m.groupValues[it] }.firstOrNull { it.isNotBlank() }
             if (word == null) return Edit.NotToday(null)
             return Edit.NotToday(BLOCKS[word] ?: "word:$word")
         }

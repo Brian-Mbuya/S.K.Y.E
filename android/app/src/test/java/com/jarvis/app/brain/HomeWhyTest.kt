@@ -74,6 +74,15 @@ class HomeWhyTest {
     }
 
     @Test
+    fun `not today, said the way the command menu shows it`() {
+        val d = LocalDate.of(2026, 10, 13)
+        assertEquals(com.jarvis.app.capture.Edits.Edit.NotToday("word:walk"), com.jarvis.app.capture.Edits.parse("not today walk", d))
+        assertEquals(com.jarvis.app.capture.Edits.Edit.NotToday("gym"), com.jarvis.app.capture.Edits.parse("not today gym", d))
+        assertEquals(com.jarvis.app.capture.Edits.Edit.NotToday(null), com.jarvis.app.capture.Edits.parse("not today", d))
+        assertEquals(com.jarvis.app.capture.Edits.Edit.NotToday("revision"), com.jarvis.app.capture.Edits.parse("skip revision today", d))
+    }
+
+    @Test
     fun `a task typed with a list is a task with a checklist`() {
         assertEquals("pack for Nairobi" to listOf("charger", "ID", "two shirts"), Checklists.parse("pack for Nairobi: charger, ID and two shirts"))
         assertEquals("shopping" to listOf("milk", "bread", "eggs"), Checklists.parse("shopping:\n- milk\n- bread\n- eggs"))

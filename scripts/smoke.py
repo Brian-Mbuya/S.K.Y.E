@@ -146,7 +146,7 @@ class Phone:
         return self.shell("dumpsys window | grep -m1 mCurrentFocus")
 
 
-def run(serial: str, enter_all: bool) -> int:
+def run(serial: str, enter_all: bool, only: str | None = None) -> int:
     p = Phone(serial)
     p.clear_log()
     p.shell("input keyevent KEYCODE_WAKEUP")
@@ -188,7 +188,7 @@ def run(serial: str, enter_all: bool) -> int:
         print("\n".join(p.failures))
         return 1
     baseline = {l for l, _ in p.ui()}
-    for line, safe in LINES:
+    for line, safe in [(l, s) for l, s in LINES if not only or only.lower() in l.lower()]:
         if not open_bar():
             p.failures.append(f"could not reopen the bar before “{line}”")
             continue
@@ -256,5 +256,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--serial", required=True)
     ap.add_argument("--enter-all", action="store_true")
+    ap.add_argument("--only", help="run only the lines containing this text")
     a = ap.parse_args()
-    sys.exit(run(a.serial, a.enter_all))
+    sys.exit(run(a.serial, a.enter_all, a.only))
