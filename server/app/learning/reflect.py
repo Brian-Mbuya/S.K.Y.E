@@ -89,9 +89,37 @@ def hm(minutes: int) -> str:
     return f"{h} h {m} min" if h and m else f"{h} h" if h else f"{m} min"
 
 
+_APP_WORDS = {
+    "study": "study apps",
+    "game": "games",
+    "social": "social apps",
+    "other": "other apps",
+}
+
+
 def _apps(apps: dict[str, int]) -> str:
-    used = [f"{k} {v} min" for k, v in sorted(apps.items(), key=lambda kv: -kv[1]) if v > 0]
+    used = [
+        f"{_APP_WORDS.get(k, k)} {v} min"
+        for k, v in sorted(apps.items(), key=lambda kv: -kv[1])
+        if v > 0
+    ]
     return "; on the phone: " + ", ".join(used) if used else ""
+
+
+_DAY_WORDS = {"classday": "class-day", "weekend": "weekend", "free": "free-day"}
+_BANDS = {
+    "MORNING": ("morning", "08:00–12:00"),
+    "AFTERNOON": ("afternoon", "12:00–17:00"),
+    "EVENING": ("evening", "17:00–21:00"),
+    "LATE": ("late night", "21:00–24:00"),
+}
+
+
+def stretch(key: str) -> str:
+    """ "classday|EVENING" → "class-day evening (17:00–21:00)": how the model and he read it."""
+    day, _, band = key.partition("|")
+    part, hours = _BANDS.get(band, (band.lower(), ""))
+    return f"{_DAY_WORDS.get(day, day)} {part}" + (f" ({hours})" if hours else "")
 
 
 def _place(key: str) -> str:
@@ -109,7 +137,7 @@ def facts(d: Digest) -> str:
         ]
     if d.home:
         lines.append("Long stretches at home:")
-        lines += [f"- {h.key} {hm(h.minutes)}{_apps(h.apps)}" for h in d.home]
+        lines += [f"- {stretch(h.key)}: {hm(h.minutes)}{_apps(h.apps)}" for h in d.home]
     body = []
     if d.steps is not None:
         body.append(f"steps {d.steps:,}")
@@ -136,7 +164,7 @@ def choices(key: str) -> list[str]:
 
 SYSTEM = (
     "You are Skye, Brian's personal assistant, reading back his day from the phone's sensors. "
-    "Write 'summary': two or three short sentences to him ('you'), only from the facts given; "
+    "Write 'summary': three short sentences to him ('you'), only from the facts given; "
     "copy times, places and numbers exactly; no advice, no guesses about feelings. Then "
     "'proposals': for at most two of the UNEXPLAINED keys, what you think it is, as {key, "
     "value, because}, with value copied exactly from that key's list and 'because' naming a "
@@ -146,7 +174,12 @@ SYSTEM = (
 
 
 def render(d: Digest) -> list[dict[str, str]]:
-    opened = "\n".join(f"- {k}: one of {', '.join(choices(k))}" for k in d.open if choices(k))
+    def named(k: str) -> str:
+        return _place(k[6:]) if k.startswith("place:") else f"{stretch(k[5:])} at home"
+
+    opened = "\n".join(
+        f"- {k} ({named(k)}): one of {', '.join(choices(k))}" for k in d.open if choices(k)
+    )
     user = facts(d) + ("\n\nUNEXPLAINED (propose only for these):\n" + opened if opened else "")
     return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
 
@@ -159,7 +192,7 @@ def vouch(r: Reflection, d: Digest) -> tuple[str, list[dict[str, str]]]:
     values."""
     source = facts(d)
     kept = [s.strip() for s in _SENTENCE.findall(r.summary) if s.strip() and backed(s, source)]
-    summary = " ".join(kept[:3])
+    summary = " ".join(kept[:4])
     proposals: list[dict[str, str]] = []
     for p in r.proposals:
         key = p.key.strip()
