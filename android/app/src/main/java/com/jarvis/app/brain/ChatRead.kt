@@ -236,7 +236,13 @@ object ChatRead {
         val first = who.split(Regex("""\s+""")).firstOrNull()?.trim('~', '@', ' ').orEmpty()
         val said =
             if (direct && first.length >= 2) ask.replace(Regex("""(?i)^(?:can|could|would|will) you\s+"""), "").replace(Regex("""(?i)\bme\b"""), first) else ask
-        return "${said.replaceFirstChar { it.uppercase() }} — $who".take(110)
+        // The ask itself, not the whole message: the sentence that asks, cut at a word, and who asked always kept
+        // (2026-10-13, his list: "Hi ... I'm finding out that we are supposed to run a set up file and there's also
+        // something about node.js Can" — the ask and the asker were both cut off by the length limit).
+        val sentences = said.split(Regex("""(?<=[.?!])\s+|\s*\.\.\.+\s*|\n+""")).map { it.trim() }.filter { it.length >= 4 }
+        val asking = sentences.lastOrNull { ASKING.containsMatchIn(it.lowercase(Locale.ROOT)) || DEED.containsMatchIn(it.lowercase(Locale.ROOT)) } ?: said
+        val short = if (asking.length <= 100) asking else asking.take(100).substringBeforeLast(' ') + "…"
+        return "${short.trimEnd('.', ',', ' ').replaceFirstChar { it.uppercase() }} — ${who.take(28)}"
     }
 
     // --- when coursework is due ---------------------------------------------------------------------

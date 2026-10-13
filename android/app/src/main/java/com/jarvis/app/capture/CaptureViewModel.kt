@@ -318,19 +318,30 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             }
             is Edits.Edit.NotToday -> {
                 val today = container.context.build().routineToday
+                // What can be dropped: the routine's blocks, his habits and chores, and the offers he took (2026-10-13:
+                // "not today doesn't work" — a taken walk or library sitting was never one of them).
+                fun droppable(key: String) = key == "revision" || key == "gym" || key.startsWith("chore:") || key.startsWith("habit:") || key.startsWith("pick:")
+                fun named(w: String) =
+                    today.firstOrNull { droppable(it.key) && (it.key == w || it.title.lowercase(Locale.ROOT).contains(w) || it.key.contains(w)) && (it.end ?: it.start).isAfter(now) }?.key
                 val key =
                     when {
-                        // "no movie today": a habit by its words.
+                        // "no movie today", "not today walk": by its words.
                         e.what?.startsWith("word:") == true -> {
                             val w = e.what.removePrefix("word:")
-                            today.firstOrNull { it.key.startsWith("habit:") && it.title.lowercase(Locale.ROOT).contains(w) }?.key ?: return "Nothing called “$w” on today's plan."
+                            named(w) ?: return "Nothing called “$w” on today's plan."
                         }
-                        e.what != null -> e.what
-                        else ->
-                            today.firstOrNull { (it.key == "revision" || it.key == "gym" || it.key.startsWith("chore:") || it.key.startsWith("habit:")) && (it.end ?: it.start).isAfter(now) }?.key
-                                ?: return "Nothing on today's plan to drop."
+                        // "skip gym today": the routine's gym, else a gym habit or a gym he took.
+                        e.what != null -> named(e.what) ?: e.what
+                        else -> today.firstOrNull { droppable(it.key) && (it.end ?: it.start).isAfter(now) }?.key ?: return "Nothing on today's plan to drop."
                     }
                 NotToday.add(context.applicationContext, now.toLocalDate(), key)
+                // A taken offer's ring goes with it.
+                if (key.startsWith("pick:")) {
+                    val picks = com.jarvis.app.brain.DayOptimizer.picks(context.applicationContext, now.toLocalDate()).filter { "pick:${it.kind}:${it.title.lowercase().replace(' ', '_')}" == key }
+                    db.reminderDao().upcoming(now.toInstant().toEpochMilli())
+                        .filter { r -> picks.any { p -> com.jarvis.app.brain.DayOptimizer.madeFor(r, p.title, p.startMs) } }
+                        .forEach { LocalReminders.remove(container, context, it) }
+                }
                 com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
                 "Not today — ${today.firstOrNull { it.key == key }?.title ?: key.removePrefix("chore:")} is off today's plan; tomorrow is as usual."
             }
@@ -401,7 +412,8 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         // A pasted message Jarvis could not place is not a reminder either: a
         // reminder is one thing at one time, and a paragraph with three times in
         // it is none. Say so, and keep nothing.
-        if (looksPasted(capture.text)) return "Read it — nothing in that message changes your timetable."
+        // A checklist typed one item a line is his list, not a pasted message.
+        if (Checklists.parse(capture.text) == null && looksPasted(capture.text)) return "Read it — nothing in that message changes your timetable."
 
         // A task for a place or a window ("when in town: buy bread", "renew the ID this week") is an
         // errand: it waits on the phone for where or when it can be done (2026-09-28).
@@ -446,7 +458,10 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 else -> {
                     // A deadline with no unit or no date is still worth keeping — and the date he gave is
                     // kept with it (repair notes M3, 2026-10-07: "COSC 464 CAT/test Tuesday" lost its Tuesday).
-                    val title = capture.title.ifBlank { capture.text }
+                    // "pack for Nairobi: charger, ID, shirts": one task, its items a checklist (Checklists, 2026-10-13).
+                    val list = Checklists.parse(capture.text)
+                    val title = list?.first ?: capture.title.ifBlank { capture.text }
+                    list?.let { (t, items) -> Checklists.put(context.applicationContext, t, items) }
                     val due = capture.date?.let { d -> d.atTime(capture.time ?: LocalTime.of(9, 0)).atZone(zone) }
                     val dueLabel = due?.let { "due " + whenLabel(it, ZonedDateTime.now(zone)) }
                     outbox.queueTask(title, dueLabel, due?.toOffsetDateTime()?.toString())
@@ -457,7 +472,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                         container.database.taskDao().put(listOf(com.jarvis.app.data.local.CachedTask("local:" + java.util.UUID.randomUUID(), title, dueLabel, "pending", System.currentTimeMillis())))
                     }
                     com.jarvis.app.brain.EventLog.record(container.database, com.jarvis.app.brain.EventType.TASK_CREATED, null, mapOf("title" to title, "due" to due?.toString()))
-                    if (dueLabel != null) "Task saved — $dueLabel" else "Task saved"
+                    (if (dueLabel != null) "Task saved — $dueLabel" else "Task saved") + (list?.let { " · ${it.second.size} items to tick" } ?: "")
                 }
             }
         runCatching {

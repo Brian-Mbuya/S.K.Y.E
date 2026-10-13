@@ -1122,11 +1122,14 @@ internal fun AlertRow(alert: Alert, onAnswer: (InterventionAction) -> Unit, onDi
             }
             Text("✕", fontSize = 13.sp, color = JarvisColors.TextFaint, modifier = Modifier.clickable { onDismiss() }.padding(start = 12.dp))
         }
-        if (alert.actions.isNotEmpty()) {
-            Row(Modifier.padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                alert.actions.forEach { action ->
+        // Three to a row: "why are you home" asks with six answers (2026-10-13), and one row ran off the card.
+        alert.actions.chunked(3).forEachIndexed { i, row ->
+            Row(Modifier.padding(top = if (i == 0) 9.dp else 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { action ->
                     val label = if (action == InterventionAction.ACCEPT && alert.title.startsWith("Add ")) "Add" else action.label
-                    HudButton(label, primary = action in setOf(InterventionAction.GOING, InterventionAction.ACCEPT, InterventionAction.ADJUST)) { onAnswer(action) }
+                    // The first of his reasons is Jarvis's guess: shown as the likely one.
+                    val guess = alert.id.startsWith("home-why:") && i == 0 && action == row.first()
+                    HudButton(label, primary = guess || action in setOf(InterventionAction.GOING, InterventionAction.ACCEPT, InterventionAction.ADJUST)) { onAnswer(action) }
                 }
             }
         }
@@ -1668,4 +1671,7 @@ fun editActions(vm: HomeViewModel): EditActions =
         notDoing = { row, reason -> vm.skipTask(row.taskId ?: row.id, reason) },
         remindAt = { row, time -> vm.remindTask(row, time) },
         deleteTask = { vm.deleteTask(it) },
+        checklist = { vm.checklist(it) },
+        tickItem = { row, i -> vm.tickItem(row, i) },
+        addItem = { row, text -> vm.addItem(row, text) },
     )

@@ -56,6 +56,9 @@ LINES = [
     ("is the lecturers strike still on?", True),
     ("remind me in 30 minutes to check the food", False),
     ("am I free tomorrow at 2", True),
+    # 2026-10-13: a checklist, and "not today".
+    ("pack for the trip: charger, ID and shirts", False),
+    ("not today walk", False),
     ("heading to campus", False),
     ("I'm home", False),
     ("done with the 451 assignment", False),

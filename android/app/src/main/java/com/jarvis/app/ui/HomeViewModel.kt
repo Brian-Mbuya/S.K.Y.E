@@ -721,7 +721,11 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             rows += Row(id = "maybe:${m.id}", time = Headlines.clock(start, ctx.now), title = m.unit, meta = listOfNotNull(m.venue, m.source.substringBefore(" · ")).joinToString(" · "), pill = "maybe", fixed = true, at = start, tentative = true)
         }
         // Coursework has its own section; the rest of his tasks close the day.
-        for (t in ctx.tasks.filterNot { com.jarvis.app.brain.CourseworkBook.isCoursework(it.title) }) rows += Row(id = t.id, time = "", title = t.title, meta = t.detail.orEmpty(), pill = "", fixed = false, at = null, taskId = t.id)
+        for (t in ctx.tasks.filterNot { com.jarvis.app.brain.CourseworkBook.isCoursework(it.title) }) {
+            // "2/3" when it has a checklist.
+            val ticks = com.jarvis.app.capture.Checklists.progress(com.jarvis.app.capture.Checklists.of(container.appContext, t.title))
+            rows += Row(id = t.id, time = "", title = t.title, meta = listOfNotNull(t.detail?.takeIf { it.isNotBlank() }, ticks?.let { "$it ticked" }).joinToString(" · "), pill = "", fixed = false, at = null, taskId = t.id)
+        }
         // Errands: open today, or waiting for a place — ticked like a task (2026-09-28).
         for (e in com.jarvis.app.brain.Errands.onToday(errands, ctx.now)) {
             rows += Row(id = "errand:${e.id}", time = "", title = e.title, meta = com.jarvis.app.brain.Errands.meta(e, ctx.now), pill = if (com.jarvis.app.brain.Errands.at(e, ctx.place)) "here" else "", fixed = false, at = null)
@@ -937,7 +941,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             InterventionAction.ADJUST -> "Done — your plan matches how you actually live now."
             InterventionAction.KEEP -> if (alert.id.startsWith("applied:")) "Kept." else "Kept. Jarvis won't ask again this week."
             InterventionAction.UNDO -> "Undone — their next word comes as a card again."
-            else -> null
+            else -> com.jarvis.app.brain.HomeWhy.Reason.of(action.response)?.said
         })
         viewModelScope.launch {
             runCatching { InterventionReceiver.respond(container.appContext as com.jarvis.app.JarvisApp, alert.id, action.response) }
@@ -1225,6 +1229,22 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /** A task's checklist, by its title (Checklists). */
+    fun checklist(row: Row): List<com.jarvis.app.capture.Checklists.Item> = com.jarvis.app.capture.Checklists.of(container.appContext, row.title)
+
+    fun tickItem(row: Row, index: Int) {
+        com.jarvis.app.capture.Checklists.toggle(container.appContext, row.title, index)
+        val items = checklist(row)
+        // The last item ticked: the task asks to be ticked too, in words, not by itself.
+        if (items.isNotEmpty() && items.all { it.done }) _state.value = _state.value.copy(toast = "All ${items.size} done — tick ${row.title} off?")
+        viewModelScope.launch { readAndRender(ZonedDateTime.now()) }
+    }
+
+    fun addItem(row: Row, text: String) {
+        com.jarvis.app.capture.Checklists.add(container.appContext, row.title, text)
+        viewModelScope.launch { readAndRender(ZonedDateTime.now()) }
+    }
+
     /** A plan block off today; the routine itself is untouched. */
     fun blockNotToday(row: Row) {
         val key = row.blockKey() ?: return
@@ -1232,6 +1252,17 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id == row.id }, toast = "Off today — ${row.title}.")
         viewModelScope.launch {
             com.jarvis.app.capture.NotToday.add(container.appContext, day, key)
+            // An offer he had taken rang at its start: that ring goes with it, now, not at the worker's next tick.
+            if (key.startsWith("pick:")) {
+                val nowMs = System.currentTimeMillis()
+                runCatching {
+                    val taken = com.jarvis.app.brain.DayOptimizer.picks(container.appContext, day).filter { "pick:${it.kind}:${it.title.lowercase().replace(' ', '_')}" == key }
+                    container.database.reminderDao().upcoming(nowMs)
+                        .filter { r -> taken.any { p -> com.jarvis.app.brain.DayOptimizer.madeFor(r, p.title, p.startMs) } }
+                        .forEach { LocalReminders.remove(container, container.appContext, it) }
+                }
+                EventLog.record(container.database, EventType.RHYTHM_ADJUST, key, mapOf("dropped" to row.title, "via" to "not today"), outcome = "not_today")
+            }
             readAndRender(ZonedDateTime.now())
         }
     }

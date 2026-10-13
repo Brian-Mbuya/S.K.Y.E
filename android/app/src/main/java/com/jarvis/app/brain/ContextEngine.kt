@@ -337,8 +337,11 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 // A sitting he took at the library is that day's revision, not a second one.
                 val sitting = picks.any { it.key.startsWith("pick:study:") }
                 val kept = (if (off.isEmpty()) items else items.filterNot { it.key in off }).filterNot { sitting && it.key == Recurring.KEY_REVISION }
+                // "Not today" on an offer he took drops it too (2026-10-13, Brian: "not today doesn't work" — only the
+                // routine's own blocks were filtered, so a taken walk or library sitting stayed, and its reminder rang).
+                val keptPicks = picks.filterNot { it.key in off }
                 // A block he moved by hand sits where he put it (2026-10-09: "click them and set the time").
-                runCatching { PlanMoves.apply(appContext, kept + picks, today) }.getOrDefault(kept + picks)
+                runCatching { PlanMoves.apply(appContext, kept + keptPicks, today) }.getOrDefault(kept + keptPicks)
             }
         // Recovery (§8): a flexible block that slipped past reschedules around the
         // fixed classes, and the move explains itself. Gym keeps its own cycle.
@@ -961,6 +964,23 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             val screen = Sensors.dailyScreen(app, nowMillis = nowMs).orEmpty()
             BodySense.phoneTime(now, screen[today]?.first, screen.filterKeys { it != today }.values.map { it.first }, Sensors.topToday, awake && ctx.state != RoutineState.IN_CLASS)
         }.getOrNull()?.let { notices += it }
+        // Home a long time in the day: ask why, with a guess, instead of "a walk?" (HomeWhy, 2026-10-13). Once he has
+        // answered, no more home-long nudges today.
+        val whyAnswers = runCatching { HomeWhy.answers(app) }.getOrDefault(emptyList())
+        val whyToday = HomeWhy.today(whyAnswers, today)
+        if (whyToday != null) notices.removeAll { it.key.startsWith("home-long:") }
+        val homeWhy =
+            if (homeSince != null && ctx.state != RoutineState.IN_CLASS && HomeWhy.shouldAsk(homeSince, now, awake, whyToday != null)) {
+                runCatching {
+                    val signals =
+                        HomeWhy.Signals(
+                            foregroundApp = ctx.device.foregroundApp, topToday = Sensors.topToday, lastNightMinutes = nights.lastOrNull()?.takeIf { it.date == today }?.minutes,
+                            usualNightMinutes = usualSleep, restingPulse = resting, usualResting = usualResting, stepsToday = stepsToday,
+                        )
+                    notices.removeAll { it.key.startsWith("home-long:") }
+                    HomeWhy.ask(homeSince, now, HomeWhy.guess(signals, whyAnswers, OfferLearning.dayType(today, ctx.slots), now.hour), ctx.place)
+                }.getOrNull()
+            } else null
         return ctx.copy(
             watch = ctx.watch.copy(stepsToday = stepsToday),
             sleepNights = nights,
@@ -969,7 +989,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             usualResting = usualResting,
             homeSince = homeSince,
             weather = weather,
-            interventions = ctx.interventions + notices.map { InterventionEngine.forNotice(it, ctx) },
+            interventions = ctx.interventions + notices.map { InterventionEngine.forNotice(it, ctx) } + listOfNotNull(homeWhy),
         )
     }
 
@@ -992,7 +1012,10 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             runCatching {
                 DayOptimizer.suggest(
                     ctx,
-                    extra = DayOptimizer.Inputs(steps = ctx.watch.stepsToday, rainNext3h = weather?.rainNext3h, errands = errands, decided = decided, homeSince = ctx.homeSince, lastGym = lastGym, learned = learned),
+                    extra = DayOptimizer.Inputs(
+                        steps = ctx.watch.stepsToday, rainNext3h = weather?.rainNext3h, errands = errands, decided = decided, homeSince = ctx.homeSince, lastGym = lastGym, learned = learned,
+                        homeWhy = runCatching { HomeWhy.today(HomeWhy.answers(appContext), now.toLocalDate()) }.getOrNull(),
+                    ),
                 )
             }.getOrDefault(emptyList())
         val nudge = runCatching { InterventionEngine.forSuggestion(s.firstOrNull(), ctx) }.getOrNull()

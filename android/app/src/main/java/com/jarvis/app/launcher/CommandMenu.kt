@@ -43,6 +43,8 @@ object CommandMenu {
             Item("Stop something repeating", "stop ", "stop take vitamins · stop wake up"),
             Item("Move something", "move", "pick it, then set the time"),
             Item("Not today", "not today ", "not today gym"),
+            Item("Task with a checklist", "pack for the trip: ", "pack for Nairobi: charger, ID, two shirts"),
+            Item("Tick something off", "done with ", "done with the 451 assignment · laundry is done"),
             Item("Delete a task", "delete task ", "delete task buy rice"),
             Item("A habit", "read for 20 min every night at 21:00", "read for 20 min every night at 21:00"),
             Item("Stop a habit", "stop ", "stop reading every night"),
