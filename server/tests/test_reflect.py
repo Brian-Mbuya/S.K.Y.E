@@ -41,14 +41,24 @@ DAY = Digest(
 
 def test_the_facts_are_lines_the_summary_can_be_checked_against() -> None:
     f = facts(DAY)
-    assert "- Hillside 16:53–18:21 (1 h 28 min); on the phone: study 40 min, social 12 min" in f
+    assert (
+        "- Hillside 16:53–18:21 (1 h 28 min); on the phone: study apps 40 min, social apps 12 min"
+        in f
+    )
+    assert "- class-day evening (17:00–21:00): 3 h 10 min; on the phone: games 120 min" in f
     assert (
         "Body: steps 4,902; resting pulse 83 (usual 88); highest pulse 117; slept 6 h 10 min" in f
     )
     assert "Chats: GDG Core Team 23 messages; COSC 4.1 9 messages" in f
     user = render(DAY)[1]["content"]
     assert "UNEXPLAINED (propose only for these):" in user
-    assert "- place:KINGS: one of Studying, Training, Hanging out, Work or a club, Errands" in user
+    assert (
+        "- place:KINGS (Kings): one of Studying, Training, Hanging out, Work or a club, Errands"
+        in user
+    )
+    assert (
+        "- band:classday|EVENING (class-day evening (17:00–21:00) at home): one of Gaming" in user
+    )
 
 
 def test_sentences_with_numbers_the_day_does_not_hold_are_dropped() -> None:
