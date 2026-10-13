@@ -110,6 +110,9 @@ object BodyLog {
         prefs(context).edit().putInt("rest:$day", bpm).apply()
     }
 
+    /** [day]'s sitting pulse, when it was read. */
+    fun restingOn(context: Context, day: LocalDate): Int? = prefs(context).getInt("rest:$day", -1).takeIf { it > 0 }
+
     /** Sitting pulse by day, the days before [before]. */
     fun restingBefore(context: Context, before: LocalDate): List<Int> =
         prefs(context).all.entries.filter { it.key.startsWith("rest:") }.mapNotNull { (k, v) ->

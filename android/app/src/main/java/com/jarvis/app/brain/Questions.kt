@@ -54,7 +54,9 @@ object Questions {
 
     fun answer(context: Context, id: String, values: List<String>, nowMs: Long = System.currentTimeMillis()) {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        p.edit().putString(KEY, json.encodeToString(ser, answers(context) + (id to Answer(values, nowMs)))).putLong("asked:${LocalDate.now()}", p.getLong("asked:${LocalDate.now()}", 0) + 1).apply()
+        p.edit().putString(KEY, json.encodeToString(ser, answers(context) + (id to Answer(values, nowMs)))).putLong("asked:${LocalDate.now()}", p.getLong("asked:${LocalDate.now()}", 0) + 1).commit()
+        // What he said is what Skye knows from now on (Learner).
+        Learner.forget()
     }
 
     /** "Later": not before tomorrow. */
@@ -88,7 +90,9 @@ object Questions {
         val day = now.toLocalDate()
         if (askedToday(context, day) >= 2) return null
         val answered = answers(context).keys
-        return bank(units, day, answered).firstOrNull { q -> laterUntil(context, q.id)?.let { !day.isBefore(it) } ?: true }
+        // What his own data leaves unexplained comes first (Learner, 2026-10-13); then the bank.
+        return (Learner.questions(context) + bank(units, day, answered)).filter { it.id !in answered }
+            .firstOrNull { q -> laterUntil(context, q.id)?.let { !day.isBefore(it) } ?: true }
     }
 
     // --- what the answers mean -----------------------------------------------------------------

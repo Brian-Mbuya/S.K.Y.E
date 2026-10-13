@@ -78,7 +78,7 @@ object HomeWhy {
     private val GAME_WORDS = Regex("""(?i)\b(fifa|efootball|pes|call of duty|cod|pubg|free ?fire|clash|roblox|minecraft|chess|ludo|asphalt|dream league|witcher|steam|game)\b""")
 
     /** The likeliest reason, and why Jarvis thinks so; his own habit on this kind of day wins when it is clear. */
-    fun guess(s: Signals, history: List<Answer>, dayType: String, hour: Int): Pair<Reason, String> {
+    fun guess(s: Signals, history: List<Answer>, dayType: String, hour: Int, learned: Learner.Fact<Learner.Doing>? = null): Pair<Reason, String> {
         val focus = AttentionModel.focusOf(s.foregroundApp)
         val top = s.topToday
         if (focus == AppFocus.GAME) return Reason.GAMING to "a game is on screen"
@@ -91,6 +91,13 @@ object HomeWhy {
         // His own answers on this kind of day, at about this time: twice the same is a habit.
         val same = history.filter { it.dayType == dayType && kotlin.math.abs(it.hour - hour) <= 3 }.mapNotNull { it.why }
         same.groupingBy { it }.eachCount().filterValues { it >= 2 }.maxByOrNull { it.value }?.let { (r, n) -> return r to "what you said $n times on days like this" }
+        // What Skye learned this stretch usually is (Learner): his word, or the apps of three weeks.
+        when (learned?.value) {
+            Learner.Doing.GAMING -> return Reason.GAMING to "usually gaming at this time (${learned.why})"
+            Learner.Doing.STUDYING -> return Reason.STUDYING to "usually studying at this time (${learned.why})"
+            Learner.Doing.RESTING -> return Reason.RESTING to "usually resting at this time (${learned.why})"
+            else -> Unit
+        }
         return Reason.STAYING_IN to "nothing on the phone says otherwise"
     }
 

@@ -33,6 +33,7 @@ LINES = [
     ("browse the internet for information about chuka university", True),
     ("look up Kenya", True),
     ("I'm at the library", False),
+    ("I'm at hillside", False),
     ("we are going to church", True),
     ("remind me to call mum kesho saa nane", False),
     ("remind me to take vitamins every day at 8am", False),

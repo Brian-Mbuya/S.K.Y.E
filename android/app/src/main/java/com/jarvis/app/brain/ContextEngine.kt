@@ -88,6 +88,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
 
     private suspend fun buildHere(now: ZonedDateTime, fresh: FreshSignals): JarvisContext {
         val nowMs = now.toInstant().toEpochMilli()
+        // What Skye has learned about his places, read first: a place he studies at is a study place everywhere below.
+        runCatching { Learner.facts(appContext) }
         val sig = signals(now, nowMs, fresh)
         val com = commitments(now, nowMs)
         currentCoroutineContext().ensureActive()
@@ -992,6 +994,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 val from = if (a.toLocalDate() == today) a.hour * 60 + a.minute else 0
                 GymConfirm.trained(pulse, from, now.hour * 60 + now.minute, usualResting)?.takeIf { it || nowMs - arrived >= GymConfirm.WARM_UP_MS }
             }.getOrNull()
+        // Yesterday as the P4 read it, once he is up (Nightly, 2026-10-13).
+        runCatching { com.jarvis.app.ai.Nightly.notice(com.jarvis.app.ai.Nightly.read(app), now, awake, ctx.state == RoutineState.IN_CLASS) }.getOrNull()?.let { notices += it }
         // The morning's news for him, once he is up (NewsBrief, 2026-10-13).
         runCatching { com.jarvis.app.ai.NewsBrief.today(app, today)?.let { com.jarvis.app.ai.NewsBrief.notice(it, now, awake, ctx.state == RoutineState.IN_CLASS) } }.getOrNull()?.let { notices += it }
         // Too much phone today, against his own usual (cached for 20 minutes by Sensors.dailyScreen).
@@ -1013,7 +1017,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                             usualNightMinutes = usualSleep, restingPulse = resting, usualResting = usualResting, stepsToday = stepsToday,
                         )
                     notices.removeAll { it.key.startsWith("home-long:") }
-                    HomeWhy.ask(homeSince, now, HomeWhy.guess(signals, whyAnswers, OfferLearning.dayType(today, ctx.slots), now.hour), ctx.place)
+                    val dayType = OfferLearning.dayType(today, ctx.slots)
+                    HomeWhy.ask(homeSince, now, HomeWhy.guess(signals, whyAnswers, dayType, now.hour, Learner.facts(app).at(dayType, now.hour)), ctx.place)
                 }.getOrNull()
             } else null
         return ctx.copy(
@@ -1067,7 +1072,10 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                         homeWhy = runCatching { HomeWhy.today(HomeWhy.answers(appContext), now.toLocalDate()) }.getOrNull(),
                         studyUnits = plan?.first.orEmpty(),
                         studyMinutes = plan?.second,
-                        gamingHours = runCatching { Questions.gamingHours(Questions.answers(appContext)) }.getOrDefault(emptySet()),
+                        // The hours he games, as he said, and the stretches Skye learned he games or rests in (Learner).
+                        gamingHours =
+                            runCatching { Questions.gamingHours(Questions.answers(appContext)) }.getOrDefault(emptySet()) +
+                                runCatching { Learner.facts(appContext).keepFree(OfferLearning.dayType(now.toLocalDate(), ctx.slots)) }.getOrDefault(emptySet()),
                     ),
                 )
             }.getOrDefault(emptyList())

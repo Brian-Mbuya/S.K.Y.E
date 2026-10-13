@@ -179,6 +179,13 @@ interface JarvisApi {
         @Body body: TalkIn,
     ): TalkOut
 
+    /** Yesterday's digest, read back by the P4 with what to learn (2026-10-13). */
+    @POST("learning/reflect")
+    suspend fun reflect(
+        @Header("Authorization") auth: String,
+        @Body body: ReflectIn,
+    ): ReflectOut
+
     @POST("messages/labels")
     suspend fun putLabels(
         @Header("Authorization") auth: String,

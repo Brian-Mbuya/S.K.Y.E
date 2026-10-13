@@ -1,0 +1,96 @@
+"""Skye's night on the P4: what Python keeps of the model's reading of his day (2026-10-13)."""
+
+from __future__ import annotations
+
+from fastapi.testclient import TestClient
+
+from app.learning.reflect import (
+    Digest,
+    HomeStretch,
+    Proposal,
+    Reflection,
+    Stay,
+    facts,
+    render,
+    vouch,
+)
+
+DAY = Digest(
+    day="Tuesday 13 Oct 2026",
+    stays=[
+        Stay(
+            place="HILLSIDE",
+            start="16:53",
+            end="18:21",
+            minutes=88,
+            apps={"study": 40, "social": 12},
+        ),
+        Stay(place="KINGS", start="13:10", end="14:40", minutes=90, apps={"game": 55}),
+    ],
+    home=[HomeStretch(key="classday|EVENING", minutes=190, apps={"game": 120})],
+    steps=4902,
+    resting_pulse=83,
+    usual_resting=88,
+    peak_pulse=117,
+    sleep_minutes=370,
+    chats={"GDG Core Team": 23, "COSC 4.1": 9},
+    known={"place:HILLSIDE": "Studying"},
+    open=["place:KINGS", "band:classday|EVENING"],
+)
+
+
+def test_the_facts_are_lines_the_summary_can_be_checked_against() -> None:
+    f = facts(DAY)
+    assert "- Hillside 16:53–18:21 (1 h 28 min); on the phone: study 40 min, social 12 min" in f
+    assert (
+        "Body: steps 4,902; resting pulse 83 (usual 88); highest pulse 117; slept 6 h 10 min" in f
+    )
+    assert "Chats: GDG Core Team 23 messages; COSC 4.1 9 messages" in f
+    user = render(DAY)[1]["content"]
+    assert "UNEXPLAINED (propose only for these):" in user
+    assert "- place:KINGS: one of Studying, Training, Hanging out, Work or a club, Errands" in user
+
+
+def test_sentences_with_numbers_the_day_does_not_hold_are_dropped() -> None:
+    r = Reflection(
+        summary=(
+            "You were at Hillside 16:53–18:21, mostly in study apps. "
+            "You walked 9,000 steps. "
+            "Your resting pulse was 83, under your usual 88."
+        ),
+        proposals=[],
+    )
+    summary, _ = vouch(r, DAY)
+    assert summary == (
+        "You were at Hillside 16:53–18:21, mostly in study apps. "
+        "Your resting pulse was 83, under your usual 88."
+    )
+
+
+def test_a_proposal_is_kept_only_for_an_open_key_with_a_listed_value() -> None:
+    r = Reflection(
+        summary="",
+        proposals=[
+            Proposal(key="place:KINGS", value="hanging out", because="games 55 min there"),
+            Proposal(key="place:HILLSIDE", value="Studying", because="already known"),
+            Proposal(key="band:classday|EVENING", value="Partying", because="?"),
+            Proposal(key="place:GYM", value="Training", because="not in the day"),
+        ],
+    )
+    _, proposals = vouch(r, DAY)
+    assert proposals == [
+        {"key": "place:KINGS", "value": "Hanging out", "because": "games 55 min there"}
+    ]
+
+
+def test_a_reason_with_a_made_up_number_is_left_blank_not_the_proposal() -> None:
+    r = Reflection(
+        summary="",
+        proposals=[Proposal(key="band:classday|EVENING", value="Gaming", because="games 300 min")],
+    )
+    _, proposals = vouch(r, DAY)
+    assert proposals == [{"key": "band:classday|EVENING", "value": "Gaming", "because": ""}]
+
+
+def test_the_route_needs_his_token(client: TestClient) -> None:
+    assert client.post("/learning/reflect", json=DAY.model_dump()).status_code == 401
