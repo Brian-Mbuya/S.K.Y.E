@@ -58,7 +58,7 @@ def test_the_prompt_is_jarvis_with_his_facts_and_the_conversation() -> None:
         now=NOW,
     )
     msgs = render(body, None)
-    assert "J.A.R.V.I.S." in msgs[0]["content"] and "COSC 434 at 13:00." in msgs[0]["content"]
+    assert "You are Skye" in msgs[0]["content"] and "COSC 434 at 13:00." in msgs[0]["content"]
     assert [m["role"] for m in msgs][-3:] == ["user", "assistant", "user"]
 
 

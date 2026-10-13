@@ -3,22 +3,48 @@ package com.jarvis.app.brain
 /**
  * Did he actually go? (2026-09-22) — the fusion that stops the gym nag when
  * the phone and watch already say he is training, so Jarvis never badgers a
- * man mid-set. Three independent witnesses, any one is enough:
+ * man mid-set.
  *
- *  - **place** — he is at a gym (a spot he named GYM), from the phone's
- *    constant location. Strongest, and true even with the watch on the charger.
- *  - **heart rate** — a fresh reading that is up, from the watch when worn.
- *  - **steps in the window** — he has been moving since the block began, from
- *    whichever app wrote them to Health Connect (phone step-counter or watch).
+ * The place and the pulse together (2026-10-13, Brian: "101 pulse doesn't mean am in the gym, location and
+ * heartrate should both play a factor"). He walked from Hillside past the gym spot, the place read GYM for 33
+ * minutes with his pulse at most 101, and Jarvis said "Gym done". Now:
+ *
+ *  - **place** is required: a pulse or steps anywhere else are not the gym;
+ *  - **pulse** must agree when the watch has one: a peak at [trainingPulse] (his usual resting plus
+ *    [TRAINING_OVER_RESTING], never under [ACTIVE_HR]) and a second reading near it;
+ *  - **the watch off**: the place alone, for [PLACE_ONLY_MINUTES] or more.
  *
  * Deliberately conservative: it only *suppresses the nag* (marks the block
- * under way). It never ticks the exercises or advances the gym cycle — that
- * still takes his tap, so a false positive costs a silence, never a fake log.
+ * under way) and counts the day. It never ticks the exercises or advances the gym cycle.
  * Pure Kotlin so the thresholds are pinned on the JVM.
  */
 object GymConfirm {
     /** A heart rate at or above this, freshly measured, reads as exertion. */
     const val ACTIVE_HR = 110
+
+    /** Training is this far over his usual resting pulse. */
+    const val TRAINING_OVER_RESTING = 25
+
+    /** The first minutes at the gym, before a warm-up shows in the pulse: not yet a "no". */
+    const val WARM_UP_MS = 15 * 60_000L
+
+    /** At the gym with nothing from the watch: this long there is a session by the place alone. */
+    const val PLACE_ONLY_MINUTES = 45L
+
+    /** His pulse when training: [TRAINING_OVER_RESTING] over his usual resting, never under [ACTIVE_HR]. */
+    fun trainingPulse(usualResting: Int?): Int = maxOf(ACTIVE_HR, (usualResting ?: 80) + TRAINING_OVER_RESTING)
+
+    /**
+     * Did the pulse say training between [fromMin] and [untilMin] (minutes of the day)? Null when the watch logged
+     * nothing then. A peak at the training pulse and a second reading within 10 of it: one high reading is a stair,
+     * and 101 is a walk.
+     */
+    fun trained(pulse: List<Pair<Int, Int>>, fromMin: Int, untilMin: Int, usualResting: Int?): Boolean? {
+        val inStay = pulse.filter { (m, _) -> m in fromMin..untilMin }.map { it.second }
+        if (inStay.isEmpty()) return null
+        val bar = trainingPulse(usualResting)
+        return inStay.max() >= bar && inStay.count { it >= bar - 10 } >= minOf(2, inStay.size)
+    }
 
     /** How recent a heart-rate reading must be to count as "now". */
     const val HR_FRESH_MINUTES = 20L
@@ -27,9 +53,9 @@ object GymConfirm {
     const val WINDOW_STEPS = 600
 
     /**
-     * Whether to treat the gym block as under way from sensors alone.
-     * [place] is his current place category; [latestHr]+[hrAt] the last heart
-     * rate and when; [stepsInWindow] steps since the block started; [now] epoch ms.
+     * Whether to treat the gym block as under way from sensors: at a gym (a spot he named GYM), and the pulse up
+     * or his feet moving — or no fresh pulse at all (the watch on the charger), where the place stands alone.
+     * [latestHr]+[hrAt] the last heart rate and when; [stepsInWindow] steps since the block started; [now] epoch ms.
      */
     fun active(
         place: String?,
@@ -37,11 +63,13 @@ object GymConfirm {
         hrAt: Long?,
         stepsInWindow: Int?,
         now: Long,
+        usualResting: Int? = null,
     ): Boolean {
-        if (place != null && place.contains("GYM", ignoreCase = true)) return true
-        if (latestHr != null && latestHr >= ACTIVE_HR && hrAt != null && now - hrAt <= HR_FRESH_MINUTES * 60_000L) return true
-        if (stepsInWindow != null && stepsInWindow >= WINDOW_STEPS) return true
-        return false
+        if (place == null || !place.contains("GYM", ignoreCase = true)) return false
+        val fresh = latestHr != null && hrAt != null && now - hrAt <= HR_FRESH_MINUTES * 60_000L
+        if (!fresh) return true
+        if (latestHr!! >= trainingPulse(usualResting) - 10) return true
+        return stepsInWindow != null && stepsInWindow >= WINDOW_STEPS
     }
 
     /**
@@ -54,31 +82,56 @@ object GymConfirm {
         return count > 0 && (ticks + skips).count { it in 0 until count } >= count
     }
 
-    /** Today's stay at the gym that counts as a session, as (arrived, left — null while still there). */
-    fun visitToday(placeChanges: List<com.jarvis.app.data.local.EventRow>, nowMs: Long): Pair<Long, Long?>? {
+    /**
+     * Today's stay at the gym that counts as a session, as (arrived, left — null while still there): at least
+     * [VISIT_MINUTES] at GYM and the pulse of training in it, or [PLACE_ONLY_MINUTES] with nothing from the watch.
+     */
+    fun visitToday(
+        placeChanges: List<com.jarvis.app.data.local.EventRow>,
+        nowMs: Long,
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+        pulse: List<Pair<Int, Int>> = emptyList(),
+        usualResting: Int? = null,
+    ): Pair<Long, Long?>? = stays(placeChanges, nowMs).lastOrNull { (arrived, left) -> session(arrived, left ?: nowMs, zone, pulse, usualResting) }
+
+    /** A stay at the gym this long is a session, ticked or not, when the pulse agrees. */
+    const val VISIT_MINUTES = 20L
+
+    /**
+     * The days he went to the gym, by where he was and what his pulse did (2026-10-10: he trained 11:22–11:53,
+     * nothing was ticked, so Jarvis still offered "Gym 17:00"). [pulseOf] gives a day's pulse log.
+     */
+    fun visitDays(
+        placeChanges: List<com.jarvis.app.data.local.EventRow>,
+        zone: java.time.ZoneId,
+        nowMs: Long,
+        pulseOf: (java.time.LocalDate) -> List<Pair<Int, Int>> = { emptyList() },
+        usualResting: Int? = null,
+    ): Set<java.time.LocalDate> =
+        stays(placeChanges, nowMs).mapNotNull { (arrived, left) ->
+            val day = java.time.Instant.ofEpochMilli(arrived).atZone(zone).toLocalDate()
+            day.takeIf { session(arrived, left ?: nowMs, zone, pulseOf(day), usualResting) }
+        }.toSet()
+
+    /** Every stay at GYM of [VISIT_MINUTES] or more, as (arrived, left — null while still there). */
+    private fun stays(placeChanges: List<com.jarvis.app.data.local.EventRow>, nowMs: Long): List<Pair<Long, Long?>> {
         val changes = placeChanges.filter { it.type == EventType.PLACE_CHANGED && it.refId != null }.sortedBy { it.at }
         return changes.mapIndexedNotNull { i, e ->
             if (!e.refId.equals("GYM", ignoreCase = true)) return@mapIndexedNotNull null
             val left = changes.getOrNull(i + 1)?.at
             if ((left ?: nowMs) - e.at < VISIT_MINUTES * 60_000L) null else e.at to left
-        }.lastOrNull()
+        }
     }
 
-    /** A stay at the gym this long is a session, ticked or not. */
-    const val VISIT_MINUTES = 20L
-
-    /**
-     * The days he went to the gym, by where he was (2026-10-10: he trained 11:22–11:53, nothing was ticked, so
-     * Jarvis still offered "Gym 17:00", counted him five days without, and kept the slot he had taken). A stay of
-     * [VISIT_MINUTES] at GYM is a session; the stay still going counts from its arrival to [nowMs].
-     */
-    fun visitDays(placeChanges: List<com.jarvis.app.data.local.EventRow>, zone: java.time.ZoneId, nowMs: Long): Set<java.time.LocalDate> {
-        val changes = placeChanges.filter { it.type == EventType.PLACE_CHANGED && it.refId != null }.sortedBy { it.at }
-        return changes.mapIndexedNotNull { i, e ->
-            if (!e.refId.equals("GYM", ignoreCase = true)) return@mapIndexedNotNull null
-            val until = changes.getOrNull(i + 1)?.at ?: nowMs
-            if (until - e.at < VISIT_MINUTES * 60_000L) return@mapIndexedNotNull null
-            java.time.Instant.ofEpochMilli(e.at).atZone(zone).toLocalDate()
-        }.toSet()
+    /** A stay from [arrived] to [until] is a session: the pulse of training in it, or long with no pulse at all. */
+    private fun session(arrived: Long, until: Long, zone: java.time.ZoneId, pulse: List<Pair<Int, Int>>, usualResting: Int?): Boolean {
+        val a = java.time.Instant.ofEpochMilli(arrived).atZone(zone)
+        val u = java.time.Instant.ofEpochMilli(until).atZone(zone)
+        val untilMin = if (u.toLocalDate() == a.toLocalDate()) u.hour * 60 + u.minute else 24 * 60 - 1
+        return when (trained(pulse, a.hour * 60 + a.minute, untilMin, usualResting)) {
+            true -> true
+            false -> false
+            null -> until - arrived >= PLACE_ONLY_MINUTES * 60_000L
+        }
     }
 }

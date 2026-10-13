@@ -133,6 +133,8 @@ data class JarvisContext(
     /** His sitting pulse today and his usual one. */
     val restingPulse: Int? = null,
     val usualResting: Int? = null,
+    /** At the gym: whether his pulse since he got there says training; null with nothing from the watch, or too soon. */
+    val gymPulse: Boolean? = null,
     /** When he got home, while he is home. */
     val homeSince: Long? = null,
     /** His hand is on the phone: the screen came on lately or an app came to the front (2026-10-09). */

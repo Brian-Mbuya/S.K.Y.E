@@ -15,6 +15,7 @@ import com.jarvis.app.data.local.ScheduleChangeRow
 import com.jarvis.app.data.local.TravelRow
 import com.jarvis.app.data.local.WorkoutRow
 import com.jarvis.app.di.AppContainer
+import com.jarvis.app.sensors.BodyLog
 import com.jarvis.app.sensors.BatteryReading
 import com.jarvis.app.sensors.Budgets
 import com.jarvis.app.sensors.Calendars
@@ -225,7 +226,12 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val dayStartMs = today.atStartOfDay(now.zone).toInstant().toEpochMilli()
         val placeChangesToday = runCatching { db.eventDao().ofType(EventType.PLACE_CHANGED, dayStartMs) }.getOrDefault(emptyList())
         // The gym days he really went, by place, beside the ticked ones (2026-10-10: an hour at the gym counted for nothing).
-        val gymVisits = runCatching { GymConfirm.visitDays(db.eventDao().ofType(EventType.PLACE_CHANGED, nowMs - 30L * 86_400_000L), now.zone, nowMs) }.getOrDefault(emptySet())
+        // A stay counts when his pulse there agrees (2026-10-13: a walk past the gym at 101 had counted).
+        val usualRest = runCatching { BodySense.median(BodyLog.restingBefore(appContext, today).takeLast(14)) }.getOrNull()
+        val gymVisits =
+            runCatching {
+                GymConfirm.visitDays(db.eventDao().ofType(EventType.PLACE_CHANGED, nowMs - 30L * 86_400_000L), now.zone, nowMs, { BodyLog.pulse(appContext, it) }, usualRest)
+            }.getOrDefault(emptySet())
         return DayInputs(
             routine = routine,
             choreDoneOn = choreDoneDays(choreDone, now),
@@ -612,7 +618,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val watchState = runCatching { container.watch.state() }.getOrDefault(WatchState())
         val gymFinished = GymConfirm.finished(day.workout, day.ticks, day.skips, inputs.session)
         // Under way means started and not yet over: a finished workout is not "exercising" for the fused read.
-        val gymStarted = !gymFinished && (gymTapped || GymConfirm.active(sig.resolved?.place, watchState.heartRate, watchState.heartRateAt, gymStepsWindow, nowMs))
+        val usualRest = runCatching { BodySense.median(BodyLog.restingBefore(appContext, now.toLocalDate()).takeLast(14)) }.getOrNull()
+        val gymStarted = !gymFinished && (gymTapped || GymConfirm.active(sig.resolved?.place, watchState.heartRate, watchState.heartRateAt, gymStepsWindow, nowMs, usualRest))
 
         // Who said today's classes are on, and whose room or time is not settled yet: both ride on the class card.
         val since = now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli() - 86_400_000L
@@ -969,13 +976,24 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val fresh = weather?.takeIf { nowMs - it.at in 0..90 * 60_000L }
         BodySense.rain(now, leaving, next?.code, Links.online(next?.venue.orEmpty()), fresh?.now, weather?.takeIf { nowMs - it.at in 0..3 * 60 * 60_000L }?.rainNext3h)?.let { notices += it }
         BodySense.watchOff(now, ctx.watch.connected, ctx.watch.lastSeenAt, ctx.watch.linkLostAt, awake)?.let { notices += it }
-        // The gym, noticed from where he was, with the watch's pulse (2026-10-10).
+        // The gym, noticed from where he was and what his pulse did there (2026-10-10; both, 2026-10-13).
+        val placeChanges = runCatching { container.database.eventDao().ofType(EventType.PLACE_CHANGED, today.atStartOfDay(now.zone).toInstant().toEpochMilli()) }.getOrDefault(emptyList())
         runCatching {
-            val dayStart = today.atStartOfDay(now.zone).toInstant().toEpochMilli()
-            GymConfirm.visitToday(container.database.eventDao().ofType(EventType.PLACE_CHANGED, dayStart), nowMs)?.let { (arrived, left) ->
+            GymConfirm.visitToday(placeChanges, nowMs, now.zone, pulse, usualResting)?.let { (arrived, left) ->
                 notices += BodySense.gymLogged(now, arrived, left, pulse)
             }
         }
+        // At the gym now: does the pulse since he got there say training? (null: nothing from the watch, or too soon to say)
+        val gymPulse =
+            if (!PlaceCapabilities.samePlace(ctx.place, "GYM")) null
+            else runCatching {
+                val arrived = placeChanges.lastOrNull { it.refId.equals("GYM", ignoreCase = true) }?.at ?: return@runCatching null
+                val a = java.time.Instant.ofEpochMilli(arrived).atZone(now.zone)
+                val from = if (a.toLocalDate() == today) a.hour * 60 + a.minute else 0
+                GymConfirm.trained(pulse, from, now.hour * 60 + now.minute, usualResting)?.takeIf { it || nowMs - arrived >= GymConfirm.WARM_UP_MS }
+            }.getOrNull()
+        // The morning's news for him, once he is up (NewsBrief, 2026-10-13).
+        runCatching { com.jarvis.app.ai.NewsBrief.today(app, today)?.let { com.jarvis.app.ai.NewsBrief.notice(it, now, awake, ctx.state == RoutineState.IN_CLASS) } }.getOrNull()?.let { notices += it }
         // Too much phone today, against his own usual (cached for 20 minutes by Sensors.dailyScreen).
         runCatching {
             val screen = Sensors.dailyScreen(app, nowMillis = nowMs).orEmpty()
@@ -1004,6 +1022,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             bodySteps = steps,
             restingPulse = resting,
             usualResting = usualResting,
+            gymPulse = gymPulse,
             homeSince = homeSince,
             weather = weather,
             interventions = ctx.interventions + notices.map { InterventionEngine.forNotice(it, ctx) } + listOfNotNull(homeWhy),

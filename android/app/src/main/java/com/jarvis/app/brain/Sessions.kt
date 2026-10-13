@@ -275,14 +275,18 @@ object Sessions {
         // Stays split by a short gap are one stay; a study-app run inside or beside one joins it.
         val changes = i.events.filter { it.type == EventType.PLACE_CHANGED }.sortedBy { it.at }
         val stays = mutableListOf<Pair<Long, Long?>>()
+        // Which study place each stay was (2026-10-13: Hillside was logged "at the library").
+        val wheres = mutableListOf<String>()
         changes.forEachIndexed { idx, e ->
             if (!StudyPlaces.isStudy(e.refId)) return@forEachIndexed
             val leftAt = changes.getOrNull(idx + 1)?.at
             val last = stays.lastOrNull()
             if (last != null && last.second != null && e.at - last.second!! <= LIBRARY_GAP_MINUTES * 60_000L) stays[stays.lastIndex] = last.first to leftAt
-            else stays += e.at to leftAt
+            else { stays += e.at to leftAt; wheres += e.refId!!.uppercase() }
         }
-        for ((start, leftAt) in stays) {
+        for ((n, stay) in stays.withIndex()) {
+            val (start, leftAt) = stay
+            val where = wheres.getOrElse(n) { "LIBRARY" }
             val until = leftAt ?: i.nowMs
             val minutes = (until - start) / 60_000L
             if (minutes < LIBRARY_STUDY_MINUTES) continue
@@ -291,8 +295,8 @@ object Sessions {
             val from = (apps.map { it.start } + start).minOrNull()!!
             val to = if (leftAt == null && apps.none { it.end == null }) leftAt else (apps.mapNotNull { it.end } + until).maxOrNull()
             val total = ((to ?: i.nowMs) - from) / 60_000L
-            val why = listOf("at the library ${minutes / 60} h ${minutes % 60} min") + apps.flatMap { it.why }
-            out += Session(SessionKind.STUDY, from, to, if (apps.isEmpty()) 0.45 else 0.65, if (apps.isEmpty()) Provenance.INFERRED else Provenance.OBSERVED, why + (if (total > minutes) listOf("${total / 60} h ${total % 60} min in all") else emptyList()), place = "LIBRARY")
+            val why = listOf("at ${StudyPlaces.said(where)} ${minutes / 60} h ${minutes % 60} min") + apps.flatMap { it.why }
+            out += Session(SessionKind.STUDY, from, to, if (apps.isEmpty()) 0.45 else 0.65, if (apps.isEmpty()) Provenance.INFERRED else Provenance.OBSERVED, why + (if (total > minutes) listOf("${total / 60} h ${total % 60} min in all") else emptyList()), place = where)
         }
         return out.sortedBy { it.start }
     }

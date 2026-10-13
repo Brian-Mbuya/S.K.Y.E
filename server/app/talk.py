@@ -3,9 +3,9 @@
 2026-10-10, Brian: "make jarvis like the real fictional jarvis … good British butler kind …
 that's what the p4 is for … do everything, just keep me in the loop". This reverses 2026-10-08's
 "no model in front of him": the phone sends its briefing (the same facts its own surfaces show)
-and his words; the Dell's model answers as J.A.R.V.I.S. and may propose one act from the phone's
-closed tool list. The phone's executor runs nothing a model proposes without his tap, and checks
-every argument itself.
+and his words; the Dell's model answers as Skye (J.A.R.V.I.S.'s manner; renamed 2026-10-13) and
+may propose one act from the phone's closed tool list. The phone's executor runs nothing a model
+proposes without his tap, and checks every argument itself.
 
 Python vouches for what it can: a time in the answer that is in none of the facts is not his
 day's — the model is asked once more, and a second miss is marked unchecked so the phone can say
@@ -49,7 +49,7 @@ ROLE = "default"
 MAX_SAY = 600
 
 PERSONA = (
-    "You are J.A.R.V.I.S., the personal assistant of Brian, a 4th-year Computer Science "
+    "You are Skye, the personal assistant of Brian, a 4th-year Computer Science "
     "student at Chuka University, Kenya. You speak like the butler-AI of the films: calm, "
     "precise, courteous, a dry British wit used sparingly; you call him 'sir' now and then, "
     "never in every sentence. Answer in at most three short sentences that read well aloud. "
@@ -64,7 +64,7 @@ PERSONA = (
 # How he sounds, shown once before the conversation (made-up facts, marked so): the 4B copied
 # the facts flatly until it saw the manner.
 VOICE = [
-    {"role": "user", "content": "(an example, not today) Good evening, Jarvis."},
+    {"role": "user", "content": "(an example, not today) Good evening, Skye."},
     {
         "role": "assistant",
         "content": '{"say": "Good evening, sir. Church at 10:00 tomorrow, and nothing else '
@@ -85,7 +85,7 @@ VOICE = [
 ]
 
 _GREETING = re.compile(
-    r"^\s*(?:hey |hi |hello |ok |okay )?(?:jarvis[, ]*)?"
+    r"^\s*(?:hey |hi |hello |ok |okay )?(?:(?:jarvis|skye)[, ]*)?"
     r"(?:good (?:morning|afternoon|evening)|hi|hello|hey|how are (?:you|things)|how's it going|"
     r"what's up|sup)\b",
     re.IGNORECASE,
@@ -97,7 +97,7 @@ _PERSONAL = re.compile(
     re.IGNORECASE,
 )
 _KNOWLEDGE = re.compile(
-    r"^\s*(?:jarvis[, ]+)?(?:who|what|when|where|why|how|define|explain|tell me about)\b",
+    r"^\s*(?:(?:jarvis|skye)[, ]+)?(?:who|what|when|where|why|how|define|explain|tell me about)\b",
     re.IGNORECASE,
 )
 
@@ -155,7 +155,7 @@ _WORD = re.compile(r"[a-z]{4,}")
 _ACRONYM = re.compile(r"\b[A-Z]{2,6}\b")
 _COMMON = {
     "what", "which", "explain", "define", "describe", "outline", "discuss", "between", "about",
-    "with", "that", "this", "from", "have", "jarvis", "please", "tell", "difference",
+    "with", "that", "this", "from", "have", "jarvis", "skye", "please", "tell", "difference",
 }  # fmt: skip
 
 
@@ -361,8 +361,8 @@ def decision(said: Said, now: str, text_said: str = "") -> dict[str, Any]:
 async def web(query: str) -> str | None:
     """A short answer from DuckDuckGo's instant answer, else Wikipedia's summary; None offline."""
     q = re.sub(
-        r"^\s*(?:jarvis[, ]+)?(?:(?:who|what)\s+(?:is|are|was|were)|explain|define|describe|"
-        r"tell me about)\s+(?:the\s+difference\s+between\s+)?(?:the\s+|a\s+|an\s+)?",
+        r"^\s*(?:(?:jarvis|skye)[, ]+)?(?:(?:who|what)\s+(?:is|are|was|were)|explain|define|"
+        r"describe|tell me about)\s+(?:the\s+difference\s+between\s+)?(?:the\s+|a\s+|an\s+)?",
         "",
         query,
         flags=re.I,
