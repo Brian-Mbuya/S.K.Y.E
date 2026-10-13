@@ -147,7 +147,7 @@
         <service
             android:name=".control.HandsService"
             android:exported="false"
-            android:label="Jarvis"
+            android:label="Skye"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
@@ -168,7 +168,7 @@
             android:name=".places.SharePlaceActivity"
             android:excludeFromRecents="true"
             android:exported="true"
-            android:label="Save place in Jarvis"
+            android:label="Save place in Skye"
             android:taskAffinity=""
             android:theme="@style/Theme.Jarvis.Translucent">
             <intent-filter>
@@ -215,7 +215,7 @@
         <service
             android:name=".sensors.JarvisNotificationListener"
             android:exported="true"
-            android:label="Jarvis"
+            android:label="Skye"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />

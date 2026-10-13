@@ -39,10 +39,10 @@ object Bar {
     }
 
     private val HELLO =
-        Regex("""^(?:hi|hello|hey|hallo|helo|yo|habari|sasa|niaje|mambo|good\s+(?:morning|afternoon|evening|night)|morning|evening)(?:\s+(?:jarvis|there|bro|sir))?[\s!.,?]*$""")
+        Regex("""^(?:hi|hello|hey|hallo|helo|yo|habari|sasa|niaje|mambo|good\s+(?:morning|afternoon|evening|night)|morning|evening)(?:\s+(?:jarvis|skye|there|bro|sir))?[\s!.,?]*$""")
     private val LOOKUP =
         Regex(
-            """^(?:jarvis[,]?\s+)?(?:please\s+|can you\s+|could you\s+)?(?:browse|search|google|look\s*up|check|research|find)(?:\s+(?:the\s+)?(?:internet|web|online|net))?(?:\s+online)?\s+(?:for\s+|about\s+|on\s+|up\s+)?(?:(?:some\s+)?(?:information|info|details|news)\s+(?:about|on|for)\s+)?(.{2,120}?)[.?!]*$""",
+            """^(?:(?:jarvis|skye)[,]?\s+)?(?:please\s+|can you\s+|could you\s+)?(?:browse|search|google|look\s*up|check|research|find)(?:\s+(?:the\s+)?(?:internet|web|online|net))?(?:\s+online)?\s+(?:for\s+|about\s+|on\s+|up\s+)?(?:(?:some\s+)?(?:information|info|details|news)\s+(?:about|on|for)\s+)?(.{2,120}?)[.?!]*$""",
         )
     private val INFO = Regex("""^(?:(?:some\s+)?(?:information|info|details|news)\s+(?:about|on|for))\s+(.{2,120}?)[.?!]*$""")
     private val AT_PLACE = Regex("""^(?:i'?m|i\s+am|am|we'?re|we\s+are|im)\s+(?:now\s+|already\s+)?(?:at|in)\s+(?:the\s+|my\s+)?([a-z' ]{3,30}?)(?:\s+now)?[.!]*$""")

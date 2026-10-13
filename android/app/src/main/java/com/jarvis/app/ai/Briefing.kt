@@ -118,7 +118,7 @@ object Briefing {
         val parts = mutableListOf("Now: ${ctx.now.format(DAY)}, ${ctx.now.format(HM)}.")
         ctx.place?.let { parts += "He is at ${it.lowercase().replace('_', ' ')}." }
         val a = ctx.assessment
-        parts += "Jarvis reads him as ${a.activity.value.name.lowercase().replace('_', ' ')}, ${a.availability.value.name.lowercase().replace('_', ' ')}."
+        parts += "Skye reads him as ${a.activity.value.name.lowercase().replace('_', ' ')}, ${a.availability.value.name.lowercase().replace('_', ' ')}."
         ctx.situation?.occupiedBy?.let { parts += "Right now: $it." }
         // What being there means, as a person would put it (2026-10-11, World): "At church: most likely
         // in the Sunday service; the phone keeps quiet; lunch usually follows."
@@ -214,7 +214,7 @@ object Briefing {
             .sortedByDescending { it.confidence }
             .take(8)
             .forEach { lines += "- ${it.statement}" }
-        return lines.takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "What Jarvis has learned about him:\n")
+        return lines.takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "What Skye has learned about him:\n")
     }
 
     private fun calendar(ctx: JarvisContext, zone: ZoneId): String? {

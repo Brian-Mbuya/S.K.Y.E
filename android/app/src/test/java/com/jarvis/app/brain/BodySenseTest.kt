@@ -53,7 +53,7 @@ class BodySenseTest {
         // Two hours further over: said again, under a new key.
         assertTrue(BodySense.phoneTime(at(20), 450, usual, null, awake = true)!!.key != n.key)
         assertEquals("CATs in 23 days", ExamSeason.line(day))
-        assertEquals("CATs this month · finals in 10 days", ExamSeason.line(LocalDate.of(2026, 11, 21)))
+        assertEquals("CATs this month · finals in 18 days", ExamSeason.line(LocalDate.of(2026, 11, 21)))
         assertNull(ExamSeason.line(LocalDate.of(2026, 9, 20)))
     }
 

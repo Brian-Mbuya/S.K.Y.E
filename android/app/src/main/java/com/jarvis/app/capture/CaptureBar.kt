@@ -112,7 +112,7 @@ fun CaptureBar(vm: CaptureViewModel) {
             Text("›", color = JarvisColors.Accent, fontSize = 18.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, modifier = Modifier.padding(end = 8.dp))
             Box(Modifier.weight(1f)) {
                 if (state.text.isEmpty()) {
-                    Text("Ask or tell Jarvis…", color = JarvisColors.TextFaint, fontSize = 15.sp)
+                    Text("Ask or tell Skye…", color = JarvisColors.TextFaint, fontSize = 15.sp)
                 }
                 BasicTextField(
                     value = state.text,

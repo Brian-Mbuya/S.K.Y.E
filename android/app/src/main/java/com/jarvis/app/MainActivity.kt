@@ -95,11 +95,11 @@ fun JarvisRoot(launcher: Boolean = false, homePress: com.jarvis.app.launcher.Hom
         AlertDialog(
             onDismissRequest = { askWhitelist = false },
             containerColor = JarvisColors.Surface2,
-            title = { Text("Let Jarvis run in the background") },
+            title = { Text("Let Skye run in the background") },
             text = {
                 Text(
                     "This phone stops background work to save battery, which is how a reminder " +
-                        "or a battery reading quietly never happens. Allow Jarvis unrestricted battery use once."
+                        "or a battery reading quietly never happens. Allow Skye unrestricted battery use once."
                 )
             },
             confirmButton = {
@@ -126,7 +126,7 @@ fun JarvisRoot(launcher: Boolean = false, homePress: com.jarvis.app.launcher.Hom
         AlertDialog(
             onDismissRequest = { dismissedVersion = available.versionCode },
             containerColor = JarvisColors.Surface2,
-            title = { Text("Jarvis update available") },
+            title = { Text("Skye update available") },
             text = {
                 Text(
                     buildString {

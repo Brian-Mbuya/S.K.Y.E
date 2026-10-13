@@ -198,6 +198,8 @@ data class HomeUiState(
     val hereLabel: String = "",
     /** What the free time could be used for ([com.jarvis.app.brain.DayOptimizer]), as TODAY rows: "suggested", tap to take. */
     val suggestions: List<Row> = emptyList(),
+    /** What Skye asks him now, one at a time (Questions, 2026-10-13: "should be asked by Jarvis"). */
+    val question: com.jarvis.app.brain.Questions.Question? = null,
     /** "Free till 17:40", while he is in a free stretch. */
     val freeLine: String = "",
     /** The BODY page: the watch and the phone, as numbers. */
@@ -544,6 +546,13 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 coursework = courseworkRows(ctx),
                 courseworkLine = com.jarvis.app.brain.CourseworkBook.homeLine(ctx.coursework, now.toLocalDateTime()).orEmpty(),
                 hereLabel = if (ctx.place == null) com.jarvis.app.places.PlaceNamer.lastHere(container.appContext).orEmpty() else "",
+                question =
+                    runCatching {
+                        com.jarvis.app.brain.Questions.next(
+                            container.appContext, com.jarvis.app.brain.StudyPlan.unitsOf(ctx.slots), now,
+                            awake = ctx.state != com.jarvis.app.brain.RoutineState.SLEEP_WINDOW || ctx.upNow, inClass = ctx.state == com.jarvis.app.brain.RoutineState.IN_CLASS,
+                        )
+                    }.getOrNull(),
                 suggestions = ctx.suggestions.map { s -> Row(id = "suggest:${s.id}", time = s.start.format(DateTimeFormatter.ofPattern("HH:mm")), title = s.title, meta = listOfNotNull(s.place?.lowercase()?.replace('_', ' '), s.why).joinToString(" · "), pill = "suggested", fixed = true, at = s.start, tentative = true) },
                 freeLine = runCatching { com.jarvis.app.brain.DayOptimizer.freeLine(com.jarvis.app.ai.Advisor.freeWindows(ctx), now)?.takeIf { ctx.state != com.jarvis.app.brain.RoutineState.SLEEP_WINDOW } }.getOrNull().orEmpty(),
                 body = body(ctx, weather),
@@ -767,7 +776,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     fun setCourseworkDue(row: Row, date: java.time.LocalDate) {
         val c = ctx?.coursework?.firstOrNull { it.taskId != null && it.taskId == row.taskId } ?: return
         val dayName = "${date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)} ${date.dayOfMonth} ${date.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)}"
-        _state.value = _state.value.copy(toast = "${c.unit} ${c.label}: due $dayName. Jarvis will remind you.")
+        _state.value = _state.value.copy(toast = "${c.unit} ${c.label}: due $dayName. Skye will remind you.")
         viewModelScope.launch {
             // The same path a message's due date takes ([com.jarvis.app.brain.CourseworkDue]).
             runCatching { com.jarvis.app.brain.CourseworkDue.attach(container.appContext as com.jarvis.app.JarvisApp, c, date.atTime(23, 59), "set on the home screen") }
@@ -934,12 +943,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         DismissedBook.add(container.appContext, alert.id)
         answered = answered + (alert.id to action.response)
         _state.value = _state.value.copy(alerts = _state.value.alerts.filterNot { it.id == alert.id }, toast = when (action) {
-            InterventionAction.GOING -> "On your way. Jarvis will stop nagging."
+            InterventionAction.GOING -> "On your way. Skye will stop nagging."
             InterventionAction.SKIP -> "Skipped."
-            InterventionAction.ACCEPT -> if (alert.title.startsWith("Add ")) "Added — Jarvis will tell you when to leave." else "Timetable changed for that day."
+            InterventionAction.ACCEPT -> if (alert.title.startsWith("Add ")) "Added — Skye will tell you when to leave." else "Timetable changed for that day."
             InterventionAction.IGNORE -> "Ignored."
             InterventionAction.ADJUST -> "Done — your plan matches how you actually live now."
-            InterventionAction.KEEP -> if (alert.id.startsWith("applied:")) "Kept." else "Kept. Jarvis won't ask again this week."
+            InterventionAction.KEEP -> if (alert.id.startsWith("applied:")) "Kept." else "Kept. Skye won't ask again this week."
             InterventionAction.UNDO -> "Undone — their next word comes as a card again."
             else -> com.jarvis.app.brain.HomeWhy.Reason.of(action.response)?.said
         })
@@ -984,7 +993,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 _state.value.copy(
                     toast =
                         when {
-                            response == "stop_this" -> "Stopped. Jarvis won't say that again for a month."
+                            response == "stop_this" -> "Stopped. Skye won't say that again for a month."
                             nag -> "Not now. It comes back while it still holds — turn nags off behind the gear."
                             else -> "Dismissed. ${words(DISMISSALS_TO_STOP - count)} more and it stops."
                         }
@@ -1023,7 +1032,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     /** "I'm at …": his word about where he is, which outranks the phone's guess for a while (2026-09-28). */
     fun setPlace(place: String) {
-        _state.value = _state.value.copy(toast = "You're at ${place.lowercase().replace('_', ' ')}. Jarvis will go by that.")
+        _state.value = _state.value.copy(toast = "You're at ${place.lowercase().replace('_', ' ')}. Skye will go by that.")
         viewModelScope.launch {
             val nowMs = System.currentTimeMillis()
             container.sensors.setManualPlace(place, nowMs)
@@ -1062,7 +1071,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             val nowMs = System.currentTimeMillis()
             container.sensors.setManualPlace(place, nowMs)
             EventLog.record(container.database, EventType.PLACE_NAMED, place, mapOf("label" to guess.label, "via" to "map+him"), at = nowMs)
-            _state.value = _state.value.copy(toast = "Saved ${guess.label}. Jarvis will know it next time.", hereLabel = "")
+            _state.value = _state.value.copy(toast = "Saved ${guess.label}. Skye will know it next time.", hereLabel = "")
             SensorWorker.enqueue(context)
             readAndRender(ZonedDateTime.now())
         }
@@ -1086,7 +1095,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     fun classWord(row: Row, word: ClassWord) {
         val id = row.classId ?: return
         _state.value = _state.value.copy(toast = when (word) {
-            ClassWord.SKIP -> "Skipped ${row.title}. Jarvis won't send you to it."
+            ClassWord.SKIP -> "Skipped ${row.title}. Skye won't send you to it."
             ClassWord.CANCELLED -> "${row.title} is off for that day."
             ClassWord.HERE -> "Noted — you're at ${row.title}."
             ClassWord.WAS_THERE -> "Counted as attended."
@@ -1227,6 +1236,23 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             EventLog.record(container.database, EventType.RHYTHM_ADJUST, "move:$key", mapOf("to" to time.toString(), "via" to "edit sheet"), outcome = "moved")
             readAndRender(ZonedDateTime.now())
         }
+    }
+
+    /** His answer to what Skye asked: kept, and the day re-read with it. */
+    fun answerQuestion(id: String, values: List<String>) {
+        com.jarvis.app.brain.Questions.answer(container.appContext, id, values)
+        _state.value = _state.value.copy(question = null, toast = "Got it — Skye plans with that.")
+        viewModelScope.launch {
+            EventLog.record(container.database, EventType.RHYTHM_ADJUST, "question:$id", mapOf("answer" to values.joinToString(", ")), outcome = "answered")
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /** "Later": the question comes back tomorrow. */
+    fun laterQuestion(id: String) {
+        com.jarvis.app.brain.Questions.later(container.appContext, id, java.time.LocalDate.now())
+        _state.value = _state.value.copy(question = null)
+        viewModelScope.launch { readAndRender(ZonedDateTime.now()) }
     }
 
     /** A task's checklist, by its title (Checklists). */

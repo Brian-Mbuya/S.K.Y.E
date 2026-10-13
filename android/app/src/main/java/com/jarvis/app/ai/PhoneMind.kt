@@ -99,7 +99,7 @@ class PhoneMind(private val app: JarvisApp) : ReasoningProvider {
         /** "what did Davis say in the group", "any message from Angie": a search of what he was sent. */
         val MESSAGE_ASK = Regex("""\b(say|said|says|text|texted|message|messages|wrote|posted|sent)\b.*\b(group|chat|whatsapp|me|from|about)\b|\b(message|text|messages)\s+from\b""")
 
-        private val ASK_NOISE = Regex("""(?i)^(jarvis[, ]*)?(please\s+)?(can you\s+|could you\s+)?(tell me\s+|look up\s+|search (the )?(web|internet) for\s+|google\s+)?""")
+        private val ASK_NOISE = Regex("""(?i)^((?:jarvis|skye)[, ]*)?(please\s+)?(can you\s+|could you\s+)?(tell me\s+|look up\s+|search (the )?(web|internet) for\s+|google\s+)?""")
 
         /** "who is the president of Kenya?" → "president of Kenya". */
         fun webQuery(utterance: String): String =

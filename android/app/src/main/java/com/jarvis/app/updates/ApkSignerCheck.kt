@@ -47,16 +47,16 @@ object ApkSignerCheck {
             return Result.Mismatch(
                 "This update is for \"$downloadedPackage\", but you are running " +
                     "\"${context.packageName}\". They are separate apps — install the update " +
-                    "from its own copy of Jarvis, or uninstall this one first."
+                    "from its own copy of Skye, or uninstall this one first."
             )
         }
 
         if (installed.intersect(downloaded).isNotEmpty()) return Result.Match
 
         return Result.Mismatch(
-            "This update is signed with a different key than the copy of Jarvis you have " +
+            "This update is signed with a different key than the copy of Skye you have " +
                 "installed, so Android will refuse to install it over the top. Uninstall " +
-                "Jarvis and install this update fresh — your data is on the server, so only " +
+                "Skye and install this update fresh — your data is on the server, so only " +
                 "the access token needs re-entering.\n\n" +
                 "Installed: ${installed.first().short()}\nUpdate: ${downloaded.first().short()}"
         )

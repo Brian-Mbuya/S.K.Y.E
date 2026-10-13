@@ -199,7 +199,7 @@ object Advisor {
         }
         if (free != null && doing != Doing.REST) reasons += "you have ${free.minutes} min free now"
         if (free == null && doing != Doing.REST) { score -= 0.15; reasons += "your time is taken right now" }
-        return Option(side, reasons.ifEmpty { listOf("nothing for or against it in what Jarvis knows") }.joinToString("; "), score)
+        return Option(side, reasons.ifEmpty { listOf("nothing for or against it in what Skye knows") }.joinToString("; "), score)
     }
 
     // --- answers that need no model --------------------------------------------------------------

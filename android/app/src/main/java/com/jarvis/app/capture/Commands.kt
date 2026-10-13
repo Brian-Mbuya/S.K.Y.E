@@ -77,11 +77,11 @@ sealed interface Command {
  * could type before means something new now, except the commands themselves.
  */
 object Commands {
-    private val FILLER = Regex("""^(?:jarvis[,:]?\s+|hey\s+jarvis[,:]?\s+|please\s+)+""")
+    private val FILLER = Regex("""^(?:(?:jarvis|skye)[,:]?\s+|hey\s+(?:jarvis|skye)[,:]?\s+|please\s+)+""")
     private val TRAILING = Regex("""\s*(?:please|thanks|thank you)?[.!?]*$""")
     private val HAS_TIME = Regex("""\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b\d{1,2}:\d{2}\b|\b(?:today|tonight|tomorrow|morning|afternoon|evening|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""")
 
-    private val STATUS = Regex("""^(?:status(?: report)?|brief me|briefing|how(?:'s| is) my day\??|what'?s my status\??|good morning(?: jarvis)?)$""")
+    private val STATUS = Regex("""^(?:status(?: report)?|brief me|briefing|how(?:'s| is) my day\??|what'?s my status\??|good morning(?: jarvis| skye)?)$""")
     private val WHATS_NEXT = Regex("""^(?:what'?s|whats|what is)\s+next\??$|^next\??$|^what now\??$""")
     private val SNOOZE = Regex("""^snooze(?:\s+(?:it|that|this|(?:my|the|this|that)\s+(?:alarm|reminder|alert)))?$|^not now$""")
     private val DONE = Regex("""^(?:done|i'?m done|did it|i'?m going|going)$""")

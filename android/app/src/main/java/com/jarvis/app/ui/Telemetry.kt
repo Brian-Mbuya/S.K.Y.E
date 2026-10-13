@@ -81,7 +81,7 @@ object Telemetry {
             ctx.revisionHabit?.let { r -> add(Reading("REVISION", r.bestHour?.let { "usually around $it:00" } ?: "seen ${r.started} of ${r.started + r.missed} planned", r.durationMinutes?.let { "~$it min a sitting" } ?: "")) }
             ctx.gymHabit?.let { g -> add(Reading("GYM", g.bestHour?.let { "usually around $it:00" } ?: "started ${g.started} of ${g.started + g.missed}", "")) }
             if (ctx.predictionAccuracy.isNotEmpty()) {
-                add(Reading("ACCURACY", ctx.predictionAccuracy.joinToString(" · ") { "${it.kind} ${it.right}/${it.total}" + if (it.kind in ctx.probation) " (probation)" else "" }, "how Jarvis's guesses have fared"))
+                add(Reading("ACCURACY", ctx.predictionAccuracy.joinToString(" · ") { "${it.kind} ${it.right}/${it.total}" + if (it.kind in ctx.probation) " (probation)" else "" }, "how Skye's guesses have fared"))
             }
         }
 

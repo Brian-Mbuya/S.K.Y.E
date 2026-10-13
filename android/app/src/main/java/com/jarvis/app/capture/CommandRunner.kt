@@ -80,7 +80,7 @@ object CommandRunner {
                 val primary = live?.primary
                 if (live != null && primary != null) {
                     InterventionReceiver.respond(app, live.id, primary)
-                    done(if (primary == "going") "On your way — Jarvis will stop nagging." else "Done.")
+                    done(if (primary == "going") "On your way — Skye will stop nagging." else "Done.")
                 } else {
                     nothing("Nothing is waiting on an answer.")
                 }
@@ -106,7 +106,7 @@ object CommandRunner {
             is Command.Navigate -> navigate(context, container, command.place)
             Command.FindWatch ->
                 if (container.watch.linked) { container.watch.buzz(); done("Buzzing the watch.") }
-                else ToolResult(ToolResult.Status.FAILED, "The watch is not linked right now — Jarvis is redialling it.")
+                else ToolResult(ToolResult.Status.FAILED, "The watch is not linked right now — Skye is redialling it.")
             is Command.Media -> {
                 val code =
                     when (command.key) {
@@ -152,7 +152,7 @@ object CommandRunner {
 
     private fun hands(): com.jarvis.app.control.HandsService? = com.jarvis.app.control.HandsService.live()
 
-    private fun off() = ToolResult(ToolResult.Status.FAILED, "My hands are off, sir: turn on Jarvis in the phone's Accessibility settings (Settings → App control).")
+    private fun off() = ToolResult(ToolResult.Status.FAILED, "My hands are off, sir: turn on Skye in the phone's Accessibility settings (Settings → App control).")
 
     /** Today's session, started or finished by word — the same row the gym card ticks. */
     private suspend fun gym(container: com.jarvis.app.di.AppContainer, start: Boolean): ToolResult {

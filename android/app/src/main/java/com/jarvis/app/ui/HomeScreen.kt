@@ -234,7 +234,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
             title = { Text("When is ${row.title} due?", fontSize = 18.sp) },
             text = {
                 Column {
-                    Text("Jarvis reminds you the evening before and on the day, and aims revision at it.", fontSize = 13.sp, color = JarvisColors.TextMuted)
+                    Text("Skye reminds you the evening before and on the day, and aims revision at it.", fontSize = 13.sp, color = JarvisColors.TextMuted)
                     Spacer(Modifier.height(10.dp))
                     listOf("Tomorrow" to today.plusDays(1), "In 3 days" to today.plusDays(3), "In a week" to today.plusWeeks(1), "In 2 weeks" to today.plusWeeks(2))
                         .chunked(2)
@@ -273,7 +273,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
             title = { Text("${row.title} · ${row.time}", fontSize = 18.sp) },
             text = {
                 Column {
-                    Text(if (over) "Jarvis's record of it is wrong?" else "What's true about it?", fontSize = 13.sp, color = JarvisColors.TextMuted)
+                    Text(if (over) "Skye's record of it is wrong?" else "What's true about it?", fontSize = 13.sp, color = JarvisColors.TextMuted)
                     Spacer(Modifier.height(10.dp))
                     words.forEach { w -> Row(Modifier.padding(bottom = 6.dp)) { Chip(w.label) { vm.classWord(row, w); classing = null } } }
                 }
@@ -293,7 +293,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
             title = { Text("Where are you?", fontSize = 18.sp) },
             text = {
                 Column {
-                    Text("Jarvis goes by your word for the next hour and a half.", fontSize = 13.sp, color = JarvisColors.TextMuted)
+                    Text("Skye goes by your word for the next hour and a half.", fontSize = 13.sp, color = JarvisColors.TextMuted)
                     Spacer(Modifier.height(10.dp))
                     // The map's name for here, when none of his places covers it: one tap saves it (2026-09-29).
                     if (state.hereLabel.isNotBlank()) {
@@ -516,10 +516,10 @@ fun HomeContent(state: HomeUiState, systems: List<SystemItem>, actions: HomeActi
 
             // JARVIS — one line, and the state of the link to the Dell.
             if (state.jarvisLine.isNotBlank() || state.needsToken || state.serverMissing.isNotEmpty() || state.status.pendingWrites > 0) {
-                Section("JARVIS")
+                Section("SKYE")
                 if (state.jarvisLine.isNotBlank()) Text(state.jarvisLine, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 6.dp))
                 when {
-                    state.needsToken -> Note("Not connected to the Dell yet — set its address and token behind the gear. Jarvis runs here on its own.", JarvisColors.Warn)
+                    state.needsToken -> Note("Not connected to the Dell yet — set its address and token behind the gear. Skye runs here on its own.", JarvisColors.Warn)
                     state.serverMissing.isNotEmpty() -> Note(ServerFeatures.describe(state.serverMissing), JarvisColors.Warn)
                     state.status.pendingWrites > 0 -> Note("${state.status.pendingWrites} waiting to reach the Dell — they will, when it is back.", JarvisColors.TextFaint)
                 }
@@ -680,7 +680,7 @@ internal fun healthTitle(check: String): String =
         "USAGE_ACCESS" -> "Usage access"
         "HOME" -> "Home screen"
         "STORAGE" -> "Storage"
-        "DATABASE" -> "Jarvis's records"
+        "DATABASE" -> "Skye's records"
         "HEALTH_SYNC" -> "Watch health data"
         "UPDATES" -> "Updates"
         else -> check.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
@@ -693,7 +693,7 @@ fun missingSystems(context: Context): List<SystemItem> {
     val out = mutableListOf<SystemItem>()
     val app = context.applicationContext as? JarvisApp
     if (Build.VERSION.SDK_INT >= 31 && !has(context, Manifest.permission.BLUETOOTH_CONNECT)) {
-        out += SystemItem("watch", "Watch link", "Bluetooth, so Jarvis reaches your wrist.")
+        out += SystemItem("watch", "Watch link", "Bluetooth, so Skye reaches your wrist.")
     } else if (app != null && !app.container.watch.configured()) {
         out += SystemItem("watch", "Watch link", "Pick the Oraimo once — then it stays linked.")
     }
@@ -708,7 +708,7 @@ fun missingSystems(context: Context): List<SystemItem> {
     }
     // The Dell stopped taking this phone's token (2026-10-07): the queue waits, nothing is dropped.
     if (app?.container?.outbox?.signInRefusedAt != null) {
-        out += SystemItem("signin", "Sign in to the Dell again", "Jarvis can't reach the Dell with this token — your tasks and reminders are kept until you paste a new one in Settings.")
+        out += SystemItem("signin", "Sign in to the Dell again", "Skye can't reach the Dell with this token — your tasks and reminders are kept until you paste a new one in Settings.")
     }
     val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
     if (pm != null && !pm.isIgnoringBatteryOptimizations(context.packageName)) {
@@ -1144,7 +1144,7 @@ internal fun AlertRow(alert: Alert, onAnswer: (InterventionAction) -> Unit, onDi
 private fun NewPlaceCard(place: NewPlace, onName: (String) -> Unit, onDecline: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).background(JarvisColors.Surface).brackets(JarvisColors.Hairline, len = 8.dp).padding(horizontal = 13.dp, vertical = 11.dp)) {
         Text("NEW PLACE", fontSize = 9.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = JarvisColors.TextFaint)
-        Text("On “${place.ssid}” for ${place.minutes} min" + (if (place.hasFix) ", and Jarvis knows where." else ".") + " This is…", fontSize = 13.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 4.dp))
+        Text("On “${place.ssid}” for ${place.minutes} min" + (if (place.hasFix) ", and Skye knows where." else ".") + " This is…", fontSize = 13.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 4.dp))
         PLACE_NAMES.chunked(4).forEach { rowNames ->
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 rowNames.forEach { name -> Chip(name.replace('_', ' ').lowercase()) { onName(name) } }

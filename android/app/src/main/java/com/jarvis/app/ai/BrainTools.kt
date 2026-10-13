@@ -39,7 +39,7 @@ object BrainTools {
             "add_task" -> {
                 val title = arg("title")
                 // On the phone's list now (the Dell's copy replaces it on the next sync).
-                c.database.taskDao().put(listOf(CachedTask("local:" + java.util.UUID.randomUUID(), title, "added by Jarvis", "pending", System.currentTimeMillis())))
+                c.database.taskDao().put(listOf(CachedTask("local:" + java.util.UUID.randomUUID(), title, "added by Skye", "pending", System.currentTimeMillis())))
                 c.outbox.queueTask(title)
                 EventLog.record(c.database, EventType.TASK_CREATED, "brain", mapOf("chars" to title.length))
                 ToolResult(ToolResult.Status.DONE, "Task added: $title.")

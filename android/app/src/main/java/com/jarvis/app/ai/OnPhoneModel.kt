@@ -65,7 +65,7 @@ class OnPhoneModel(private val context: Context, private val scope: CoroutineSco
         use { e -> e.createConversation(config).use { c -> block(c) } }
 
     private fun load(): Engine {
-        check(present) { "The Jarvis brain file is not on the phone yet." }
+        check(present) { "The Skye brain file is not on the phone yet." }
         val cache = context.cacheDir.path
         // The GPU (Mali on his phone) prefills faster when its OpenCL driver is there; any
         // failure falls back to the CPU, which always works.
@@ -84,7 +84,7 @@ class OnPhoneModel(private val context: Context, private val scope: CoroutineSco
                 runCatching { e.close() }
             }
         }
-        throw IllegalStateException("The Jarvis brain would not load.", last)
+        throw IllegalStateException("The Skye brain would not load.", last)
     }
 
     private fun release() {

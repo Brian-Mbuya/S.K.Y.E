@@ -168,12 +168,12 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             is Bar.Intent.SaysPlace -> {
                 val label = com.jarvis.app.brain.World.kind(intent.place)?.at?.replaceFirstChar { it.lowercase() } ?: "at ${intent.place.lowercase().replace('_', ' ')}"
                 if (intent.going) {
-                    "On your way — Jarvis will know you're there when you arrive."
+                    "On your way — Skye will know you're there when you arrive."
                 } else {
                     container.sensors.setManualPlace(intent.place, nowMs)
                     com.jarvis.app.brain.EventLog.record(container.database, com.jarvis.app.brain.EventType.PLACE_CHANGED, intent.place, mapOf("via" to "him"), at = nowMs)
                     com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
-                    "Noted — you're $label. Jarvis goes by that."
+                    "Noted — you're $label. Skye goes by that."
                 }
             }
             is Bar.Intent.Repeat -> {
@@ -265,7 +265,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 if (slot == null) return if (units.isEmpty()) "No class ${e.unit} on your timetable." else "${units.first().courseCode} isn't on $day."
                 val app = context.applicationContext as com.jarvis.app.JarvisApp
                 com.jarvis.app.notifications.InterventionReceiver.respond(app, "class:${slot.courseCode}:${e.date}", com.jarvis.app.brain.InterventionAction.SKIP.response)
-                "Skipping ${slot.courseCode} $day. Jarvis won't send you to it."
+                "Skipping ${slot.courseCode} $day. Skye won't send you to it."
             }
             is Edits.Edit.MoveReminder -> {
                 val rows =

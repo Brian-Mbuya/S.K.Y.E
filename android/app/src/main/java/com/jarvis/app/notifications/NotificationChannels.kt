@@ -52,13 +52,13 @@ object NotificationChannels {
             // silent so the two never sound together.
             Def(ALARMS, "Alarms", NotificationManager.IMPORTANCE_HIGH, Sound.SILENT),
             Def(URGENT, "Urgent — phone about to die", NotificationManager.IMPORTANCE_HIGH, Sound.CHIME),
-            Def(JARVIS, "Jarvis says", NotificationManager.IMPORTANCE_HIGH, Sound.CHIME),
-            Def(NIGHT, "Jarvis at night — silent", NotificationManager.IMPORTANCE_HIGH, Sound.SILENT_NO_BYPASS),
+            Def(JARVIS, "Skye says", NotificationManager.IMPORTANCE_HIGH, Sound.CHIME),
+            Def(NIGHT, "Skye at night — silent", NotificationManager.IMPORTANCE_HIGH, Sound.SILENT_NO_BYPASS),
             Def(CLASSES, "Classes", NotificationManager.IMPORTANCE_HIGH),
             Def(REMINDERS, "Reminders", NotificationManager.IMPORTANCE_HIGH),
             Def(DEADLINES, "Deadlines", NotificationManager.IMPORTANCE_DEFAULT),
-            Def(QUIET, "Jarvis running (watch link)", NotificationManager.IMPORTANCE_MIN, Sound.SILENT_NO_BYPASS),
-            Def(HUD, "Jarvis — what's next", NotificationManager.IMPORTANCE_LOW, Sound.SILENT_NO_BYPASS),
+            Def(QUIET, "Skye running (watch link)", NotificationManager.IMPORTANCE_MIN, Sound.SILENT_NO_BYPASS),
+            Def(HUD, "Skye — what's next", NotificationManager.IMPORTANCE_LOW, Sound.SILENT_NO_BYPASS),
             Def(FACE, "Watch face ready", NotificationManager.IMPORTANCE_LOW, Sound.SILENT_NO_BYPASS),
             Def(IN_CLASS, "In class — silent", NotificationManager.IMPORTANCE_DEFAULT, Sound.SILENT_NO_BYPASS),
         )

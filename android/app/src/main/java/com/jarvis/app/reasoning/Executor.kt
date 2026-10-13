@@ -73,7 +73,7 @@ class DeterministicExecutor(
     private val pending = LinkedHashMap<String, Pair<Long, ToolCall>>()
 
     override suspend fun execute(call: ToolCall, origin: Origin): ToolResult {
-        val spec = registry.spec(call.tool) ?: return logged(null, call, origin, ToolResult(ToolResult.Status.REFUSED, "Jarvis has no “${call.tool}”."))
+        val spec = registry.spec(call.tool) ?: return logged(null, call, origin, ToolResult(ToolResult.Status.REFUSED, "Skye has no “${call.tool}”."))
         JarvisTools.invalid(spec, call)?.let { return logged(spec, call, origin, ToolResult(ToolResult.Status.REFUSED, "Not done: $it.")) }
         policy(spec, call, origin)?.let { return logged(spec, call, origin, it) }
         val now = clock()
@@ -90,7 +90,7 @@ class DeterministicExecutor(
     }
 
     override suspend fun propose(call: ToolCall, origin: Origin): ToolResult {
-        val spec = registry.spec(call.tool) ?: return logged(null, call, origin, ToolResult(ToolResult.Status.REFUSED, "Jarvis has no “${call.tool}”."))
+        val spec = registry.spec(call.tool) ?: return logged(null, call, origin, ToolResult(ToolResult.Status.REFUSED, "Skye has no “${call.tool}”."))
         JarvisTools.invalid(spec, call)?.let { return logged(spec, call, origin, ToolResult(ToolResult.Status.REFUSED, "Not done: $it.")) }
         refusal(spec, origin)?.let { return logged(spec, call, origin, it) }
         return logged(spec, call, origin, park(spec, call))

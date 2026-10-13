@@ -77,7 +77,7 @@ object WatchFaceRenderer {
         val top = m.corner == ClockCorner.TOP_RIGHT
         val band = if (top) 0f else h - CLOCK_H
         c.drawCircle(MARGIN + 3f, band + 33f, 3.5f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ORANGE })
-        c.drawText("JARVIS", MARGIN + 12f, band + 37f, paint(11f, MUTED))
+        c.drawText("SKYE", MARGIN + 12f, band + 37f, paint(11f, MUTED))
         c.drawText("WEEK OF", MARGIN, band + 60f, paint(10f, FAINT))
         c.drawText(m.week.removePrefix("WEEK OF ").trim(), MARGIN, band + 83f, paint(19f, TEXT, words, bold = true))
 
@@ -219,12 +219,12 @@ object WatchFaceRenderer {
         val resolver = context.contentResolver
         val p = prefs(context)
         p.getString("photo_uri", null)?.let { old -> runCatching { resolver.delete(android.net.Uri.parse(old), null, null) } }
-        val name = "Jarvis watch face" + week.removePrefix("WEEK OF").trim().takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty() + ".png"
+        val name = "Skye watch face" + week.removePrefix("WEEK OF").trim().takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty() + ".png"
         val values =
             android.content.ContentValues().apply {
                 put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
                 put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
-                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/Jarvis")
+                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/Skye")
                 put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
             }
         val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
@@ -308,7 +308,7 @@ object WatchFaceRenderer {
     const val ORAIMO = "com.transsion.oraimohealth"
 
     /** The three taps left once the face is in his photos, said wherever the button is. */
-    const val HOW = "In oraimo health: Watch faces → Custom → the Jarvis picture (newest in your photos) → Apply."
+    const val HOW = "In oraimo health: Watch faces → Custom → the Skye picture (newest in your photos) → Apply."
 
     /**
      * "Put it on the watch": the face is in his photos already; open oraimo health straight
@@ -365,7 +365,7 @@ object WatchFaceRenderer {
             .setType("image/png")
             .putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            .let { Intent.createChooser(it, "Jarvis watch face").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            .let { Intent.createChooser(it, "Skye watch face").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
     }
 
     private data class Quad(val x: Float, val y: Float, val dx: Float, val dy: Float)

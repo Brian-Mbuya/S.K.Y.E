@@ -333,7 +333,7 @@ object Headlines {
                 lead = "Nothing ",
                 highlight = "planned",
                 tail = ".",
-                consequence = "Tell Jarvis anything below — a class, a deadline, a reminder.",
+                consequence = "Tell Skye anything below — a class, a deadline, a reminder.",
                 live = false,
             )
         val local = next.start.withZoneSameInstant(now.zone)
@@ -395,7 +395,7 @@ object Headlines {
                 title = "Nothing planned",
                 whenText = "",
                 meta = "",
-                consequence = "Tell Jarvis anything below — a class, a deadline, a reminder.",
+                consequence = "Tell Skye anything below — a class, a deadline, a reminder.",
                 live = false,
                 kind = null,
             )
@@ -584,8 +584,8 @@ object Headlines {
         if (log == null) {
             val heard =
                 lastHeardMillis?.let { Instant.ofEpochMilli(it).atZone(now.zone) }
-            return if (heard == null) "Jarvis hasn't checked in yet."
-            else "Can't reach Jarvis — last heard ${whenLabelPast(heard, now)}."
+            return if (heard == null) "Skye hasn't checked in yet."
+            else "Can't reach Skye — last heard ${whenLabelPast(heard, now)}."
         }
         val spoken =
             log.filter { it.spoke }

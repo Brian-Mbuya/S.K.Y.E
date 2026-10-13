@@ -32,7 +32,7 @@ class PhoneBrainTest {
     @Test
     fun `remember is kept as said, without a model`() {
         assertEquals("I don't gym on Fridays", Ask.remember("remember that I don't gym on Fridays."))
-        assertEquals("my mum's birthday is 3 March", Ask.remember("Jarvis, remember my mum's birthday is 3 March"))
+        assertEquals("my mum's birthday is 3 March", Ask.remember("Skye, remember my mum's birthday is 3 March"))
         assertNull(Ask.remember("do you remember what I said"))
     }
 
@@ -73,7 +73,7 @@ class PhoneBrainTest {
     @Test
     fun `the web is asked the subject, not the question`() {
         assertEquals("president of Kenya", PhoneMind.webQuery("who is the president of Kenya?"))
-        assertEquals("photosynthesis", PhoneMind.webQuery("Jarvis, what is photosynthesis"))
+        assertEquals("photosynthesis", PhoneMind.webQuery("Skye, what is photosynthesis"))
         assertEquals("davis", PhoneMind.messageQuery("what did Davis say in the group?"))
     }
 

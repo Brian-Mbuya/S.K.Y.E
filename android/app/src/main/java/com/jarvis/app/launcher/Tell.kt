@@ -25,8 +25,8 @@ data class TellLine(val kind: String, val detail: String) {
             // What the bar reads first (2026-10-11): said before Enter, so he sees Jarvis understood.
             com.jarvis.app.capture.Bar.read(line, java.time.LocalDate.now())?.let { i ->
                 return when (i) {
-                    is com.jarvis.app.capture.Bar.Intent.Hello -> TellLine("HELLO", "Jarvis answers")
-                    is com.jarvis.app.capture.Bar.Intent.Lookup -> TellLine("LOOK UP", "Jarvis searches the web for “${i.query}”")
+                    is com.jarvis.app.capture.Bar.Intent.Hello -> TellLine("HELLO", "Skye answers")
+                    is com.jarvis.app.capture.Bar.Intent.Lookup -> TellLine("LOOK UP", "Skye searches the web for “${i.query}”")
                     is com.jarvis.app.capture.Bar.Intent.SaysPlace -> TellLine(if (i.going) "ON MY WAY" else "I'M HERE", i.place.lowercase().replace('_', ' '))
                     is com.jarvis.app.capture.Bar.Intent.Repeat -> TellLine(if (i.wake) "ALARM" else "REPEAT", "${com.jarvis.app.capture.Bar.days(i.days)} · %02d:%02d · “${i.title}”".format(i.at.hour, i.at.minute))
                     is com.jarvis.app.capture.Bar.Intent.AlarmMove -> TellLine("ALARM", "move to %02d:%02d".format(i.at.hour, i.at.minute))
@@ -40,7 +40,7 @@ data class TellLine(val kind: String, val detail: String) {
             edit(line)?.let { return it }
             // A question goes to the brain on the phone (2026-10-08): the row says so, not "TASK".
             val asking = line.endsWith("?") || line.split(Regex("""\s+""")).size >= 4
-            if (com.jarvis.app.ai.Ask.isForBrain(line, parse) && (!appsMatched || asking)) return TellLine("ASK", "“$line” — Jarvis works it out")
+            if (com.jarvis.app.ai.Ask.isForBrain(line, parse) && (!appsMatched || asking)) return TellLine("ASK", "“$line” — Skye works it out")
             val p = parse ?: return null
             // An errand waits for a place or a window (2026-10-12: "buy bread when I'm in town" said TASK, then saved an errand).
             if (p.kind == CaptureKind.TASK || p.kind == CaptureKind.REMINDER && p.time == null) {

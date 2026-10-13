@@ -73,7 +73,7 @@ object CommandMenu {
 @Composable
 internal fun CommandList(onPick: (String) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 6.dp)) {
-        Text("TELL JARVIS", fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Accent)
+        Text("TELL SKYE", fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Accent)
         Spacer(Modifier.height(8.dp))
         CommandMenu.ITEMS.forEach { item ->
             Row(

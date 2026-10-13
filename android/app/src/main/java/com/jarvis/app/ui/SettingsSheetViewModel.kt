@@ -327,7 +327,7 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
         viewModelScope.launch {
             val found = com.jarvis.app.places.MapLinkResolver.resolve(link)
             if (found == null) {
-                _state.update { it.copy(note = "No position in that link — share the place itself from Maps (Share → Jarvis) or paste its full link.") }
+                _state.update { it.copy(note = "No position in that link — share the place itself from Maps (Share → Skye) or paste its full link.") }
                 return@launch
             }
             val label = name.trim().ifBlank { found.name ?: "Place" }.take(40)

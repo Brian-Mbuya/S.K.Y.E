@@ -103,7 +103,7 @@ object AttentionModel {
         val base = baseState(i)
         // Two or more dismissals in the last hour: he is saying "not now". One step more careful.
         if (i.recentDismissals >= DISMISSALS_TO_BACK_OFF && base.value.ordinal > AttentionState.MILDLY_OCCUPIED.ordinal && base.value != AttentionState.EXPECTING_INTERACTION) {
-            return base.copy(value = AttentionState.MILDLY_OCCUPIED, why = base.why + "dismissed ${i.recentDismissals} of Jarvis's notifications in the last hour")
+            return base.copy(value = AttentionState.MILDLY_OCCUPIED, why = base.why + "dismissed ${i.recentDismissals} of Skye's notifications in the last hour")
         }
         return base
     }
@@ -113,7 +113,7 @@ object AttentionModel {
         val touchedJarvis = i.lastJarvisTouchAt?.let { i.nowMs - it in 0..EXPECTING_WINDOW_MS } == true
         val focus = if (i.screenOn == true) focusOf(i.device.foregroundApp) else AppFocus.NONE
         if (i.screenOn == true && (focus == AppFocus.JARVIS || touchedJarvis)) {
-            return Assessed(AttentionState.EXPECTING_INTERACTION, 0.9, Provenance.OBSERVED, listOf(if (focus == AppFocus.JARVIS) "Jarvis is open" else "just answered Jarvis"))
+            return Assessed(AttentionState.EXPECTING_INTERACTION, 0.9, Provenance.OBSERVED, listOf(if (focus == AppFocus.JARVIS) "Skye is open" else "just answered Skye"))
         }
         if (a.activity.value == Activity.TRAVELLING || a.movement.value == Movement.VEHICLE || a.movement.value == Movement.WALKING) {
             val src = if (a.activity.value == Activity.TRAVELLING) a.activity else a.movement

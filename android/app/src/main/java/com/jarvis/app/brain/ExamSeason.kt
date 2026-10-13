@@ -11,7 +11,8 @@ import java.time.temporal.ChronoUnit
  */
 object ExamSeason {
     val CATS_FROM: LocalDate = LocalDate.of(2026, 11, 1)
-    val FINALS_FROM: LocalDate = LocalDate.of(2026, 12, 1)
+    // "exams usually start on the 9th of December" (Brian, 2026-10-13).
+    val FINALS_FROM: LocalDate = LocalDate.of(2026, 12, 9)
     val FINALS_UNTIL: LocalDate = LocalDate.of(2026, 12, 23)
 
     /** The run-up starts four weeks before the CATs. */

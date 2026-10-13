@@ -92,7 +92,7 @@ class Reasoning(
         // 3) A provider reads what the boundary lets it, and answers in the contract.
         val ctx = context.context(grant) ?: return TurnResult(p.name, Decision.Refuse("The context was refused at the boundary."))
         val raw = runCatching { p.decide(ReasoningRequest(utterance, ctx, registry.tools(), untrusted)) }.getOrNull()
-        val decision = raw?.let { Decisions.fromJson(it, registry) } ?: Decision.Refuse("No answer Jarvis could read.")
+        val decision = raw?.let { Decisions.fromJson(it, registry) } ?: Decision.Refuse("No answer Skye could read.")
         val origin = Origin(Actor.MODEL, untrusted)
         val results =
             when (decision) {

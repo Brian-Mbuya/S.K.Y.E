@@ -12,13 +12,13 @@ import com.jarvis.app.capture.CaptureKind
 object Ask {
     private val QUESTION_START =
         Regex(
-            """^(what|what's|whats|when|where|who|whom|whose|why|how|which|should|shall|can|could|would|will|do|does|did|is|are|am|was|were|have|has|tell me|explain|help|summari[sz]e|plan|optimi[sz]e|organi[sz]e|suggest|give me|show me|catch me up|any|jarvis|hey jarvis|ok jarvis|nisaidie|ni nini|niko na)\b""",
+            """^(what|what's|whats|when|where|who|whom|whose|why|how|which|should|shall|can|could|would|will|do|does|did|is|are|am|was|were|have|has|tell me|explain|help|summari[sz]e|plan|optimi[sz]e|organi[sz]e|suggest|give me|show me|catch me up|any|jarvis|hey jarvis|ok jarvis|skye|hey skye|ok skye|nisaidie|ni nini|niko na)\b""",
             RegexOption.IGNORE_CASE,
         )
     private val WHY_START = Regex("""^(why|how come)\b""", RegexOption.IGNORE_CASE)
     /** "Am I free tomorrow at 2", "do I have class at 10": asking about a time, never setting one (2026-10-12). */
     private val YES_NO = Regex("""^(am i|are we|is there|is it|is my|do i|did i|have i|will i|can i make|should i)\b""", RegexOption.IGNORE_CASE)
-    private val REMEMBER =Regex("""^(?:jarvis[, ]+)?(?:please\s+)?remember(?:\s+that)?\s+(.{3,200})$""", RegexOption.IGNORE_CASE)
+    private val REMEMBER =Regex("""^(?:(?:jarvis|skye)[, ]+)?(?:please\s+)?remember(?:\s+that)?\s+(.{3,200})$""", RegexOption.IGNORE_CASE)
 
     /** "remember that I don't gym on Fridays" → "I don't gym on Fridays"; null for anything else. */
     fun remember(text: String): String? = REMEMBER.find(text.trim())?.groupValues?.get(1)?.trim()?.removeSuffix(".")

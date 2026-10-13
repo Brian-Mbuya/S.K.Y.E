@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Jarvis</string>
+    <string name="app_name">Skye</string>
     <string name="widget_description">What is next, and what it asks of you</string>
     <string name="shortcut_next">"What's next"</string>
-    <string name="shortcut_tell">Tell Jarvis</string>
-    <string name="tile_label">Jarvis</string>
-    <string name="hands_description">Lets Jarvis press, type, scroll and read the screen when you ask him to (“go back”, “tap send”, “read the screen”). He does nothing on his own, and nothing on the screen is kept or sent anywhere.</string>
+    <string name="shortcut_tell">Tell Skye</string>
+    <string name="tile_label">Skye</string>
+    <string name="hands_description">Lets Skye press, type, scroll and read the screen when you ask (“go back”, “tap send”, “read the screen”). Skye does nothing on its own, and nothing on the screen is kept or sent anywhere.</string>
 </resources>

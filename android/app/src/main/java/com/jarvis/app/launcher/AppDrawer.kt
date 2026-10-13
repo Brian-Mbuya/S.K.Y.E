@@ -265,7 +265,7 @@ private fun TellRow(tell: TellLine, enterTells: Boolean, onTell: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("JARVIS · ${tell.kind}", fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 1.8.sp, color = JarvisColors.Accent)
+            Text("SKYE · ${tell.kind}", fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 1.8.sp, color = JarvisColors.Accent)
             Text(tell.detail, fontSize = 14.sp, lineHeight = 19.sp, color = JarvisColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
         }
         Text(if (enterTells) "ENTER" else "TELL", fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = JarvisColors.AccentHot, modifier = Modifier.padding(start = 10.dp))
