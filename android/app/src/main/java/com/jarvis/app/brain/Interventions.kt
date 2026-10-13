@@ -27,6 +27,13 @@ enum class InterventionAction(val label: String, val response: String) {
     ADJUST("Adjust", "adjusted"),
     KEEP("Keep", "kept"),
     UNDO("Undo", "undone"),
+    // Why he is home (HomeWhy, 2026-10-13).
+    GAMING("Gaming", "gaming"),
+    UNWELL("Not well", "unwell"),
+    RESTING("Resting", "resting"),
+    STUDYING("Studying", "studying"),
+    BUSY("Busy", "busy"),
+    STAYING_IN("Staying in", "staying_in"),
 }
 
 /**

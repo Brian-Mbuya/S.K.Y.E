@@ -59,6 +59,8 @@ object DayOptimizer {
         val lastGym: LocalDate? = null,
         /** What his takes and declines taught ([OfferLearning], M3). */
         val learned: OfferLearning.Model = OfferLearning.Model.EMPTY,
+        /** Why he is home today, when he said ([HomeWhy]): unwell clears the offers, gaming holds them a while. */
+        val homeWhy: HomeWhy.Answer? = null,
     )
 
     fun suggest(ctx: JarvisContext, windows: List<Advisor.Window> = Advisor.freeWindows(ctx), extra: Inputs = Inputs()): List<Suggestion> {
@@ -206,6 +208,7 @@ object DayOptimizer {
         for (raw in candidates.sortedByDescending { it.score }) {
             val id = "${raw.kind}:${raw.tag ?: raw.title}:${now.toLocalDate()}"
             if (id in extra.decided) continue
+            if (HomeWhy.holds(extra.homeWhy, raw.kind, now.toInstant().toEpochMilli())) continue
             val learnedHour = extra.learned.preferredHour(raw.kind, dayType)?.takeIf { raw.preferredHour == null || raw.kind == "gym" || raw.kind == "walk" }
             val c = if (learnedHour != null) raw.copy(preferredHour = learnedHour, afterHour = null, why = listOf(raw.why, "the time you usually take it").filter { it.isNotBlank() }.joinToString(" · ")) else raw
             val slot = place(c, free, taken, ctx.place) ?: continue

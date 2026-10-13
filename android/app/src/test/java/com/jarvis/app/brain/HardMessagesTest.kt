@@ -91,6 +91,10 @@ class HardMessagesTest {
         assertNull(ChatRead.requestForHim(direct("Davis", "Can you believe this weather?"), him))
         assertNull(ChatRead.requestForHim(direct("You", "can you call me later"), him))
         assertNull(ChatRead.requestForHim(MessageReader.Line("EB1/CS/23", "Kevin", "can you send me the notes", at, group = true), him))
+        // A long message is its ask, and who asked is never cut off (2026-10-13: "… node.js Can" was a task).
+        val long = "Hi ... I'm finding out that we are supposed to run a set up file and there's also something about node.js. @Brian can you help me set it up?"
+        val task = ChatRead.requestForHim(MessageReader.Line("COSC 434 GROUP WORK", "Davis", long, at, group = true), him)!!
+        assertTrue(task, task.contains("help me set it up") && task.endsWith("— Davis") && !task.contains("finding out"))
     }
 
     @Test

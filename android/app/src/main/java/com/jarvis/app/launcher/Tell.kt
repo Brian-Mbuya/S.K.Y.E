@@ -60,6 +60,8 @@ data class TellLine(val kind: String, val detail: String) {
                 }
             // A sweep is refused on Enter: the row says so before he presses it.
             if (p.kind == CaptureKind.REMOVE && com.jarvis.app.capture.CaptureViewModel.SWEEP.containsMatchIn(p.title.lowercase())) return TellLine("REMOVE", "not everything at once — name the one")
+            // "pack for Nairobi: charger, ID, shirts" is one task with a checklist (2026-10-13).
+            if (p.kind == CaptureKind.TASK) com.jarvis.app.capture.Checklists.parse(line)?.let { (t, items) -> return TellLine("CHECKLIST", "“$t” · ${items.size} items: ${items.take(3).joinToString(", ")}${if (items.size > 3) "…" else ""}") }
             val clock = p.time?.let { "%02d:%02d".format(it.hour, it.minute) }
             val title = p.title.ifBlank { line }
             return TellLine(kind, (listOfNotNull(p.unitCode, p.dayLabel, clock) + "“$title”").joinToString(" · "))

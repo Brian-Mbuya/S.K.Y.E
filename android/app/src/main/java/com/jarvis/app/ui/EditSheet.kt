@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
@@ -19,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
@@ -64,6 +66,10 @@ class EditActions(
     val notDoing: (Row, String) -> Unit = { _, _ -> },
     val remindAt: (Row, LocalTime) -> Unit = { _, _ -> },
     val deleteTask: (Row) -> Unit = {},
+    /** A task's checklist ([com.jarvis.app.capture.Checklists]): its items, a tick, a new item. */
+    val checklist: (Row) -> List<com.jarvis.app.capture.Checklists.Item> = { emptyList() },
+    val tickItem: (Row, Int) -> Unit = { _, _ -> },
+    val addItem: (Row, String) -> Unit = { _, _ -> },
 )
 
 /**
@@ -143,6 +149,39 @@ fun EditSheet(row: Row, kind: EditKind, actions: EditActions, onClose: () -> Uni
                         Row { SheetChip("Not today") { actions.notToday(row); onClose() } }
                     }
                     EditKind.TASK -> {
+                        // Its checklist (2026-10-13, "add a checklist option"): tap an item to tick it; add one below.
+                        var items by remember(row.id) { mutableStateOf(actions.checklist(row)) }
+                        var newItem by remember(row.id) { mutableStateOf("") }
+                        items.forEachIndexed { i, item ->
+                            Text(
+                                (if (item.done) "☑  " else "☐  ") + item.text,
+                                fontSize = 14.sp,
+                                color = if (item.done) JarvisColors.TextMuted else JarvisColors.Text,
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    actions.tickItem(row, i)
+                                    items = actions.checklist(row)
+                                }.padding(vertical = 6.dp),
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            BasicTextField(
+                                value = newItem,
+                                onValueChange = { newItem = it },
+                                singleLine = true,
+                                textStyle = TextStyle(color = JarvisColors.Text, fontSize = 14.sp, fontFamily = JarvisType.Words),
+                                cursorBrush = SolidColor(JarvisColors.Accent),
+                                decorationBox = { inner -> if (newItem.isEmpty()) Text(if (items.isEmpty()) "Add a checklist item" else "Add an item", fontSize = 14.sp, color = JarvisColors.TextFaint); inner() },
+                                modifier = Modifier.weight(1f).clip(RoundedCornerShape(4.dp)).border(1.dp, JarvisColors.Hairline, RoundedCornerShape(4.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            SheetChip("Add") {
+                                if (newItem.isNotBlank()) {
+                                    actions.addItem(row, newItem)
+                                    newItem = ""
+                                    items = actions.checklist(row)
+                                }
+                            }
+                        }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             SheetChip("Done ✓", on = true) { actions.done(row); onClose() }
                             SheetChip("Remind me at…") { pickTime { t -> actions.remindAt(row, t); onClose() } }

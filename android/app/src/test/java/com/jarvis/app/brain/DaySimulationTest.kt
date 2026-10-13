@@ -58,7 +58,15 @@ class DaySimulationTest {
         val reminders: List<Pair<String, String>> = emptyList(),
         /** He takes the first offer to go here, after 09:00. */
         val takes: String? = null,
+        /** An hour after taking it, he says "not today" to it (2026-10-13: "not today doesn't work"). */
+        val dropsTaken: Boolean = false,
     )
+
+    @Test
+    fun `tuesday - he takes the library, then says not today to it`() =
+        simulate(
+            Day("tuesday-not-today", LocalDate.of(2026, 10, 13), listOf("00:00" to "HOME"), takes = "LIBRARY", dropsTaken = true),
+        )
 
     @Test
     fun `friday - home, the library from 12-11, home - with a morning drizzle reading that goes stale`() =
@@ -168,6 +176,8 @@ class DaySimulationTest {
         var last: String? = null
         var changedAt: Long? = null
         var took = false
+        var tookAt: ZonedDateTime? = null
+        var droppedKey: String? = null
         while (!t.isAfter(at("23:45"))) {
             val nowMs = t.toInstant().toEpochMilli()
             val place = placeAt(t)
@@ -187,6 +197,17 @@ class DaySimulationTest {
                 ctx.suggestions.firstOrNull { it.place == day.takes }?.let { s ->
                     DayOptimizer.take(app, s)
                     took = true
+                    tookAt = t
+                }
+            }
+            // 0. "Not today" on what he took takes it off the day, and it stays off.
+            if (day.dropsTaken && tookAt != null) {
+                val pick = ctx.routineToday.firstOrNull { it.key.startsWith("pick:") }
+                if (droppedKey == null && pick != null && !t.isBefore(tookAt!!.plusHours(1))) {
+                    com.jarvis.app.capture.NotToday.add(app, day.date, pick.key)
+                    droppedKey = pick.key
+                } else if (droppedKey != null && ctx.routineToday.any { it.key == droppedKey }) {
+                    breaches += "$clock \"$droppedKey\" is still on the day after \"not today\""
                 }
             }
 

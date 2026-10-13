@@ -135,6 +135,19 @@ class InterventionReceiver : BroadcastReceiver() {
                 SensorWorker.enqueue(app)
                 return
             }
+            // Why he is home (HomeWhy): kept, so the day bends to it and the next guess learns from it.
+            if (id.startsWith("home-why:")) {
+                com.jarvis.app.brain.HomeWhy.Reason.of(response)?.let { reason ->
+                    val nowZ = java.time.ZonedDateTime.now()
+                    val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+                    com.jarvis.app.brain.HomeWhy.record(app, reason, nowZ, com.jarvis.app.brain.OfferLearning.dayType(nowZ.toLocalDate(), slots))
+                    EventLog.record(db, EventType.RHYTHM_ADJUST, id, mapOf("home_why" to reason.name), outcome = reason.action.response, at = now)
+                }
+                runCatching { db.interventionDao().respond(id, response, now) }
+                InterventionNotifier.cancel(app, id)
+                SensorWorker.enqueue(app)
+                return
+            }
             // A use for the free time: Take it puts it in his day (with a ring at its start), Not now drops it for today.
             if (id.startsWith("suggest:")) {
                 val sid = id.removePrefix("suggest:")
