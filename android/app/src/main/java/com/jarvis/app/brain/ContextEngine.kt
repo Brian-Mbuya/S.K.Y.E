@@ -285,9 +285,14 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         // Revision aims at the nearest dated assessment; with none near, at the coursework open
         // (2026-09-29: two CATs in progress, no dates, and the block said just "Revision").
         val aimed = revisionFocus(com.deadlines, today) ?: CourseworkBook.focus(com.coursework, now.toLocalDateTime())
-        val focus = aimed ?: ExamSeason.revisionFocus(today, com.slots)
+        // In the run-up, revision aims at the unit his December plan picks for the day (StudyPlan, 2026-10-13); the
+        // next class's unit only when the plan has nothing.
+        val studyHistory = runCatching { StudyPlan.history(appContext) }.getOrDefault(emptyList())
+        val studyUnits = studyUnits(com.slots)
+        fun planned(d: LocalDate): String? = StudyPlan.pick(studyUnits, studyHistory, d, count = 1).firstOrNull()?.let { StudyPlan.focus(it, studyHistory, d) }
+        val focus = aimed ?: planned(today) ?: ExamSeason.revisionFocus(today, com.slots)
         // The season's "next class" focus is per day; a deadline's or coursework's is the same every day.
-        val focusOn: ((LocalDate) -> String?)? = if (aimed == null) { d -> ExamSeason.revisionFocus(d, com.slots) } else null
+        val focusOn: ((LocalDate) -> String?)? = if (aimed == null) { d -> planned(d) ?: ExamSeason.revisionFocus(d, com.slots) } else null
         val assessmentsAhead = assessmentsAhead(com.deadlines, today)
         val busyByDay = busyByDay(com.reminders, inputs.calendar, now)
         // How revision really goes, from the days already judged (§5.5): when he actually
@@ -402,6 +407,10 @@ class ContextEngine(private val container: AppContainer, private val appContext:
      * Every assessment ahead, for revision to aim at per day (2026-09-23: revision sat on the
      * 09:00 "online class" and read "(cat tomorrow)" on the CAT's own day).
      */
+    /** His units from the timetable (not a chat's events or his weekly blocks), for the December plan. */
+    private fun studyUnits(slots: List<com.jarvis.app.data.local.CachedSlot>): List<String> =
+        slots.filterNot { it.id.startsWith("event:") || it.id.startsWith("weekly:") }.map { it.courseCode.uppercase() }.filter { Regex("""^[A-Z]{3,4} \d{3}$""").matches(it) }.distinct().sorted()
+
     private fun assessmentsAhead(deadlines: List<CachedAssessment>, today: LocalDate): List<Pair<java.time.LocalDateTime, String>> =
         deadlines.mapNotNull { d ->
             val date = runCatching { LocalDate.parse(d.assessmentDate) }.getOrNull() ?: return@mapNotNull null
@@ -1015,6 +1024,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                     extra = DayOptimizer.Inputs(
                         steps = ctx.watch.stepsToday, rainNext3h = weather?.rainNext3h, errands = errands, decided = decided, homeSince = ctx.homeSince, lastGym = lastGym, learned = learned,
                         homeWhy = runCatching { HomeWhy.today(HomeWhy.answers(appContext), now.toLocalDate()) }.getOrNull(),
+                        studyUnits = runCatching { StudyPlan.pick(studyUnits(ctx.slots), StudyPlan.history(appContext), now.toLocalDate()) }.getOrDefault(emptyList()),
                     ),
                 )
             }.getOrDefault(emptyList())
