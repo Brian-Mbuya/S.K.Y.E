@@ -64,15 +64,16 @@ class BrianSaturdayTest {
 
     @Test
     fun `half an hour at the gym is a gym day, ticked or not, and is said once`() {
-        assertEquals(setOf(saturday), GymConfirm.visitDays(today, zone, ms(13, 0)))
+        val pulse = listOf(11 * 60 + 30 to 142, 11 * 60 + 35 to 151, 9 * 60 to 70)
+        assertEquals(setOf(saturday), GymConfirm.visitDays(today, zone, ms(13, 0), { pulse }, 80))
         // Passing it is not a visit.
-        assertTrue(GymConfirm.visitDays(listOf(change("GYM", 14, 37), change("CAMPUS", 14, 38)), zone, ms(15, 0)).isEmpty())
-        val (arrived, left) = GymConfirm.visitToday(today, ms(13, 0))!!
-        val n = BodySense.gymLogged(at(13, 0), arrived, left, listOf(11 * 60 + 30 to 142, 11 * 60 + 35 to 151, 9 * 60 to 70))
+        assertTrue(GymConfirm.visitDays(listOf(change("GYM", 14, 37), change("CAMPUS", 14, 38)), zone, ms(15, 0), { pulse }, 80).isEmpty())
+        val (arrived, left) = GymConfirm.visitToday(today, ms(13, 0), zone, pulse, 80)!!
+        val n = BodySense.gymLogged(at(13, 0), arrived, left, pulse)
         assertEquals("Gym done — 36 min", n.title)
         assertEquals("11:22–11:58 · pulse up to 151 · counted for today.", n.body)
         // Still there: said as it goes.
-        val still = GymConfirm.visitToday(listOf(change("GYM", 11, 22)), ms(11, 50))!!
+        val still = GymConfirm.visitToday(listOf(change("GYM", 11, 22)), ms(11, 50), zone, pulse, 80)!!
         assertNull(still.second)
     }
 

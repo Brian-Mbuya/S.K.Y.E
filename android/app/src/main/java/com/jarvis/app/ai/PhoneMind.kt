@@ -27,8 +27,10 @@ class PhoneMind(private val app: JarvisApp) : ReasoningProvider {
         // what was printed, and a model asked about today's news invents it.
         if (NewsBook.ASKS.containsMatchIn(request.utterance) && !PERSONAL_DAY.containsMatchIn(request.utterance)) {
             val topic = NewsBook.topic(request.utterance)
-            val got = runCatching { NewsBook.items(app, topic) }.getOrNull()
-            val text = NewsBook.answer(got?.first.orEmpty(), got?.second ?: 0L, topic, System.currentTimeMillis())
+            // Plain "what's the news": this morning's brief, picked by what his chats talk about (2026-10-13).
+            val brief = if (topic == null) runCatching { NewsBrief.today(app, java.time.LocalDate.now()) }.getOrNull() else null
+            val got = if (brief != null) null else runCatching { NewsBook.items(app, topic) }.getOrNull()
+            val text = brief?.let { NewsBrief.said(it) } ?: NewsBook.answer(got?.first.orEmpty(), got?.second ?: 0L, topic, System.currentTimeMillis())
             runCatching { c.notebook.log(Exchange(started, request.utterance, text.take(600), "news", System.currentTimeMillis() - started)) }
             return Decisions.toJson(Decision.Respond(text.take(Decisions.MAX_TEXT)))
         }

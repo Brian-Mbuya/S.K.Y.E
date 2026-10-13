@@ -126,6 +126,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         runCatching { com.jarvis.app.ai.WeatherBook.fresh(applicationContext, ctx.fix?.lat, ctx.fix?.lon) }
         // The news on the lecturers' strike, every two hours when online: a class heads-up says it (NewsBook).
         runCatching { com.jarvis.app.ai.NewsBook.refreshStrike(applicationContext, nowMs) }
+        // The morning's news, picked by what his chats talk about: once a morning, kept for the day (NewsBrief).
+        runCatching { com.jarvis.app.ai.NewsBrief.refresh(applicationContext, container.messages, zoned) }
         // Fences round the places an errand waits on, so a short stop there still wakes the brain.
         runCatching {
             val errands = container.database.errandDao().open().filter { it.doneAt == null }

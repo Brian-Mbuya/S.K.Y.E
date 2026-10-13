@@ -45,6 +45,9 @@ object Advisor {
             busy += at to at.plusMinutes(com.jarvis.app.brain.MeetingLength.minutes(r.title, r.body))
         }
         ctx.situation?.commitment?.let { busy += it.start to it.end }
+        // At the library or Hillside he is studying: the next hour is his sitting, not free time (2026-10-13). Read
+        // again each tick, so it lasts as long as he stays.
+        if (com.jarvis.app.brain.StudyPlaces.isStudy(ctx.place)) busy += now to now.plusMinutes(60)
         val out = mutableListOf<Window>()
         var cursor = now
         for ((s, e) in busy.filter { it.second.isAfter(now) && it.first.isBefore(end) }.sortedBy { it.first }) {

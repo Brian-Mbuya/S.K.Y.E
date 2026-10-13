@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 
 _NEXT_Q = re.compile(
-    r"^\s*(?:jarvis[, ]+)?(?:what'?s|whats|what is)\s+next\b"
+    r"^\s*(?:(?:jarvis|skye)[, ]+)?(?:what'?s|whats|what is)\s+next\b"
     r"|^\s*what now\b|^\s*what do i have next\b",
     re.I,
 )
@@ -50,12 +50,14 @@ def fixed_answer(text: str, nxt: str) -> str | None:
     return None
 
 
-_REMIND = re.compile(r"^\s*(?:jarvis[, ]+)?(?:please\s+)?remind me(?: to)?\s+(?P<what>.+)$", re.I)
+_REMIND = re.compile(
+    r"^\s*(?:(?:jarvis|skye)[, ]+)?(?:please\s+)?remind me(?: to)?\s+(?P<what>.+)$", re.I
+)
 _TASK = re.compile(
-    r"^\s*(?:jarvis[, ]+)?(?:please\s+)?add (?:a )?task(?: to)?\s+(?P<what>.+)$", re.I
+    r"^\s*(?:(?:jarvis|skye)[, ]+)?(?:please\s+)?add (?:a )?task(?: to)?\s+(?P<what>.+)$", re.I
 )
 _REMEMBER = re.compile(
-    r"^\s*(?:jarvis[, ]+)?(?:please\s+)?remember(?: that)?\s+(?P<what>.+)$", re.I
+    r"^\s*(?:(?:jarvis|skye)[, ]+)?(?:please\s+)?remember(?: that)?\s+(?P<what>.+)$", re.I
 )
 _WHEN_WORDS = re.compile(
     r"\s+(?:(?:at|on|by|this|next)\s+)?(?:\d{1,2}(?::\d{2})?\s*(?:am|pm)?|\d{1,2}:\d{2}|"

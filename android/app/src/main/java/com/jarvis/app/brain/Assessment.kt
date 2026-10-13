@@ -227,8 +227,11 @@ object Assessor {
             return Assessed(Activity.TRAVELLING, movement.confidence, Provenance.INFERRED, movement.why)
         }
         if (sleep.value == SleepState.ASLEEP) return Assessed(Activity.SLEEPING, sleep.confidence, Provenance.INFERRED, sleep.why)
-        if (p.revisionLive && (StudyPlaces.isStudy(p.place) || (p.place != null && p.place.uppercase() in ScheduleEngine.ON_CAMPUS))) {
-            return Assessed(Activity.STUDYING, 0.6, Provenance.INFERRED, listOf("revision window, at ${p.place?.lowercase()}"))
+        if (StudyPlaces.isStudy(p.place)) {
+            return Assessed(Activity.STUDYING, 0.65, Provenance.INFERRED, listOf("at ${StudyPlaces.said(p.place!!)}, one of his study places"))
+        }
+        if (p.revisionLive && p.place != null && p.place.uppercase() in ScheduleEngine.ON_CAMPUS) {
+            return Assessed(Activity.STUDYING, 0.6, Provenance.INFERRED, listOf("revision window, at ${p.place.lowercase()}"))
         }
         if (sleep.value == SleepState.SLEEP_CANDIDATE) return Assessed(Activity.RESTING, sleep.confidence, Provenance.INFERRED, sleep.why)
         if ((p.place == "HOME" || p.place == "HOSTEL")) {

@@ -48,7 +48,7 @@ class SimulationTest {
         assertFalse("a laundry reminder must not interrupt a commute", Interruptions.ok(reminder(), commute))
 
         // 10:20 — gym block, heart rate up: exercise auto-confirmed → no nag, and unrelated reminders wait.
-        val gymActive = GymConfirm.active("HOME", latestHr = 132, hrAt = ago(at(10, 20), 3).let { it }, stepsInWindow = null, now = at(10, 20).toInstant().toEpochMilli())
+        val gymActive = GymConfirm.active("GYM", latestHr = 132, hrAt = ago(at(10, 20), 3).let { it }, stepsInWindow = null, now = at(10, 20).toInstant().toEpochMilli())
         assertTrue("HR up in the gym window confirms the session", gymActive)
         val gym = Assessor.assess(perceive(at(10, 20), "GYM", gymActive = true, gymConfirmed = true))
         assertEquals(Activity.EXERCISING, gym.activity.value)

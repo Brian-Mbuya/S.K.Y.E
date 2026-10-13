@@ -105,6 +105,9 @@ object SituationReader {
                 commitment != null -> "${commitment.name} is on (${clock(commitment.start)}–${clock(commitment.end)})"
                 stillThere -> "still at ${justEnded!!.name.lowercase()} after it ended at ${clock(justEnded.end)}"
                 gymLive -> "the gym session is still going"
+                // His two study places are for studying (2026-10-13, Brian: "didn't i say hillside and library were for
+                // studying so why did it say that i was free").
+                fresh && StudyPlaces.isStudy(place) -> "studying at ${StudyPlaces.said(place!!)}"
                 else -> null
             }
         return Situation(now, place, PlaceCapabilities.kindOf(place), placeBasis, age, classState, commitment, justEnded, stillThere, gymLive, occupiedBy)
