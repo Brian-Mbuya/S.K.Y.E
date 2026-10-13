@@ -567,6 +567,28 @@ object MessageIntake {
     // --- the Dell's model, for what the rules could not place ---------------------------------
 
     /**
+     * What the Dell missed while it was off, read now it is back (2026-10-13, Brian: "the p4 is still idle, why, make the
+     * p4 process the data like maybe in intervals cause it won't always be running"). Tonight's three @lewis.dev lines
+     * failed at 21:23 with the Dell down and were never sent again. From the worker, every half hour: the day's lines the
+     * Dell failed on or never answered ([ReadState.dellRetry]), ten at a time, oldest first.
+     */
+    suspend fun dellCatchUp(app: JarvisApp, nowMs: Long = System.currentTimeMillis()): Int {
+        if (!com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) return 0
+        val container = app.container
+        val db = container.database
+        val due = container.messages.since(nowMs - com.jarvis.app.ai.ReadState.MAX_AGE_MS).filter { com.jarvis.app.ai.ReadState.dellRetry(it, nowMs) }.take(10)
+        if (due.isEmpty()) return 0
+        val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+        val courses = runCatching { db.academicDao().courses() }.getOrDefault(emptyList())
+        val units = (courses.map { it.code } + slots.map { it.courseCode }).map { it.uppercase(Locale.ROOT) }.toSet()
+        for (h in due) {
+            val history = container.messages.conversation(h.convo, h.at - HISTORY_MS).filter { it.at < h.at }.map { MessageReader.Line(it.convoTitle, it.sender, it.text, it.at, it.group) }
+            runCatching { askModel(app, h, history, slots, units) }
+        }
+        return due.size
+    }
+
+    /**
      * Ask the Dell's model to read one line with its conversation, once. The
      * answer lands as what the rules would have made — a confirmation noted,
      * an event or a change proposed (one tap to accept), a task — and the

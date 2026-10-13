@@ -1674,4 +1674,7 @@ fun editActions(vm: HomeViewModel): EditActions =
         checklist = { vm.checklist(it) },
         tickItem = { row, i -> vm.tickItem(row, i) },
         addItem = { row, text -> vm.addItem(row, text) },
+        saveTask = { row, title, date, time, notes -> vm.editTask(row, title, date, time, notes) },
+        taskDue = { vm.taskDue(it) },
+        taskNotes = { vm.taskNotes(it) },
     )

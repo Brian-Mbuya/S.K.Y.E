@@ -61,9 +61,10 @@ object Nightly {
         chats: Map<String, Int>,
         facts: Learner.Facts,
         open: List<String>,
+        untilMs: Long? = null,
     ): ReflectIn {
         val from = day.atStartOfDay(zone).toInstant().toEpochMilli()
-        val to = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val to = untilMs ?: day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
         val stays =
             Learner.stays(changes, to).mapNotNull { s -> Learner.Stay(s.place, maxOf(s.from, from), minOf(s.to, to)).takeIf { it.to - it.from >= STAY_MINUTES * 60_000L } }
         fun clock(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).format(HM)
@@ -112,49 +113,65 @@ object Nightly {
         runCatching { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("read", null)?.let { json.decodeFromString(Read.serializer(), it) } }.getOrNull()
 
     /** The P4's guess for one of Skye's questions, from the last night's read. */
-    fun guessFor(context: Context, questionId: String): ReflectProposal? = keyOf(questionId)?.let { k -> read(context)?.proposals?.firstOrNull { it.key == k } }
+    fun guessFor(context: Context, questionId: String): ReflectProposal? =
+        keyOf(questionId)?.let { k -> listOfNotNull(soFar(context), read(context)).flatMap { it.proposals }.firstOrNull { it.key == k } }
 
     /** How long between tries when the Dell is off. */
     private const val RETRY_MS = 30 * 60_000L
 
+    /** How often his day so far goes to the P4 while the Dell is up. */
+    private const val SO_FAR_MS = 3 * 60 * 60_000L
+
     /**
-     * From the worker: once a morning (04:00–12:00), yesterday to the P4. Offline or the model off, it tries again in
-     * half an hour; a read is kept for the day it is about.
+     * From the worker. The P4 works in intervals, whenever the Dell is up (2026-10-13, Brian: "make the p4 process the
+     * data like maybe in intervals cause it won't always be running"): yesterday once a morning (04:00–12:00), kept for
+     * the morning card; and his day so far every three hours (08:00–23:00), whose guesses join Skye's questions at
+     * once. Offline or the model off, it tries again in half an hour.
      */
     suspend fun run(app: JarvisApp, now: ZonedDateTime, slots: List<com.jarvis.app.data.local.CachedSlot>) {
-        if (now.hour !in 4..11) return
-        val yesterday = now.toLocalDate().minusDays(1)
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (read(app)?.day == yesterday.toString()) return
         val nowMs = now.toInstant().toEpochMilli()
         if (nowMs - prefs.getLong("tried", 0L) < RETRY_MS) return
+        val yesterday = now.toLocalDate().minusDays(1)
+        val (day, key) =
+            when {
+                now.hour in 4..11 && read(app)?.day != yesterday.toString() -> yesterday to "read"
+                now.hour in 8..22 && nowMs - (soFar(app)?.at ?: 0L) >= SO_FAR_MS -> now.toLocalDate() to "today"
+                else -> return
+            }
         prefs.edit().putLong("tried", nowMs).apply()
+        val until = if (key == "read") now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli() else nowMs
+        val out = reflect(app, day, until, now.zone, slots) ?: return
+        prefs.edit().putString(key, json.encodeToString(Read.serializer(), Read(day.toString(), nowMs, out.summary, out.proposals))).apply()
+        Learner.forget()
+    }
+
+    /** His day so far, as the P4 last read it (today only). */
+    fun soFar(context: Context): Read? =
+        runCatching { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("today", null)?.let { json.decodeFromString(Read.serializer(), it) } }
+            .getOrNull()?.takeIf { it.day == LocalDate.now().toString() }
+
+    /** [day] up to [untilMs] to the P4: null when the Dell or its model is away. */
+    private suspend fun reflect(app: JarvisApp, day: LocalDate, untilMs: Long, zone: ZoneId, slots: List<com.jarvis.app.data.local.CachedSlot>): ReflectOut? {
         val c = app.container
-        val token = c.settings.token.first().takeIf { it.isNotBlank() } ?: return
-        val zone = now.zone
-        val from = yesterday.atStartOfDay(zone).toInstant().toEpochMilli()
-        val to = now.toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
-        val changes = runCatching { c.database.eventDao().ofType(EventType.PLACE_CHANGED, from - 86_400_000L) }.getOrDefault(emptyList()).filter { it.at < to }
-        val marks = com.jarvis.app.sensors.Sensors.usageMarksBetween(app, from, to).orEmpty()
+        val token = c.settings.token.first().takeIf { it.isNotBlank() } ?: return null
+        val from = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        val changes = runCatching { c.database.eventDao().ofType(EventType.PLACE_CHANGED, from - 86_400_000L) }.getOrDefault(emptyList()).filter { it.at < untilMs }
+        val marks = com.jarvis.app.sensors.Sensors.usageMarksBetween(app, from, untilMs).orEmpty()
         val bodyLog = com.jarvis.app.sensors.BodyLog
         val steps =
-            runCatching {
-                BodySense.steps(bodyLog.watchSteps(app, yesterday), BodySense.phoneHourly(bodyLog.phoneSamples(app), yesterday, zone))?.total
-            }.getOrNull()
-        val night = runCatching { BodySense.nights(bodyLog.nights(app, "watch"), emptyList(), bodyLog.nights(app, "phone")).lastOrNull { it.date == yesterday } }.getOrNull()
-        val chats = runCatching { c.messages.since(from).filter { it.at < to }.groupingBy { it.convoTitle }.eachCount() }.getOrDefault(emptyMap())
-        val facts = Learner.facts(app)
+            runCatching { BodySense.steps(bodyLog.watchSteps(app, day), BodySense.phoneHourly(bodyLog.phoneSamples(app), day, zone))?.total }.getOrNull()
+        val night = runCatching { BodySense.nights(bodyLog.nights(app, "watch"), emptyList(), bodyLog.nights(app, "phone")).lastOrNull { it.date == day } }.getOrNull()
+        val chats = runCatching { c.messages.since(from).filter { it.at < untilMs }.groupingBy { it.convoTitle }.eachCount() }.getOrDefault(emptyMap())
         val open = Learner.questions(app).mapNotNull { keyOf(it.id) }
         val body =
             digest(
-                yesterday, zone, changes, marks, OfferLearning.dayType(yesterday, slots), steps, bodyLog.restingOn(app, yesterday),
-                BodySense.median(bodyLog.restingBefore(app, yesterday).takeLast(14)), bodyLog.pulse(app, yesterday), night?.minutes, chats, facts, open,
+                day, zone, changes, marks, OfferLearning.dayType(day, slots), steps, bodyLog.restingOn(app, day),
+                BodySense.median(bodyLog.restingBefore(app, day).takeLast(14)), bodyLog.pulse(app, day), night?.minutes, chats, Learner.facts(app), open,
+                untilMs = untilMs,
             )
-        val out: ReflectOut = runCatching { c.api(c.settings.baseUrl.first()).reflect("Bearer $token", body) }.getOrNull() ?: return
-        if (out.why != null && out.summary.isBlank() && out.proposals.isEmpty()) return
-        val read = Read(yesterday.toString(), nowMs, out.summary, out.proposals)
-        prefs.edit().putString("read", json.encodeToString(Read.serializer(), read)).apply()
-        Learner.forget()
+        val out = runCatching { c.api(c.settings.baseUrl.first()).reflect("Bearer $token", body) }.getOrNull() ?: return null
+        return out.takeUnless { it.why != null && it.summary.isBlank() && it.proposals.isEmpty() }
     }
 
     /** The morning card: yesterday, as Skye saw it, once he is up, until noon. */

@@ -9,6 +9,8 @@ import com.jarvis.app.data.remote.ContextEventIn
 import com.jarvis.app.data.remote.ReminderCreate
 import com.jarvis.app.data.remote.ReminderDelete
 import com.jarvis.app.data.remote.TaskCreate
+import com.jarvis.app.data.remote.TaskEdit
+import com.jarvis.app.data.remote.TaskEditOp
 import java.util.UUID
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -122,6 +124,18 @@ class Outbox(
     suspend fun queueTaskSkip(taskId: String) {
         if (taskId.startsWith("local:")) return
         dao.enqueue(OutboxEvent(eventId = UUID.randomUUID().toString(), type = TYPE_TASK_SKIP, payload = taskId, createdAt = System.currentTimeMillis()))
+    }
+
+    /** A task edited on the sheet (2026-10-13): by id, or by its old title while the Dell has not numbered it. */
+    suspend fun queueTaskEdit(taskId: String, oldTitle: String, edit: TaskEdit) {
+        dao.enqueue(
+            OutboxEvent(
+                eventId = UUID.randomUUID().toString(),
+                type = TYPE_TASK_EDIT,
+                payload = json.encodeToString(TaskEditOp.serializer(), TaskEditOp(taskId, oldTitle, edit)),
+                createdAt = System.currentTimeMillis(),
+            )
+        )
     }
 
     /** A task deleted on his word: gone on the Dell too (repair notes M). */
@@ -289,6 +303,13 @@ class Outbox(
                 api.skipTask(auth, event.payload)
                 Delivery.ACCEPTED
             }
+            TYPE_TASK_EDIT -> {
+                val op = json.decodeFromString(TaskEditOp.serializer(), event.payload)
+                // Made on this phone and not numbered yet: the create went first, so find it by its old title.
+                val id = if (op.id.startsWith("local:")) api.listTasks(auth).firstOrNull { it.title == op.matchTitle }?.id else op.id
+                if (id != null) api.editTask(auth, id, op.edit)
+                Delivery.ACCEPTED
+            }
             TYPE_TASK_DELETE -> {
                 val r = api.deleteTask(auth, event.payload)
                 if (r.isSuccessful) Delivery.ACCEPTED else throw retrofit2.HttpException(r)
@@ -315,8 +336,9 @@ class Outbox(
         private const val TYPE_CONTEXT_EVENT = "context_event"
         private const val TYPE_TASK_SKIP = "task_skip"
         private const val TYPE_TASK_DELETE = "task_delete"
+        private const val TYPE_TASK_EDIT = "task_edit"
         private const val CONTEXT_BATCH = 50
-        private val KNOWN = setOf(TYPE_REMINDER_CREATE, TYPE_REMINDER_DELETE, TYPE_TASK_CREATE, TYPE_TASK_COMPLETE, TYPE_ASSESSMENT_CREATE, TYPE_CONTEXT_EVENT, TYPE_TASK_SKIP, TYPE_TASK_DELETE)
+        private val KNOWN = setOf(TYPE_REMINDER_CREATE, TYPE_REMINDER_DELETE, TYPE_TASK_CREATE, TYPE_TASK_COMPLETE, TYPE_ASSESSMENT_CREATE, TYPE_CONTEXT_EVENT, TYPE_TASK_SKIP, TYPE_TASK_DELETE, TYPE_TASK_EDIT)
 
         /**
          * What an HTTP status means for a queued write (2026-10-07). 401/403 is the token —

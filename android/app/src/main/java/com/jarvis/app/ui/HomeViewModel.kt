@@ -1306,6 +1306,53 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /** What the sheet shows for a task: its date, when it has one, and its notes without the "due …" label. */
+    fun taskDue(row: Row): Long? = com.jarvis.app.brain.CheckIns.dueTasks(container.appContext)[row.title]
+
+    fun taskNotes(row: Row): String =
+        row.meta.split(" · ").filterNot { it.startsWith("due ") || Regex("""^\d+/\d+ ticked$""").matches(it) }.joinToString(" · ")
+
+    /**
+     * The task as he edited it on the sheet (2026-10-13, Brian: "why can't i just tap on the task and modify or edit
+     * however i want"): a new name, a day and time or none, notes. Here at once, on the Dell through the outbox; its
+     * checklist and its "done?" check-in follow the new name.
+     */
+    fun editTask(row: Row, title: String, date: java.time.LocalDate?, time: java.time.LocalTime?, notes: String) {
+        val id = row.taskId ?: row.id
+        val old = row.title
+        val name = title.trim().ifBlank { old }
+        val now = ZonedDateTime.now()
+        val due = date?.atTime(time ?: java.time.LocalTime.of(9, 0))?.atZone(now.zone)
+        val label = due?.let { "due " + com.jarvis.app.capture.CaptureViewModel.whenLabel(it, now) }
+        val detail = listOfNotNull(label, notes.trim().takeIf { it.isNotBlank() }).joinToString(" · ")
+        val ticks = row.meta.split(" · ").firstOrNull { Regex("""^\d+/\d+ ticked$""").matches(it) }
+        val meta = listOfNotNull(detail.takeIf { it.isNotBlank() }, ticks).joinToString(" · ")
+        fun Row.edited() = if (this.id == row.id) copy(title = name, meta = meta) else this
+        _state.value =
+            _state.value.copy(
+                today = _state.value.today.map { it.edited() },
+                tomorrow = _state.value.tomorrow.map { it.edited() },
+                ahead = _state.value.ahead.map { it.edited() },
+                toast = "Saved — $name" + (label?.let { ", $it" } ?: ""),
+            )
+        viewModelScope.launch {
+            val app = container.appContext
+            runCatching { container.database.taskDao().put(listOf(CachedTask(id, name, detail.ifBlank { null }, "pending", System.currentTimeMillis()))) }
+            if (name != old) {
+                com.jarvis.app.capture.Checklists.rename(app, old, name)
+                com.jarvis.app.brain.CheckIns.clearDue(app, old)
+            }
+            if (due != null) com.jarvis.app.brain.CheckIns.setDue(app, name, due.toInstant().toEpochMilli()) else com.jarvis.app.brain.CheckIns.clearDue(app, name)
+            container.outbox.queueTaskEdit(
+                id, old,
+                com.jarvis.app.data.remote.TaskEdit(title = name, detail = detail, dueAt = due?.toOffsetDateTime()?.toString(), clearDue = due == null),
+            )
+            EventLog.record(container.database, EventType.TASK_CREATED, id, mapOf("edited" to true, "title" to name, "due" to due?.toString()))
+            drainOutbox()
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
     /** A task gone for good, here and on the Dell. */
     fun deleteTask(row: Row) {
         val id = row.taskId ?: row.id
