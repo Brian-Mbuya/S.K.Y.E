@@ -11,7 +11,7 @@ class CommandsTest {
     @Test
     fun `what's next, snooze, done`() {
         assertEquals(Command.WhatsNext, p("what's next"))
-        assertEquals(Command.WhatsNext, p("Jarvis, what is next?"))
+        assertEquals(Command.WhatsNext, p("Skye, what is next?"))
         assertEquals(Command.WhatsNext, p("next"))
         assertEquals(Command.Snooze, p("snooze"))
         assertEquals(Command.Snooze, p("not now"))

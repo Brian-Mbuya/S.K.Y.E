@@ -323,7 +323,7 @@ fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier, onCommands: (
     }
 }
 
-const val SEARCH_HINT = "Search apps, or tell Jarvis"
+const val SEARCH_HINT = "Search apps, or tell Skye"
 
 /** The drawer's field: the same pill, typed into. Enter does [onGo]; ✕ clears it. */
 @Composable

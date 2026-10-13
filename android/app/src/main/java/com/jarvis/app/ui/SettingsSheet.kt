@@ -197,7 +197,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
             // --- the optional personal routine -----------------------------------
             Group(
                 "HOW I LIVE",
-                if (state.routine.enabled) "as you stated it" else "nothing stated — Jarvis assumes nothing",
+                if (state.routine.enabled) "as you stated it" else "nothing stated — Skye assumes nothing",
                 open = open["HOW I LIVE"] == true,
                 onToggle = { open["HOW I LIVE"] = open["HOW I LIVE"] != true },
             ) {
@@ -275,8 +275,8 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 // Jarvis speaks (2026-09-25): the phone's own offline voice, British when it has one.
                 var speaks by remember { mutableStateOf(com.jarvis.app.speech.Voice.enabled(context)) }
                 ToggleRow(
-                    "Jarvis speaks",
-                    if (speaks) "A morning brief when you turn the wake alarm off, a status report when you hold the ring or type \"status\", and pressing alerts in your earbuds — never in class" else "Off — Jarvis stays silent",
+                    "Skye speaks",
+                    if (speaks) "A morning brief when you turn the wake alarm off, a status report when you hold the ring or type \"status\", and pressing alerts in your earbuds — never in class" else "Off — Skye stays silent",
                     speaks,
                 ) {
                     speaks = !speaks
@@ -286,7 +286,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 val hands = remember(grantList) { com.jarvis.app.control.HandsService.enabled(context) }
                 ToggleRow(
                     "App control",
-                    if (hands) "On: “go back”, “tap send”, “type …”, “scroll down”, “read the screen”, “reply to Kevin: …” (asked before sending)" else "Off: opens Accessibility; choose Jarvis and turn it on",
+                    if (hands) "On: “go back”, “tap send”, “type …”, “scroll down”, “read the screen”, “reply to Kevin: …” (asked before sending)" else "Off: opens Accessibility; choose Skye and turn it on",
                     hands,
                 ) {
                     runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -406,14 +406,14 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 var mapNaming by remember { mutableStateOf(com.jarvis.app.places.PlaceNamer.enabled(context)) }
                 ToggleRow(
                     "Name places from the map",
-                    "Stay half an hour somewhere new and Jarvis looks it up with the phone's map service — a library, a gym, a church — and saves it. Only a bare street is asked.",
+                    "Stay half an hour somewhere new and Skye looks it up with the phone's map service — a library, a gym, a church — and saves it. Only a bare street is asked.",
                     mapNaming,
                 ) {
                     mapNaming = !mapNaming
                     vm.setMapNaming(context, mapNaming)
                 }
                 Text(
-                    "In Google Maps: open a place → Share → Jarvis also saves it. Your own places stay on the phone; the Dell only ever hears “UNKNOWN”.",
+                    "In Google Maps: open a place → Share → Skye also saves it. Your own places stay on the phone; the Dell only ever hears “UNKNOWN”.",
                     fontSize = 11.5.sp,
                     lineHeight = 15.sp,
                     color = JarvisColors.TextFaint,
@@ -567,7 +567,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
             var lockOn by remember { mutableStateOf(com.jarvis.app.surfaces.LockScreen.enabled(app)) }
             Group("LOCK SCREEN", if (lockOn) "today's classes" else "your wallpaper", open = open["LOCK SCREEN"] == true, onToggle = { open["LOCK SCREEN"] = open["LOCK SCREEN"] != true }) {
                 Text(
-                    "Android lets no app replace the lock screen — its clock, notifications and shortcuts stay the phone's. What Jarvis can do is draw " +
+                    "Android lets no app replace the lock screen — its clock, notifications and shortcuts stay the phone's. What Skye can do is draw " +
                         "the lock screen's picture: today's classes with their rooms, what's next and the week's tests, low on the screen where the clock isn't. " +
                         "It is redrawn only when that changes. Off gives the lock screen your home wallpaper back. If the phone rotates lock-screen pictures " +
                         "(a magazine or carousel lock screen), turn that off or it will cover this.",
@@ -576,7 +576,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                     color = JarvisColors.TextFaint,
                     modifier = Modifier.padding(bottom = 4.dp),
                 )
-                ToggleRow("Jarvis on the lock screen", if (lockOn) "Today's classes as the lock-screen picture" else "Off — the lock screen shows your own wallpaper", lockOn) {
+                ToggleRow("Skye on the lock screen", if (lockOn) "Today's classes as the lock-screen picture" else "Off — the lock screen shows your own wallpaper", lockOn) {
                     lockOn = !lockOn
                     if (lockOn) com.jarvis.app.surfaces.LockScreen.enable(app) else com.jarvis.app.surfaces.LockScreen.disable(app)
                     // Draw it now rather than at the next tick.
@@ -596,10 +596,10 @@ fun SettingsSheet(onDismiss: () -> Unit) {
             var dellReads by remember { mutableStateOf(com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) }
             Group("PRIVACY", if (dellReads) "the Dell reads unclear messages" else "messages stay on the phone", open = open["PRIVACY"] == true, onToggle = { open["PRIVACY"] = open["PRIVACY"] != true }) {
                 Text(
-                    "Jarvis decides on the phone, with rules, not a model. One thing leaves for a model to read: a message the rules can't place " +
+                    "Skye decides on the phone, with rules, not a model. One thing leaves for a model to read: a message the rules can't place " +
                         "is sent, with the six lines before it and your timetable, to the Dell, whose model may be a hosted one. Off keeps every message here. " +
-                        "A reasoning model, if one is ever added, reads states, times and how sure Jarvis is; money, health and your own words only when a " +
-                        "request needs them; never where you are, your Wi-Fi, your calendar titles, contacts or messages. It never decides what Jarvis may do.",
+                        "A reasoning model, if one is ever added, reads states, times and how sure Skye is; money, health and your own words only when a " +
+                        "request needs them; never where you are, your Wi-Fi, your calendar titles, contacts or messages. It never decides what Skye may do.",
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     color = JarvisColors.TextFaint,
@@ -618,14 +618,14 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 Text("Installed ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", fontSize = 13.sp, color = JarvisColors.TextMuted)
                 // Jarvis as the phone's home screen (2026-09-23) — chosen, and undone, in Android's own settings.
                 Text(
-                    "Home screen: Jarvis can be your launcher — this screen over your wallpaper, a dock of the apps you use, a drawer that folds away the rest. Pick Jarvis under Home app; pick the old launcher there to go back.",
+                    "Home screen: Skye can be your launcher — this screen over your wallpaper, a dock of the apps you use, a drawer that folds away the rest. Pick Skye under Home app; pick the old launcher there to go back.",
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     color = JarvisColors.TextFaint,
                     modifier = Modifier.padding(top = 8.dp),
                 )
                 Box(Modifier.padding(top = 8.dp)) {
-                    SmallButton("Make Jarvis the home screen", accent = true) {
+                    SmallButton("Make Skye the home screen", accent = true) {
                         runCatching { context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                             .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
                     }
@@ -713,7 +713,7 @@ private fun HowILive(routine: Routine, nags: Boolean, onSave: (Routine) -> Unit,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("Use Jarvis's plan", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Accent)
+            Text("Use Skye's plan", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Accent)
             Text("Push / Pull / Legs Mon–Fri that carries missed days forward, meals, revision — around your classes. Edit anything.", fontSize = 12.sp, lineHeight = 16.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 2.dp))
         }
         Text("＋", fontSize = 20.sp, color = JarvisColors.Accent, modifier = Modifier.padding(start = 8.dp))
@@ -961,7 +961,7 @@ private fun WatchGroup(app: JarvisApp) {
 
     Text("ON THE WRIST · BLUETOOTH", fontSize = 11.sp, letterSpacing = 1.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 6.dp))
     Text(
-        "Jarvis talks to the watch directly — reads your heart rate and battery off it, and buzzes " +
+        "Skye talks to the watch directly — reads your heart rate and battery off it, and buzzes " +
             "it or pushes a nudge to your wrist. The phone is the brain; the watch is the limb.",
         fontSize = 12.sp,
         lineHeight = 16.sp,
@@ -988,13 +988,13 @@ private fun WatchGroup(app: JarvisApp) {
         SmallButton("Send “what's next” to my wrist", accent = false) {
             scope.launch {
                 val c = runCatching { app.container.context.build() }.getOrNull()
-                if (c != null) app.container.watch.tell("Jarvis", com.jarvis.app.watch.WatchLine.whatsNext(c))
+                if (c != null) app.container.watch.tell("Skye", com.jarvis.app.watch.WatchLine.whatsNext(c))
             }
         }
     } else {
         Text(
             if (app.container.watch.configured()) "Chosen — waiting for the watch. If it is paired to a computer, the computer holds it: remove it there and it comes back here."
-            else "Link it once — Jarvis finds it over Bluetooth and keeps the link.",
+            else "Link it once — Skye finds it over Bluetooth and keeps the link.",
             fontSize = 12.5.sp,
             color = JarvisColors.TextFaint,
             modifier = Modifier.padding(bottom = 8.dp),
@@ -1012,7 +1012,7 @@ private fun WatchGroup(app: JarvisApp) {
     Spacer(Modifier.height(10.dp))
     ToggleRow(
         "Keep the watch linked",
-        "A silent service holds the link — and keeps Android from putting Jarvis to sleep, so reminders land on time.",
+        "A silent service holds the link — and keeps Android from putting Skye to sleep, so reminders land on time.",
         linkOn,
     ) {
         scope.launch {
@@ -1045,7 +1045,7 @@ private fun WatchGroup(app: JarvisApp) {
         SmallButton("Never quiet", accent = false) { app.container.watch.setQuietHours(false); bleStatus = "Watch: do-not-disturb off." }
     }
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SmallButton("Sit buzz off", accent = false) { app.container.watch.setSedentary(false); bleStatus = "Watch: its own sit-too-long buzz is off — Jarvis's break nudge stays." }
+        SmallButton("Sit buzz off", accent = false) { app.container.watch.setSedentary(false); bleStatus = "Watch: its own sit-too-long buzz is off — Skye's break nudge stays." }
         SmallButton("Sit buzz on", accent = false) { app.container.watch.setSedentary(true); bleStatus = "Watch: sit-too-long buzz on." }
     }
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1053,11 +1053,11 @@ private fun WatchGroup(app: JarvisApp) {
         SmallButton("Off", accent = false) { app.container.watch.setRaiseToWake(false); bleStatus = "Watch: raise to wake off." }
     }
     // The Jarvis face (v2, 2026-09-25): the week, as the watch's custom background (docs/JARVIS_ON_WATCH.md, L3).
-    Text("JARVIS FACE", fontSize = 11.sp, letterSpacing = 1.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 10.dp))
+    Text("SKYE FACE", fontSize = 11.sp, letterSpacing = 1.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 10.dp))
     Text(
-        "The face is a picture the watch keeps until Jarvis sends another — only its clock moves. So it carries what stays true all week: " +
-            "your classes with their rooms (changes you accepted included) and the week's CAT or exam. Jarvis sends it over the link itself — " +
-            "the button does it now, and a new week or room goes on by itself. Without the link, the picture is in your photos (Pictures/Jarvis) for oraimo health → Watch faces → Custom.",
+        "The face is a picture the watch keeps until Skye sends another — only its clock moves. So it carries what stays true all week: " +
+            "your classes with their rooms (changes you accepted included) and the week's CAT or exam. Skye sends it over the link itself — " +
+            "the button does it now, and a new week or room goes on by itself. Without the link, the picture is in your photos (Pictures/Skye) for oraimo health → Watch faces → Custom.",
         fontSize = 12.sp,
         lineHeight = 16.sp,
         color = JarvisColors.TextFaint,
@@ -1103,7 +1103,7 @@ private fun WatchGroup(app: JarvisApp) {
         }
     }
     var autoFace by remember { mutableStateOf(com.jarvis.app.watch.WatchFaceRenderer.autoPush(app)) }
-    ToggleRow("A new face goes on by itself", "When the week or a room changes and the watch is linked, Jarvis sends the new face — no taps.", autoFace) {
+    ToggleRow("A new face goes on by itself", "When the week or a room changes and the watch is linked, Skye sends the new face — no taps.", autoFace) {
         autoFace = !autoFace
         com.jarvis.app.watch.WatchFaceRenderer.setAutoPush(app, autoFace)
     }
@@ -1120,7 +1120,7 @@ private fun WatchGroup(app: JarvisApp) {
     Text("BODY DATA · HEALTH CONNECT", fontSize = 11.sp, letterSpacing = 1.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 2.dp))
 
     Text(
-        "Jarvis reads the watch through Health Connect — the sleep, steps and heart rate the " +
+        "Skye reads the watch through Health Connect — the sleep, steps and heart rate the " +
             "oraimo app already syncs there. Real sleep becomes your rhythm; the plan moves to match it. " +
             "Notifications still buzz your wrist on their own. The firmware stays; nothing is re-flashed.",
         fontSize = 12.sp,
@@ -1155,7 +1155,7 @@ private fun WatchGroup(app: JarvisApp) {
                 SmallButton("Manage in Health Connect", accent = false) { openHealthConnect(ctx) }
             } else if (granted) {
                 Text(
-                    "Connected — waiting for the watch to sync. Open the oraimo app and sync, then Jarvis reads it on its next check.",
+                    "Connected — waiting for the watch to sync. Open the oraimo app and sync, then Skye reads it on its next check.",
                     fontSize = 13.sp,
                     color = JarvisColors.TextMuted,
                     modifier = Modifier.padding(bottom = 10.dp),
@@ -1166,7 +1166,7 @@ private fun WatchGroup(app: JarvisApp) {
                 }
             } else {
                 Text(
-                    "One tap grants Jarvis read-only access to sleep, steps and heart rate.",
+                    "One tap grants Skye read-only access to sleep, steps and heart rate.",
                     fontSize = 12.5.sp,
                     color = JarvisColors.TextFaint,
                     modifier = Modifier.padding(bottom = 10.dp),
@@ -1176,7 +1176,7 @@ private fun WatchGroup(app: JarvisApp) {
         }
         HealthConnect.Status.UPDATE_REQUIRED -> {
             Text(
-                "Health Connect needs updating on this phone before Jarvis can read the watch.",
+                "Health Connect needs updating on this phone before Skye can read the watch.",
                 fontSize = 13.sp,
                 color = JarvisColors.TextMuted,
                 modifier = Modifier.padding(bottom = 10.dp),
@@ -1335,7 +1335,7 @@ private fun grants(context: Context): List<Grant> {
                 if (Build.VERSION.SDK_INT >= 33)
                     "Android 13 blocks this for apps installed outside the Play Store (\"Restricted " +
                         "setting\"). Once: long-press the Jarvis icon → App info → ⋮ (top right) → " +
-                        "Allow restricted settings. Then tap here and switch Jarvis on."
+                        "Allow restricted settings. Then tap here and switch Skye on."
                 else null,
         ),
     )

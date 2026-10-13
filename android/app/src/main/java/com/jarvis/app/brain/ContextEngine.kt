@@ -289,7 +289,11 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         // next class's unit only when the plan has nothing.
         val studyHistory = runCatching { StudyPlan.history(appContext) }.getOrDefault(emptyList())
         val studyUnits = studyUnits(com.slots)
-        fun planned(d: LocalDate): String? = StudyPlan.pick(studyUnits, studyHistory, d, count = 1).firstOrNull()?.let { StudyPlan.focus(it, studyHistory, d) }
+        // What he told Skye (Questions): which unit is a project, which worry him; and his CATs' dates.
+        val said = runCatching { Questions.answers(appContext) }.getOrDefault(emptyMap())
+        val studySettings = Questions.studySettings(said)
+        val unitExams = examsByUnit(com.deadlines, today)
+        fun planned(d: LocalDate): String? = StudyPlan.pick(studyUnits, studyHistory, d, studySettings, unitExams, count = 1).firstOrNull()?.let { StudyPlan.focus(it, studyHistory, d) }
         val focus = aimed ?: planned(today) ?: ExamSeason.revisionFocus(today, com.slots)
         // The season's "next class" focus is per day; a deadline's or coursework's is the same every day.
         val focusOn: ((LocalDate) -> String?)? = if (aimed == null) { d -> planned(d) ?: ExamSeason.revisionFocus(d, com.slots) } else null
@@ -407,9 +411,13 @@ class ContextEngine(private val container: AppContainer, private val appContext:
      * Every assessment ahead, for revision to aim at per day (2026-09-23: revision sat on the
      * 09:00 "online class" and read "(cat tomorrow)" on the CAT's own day).
      */
+    /** Each unit's nearest dated CAT or exam from today on: what pulls it forward in his plan. */
+    private fun examsByUnit(deadlines: List<CachedAssessment>, today: LocalDate): Map<String, LocalDate> =
+        deadlines.mapNotNull { d -> runCatching { LocalDate.parse(d.assessmentDate) }.getOrNull()?.takeIf { !it.isBefore(today) }?.let { d.courseCode.uppercase() to it } }
+            .groupBy({ it.first }, { it.second }).mapValues { (_, v) -> v.min() }
+
     /** His units from the timetable (not a chat's events or his weekly blocks), for the December plan. */
-    private fun studyUnits(slots: List<com.jarvis.app.data.local.CachedSlot>): List<String> =
-        slots.filterNot { it.id.startsWith("event:") || it.id.startsWith("weekly:") }.map { it.courseCode.uppercase() }.filter { Regex("""^[A-Z]{3,4} \d{3}$""").matches(it) }.distinct().sorted()
+    private fun studyUnits(slots: List<com.jarvis.app.data.local.CachedSlot>): List<String> = StudyPlan.unitsOf(slots)
 
     private fun assessmentsAhead(deadlines: List<CachedAssessment>, today: LocalDate): List<Pair<java.time.LocalDateTime, String>> =
         deadlines.mapNotNull { d ->
@@ -1017,6 +1025,20 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val learned =
             runCatching { OfferLearning.model(container.database.eventDao().ofType(EventType.SUGGESTION_DECIDED, now.toInstant().toEpochMilli() - 90L * 86_400_000L), now.toInstant().toEpochMilli()) }
                 .getOrDefault(OfferLearning.Model.EMPTY)
+        // His December plan for today (StudyPlan): how many sittings and how long, from how he slept, how he is and
+        // the time he has; which units, by spacing, his CATs and his worries (Questions).
+        val homeWhyToday = runCatching { HomeWhy.today(HomeWhy.answers(appContext), now.toLocalDate()) }.getOrNull()
+        val plan =
+            runCatching {
+                val said = Questions.answers(appContext)
+                val settings = Questions.studySettings(said)
+                val today = now.toLocalDate()
+                val night = ctx.sleepNights.lastOrNull()?.takeIf { it.date == today }?.minutes
+                val usual = BodySense.median(ctx.sleepNights.filter { it.date.isBefore(today) }.takeLast(14).map { it.minutes })
+                val free = com.jarvis.app.ai.Advisor.freeWindows(ctx).sumOf { it.minutes }.toInt()
+                val (count, minutes) = StudyPlan.today(today, StudyPlan.Condition(night, usual, homeWhyToday?.why, free), settings)
+                StudyPlan.pick(studyUnits(ctx.slots), StudyPlan.history(appContext), today, settings, examsByUnit(ctx.deadlines, today), count) to minutes
+            }.getOrNull()
         val s =
             runCatching {
                 DayOptimizer.suggest(
@@ -1024,7 +1046,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                     extra = DayOptimizer.Inputs(
                         steps = ctx.watch.stepsToday, rainNext3h = weather?.rainNext3h, errands = errands, decided = decided, homeSince = ctx.homeSince, lastGym = lastGym, learned = learned,
                         homeWhy = runCatching { HomeWhy.today(HomeWhy.answers(appContext), now.toLocalDate()) }.getOrNull(),
-                        studyUnits = runCatching { StudyPlan.pick(studyUnits(ctx.slots), StudyPlan.history(appContext), now.toLocalDate()) }.getOrDefault(emptyList()),
+                        studyUnits = plan?.first.orEmpty(),
+                        studyMinutes = plan?.second,
+                        gamingHours = runCatching { Questions.gamingHours(Questions.answers(appContext)) }.getOrDefault(emptySet()),
                     ),
                 )
             }.getOrDefault(emptyList())

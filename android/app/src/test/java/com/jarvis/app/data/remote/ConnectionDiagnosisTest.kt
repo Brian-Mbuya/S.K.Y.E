@@ -69,16 +69,16 @@ class ConnectionDiagnosisTest {
         for (code in listOf(401, 403)) {
             val report = ConnectionDiagnosis.failure(url, http(code))
             assertFalse(report.ok)
-            assertEquals("Reached Jarvis, but the token was refused", report.headline)
+            assertEquals("Reached Skye, but the token was refused", report.headline)
         }
-        assertTrue(ConnectionDiagnosis.failure(url, http(404)).headline.contains("not Jarvis"))
+        assertTrue(ConnectionDiagnosis.failure(url, http(404)).headline.contains("not Skye"))
         assertTrue(ConnectionDiagnosis.failure(url, http(503)).headline.contains("503"))
     }
 
     @Test
     fun `success names the version and whether the token was proven`() {
         assertEquals(
-            "Connected — Jarvis v0.1.0, token accepted",
+            "Connected — Skye v0.1.0, token accepted",
             ConnectionDiagnosis.success("0.1.0", tokenAccepted = true).headline,
         )
         val refused = ConnectionDiagnosis.success("0.1.0", tokenAccepted = false)

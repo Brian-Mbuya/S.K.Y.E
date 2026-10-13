@@ -397,6 +397,8 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                         onJarvis = { needs -> scope.launch { pager.animateScrollToPage(if (needs) 0 else JARVIS_PAGE) } },
                         onTake = { homeVm.takeSuggestion(it) },
                         onSkip = { homeVm.declineSuggestion(it) },
+                        onAnswerQuestion = { id, values -> homeVm.answerQuestion(id, values) },
+                        onLaterQuestion = { homeVm.laterQuestion(it) },
                         onOpenSettings = onOpenSettings,
                         onSpeak = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)

@@ -11,7 +11,7 @@ import java.util.Locale
  * question matches — "what time is my next class" still reaches its own answer.
  */
 object Clock {
-    private val FILLER = Regex("""^(?:hey\s+)?jarvis[,:]?\s+|[\s?.!]+$""")
+    private val FILLER = Regex("""^(?:hey\s+)?(?:jarvis|skye)[,:]?\s+|[\s?.!]+$""")
     private val ASKS =
         listOf(
             // the time

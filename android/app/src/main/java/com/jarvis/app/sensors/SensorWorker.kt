@@ -58,7 +58,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val n =
             androidx.core.app.NotificationCompat.Builder(applicationContext, com.jarvis.app.notifications.NotificationChannels.QUIET)
                 .setSmallIcon(com.jarvis.app.R.drawable.ic_stat_jarvis)
-                .setContentTitle("Jarvis")
+                .setContentTitle("Skye")
                 .setContentText("Checking the time, the place and what is next")
                 .setPriority(androidx.core.app.NotificationCompat.PRIORITY_MIN)
                 .build()

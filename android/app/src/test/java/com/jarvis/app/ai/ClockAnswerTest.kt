@@ -17,7 +17,7 @@ class ClockAnswerTest {
     fun `the time, the date and the day come from the phone's clock`() {
         val asks =
             listOf(
-                "what time is it", "What time is it?", "time?", "what's the time", "Jarvis, what time is it now",
+                "what time is it", "What time is it?", "time?", "what's the time", "Skye, what time is it now",
                 "saa ngapi", "ni saa ngapi", "what's the date", "what's today's date", "What’s today’s date?",
                 "leo ni tarehe ngapi", "what day is it", "what day is it today", "leo ni siku gani",
             )

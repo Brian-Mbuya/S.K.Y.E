@@ -117,7 +117,7 @@ object OsmPlaces {
                     val conn = (URL("$ENDPOINT?data=" + URLEncoder.encode(query(lat, lon), "UTF-8")).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 8_000
                         readTimeout = 25_000
-                        setRequestProperty("User-Agent", "Jarvis/1 (personal assistant; one user)")
+                        setRequestProperty("User-Agent", "Skye/1 (personal assistant; one user)")
                     }
                     if (conn.responseCode != 200) null else conn.inputStream.bufferedReader().use { it.readText() }.also { conn.disconnect() }
                 }.getOrNull()

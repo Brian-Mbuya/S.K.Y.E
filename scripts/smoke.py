@@ -171,7 +171,7 @@ def run(serial: str, enter_all: bool, only: str | None = None) -> int:
         # A first-run sheet ("GOT IT") stands over the home screen on a fresh install.
         if p.tap_text(r"^GOT IT$"):
             time.sleep(1.5)
-        ok = p.tap_text(r"Search apps, or tell Jarvis")
+        ok = p.tap_text(r"Search apps, or tell Skye")
         time.sleep(1.5)
         return ok
 

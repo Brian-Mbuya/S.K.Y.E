@@ -147,7 +147,7 @@ object Watchdog {
         if (f.upcomingReminders > f.armedReminders) {
             out += Finding(HealthCheck.REMINDER_ALARMS, "${f.upcomingReminders - f.armedReminders} of ${f.upcomingReminders} upcoming reminders have no alarm", RecoveryAction.REARM_REMINDERS)
         }
-        if (!f.notificationsAllowed) out += Finding(HealthCheck.NOTIFICATIONS, "notifications are blocked — nothing Jarvis says can reach you", RecoveryAction.NONE)
+        if (!f.notificationsAllowed) out += Finding(HealthCheck.NOTIFICATIONS, "notifications are blocked — nothing Skye says can reach you", RecoveryAction.NONE)
         if (!f.exactAlarmsAllowed) out += Finding(HealthCheck.EXACT_ALARMS, "exact alarms are off — reminders may ring late", RecoveryAction.NONE)
         // The senses: a sensor that is on but blind is worse than one that is off.
         if (f.locationWanted && !f.locationOn) {
@@ -158,7 +158,7 @@ object Watchdog {
         }
         // The launcher: lost lately (an update, another launcher's prompt), said once; long gone is his choice.
         if (!f.isHome && f.homeSeenAt != null && f.nowMs - f.homeSeenAt < HOME_LOST_MS) {
-            out += Finding(HealthCheck.HOME, "Jarvis stopped being the home screen", RecoveryAction.NONE)
+            out += Finding(HealthCheck.HOME, "Skye stopped being the home screen", RecoveryAction.NONE)
         }
         // The ground: space to write, and a database that takes the writes.
         if (f.freeBytes != null && f.freeBytes < LOW_STORAGE_BYTES) {
@@ -187,7 +187,7 @@ object Watchdog {
         val answeredLately = f.updateCheckedAt != null && f.nowMs - f.updateCheckedAt < UPDATE_QUIET_MS
         when (f.updateOutcome) {
             "CHECK_FAILED", "STALE_CACHE" -> if (!answeredLately)
-                out += Finding(HealthCheck.UPDATES, "the update check has not succeeded" + (f.updateCheckedAt?.let { " for ${minutes(f.nowMs - it)}" } ?: "") + " — Jarvis can't tell whether a newer build exists", RecoveryAction.RECHECK_UPDATES)
+                out += Finding(HealthCheck.UPDATES, "the update check has not succeeded" + (f.updateCheckedAt?.let { " for ${minutes(f.nowMs - it)}" } ?: "") + " — Skye can't tell whether a newer build exists", RecoveryAction.RECHECK_UPDATES)
             "SERVER_BEHIND", "WRONG_CHANNEL" ->
                 out += Finding(HealthCheck.UPDATES, "the Dell serves an older or non-release build — run the release sync on the Dell", RecoveryAction.NONE)
         }

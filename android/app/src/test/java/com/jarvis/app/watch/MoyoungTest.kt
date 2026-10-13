@@ -84,7 +84,7 @@ class MoyoungTest {
 
     @Test
     fun `a long packet goes as 20-byte fragments that rejoin exactly`() {
-        val n = Moyoung.notification("Jarvis", "Link check from the Dell. Today: COSC 435 13:00 BSL303, COSC 464 16:00 SRP B01A.")
+        val n = Moyoung.notification("Skye", "Link check from the Dell. Today: COSC 435 13:00 BSL303, COSC 464 16:00 SRP B01A.")
         val parts = Moyoung.fragments(n)
         assertEquals(listOf(20, 20, 20, 20), parts.dropLast(1).map { it.size })
         assertTrue(parts.last().size in 1..20)

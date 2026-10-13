@@ -20,7 +20,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +81,9 @@ fun HomePage(
     /** The first suggested use of his free time: take it, or not today. */
     onTake: (com.jarvis.app.ui.Row) -> Unit = {},
     onSkip: (com.jarvis.app.ui.Row) -> Unit = {},
+    /** What Skye asks (Questions): his answer, or "later". */
+    onAnswerQuestion: (String, List<String>) -> Unit = { _, _ -> },
+    onLaterQuestion: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val waiting = needs(state, systems)
@@ -122,6 +127,8 @@ fun HomePage(
                     HunchLine(waiting.hunches.first(), open = false, more = waiting.hunches.size - 1, onWallpaper = true) { onJarvis(false) }
                 }
             }
+            // What Skye needs to know, one question, answered with a tap (2026-10-13).
+            state.question?.let { q -> key(q.id) { QuestionCard(q, onAnswer = { onAnswerQuestion(q.id, it) }, onLater = { onLaterQuestion(q.id) }) } }
             // What his free time could be (2026-10-08): the first suggestion, a tap to take it.
             state.suggestions.firstOrNull()?.let { s -> SuggestionCard(state.freeLine, s, onTake = { onTake(s) }, onSkip = { onSkip(s) }) }
             // The coursework he is carrying, one line, until it is handed in (2026-09-29).
@@ -208,6 +215,60 @@ private fun SuggestionCard(free: String, s: com.jarvis.app.ui.Row, onTake: () ->
         }
         Text("${s.time}  ${s.title}", style = TextStyle(fontSize = 17.sp, fontFamily = JarvisType.Words, color = JarvisColors.Text, shadow = LauncherText.shadow), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         if (s.meta.isNotBlank()) Text(s.meta, style = TextStyle(fontSize = 12.sp, fontFamily = JarvisType.Words, color = JarvisColors.TextMuted, shadow = LauncherText.shadow), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * Skye's question (Questions): the ask, why it asks, and the answers as chips. One answer for a single choice; for
+ * several, tap to pick and "Done". "Later" brings it back tomorrow.
+ */
+@Composable
+private fun QuestionCard(q: com.jarvis.app.brain.Questions.Question, onAnswer: (List<String>) -> Unit, onLater: () -> Unit) {
+    val tint = JarvisColors.Accent
+    var picked by androidx.compose.runtime.remember(q.id) { androidx.compose.runtime.mutableStateOf(listOf<String>()) }
+    Column(
+        Modifier.fillMaxWidth()
+            .padding(top = 10.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+            .background(JarvisColors.Background.copy(alpha = 0.72f))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(tint))
+            Spacer(Modifier.width(8.dp))
+            Text("SKYE ASKS", style = TextStyle(fontSize = 10.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = tint, shadow = LauncherText.shadow), modifier = Modifier.weight(1f))
+            Text("LATER", style = TextStyle(fontSize = 10.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = JarvisColors.TextMuted), modifier = Modifier.clickable { onLater() }.padding(4.dp))
+        }
+        Text(q.ask, style = TextStyle(fontSize = 16.sp, fontFamily = JarvisType.Words, color = JarvisColors.Text, shadow = LauncherText.shadow), modifier = Modifier.padding(top = 4.dp))
+        Text(q.why, style = TextStyle(fontSize = 12.sp, fontFamily = JarvisType.Words, color = JarvisColors.TextMuted, shadow = LauncherText.shadow))
+        val many = q.kind == com.jarvis.app.brain.Questions.Kind.MANY
+        val options = if (many) q.options + "Done" else q.options
+        options.chunked(3).forEach { row ->
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                row.forEach { option ->
+                    val on = option in picked
+                    val done = many && option == "Done"
+                    Text(
+                        option,
+                        style = TextStyle(fontSize = 13.sp, fontFamily = JarvisType.Words, color = if (on || done) JarvisColors.Background else JarvisColors.Text),
+                        modifier = Modifier
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+                            .background(if (on) tint else if (done) JarvisColors.Text.copy(alpha = if (picked.isEmpty()) 0.35f else 0.9f) else JarvisColors.Surface)
+                            .clickable {
+                                when {
+                                    !many -> onAnswer(listOf(option))
+                                    done -> if (picked.isNotEmpty()) onAnswer(picked)
+                                    // "None" stands alone; otherwise up to the question's limit.
+                                    option == com.jarvis.app.brain.Questions.NONE -> picked = listOf(option)
+                                    on -> picked = picked - option
+                                    else -> picked = (picked - com.jarvis.app.brain.Questions.NONE + option).takeLast(q.max)
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                    )
+                }
+            }
+        }
     }
 }
 

@@ -23,17 +23,17 @@ object WatchLine {
         ctx.classIntervention?.takeIf { it.speaks }?.let { iv ->
             return iv.title.take(40) to listOfNotNull(iv.eventId, iv.startsAt?.format(CLOCK), iv.destination).joinToString(" · ").take(40)
         }
-        val card = card(ctx) ?: return "Nothing planned" to "JARVIS"
+        val card = card(ctx) ?: return "Nothing planned" to "SKYE"
         val track = listOf(card.title, card.whenText).filter { it.isNotBlank() }.joinToString(" · ").take(40)
         val leave = ctx.nextClass?.takeIf { card.kind == Commitment.Kind.CLASS && it.code == card.title }?.leaveAt?.takeIf { it.isAfter(ctx.now) }
         // A dying phone is worth the wrist's second line more than anything but the leave time.
         val phone = ctx.battery?.takeIf { !it.charging && it.pct <= LOW_PHONE_PCT }?.let { " · phone ${it.pct}%" }.orEmpty()
         val artist =
             when {
-                leave != null -> "JARVIS · leave ${leave.format(CLOCK)}$phone"
-                phone.isNotEmpty() -> "JARVIS$phone"
-                card.meta.isNotBlank() && card.kind != Commitment.Kind.REMINDER -> "JARVIS · ${card.meta}"
-                else -> "JARVIS"
+                leave != null -> "SKYE · leave ${leave.format(CLOCK)}$phone"
+                phone.isNotEmpty() -> "SKYE$phone"
+                card.meta.isNotBlank() && card.kind != Commitment.Kind.REMINDER -> "SKYE · ${card.meta}"
+                else -> "SKYE"
             }
         return track to artist.take(40)
     }
@@ -44,7 +44,7 @@ object WatchLine {
      */
     fun hud(ctx: JarvisContext): Pair<String, String> {
         ctx.classIntervention?.takeIf { it.speaks }?.let { iv -> return iv.title to iv.body }
-        val card = card(ctx) ?: return "Nothing planned" to "Jarvis is keeping an eye on the time, the place and the groups."
+        val card = card(ctx) ?: return "Nothing planned" to "Skye is keeping an eye on the time, the place and the groups."
         val title = listOf(card.title, card.whenText).filter { it.isNotBlank() }.joinToString(" · ")
         val leave = ctx.nextClass?.takeIf { card.kind == Commitment.Kind.CLASS && it.code == card.title }?.leaveAt?.takeIf { it.isAfter(ctx.now) }
         val text =
@@ -58,7 +58,7 @@ object WatchLine {
 
     /** "What's next?" — the answer to the find-my-phone button, one breath long. */
     fun whatsNext(ctx: JarvisContext): String {
-        val card = card(ctx) ?: return "Nothing planned. Tell Jarvis on the phone."
+        val card = card(ctx) ?: return "Nothing planned. Tell Skye on the phone."
         val head = if (card.live) "Now: ${card.title}, ${card.whenText}." else "Next: ${card.title} ${card.whenText}."
         return listOf(head, card.meta.takeIf { it.isNotBlank() && card.kind == Commitment.Kind.CLASS }?.let { "$it." }, card.consequence.takeIf { it.isNotBlank() })
             .filterNotNull()

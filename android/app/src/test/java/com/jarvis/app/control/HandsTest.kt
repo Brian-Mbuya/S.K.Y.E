@@ -14,7 +14,7 @@ class HandsTest {
     @Test
     fun `the phone's own buttons by word`() {
         assertEquals(Command.Phone("back"), Commands.parse("go back"))
-        assertEquals(Command.Phone("home"), Commands.parse("Jarvis, home screen"))
+        assertEquals(Command.Phone("home"), Commands.parse("Skye, home screen"))
         assertEquals(Command.Phone("lock"), Commands.parse("lock the phone"))
         assertEquals(Command.Phone("screenshot"), Commands.parse("take a screenshot"))
         assertEquals(Command.Phone("notifications"), Commands.parse("show notifications"))

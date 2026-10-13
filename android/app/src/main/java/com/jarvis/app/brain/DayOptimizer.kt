@@ -63,6 +63,10 @@ object DayOptimizer {
         val homeWhy: HomeWhy.Answer? = null,
         /** Today's units from his December plan ([StudyPlan]), at most two. */
         val studyUnits: List<String> = emptyList(),
+        /** How long today's sittings are ([StudyPlan.today]): his answer, else the day's. */
+        val studyMinutes: Int? = null,
+        /** The hours he games, as he told Skye ([Questions.gamingHours]): a sitting is not offered into them. */
+        val gamingHours: Set<Int> = emptySet(),
     )
 
     fun suggest(ctx: JarvisContext, windows: List<Advisor.Window> = Advisor.freeWindows(ctx), extra: Inputs = Inputs()): List<Suggestion> {
@@ -142,17 +146,20 @@ object DayOptimizer {
         // morning one when the routine has none, a late afternoon one for the second (never two of the same unit, never
         // after 20:00, only at his study places). Not while he is at it already, or has sat three hours today.
         if (work == null && extra.studyUnits.isNotEmpty() && !StudyPlaces.isStudy(ctx.place) && satToday < 180 && ctx.situation?.forbids(Doing.STUDY) != true) {
-            val mins = (ctx.revisionHabit?.durationMinutes?.toLong() ?: 90L).coerceIn(60L, 120L)
+            val mins = (extra.studyMinutes?.toLong() ?: ctx.revisionHabit?.durationMinutes?.toLong() ?: 90L).coerceIn(45L, 150L)
             val season = ExamSeason.line(now.toLocalDate())
             extra.studyUnits.forEachIndexed { i, unit ->
                 // The routine's own revision block is the first sitting; an offer is only the one it does not cover.
                 if (i == 0 && plannedRevision != null) return@forEachIndexed
                 val second = i == 1 || plannedRevision != null
+                // Out of his gaming hours: the nearest daytime hour that is free of them.
+                val wanted = if (second) 16 else 10
+                val hour = (listOf(wanted) + (1..9).flatMap { listOf(wanted + it, wanted - it) }).firstOrNull { it in 8..18 && it !in extra.gamingHours } ?: wanted
                 candidates +=
                     Candidate(
                         "study", "Revise $unit at the library or Hillside", "LIBRARY", mins, if (second) 0.55 else 0.65,
                         listOfNotNull(if (second) "second sitting today" else "today's unit in your December plan", season).joinToString(" · "), unit,
-                        afterHour = if (second) 16 else 10, preferredHour = if (second) 16 else 10,
+                        afterHour = hour, preferredHour = hour,
                         within = java.time.LocalTime.of(6, 0) to java.time.LocalTime.of(20, 0),
                     )
             }

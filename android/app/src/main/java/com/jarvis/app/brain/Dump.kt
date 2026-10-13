@@ -25,7 +25,7 @@ object Dump {
         fun t(z: ZonedDateTime?) = z?.withZoneSameInstant(zone)?.format(CLOCK) ?: "—"
         fun section(name: String) = out.println("\n== $name")
 
-        out.println("JARVIS ${com.jarvis.app.BuildConfig.VERSION_NAME} at ${t(now)}")
+        out.println("SKYE ${com.jarvis.app.BuildConfig.VERSION_NAME} at ${t(now)}")
         val ctx = runCatching { c.context.build(now) }.getOrElse { out.println("context failed: $it"); return }
 
         section("NOW")

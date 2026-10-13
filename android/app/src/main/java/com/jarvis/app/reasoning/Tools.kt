@@ -111,9 +111,9 @@ object JarvisTools : ToolRegistry {
     private val ALL =
         listOf(
             ToolSpec("whats_next", "What is next: the class, when to leave, or the next thing on the day.", emptyList(), Tier.READ, confirm = false, audit = AUDIT),
-            ToolSpec("status", "Where things stand now, said out loud when he lets Jarvis speak.", emptyList(), Tier.READ, confirm = false, audit = AUDIT),
+            ToolSpec("status", "Where things stand now, said out loud when he lets Skye speak.", emptyList(), Tier.READ, confirm = false, audit = AUDIT),
             ToolSpec(
-                "timer", "A Jarvis alarm in so many minutes.",
+                "timer", "A Skye alarm in so many minutes.",
                 listOf(ArgSpec("minutes", ArgType.INT, "minutes from now", range = 1..24 * 60)),
                 Tier.WRITE, confirm = false, audit = AUDIT, idempotentOn = listOf("minutes"), dedupeMs = 60_000L, undo = "remove_reminder",
             ),
@@ -123,7 +123,7 @@ object JarvisTools : ToolRegistry {
                 Tier.WRITE, confirm = true, audit = AUDIT, idempotentOn = listOf("title", "at"), dedupeMs = 10 * 60_000L, undo = "remove_reminder",
             ),
             ToolSpec(
-                "remove_reminder", "Take back a reminder or timer Jarvis set.",
+                "remove_reminder", "Take back a reminder or timer Skye set.",
                 listOf(ArgSpec("reminder_id", ArgType.ID, "the reminder's id")),
                 Tier.WRITE, confirm = true, audit = AUDIT, idempotentOn = listOf("reminder_id"), dedupeMs = 60_000L,
             ),
@@ -176,12 +176,12 @@ object JarvisTools : ToolRegistry {
                 Tier.WRITE, confirm = true, audit = AUDIT, idempotentOn = listOf("title"), dedupeMs = 60_000L,
             ),
             ToolSpec(
-                "remember", "Keep a fact or preference he states, so Jarvis knows it from now on.",
+                "remember", "Keep a fact or preference he states, so Skye knows it from now on.",
                 listOf(ArgSpec("fact", ArgType.TEXT, "the fact, in his words", maxLength = 200)),
                 Tier.WRITE, confirm = false, audit = AUDIT, idempotentOn = listOf("fact"), dedupeMs = 60_000L, undo = "forget",
             ),
             ToolSpec(
-                "forget", "Drop a fact Jarvis was told to remember.",
+                "forget", "Drop a fact Skye was told to remember.",
                 listOf(ArgSpec("what", ArgType.TEXT, "words from the fact", maxLength = 120)),
                 Tier.WRITE, confirm = true, audit = AUDIT, idempotentOn = listOf("what"), dedupeMs = 60_000L,
             ),

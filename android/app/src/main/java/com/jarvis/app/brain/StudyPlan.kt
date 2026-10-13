@@ -32,10 +32,41 @@ import kotlinx.serialization.json.Json
 object StudyPlan {
     /** What he has said about his units; the project is not revised for an exam. */
     data class Settings(
-        val project: Set<String> = setOf("COSC 482"),
+        val project: Set<String> = emptySet(),
         val worries: Set<String> = emptySet(),
-        val sessionMinutes: Int = 90,
+        /** His sitting length; null: the day decides ("my condition isn't fixed", 2026-10-13). */
+        val sessionMinutes: Int? = null,
     )
+
+    /** How the day finds him, for how many sittings and how long. */
+    data class Condition(
+        val lastNightMinutes: Int? = null,
+        val usualNightMinutes: Int? = null,
+        /** Why he is home today, when he said (HomeWhy). */
+        val homeWhy: HomeWhy.Reason? = null,
+        /** Free time left today, minutes. */
+        val freeMinutes: Int? = null,
+    )
+
+    /** Sittings and their length for today: the season's count, bent by how he slept, how he is and his free time. */
+    fun today(day: LocalDate, c: Condition, settings: Settings): Pair<Int, Int> {
+        val base = sessionsOn(day)
+        if (base == 0 || c.homeWhy == HomeWhy.Reason.UNWELL) return 0 to 0
+        val tired = c.lastNightMinutes != null && c.lastNightMinutes < (c.usualNightMinutes ?: 7 * 60) - 90
+        val free = c.freeMinutes
+        var count = base
+        // Time on his hands and slept well: a second sitting even in the run-up ("when I have time").
+        if (free != null && free >= 6 * 60 && !tired) count = 2
+        if (tired) count = minOf(count, 1)
+        if (free != null && free < 120) count = minOf(count, 1)
+        if (free != null && free < 75) count = 0
+        val minutes = settings.sessionMinutes ?: when {
+            tired -> 60
+            free != null && free >= 6 * 60 -> 120
+            else -> 90
+        }
+        return count.coerceIn(0, 2) to minutes
+    }
 
     /** When the finals begin, and the run-up in which two sessions a day are planned. */
     val FINALS: LocalDate = ExamSeason.FINALS_FROM
@@ -84,14 +115,20 @@ object StudyPlan {
             val last = history.filter { it.unit == unit }.mapNotNull { runCatching { LocalDate.parse(it.day) }.getOrNull() }.filter { !it.isAfter(day) }.maxOrNull()
             val since = last?.let { ChronoUnit.DAYS.between(it, day).toDouble() } ?: 14.0
             if (last == day) return -1.0 // done today already
+            // A CAT announced for the unit pulls it forward as it nears ("the one with the cat takes more priority as
+            // it approaches", 2026-10-13); else its exam, else the finals' first day.
             val exam = exams[unit] ?: FINALS
             val toExam = ChronoUnit.DAYS.between(day, exam).coerceAtLeast(0)
-            val near = if (toExam <= 21) (21 - toExam) / 3.0 else 0.0
+            val near = if (toExam <= 21) (21 - toExam) / (if (exam.isBefore(FINALS)) 1.5 else 3.0) else 0.0
             val worry = if (unit in settings.worries) 1.5 else 1.0
             return (since.coerceAtMost(14.0) + near) * worry
         }
         return revise.map { it to score(it) }.filter { it.second >= 0 }.sortedByDescending { it.second }.take(count).map { it.first }
     }
+
+    /** His units from the timetable (not a chat's events or his weekly blocks). */
+    fun unitsOf(slots: List<com.jarvis.app.data.local.CachedSlot>): List<String> =
+        slots.filterNot { it.id.startsWith("event:") || it.id.startsWith("weekly:") }.map { it.courseCode.uppercase() }.filter { Regex("""^[A-Z]{3,4} \d{3}$""").matches(it) }.distinct().sorted()
 
     /** "COSC 435 — 9 days since you last revised it · finals in 49 days", for the day's revision block. */
     fun focus(unit: String, history: List<Session>, day: LocalDate): String {

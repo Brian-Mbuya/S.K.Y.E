@@ -74,8 +74,8 @@ object SessionInstaller {
         val n =
             NotificationCompat.Builder(context, NotificationChannels.QUIET)
                 .setSmallIcon(com.jarvis.app.R.drawable.ic_stat_jarvis)
-                .setContentTitle("Jarvis $version is ready")
-                .setContentText("Tap to install. Android asks this once; after that Jarvis updates itself.")
+                .setContentTitle("Skye $version is ready")
+                .setContentText("Tap to install. Android asks this once; after that Skye updates itself.")
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)

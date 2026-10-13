@@ -289,7 +289,7 @@ class AlarmService : Service() {
             NotificationCompat.Builder(this, NotificationChannels.ALARMS)
                 .setSmallIcon(R.drawable.ic_stat_jarvis)
                 .setContentTitle(title)
-                .setContentText(body.ifBlank { if (mode == MODE_WAKE) "Jarvis" else "Reminder" })
+                .setContentText(body.ifBlank { if (mode == MODE_WAKE) "Skye" else "Reminder" })
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
