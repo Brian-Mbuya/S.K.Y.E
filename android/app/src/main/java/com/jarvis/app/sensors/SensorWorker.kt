@@ -126,6 +126,11 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         runCatching { com.jarvis.app.ai.WeatherBook.fresh(applicationContext, ctx.fix?.lat, ctx.fix?.lon) }
         // The news on the lecturers' strike, every two hours when online: a class heads-up says it (NewsBook).
         runCatching { com.jarvis.app.ai.NewsBook.refreshStrike(applicationContext, nowMs) }
+        // Three weeks of where he went and what he did there, read again every six hours: what Skye learns, and the
+        // gaps it asks him about (Learner).
+        runCatching { com.jarvis.app.brain.Learner.refresh(applicationContext, container.database, ctx.slots, zoned) }
+        // Yesterday to the Dell's P4, once a morning: the day said back, and its guesses for what Skye cannot explain (Nightly).
+        runCatching { com.jarvis.app.ai.Nightly.run(app, zoned, ctx.slots) }
         // The morning's news, picked by what his chats talk about: once a morning, kept for the day (NewsBrief).
         runCatching { com.jarvis.app.ai.NewsBrief.refresh(applicationContext, container.messages, zoned) }
         // Fences round the places an errand waits on, so a short stop there still wakes the brain.

@@ -116,7 +116,10 @@ object World {
 object StudyPlaces {
     val ALL = listOf("LIBRARY", "HILLSIDE")
 
-    fun isStudy(place: String?): Boolean = place != null && ALL.any { PlaceCapabilities.samePlace(place, it) }
+    /** Places Skye learned he studies at ([Learner]): his answer, or half his time there in study apps. */
+    @Volatile var learned: Set<String> = emptySet()
+
+    fun isStudy(place: String?): Boolean = place != null && (ALL + learned).any { PlaceCapabilities.samePlace(place, it) }
 
     /** How a place is said: "Hillside", "the library". */
     fun said(place: String): String = if (PlaceCapabilities.samePlace(place, "LIBRARY")) "the library" else place.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }

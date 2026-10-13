@@ -415,3 +415,33 @@ data class UnderstandOut(
     /** "understand/1" (shared/contracts/understand.v1.json); absent from an older Dell. */
     val contract: String? = null,
 )
+
+/** Yesterday as the phone's sensors saw it, for the P4 to read back and learn from (POST /learning/reflect, 2026-10-13). */
+@Serializable
+data class ReflectStay(val place: String, val start: String, val end: String, val minutes: Int, val apps: Map<String, Int> = emptyMap())
+
+@Serializable
+data class ReflectHome(val key: String, val minutes: Int, val apps: Map<String, Int> = emptyMap())
+
+@Serializable
+data class ReflectIn(
+    val day: String,
+    val stays: List<ReflectStay> = emptyList(),
+    val home: List<ReflectHome> = emptyList(),
+    val steps: Int? = null,
+    @SerialName("resting_pulse") val restingPulse: Int? = null,
+    @SerialName("usual_resting") val usualResting: Int? = null,
+    @SerialName("peak_pulse") val peakPulse: Int? = null,
+    @SerialName("sleep_minutes") val sleepMinutes: Int? = null,
+    val chats: Map<String, Int> = emptyMap(),
+    val known: Map<String, String> = emptyMap(),
+    val open: List<String> = emptyList(),
+)
+
+/** What the P4 proposes Skye learns: for an unexplained place or stretch, its guess and the fact behind it. */
+@Serializable
+data class ReflectProposal(val key: String, val value: String, val because: String = "")
+
+/** His day said back and what to learn, both vouched for by Python on the Dell; empty when the model is off. */
+@Serializable
+data class ReflectOut(val summary: String = "", val proposals: List<ReflectProposal> = emptyList(), val why: String? = null)
