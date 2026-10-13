@@ -49,6 +49,7 @@ import com.jarvis.app.ui.SystemItem
 import com.jarvis.app.ui.linkState
 import com.jarvis.app.ui.needs
 import com.jarvis.app.ui.theme.JarvisColors
+import com.jarvis.app.ui.editKind
 import com.jarvis.app.ui.theme.JarvisType
 
 /**
@@ -84,6 +85,8 @@ fun HomePage(
     /** What Skye asks (Questions): his answer, or "later". */
     onAnswerQuestion: (String, List<String>) -> Unit = { _, _ -> },
     onLaterQuestion: (String) -> Unit = {},
+    /** The next thing, opened to edit with a tap (2026-10-13: "why can't i just tap on the task and modify"). */
+    onEditRow: (com.jarvis.app.ui.Row) -> Unit = {},
 ) {
     val context = LocalContext.current
     val waiting = needs(state, systems)
@@ -115,6 +118,18 @@ fun HomePage(
                     .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onLongClick = onSpeak, onClick = { onJarvis(false) }),
             ) {
                 Core(state.nextUp, state.ring, state.readLine, onAnswer, ringSize = ring)
+            }
+            // What is next, when it is his to change (a task, a reminder, a movable block): EDIT opens it, no typing.
+            val nextRow = state.nextUp?.let { n -> (state.today + state.tomorrow).firstOrNull { it.title == n.title && it.editKind() != null } }
+            nextRow?.let { row ->
+                Text(
+                    "EDIT ›",
+                    fontSize = 11.sp,
+                    fontFamily = JarvisType.Data,
+                    letterSpacing = 2.sp,
+                    color = JarvisColors.Accent,
+                    modifier = Modifier.align(Alignment.CenterHorizontally).clickable { onEditRow(row) }.padding(horizontal = 14.dp, vertical = 8.dp),
+                )
             }
             // A change he must act on soon is not a count behind NEEDS YOU: it is here, open, with
             // its answers (2026-09-25: an urgent change surfaced only inside HEARD and the fold).

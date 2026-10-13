@@ -119,3 +119,31 @@ def test_delete_that_task_is_gone_and_idempotent(
     assert all(
         t["id"] != task_id for t in client.get("/tasks?include_done=true", headers=headers).json()
     )
+
+
+def test_a_tapped_task_is_edited_however_he_wants(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    """2026-10-13: "why can't i just tap on the task and modify or edit however i want"."""
+    task_id = _create(client, headers, "Email the lecturer")
+    r = client.patch(
+        f"/tasks/{task_id}",
+        headers=headers,
+        json={
+            "title": "Email Dr Kamau",
+            "detail": "due Fri 17:00 · about the CAT",
+            "due_at": "2026-10-16T17:00:00+03:00",
+        },
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["title"] == "Email Dr Kamau"
+    assert body["detail"] == "due Fri 17:00 · about the CAT"
+    assert body["due_at"].startswith("2026-10-16")
+    # Left out is left alone; a date taken off is gone.
+    again = client.patch(f"/tasks/{task_id}", headers=headers, json={"clear_due": True}).json()
+    assert again["title"] == "Email Dr Kamau" and again["due_at"] is None
+    assert (
+        client.patch(f"/tasks/{task_id}", headers=headers, json={"title": "  "}).status_code == 400
+    )
+    assert client.patch("/tasks/nope", headers=headers, json={"title": "x"}).status_code == 404

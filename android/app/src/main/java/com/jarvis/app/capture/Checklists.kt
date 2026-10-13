@@ -65,6 +65,13 @@ object Checklists {
         save(context, all(context) + (key(title) to (of(context, title) + Item(text.take(80)))))
     }
 
+    /** A renamed task keeps its list. */
+    fun rename(context: Context, from: String, to: String) {
+        val all = all(context)
+        val list = all[key(from)] ?: return
+        save(context, all - key(from) + (key(to) to list))
+    }
+
     fun remove(context: Context, title: String) {
         save(context, all(context) - key(title))
     }

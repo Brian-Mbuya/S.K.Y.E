@@ -95,6 +95,41 @@ async def create_task(
     return _out(task)
 
 
+class TaskEdit(BaseModel):
+    """What he changed on the task sheet (2026-10-13); a field left out is left alone."""
+
+    title: str | None = None
+    detail: str | None = None
+    due_at: datetime | None = None
+    # A date taken off: due_at cannot say "none" by being left out.
+    clear_due: bool = False
+
+
+@router.patch("/tasks/{task_id}", response_model=TaskOut)
+async def edit_task(
+    task_id: str,
+    body: TaskEdit,
+    user_id: str = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_session),
+) -> TaskOut:
+    """Brian: "why can't i just tap on the task and modify or edit however i want". The same edit
+    twice is the same task (idempotent)."""
+    task = await _owned(session, task_id, user_id)
+    if body.title is not None:
+        title = body.title.strip()
+        if not title:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Title required.")
+        task.title = title
+    if body.detail is not None:
+        task.detail = body.detail.strip() or None
+    if body.clear_due:
+        task.due_at = None
+    elif body.due_at is not None:
+        task.due_at = body.due_at
+    await session.commit()
+    return _out(task)
+
+
 @router.post("/tasks/{task_id}/complete", response_model=TaskOut)
 async def complete_task(
     task_id: str,

@@ -70,12 +70,18 @@ class EditActions(
     val checklist: (Row) -> List<com.jarvis.app.capture.Checklists.Item> = { emptyList() },
     val tickItem: (Row, Int) -> Unit = { _, _ -> },
     val addItem: (Row, String) -> Unit = { _, _ -> },
+    /** A task saved as he edited it: name, day (null: no date), time (null: any time that day), notes. */
+    val saveTask: (Row, String, LocalDate?, LocalTime?, String) -> Unit = { _, _, _, _, _ -> },
+    /** When the task is due, epoch ms, if it has a date; and its notes. */
+    val taskDue: (Row) -> Long? = { null },
+    val taskNotes: (Row) -> String = { "" },
 )
 
 /**
  * One thing on his day, opened (2026-10-09, Brian: "it's set in stone, can't be changed, can't be edited
  * … click them and set the time you want"): a reminder renamed and moved to another day and time in one
- * go; a plan block moved by hand or taken off today; a task done, dropped, timed or deleted.
+ * go; a plan block moved by hand or taken off today; a task renamed, dated, noted, ticked, done, dropped,
+ * timed or deleted — all with a tap, no typing in the bar (2026-10-13).
  */
 @Composable
 fun EditSheet(row: Row, kind: EditKind, actions: EditActions, onClose: () -> Unit) {
@@ -85,6 +91,11 @@ fun EditSheet(row: Row, kind: EditKind, actions: EditActions, onClose: () -> Uni
     var day by remember(row.id) { mutableStateOf(row.at?.toLocalDate() ?: today) }
     var why by remember(row.id) { mutableStateOf(false) }
     var time by remember(row.id) { mutableStateOf(row.at?.toLocalTime()?.withSecond(0)?.withNano(0) ?: LocalTime.now().plusHours(1).withMinute(0)) }
+    // A task's own day and time, from when it is due (none: no date), and its notes.
+    val due = remember(row.id) { if (kind == EditKind.TASK) actions.taskDue(row)?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()) } else null }
+    var taskDay by remember(row.id) { mutableStateOf(due?.toLocalDate()) }
+    var taskTime by remember(row.id) { mutableStateOf(due?.toLocalTime()?.withSecond(0)?.withNano(0)?.takeIf { it != LocalTime.of(9, 0) }) }
+    var notes by remember(row.id) { mutableStateOf(if (kind == EditKind.TASK) actions.taskNotes(row) else "") }
     fun pickTime(then: (LocalTime) -> Unit) {
         android.app.TimePickerDialog(context, { _, h, m -> then(LocalTime.of(h, m)) }, time.hour, time.minute, true).show()
     }
@@ -149,6 +160,48 @@ fun EditSheet(row: Row, kind: EditKind, actions: EditActions, onClose: () -> Uni
                         Row { SheetChip("Not today") { actions.notToday(row); onClose() } }
                     }
                     EditKind.TASK -> {
+                        // Edited however he wants (2026-10-13, Brian: "why can't i just tap on the task and modify or edit
+                        // however i want"): its name, its day and time or none, its notes; Save keeps them.
+                        BasicTextField(
+                            value = title,
+                            onValueChange = { title = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = JarvisColors.Text, fontSize = 15.sp, fontFamily = JarvisType.Words),
+                            cursorBrush = SolidColor(JarvisColors.Accent),
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).border(1.dp, JarvisColors.Hairline, RoundedCornerShape(4.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SheetChip("No date", on = taskDay == null) { taskDay = null }
+                            SheetChip("Today", on = taskDay == today) { taskDay = today }
+                            SheetChip("Tomorrow", on = taskDay == today.plusDays(1)) { taskDay = today.plusDays(1) }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val later = taskDay?.isAfter(today.plusDays(1)) == true
+                            SheetChip(if (later) dayLabel(taskDay!!) else "Date…", on = later) {
+                                val d = taskDay ?: today
+                                android.app.DatePickerDialog(context, { _, y, m, dd -> taskDay = LocalDate.of(y, m + 1, dd) }, d.year, d.monthValue - 1, d.dayOfMonth)
+                                    .apply { datePicker.minDate = System.currentTimeMillis() - 86_400_000L }
+                                    .show()
+                            }
+                            if (taskDay != null) {
+                                SheetChip(taskTime?.let { "⏱ %02d:%02d".format(it.hour, it.minute) } ?: "⏱ Any time", on = taskTime != null) {
+                                    android.app.TimePickerDialog(context, { _, h, m -> taskTime = LocalTime.of(h, m) }, (taskTime ?: time).hour, (taskTime ?: time).minute, true).show()
+                                }
+                                if (taskTime != null) SheetChip("✕") { taskTime = null }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        BasicTextField(
+                            value = notes,
+                            onValueChange = { notes = it },
+                            textStyle = TextStyle(color = JarvisColors.Text, fontSize = 14.sp, fontFamily = JarvisType.Words),
+                            cursorBrush = SolidColor(JarvisColors.Accent),
+                            decorationBox = { inner -> if (notes.isEmpty()) Text("Notes", fontSize = 14.sp, color = JarvisColors.TextFaint); inner() },
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).border(1.dp, JarvisColors.Hairline, RoundedCornerShape(4.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                        Spacer(Modifier.height(10.dp))
                         // Its checklist (2026-10-13, "add a checklist option"): tap an item to tick it; add one below.
                         var items by remember(row.id) { mutableStateOf(actions.checklist(row)) }
                         var newItem by remember(row.id) { mutableStateOf("") }
@@ -207,6 +260,9 @@ fun EditSheet(row: Row, kind: EditKind, actions: EditActions, onClose: () -> Uni
         confirmButton = {
             if (kind == EditKind.REMINDER) {
                 TextButton(onClick = { actions.saveReminder(row, title, day, time); onClose() }) { Text("Save", color = JarvisColors.Accent) }
+            }
+            if (kind == EditKind.TASK) {
+                TextButton(onClick = { actions.saveTask(row, title, taskDay, taskTime, notes); onClose() }) { Text("Save", color = JarvisColors.Accent) }
             }
         },
         dismissButton = {

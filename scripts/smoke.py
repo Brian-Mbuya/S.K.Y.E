@@ -96,7 +96,10 @@ class Phone:
         crash = self.adb("logcat", "-d", "-b", "crash")
         main = self.adb("logcat", "-d", "-s", "AndroidRuntime:E", "ActivityManager:E")
         bad = [l for l in (crash + main).splitlines() if PKG in l and ("FATAL" in l or "ANR in" in l or "Process: " in l)]
-        if bad or "FATAL EXCEPTION" in crash:
+        # Only Skye's own crashes (2026-10-14): uiautomator's dump dies now and then on a node that went away mid-read
+        # ("AccessibilityNodeInfo.getContentDescription() on a null object"), and that is the robot's eye, not the app.
+        ours = any(f"Process: {PKG}" in block[:300] for block in crash.split("FATAL EXCEPTION")[1:])
+        if bad or ours:
             cause = [l for l in crash.splitlines() if "Caused by" in l or "Exception" in l][:4] or bad[:3]
             # An ANR leaves no exception: keep what the main log said, and the trace's subject, before the log is cleared.
             if any("ANR in" in l for l in bad):
@@ -119,6 +122,21 @@ class Phone:
             if label and m:
                 out.append((label, tuple(int(x) for x in m.groups())))  # type: ignore[misc]
         return out
+
+    def fields(self) -> list[tuple[int, int, int, int]]:
+        """The text fields on screen, top first."""
+        self.shell("uiautomator dump /sdcard/jarvis_ui.xml")
+        xml = self.shell("cat /sdcard/jarvis_ui.xml")
+        try:
+            root = ET.fromstring(xml[xml.find("<"):])
+        except ET.ParseError:
+            return []
+        out = []
+        for n in root.iter("node"):
+            m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds", ""))
+            if m and "EditText" in (n.get("class") or ""):
+                out.append(tuple(int(x) for x in m.groups()))  # type: ignore[misc]
+        return sorted(out, key=lambda b: b[1])
 
     def tap(self, x: int, y: int) -> None:
         self.shell(f"input tap {x} {y}")
@@ -145,6 +163,76 @@ class Phone:
 
     def foreground(self) -> str:
         return self.shell("dumpsys window | grep -m1 mCurrentFocus")
+
+
+def home(p: Phone) -> None:
+    p.key("KEYCODE_BACK")
+    p.shell(f"am start -n {PKG}/.launcher.LauncherActivity")
+    time.sleep(2.5)
+
+
+def taps(p: Phone, change: bool) -> None:
+    """Skye is more than the bar (2026-10-14, Brian: "the input bar isn't the only feature Skye has … why can't i just
+    tap on the task and modify or edit however i want"): what a thumb does, each step checked for a crash. With
+    [change] (the emulator), a task is renamed and moved to tomorrow on its sheet and the change must show."""
+    home(p)
+    # Skye's question card: "Later" puts it off a day.
+    if any(l == "SKYE ASKS" for l, _ in p.ui()):
+        p.tap_text(r"^LATER$")
+        time.sleep(1.5)
+        print("  tapped   Skye's question · later")
+        p.crashed("question card")
+    # EDIT › under Next up opens its sheet; Close leaves it as it was.
+    if p.tap_text(r"^EDIT ›$"):
+        time.sleep(1.5)
+        sheet = [l for l, _ in p.ui()]
+        ok = any(l in ("TASK", "REMINDER", "IN YOUR PLAN") for l in sheet)
+        print(f"  tapped   EDIT under Next up · sheet {'open' if ok else 'MISSING'}")
+        if not ok:
+            p.failures.append(f"EDIT › opened no sheet: {sheet[:6]}")
+        p.tap_text(r"^Close$")
+        time.sleep(1)
+        p.crashed("EDIT under Next up")
+    # The JARVIS page's list: tap the checklist task the bar made, rename it, move it to tomorrow, save.
+    home(p)
+    p.shell("input swipe 900 1200 100 1200 300")
+    time.sleep(2.5)
+    found = False
+    for _ in range(6):
+        if p.tap_text(r"^pack for the trip"):
+            found = True
+            break
+        p.shell("input swipe 540 1700 540 900 400")
+        time.sleep(1.2)
+    if not found:
+        print("  (no task to tap on the JARVIS page)")
+        return
+    time.sleep(1.5)
+    sheet = [l for l, _ in p.ui()]
+    if "TASK" not in sheet or "Save" not in sheet:
+        p.failures.append(f"tapping a task opened no task sheet: {sheet[:8]}")
+        return
+    print("  tapped   a task · its sheet: " + " · ".join(l for l in sheet if l in ("Today", "Tomorrow", "No date", "Date…", "Save", "Done ✓", "Delete"))[:120])
+    if change:
+        fields = p.fields()
+        if fields:
+            a, b, c, d = fields[0]
+            p.tap((a + c) // 2, (b + d) // 2)
+        time.sleep(0.8)
+        p.key("KEYCODE_MOVE_END")
+        p.type(" v2", chunk=3, pause=0.5)
+        p.tap_text(r"^Tomorrow$")
+        time.sleep(0.5)
+        p.tap_text(r"^Save$")
+        time.sleep(2.5)
+        shown = [l for l, _ in p.ui()]
+        saved = any("pack for the trip v2" in l for l in shown)
+        print(f"  edited   a task on its sheet · renamed {'and shown' if saved else 'NOT SHOWN'}")
+        if not saved:
+            p.failures.append(f"the task sheet's Save did not show the new name: {[l for l in shown if 'pack' in l.lower()][:3]}")
+    else:
+        p.tap_text(r"^Close$")
+    p.crashed("edit a task on its sheet")
 
 
 def run(serial: str, enter_all: bool, only: str | None = None) -> int:
@@ -228,6 +316,7 @@ def run(serial: str, enter_all: bool, only: str | None = None) -> int:
     # The rest of the app: back home, the JARVIS page, Settings.
     p.key("KEYCODE_BACK")
     p.key("KEYCODE_BACK")
+    taps(p, enter_all)
     p.shell("input swipe 900 1200 100 1200 300")
     time.sleep(2)
     p.crashed("swipe to the JARVIS page")

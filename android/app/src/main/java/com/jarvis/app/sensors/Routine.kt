@@ -633,7 +633,9 @@ object RoutinePlanner {
         // A protected morning: not before its earliest wake (a free Saturday is not a 05:00 start).
         val earliest = routine.dayRules[day.dayOfWeek]?.earliestWake
         if (earliest != null && wake != null && wake < earliest) wake = earliest
-        val firstClass = classes(routine.withWeekly(slots), day, zone).firstOrNull()?.start
+        // Only a morning commitment sets the wake (2026-10-14, the robot: Wednesday's 19:00 Rotaract, a weekly block,
+        // set "up at 17:45" — a 14 h 45 sleep plan on a day with no class).
+        val firstClass = classes(routine.withWeekly(slots), day, zone).firstOrNull()?.start?.takeIf { it < LATEST_SETTING_START }
         if (firstClass != null) {
             // A class wins over a protected morning: being there is not optional.
             val byClass = firstClass.minusMinutes(CLASS_PREP_MINUTES)
@@ -656,6 +658,9 @@ object RoutinePlanner {
 
         return wake?.let { maxOf(it, LocalTime.of(5, 0)) to firm }
     }
+
+    /** A commitment starting this late does not set the morning's wake. */
+    private val LATEST_SETTING_START: LocalTime = LocalTime.of(13, 0)
 
     fun wakeTime(
         routine: Routine,

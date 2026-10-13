@@ -399,6 +399,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                         onSkip = { homeVm.declineSuggestion(it) },
                         onAnswerQuestion = { id, values -> homeVm.answerQuestion(id, values) },
                         onLaterQuestion = { homeVm.laterQuestion(it) },
+                        onEditRow = { focus.editing = it },
                         onOpenSettings = onOpenSettings,
                         onSpeak = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)

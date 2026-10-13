@@ -47,6 +47,19 @@ data class TaskDto(
 @Serializable
 data class TaskCreate(val title: String, val detail: String? = null, @SerialName("due_at") val dueAt: String? = null)
 
+/** What he changed on the task sheet (PATCH /tasks/{id}, 2026-10-13); null is left alone, [clearDue] takes the date off. */
+@Serializable
+data class TaskEdit(
+    val title: String? = null,
+    val detail: String? = null,
+    @SerialName("due_at") val dueAt: String? = null,
+    @SerialName("clear_due") val clearDue: Boolean = false,
+)
+
+/** An edit waiting in the outbox: by id, or by its old title for a task the Dell has not numbered yet. */
+@Serializable
+data class TaskEditOp(val id: String, @SerialName("match_title") val matchTitle: String, val edit: TaskEdit)
+
 @Serializable
 data class ProfileDto(
     val exists: Boolean,

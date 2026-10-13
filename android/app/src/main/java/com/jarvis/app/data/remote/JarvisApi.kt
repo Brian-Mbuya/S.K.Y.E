@@ -38,6 +38,14 @@ interface JarvisApi {
         @Body body: TaskCreate,
     ): TaskDto
 
+    /** Renamed, re-dated, noted on the task sheet (2026-10-13). Idempotent. */
+    @retrofit2.http.PATCH("tasks/{id}")
+    suspend fun editTask(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+        @Body body: TaskEdit,
+    ): TaskDto
+
     @POST("tasks/{id}/complete")
     suspend fun completeTask(
         @Header("Authorization") auth: String,
