@@ -33,7 +33,12 @@ param(
     [string]$Dir = "B:\JarvisAI\p4",
     [int]$DownTicks = 3,
     [string]$TrayApp = "B:\JarvisAI\Ollama\ollama app.exe",
-    [int]$BootWaitS = 90
+    # 2026-10-13: the tray app auto-updated its server to 0.40.3, which ships no Vulkan runner, and its CUDA runner's
+    # PTX needs a driver newer than the P4's 551.61 ("PTX was compiled with an unsupported toolchain"). The portable
+    # 0.33.3 server here has its own matching Vulkan runner: 31 tok/s on the card, against 5 on the CPU. The guardian
+    # serves with it directly; the tray app (and its updates) is no longer started at logon.
+    [string]$Server = "B:\JarvisAI\Ollama\ollama.exe",
+    [int]$BootWaitS = 20
 )
 
 $ErrorActionPreference = "Continue"
@@ -62,12 +67,25 @@ function Ollama-Up {
 function Restart-Ollama {
     Get-Process "ollama app", "ollama", "llama-server" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 3
-    if (Test-Path $TrayApp) { Start-Process $TrayApp; return "restarted Ollama" }
-    return "Ollama down and no tray app at $TrayApp"
+    if (Test-Path $Server) {
+        # The P4 over Vulkan; CUDA off (its probe hangs or fails on this driver); his models and keep-alive.
+        $env:OLLAMA_VULKAN = "1"
+        $env:CUDA_VISIBLE_DEVICES = "-1"
+        # His models live on C: (the 4B instruct and the 8B were pulled there on 10-10; B: has older copies).
+        $env:OLLAMA_MODELS = "C:\JarvisAI\models"
+        if (-not $env:OLLAMA_KEEP_ALIVE) { $env:OLLAMA_KEEP_ALIVE = "24h" }
+        $env:OLLAMA_HOST = "127.0.0.1:11434"
+        Start-Process -FilePath $Server -ArgumentList "serve" -WindowStyle Hidden `
+            -RedirectStandardError (Join-Path $Dir "ollama-server.log") -RedirectStandardOutput (Join-Path $Dir "ollama-server.out")
+        return "started Ollama (P4, Vulkan)"
+    }
+    if (Test-Path $TrayApp) { Start-Process $TrayApp; return "restarted Ollama (tray)" }
+    return "Ollama down and no server at $Server"
 }
 
-# The tray app gets its own chance after a logon first.
+# A short wait after logon, then serve at once if nothing is serving.
 Start-Sleep -Seconds $BootWaitS
+if (-not (Ollama-Up)) { Restart-Ollama | Out-Null }
 
 while ($true) {
     if (Ollama-Up) { $downStreak = 0 } else { $downStreak++ }
