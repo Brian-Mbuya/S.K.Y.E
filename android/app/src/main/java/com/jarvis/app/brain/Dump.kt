@@ -112,6 +112,14 @@ object Dump {
         }
         safe(out, "spots") { c.sensors.spots.first() }?.forEach { out.println("  spot «${it.label}» ${it.place} r=${it.radiusM}") }
 
+        // The background ticks (Brief v2: "log the gap between ticks and show it in diagnostics").
+        section("TICKS (24 h)")
+        safe(out, "ticks") { db.readingDao().since("extra", nowMs - 24 * 60 * 60_000L).map { it.at }.sorted() }?.let { ticks ->
+            val gaps = ticks.zipWithNext().map { (a, b) -> b - a }
+            out.println("  ${ticks.size} ticks · longest gap ${(gaps.maxOrNull() ?: 0L) / 60_000L} min · median ${(gaps.sorted().getOrNull(gaps.size / 2) ?: 0L) / 60_000L} min")
+            com.jarvis.app.ai.Nightly.holes(ticks, nowMs - 24 * 60 * 60_000L, nowMs).forEach { (a, z) -> out.println("  quiet ${t(a)}–${t(z)} (${(z - a) / 60_000L} min)") }
+        }
+
         section("WATCH")
         out.println("  connected ${ctx.watch.connected} battery ${ctx.watch.batteryPct} hr ${ctx.watch.heartRate} (${ctx.watch.heartRateSource}) seen ${ctx.watch.lastSeenAt?.let { t(it) }} lost ${ctx.watch.linkLostAt?.let { t(it) }} offWrist ${ctx.watch.offWristAt?.let { t(it) }}")
         c.watch.journal().takeLast(30).forEach { out.println("  $it") }

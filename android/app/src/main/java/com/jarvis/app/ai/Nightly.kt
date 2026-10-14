@@ -65,6 +65,7 @@ object Nightly {
         open: List<String>,
         untilMs: Long? = null,
         asleep: List<Pair<Long, Long>> = emptyList(),
+        ticks: List<Long> = emptyList(),
     ): ReflectIn {
         val from = day.atStartOfDay(zone).toInstant().toEpochMilli()
         val to = untilMs ?: day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -105,6 +106,7 @@ object Nightly {
             known = known,
             // Only what this day can speak to: a place he stayed at, a home block of this kind of day (2026-10-14: a
             // Saturday's home mornings were offered as "band:classday|MORNING" and the P4 took them).
+            quiet = holes(ticks, from, to).map { (a, z) -> "${clock(a)}–${clock(z)}" },
             open = open.filter { k -> (k.startsWith("place:") && out.any { "place:${it.place}" == k }) || (k.startsWith("band:") && bands.any { "band:${it.key}" == k }) }.take(12),
         )
     }
@@ -115,6 +117,16 @@ object Nightly {
         val a = minute(from)
         val z = minute(to - 1)
         return pulse.filter { (m, _) -> m in a..z }.maxOfOrNull { it.second }
+    }
+
+    /** A stretch this long with no background tick is a hole in the day (HiOS holds work back; Brief v2, tick gaps). */
+    const val HOLE_MS = 45 * 60_000L
+
+    /** The holes between [from] and [to]: no tick for [HOLE_MS] or more, the day's edges included. */
+    fun holes(ticks: List<Long>, from: Long, to: Long): List<Pair<Long, Long>> {
+        if (ticks.isEmpty()) return emptyList()
+        val points = listOf(from) + ticks.filter { it in from until to }.sorted() + listOf(to)
+        return points.zipWithNext().filter { (a, b) -> b - a >= HOLE_MS }
     }
 
     /** [part] less the hours he slept: the pieces of it he was awake for. */
@@ -264,6 +276,7 @@ object Nightly {
             day, zone, changes, marks, OfferLearning.dayType(day, slots), steps, bodyLog.restingOn(app, day),
             BodySense.median(bodyLog.restingBefore(app, day).takeLast(14)), bodyLog.pulse(app, day), night?.minutes, chats, Learner.facts(app), open,
             untilMs = untilMs, asleep = asleep,
+            ticks = runCatching { c.database.readingDao().since("extra", from).map { it.at }.filter { it < untilMs } }.getOrDefault(emptyList()),
         )
     }
 

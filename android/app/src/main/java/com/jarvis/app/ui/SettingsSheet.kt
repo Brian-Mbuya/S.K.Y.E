@@ -1318,11 +1318,6 @@ private fun grants(context: Context): List<Grant> {
             appSettings,
         ),
         Grant(
-            "SMS (M-Pesa history from the inbox; never sent)",
-            has(Manifest.permission.READ_SMS),
-            appSettings,
-        ),
-        Grant(
             "Usage access (screen time)",
             Sensors.usageAccessGranted(context),
             open = { c -> c.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
@@ -1346,7 +1341,6 @@ private val RUNTIME_PERMISSIONS =
         if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
         add(Manifest.permission.ACCESS_FINE_LOCATION)
         add(Manifest.permission.ACCESS_COARSE_LOCATION)
-        add(Manifest.permission.READ_SMS)
     }
 
 /** Read a picked document into memory, with its display name. */
