@@ -84,6 +84,8 @@ data class Row(
     val classDate: String? = null,
     /** A CAT, an assignment, a project: ticked when handed in, held to set its due date. */
     val coursework: Boolean = false,
+    /** Where a task happens, as its tag ("ONLINE", "IN TOWN"); blank for anywhere ([com.jarvis.app.brain.TaskWhere]). */
+    val where: String = "",
     /** When it ends, for TODAY's day strip (the redesign, 2026-10-14). */
     val end: ZonedDateTime? = null,
 )
@@ -841,7 +843,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         for (t in ctx.tasks.filterNot { com.jarvis.app.brain.CourseworkBook.isCoursework(it.title) }) {
             // "2/3" when it has a checklist.
             val ticks = com.jarvis.app.capture.Checklists.progress(com.jarvis.app.capture.Checklists.of(container.appContext, t.title))
-            rows += Row(id = t.id, time = "", title = t.title, meta = listOfNotNull(t.detail?.takeIf { it.isNotBlank() }, ticks?.let { "$it ticked" }).joinToString(" · "), pill = "", fixed = false, at = null, taskId = t.id)
+            rows += Row(id = t.id, time = "", title = t.title, meta = listOfNotNull(t.detail?.takeIf { it.isNotBlank() }, ticks?.let { "$it ticked" }).joinToString(" · "), pill = "", fixed = false, at = null, taskId = t.id, where = com.jarvis.app.brain.TaskWhere.of(container.appContext, t.id, t.title, t.detail).tag)
         }
         // Errands: open today, or waiting for a place — ticked like a task (2026-09-28).
         for (e in com.jarvis.app.brain.Errands.onToday(errands, ctx.now)) {
@@ -1502,6 +1504,26 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     /** What the sheet shows for a task: its date, when it has one, and its notes without the "due …" label. */
     fun taskDue(row: Row): Long? = com.jarvis.app.brain.CheckIns.dueTasks(container.appContext)[row.title]
+
+    fun taskWhere(row: Row): com.jarvis.app.brain.TaskWhere.Where =
+        com.jarvis.app.brain.TaskWhere.of(container.appContext, row.taskId ?: row.id, row.title, taskNotes(row))
+
+    /**
+     * Where a task happens, as he set it: a place makes it an errand there (said when he arrives), online or anywhere
+     * takes that away. The row's tag changes at once.
+     */
+    fun setTaskWhere(row: Row, where: com.jarvis.app.brain.TaskWhere.Where) {
+        val id = row.taskId ?: row.id
+        com.jarvis.app.brain.TaskWhere.set(container.appContext, id, where)
+        viewModelScope.launch {
+            val errands = container.database.errandDao()
+            runCatching {
+                if (where.place == null) errands.delete("task:$id")
+                else errands.put(com.jarvis.app.data.local.ErrandRow("task:$id", row.title, where.place, null, null, System.currentTimeMillis(), null, null))
+            }
+            readAndRender(ZonedDateTime.now())
+        }
+    }
 
     fun taskNotes(row: Row): String =
         row.meta.split(" · ").filterNot { it.startsWith("due ") || Regex("""^\d+/\d+ ticked$""").matches(it) }.joinToString(" · ")

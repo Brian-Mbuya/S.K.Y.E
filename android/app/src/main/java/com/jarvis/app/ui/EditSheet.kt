@@ -75,6 +75,9 @@ class EditActions(
     /** When the task is due, epoch ms, if it has a date; and its notes. */
     val taskDue: (Row) -> Long? = { null },
     val taskNotes: (Row) -> String = { "" },
+    /** Where a task happens ([com.jarvis.app.brain.TaskWhere]): read, and set from its sheet. */
+    val taskWhere: (Row) -> com.jarvis.app.brain.TaskWhere.Where = { com.jarvis.app.brain.TaskWhere.Where.ANYWHERE },
+    val setTaskWhere: (Row, com.jarvis.app.brain.TaskWhere.Where) -> Unit = { _, _ -> },
 )
 
 /**
@@ -192,7 +195,20 @@ fun EditSheet(row: Row, kind: EditKind, actions: EditActions, onClose: () -> Uni
                                 if (taskTime != null) SheetChip("✕") { taskTime = null }
                             }
                         }
-                        Spacer(Modifier.height(8.dp))
+                        // Where it happens (2026-10-14: "not every task happens at campus … context matters").
+                        var where by remember(row.id) { mutableStateOf(actions.taskWhere(row)) }
+                        Spacer(Modifier.height(6.dp))
+                        com.jarvis.app.brain.TaskWhere.Where.entries.chunked(3).forEach { chunk ->
+                            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                chunk.forEach { w ->
+                                    SheetChip(w.label, on = where == w) {
+                                        where = w
+                                        actions.setTaskWhere(row, w)
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(2.dp))
                         BasicTextField(
                             value = notes,
                             onValueChange = { notes = it },

@@ -206,6 +206,11 @@ private fun TodoRow(row: Row, last: Boolean, onTick: () -> Unit, onOpen: () -> U
             val sub = row.meta.ifBlank { if (row.coursework) "no date yet" else "" }
             if (sub.isNotBlank()) Text(sub, style = Hud.words(12.sp, Hud.Faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        // Where it happens (2026-10-14): ONLINE, IN TOWN, AT CAMPUS …; nothing for anywhere.
+        if (row.where.isNotBlank()) {
+            Spacer(Modifier.width(8.dp))
+            HudTag(row.where, if (row.where == "ONLINE") Hud.Blue else Hud.Amber)
+        }
     }
     if (!last) HudRule()
 }
