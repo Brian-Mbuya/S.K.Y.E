@@ -1,7 +1,7 @@
 """day_digests: his days queued for the P4, and the reflect role
 
-Revision ID: 0032_day_digests
-Revises: 0031_daily_briefs
+Revision ID: 0033_day_digests
+Revises: 0032_message_vectors
 Create Date: 2026-10-14
 
 Brief v2, milestone 1 (durable reflection). The phone queues each finished day through the
@@ -16,8 +16,8 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision = "0032_day_digests"
-down_revision = "0031_daily_briefs"
+revision = "0033_day_digests"
+down_revision = "0032_message_vectors"
 branch_labels = None
 depends_on = None
 
