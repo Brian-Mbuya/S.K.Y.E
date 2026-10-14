@@ -149,3 +149,21 @@ def test_the_digest_routes_need_his_token(client: TestClient) -> None:
     body = {"digest_id": "digest:2026-10-13", "digest": DAY.model_dump()}
     assert client.post("/learning/digests", json=body).status_code == 401
     assert client.get("/learning/reflections").status_code == 401
+
+
+def test_the_pulse_at_a_place_is_a_fact_the_guess_can_rest_on() -> None:
+    # 14 Oct: football at a field read as "Hanging out"; his pulse there says training.
+    day = DAY.model_copy(
+        update={
+            "stays": [Stay(place="FIELD", start="16:00", end="17:35", minutes=95, peak_pulse=168)],
+            "open": ["place:FIELD"],
+        }
+    )
+    assert "- Field 16:00–17:35 (1 h 35 min); pulse up to 168" in facts(day)
+    r = Reflection(
+        summary="",
+        proposals=[Proposal(key="place:FIELD", value="Training", because="pulse up to 168")],
+    )
+    assert vouch(r, day)[1] == [
+        {"key": "place:FIELD", "value": "Training", "because": "pulse up to 168"}
+    ]

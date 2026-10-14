@@ -73,7 +73,7 @@ object Nightly {
         fun clock(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).format(HM)
         val out =
             stays.filter { !PlaceCapabilities.samePlace(it.place, "HOME") && !PlaceCapabilities.samePlace(it.place, "HOSTEL") }.map { s ->
-                ReflectStay(s.place, clock(s.from), clock(s.to), ((s.to - s.from) / 60_000L).toInt(), Learner.focus(marks, s.from, s.to))
+                ReflectStay(s.place, clock(s.from), clock(s.to), ((s.to - s.from) / 60_000L).toInt(), Learner.focus(marks, s.from, s.to), peakIn(pulse, s.from, s.to, zone))
             }
         val home = stays.filter { PlaceCapabilities.samePlace(it.place, "HOME") || PlaceCapabilities.samePlace(it.place, "HOSTEL") }
         val bands =
@@ -107,6 +107,14 @@ object Nightly {
             // Saturday's home mornings were offered as "band:classday|MORNING" and the P4 took them).
             open = open.filter { k -> (k.startsWith("place:") && out.any { "place:${it.place}" == k }) || (k.startsWith("band:") && bands.any { "band:${it.key}" == k }) }.take(12),
         )
+    }
+
+    /** The highest pulse in [from, to) of the day's log (minute of the day, bpm), or null. */
+    internal fun peakIn(pulse: List<Pair<Int, Int>>, from: Long, to: Long, zone: ZoneId): Int? {
+        fun minute(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).let { it.hour * 60 + it.minute }
+        val a = minute(from)
+        val z = minute(to - 1)
+        return pulse.filter { (m, _) -> m in a..z }.maxOfOrNull { it.second }
     }
 
     /** [part] less the hours he slept: the pieces of it he was awake for. */

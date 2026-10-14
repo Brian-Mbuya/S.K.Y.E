@@ -431,7 +431,15 @@ data class UnderstandOut(
 
 /** Yesterday as the phone's sensors saw it, for the P4 to read back and learn from (POST /learning/reflect, 2026-10-13). */
 @Serializable
-data class ReflectStay(val place: String, val start: String, val end: String, val minutes: Int, val apps: Map<String, Int> = emptyMap())
+data class ReflectStay(
+    val place: String,
+    val start: String,
+    val end: String,
+    val minutes: Int,
+    val apps: Map<String, Int> = emptyMap(),
+    /** His pulse at its highest there (2026-10-14: a field at 168 is training, not hanging out). */
+    @SerialName("peak_pulse") val peakPulse: Int? = null,
+)
 
 @Serializable
 data class ReflectHome(val key: String, val minutes: Int, val apps: Map<String, Int> = emptyMap())
