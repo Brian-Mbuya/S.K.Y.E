@@ -12,6 +12,7 @@ import com.jarvis.app.data.remote.TaskCreate
 import com.jarvis.app.data.remote.TaskEdit
 import com.jarvis.app.data.remote.DigestIn
 import com.jarvis.app.data.remote.TaskEditOp
+import com.jarvis.app.data.remote.RecordAnswer
 import java.util.UUID
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -137,6 +138,18 @@ class Outbox(
                 eventId = UUID.randomUUID().toString(),
                 type = TYPE_DIGEST,
                 payload = json.encodeToString(DigestIn.serializer(), body),
+                createdAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    /** His answer to a question the P4 guessed on (Brief v2 milestone 3): its records confirmed or rejected on the Dell. */
+    suspend fun queueRecordAnswer(answer: RecordAnswer) {
+        dao.enqueue(
+            OutboxEvent(
+                eventId = UUID.randomUUID().toString(),
+                type = TYPE_RECORD_ANSWER,
+                payload = json.encodeToString(RecordAnswer.serializer(), answer),
                 createdAt = System.currentTimeMillis(),
             )
         )
@@ -323,6 +336,10 @@ class Outbox(
                 api.putDigest(auth, json.decodeFromString(DigestIn.serializer(), event.payload))
                 Delivery.ACCEPTED
             }
+            TYPE_RECORD_ANSWER -> {
+                api.answerRecord(auth, json.decodeFromString(RecordAnswer.serializer(), event.payload))
+                Delivery.ACCEPTED
+            }
             TYPE_TASK_EDIT -> {
                 val op = json.decodeFromString(TaskEditOp.serializer(), event.payload)
                 // Made on this phone and not numbered yet: the create went first, so find it by its old title.
@@ -358,8 +375,9 @@ class Outbox(
         private const val TYPE_TASK_DELETE = "task_delete"
         private const val TYPE_TASK_EDIT = "task_edit"
         private const val TYPE_DIGEST = "digest"
+        private const val TYPE_RECORD_ANSWER = "record_answer"
         private const val CONTEXT_BATCH = 50
-        private val KNOWN = setOf(TYPE_REMINDER_CREATE, TYPE_REMINDER_DELETE, TYPE_TASK_CREATE, TYPE_TASK_COMPLETE, TYPE_ASSESSMENT_CREATE, TYPE_CONTEXT_EVENT, TYPE_TASK_SKIP, TYPE_TASK_DELETE, TYPE_TASK_EDIT, TYPE_DIGEST)
+        private val KNOWN = setOf(TYPE_REMINDER_CREATE, TYPE_REMINDER_DELETE, TYPE_TASK_CREATE, TYPE_TASK_COMPLETE, TYPE_ASSESSMENT_CREATE, TYPE_CONTEXT_EVENT, TYPE_TASK_SKIP, TYPE_TASK_DELETE, TYPE_TASK_EDIT, TYPE_DIGEST, TYPE_RECORD_ANSWER)
 
         /**
          * What an HTTP status means for a queued write (2026-10-07). 401/403 is the token —

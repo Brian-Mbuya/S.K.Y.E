@@ -14,10 +14,12 @@ firing.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
 from app.brain.model_config import brain_unavailable, build_brain
@@ -26,7 +28,7 @@ from app.config import Settings
 from app.context.service import purge_expired
 from app.db import SessionLocal
 from app.execution.runner import run_once as run_jobs_once
-from app.learning import mobility, reflect
+from app.learning import mobility, reflect, weekly
 from app.learning.policy import PolicyConfig
 from app.learning.tick import run_once
 from app.notifications.fcm import get_fcm_sender
@@ -129,11 +131,22 @@ async def _mobility_tick(settings: Settings) -> None:
         logger.warning("mobility tick failed: %s", exc)
 
 
+# One reading at a time: the six-hourly tick and Sunday evening's run the same job.
+_reflect_lock = asyncio.Lock()
+
+
 async def _reflect_tick(settings: Settings) -> None:
     """His queued days, read by the P4 (Brief v2, milestone 1): on start and every six hours.
 
     Its own job: a P4 that is hot, off or slow must never hold up a reminder.
     """
+    if _reflect_lock.locked():
+        return
+    async with _reflect_lock:
+        await _reflect_run(settings)
+
+
+async def _reflect_run(settings: Settings) -> None:
     try:
         done = await reflect.run_backlog(
             SessionLocal,
@@ -143,6 +156,15 @@ async def _reflect_tick(settings: Settings) -> None:
         )
         if done:
             logger.info("reflection: read %d day(s): %s", len(done), ", ".join(done))
+        # Then the week, once it is Sunday evening (milestone 3): its days are read first.
+        week = await weekly.run_week(
+            SessionLocal,
+            settings,
+            settings.jarvis_user_id,
+            status=lambda: reflect.read_status(settings.p4_status_path),
+        )
+        if week:
+            logger.info("reflection: week %s read", week)
     except Exception as exc:  # a failed run leaves its days for the next one
         logger.warning("reflection tick failed: %s", exc)
 
@@ -243,6 +265,16 @@ async def start_scheduler(settings: Settings) -> None:
         replace_existing=True,
         max_instances=1,
         next_run_time=datetime.now(UTC) + timedelta(seconds=60),
+    )
+    # And Sunday evening, his time, for the week (his answer, 14 Oct): the same tick, so the
+    # week's days are read first and the heat check holds.
+    scheduler.add_job(
+        _reflect_tick,
+        CronTrigger(day_of_week="sun", hour=19, minute=5, timezone="Africa/Nairobi"),
+        args=[settings],
+        id="reflect_week",
+        replace_existing=True,
+        max_instances=1,
     )
     # The morning brief is not scheduled (v5): it was a model writing prose
     # over study data no screen shows any more, and the 1.7B once invented

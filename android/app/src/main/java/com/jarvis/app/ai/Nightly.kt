@@ -149,17 +149,39 @@ object Nightly {
     fun readOf(row: com.jarvis.app.data.local.ReflectionRow): Read =
         Read(row.day, row.fetchedAt, row.summary, runCatching { json.decodeFromString(proposalsSer, row.proposals) }.getOrDefault(emptyList()))
 
+    /** The P4's records that may still steer (proposed, not past review), a week's pattern first (milestone 3). */
+    @Volatile var guesses: List<com.jarvis.app.data.local.RecordRow> = emptyList()
+        private set
+
     /** The phone's own copy into memory; called at the start of each context build and after a fetch. */
-    suspend fun load(app: JarvisApp) {
+    suspend fun load(app: JarvisApp, nowMs: Long = System.currentTimeMillis()) {
         recent = runCatching { app.container.database.reflectionDao().latest(14).map(::readOf) }.getOrDefault(recent)
+        guesses = runCatching { app.container.database.recordDao().active(nowMs) }.getOrDefault(guesses)
     }
 
     /** The newest read the phone has, or null. */
     fun read(@Suppress("UNUSED_PARAMETER") context: Context): Read? = recent.firstOrNull()
 
-    /** The P4's guess for one of Skye's questions, from the newest day that made one. A guess, never a fact. */
-    fun guessFor(@Suppress("UNUSED_PARAMETER") context: Context, questionId: String): ReflectProposal? =
-        keyOf(questionId)?.let { k -> recent.flatMap { it.proposals }.firstOrNull { it.key == k } }
+    /**
+     * The P4's guess for one of Skye's questions: its record that may still steer (a week's pattern before a day's), or
+     * before records existed a day's proposal of the last [GUESS_DAYS]. A guess, never a fact; past its review date,
+     * nothing (Brief v2: "If the Dell is off for two weeks, the phone must not act on old conclusions as if fresh").
+     */
+    fun guessFor(@Suppress("UNUSED_PARAMETER") context: Context, questionId: String, today: LocalDate = LocalDate.now()): ReflectProposal? =
+        keyOf(questionId)?.let { k -> guessOf(k, guesses, recent, today) }
+
+    /** How long a day's proposal from before records may still be offered. */
+    const val GUESS_DAYS = 14L
+
+    internal fun guessOf(key: String, records: List<com.jarvis.app.data.local.RecordRow>, reads: List<Read>, today: LocalDate): ReflectProposal? {
+        records.firstOrNull { it.key == key && it.value != null }?.let { r ->
+            val because = Regex("""\(([^()]*)\)$""").find(r.claim)?.groupValues?.get(1).orEmpty()
+            return ReflectProposal(r.key, r.value!!, because)
+        }
+        if (records.any { it.key == key }) return null
+        return reads.filter { runCatching { !LocalDate.parse(it.day).isBefore(today.minusDays(GUESS_DAYS)) }.getOrDefault(false) }
+            .flatMap { it.proposals }.firstOrNull { it.key == key }
+    }
 
     // --- the queue: each finished day, however long the Dell is off ------------------------------
 
@@ -206,9 +228,21 @@ object Nightly {
             Learner.forget()
         }
         runCatching { dao.pruneBefore(today.minusDays(KEEP_DAYS).toString()) }
+        // The records (milestone 3): what changed since the newest the phone keeps, his answers included.
+        runCatching {
+            val records = c.database.recordDao()
+            val changed = c.api(c.settings.baseUrl.first()).records("Bearer $token", records.lastUpdated())
+            if (changed.isNotEmpty()) {
+                records.put(changed.map { r -> com.jarvis.app.data.local.RecordRow(r.id, r.source, r.key, r.kind, r.claim, r.value, r.status, isoMs(r.reviewAt), r.updatedAt, r.model, now) })
+                Learner.forget()
+            }
+            records.pruneBefore(now - KEEP_DAYS * 86_400_000L)
+        }
         load(app)
         return true
     }
+
+    private fun isoMs(iso: String): Long = runCatching { java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrDefault(0L)
 
     /** [day] as the phone's sensors saw it: the digest that goes to the P4. */
     suspend fun build(app: JarvisApp, day: LocalDate, zone: ZoneId, slots: List<com.jarvis.app.data.local.CachedSlot>): ReflectIn {

@@ -1426,6 +1426,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         com.jarvis.app.brain.Questions.answer(container.appContext, id, values)
         _state.value = _state.value.copy(question = null, toast = "Got it — Skye plans with that.")
         viewModelScope.launch {
+            // A question the P4 may have guessed on: his answer confirms or rejects its records on the Dell (milestone 3).
+            val key = com.jarvis.app.ai.Nightly.keyOf(id)
+            if (key != null && values.isNotEmpty()) runCatching { container.outbox.queueRecordAnswer(com.jarvis.app.data.remote.RecordAnswer(key, values.first())) }
             EventLog.record(container.database, EventType.RHYTHM_ADJUST, "question:$id", mapOf("answer" to values.joinToString(", ")), outcome = "answered")
             readAndRender(ZonedDateTime.now())
         }

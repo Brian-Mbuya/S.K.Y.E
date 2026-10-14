@@ -194,6 +194,20 @@ interface JarvisApi {
         @Body body: DigestIn,
     ): kotlinx.serialization.json.JsonObject
 
+    /** The P4's records changed since [since] (ISO), oldest change first (Brief v2 milestone 3). */
+    @GET("learning/records")
+    suspend fun records(
+        @Header("Authorization") auth: String,
+        @retrofit2.http.Query("since") since: String? = null,
+    ): List<RecordOut>
+
+    /** His answer to a question the P4 guessed on: confirms or rejects its records. Idempotent. */
+    @POST("learning/records/answer")
+    suspend fun answerRecord(
+        @Header("Authorization") auth: String,
+        @Body body: RecordAnswer,
+    ): kotlinx.serialization.json.JsonObject
+
     /** What the P4 made of his days since [since] (ISO), oldest read first. */
     @GET("learning/reflections")
     suspend fun reflections(
