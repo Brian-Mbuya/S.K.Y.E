@@ -109,7 +109,7 @@ class AlarmActivity : ComponentActivity() {
                         Spacer(Modifier.height(14.dp))
                         Text(
                             (if (mode == MODE_ALARM) "REMINDER · " else "SKYE · ") + LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")),
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = com.jarvis.app.ui.theme.JarvisType.Data,
                             fontSize = 13.sp,
                             letterSpacing = 2.sp,
                             color = JarvisColors.TextFaint,

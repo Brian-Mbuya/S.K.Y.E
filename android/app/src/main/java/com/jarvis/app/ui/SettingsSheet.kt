@@ -46,6 +46,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
@@ -147,12 +149,23 @@ fun SettingsSheet(onDismiss: () -> Unit) {
         containerColor = JarvisColors.Surface,
         dragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 6.dp).width(34.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(JarvisColors.Surface3)) },
     ) {
+        // Settings as tiles (redesign v2): a status card, then a tile per group; a tile opens its group's content on its
+        // own screen with a back arrow. The groups below are unchanged; [Group] either records a tile or draws itself.
+        val view = remember { SettingsView() }
+        view.tiles.clear()
+        androidx.compose.runtime.CompositionLocalProvider(LocalSettingsView provides view) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp)) {
             Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("+", fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.Accent)
-                Spacer(Modifier.width(8.dp))
-                Text("S Y S T E M", fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.Text)
+                if (view.selected != null) {
+                    Text("‹", fontSize = 22.sp, color = JarvisColors.Accent, modifier = Modifier.clickable { view.selected = null }.padding(end = 10.dp))
+                    Text(view.selected!!, fontSize = 13.sp, letterSpacing = 3.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, color = JarvisColors.Text)
+                } else {
+                    Box(Modifier.size(9.dp).rotate(45f).background(JarvisColors.Accent))
+                    Spacer(Modifier.width(12.dp))
+                    Text("SETTINGS", fontSize = 18.sp, letterSpacing = 5.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, color = JarvisColors.Text)
+                }
             }
+            if (view.selected == null) StatusCard(state) { view.selected = "CONNECTION" }
             // Everything folds to one line; a tap opens what he wants. Calm by default.
             val open = remember { mutableStateMapOf<String, Boolean>() }
 
@@ -170,7 +183,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                             listOfNotNull("${slot.startTime}–${slot.endTime}", slot.venue).joinToString(" · "),
                             Modifier.weight(1f),
                             fontSize = 13.sp,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = com.jarvis.app.ui.theme.JarvisType.Data,
                             color = JarvisColors.TextFaint,
                         )
                         Text("✕", Modifier.clickable { vm.deleteSlot(context, slot.id) }.padding(4.dp), color = JarvisColors.TextFaint)
@@ -298,7 +311,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 state.places.forEach { (ssid, place) ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(place.replace('_', ' '), Modifier.width(110.dp), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
-                        Text(ssid, Modifier.weight(1f), fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.TextFaint)
+                        Text(ssid, Modifier.weight(1f), fontSize = 13.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, color = JarvisColors.TextFaint)
                         Text("✕", Modifier.clickable { vm.forgetPlace(ssid) }.padding(4.dp), color = JarvisColors.TextFaint)
                     }
                     Hairline()
@@ -357,7 +370,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                             "${"%.4f".format(spot.lat)}, ${"%.4f".format(spot.lon)} · ${spot.radiusM} m",
                             Modifier.weight(1f),
                             fontSize = 12.5.sp,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = com.jarvis.app.ui.theme.JarvisType.Data,
                             color = JarvisColors.TextFaint,
                         )
                         Text("✕", Modifier.clickable { vm.forgetSpot(spot.label) }.padding(4.dp), color = JarvisColors.TextFaint)
@@ -475,7 +488,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                         Text(
                             if (grant.granted) "on" else "grant",
                             fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = com.jarvis.app.ui.theme.JarvisType.Data,
                             color = if (grant.granted) JarvisColors.Ok else JarvisColors.Accent,
                         )
                     }
@@ -667,6 +680,20 @@ fun SettingsSheet(onDismiss: () -> Unit) {
             }
 
             Spacer(Modifier.height(32.dp))
+            if (view.selected == null) {
+                TileGroup("YOUR LIFE", view, listOf("TIMETABLE", "HOW I LIVE", "MONEY", "PLACES", "ALARMS", "QUIET HOURS"))
+                TileGroup("PHONE & WATCH", view, listOf("SIGNALS", "WATCH", "LOCK SCREEN", "PRIVACY"))
+                TileGroup("SKYE", view, listOf("WEEK", "LEARNED", "WHY"))
+                Text(
+                    "SKYE ${BuildConfig.VERSION_NAME.uppercase()} · TAP FOR UPDATES",
+                    fontSize = 11.sp,
+                    fontFamily = com.jarvis.app.ui.theme.JarvisType.Data,
+                    color = JarvisColors.TextFaint,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().clickable { view.selected = "APP" }.padding(top = 16.dp, bottom = 12.dp),
+                )
+            }
+        }
         }
     }
 }
@@ -817,14 +844,103 @@ private fun Field(label: String, value: String, modifier: Modifier, single: Bool
 
 // --- pieces -----------------------------------------------------------------------
 
-/** A folded section: the title, one line of what it holds, a chevron; open on a tap. */
+/** Which group is open on its own screen, and the tiles the groups recorded this pass (redesign v2). */
+private class SettingsView {
+    var selected by mutableStateOf<String?>(null)
+    val tiles = mutableListOf<Pair<String, String>>()
+}
+
+private val LocalSettingsView = androidx.compose.runtime.staticCompositionLocalOf<SettingsView?> { null }
+
+/** A section's tiles, two to a row: the label and one short value; a tap opens it. */
+@Composable
+private fun TileGroup(title: String, view: SettingsView, names: List<String>) {
+    val tiles = names.mapNotNull { n -> view.tiles.firstOrNull { it.first == n } }
+    if (tiles.isEmpty()) return
+    Text(title, fontSize = 11.sp, letterSpacing = 3.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
+    tiles.chunked(2).forEach { row ->
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            row.forEach { (name, value) ->
+                Column(
+                    Modifier.weight(1f).heightIn(min = 58.dp).background(com.jarvis.app.ui.Hud.Card).border(1.dp, com.jarvis.app.ui.Hud.Line).clickable { view.selected = name }.padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    Text(if (name == "WEEK") "LAST WEEK" else name, fontSize = 10.sp, letterSpacing = 2.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, color = JarvisColors.TextFaint)
+                    Text(value, fontSize = 14.sp, color = JarvisColors.Text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+                }
+            }
+            if (row.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+/** PHONE, DELL and P4 joined by lines: solid when the Dell answers, dashed amber when only some does; a tap opens CONNECTION. */
+@Composable
+private fun StatusCard(state: SettingsSheetState, onOpen: () -> Unit) {
+    val reach = state.link?.reachability
+    val up = reach == com.jarvis.app.data.sync.Reachability.ONLINE
+    val part = reach == com.jarvis.app.data.sync.Reachability.DEGRADED
+    val tint = if (up) JarvisColors.Ok else if (part) JarvisColors.Warn else JarvisColors.TextFaint
+    val word = if (state.token.isBlank()) "NO LINK" else if (up) "DELL · CONNECTED" else if (part) "LOCAL · DELL NOT ANSWERING" else "ALONE · THE PHONE ON ITS OWN"
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp).background(com.jarvis.app.ui.Hud.Card).border(1.dp, tint.copy(alpha = 0.6f)).clickable { onOpen() }.padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(tint))
+            Text("  $word", fontSize = 12.sp, letterSpacing = 2.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, color = tint, modifier = Modifier.weight(1f), maxLines = 1)
+            state.linkCheckedAt?.let { t ->
+                val at = java.time.Instant.ofEpochMilli(t).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                Text("CHECKED $at", fontSize = 11.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, color = JarvisColors.TextFaint)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Node("PHONE", JarvisColors.Ok)
+            Link(tint, dashed = !up, Modifier.weight(1f))
+            Node("DELL", tint)
+            Link(if (up && state.p4Read.isNotBlank()) tint else JarvisColors.TextFaint, dashed = !up, Modifier.weight(1f))
+            Node("P4", if (up) tint else JarvisColors.TextFaint)
+        }
+        val pending = state.link?.pendingWrites ?: 0
+        val line = listOf(if (pending > 0) "$pending waiting to reach the Dell" else "Everything sent", state.p4Read.ifBlank { "the P4 reads your days while the Dell is on" }).joinToString(" · ")
+        Text(line, fontSize = 13.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 12.dp))
+    }
+}
+
+@Composable
+private fun Node(name: String, tint: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(34.dp).border(1.dp, tint))
+        Text(name, fontSize = 10.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+@Composable
+private fun Link(tint: Color, dashed: Boolean, modifier: Modifier) {
+    androidx.compose.foundation.Canvas(modifier.height(2.dp).padding(horizontal = 6.dp)) {
+        drawLine(
+            tint,
+            androidx.compose.ui.geometry.Offset(0f, size.height / 2),
+            androidx.compose.ui.geometry.Offset(size.width, size.height / 2),
+            strokeWidth = size.height,
+            pathEffect = if (dashed) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) else null,
+        )
+    }
+}
+
+/** A section: in the tile view it records its tile; opened, it is the whole screen; otherwise nothing (redesign v2). */
 @Composable
 private fun Group(title: String, summary: String, open: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
+    val view = LocalSettingsView.current
+    if (view != null) {
+        when (view.selected) {
+            null -> view.tiles += title to summary
+            title -> content()
+            else -> Unit
+        }
+        return
+    }
     Row(
         Modifier.fillMaxWidth().clickable { onToggle() }.padding(top = 15.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, fontSize = 10.5.sp, letterSpacing = 1.5.sp, fontFamily = FontFamily.Monospace, color = if (open) JarvisColors.Accent else JarvisColors.TextMuted)
+        Text(title, fontSize = 10.5.sp, letterSpacing = 1.5.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, color = if (open) JarvisColors.Accent else JarvisColors.TextMuted)
         Spacer(Modifier.width(12.dp))
         Text(summary, Modifier.weight(1f), fontSize = 12.5.sp, color = JarvisColors.TextFaint, maxLines = 1)
         Icon(
@@ -838,13 +954,14 @@ private fun Group(title: String, summary: String, open: Boolean, onToggle: () ->
     Hairline()
 }
 
-/** A quiet heading that splits the sheet into what he sets up and what runs itself. */
+/** A quiet heading that splits the sheet into what he sets up and what runs itself; none among the tiles. */
 @Composable
 private fun Tier(text: String) {
+    if (LocalSettingsView.current != null) return
     Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("+", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.Accent)
+        Text("+", fontSize = 11.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, color = JarvisColors.Accent)
         Spacer(Modifier.width(7.dp))
-        Text(text, fontSize = 9.5.sp, letterSpacing = 2.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.TextFaint)
+        Text(text, fontSize = 9.5.sp, letterSpacing = 2.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, color = JarvisColors.TextFaint)
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f).height(1.dp).background(JarvisColors.HairlineSoft))
     }
@@ -1113,7 +1230,7 @@ private fun WatchGroup(app: JarvisApp) {
     val journal = app.container.watch.journal()
     if (journal.isNotEmpty()) {
         Text("LINK LOG", fontSize = 11.sp, letterSpacing = 1.5.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 10.dp))
-        journal.takeLast(6).forEach { Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = JarvisColors.TextFaint) }
+        journal.takeLast(6).forEach { Text(it, fontSize = 11.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, color = JarvisColors.TextFaint) }
     }
 
     Spacer(Modifier.height(14.dp))
@@ -1244,7 +1361,7 @@ private fun SmallButton(label: String, accent: Boolean, enabled: Boolean = true,
             label.uppercase(),
             fontSize = 11.sp,
             letterSpacing = 1.sp,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = com.jarvis.app.ui.theme.JarvisType.Data,
             color = if (accent && enabled) JarvisColors.OnAccent else JarvisColors.TextMuted,
         )
     }

@@ -78,6 +78,10 @@ data class SettingsSheetState(
     val note: String? = null,
     /** What the map calls where he stands, when it knows only the street: written into the name field for one tap. */
     val suggestedName: String? = null,
+    // The status card (redesign v2): the Dell link from sync results, writes waiting, the P4's last read.
+    val link: com.jarvis.app.data.sync.ConnectionStatus? = null,
+    val linkCheckedAt: Long? = null,
+    val p4Read: String = "",
 )
 
 /**
@@ -429,8 +433,24 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
             val ctx = runCatching { container.context.build(java.time.ZonedDateTime.now(zone)) }.getOrNull()
             val lastWeek = ctx?.lastWeek
             val span = java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH)
+            val rows = runCatching { db.syncStateDao().all() }.getOrDefault(emptyList())
+            val link =
+                com.jarvis.app.data.sync.ConnectionStatus.from(
+                    rows = rows,
+                    domains = listOf(com.jarvis.app.data.local.SyncDomain.TASKS, com.jarvis.app.data.local.SyncDomain.OUTBOX),
+                    hasLocalData = true,
+                    pendingWrites = runCatching { container.outbox.pendingCount() }.getOrDefault(0),
+                )
+            val p4 =
+                runCatching { db.reflectionDao().latest(1).firstOrNull() }.getOrNull()?.let { r ->
+                    val at = runCatching { java.time.OffsetDateTime.parse(r.processedAt).atZoneSameInstant(zone) }.getOrNull()
+                    "last read " + (at?.format(java.time.format.DateTimeFormatter.ofPattern("EEE HH:mm", java.util.Locale.ENGLISH)) ?: r.day) + " · " + r.model.substringAfterLast('/').substringBefore('-')
+                }.orEmpty()
             _state.update {
                 it.copy(
+                    link = link,
+                    linkCheckedAt = rows.maxOfOrNull { r -> r.lastAttemptAt }?.takeIf { t -> t > 0 },
+                    p4Read = p4,
                     learned = learned,
                     eventCount = count,
                     thought = ctx?.let { c -> com.jarvis.app.brain.Explain.thought(c) }.orEmpty(),
