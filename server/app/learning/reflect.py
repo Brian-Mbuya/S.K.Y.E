@@ -55,6 +55,8 @@ class Stay(BaseModel):
     end: str = Field(max_length=5)
     minutes: int = Field(ge=0, le=24 * 60)
     apps: dict[str, int] = Field(default_factory=dict)
+    # His pulse at its highest there (14 Oct: a field at 168 is training, not hanging out).
+    peak_pulse: int | None = Field(default=None, ge=30, le=230)
 
 
 class HomeStretch(BaseModel):
@@ -142,6 +144,7 @@ def facts(d: Digest) -> str:
         lines.append("Where he was:")
         lines += [
             f"- {_place(s.place)} {s.start}–{s.end} ({hm(s.minutes)}){_apps(s.apps)}"
+            + (f"; pulse up to {s.peak_pulse}" if s.peak_pulse else "")
             for s in d.stays
         ]
     if d.home:

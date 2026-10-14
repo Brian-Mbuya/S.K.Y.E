@@ -35,6 +35,8 @@ class NightlyTest {
         assertEquals(listOf("classday|MORNING", "classday|AFTERNOON", "classday|EVENING", "classday|LATE"), d.home.map { it.key })
         assertEquals(mapOf("game" to 59), d.home.single { it.key == "classday|EVENING" }.apps)
         assertEquals(117, d.peakPulse)
+        // The pulse at each place: 101 at the gym at 18:40, nothing logged at Hillside.
+        assertEquals(listOf(null, 101), d.stays.map { it.peakPulse })
         assertEquals(mapOf("place:HILLSIDE" to "Studying"), d.known)
         assertEquals(listOf("band:classday|LATE"), d.open)
     }
