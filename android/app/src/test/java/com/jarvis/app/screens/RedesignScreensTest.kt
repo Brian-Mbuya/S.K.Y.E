@@ -143,7 +143,7 @@ class RedesignScreensTest {
     private fun Chrome(page: Int, content: @Composable () -> Unit) {
         Column(Modifier.fillMaxSize().background(Hud.Ground)) {
             Column(Modifier.weight(1f).statusBarsPadding()) { content() }
-            HomeBottom(pages = 5, page = page, dock = dock, actions = actions, onDrawer = {}, onSearch = {}, inbox = people.size)
+            HomeBottom(dock = dock, actions = actions, onSearch = {})
         }
     }
 

@@ -48,6 +48,9 @@ object Hud {
     val Line3 = Color(0xFF1E1915)
     val Card = Color(0xFF14110E)
     val Tile = Color(0xFF1E1915)
+
+    /** The handle above the dock: the only hint that up opens every app (redesign v2). */
+    val Handle = Color(0xFF4A3A2A)
     val Orange = Color(0xFFFF7A1A)
     val Red = Color(0xFFFF5A47)
     val Amber = Color(0xFFFFB547)
@@ -131,24 +134,6 @@ fun HudTitle(title: String, tint: Color, line: Color, right: String = "") {
 @Composable
 fun HudLabel(text: String, tint: Color = Hud.Faint, modifier: Modifier = Modifier) {
     Text(text, style = Hud.mono(11.sp, tint, 3.sp), modifier = modifier)
-}
-
-/** The row of page names at the bottom of every page: the one he is on underlined in its colour. */
-@Composable
-fun HudTabs(current: Int, inbox: Int, onPage: (Int) -> Unit, modifier: Modifier = Modifier) {
-    val tabs = listOf("INBOX" to Hud.Blue, "BODY" to Hud.Teal, "HOME" to Hud.Text, "TODAY" to Hud.Orange, "WEEK" to Hud.Violet)
-    Row(modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        tabs.forEachIndexed { i, (name, tint) ->
-            val on = i == current
-            Column(Modifier.clickable { onPage(i) }.padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(Modifier.padding(top = 14.dp, bottom = 8.dp)) {
-                    Text(name, style = Hud.mono(11.sp, if (on) tint else Hud.Faint, 2.sp))
-                    if (i == 0 && inbox > 0) Text(" $inbox", style = Hud.mono(11.sp, Hud.Blue, 2.sp))
-                }
-                Box(Modifier.width(36.dp).height(2.dp).background(if (on) tint else Color.Transparent))
-            }
-        }
-    }
 }
 
 /** A bar on a time line: [from]..[to] (minutes along [span]) filled in [fill] with an edge in [edge], ticks under it. */

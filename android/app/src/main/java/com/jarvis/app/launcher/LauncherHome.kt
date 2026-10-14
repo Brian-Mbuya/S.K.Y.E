@@ -9,6 +9,13 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -46,6 +53,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -79,9 +87,11 @@ import kotlinx.coroutines.launch
 data class HomePress(val count: Int = 0, val alreadyHome: Boolean = false)
 
 // Five pages (2026-10-08): INBOX ‹‹ BODY ‹ HOME › TODAY ›› WEEK.
-private val PAGES = listOf(com.jarvis.app.ui.JarvisPage.INBOX, com.jarvis.app.ui.JarvisPage.BODY, null, com.jarvis.app.ui.JarvisPage.TODAY, com.jarvis.app.ui.JarvisPage.WEEK)
-private const val HOME_PAGE = 2
-private const val JARVIS_PAGE = 3
+// No INBOX page (2026-10-14, Brian: "ignore the inbox tab since its easier to just open tabs"): people waiting are
+// cards in HOME's NEEDS YOU stack that open the chat.
+private val PAGES = listOf(com.jarvis.app.ui.JarvisPage.BODY, null, com.jarvis.app.ui.JarvisPage.TODAY, com.jarvis.app.ui.JarvisPage.WEEK)
+private const val HOME_PAGE = 1
+private const val JARVIS_PAGE = 2
 private val HOME_PAGES = PAGES.size
 
 /** How far a finger travels to pull the drawer all the way open. */
@@ -234,6 +244,12 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
         scope.launch { drawer.animateTo(1f, OPEN_SPRING) }
     }
 
+    /** Where a drag on the drawer comes to rest: open past [OPEN_AT] or on an upward flick, else closed. */
+    suspend fun settleDrawer(velocity: Float) {
+        if (drawer.value > OPEN_AT || velocity < -FLICK_PX_PER_S) drawer.animateTo(1f, OPEN_SPRING, initialVelocity = -velocity / travel)
+        else drawer.animateTo(0f, CLOSE_SPRING, initialVelocity = -velocity / travel)
+    }
+
     fun closeDrawer(animated: Boolean = true) {
         keyboard?.hide()
         focusManager.clearFocus()
@@ -344,13 +360,41 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                             AppCatalog.SwipeDown.SEARCH -> openDrawer(search = true)
                         }
                     }
-                } else if (drawer.value > OPEN_AT || velocity < -FLICK_PX_PER_S) {
-                    drawer.animateTo(1f, OPEN_SPRING, initialVelocity = -velocity / travel)
                 } else {
-                    drawer.animateTo(0f, CLOSE_SPRING, initialVelocity = -velocity / travel)
+                    settleDrawer(velocity)
                 }
             },
         )
+    // The drawer from every page (redesign v2): a side page scrolls first; an upward drag it could not use (at its end,
+    // or it does not scroll) pulls the drawer, and a downward one closes a drawer part-open. One rule with homeDrag.
+    val drawerScroll =
+        remember(travel) {
+            object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                    if (drawer.value <= 0f || available.y <= 0f) return androidx.compose.ui.geometry.Offset.Zero
+                    scope.launch { drawer.snapTo((drawer.value - available.y / travel).coerceIn(0f, 1f)) }
+                    return androidx.compose.ui.geometry.Offset(0f, available.y)
+                }
+
+                override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                    if (source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput || available.y >= 0f) return androidx.compose.ui.geometry.Offset.Zero
+                    scope.launch { drawer.snapTo((drawer.value - available.y / travel).coerceIn(0f, 1f)) }
+                    return androidx.compose.ui.geometry.Offset(0f, available.y)
+                }
+
+                override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                    if (drawer.value <= 0f || drawer.value >= 1f) return androidx.compose.ui.unit.Velocity.Zero
+                    settleDrawer(available.y)
+                    return available
+                }
+
+                override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                    if (drawer.value <= 0f || drawer.value >= 1f) return androidx.compose.ui.unit.Velocity.Zero
+                    settleDrawer(available.y)
+                    return available
+                }
+            }
+        }
     // Down on the drawer puts it away, with the finger — unless he is typing a search.
     val drawerDrag =
         Modifier.draggable(
@@ -360,8 +404,10 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
             onDragStopped = { velocity -> if (drawer.value < CLOSE_BELOW || velocity > FLICK_PX_PER_S) closeDrawer() else drawer.animateTo(1f, OPEN_SPRING) },
         )
 
-    // The redesign (2026-10-14): every page on the canvas's own dark ground.
+    // His frame (redesign v2, 2026-10-14): drawn once behind the pager, still while the pages slide inside it.
+    val frame = androidx.compose.ui.res.painterResource(com.jarvis.app.R.drawable.skye_frame)
     Box(Modifier.fillMaxSize().background(com.jarvis.app.ui.Hud.Ground)) {
+        androidx.compose.foundation.Image(frame, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
         Column(
             Modifier.fillMaxSize().graphicsLayer {
                 // As the drawer comes up, home steps back: it fades and shrinks a touch.
@@ -374,7 +420,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
             HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { page ->
                 val side = PAGES[page]
                 if (side != null) {
-                    Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    Box(Modifier.fillMaxSize().statusBarsPadding().nestedScroll(drawerScroll)) {
                         HomeScreen(
                             page = side,
                             drives = false,
@@ -395,8 +441,8 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                         suggestions = if (forNow) suggestions else emptyList(),
                         actions = actions,
                         onAnswer = { homeVm.answerClass(it) },
-                        // NEEDS YOU lives on INBOX now; the day on TODAY.
-                        onJarvis = { needs -> scope.launch { pager.animateScrollToPage(if (needs) 0 else JARVIS_PAGE) } },
+                        // NEEDS YOU is HOME's own stack; the day is on TODAY.
+                        onJarvis = { needs -> if (!needs) scope.launch { pager.animateScrollToPage(JARVIS_PAGE) } },
                         onTake = { homeVm.takeSuggestion(it) },
                         onSkip = { homeVm.declineSuggestion(it) },
                         onAnswerQuestion = { id, values -> homeVm.answerQuestion(id, values) },
@@ -423,9 +469,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                 }
             }
             HomeBottom(
-                HOME_PAGES, pager.currentPage, dockApps, actions, onDrawer = { openDrawer() }, onSearch = { openDrawer(search = true) }, modifier = homeDrag,
-                inbox = home.waiting.size,
-                onPage = { scope.launch { pager.animateScrollToPage(it) } },
+                dockApps, actions, onSearch = { openDrawer(search = true) }, modifier = homeDrag,
                 // The menu opens without the keyboard over it; a pick puts the cursor in the field.
                 onCommands = {
                     capture.onTextChange("/")
@@ -481,7 +525,12 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                 },
                 modifier =
                     Modifier.fillMaxSize()
-                        .drawBehind { drawRect(JarvisColors.Background.copy(alpha = 0.94f * drawer.value.coerceIn(0f, 1f))) }
+                        // The drawer stands in the frame too (redesign v2): the dark first, the frame over it.
+                        .drawBehind {
+                            val p = drawer.value.coerceIn(0f, 1f)
+                            drawRect(com.jarvis.app.ui.Hud.Ground.copy(alpha = 0.94f * p))
+                            with(frame) { draw(size, alpha = p) }
+                        }
                         .graphicsLayer {
                             val p = drawer.value.coerceIn(0f, 1f)
                             alpha = p
@@ -506,6 +555,30 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                     keyboard?.show()
                     wantSearch = false
                 }
+            }
+        }
+
+        // One toast for the whole launcher (redesign v2): one line, just above the dock, over the page — never in its
+        // layout; gone after 3 s or on a tap.
+        home.toast?.let { message ->
+            LaunchedEffect(message) {
+                delay(3000)
+                homeVm.clearToast()
+            }
+            Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 146.dp), contentAlignment = Alignment.BottomCenter) {
+                Text(
+                    message,
+                    style = com.jarvis.app.ui.Hud.words(13.sp, com.jarvis.app.ui.Hud.Text),
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier =
+                        Modifier.padding(horizontal = 32.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(com.jarvis.app.ui.Hud.Card)
+                            .border(1.dp, com.jarvis.app.ui.Hud.Orange.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                            .clickable { homeVm.clearToast() }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                )
             }
         }
 
@@ -568,22 +641,16 @@ fun DrawScope.homeScrim(jarvis: Float) {
 /** The bottom of home, the same on both pages: which page, his five apps, the one field. */
 @Composable
 fun HomeBottom(
-    pages: Int,
-    page: Int,
     dock: List<AppEntry>,
     actions: AppActions,
-    onDrawer: () -> Unit,
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
     onCommands: (() -> Unit)? = null,
-    inbox: Int = 0,
-    onPage: (Int) -> Unit = {},
 ) {
     Column(Modifier.fillMaxWidth().then(modifier).navigationBarsPadding().padding(bottom = 10.dp)) {
-        // The page names, the one he is on underlined in its colour (the redesign, 2026-10-14; were dots).
-        if (pages == 5) com.jarvis.app.ui.HudTabs(page, inbox, onPage, Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
-        else PageDots(pages, page, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
-        Dock(dock, actions, onDrawer = onDrawer)
+        // No page names and no drawer tile (redesign v2): a handle is the only hint that up opens every app.
+        Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp, bottom = 8.dp).size(36.dp, 3.dp).clip(RoundedCornerShape(2.dp)).background(com.jarvis.app.ui.Hud.Handle))
+        Dock(dock, actions)
         SearchPill(onClick = onSearch, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), onCommands = onCommands)
     }
 }

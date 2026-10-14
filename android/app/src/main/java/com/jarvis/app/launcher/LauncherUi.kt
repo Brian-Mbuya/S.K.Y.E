@@ -242,7 +242,7 @@ private fun MenuText(text: String, color: Color = JarvisColors.Text) {
  * pages; a swipe up on it opens the drawer, as a swipe up anywhere on HOME does.
  */
 @Composable
-fun Dock(apps: List<AppEntry>, actions: AppActions, onDrawer: () -> Unit, modifier: Modifier = Modifier) {
+fun Dock(apps: List<AppEntry>, actions: AppActions, modifier: Modifier = Modifier) {
     Row(
         modifier.fillMaxWidth()
             .padding(horizontal = 10.dp)
@@ -251,33 +251,12 @@ fun Dock(apps: List<AppEntry>, actions: AppActions, onDrawer: () -> Unit, modifi
             .background(com.jarvis.app.ui.Hud.Card)
             .border(1.dp, com.jarvis.app.ui.Hud.Line, RoundedCornerShape(24.dp))
             .padding(horizontal = 6.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // His five apps, spaced evenly; the drawer is the swipe up (redesign v2: no tile duplicating it).
         apps.take(AppCatalog.DOCK_SIZE).forEach { app -> AppCell(app, actions, Modifier.weight(1f), iconSize = 48.dp, label = false) }
         repeat((AppCatalog.DOCK_SIZE - apps.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
-        Box(Modifier.weight(1f).padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
-            Box(
-                Modifier.size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(com.jarvis.app.ui.Hud.Tile)
-                    .border(1.dp, com.jarvis.app.ui.Hud.Orange, RoundedCornerShape(14.dp))
-                    .clickable { onDrawer() },
-                contentAlignment = Alignment.Center,
-            ) {
-                AppsGlyph(JarvisColors.Accent)
-            }
-        }
-    }
-}
-
-/** "Every app": a three-by-three of points, in the accent. */
-@Composable
-private fun AppsGlyph(color: Color) {
-    Canvas(Modifier.size(18.dp)) {
-        val step = size.width / 3f
-        val r = 1.9.dp.toPx()
-        for (row in 0 until 3) for (col in 0 until 3) drawCircle(color, r, Offset(step * col + step / 2f, step * row + step / 2f))
     }
 }
 
