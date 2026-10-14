@@ -216,9 +216,11 @@ def vouch(r: Reflection, d: Digest) -> tuple[str, list[dict[str, str]]]:
 
 # --- the backlog: his days, read when the Dell is on (Brief v2, milestone 1) -------------------
 
-# Guardian limits. Above START_MAX_C a run does not begin; a status older than STATUS_FRESH_S
-# means the guardian is not watching, so nothing runs.
+# Guardian limits. Above START_MAX_C, or climbing RISING_C between two idle readings, a run does
+# not begin; once going, a day starts only under RUN_MAX_C (reading heats the card, and the guardian
+# unloads the model at 85). A status older than STATUS_FRESH_S: the guardian is not watching.
 START_MAX_C = 70
+RUN_MAX_C = 80
 RISING_C = 6
 STATUS_FRESH_S = 180
 
@@ -234,7 +236,10 @@ def read_status(path: str) -> dict[str, Any] | None:
 
 
 def heat_ok(
-    status: dict[str, Any] | None, now: datetime, previous_c: float | None = None
+    status: dict[str, Any] | None,
+    now: datetime,
+    previous_c: float | None = None,
+    limit: float = START_MAX_C,
 ) -> tuple[bool, str]:
     """Whether a day may start: the guardian is watching, Ollama is up, the card is cool and not
     climbing fast. Brief v2: a passive P4 heats fast and the fan is switched by hand."""
@@ -253,7 +258,7 @@ def heat_ok(
     temp = status.get("temperature_c")
     if not isinstance(temp, int | float):
         return False, "no temperature"
-    if temp >= START_MAX_C:
+    if temp >= limit:
         return False, f"card at {temp} C"
     if previous_c is not None and temp - previous_c >= RISING_C:
         return False, f"card climbing ({previous_c} to {temp} C)"
@@ -301,6 +306,7 @@ async def run_backlog(
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     max_days: int = 62,
     live_wait_s: float = 2.0,
+    settle_s: float = 35.0,
 ) -> list[str]:
     """Read the unprocessed days, oldest first, one at a time; return the digest ids read.
 
@@ -309,19 +315,26 @@ async def run_backlog(
     each day the guardian's status must be fine; between days live requests go first.
     """
     done: list[str] = []
-    previous_c: float | None = None
     async with sessions() as session:
         cutoff = now() - timedelta(days=KEEP_DAYS)
         await session.execute(delete(DayDigest).where(DayDigest.received_at < cutoff))
         await session.commit()
+    # Before starting: cool, and not climbing between two of the guardian's readings while idle.
+    first = status()
+    ok, why = heat_ok(first, now())
+    if ok and settle_s > 0:
+        await asyncio.sleep(settle_s)
+        t = (first or {}).get("temperature_c")
+        ok, why = heat_ok(status(), now(), float(t) if isinstance(t, int | float) else None)
+    if not ok:
+        logger.info("reflection backlog not started: %s", why)
+        return done
     while len(done) < max_days:
-        ok, why = heat_ok(status(), now(), previous_c)
-        if not ok:
-            logger.info("reflection backlog paused: %s", why)
-            break
-        st = status() or {}
-        temp = st.get("temperature_c")
-        previous_c = float(temp) if isinstance(temp, int | float) else previous_c
+        if done:
+            ok, why = heat_ok(status(), now(), limit=RUN_MAX_C)
+            if not ok:
+                logger.info("reflection backlog paused: %s", why)
+                break
         for _ in range(150):  # up to five minutes for talk and message reads to finish
             if not busy():
                 break

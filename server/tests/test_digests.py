@@ -88,7 +88,7 @@ def world() -> Iterator[tuple[TestClient, Any, dict[str, str]]]:
 
 async def _run(sessions: Any, fake: Fake, status: Any = _cool) -> list[str]:
     return await run_backlog(
-        sessions, get_settings(), USER, status=status, reflector=fake, now=lambda: NOW
+        sessions, get_settings(), USER, status=status, reflector=fake, now=lambda: NOW, settle_s=0
     )
 
 
@@ -166,7 +166,8 @@ def test_the_heat_check() -> None:
     assert not heat_ok({**_cool(), "ollama_up": False}, NOW)[0]
     stale = {**_cool(), "at": (NOW - timedelta(minutes=10)).isoformat()}
     assert heat_ok(stale, NOW) == (False, "guardian status is stale")
-    assert not heat_ok(_cool(), NOW, previous_c=30)[0]  # 30 → 38 C in a run: climbing
+    assert not heat_ok(_cool(), NOW, previous_c=30)[0]  # 30 → 38 C while idle: climbing
+    assert heat_ok({**_cool(), "temperature_c": 75}, NOW, limit=80)[0]  # mid-run, reading heats it
     assert heat_ok(None, NOW) == (False, "no guardian status")
 
 
