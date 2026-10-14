@@ -239,8 +239,18 @@ def test_the_week_counts_its_patterns_before_any_model_reads_it() -> None:
     week = [_day(n, kings=n in (0, 2, 4)) for n in range(5)] + [_day(5, games=30)]
     cands = {c.key: c for c in candidates(week)}
     assert cands["band:classday|EVENING"].lead == "Gaming"
-    assert len(cands["band:classday|EVENING"].days) == 5  # Saturday's 30 min is not most of it
-    assert cands["band:classday|EVENING"].days[0] == "Mon: 3 h 20 min at home; games 150 min"
+    assert len(cands["band:classday|EVENING"].days) == 6  # Saturday's 30 min still a day of it
+    assert cands["band:classday|EVENING"].days[0] == (
+        "Mon: 3 h 20 min at home; on the phone: games 150 min, social apps 20 min"
+    )
+    # A block back on three days with nothing leading is still a pattern to look at, unled.
+    social = [
+        d.model_copy(
+            update={"home": [HomeStretch(key="classday|EVENING", minutes=200, apps={"social": 90})]}
+        )
+        for d in week[:3]
+    ]
+    assert [(c.key, c.lead) for c in candidates(social)] == [("band:classday|EVENING", None)]
     assert cands["place:KINGS"].lead == "Hanging out" and len(cands["place:KINGS"].days) == 3
     # Two days is not a pattern; a key he has answered (no longer open) is never counted.
     assert "place:KINGS" not in {c.key for c in candidates(week[:2])}
@@ -297,7 +307,9 @@ async def test_a_week_is_read_once_and_its_belief_becomes_a_routine_record(
     assert [(r["key"], r["value"], r["kind"], r["source"]) for r in rows] == [
         ("band:classday|EVENING", "Gaming", "routine", "week:2026-10-12")
     ]
-    assert rows[0]["evidence"][0] == "Mon: 3 h 20 min at home; games 150 min"
+    assert rows[0]["evidence"][0] == (
+        "Mon: 3 h 20 min at home; on the phone: games 150 min, social apps 20 min"
+    )
     assert datetime.fromisoformat(rows[0]["review_at"]) == SUNDAY_EVENING + records.REVIEW_WEEK
     # Once: the next tick does nothing.
     assert (

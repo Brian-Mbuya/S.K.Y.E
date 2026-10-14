@@ -53,7 +53,6 @@ READY_AT = time(19, 0)  # Sunday evening, his time
 MIN_DAYS = 3  # a pattern is three days of seven, and a week needs three days to say anything
 MAX_CANDIDATES = 6
 _LEAD = {"game": "Gaming", "study": "Studying"}
-_DAY = {"game": "games", "study": "study apps"}
 
 
 @dataclass
@@ -79,26 +78,33 @@ def candidates(week: list[Digest]) -> list[Candidate]:
     Only keys some day of the week still leaves open, so nothing he has answered is asked again.
     """
     open_keys = {k for d in week for k in d.open}
-    blocks: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+    # A home block that came back on 3+ days is a candidate whatever filled it (14 Oct: his first
+    # real week had social apps leading every evening and nothing was counted): its days' lines go
+    # to the model, and when one thing led most of it on 3+ days the counting says so.
+    blocks: dict[str, list[str]] = defaultdict(list)
+    leads: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     places: dict[str, list[tuple[str, dict[str, int], int, int | None]]] = defaultdict(list)
     for d in week:
         day = _weekday(d)
         for h in d.home:
             key = f"band:{h.key}"
-            if key not in open_keys or not h.apps or h.minutes <= 0:
+            if key not in open_keys or h.minutes <= 0:
                 continue
-            kind, used = max(h.apps.items(), key=lambda kv: kv[1])
-            if kind in _LEAD and used * 2 >= h.minutes:
-                blocks[key][kind].append(f"{day}: {hm(h.minutes)} at home; {_DAY[kind]} {used} min")
+            blocks[key].append(f"{day}: {hm(h.minutes)} at home{_apps(h.apps)}")
+            if h.apps:
+                kind, used = max(h.apps.items(), key=lambda kv: kv[1])
+                if kind in _LEAD and used * 2 >= h.minutes:
+                    leads[key][kind] += 1
         for s in d.stays:
             key = f"place:{s.place}"
             if key in open_keys:
                 places[key].append((day, s.apps, s.minutes, s.peak_pulse))
     out: list[Candidate] = []
-    for key, kinds in blocks.items():
-        kind, days = max(kinds.items(), key=lambda kv: len(kv[1]))
-        if len(days) >= MIN_DAYS:
-            out.append(Candidate(key, _LEAD[kind], days))
+    for key, days in blocks.items():
+        if len(days) < MIN_DAYS:
+            continue
+        led = max(leads[key].items(), key=lambda kv: kv[1], default=None)
+        out.append(Candidate(key, _LEAD[led[0]] if led and led[1] >= MIN_DAYS else None, days))
     for key, seen in places.items():
         if len({day for day, *_ in seen}) < MIN_DAYS:
             continue
