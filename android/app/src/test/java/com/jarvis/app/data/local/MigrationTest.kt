@@ -45,4 +45,19 @@ class MigrationTest {
         db.query("SELECT COUNT(*) FROM errands").use { c -> assertTrue(c.moveToFirst()); assertEquals(0, c.getInt(0)) }
         db.close()
     }
+
+    @Test
+    fun `10 to 11 keeps his errands and events, and adds what the P4 made of his days`() {
+        helper.createDatabase(name, 10).apply {
+            execSQL("INSERT INTO errands (id, title, place, windowStart, windowEnd, createdAt, doneAt, nudgedAt) VALUES ('e1', 'Buy bread', 'TOWN', NULL, NULL, 1, NULL, NULL)")
+            execSQL("INSERT INTO events (at, type, refId, context, outcome) VALUES (5, 'PlaceChanged', 'HILLSIDE', NULL, NULL)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 11, true, *JarvisDatabase.MIGRATIONS)
+        db.query("SELECT title FROM errands").use { c -> assertTrue(c.moveToFirst()); assertEquals("Buy bread", c.getString(0)) }
+        db.query("SELECT COUNT(*) FROM events").use { c -> assertTrue(c.moveToFirst()); assertEquals(1, c.getInt(0)) }
+        db.execSQL("INSERT INTO reflections VALUES ('digest:2026-10-13', '2026-10-13', 'You were at Hillside.', '[]', '2026-10-14T09:00:00+00:00', 'm', 1)")
+        db.query("SELECT summary FROM reflections").use { c -> assertTrue(c.moveToFirst()); assertEquals("You were at Hillside.", c.getString(0)) }
+        db.close()
+    }
 }

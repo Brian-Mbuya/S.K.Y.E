@@ -129,9 +129,9 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // Three weeks of where he went and what he did there, read again every six hours: what Skye learns, and the
         // gaps it asks him about (Learner).
         runCatching { com.jarvis.app.brain.Learner.refresh(applicationContext, container.database, ctx.slots, zoned) }
-        // What the Dell missed while it was off, read now it is back; and his day so far, every three hours (P4 in intervals).
+        // Message lines the Dell missed while it was off, read now it is back (the Dell reads messages first).
         runCatching { com.jarvis.app.brain.MessageIntake.dellCatchUp(app, nowMs).takeIf { it > 0 }?.let { Log.i(TAG, "dell catch-up: $it line(s)") } }
-        // Yesterday to the Dell's P4, once a morning: the day said back, and its guesses for what Skye cannot explain (Nightly).
+        // Each finished day queued for the P4 in the outbox, and what it has read fetched into Room (Nightly, Brief v2 M1).
         runCatching { com.jarvis.app.ai.Nightly.run(app, zoned, ctx.slots) }
         // The morning's news, picked by what his chats talk about: once a morning, kept for the day (NewsBrief).
         runCatching { com.jarvis.app.ai.NewsBrief.refresh(applicationContext, container.messages, zoned) }

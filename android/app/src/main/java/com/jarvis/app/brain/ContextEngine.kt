@@ -994,7 +994,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 val from = if (a.toLocalDate() == today) a.hour * 60 + a.minute else 0
                 GymConfirm.trained(pulse, from, now.hour * 60 + now.minute, usualResting)?.takeIf { it || nowMs - arrived >= GymConfirm.WARM_UP_MS }
             }.getOrNull()
-        // Yesterday as the P4 read it, once he is up (Nightly, 2026-10-13).
+        // A day as the P4 read it, once, when it arrives (Nightly; the phone's own copy, kept in Room).
+        runCatching { com.jarvis.app.ai.Nightly.load(app as com.jarvis.app.JarvisApp) }
         runCatching { com.jarvis.app.ai.Nightly.notice(com.jarvis.app.ai.Nightly.read(app), now, awake, ctx.state == RoutineState.IN_CLASS) }.getOrNull()?.let { notices += it }
         // The morning's news for him, once he is up (NewsBrief, 2026-10-13).
         runCatching { com.jarvis.app.ai.NewsBrief.today(app, today)?.let { com.jarvis.app.ai.NewsBrief.notice(it, now, awake, ctx.state == RoutineState.IN_CLASS) } }.getOrNull()?.let { notices += it }

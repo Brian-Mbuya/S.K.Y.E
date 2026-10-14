@@ -52,6 +52,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
             WorkoutRow::class,
             ScheduleChangeRow::class,
             ErrandRow::class,
+            ReflectionRow::class,
         ],
     version = JarvisDatabase.VERSION,
     exportSchema = true,
@@ -91,9 +92,11 @@ abstract class JarvisDatabase : RoomDatabase() {
 
     abstract fun errandDao(): ErrandDao
 
+    abstract fun reflectionDao(): ReflectionDao
+
     companion object {
         /** The schema version. Bumping it needs its migration in [MIGRATIONS] and its exported schema kept. */
-        const val VERSION = 10
+        const val VERSION = 11
 
         /** The first version whose data is kept: every step from here up has a migration. */
         const val FIRST_KEPT = 9
@@ -116,8 +119,22 @@ abstract class JarvisDatabase : RoomDatabase() {
                 }
             }
 
+        /**
+         * 10 → 11 (2026-10-14, Brief v2 milestone 1): what the P4 made of each of his days, kept on the phone so it
+         * shows with the Dell off. Only adds.
+         */
+        val MIGRATION_10_11 =
+            object : Migration(10, 11) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `reflections` (`digestId` TEXT NOT NULL, `day` TEXT NOT NULL, `summary` TEXT NOT NULL, " +
+                            "`proposals` TEXT NOT NULL, `processedAt` TEXT NOT NULL, `model` TEXT NOT NULL, `fetchedAt` INTEGER NOT NULL, PRIMARY KEY(`digestId`))",
+                    )
+                }
+            }
+
         /** One per step since [FIRST_KEPT] — (v − 1 → v) — in order. */
-        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_9_10)
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_9_10, MIGRATION_10_11)
 
         /** The versions still wiped on upgrade: those from before migrations were kept. */
         fun wipedFrom(): IntArray = (1 until FIRST_KEPT).toList().toIntArray()

@@ -25,7 +25,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Model
 
 PROFILES = Path(__file__).with_name("model_profiles.json")
-ROLES = ("default", "cheap", "extraction", "multimodal_ocr")
+# reflect (Brief v2, 2026-10-14): the P4 reading his queued days; a copy of default.
+ROLES = ("default", "cheap", "extraction", "multimodal_ocr", "reflect")
 
 
 def load_profiles(path: Path = PROFILES) -> dict[str, dict[str, dict[str, Any]]]:

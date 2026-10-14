@@ -187,12 +187,19 @@ interface JarvisApi {
         @Body body: TalkIn,
     ): TalkOut
 
-    /** Yesterday's digest, read back by the P4 with what to learn (2026-10-13). */
-    @POST("learning/reflect")
-    suspend fun reflect(
+    /** A finished day for the P4, stored by the Dell and read later (Brief v2 milestone 1). Idempotent on its id. */
+    @POST("learning/digests")
+    suspend fun putDigest(
         @Header("Authorization") auth: String,
-        @Body body: ReflectIn,
-    ): ReflectOut
+        @Body body: DigestIn,
+    ): kotlinx.serialization.json.JsonObject
+
+    /** What the P4 made of his days since [since] (ISO), oldest read first. */
+    @GET("learning/reflections")
+    suspend fun reflections(
+        @Header("Authorization") auth: String,
+        @retrofit2.http.Query("since") since: String? = null,
+    ): List<ReflectionOut>
 
     @POST("messages/labels")
     suspend fun putLabels(

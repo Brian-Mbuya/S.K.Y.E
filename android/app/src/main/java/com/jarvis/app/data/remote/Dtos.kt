@@ -451,10 +451,22 @@ data class ReflectIn(
     val open: List<String> = emptyList(),
 )
 
+/** One finished day queued for the P4 through the outbox (POST /learning/digests, Brief v2 milestone 1). */
+@Serializable
+data class DigestIn(@SerialName("digest_id") val digestId: String, val digest: ReflectIn)
+
+/** What the P4 made of a day (GET /learning/reflections), for the phone to keep. */
+@Serializable
+data class ReflectionOut(
+    @SerialName("digest_id") val digestId: String,
+    val day: String,
+    val summary: String = "",
+    val proposals: List<ReflectProposal> = emptyList(),
+    @SerialName("processed_at") val processedAt: String,
+    val model: String = "",
+)
+
 /** What the P4 proposes Skye learns: for an unexplained place or stretch, its guess and the fact behind it. */
 @Serializable
 data class ReflectProposal(val key: String, val value: String, val because: String = "")
 
-/** His day said back and what to learn, both vouched for by Python on the Dell; empty when the model is off. */
-@Serializable
-data class ReflectOut(val summary: String = "", val proposals: List<ReflectProposal> = emptyList(), val why: String? = null)

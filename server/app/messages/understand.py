@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.brain.model_config import build_brain, load_models, resolve, unavailable_reason
 from app.config import Settings
+from app.learning.live import live_request
 from app.messages import learned
 from app.models import Preference
 from app.world import swahili_clock, swahili_day
@@ -477,9 +478,10 @@ async def understand(
     taught = learned.render(learned.examples(await learned.load(session, user_id), body.text))
     messages = [{"role": "user", "content": _render(body, taught)}]
     try:
-        reading, usage, cost = await brain.reason_structured(
-            messages, response_model=MessageReading, role=ROLE
-        )
+        async with live_request():
+            reading, usage, cost = await brain.reason_structured(
+                messages, response_model=MessageReading, role=ROLE
+            )
     except Exception as exc:  # the phone never waits on this; a failure is just "not read"
         logger.warning("understand failed: %s", exc)
         spent["calls"] = int(spent.get("calls", 0)) + 1

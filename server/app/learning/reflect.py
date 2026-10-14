@@ -2,10 +2,15 @@
 
 Brian: "i hope skye is using the p4, cause its currently idle, does it even process my stuff …
 train it to use my data to know what i want, even ask questions if there's gaps in the data". It
-was not: three message reads since 9 Oct. Now the phone sends yesterday once a morning as a digest
-it built from its own sensors (the stays and the apps used at each, the stretches at home, steps,
-pulse, sleep, how many messages each chat sent, what Skye knows and what it cannot explain), and
-the P4 says the day back and proposes up to two things to learn.
+was not: three message reads since 9 Oct. The phone builds each day's digest from its own sensors
+(the stays and the apps used at each, the stretches at home, steps, pulse, sleep, how many
+messages each chat sent, what Skye knows and what it cannot explain), and the P4 says the day back
+and proposes up to two things to learn.
+
+Durable since 14 Oct (Brief v2, milestone 1): nothing waits on a live reply. The phone queues each
+finished day through the outbox (``digests.py`` stores it, no model call); ``run_backlog`` reads
+the backlog oldest first on start and every six hours, behind the guardian's heat check and after
+any live request; the phone fetches the results and keeps its own copy.
 
 Python keeps only what the digest backs: a sentence with a time or number the digest does not hold
 is dropped, and a proposal is kept only for a place or a stretch the phone listed as unexplained,
@@ -15,25 +20,29 @@ P4's guess first, and only his answer makes it one.
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 import re
-from typing import Annotated, Any
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.jwt import get_current_user_id
 from app.brain.model_config import build_brain, load_models, resolve, unavailable_reason
-from app.config import Settings, get_settings
-from app.db import get_session
+from app.config import Settings
+from app.learning.live import busy
 from app.messages.understand import BUDGET_KEY, _put, budget, over_budget
+from app.models import DayDigest
 from app.talk import backed
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/learning", tags=["learning"])
 
-ROLE = "default"
+# Its own role (Brief v2): a copy of default today, so a heavier reflection model never slows talk.
+ROLE = "reflect"
 
 # The phone's closed lists (android brain/Learner.kt): what a place is for, what a home stretch is.
 PURPOSES = ["Studying", "Training", "Hanging out", "Work or a club", "Errands", "Something else"]
@@ -205,41 +214,148 @@ def vouch(r: Reflection, d: Digest) -> tuple[str, list[dict[str, str]]]:
     return summary, proposals[:2]
 
 
-@router.post("/reflect")
-async def reflect(
-    body: Digest,
-    user_id: Annotated[str, Depends(get_current_user_id)],
-    session: Annotated[AsyncSession, Depends(get_session)],
-    settings: Annotated[Settings, Depends(get_settings)],
-) -> dict[str, Any]:
-    """His day said back and what to learn, vouched for by Python; nothing when the model is off."""
+# --- the backlog: his days, read when the Dell is on (Brief v2, milestone 1) -------------------
+
+# Guardian limits. Above START_MAX_C a run does not begin; a status older than STATUS_FRESH_S
+# means the guardian is not watching, so nothing runs.
+START_MAX_C = 70
+RISING_C = 6
+STATUS_FRESH_S = 180
+
+
+def read_status(path: str) -> dict[str, Any] | None:
+    """The P4 guardian's ``status.json`` (written every 30 s), or None when it is not there."""
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            value = json.load(f)
+        return value if isinstance(value, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def heat_ok(
+    status: dict[str, Any] | None, now: datetime, previous_c: float | None = None
+) -> tuple[bool, str]:
+    """Whether a day may start: the guardian is watching, Ollama is up, the card is cool and not
+    climbing fast. Brief v2: a passive P4 heats fast and the fan is switched by hand."""
+    if status is None:
+        return False, "no guardian status"
+    try:
+        at = datetime.fromisoformat(str(status.get("at")))
+    except ValueError:
+        return False, "guardian status has no time"
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=UTC)
+    if (now - at).total_seconds() > STATUS_FRESH_S:
+        return False, "guardian status is stale"
+    if not status.get("ollama_up"):
+        return False, "ollama is down"
+    temp = status.get("temperature_c")
+    if not isinstance(temp, int | float):
+        return False, "no temperature"
+    if temp >= START_MAX_C:
+        return False, f"card at {temp} C"
+    if previous_c is not None and temp - previous_c >= RISING_C:
+        return False, f"card climbing ({previous_c} to {temp} C)"
+    return True, f"card at {temp} C"
+
+
+async def reflect_one(
+    session: AsyncSession, settings: Settings, user_id: str, digest: Digest
+) -> tuple[str, list[dict[str, str]], str]:
+    """One day through the reflect role: the vouched summary, the guesses, and the model used."""
     models = await load_models(session, settings)
     if (why := unavailable_reason(models, settings, ROLE)) is not None:
-        return {"summary": "", "proposals": [], "why": why}
-    hosted = not resolve(models, ROLE).self_hosted
+        raise RuntimeError(why)
+    spec = resolve(models, ROLE)
     spent = await budget(session, user_id)
-    if (why := over_budget(spent, settings, hosted)) is not None:
-        return {"summary": "", "proposals": [], "why": why}
+    if (why := over_budget(spent, settings, not spec.self_hosted)) is not None:
+        raise RuntimeError(why)
     brain = await build_brain(session, settings)
-    try:
-        out, usage, _cost = await brain.reason_structured(
-            render(body), response_model=Reflection, role=ROLE
-        )
-    except Exception as exc:  # the phone tries again later; a failure costs nothing
-        logger.warning("reflect failed: %s", exc)
-        return {"summary": "", "proposals": [], "why": f"model error: {type(exc).__name__}"}
+    out, usage, _cost = await brain.reason_structured(
+        render(digest), response_model=Reflection, role=ROLE
+    )
     spent["calls"] = int(spent.get("calls", 0)) + 1
     spent["calls_total"] = int(spent.get("calls_total", 0)) + 1
     spent["tokens_in"] = int(spent.get("tokens_in", 0)) + usage.prompt_tokens
     spent["tokens_out"] = int(spent.get("tokens_out", 0)) + usage.completion_tokens
     await _put(session, user_id, BUDGET_KEY, spent)
-    await session.commit()
-    summary, proposals = vouch(out, body)
-    logger.info(
-        "reflect day=%s kept=%d/%d proposals=%d",
-        body.day,
-        len(summary),
-        len(out.summary),
-        len(proposals),
-    )
-    return {"summary": summary, "proposals": proposals, "why": None}
+    summary, proposals = vouch(out, digest)
+    return summary, proposals, spec.model_string
+
+
+Reflector = Callable[
+    [AsyncSession, Settings, str, Digest], Awaitable[tuple[str, list[dict[str, str]], str]]
+]
+KEEP_DAYS = 12 * 7
+MAX_ATTEMPTS = 3
+
+
+async def run_backlog(
+    sessions: Callable[[], Any],
+    settings: Settings,
+    user_id: str,
+    *,
+    status: Callable[[], dict[str, Any] | None],
+    reflector: Reflector = reflect_one,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    max_days: int = 62,
+    live_wait_s: float = 2.0,
+) -> list[str]:
+    """Read the unprocessed days, oldest first, one at a time; return the digest ids read.
+
+    Resumable: a day is marked read only in the same commit that stores its result, so a run
+    stopped by heat, a model error or the Dell switching off leaves it for the next run. Before
+    each day the guardian's status must be fine; between days live requests go first.
+    """
+    done: list[str] = []
+    previous_c: float | None = None
+    async with sessions() as session:
+        cutoff = now() - timedelta(days=KEEP_DAYS)
+        await session.execute(delete(DayDigest).where(DayDigest.received_at < cutoff))
+        await session.commit()
+    while len(done) < max_days:
+        ok, why = heat_ok(status(), now(), previous_c)
+        if not ok:
+            logger.info("reflection backlog paused: %s", why)
+            break
+        st = status() or {}
+        temp = st.get("temperature_c")
+        previous_c = float(temp) if isinstance(temp, int | float) else previous_c
+        for _ in range(150):  # up to five minutes for talk and message reads to finish
+            if not busy():
+                break
+            await asyncio.sleep(live_wait_s)
+        async with sessions() as session:
+            row = (
+                await session.execute(
+                    select(DayDigest)
+                    .where(
+                        DayDigest.user_id == user_id,
+                        DayDigest.processed_at.is_(None),
+                        DayDigest.attempts < MAX_ATTEMPTS,
+                    )
+                    .order_by(DayDigest.day, DayDigest.received_at)
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if row is None:
+                break
+            row.attempts += 1
+            await session.commit()
+            try:
+                digest = Digest.model_validate(row.payload)
+                summary, proposals, model = await reflector(session, settings, user_id, digest)
+            except Exception as exc:  # the model off or over a cap: the day waits for next run
+                row.error = f"{type(exc).__name__}: {exc}"[:500]
+                await session.commit()
+                logger.warning("reflection of %s failed: %s", row.digest_id, exc)
+                break
+            row.result = {"summary": summary, "proposals": proposals}
+            row.model = model[:255]
+            row.error = None
+            row.processed_at = now()
+            await session.commit()
+            done.append(row.digest_id)
+            logger.info("reflected %s (%d guesses)", row.digest_id, len(proposals))
+    return done

@@ -15,6 +15,7 @@ firing.
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime, timedelta
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
@@ -25,7 +26,7 @@ from app.config import Settings
 from app.context.service import purge_expired
 from app.db import SessionLocal
 from app.execution.runner import run_once as run_jobs_once
-from app.learning import mobility
+from app.learning import mobility, reflect
 from app.learning.policy import PolicyConfig
 from app.learning.tick import run_once
 from app.notifications.fcm import get_fcm_sender
@@ -128,6 +129,24 @@ async def _mobility_tick(settings: Settings) -> None:
         logger.warning("mobility tick failed: %s", exc)
 
 
+async def _reflect_tick(settings: Settings) -> None:
+    """His queued days, read by the P4 (Brief v2, milestone 1): on start and every six hours.
+
+    Its own job: a P4 that is hot, off or slow must never hold up a reminder.
+    """
+    try:
+        done = await reflect.run_backlog(
+            SessionLocal,
+            settings,
+            settings.jarvis_user_id,
+            status=lambda: reflect.read_status(settings.p4_status_path),
+        )
+        if done:
+            logger.info("reflection: read %d day(s): %s", len(done), ", ".join(done))
+    except Exception as exc:  # a failed run leaves its days for the next one
+        logger.warning("reflection tick failed: %s", exc)
+
+
 async def _brief_tick(settings: Settings) -> None:
     """Write today's brief once it is past five and it has not been written.
 
@@ -199,6 +218,17 @@ async def start_scheduler(settings: Settings) -> None:
         id="mobility_tick",
         replace_existing=True,
         max_instances=1,
+    )
+    # His queued days for the P4: a minute after start (the guardian brings Ollama up first),
+    # then every six hours while the Dell is on (Brief v2, settled decision 1).
+    scheduler.add_job(
+        _reflect_tick,
+        IntervalTrigger(hours=settings.reflect_interval_hours),
+        args=[settings],
+        id="reflect_tick",
+        replace_existing=True,
+        max_instances=1,
+        next_run_time=datetime.now(UTC) + timedelta(seconds=60),
     )
     # The morning brief is not scheduled (v5): it was a model writing prose
     # over study data no screen shows any more, and the 1.7B once invented

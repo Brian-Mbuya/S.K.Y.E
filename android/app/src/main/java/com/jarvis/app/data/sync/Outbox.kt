@@ -10,6 +10,7 @@ import com.jarvis.app.data.remote.ReminderCreate
 import com.jarvis.app.data.remote.ReminderDelete
 import com.jarvis.app.data.remote.TaskCreate
 import com.jarvis.app.data.remote.TaskEdit
+import com.jarvis.app.data.remote.DigestIn
 import com.jarvis.app.data.remote.TaskEditOp
 import java.util.UUID
 import kotlinx.coroutines.sync.withLock
@@ -124,6 +125,21 @@ class Outbox(
     suspend fun queueTaskSkip(taskId: String) {
         if (taskId.startsWith("local:")) return
         dao.enqueue(OutboxEvent(eventId = UUID.randomUUID().toString(), type = TYPE_TASK_SKIP, payload = taskId, createdAt = System.currentTimeMillis()))
+    }
+
+    /**
+     * A finished day for the P4 (Brief v2 milestone 1): it waits here until the Dell takes it, however long the Dell is
+     * off, so no day is lost. The Dell is idempotent on the day's id, so a resend is the same day.
+     */
+    suspend fun queueDigest(body: DigestIn) {
+        dao.enqueue(
+            OutboxEvent(
+                eventId = UUID.randomUUID().toString(),
+                type = TYPE_DIGEST,
+                payload = json.encodeToString(DigestIn.serializer(), body),
+                createdAt = System.currentTimeMillis(),
+            )
+        )
     }
 
     /** A task edited on the sheet (2026-10-13): by id, or by its old title while the Dell has not numbered it. */
@@ -303,6 +319,10 @@ class Outbox(
                 api.skipTask(auth, event.payload)
                 Delivery.ACCEPTED
             }
+            TYPE_DIGEST -> {
+                api.putDigest(auth, json.decodeFromString(DigestIn.serializer(), event.payload))
+                Delivery.ACCEPTED
+            }
             TYPE_TASK_EDIT -> {
                 val op = json.decodeFromString(TaskEditOp.serializer(), event.payload)
                 // Made on this phone and not numbered yet: the create went first, so find it by its old title.
@@ -337,8 +357,9 @@ class Outbox(
         private const val TYPE_TASK_SKIP = "task_skip"
         private const val TYPE_TASK_DELETE = "task_delete"
         private const val TYPE_TASK_EDIT = "task_edit"
+        private const val TYPE_DIGEST = "digest"
         private const val CONTEXT_BATCH = 50
-        private val KNOWN = setOf(TYPE_REMINDER_CREATE, TYPE_REMINDER_DELETE, TYPE_TASK_CREATE, TYPE_TASK_COMPLETE, TYPE_ASSESSMENT_CREATE, TYPE_CONTEXT_EVENT, TYPE_TASK_SKIP, TYPE_TASK_DELETE, TYPE_TASK_EDIT)
+        private val KNOWN = setOf(TYPE_REMINDER_CREATE, TYPE_REMINDER_DELETE, TYPE_TASK_CREATE, TYPE_TASK_COMPLETE, TYPE_ASSESSMENT_CREATE, TYPE_CONTEXT_EVENT, TYPE_TASK_SKIP, TYPE_TASK_DELETE, TYPE_TASK_EDIT, TYPE_DIGEST)
 
         /**
          * What an HTTP status means for a queued write (2026-10-07). 401/403 is the token —
