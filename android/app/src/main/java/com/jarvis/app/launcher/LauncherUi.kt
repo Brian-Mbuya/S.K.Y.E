@@ -246,10 +246,11 @@ fun Dock(apps: List<AppEntry>, actions: AppActions, onDrawer: () -> Unit, modifi
     Row(
         modifier.fillMaxWidth()
             .padding(horizontal = 10.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(JarvisColors.Background.copy(alpha = 0.38f))
-            .border(1.dp, JarvisColors.Text.copy(alpha = 0.08f), RoundedCornerShape(22.dp))
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .clip(RoundedCornerShape(24.dp))
+            // The redesign's dock (2026-10-14): a dark bar with a hairline, the apps in tiles.
+            .background(com.jarvis.app.ui.Hud.Card)
+            .border(1.dp, com.jarvis.app.ui.Hud.Line, RoundedCornerShape(24.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -259,8 +260,8 @@ fun Dock(apps: List<AppEntry>, actions: AppActions, onDrawer: () -> Unit, modifi
             Box(
                 Modifier.size(48.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(JarvisColors.Background.copy(alpha = 0.55f))
-                    .border(1.dp, JarvisColors.Accent.copy(alpha = 0.75f), RoundedCornerShape(14.dp))
+                    .background(com.jarvis.app.ui.Hud.Tile)
+                    .border(1.dp, com.jarvis.app.ui.Hud.Orange, RoundedCornerShape(14.dp))
                     .clickable { onDrawer() },
                 contentAlignment = Alignment.Center,
             ) {
@@ -309,8 +310,8 @@ fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier, onCommands: (
         modifier.fillMaxWidth()
             .height(48.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(JarvisColors.Background.copy(alpha = 0.6f))
-            .border(1.dp, JarvisColors.Text.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
+            .background(Color(0xFF0F0D0B))
+            .border(1.dp, com.jarvis.app.ui.Hud.Line, RoundedCornerShape(24.dp))
             .clickable { onClick() }
             .padding(start = 4.dp, end = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -319,7 +320,7 @@ fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier, onCommands: (
         Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).clickable { (onCommands ?: onClick)() }, contentAlignment = Alignment.Center) {
             Text("›", fontSize = 19.sp, fontFamily = JarvisType.Data, color = JarvisColors.Accent)
         }
-        Text(SEARCH_HINT, fontSize = 15.sp, color = JarvisColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(SEARCH_HINT, fontSize = 16.sp, color = com.jarvis.app.ui.Hud.Faint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
     }
 }
 

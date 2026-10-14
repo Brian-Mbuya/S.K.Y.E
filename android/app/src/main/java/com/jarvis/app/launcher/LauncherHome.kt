@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -359,7 +360,8 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
             onDragStopped = { velocity -> if (drawer.value < CLOSE_BELOW || velocity > FLICK_PX_PER_S) closeDrawer() else drawer.animateTo(1f, OPEN_SPRING) },
         )
 
-    Box(Modifier.fillMaxSize().drawBehind { homeScrim(jarvis = kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - HOME_PAGE).coerceIn(0f, 1f)) }) {
+    // The redesign (2026-10-14): every page on the canvas's own dark ground.
+    Box(Modifier.fillMaxSize().background(com.jarvis.app.ui.Hud.Ground)) {
         Column(
             Modifier.fillMaxSize().graphicsLayer {
                 // As the drawer comes up, home steps back: it fades and shrinks a touch.
@@ -422,6 +424,8 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
             }
             HomeBottom(
                 HOME_PAGES, pager.currentPage, dockApps, actions, onDrawer = { openDrawer() }, onSearch = { openDrawer(search = true) }, modifier = homeDrag,
+                inbox = home.waiting.size,
+                onPage = { scope.launch { pager.animateScrollToPage(it) } },
                 // The menu opens without the keyboard over it; a pick puts the cursor in the field.
                 onCommands = {
                     capture.onTextChange("/")
@@ -563,9 +567,22 @@ fun DrawScope.homeScrim(jarvis: Float) {
 
 /** The bottom of home, the same on both pages: which page, his five apps, the one field. */
 @Composable
-fun HomeBottom(pages: Int, page: Int, dock: List<AppEntry>, actions: AppActions, onDrawer: () -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier, onCommands: (() -> Unit)? = null) {
+fun HomeBottom(
+    pages: Int,
+    page: Int,
+    dock: List<AppEntry>,
+    actions: AppActions,
+    onDrawer: () -> Unit,
+    onSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+    onCommands: (() -> Unit)? = null,
+    inbox: Int = 0,
+    onPage: (Int) -> Unit = {},
+) {
     Column(Modifier.fillMaxWidth().then(modifier).navigationBarsPadding().padding(bottom = 10.dp)) {
-        PageDots(pages, page, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
+        // The page names, the one he is on underlined in its colour (the redesign, 2026-10-14; were dots).
+        if (pages == 5) com.jarvis.app.ui.HudTabs(page, inbox, onPage, Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+        else PageDots(pages, page, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
         Dock(dock, actions, onDrawer = onDrawer)
         SearchPill(onClick = onSearch, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), onCommands = onCommands)
     }

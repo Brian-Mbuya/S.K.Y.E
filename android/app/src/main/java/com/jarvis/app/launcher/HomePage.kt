@@ -1,12 +1,14 @@
 package com.jarvis.app.launcher
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,51 +18,55 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.brain.InterventionAction
 import com.jarvis.app.ui.Alert
-import com.jarvis.app.ui.AlertRow
-import com.jarvis.app.ui.Core
 import com.jarvis.app.ui.HomeUiState
-import com.jarvis.app.ui.HunchLine
+import com.jarvis.app.ui.Hud
+import com.jarvis.app.ui.HudCard
+import com.jarvis.app.ui.HudLabel
+import com.jarvis.app.ui.HudPill
 import com.jarvis.app.ui.JarvisIcons
-import com.jarvis.app.ui.NeedsYouLine
 import com.jarvis.app.ui.SystemItem
-import com.jarvis.app.ui.linkState
-import com.jarvis.app.ui.needs
-import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.editKind
-import com.jarvis.app.ui.theme.JarvisType
+import com.jarvis.app.ui.needs
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * HOME, where the Home button lands (v8, 2026-09-25): his wallpaper, and on it
- * only what a glance needs —
- *  - the time and the day, large (the time opens his alarms, the day his calendar);
- *  - the ring around the one thing, its answers when it speaks — a tap on it is
- *    the whole day, on the JARVIS page;
- *  - one line: what waits on him if anything does, else what Jarvis noticed;
- *  - FOR NOW: the apps he opens at this hour, on this kind of day, here.
- * The dock and the search sit under it, owned by the launcher, on both pages.
+ * HOME, as Brian's canvas draws it (the redesign, 2026-10-14: "fewer words, one picture of the day"):
+ *  - the time, large; the day and where he is under it; the battery, the weather and the gear at the edge;
+ *  - the NOW ring: what is on, how much of it is left, its answers (I'm going / Skip) and where he is;
+ *  - "then … · LEAVE …": what comes after it;
+ *  - NEEDS YOU: what waits on him, one chamfered card each with its one action — decisions, Skye's question, a
+ *    use for his free time, settings that are off;
+ *  - FOR NOW: the apps he opens at this hour, here.
+ * The page names, the dock and the bar sit under it, owned by the launcher on every page. A tap on the ring opens the
+ * thing on it when it is his to change, else TODAY; a hold says where things stand.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -70,13 +76,13 @@ fun HomePage(
     suggestions: List<AppEntry>,
     actions: AppActions,
     onAnswer: (InterventionAction) -> Unit,
-    /** To the JARVIS page — with NEEDS YOU open when that is what he tapped. */
+    /** To the JARVIS pages: TODAY, or INBOX when [needs]. */
     onJarvis: (needs: Boolean) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     /** A hold on the ring: where things stand, said out loud. */
     onSpeak: () -> Unit = {},
-    /** An answer to a pressing change shown open under the ring (Accept / Ignore), or its ✕. */
+    /** An answer to a card under NEEDS YOU (Accept / Ignore …), or its ✕. */
     onAlert: (Alert, InterventionAction) -> Unit = { _, _ -> },
     onDismissAlert: (Alert) -> Unit = {},
     /** The first suggested use of his free time: take it, or not today. */
@@ -85,229 +91,299 @@ fun HomePage(
     /** What Skye asks (Questions): his answer, or "later". */
     onAnswerQuestion: (String, List<String>) -> Unit = { _, _ -> },
     onLaterQuestion: (String) -> Unit = {},
-    /** The next thing, opened to edit with a tap (2026-10-13: "why can't i just tap on the task and modify"). */
+    /** The thing on the ring, opened to edit with a tap (2026-10-13: "why can't i just tap on the task and modify"). */
     onEditRow: (com.jarvis.app.ui.Row) -> Unit = {},
 ) {
     val context = LocalContext.current
     val waiting = needs(state, systems)
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        // The ring takes the room there is: a third of the page, never more than on the JARVIS page.
-        val ring = (maxHeight * 0.36f).coerceIn(156.dp, 236.dp)
-        Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-            Glance(state, onOpenSettings, onClock = { HomeSystem.openClock(context) }, onDate = { HomeSystem.openCalendar(context) })
-            Spacer(Modifier.weight(1f))
-            Box(
-                Modifier.fillMaxWidth()
-                    // A soft dark behind the ring, so it reads on any wallpaper: a disc that fades to
-                    // nothing at its own edge, centred on the ring — never a box with corners.
-                    .drawBehind {
-                        val middle = Offset(size.width / 2f, 16.dp.toPx() + ring.toPx() / 2f)
-                        val radius = size.width * 0.62f
-                        drawCircle(
-                            Brush.radialGradient(
-                                0f to JarvisColors.Background.copy(alpha = 0.68f),
-                                0.55f to JarvisColors.Background.copy(alpha = 0.4f),
-                                1f to Color.Transparent,
-                                center = middle,
-                                radius = radius,
-                            ),
-                            radius = radius,
-                            center = middle,
-                        )
-                    }
-                    .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onLongClick = onSpeak, onClick = { onJarvis(false) }),
-            ) {
-                Core(state.nextUp, state.ring, state.readLine, onAnswer, ringSize = ring)
-            }
-            // What is next, when it is his to change (a task, a reminder, a movable block): EDIT opens it, no typing.
+    Column(modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+        Header(state, onOpenSettings, onClock = { HomeSystem.openClock(context) }, onDate = { HomeSystem.openCalendar(context) })
+        // The middle scrolls when NEEDS YOU is long; the ring stays the first thing seen.
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             val nextRow = state.nextUp?.let { n -> (state.today + state.tomorrow).firstOrNull { it.title == n.title && it.editKind() != null } }
-            nextRow?.let { row ->
-                Text(
-                    "EDIT ›",
-                    fontSize = 11.sp,
-                    fontFamily = JarvisType.Data,
-                    letterSpacing = 2.sp,
-                    color = JarvisColors.Accent,
-                    modifier = Modifier.align(Alignment.CenterHorizontally).clickable { onEditRow(row) }.padding(horizontal = 14.dp, vertical = 8.dp),
-                )
-            }
-            // A change he must act on soon is not a count behind NEEDS YOU: it is here, open, with
-            // its answers (2026-09-25: an urgent change surfaced only inside HEARD and the fold).
-            waiting.pressing.firstOrNull()?.let { alert -> AlertRow(alert, onAnswer = { onAlert(alert, it) }) { onDismissAlert(alert) } }
-            // One line under it: what waits on him first — it needs him — else what Jarvis noticed.
-            when {
-                waiting.count > 0 -> NeedsYouLine(waiting.count, open = false, what = waiting.summary, onWallpaper = true) { onJarvis(true) }
-                waiting.hunches.isNotEmpty() -> {
-                    Spacer(Modifier.height(12.dp))
-                    HunchLine(waiting.hunches.first(), open = false, more = waiting.hunches.size - 1, onWallpaper = true) { onJarvis(false) }
-                }
-            }
-            // What Skye needs to know, one question, answered with a tap (2026-10-13).
-            state.question?.let { q -> key(q.id) { QuestionCard(q, onAnswer = { onAnswerQuestion(q.id, it) }, onLater = { onLaterQuestion(q.id) }) } }
-            // What his free time could be (2026-10-08): the first suggestion, a tap to take it.
-            state.suggestions.firstOrNull()?.let { s -> SuggestionCard(state.freeLine, s, onTake = { onTake(s) }, onSkip = { onSkip(s) }) }
-            // The coursework he is carrying, one line, until it is handed in (2026-09-29).
-            if (state.courseworkLine.isNotBlank()) CourseworkLine(state.courseworkLine) { onJarvis(false) }
-            Spacer(Modifier.weight(1f))
-            ForNow(suggestions, actions)
-        }
-    }
-}
-
-/**
- * The top of HOME: the time, large, in the data face; the day and where he is
- * under it; at the edge, heart, power, the Dell link and the gear — the same
- * readouts as the JARVIS page's rail.
- */
-@Composable
-private fun Glance(state: HomeUiState, onOpenSettings: () -> Unit, onClock: () -> Unit, onDate: () -> Unit) {
-    val (link, linkTint) = linkState(state)
-    val quiet = remember { MutableInteractionSource() }
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                state.clock.ifBlank { "--:--" },
-                style = TextStyle(fontSize = 60.sp, lineHeight = 64.sp, fontFamily = JarvisType.Data, color = JarvisColors.Text, shadow = LauncherText.shadow),
-                maxLines = 1,
-                modifier = Modifier.clickable(interactionSource = quiet, indication = null) { onClock() },
-            )
-            Spacer(Modifier.weight(1f))
-            Column(horizontalAlignment = Alignment.End) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    state.watchHr?.let { Readout("♥$it", JarvisColors.TextMuted) }
-                    state.battery?.let { b ->
-                        Readout("${b.pct}%${if (b.charging) "+" else ""}", if (b.charging) JarvisColors.Ok else if (b.pct <= 20) JarvisColors.Danger else JarvisColors.TextMuted)
+            Box(
+                Modifier.fillMaxWidth().padding(top = 4.dp)
+                    .combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onLongClick = onSpeak,
+                        onClick = { nextRow?.let(onEditRow) ?: onJarvis(false) },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) { NowRing(state) }
+            Answers(state, onAnswer)
+            if (state.thenAt.isNotBlank()) {
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Text("then ", style = Hud.words(14.sp, Hud.Muted))
+                    Text(state.thenAt, style = Hud.words(14.sp, Hud.Text, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (state.thenLeave.isNotBlank()) {
+                        Text(" · ", style = Hud.words(14.sp, Hud.Muted))
+                        Text("LEAVE ${state.thenLeave}", style = Hud.mono(14.sp, Hud.Orange, 1.sp))
                     }
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(linkTint))
-                    Spacer(Modifier.width(5.dp))
-                    Text(link, style = TextStyle(fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 1.sp, color = linkTint, shadow = LauncherText.shadow))
-                }
-                Box(Modifier.size(40.dp).clip(CircleShape).clickable { onOpenSettings() }, contentAlignment = Alignment.Center) {
-                    Icon(JarvisIcons.Settings, contentDescription = "Settings", tint = JarvisColors.Text.copy(alpha = 0.75f), modifier = Modifier.size(19.dp))
                 }
             }
+            NeedsYou(state, waiting, systems.isNotEmpty(), onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis)
+            Spacer(Modifier.height(14.dp))
         }
-        if (state.kicker.isNotBlank()) {
+        ForNow(suggestions, actions)
+    }
+}
+
+/** The time, the day and where he is; the battery, the weather and the gear. */
+@Composable
+private fun Header(state: HomeUiState, onOpenSettings: () -> Unit, onClock: () -> Unit, onDate: () -> Unit) {
+    val quiet = remember { MutableInteractionSource() }
+    Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1f)) {
+            Text(state.clock.ifBlank { "--:--" }, style = Hud.mono(60.sp, Hud.Text, (-1).sp).copy(lineHeight = 60.sp), maxLines = 1, modifier = Modifier.clickable(quiet, null) { onClock() })
+            val place = state.body.place.ifBlank { state.hereLabel }
+            val day = state.kicker.substringBefore(" · ").uppercase()
             Text(
-                state.kicker.uppercase(),
-                style = TextStyle(fontSize = 11.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = JarvisColors.Text.copy(alpha = 0.82f), shadow = LauncherText.shadow),
+                listOf(day, place.uppercase()).filter { it.isNotBlank() }.joinToString(" · "),
+                style = Hud.mono(13.sp, Hud.Muted, 2.sp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp, start = 3.dp).clickable(interactionSource = quiet, indication = null) { onDate() },
+                modifier = Modifier.padding(top = 10.dp).clickable(quiet, null) { onDate() },
             )
         }
-        // The readings, one line at the edge (2026-10-08): weather, rain, steps, money, last night.
-        if (state.telemetry.isNotBlank()) {
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+            state.battery?.let { b ->
+                val low = b.pct <= 20 && !b.charging
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BatteryGlyph(b.pct, if (low) Hud.Red else Hud.Muted)
+                    Text(" ${b.pct}%${if (b.charging) "+" else ""}", style = Hud.mono(15.sp, if (low) Hud.Red else if (b.charging) Hud.Teal else Hud.Muted))
+                }
+            }
+            if (state.body.temp.isNotBlank()) Text("☀ ${state.body.temp}", style = Hud.mono(15.sp, Hud.Muted))
+            Box(Modifier.size(40.dp).clip(CircleShape).clickable { onOpenSettings() }, contentAlignment = Alignment.Center) {
+                Icon(JarvisIcons.Settings, contentDescription = "Settings", tint = Hud.Faint, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun BatteryGlyph(pct: Int, tint: Color) {
+    Canvas(Modifier.width(20.dp).height(12.dp)) {
+        val w = size.width - 3.dp.toPx()
+        drawRoundRect(tint, size = androidx.compose.ui.geometry.Size(w, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()), style = Stroke(1.4.dp.toPx()))
+        drawRect(tint, topLeft = Offset(w + 0.8.dp.toPx(), size.height * 0.33f), size = androidx.compose.ui.geometry.Size(1.8.dp.toPx(), size.height * 0.34f))
+        val inner = (w - 4.dp.toPx()) * (pct.coerceIn(4, 100) / 100f)
+        drawRect(tint, topLeft = Offset(2.dp.toPx(), 2.dp.toPx()), size = androidx.compose.ui.geometry.Size(inner, size.height - 4.dp.toPx()))
+    }
+}
+
+/** The ring around what is on: how much of it is gone, NOW or NEXT UP, the thing, its room and end, what is left. */
+@Composable
+private fun NowRing(state: HomeUiState) {
+    val next = state.nextUp
+    val ring = state.ring
+    Box(Modifier.size(204.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(204.dp)) {
+            val stroke = 2.dp.toPx()
+            val r = size.minDimension / 2f - 8.dp.toPx()
+            val c = Offset(size.width / 2f, size.height / 2f)
+            drawCircle(Hud.Line, r, c, style = Stroke(stroke))
+            // The four marks.
+            val m = 6.dp.toPx()
+            listOf(0f, 90f, 180f, 270f).forEach { a ->
+                val rad = Math.toRadians(a.toDouble())
+                val inner = r - 8.dp.toPx() - m
+                drawLine(Hud.Line2, Offset(c.x + (inner * cos(rad)).toFloat(), c.y + (inner * sin(rad)).toFloat()), Offset(c.x + ((inner + m) * cos(rad)).toFloat(), c.y + ((inner + m) * sin(rad)).toFloat()), stroke)
+            }
+            val p = (ring?.progress ?: 0f).coerceIn(0f, 1f)
+            if (p > 0f) {
+                drawArc(Hud.Orange, -90f, 360f * p, false, Offset(c.x - r, c.y - r), androidx.compose.ui.geometry.Size(r * 2, r * 2), style = Stroke(4.dp.toPx(), cap = StrokeCap.Round))
+                val end = Math.toRadians((-90f + 360f * p).toDouble())
+                drawCircle(Hud.Orange, 5.dp.toPx(), Offset(c.x + (r * cos(end)).toFloat(), c.y + (r * sin(end)).toFloat()))
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(184.dp)) {
+            if (next == null) {
+                Text("NOTHING ON", style = Hud.mono(11.sp, Hud.Orange, 3.sp))
+                Text("Your time", style = Hud.words(26.sp, Hud.Text, FontWeight.Bold), textAlign = TextAlign.Center)
+            } else {
+                Text(next.label.uppercase(), style = Hud.mono(11.sp, Hud.Orange, 3.sp))
+                Text(
+                    next.title,
+                    style = Hud.words(if (next.title.length > 9) 24.sp else 32.sp, Hud.Text, FontWeight.Bold).copy(lineHeight = if (next.title.length > 9) 26.sp else 35.sp),
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val meta = listOf(next.meta, next.whenText).filter { it.isNotBlank() }.joinToString(" · ").uppercase()
+                if (meta.isNotBlank()) Text(meta, style = Hud.mono(13.sp, Hud.Muted, 1.sp), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                ring?.let { Text("${it.value} ${it.unit.lowercase()}", style = Hud.words(17.sp, Hud.Orange, FontWeight.SemiBold), modifier = Modifier.padding(top = 6.dp)) }
+            }
+        }
+    }
+}
+
+/** Under the ring: where he is when that matters, and the thing's answers (I'm going / Skip). */
+@Composable
+private fun Answers(state: HomeUiState, onAnswer: (InterventionAction) -> Unit) {
+    val next = state.nextUp ?: return
+    if (next.actions.isEmpty()) return
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+        if (state.body.place.isNotBlank()) Text("You're at ${state.body.place}", style = Hud.words(13.sp, Hud.Amber), maxLines = 1)
+        next.actions.take(2).forEach { a -> HudPill(a.label, Hud.Text.copy(alpha = 0.9f)) { onAnswer(a) } }
+    }
+}
+
+/** NEEDS YOU: what waits on him, a card each with its one action. Nothing waiting, nothing shown. */
+@Composable
+private fun NeedsYou(
+    state: HomeUiState,
+    waiting: com.jarvis.app.ui.Waiting,
+    systemsOff: Boolean,
+    onAlert: (Alert, InterventionAction) -> Unit,
+    onDismissAlert: (Alert) -> Unit,
+    onTake: (com.jarvis.app.ui.Row) -> Unit,
+    onSkip: (com.jarvis.app.ui.Row) -> Unit,
+    onAnswerQuestion: (String, List<String>) -> Unit,
+    onLaterQuestion: (String) -> Unit,
+    onOpenSettings: () -> Unit,
+    onJarvis: (Boolean) -> Unit,
+) {
+    val alerts = waiting.pressing + waiting.decisions
+    val count = alerts.size + waiting.systems.size + (if (state.question != null) 1 else 0) + (if (state.suggestions.isNotEmpty()) 1 else 0)
+    if (count == 0 && waiting.hunches.isEmpty() && state.courseworkLine.isBlank()) return
+    Column(Modifier.fillMaxWidth().padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (count > 0) {
+            Row(Modifier.fillMaxWidth()) {
+                Text("◇ NEEDS YOU", style = Hud.mono(11.sp, Hud.Orange, 3.sp), modifier = Modifier.weight(1f))
+                Text("$count", style = Hud.mono(11.sp, Hud.Faint, 3.sp))
+            }
+        }
+        alerts.forEach { a -> AlertCard(a, onAnswer = { onAlert(a, it) }, onDismiss = { onDismissAlert(a) }) }
+        state.question?.let { q -> key(q.id) { QuestionCard(q, onAnswer = { onAnswerQuestion(q.id, it) }, onLater = { onLaterQuestion(q.id) }) } }
+        state.suggestions.firstOrNull()?.let { s -> SuggestionCard(state.freeLine, s, onTake = { onTake(s) }, onSkip = { onSkip(s) }) }
+        waiting.systems.forEach { item -> Card(item.title, item.detail, Hud.Line2, Hud.Card, "Fix", Hud.Orange, onAction = onOpenSettings) }
+        if (state.courseworkLine.isNotBlank()) Card(state.courseworkLine.lowercase().replaceFirstChar { it.uppercase() }, "", Hud.Line2, Hud.Card, "Open", Hud.Orange, onAction = { onJarvis(false) })
+        // What Skye noticed but needs nothing for: one quiet line.
+        waiting.hunches.firstOrNull()?.let { h ->
             Text(
-                state.telemetry,
-                style = TextStyle(fontSize = 10.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.2.sp, color = JarvisColors.Accent.copy(alpha = 0.85f), shadow = LauncherText.shadow),
+                "Noticed: ${h.title}" + if (waiting.hunches.size > 1) " · +${waiting.hunches.size - 1}" else "",
+                style = Hud.words(13.sp, Hud.Faint),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.dp, start = 3.dp),
+                modifier = Modifier.padding(top = 2.dp, start = 4.dp).clickable { onJarvis(false) },
             )
         }
     }
 }
 
-/** "FREE TILL 17:40 → Revise COSC 464 · library 12:15": one use for the free time, in the body's teal; tap takes it, hold skips it. */
-@OptIn(ExperimentalFoundationApi::class)
+/** A chamfered card: a title, a line under it, one action at the edge. */
+@Composable
+private fun Card(title: String, sub: String, edge: Color, fill: Color, action: String?, tint: Color, onAction: () -> Unit, onTap: (() -> Unit)? = null) {
+    HudCard(edge, fill, Modifier.then(if (onTap != null) Modifier.clickable { onTap() } else Modifier), padding = 12.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(start = 2.dp)) {
+                Text(title, style = Hud.words(16.sp, Hud.Text, FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (sub.isNotBlank()) Text(sub, style = Hud.words(13.sp, Hud.Muted), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            }
+            if (action != null) {
+                Spacer(Modifier.width(10.dp))
+                HudPill(action, tint) { onAction() }
+            }
+        }
+    }
+}
+
+/** A decision or a pressing change: its main answer at the edge; the others, and ✕, under it when it has more. */
+@Composable
+private fun AlertCard(a: Alert, onAnswer: (InterventionAction) -> Unit, onDismiss: () -> Unit) {
+    val warn = a.warn || a.pressing
+    val edge = if (warn) Hud.RedLine else Hud.Line2
+    val fill = if (warn) Hud.RedCard else Hud.Card
+    val tint = if (warn) Hud.Red else Hud.Orange
+    val main = a.actions.firstOrNull { it != InterventionAction.DISMISS }
+    var open by remember(a.id) { mutableStateOf(false) }
+    HudCard(edge, fill, Modifier.clickable { open = !open }, padding = 12.dp) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(start = 2.dp)) {
+                    Text(a.title, style = Hud.words(16.sp, Hud.Text, FontWeight.SemiBold), maxLines = if (open) 4 else 2, overflow = TextOverflow.Ellipsis)
+                    if (a.detail.isNotBlank()) Text(a.detail, style = Hud.words(13.sp, Hud.Muted), maxLines = if (open) 6 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                if (main != null) HudPill(main.label, tint) { onAnswer(main) } else HudPill("OK", tint) { onDismiss() }
+            }
+            val rest = a.actions.filter { it != main }
+            if (open && rest.isNotEmpty()) {
+                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rest.take(3).forEach { r -> HudPill(r.label, Hud.Muted) { if (r == InterventionAction.DISMISS) onDismiss() else onAnswer(r) } }
+                }
+            }
+        }
+    }
+}
+
+/** A use for his free time: take it, or not today. */
 @Composable
 private fun SuggestionCard(free: String, s: com.jarvis.app.ui.Row, onTake: () -> Unit, onSkip: () -> Unit) {
-    val tint = com.jarvis.app.ui.PageTint.Body
-    Column(
-        Modifier.fillMaxWidth()
-            .padding(top = 10.dp)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-            .background(JarvisColors.Background.copy(alpha = 0.62f))
-            .combinedClickable(onClick = onTake, onLongClick = onSkip)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(tint))
-            Spacer(Modifier.width(8.dp))
-            Text(listOf(free.uppercase(), "SUGGESTED").filter { it.isNotBlank() }.joinToString(" · "), style = TextStyle(fontSize = 10.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = tint, shadow = LauncherText.shadow), modifier = Modifier.weight(1f))
-            Text("TAKE ›", style = TextStyle(fontSize = 10.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = tint))
+    HudCard(Hud.TealLine, Hud.Card, padding = 12.dp) {
+        Column {
+            Text(listOf(free.uppercase(), "SUGGESTED").filter { it.isNotBlank() }.joinToString(" · "), style = Hud.mono(11.sp, Hud.Teal, 2.sp))
+            Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("${s.time}  ${s.title}", style = Hud.words(16.sp, Hud.Text, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (s.meta.isNotBlank()) Text(s.meta, style = Hud.words(13.sp, Hud.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(8.dp))
+                HudPill("Not today", Hud.Muted) { onSkip() }
+                Spacer(Modifier.width(6.dp))
+                HudPill("Take", Hud.Teal) { onTake() }
+            }
         }
-        Text("${s.time}  ${s.title}", style = TextStyle(fontSize = 17.sp, fontFamily = JarvisType.Words, color = JarvisColors.Text, shadow = LauncherText.shadow), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-        if (s.meta.isNotBlank()) Text(s.meta, style = TextStyle(fontSize = 12.sp, fontFamily = JarvisType.Words, color = JarvisColors.TextMuted, shadow = LauncherText.shadow), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 /**
- * Skye's question (Questions): the ask, why it asks, and the answers as chips. One answer for a single choice; for
- * several, tap to pick and "Done". "Later" brings it back tomorrow.
+ * Skye's question (Questions, Learner): the ask, why it asks, and the answers as chips — the P4's guess first when it
+ * made one. One answer for a single choice; for several, pick and "Done". "Later" brings it back tomorrow.
  */
 @Composable
 private fun QuestionCard(q: com.jarvis.app.brain.Questions.Question, onAnswer: (List<String>) -> Unit, onLater: () -> Unit) {
-    val tint = JarvisColors.Accent
-    var picked by androidx.compose.runtime.remember(q.id) { androidx.compose.runtime.mutableStateOf(listOf<String>()) }
-    Column(
-        Modifier.fillMaxWidth()
-            .padding(top = 10.dp)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-            .background(JarvisColors.Background.copy(alpha = 0.72f))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(tint))
-            Spacer(Modifier.width(8.dp))
-            Text("SKYE ASKS", style = TextStyle(fontSize = 10.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = tint, shadow = LauncherText.shadow), modifier = Modifier.weight(1f))
-            Text("LATER", style = TextStyle(fontSize = 10.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = JarvisColors.TextMuted), modifier = Modifier.clickable { onLater() }.padding(4.dp))
-        }
-        Text(q.ask, style = TextStyle(fontSize = 16.sp, fontFamily = JarvisType.Words, color = JarvisColors.Text, shadow = LauncherText.shadow), modifier = Modifier.padding(top = 4.dp))
-        Text(q.why, style = TextStyle(fontSize = 12.sp, fontFamily = JarvisType.Words, color = JarvisColors.TextMuted, shadow = LauncherText.shadow))
-        val many = q.kind == com.jarvis.app.brain.Questions.Kind.MANY
-        val options = if (many) q.options + "Done" else q.options
-        options.chunked(3).forEach { row ->
-            Row(Modifier.padding(top = 6.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-                row.forEach { option ->
-                    val on = option in picked
-                    val done = many && option == "Done"
-                    Text(
-                        option,
-                        style = TextStyle(fontSize = 13.sp, fontFamily = JarvisType.Words, color = if (on || done) JarvisColors.Background else JarvisColors.Text),
-                        modifier = Modifier
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
-                            .background(if (on) tint else if (done) JarvisColors.Text.copy(alpha = if (picked.isEmpty()) 0.35f else 0.9f) else JarvisColors.Surface)
-                            .clickable {
-                                when {
-                                    !many -> onAnswer(listOf(option))
-                                    done -> if (picked.isNotEmpty()) onAnswer(picked)
-                                    // "None" stands alone; otherwise up to the question's limit.
-                                    option == com.jarvis.app.brain.Questions.NONE -> picked = listOf(option)
-                                    on -> picked = picked - option
-                                    else -> picked = (picked - com.jarvis.app.brain.Questions.NONE + option).takeLast(q.max)
+    var picked by remember(q.id) { mutableStateOf(listOf<String>()) }
+    HudCard(Hud.Line2, Hud.Card, padding = 12.dp) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("SKYE ASKS", style = Hud.mono(11.sp, Hud.Orange, 2.sp), modifier = Modifier.weight(1f))
+                Text("LATER", style = Hud.mono(11.sp, Hud.Faint, 2.sp), modifier = Modifier.clickable { onLater() }.padding(6.dp))
+            }
+            Text(q.ask, style = Hud.words(16.sp, Hud.Text), modifier = Modifier.padding(top = 2.dp))
+            Text(q.why, style = Hud.words(12.sp, Hud.Faint), modifier = Modifier.padding(top = 2.dp))
+            val many = q.kind == com.jarvis.app.brain.Questions.Kind.MANY
+            val options = if (many) q.options + "Done" else q.options
+            options.chunked(3).forEach { row ->
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { option ->
+                        val on = option in picked
+                        val done = many && option == "Done"
+                        Text(
+                            option,
+                            style = Hud.words(13.sp, if (on || done) Hud.Ground else Hud.Text),
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .then(if (on) Modifier.background(Hud.Orange) else if (done) Modifier.background(Hud.Text.copy(alpha = if (picked.isEmpty()) 0.35f else 0.9f)) else Modifier.border(1.dp, Hud.Line2, RoundedCornerShape(20.dp)))
+                                .clickable {
+                                    when {
+                                        !many -> onAnswer(listOf(option))
+                                        done -> if (picked.isNotEmpty()) onAnswer(picked)
+                                        option == com.jarvis.app.brain.Questions.NONE -> picked = listOf(option)
+                                        on -> picked = picked - option
+                                        else -> picked = (picked - com.jarvis.app.brain.Questions.NONE + option).takeLast(q.max)
+                                    }
                                 }
-                            }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                    )
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                        )
+                    }
                 }
             }
         }
     }
-}
-
-/** "2 CATS OPEN · COSC 435 · COSC 434": the work he is carrying, on his wallpaper; a tap opens it. */
-@Composable
-private fun CourseworkLine(line: String, onOpen: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(top = 6.dp).clickable { onOpen() }.padding(vertical = 8.dp, horizontal = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(7.dp).clip(CircleShape).background(JarvisColors.Accent))
-        Spacer(Modifier.width(10.dp))
-        Text(
-            line,
-            style = TextStyle(fontSize = 12.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = JarvisColors.Text.copy(alpha = 0.9f), shadow = LauncherText.shadow),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun Readout(text: String, tint: Color) {
-    Text(text, style = TextStyle(fontSize = 11.sp, fontFamily = JarvisType.Data, color = tint, shadow = LauncherText.shadow), modifier = Modifier.padding(end = 9.dp))
 }
 
 /** FOR NOW: the row of apps for this moment ([Suggestions]); nothing to suggest, no row. */
@@ -316,12 +392,8 @@ private fun ForNow(apps: List<AppEntry>, actions: AppActions) {
     if (apps.isEmpty()) return
     val shown = apps.take(Suggestions.SIZE)
     Column(Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
-        Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("FOR NOW", style = LauncherText.section)
-            Spacer(Modifier.width(10.dp))
-            Box(Modifier.weight(1f).height(1.dp).background(JarvisColors.Text.copy(alpha = 0.16f)))
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+        HudLabel("FOR NOW", modifier = Modifier.padding(bottom = 6.dp))
+        Row(Modifier.fillMaxWidth()) {
             shown.forEach { app -> key(app.key) { AppCell(app, actions, Modifier.weight(1f), iconSize = 48.dp, onWallpaper = true) } }
             repeat(Suggestions.SIZE - shown.size) { Spacer(Modifier.weight(1f)) }
         }
