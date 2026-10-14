@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -93,13 +94,16 @@ fun HomePage(
     onLaterQuestion: (String) -> Unit = {},
     /** The thing on the ring, opened to edit with a tap (2026-10-13: "why can't i just tap on the task and modify"). */
     onEditRow: (com.jarvis.app.ui.Row) -> Unit = {},
+    /** Someone waiting on him: open their chat, or done with them (redesign v2: no INBOX page). */
+    onOpenPerson: (com.jarvis.app.ui.Person) -> Unit = {},
+    onPersonDone: (com.jarvis.app.ui.Person) -> Unit = {},
 ) {
     val context = LocalContext.current
     val waiting = needs(state, systems)
     Column(modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Header(state, onOpenSettings, onClock = { HomeSystem.openClock(context) }, onDate = { HomeSystem.openCalendar(context) })
-        // The middle scrolls when NEEDS YOU is long; the ring stays the first thing seen.
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        // HOME never scrolls (redesign v2): NEEDS YOU is a stack, one card at a time, so the swipe up is always the drawer.
+        Column(Modifier.weight(1f)) {
             val nextRow = state.nextUp?.let { n -> (state.today + state.tomorrow).firstOrNull { it.title == n.title && it.editKind() != null } }
             Box(
                 Modifier.fillMaxWidth().padding(top = 4.dp)
@@ -122,8 +126,8 @@ fun HomePage(
                     }
                 }
             }
-            NeedsYou(state, waiting, systems.isNotEmpty(), onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis)
-            Spacer(Modifier.height(14.dp))
+            NeedsYou(state, waiting, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone)
+            Spacer(Modifier.weight(1f))
         }
         ForNow(suggestions, actions)
     }
@@ -155,6 +159,12 @@ private fun Header(state: HomeUiState, onOpenSettings: () -> Unit, onClock: () -
                 }
             }
             if (state.body.temp.isNotBlank()) Text("☀ ${state.body.temp}", style = Hud.mono(15.sp, Hud.Muted))
+            // Whether the Dell is up (redesign v2): read from sync results, never a ping (data/sync/Reachability).
+            val (link, tint) = com.jarvis.app.ui.linkState(state)
+            Row(Modifier.heightIn(min = 28.dp).clickable { onOpenSettings() }, verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(tint))
+                Text(" $link", style = Hud.mono(12.sp, tint, 2.sp))
+            }
             Box(Modifier.size(40.dp).clip(CircleShape).clickable { onOpenSettings() }, contentAlignment = Alignment.Center) {
                 Icon(JarvisIcons.Settings, contentDescription = "Settings", tint = Hud.Faint, modifier = Modifier.size(20.dp))
             }
@@ -230,12 +240,16 @@ private fun Answers(state: HomeUiState, onAnswer: (InterventionAction) -> Unit) 
     }
 }
 
-/** NEEDS YOU: what waits on him, a card each with its one action. Nothing waiting, nothing shown. */
+/**
+ * NEEDS YOU as a stack (redesign v2): one card at a time in a pager, the next card's edge peeking, "1 / N", and one quiet
+ * line naming what follows. In order: alerts (pressing first), Skye's question with the P4's guess, people waiting (a tap
+ * opens their chat), settings that are off, a use for free time, coursework. A card's own action answers it in place.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun NeedsYou(
     state: HomeUiState,
     waiting: com.jarvis.app.ui.Waiting,
-    systemsOff: Boolean,
     onAlert: (Alert, InterventionAction) -> Unit,
     onDismissAlert: (Alert) -> Unit,
     onTake: (com.jarvis.app.ui.Row) -> Unit,
@@ -244,35 +258,73 @@ private fun NeedsYou(
     onLaterQuestion: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onJarvis: (Boolean) -> Unit,
+    onOpenPerson: (com.jarvis.app.ui.Person) -> Unit,
+    onPersonDone: (com.jarvis.app.ui.Person) -> Unit,
 ) {
-    val alerts = waiting.pressing + waiting.decisions
-    val count = alerts.size + waiting.systems.size + (if (state.question != null) 1 else 0) + (if (state.suggestions.isNotEmpty()) 1 else 0)
-    if (count == 0 && waiting.hunches.isEmpty() && state.courseworkLine.isBlank()) return
-    Column(Modifier.fillMaxWidth().padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (count > 0) {
-            Row(Modifier.fillMaxWidth()) {
-                Text("◇ NEEDS YOU", style = Hud.mono(11.sp, Hud.Orange, 3.sp), modifier = Modifier.weight(1f))
-                Text("$count", style = Hud.mono(11.sp, Hud.Faint, 3.sp))
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val cards = mutableListOf<Need>()
+    (waiting.pressing + waiting.decisions).forEach { a -> cards += Need("alert:${a.id}", a.title) { AlertCard(a, onAnswer = { onAlert(a, it) }, onDismiss = { onDismissAlert(a) }) } }
+    state.question?.let { q -> cards += Need("q:${q.id}", "Skye asks") { QuestionCard(q, onAnswer = { onAnswerQuestion(q.id, it) }, onLater = { onLaterQuestion(q.id) }) } }
+    state.waiting.forEach { p -> cards += Need("person:${p.key}", "${p.name} waiting") { PersonCard(p, onOpen = { onOpenPerson(p) }, onDone = { onPersonDone(p) }) } }
+    waiting.systems.forEach { item ->
+        val open = item.opens?.let { pkg -> context.packageManager.getLaunchIntentForPackage(pkg) }
+        cards += Need("sys:${item.key}", item.title) { Card(item.title, item.detail, Hud.Line2, Hud.Card, if (open != null) "Open" else "Fix", Hud.Orange, onAction = { if (open != null) runCatching { context.startActivity(open) } else onOpenSettings() }) }
+    }
+    state.suggestions.firstOrNull()?.let { s -> cards += Need("suggest:${s.id}", "Free time") { SuggestionCard(state.freeLine, s, onTake = { onTake(s) }, onSkip = { onSkip(s) }) } }
+    if (state.courseworkLine.isNotBlank()) cards += Need("coursework", state.courseworkLine.lowercase()) { Card(state.courseworkLine.lowercase().replaceFirstChar { it.uppercase() }, "", Hud.Line2, Hud.Card, "Open", Hud.Orange, onAction = { onJarvis(false) }) }
+    if (cards.isEmpty()) {
+        // What Skye noticed but needs nothing for: one quiet line.
+        waiting.hunches.firstOrNull()?.let { h -> Text("Noticed: ${h.title}", style = Hud.words(13.sp, Hud.Faint), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 18.dp, start = 4.dp).clickable { onJarvis(false) }) }
+        return
+    }
+    val pager = androidx.compose.foundation.pager.rememberPagerState { cards.size }
+    val at = pager.currentPage.coerceIn(0, cards.size - 1)
+    Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("◇ NEEDS YOU", style = Hud.mono(11.sp, Hud.Orange, 3.sp), modifier = Modifier.weight(1f))
+            Text("${at + 1} / ${cards.size}", style = Hud.mono(11.sp, Hud.Faint, 3.sp))
+            Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                cards.indices.take(6).forEach { i -> Box(Modifier.width(if (i == at) 14.dp else 6.dp).height(3.dp).background(if (i == at) Hud.Orange else Hud.Line2)) }
             }
         }
-        alerts.forEach { a -> AlertCard(a, onAnswer = { onAlert(a, it) }, onDismiss = { onDismissAlert(a) }) }
-        state.question?.let { q -> key(q.id) { QuestionCard(q, onAnswer = { onAnswerQuestion(q.id, it) }, onLater = { onLaterQuestion(q.id) }) } }
-        state.suggestions.firstOrNull()?.let { s -> SuggestionCard(state.freeLine, s, onTake = { onTake(s) }, onSkip = { onSkip(s) }) }
-        val context = androidx.compose.ui.platform.LocalContext.current
-        waiting.systems.forEach { item ->
-            val open = item.opens?.let { pkg -> context.packageManager.getLaunchIntentForPackage(pkg) }
-            Card(item.title, item.detail, Hud.Line2, Hud.Card, if (open != null) "Open" else "Fix", Hud.Orange, onAction = { if (open != null) runCatching { context.startActivity(open) } else onOpenSettings() })
+        androidx.compose.foundation.pager.HorizontalPager(
+            state = pager,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 22.dp),
+            pageSpacing = 8.dp,
+            verticalAlignment = Alignment.Top,
+            key = { cards[it].key },
+        ) { i -> cards[i].content() }
+        val after = cards.drop(at + 1)
+        if (after.isNotEmpty()) {
+            val line = "NEXT · " + after.take(2).joinToString(" · ") { it.label.uppercase() } + if (after.size > 2) " · +${after.size - 2}" else ""
+            Text(line, style = Hud.mono(10.sp, Hud.Faint, 2.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
         }
-        if (state.courseworkLine.isNotBlank()) Card(state.courseworkLine.lowercase().replaceFirstChar { it.uppercase() }, "", Hud.Line2, Hud.Card, "Open", Hud.Orange, onAction = { onJarvis(false) })
-        // What Skye noticed but needs nothing for: one quiet line.
-        waiting.hunches.firstOrNull()?.let { h ->
-            Text(
-                "Noticed: ${h.title}" + if (waiting.hunches.size > 1) " · +${waiting.hunches.size - 1}" else "",
-                style = Hud.words(13.sp, Hud.Faint),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp, start = 4.dp).clickable { onJarvis(false) },
-            )
+    }
+}
+
+/** One card in the NEEDS YOU stack: its key, a few words for the "NEXT" line, and the card. */
+private class Need(val key: String, val label: String, val content: @Composable () -> Unit)
+
+/** Someone waiting on him: who, how many, what they want; a tap (or Open) opens their chat, Done puts them away. */
+@Composable
+private fun PersonCard(p: com.jarvis.app.ui.Person, onOpen: () -> Unit, onDone: () -> Unit) {
+    HudCard(Hud.Line2, Hud.Card, Modifier.clickable { onOpen() }, padding = 12.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(start = 2.dp)) {
+                Text(
+                    "${p.name}${if (p.count > 1) " · ${p.count}" else ""}",
+                    style = Hud.words(16.sp, Hud.Text, FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val what = p.reading.ifBlank { p.quotes.lastOrNull().orEmpty() }
+                if (what.isNotBlank()) Text(what, style = Hud.words(13.sp, Hud.Muted), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                Text(p.last, style = Hud.mono(10.sp, Hud.Faint, 1.sp), modifier = Modifier.padding(top = 3.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            HudPill("Done", Hud.Muted) { onDone() }
+            Spacer(Modifier.width(6.dp))
+            HudPill("Open", Hud.Orange) { onOpen() }
         }
     }
 }

@@ -119,6 +119,8 @@ data class Person(
     /** The chat a reply goes to. */
     val chat: String,
     val lastAt: Long,
+    /** The app the chat is in, so a tap opens it (redesign v2). */
+    val pkg: String? = null,
 )
 
 /** The watch at a glance: chosen, linked, what it reads. */
@@ -931,6 +933,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 quotes = open.takeLast(2).map { m -> m.text.trim().replace(Regex("""\s+"""), " ").let { if (it.length > 60) "…" + it.takeLast(58) else it } },
                 chat = last.convoTitle,
                 lastAt = last.at,
+                pkg = list.lastOrNull { it.pkg != null }?.pkg,
             )
         }.sortedByDescending { it.lastAt }
     }
@@ -946,6 +949,11 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             row.reminderId != null -> removeReminder(row)
             else -> open(row)
         }
+    }
+
+    /** A person waiting on him, opened where they wrote (redesign v2: "easier to just open" the app). */
+    fun openChat(person: Person) {
+        if (!com.jarvis.app.control.OpenChat.open(container.appContext, person.pkg, person.chat)) _state.value = _state.value.copy(toast = "Couldn't open ${person.name}'s chat.")
     }
 
     /** INBOX: done with someone — their asks so far leave the list; a new one brings them back. */

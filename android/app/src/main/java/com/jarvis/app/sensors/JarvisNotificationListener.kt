@@ -82,12 +82,12 @@ class JarvisNotificationListener : NotificationListenerService() {
                     for (m in lines.messages) {
                         runCatching {
                             com.jarvis.app.brain.MessageIntake.handle(
-                                app, title, m.text, conversationTitle = lines.title, isGroup = lines.group, sender = m.sender, stamp = m.at,
+                                app, title, m.text, conversationTitle = lines.title, isGroup = lines.group, sender = m.sender, stamp = m.at, pkg = sbn.packageName,
                             )
                         }
                     }
                 } else {
-                    runCatching { com.jarvis.app.brain.MessageIntake.handle(app, title, text) }
+                    runCatching { com.jarvis.app.brain.MessageIntake.handle(app, title, text, pkg = sbn.packageName) }
                 }
                 com.jarvis.app.brain.EventLog.record(
                     app.container.database,
