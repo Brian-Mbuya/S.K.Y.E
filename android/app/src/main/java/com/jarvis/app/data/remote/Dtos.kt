@@ -475,6 +475,26 @@ data class ReflectionOut(
 )
 
 /** What the P4 proposes Skye learns: for an unexplained place or stretch, its guess and the fact behind it. */
+/** One record the P4 proposes (Brief v2 milestone 3): a hypothesis until his answer. */
+@Serializable
+data class RecordOut(
+    val id: String,
+    val source: String,
+    val key: String,
+    val kind: String = "preference",
+    val claim: String = "",
+    val value: String? = null,
+    val evidence: List<String> = emptyList(),
+    val status: String = "proposed",
+    val model: String = "",
+    @SerialName("updated_at") val updatedAt: String,
+    @SerialName("review_at") val reviewAt: String,
+)
+
+/** His answer to Skye's question on [key], for the Dell's records. */
+@Serializable
+data class RecordAnswer(val key: String, val value: String)
+
 @Serializable
 data class ReflectProposal(val key: String, val value: String, val because: String = "")
 

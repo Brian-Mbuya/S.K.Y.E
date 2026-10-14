@@ -42,6 +42,22 @@ class NightlyTest {
     }
 
     @Test
+    fun `a record steers the guess while it is fresh, and nothing does once it is past review`() {
+        // Brief v2: "If the Dell is off for two weeks, the phone must not act on old conclusions as if fresh."
+        val today = LocalDate.of(2026, 10, 20)
+        val week = com.jarvis.app.data.local.RecordRow("w", "week:2026-10-12", "band:classday|EVENING", "routine", "class-day evening (17:00–21:00) at home: Gaming (games most evenings)", "Gaming", "proposed", 0, "2026-10-18T16:05:00+00:00", "m", 0)
+        val day = week.copy(id = "d", source = "digest:2026-10-19", kind = "preference", claim = "class-day evening (17:00–21:00) at home: Resting", value = "Resting")
+        // dao.active already left out anything past review; the week's pattern comes first.
+        assertEquals(ReflectProposal("band:classday|EVENING", "Gaming", "games most evenings"), Nightly.guessOf("band:classday|EVENING", listOf(week, day), emptyList(), today))
+        // An old reading's proposal from before records: only for a fortnight, and never over a record for the key.
+        val old = Nightly.Read("2026-10-01", 0, proposals = listOf(ReflectProposal("place:KINGS", "Hanging out")))
+        val recent = Nightly.Read("2026-10-15", 0, proposals = listOf(ReflectProposal("place:FIELD", "Training")))
+        assertNull(Nightly.guessOf("place:KINGS", emptyList(), listOf(old), today))
+        assertEquals("Training", Nightly.guessOf("place:FIELD", emptyList(), listOf(recent), today)?.value)
+        assertNull(Nightly.guessOf("place:FIELD", listOf(week.copy(key = "place:FIELD", value = null)), listOf(recent), today))
+    }
+
+    @Test
     fun `what the P4 reads of a day is that day - awake hours at home, people not companies, its own open questions`() {
         // 2026-10-14, the P4's first reads of his week: a Saturday's sleep-in read as "at home, little on the phone"
         // → "Studying", the guess filed under class-day mornings, and JTL's 216 bundle texts listed as a chat.

@@ -413,6 +413,20 @@ async def run_backlog(
             row.model = model[:255]
             row.error = None
             row.processed_at = now()
+            # The guesses as records, in the same commit (milestone 3): a hypothesis each, until
+            # his answer; reading the day again replaces them.
+            from app.learning import records
+
+            await records.keep(
+                session,
+                user_id,
+                row.digest_id,
+                proposals,
+                model,
+                now(),
+                digests=[digest],
+                digest_ids=[row.digest_id],
+            )
             await session.commit()
             done.append(row.digest_id)
             logger.info("reflected %s (%d guesses)", row.digest_id, len(proposals))

@@ -1419,6 +1419,60 @@ class DayDigest(Base):
     error: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
 
+class KnowledgeRecord(Base):
+    """Something the P4 thinks Skye could learn about him: a hypothesis until he answers (Brief v2,
+    milestone 3, 2026-10-14).
+
+    Not a Phase 7C ``Claim``: claims are facts recall answers from, and a guess stored as one would
+    be said back as true. A record names one of the phone's open keys ("band:classday|LATE",
+    "place:KINGS") and a value from its closed list, with the lines of the day it rests on. Only his
+    answer moves it from ``proposed`` to ``confirmed`` or ``rejected``. Past ``review_at`` it steers
+    nothing. ``source`` is the reading it came from (``digest:YYYY-MM-DD``, ``week:YYYY-MM-DD``):
+    reading that day or week again replaces its proposed records.
+    """
+
+    __tablename__ = "knowledge_records"
+    __table_args__ = (
+        UniqueConstraint("user_id", "source", "key", name="uq_knowledge_record_source_key"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    source: Mapped[str] = mapped_column(String(40), index=True)
+    key: Mapped[str] = mapped_column(String(80), index=True)
+    # routine (a week's pattern) | preference (a day's guess) | change | question
+    kind: Mapped[str] = mapped_column(String(16), default="preference")
+    claim: Mapped[str] = mapped_column(String(300))
+    value: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    evidence: Mapped[Any] = mapped_column(JSON, default=list)
+    digest_ids: Mapped[Any] = mapped_column(JSON, default=list)
+    # proposed | confirmed | rejected
+    status: Mapped[str] = mapped_column(String(16), default="proposed", index=True)
+    model: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    review_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class WeekReflection(Base):
+    """A week of his days read together on Sunday evening (Brief v2, milestone 3): one row per week
+    so a Dell that was off on Sunday catches it up once, and a week with nothing to ask is still
+    done."""
+
+    __tablename__ = "week_reflections"
+    __table_args__ = (UniqueConstraint("user_id", "week_start", name="uq_week_reflection_user"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    week_start: Mapped[date] = mapped_column(Date, index=True)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    result: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    model: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
 class ContextSnapshot(Base):
     """The reduced current situation, recomputed from events.
 

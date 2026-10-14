@@ -60,4 +60,17 @@ class MigrationTest {
         db.query("SELECT summary FROM reflections").use { c -> assertTrue(c.moveToFirst()); assertEquals("You were at Hillside.", c.getString(0)) }
         db.close()
     }
+
+    @Test
+    fun `11 to 12 keeps what the P4 read, and adds its records`() {
+        helper.createDatabase(name, 11).apply {
+            execSQL("INSERT INTO reflections VALUES ('digest:2026-10-13', '2026-10-13', 'You were at Hillside.', '[]', '2026-10-14T09:00:00+00:00', 'm', 1)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 12, true, *JarvisDatabase.MIGRATIONS)
+        db.query("SELECT summary FROM reflections").use { c -> assertTrue(c.moveToFirst()); assertEquals("You were at Hillside.", c.getString(0)) }
+        db.execSQL("INSERT INTO records VALUES ('r1', 'digest:2026-10-13', 'place:KINGS', 'preference', 'Kings: Hanging out', 'Hanging out', 'proposed', 2, '2026-10-14T09:00:00+00:00', 'm', 1)")
+        db.query("SELECT value FROM records").use { c -> assertTrue(c.moveToFirst()); assertEquals("Hanging out", c.getString(0)) }
+        db.close()
+    }
 }
