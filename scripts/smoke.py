@@ -184,7 +184,7 @@ def taps(p: Phone, change: bool) -> None:
         ok = any(re.search(expect, l) for l in shown)
         p.shell("input swipe 540 1700 540 500 250")
         time.sleep(1.5)
-        drawer = any(re.search(r"Search apps|search apps|MATCHES|Commands", l) for l in [l for l, _ in p.ui()])
+        drawer = any(re.search(r"^APPS|BY USE|Search apps|MATCHES", l) for l in [l for l, _ in p.ui()])
         p.key("KEYCODE_BACK")
         time.sleep(1.0)
         print(f"  page     {name:8} {'ok' if ok else 'MISSING ' + expect} · drawer {'opens' if drawer else 'DID NOT OPEN'} · " + " · ".join(shown[:5])[:120])

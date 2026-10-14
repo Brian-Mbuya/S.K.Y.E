@@ -679,7 +679,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 }
             }
 
-            Spacer(Modifier.height(32.dp))
+            if (view.selected != null) Spacer(Modifier.height(32.dp))
             if (view.selected == null) {
                 TileGroup("YOUR LIFE", view, listOf("TIMETABLE", "HOW I LIVE", "MONEY", "PLACES", "ALARMS", "QUIET HOURS"))
                 TileGroup("PHONE & WATCH", view, listOf("SIGNALS", "WATCH", "LOCK SCREEN", "PRIVACY"))
@@ -857,12 +857,12 @@ private val LocalSettingsView = androidx.compose.runtime.staticCompositionLocalO
 private fun TileGroup(title: String, view: SettingsView, names: List<String>) {
     val tiles = names.mapNotNull { n -> view.tiles.firstOrNull { it.first == n } }
     if (tiles.isEmpty()) return
-    Text(title, fontSize = 11.sp, letterSpacing = 3.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
+    Text(title, fontSize = 11.sp, letterSpacing = 3.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
     tiles.chunked(2).forEach { row ->
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             row.forEach { (name, value) ->
                 Column(
-                    Modifier.weight(1f).heightIn(min = 58.dp).background(com.jarvis.app.ui.Hud.Card).border(1.dp, com.jarvis.app.ui.Hud.Line).clickable { view.selected = name }.padding(horizontal = 12.dp, vertical = 10.dp),
+                    Modifier.weight(1f).heightIn(min = 52.dp).background(com.jarvis.app.ui.Hud.Card).border(1.dp, com.jarvis.app.ui.Hud.Line).clickable { view.selected = name }.padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
                     Text(if (name == "WEEK") "LAST WEEK" else name, fontSize = 10.sp, letterSpacing = 2.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, color = JarvisColors.TextFaint)
                     Text(value, fontSize = 14.sp, color = JarvisColors.Text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
@@ -881,7 +881,7 @@ private fun StatusCard(state: SettingsSheetState, onOpen: () -> Unit) {
     val part = reach == com.jarvis.app.data.sync.Reachability.DEGRADED
     val tint = if (up) JarvisColors.Ok else if (part) JarvisColors.Warn else JarvisColors.TextFaint
     val word = if (state.token.isBlank()) "NO LINK" else if (up) "DELL · CONNECTED" else if (part) "LOCAL · DELL NOT ANSWERING" else "ALONE · THE PHONE ON ITS OWN"
-    Column(Modifier.fillMaxWidth().padding(top = 14.dp).background(com.jarvis.app.ui.Hud.Card).border(1.dp, tint.copy(alpha = 0.6f)).clickable { onOpen() }.padding(16.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp).background(com.jarvis.app.ui.Hud.Card).border(1.dp, tint.copy(alpha = 0.6f)).clickable { onOpen() }.padding(horizontal = 14.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(tint))
             Text("  $word", fontSize = 12.sp, letterSpacing = 2.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, color = tint, modifier = Modifier.weight(1f), maxLines = 1)
@@ -890,7 +890,7 @@ private fun StatusCard(state: SettingsSheetState, onOpen: () -> Unit) {
                 Text("CHECKED $at", fontSize = 11.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, color = JarvisColors.TextFaint)
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Node("PHONE", JarvisColors.Ok)
             Link(tint, dashed = !up, Modifier.weight(1f))
             Node("DELL", tint)
@@ -906,7 +906,7 @@ private fun StatusCard(state: SettingsSheetState, onOpen: () -> Unit) {
 @Composable
 private fun Node(name: String, tint: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(34.dp).border(1.dp, tint))
+        Box(Modifier.size(26.dp).border(1.dp, tint))
         Text(name, fontSize = 10.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 6.dp))
     }
 }
