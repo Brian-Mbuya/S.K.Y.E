@@ -108,5 +108,9 @@ cp "$tmp/jarvis-latest.apk" "$DEST/jarvis-latest.apk.new"
 cp "$tmp/version.json" "$DEST/version.json.new"
 mv -f "$DEST/jarvis-latest.apk.new" "$DEST/jarvis-latest.apk"
 mv -f "$DEST/version.json.new" "$DEST/version.json"
+# Every release kept beside the latest (2026-10-14, Brian: "send as an apk along with previous releases" — only the
+# newest had survived). Outside the image: docker/updates/ is gitignored and only latest.apk is served.
+mkdir -p "$DEST/releases"
+cp "$tmp/jarvis-latest.apk" "$DEST/releases/skye-${JARVIS_VERSION_NAME}.apk"
 echo "==> Staged ${JARVIS_VERSION_NAME} in $DEST ($((size / 1024 / 1024)) MB, sha256 ${digest:0:12}…)"
 echo "    Phone: https://<dell>.<tailnet>.ts.net/app/update/latest.apk (first install), then over the air."

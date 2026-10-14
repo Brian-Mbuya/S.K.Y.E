@@ -114,7 +114,25 @@ object SelfHealing {
             updateOutcome = runCatching { container.updates.state.value.report?.outcome?.name }.getOrNull(),
             updateCheckedAt = runCatching { container.updates.state.value.report?.lastCheckMillis ?: container.updates.lastOkAt }.getOrNull(),
             watchDialledAt = container.watch.dialledAt,
+            overTailnet = runCatching { tailnet(container.settings.baseUrl.first()) }.getOrDefault(false),
+            internetUp = network(context)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+            vpnUp = network(context)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN),
         )
+    }
+
+    /** The phone's network now, as Android rates it; null with none. */
+    private fun network(context: Context): android.net.NetworkCapabilities? =
+        runCatching {
+            val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+            cm?.getNetworkCapabilities(cm.activeNetwork)
+        }.getOrNull()
+
+    /** A Tailscale name (….ts.net) or address (100.64.0.0/10). */
+    internal fun tailnet(url: String): Boolean {
+        val host = runCatching { java.net.URI(url.trim()).host }.getOrNull()?.lowercase() ?: return false
+        if (host.endsWith(".ts.net")) return true
+        val parts = host.split('.').mapNotNull { it.toIntOrNull() }
+        return parts.size == 4 && parts[0] == 100 && parts[1] in 64..127
     }
 
     /** Jarvis is what the home button opens. */

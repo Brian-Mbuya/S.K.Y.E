@@ -949,6 +949,21 @@ object RoutinePlanner {
         java.time.Duration.between(bed, wake).toMinutes().let { if (it <= 0) it + 24 * 60 else it }
 
     /**
+     * His weekly block, posted in a chat as this week's event (2026-10-14: Rotaract, Wed 19–21, and the Rotaract
+     * club's "Weekly Fellowship", Wed 19:00 at BSR 302, showed on TODAY as a clash between two things — they are
+     * one). An event on [day] starting within an hour of the block, whose chat or title names the block, is the
+     * block: it carries the room, so the block steps aside.
+     */
+    internal fun postedAs(b: WeeklyBlock, slots: List<CachedSlot>, day: LocalDate): Boolean {
+        val name = Regex("""\b${Regex.escape(b.name)}\b""", RegexOption.IGNORE_CASE)
+        return slots.any { s ->
+            s.id.startsWith("event:") && s.weekday == day.dayOfWeek.value - 1 &&
+                runCatching { kotlin.math.abs(java.time.Duration.between(b.start, LocalTime.parse(s.startTime)).toMinutes()) <= 60 }.getOrDefault(false) &&
+                (name.containsMatchIn(s.courseTitle) || name.containsMatchIn(s.courseCode))
+        }
+    }
+
+    /**
      * The day, laid out around the classes. [focus] names what revision is
      * for ("COSC 451 — CAT 1 in 12 days"); [choreDoneOn] is when each chore
      * was last done, so one due every seven days and done on Thursday is
@@ -977,8 +992,8 @@ object RoutinePlanner {
 
         val items = mutableListOf<RoutineItem>()
         val busy = classes(routine.withWeekly(slots), day, zone)
-        // His weekly commitments, on their day: fixed, like a class.
-        for (b in routine.weekly.filter { it.day == day.dayOfWeek }) {
+        // His weekly commitments, on their day: fixed, like a class — unless the club posted it as this week's event.
+        for (b in routine.weekly.filter { it.day == day.dayOfWeek && !postedAs(it, slots, day) }) {
             items += RoutineItem(key = "weekly:${b.name}", title = b.name, start = at(b.start), end = at(b.end), place = b.place, note = "every ${b.day.name.lowercase().replaceFirstChar { it.uppercase() }}")
         }
         val wake = wakeTime(routine, slots, day, zone, alarms[day], usualOn(day))

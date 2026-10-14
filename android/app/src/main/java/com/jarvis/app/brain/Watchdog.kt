@@ -3,7 +3,7 @@ package com.jarvis.app.brain
 import com.jarvis.app.data.local.EventRow
 
 /** A part of Jarvis the watchdog keeps an eye on. */
-enum class HealthCheck { WORKER, WATCH_LINK, SYNC, REMINDER_ALARMS, NOTIFICATIONS, EXACT_ALARMS, LOCATION, USAGE_ACCESS, HOME, STORAGE, DATABASE, HEALTH_SYNC, UPDATES }
+enum class HealthCheck { WORKER, WATCH_LINK, SYNC, REMINDER_ALARMS, NOTIFICATIONS, EXACT_ALARMS, LOCATION, USAGE_ACCESS, HOME, STORAGE, DATABASE, HEALTH_SYNC, UPDATES, TAILSCALE }
 
 /** What the watchdog can do about a problem on its own. NONE means only he can fix it. */
 enum class RecoveryAction { RESCHEDULE_WORKER, RELINK_WATCH, DRAIN_OUTBOX, REARM_REMINDERS, FREE_CACHE, RECHECK_UPDATES, NONE }
@@ -51,6 +51,10 @@ data class HealthFacts(
     val updateCheckedAt: Long? = null,
     /** When the phone last dialled the watch: a link still being made is not a link down. */
     val watchDialledAt: Long? = null,
+    /** The Dell's address is a Tailscale one; the phone's network has the internet; a VPN is up (null: unknown). */
+    val overTailnet: Boolean = false,
+    val internetUp: Boolean? = null,
+    val vpnUp: Boolean? = null,
 )
 
 /** One problem found now, and what would fix it. */
@@ -119,6 +123,9 @@ object Watchdog {
     /** Days since Health Connect's newest night, with the watch seen lately, before it is a stalled sync. */
     const val HEALTH_STALE_DAYS = 3L
 
+    /** The Dell unheard this long, with the internet up and no VPN on the phone: Tailscale is off. */
+    const val TAILSCALE_OFF_MS = 60 * 60_000L
+
     /** How long update checks may fail before it is worth a card. */
     const val UPDATE_QUIET_MS = 6 * 60 * 60_000L
 
@@ -182,6 +189,14 @@ object Watchdog {
         // Updates (2026-09-28: "check for update says it's up to date" while the Dell had stopped
         // publishing): a check that failed or went stale is tried again; a server that is behind or
         // on the wrong channel is the Dell's to fix, and said so.
+        // The Dell answers only over Tailscale (2026-10-14: off on his phone from 02:48, and nothing reached the Dell or the
+        // P4 all day without a word). Internet up and no VPN is the phone's side, his to fix at once — unlike the Dell
+        // being off, which SYNC waits six hours to say.
+        val dellQuiet = f.lastSyncSuccessAt == null || f.nowMs - f.lastSyncSuccessAt > TAILSCALE_OFF_MS
+        if (f.overTailnet && f.internetUp == true && f.vpnUp == false && dellQuiet) {
+            val since = f.lastSyncSuccessAt?.let { "the Dell last heard from Skye ${minutes(f.nowMs - it)} ago" } ?: "the Dell has not heard from Skye"
+            out += Finding(HealthCheck.TAILSCALE, "Tailscale is off on this phone, so $since — turn it on", RecoveryAction.NONE)
+        }
         // One failed check is the phone off the tailnet for a while, not a fault (2026-10-08: a morning on mobile
         // data raised "Updates · 1 OFF"): said only when nothing has answered for UPDATE_QUIET_MS.
         val answeredLately = f.updateCheckedAt != null && f.nowMs - f.updateCheckedAt < UPDATE_QUIET_MS

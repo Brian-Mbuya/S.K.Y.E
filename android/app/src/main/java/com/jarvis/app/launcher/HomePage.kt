@@ -258,7 +258,11 @@ private fun NeedsYou(
         alerts.forEach { a -> AlertCard(a, onAnswer = { onAlert(a, it) }, onDismiss = { onDismissAlert(a) }) }
         state.question?.let { q -> key(q.id) { QuestionCard(q, onAnswer = { onAnswerQuestion(q.id, it) }, onLater = { onLaterQuestion(q.id) }) } }
         state.suggestions.firstOrNull()?.let { s -> SuggestionCard(state.freeLine, s, onTake = { onTake(s) }, onSkip = { onSkip(s) }) }
-        waiting.systems.forEach { item -> Card(item.title, item.detail, Hud.Line2, Hud.Card, "Fix", Hud.Orange, onAction = onOpenSettings) }
+        val context = androidx.compose.ui.platform.LocalContext.current
+        waiting.systems.forEach { item ->
+            val open = item.opens?.let { pkg -> context.packageManager.getLaunchIntentForPackage(pkg) }
+            Card(item.title, item.detail, Hud.Line2, Hud.Card, if (open != null) "Open" else "Fix", Hud.Orange, onAction = { if (open != null) runCatching { context.startActivity(open) } else onOpenSettings() })
+        }
         if (state.courseworkLine.isNotBlank()) Card(state.courseworkLine.lowercase().replaceFirstChar { it.uppercase() }, "", Hud.Line2, Hud.Card, "Open", Hud.Orange, onAction = { onJarvis(false) })
         // What Skye noticed but needs nothing for: one quiet line.
         waiting.hunches.firstOrNull()?.let { h ->
