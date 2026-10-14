@@ -155,4 +155,46 @@ class RedesignScreensTest {
 
     @Test
     fun `body`() = render("redesign-body") { Chrome(1) { HomeContent(day, emptyList(), HomeActions(), translucent = true, page = JarvisPage.BODY) } }
+
+    private fun at(h: Int, m: Int = 0) = java.time.ZonedDateTime.now().withHour(h).withMinute(m).withSecond(0).withNano(0)
+
+    private val schedule =
+        listOf(
+            com.jarvis.app.ui.Row("c1", "10:00", "COSC 428", "SRP B01C · until 13:00", "", true, at(10), live = true, classId = "class:COSC 428:x", end = at(13)),
+            com.jarvis.app.ui.Row("c2", "13:00", "COSC 435", "BSL303 · until 16:00", "leave by 12:45", true, at(13), classId = "class:COSC 435:x", end = at(16)),
+            com.jarvis.app.ui.Row("c3", "16:00", "COSC 464", "SRP B01A · until 19:00", "", true, at(16), classId = "class:COSC 464:x", end = at(19)),
+            com.jarvis.app.ui.Row("e1", "19:00", "Fellowship", "BSR 302 · until 21:00", "", true, at(19), end = at(21)),
+            com.jarvis.app.ui.Row("w1", "19:00", "Rotaract", "every Wed · until 21:00", "", true, at(19), routine = true, end = at(21)),
+            com.jarvis.app.ui.Row("s1", "21:15", "Supper", "", "", true, at(21, 15), routine = true, end = at(21, 45)),
+            com.jarvis.app.ui.Row("t1", "", "Prep for the GDG sessions", "from Isaac Kahura · GDG Core Team", "", false, null, taskId = "t1"),
+            com.jarvis.app.ui.Row("t2", "", "Answer the setup-file question", "from @da.realvon", "", false, null, taskId = "t2"),
+        )
+
+    private val week =
+        day.copy(
+            kicker = "WED 14 OCT · HILLSIDE · STUDYING",
+            today = schedule,
+            coursework = listOf(com.jarvis.app.ui.Row("cw1", "", "COSC 434 CAT", "", "", false, null, taskId = "cw1", coursework = true)),
+            money =
+                com.jarvis.app.sensors.MoneySummary(
+                    com.jarvis.app.sensors.Position(119.0, null, 0.0, null),
+                    com.jarvis.app.sensors.Pace(0.0, 200.0, 0.5),
+                    com.jarvis.app.sensors.Pace(1710.0, 1500.0, 0.6),
+                    emptyList(), emptyMap(), 30,
+                    com.jarvis.app.sensors.Runway(515.0, 119.0, 14),
+                ),
+            weekClasses =
+                listOf(
+                    com.jarvis.app.ui.WeekClassDay("TODAY · WED 14", true, listOf(com.jarvis.app.ui.WeekClass("10:00", "COSC 428", "SRP B01C", 0, 0), com.jarvis.app.ui.WeekClass("13:00", "COSC 435", "BSL303", 3, 3), com.jarvis.app.ui.WeekClass("16:00", "COSC 464", "SRP B01A", 2, 2))),
+                    com.jarvis.app.ui.WeekClassDay("THU 15", false, emptyList(), "No classes"),
+                    com.jarvis.app.ui.WeekClassDay("FRI 16", false, listOf(com.jarvis.app.ui.WeekClass("07:00", "COSC 451", "BSL303", 0, 1))),
+                    com.jarvis.app.ui.WeekClassDay("SAT 17", false, emptyList(), "No classes"),
+                ),
+        )
+
+    @Test
+    fun `today`() = render("redesign-today") { Chrome(3) { HomeContent(week, emptyList(), HomeActions(), translucent = true, page = JarvisPage.TODAY) } }
+
+    @Test
+    fun `week`() = render("redesign-week") { Chrome(4) { HomeContent(week, emptyList(), HomeActions(), translucent = true, page = JarvisPage.WEEK) } }
 }
