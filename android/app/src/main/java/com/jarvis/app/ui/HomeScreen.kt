@@ -1472,9 +1472,10 @@ object PageTint {
 
 @Composable
 private fun LauncherPage(state: HomeUiState, systems: List<SystemItem>, actions: HomeActions, page: JarvisPage, translucent: Boolean) {
-    // The redesign's pages stand on the canvas's own dark ground, not the wallpaper (2026-10-14).
+    // The redesign's pages: in the launcher they stand in his frame (redesign v2), so nothing is painted under them;
+    // in the app, on the canvas's own dark ground.
     val hud = page != JarvisPage.ALL
-    Box(Modifier.fillMaxSize().background(if (hud) Hud.Ground else if (translucent) Color.Transparent else JarvisColors.Background)) {
+    Box(Modifier.fillMaxSize().background(if (translucent) Color.Transparent else if (hud) Hud.Ground else JarvisColors.Background)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = if (hud) 20.dp else 18.dp)) {
             when (page) {
                 JarvisPage.INBOX -> HudInbox(state, actions)
@@ -1485,12 +1486,15 @@ private fun LauncherPage(state: HomeUiState, systems: List<SystemItem>, actions:
             }
             Spacer(Modifier.height(28.dp))
         }
-        state.toast?.let { message ->
+        // In the launcher the one shared toast shows over the dock (redesign v2); a page draws none of its own.
+        if (!translucent) state.toast?.let { message ->
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) {
                 Text(
                     message,
                     fontSize = 13.sp,
                     color = JarvisColors.Text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clip(RoundedCornerShape(3.dp)).background(JarvisColors.Surface3).border(1.dp, JarvisColors.Accent.copy(alpha = 0.45f), RoundedCornerShape(3.dp)).padding(horizontal = 14.dp, vertical = 9.dp),
                 )
             }
