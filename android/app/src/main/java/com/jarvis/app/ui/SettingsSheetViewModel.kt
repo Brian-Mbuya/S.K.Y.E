@@ -13,7 +13,6 @@ import com.jarvis.app.notifications.ReminderSyncWorker
 import com.jarvis.app.sensors.BatteryReading
 import com.jarvis.app.sensors.Budgets
 import com.jarvis.app.sensors.JarvisNotificationListener
-import com.jarvis.app.sensors.MpesaBackfill
 import com.jarvis.app.sensors.NamedSpot
 import com.jarvis.app.sensors.Routine
 import com.jarvis.app.sensors.Sensor
@@ -190,17 +189,7 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
             container.sensors.setEnabled(sensor, on)
             val app = context.applicationContext
             var note = if (told) null else "Saved on the phone; the Dell will be told when it is reachable."
-            if (sensor == Sensor.MPESA && on) {
-                // Months of history sit in the inbox: read it now, not in a day.
-                val rows = runCatching { MpesaBackfill.run(app, container) }.getOrDefault(0)
-                container.sensors.setBackfillAt(System.currentTimeMillis())
-                note =
-                    when {
-                        rows > 0 -> "Read $rows M-Pesa messages from the inbox."
-                        !MpesaBackfill.canRead(app) -> "Grant SMS below and the inbox's M-Pesa history is read too."
-                        else -> note
-                    }
-            }
+            if (sensor == Sensor.MPESA && on) note = note ?: "M-Pesa is read from its notifications from now on."
             if (container.sensors.anyEnabled()) {
                 SensorWorker.schedulePeriodic(app)
                 SensorWorker.enqueue(app)

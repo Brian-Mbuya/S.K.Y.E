@@ -42,6 +42,17 @@ class NightlyTest {
     }
 
     @Test
+    fun `hours the phone was not ticking go to the P4 as quiet, not as a day`() {
+        // Brief v2: "HiOS is known to delay background work … learning should note days with large holes".
+        val ticks = (0..95).map { ms(0) + it * 15 * 60_000L }.filterNot { it in ms(2, 10) + 1 until ms(6, 40) }
+        assertEquals(listOf(ms(2, 0) to ms(6, 45)), Nightly.holes(ticks, ms(0), (ms(23, 59) + 60_000L)))
+        val d = Nightly.digest(day, zone, emptyList(), emptyList(), "classday", null, null, null, emptyList(), null, emptyMap(), Learner.Facts(), emptyList(), ticks = ticks)
+        assertEquals(listOf("02:00–06:45"), d.quiet)
+        // No ticks at all is not a day with a hole in it; it is a day the phone knows nothing of.
+        assertEquals(emptyList<Pair<Long, Long>>(), Nightly.holes(emptyList(), ms(0), (ms(23, 59) + 60_000L)))
+    }
+
+    @Test
     fun `a record steers the guess while it is fresh, and nothing does once it is past review`() {
         // Brief v2: "If the Dell is off for two weeks, the phone must not act on old conclusions as if fresh."
         val today = LocalDate.of(2026, 10, 20)

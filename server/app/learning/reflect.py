@@ -79,6 +79,9 @@ class Digest(BaseModel):
     # "place:KINGS", "band:classday|EVENING": what Skye cannot explain yet; the only keys a
     # proposal may name.
     open: list[str] = Field(default_factory=list, max_length=12)
+    # "02:10–06:40": when the phone took no readings (HiOS holds background work back), so the
+    # day says nothing about those hours (Brief v2, tick gaps).
+    quiet: list[str] = Field(default_factory=list, max_length=24)
 
 
 class Proposal(BaseModel):
@@ -174,6 +177,11 @@ def facts(d: Digest) -> str:
         lines.append("Chats: " + "; ".join(f"{c} {n} messages" for c, n in top))
     if d.known:
         lines.append("Skye already knows: " + "; ".join(f"{k} = {v}" for k, v in d.known.items()))
+    if d.quiet:
+        lines.append(
+            "No readings (the phone was not checking; say nothing about these hours): "
+            + ", ".join(d.quiet)
+        )
     return "\n".join(lines)
 
 

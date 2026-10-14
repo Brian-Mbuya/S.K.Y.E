@@ -457,6 +457,8 @@ data class ReflectIn(
     val chats: Map<String, Int> = emptyMap(),
     val known: Map<String, String> = emptyMap(),
     val open: List<String> = emptyList(),
+    /** When the phone took no readings ("02:10–06:40"): what the day cannot say (Brief v2, tick gaps). */
+    val quiet: List<String> = emptyList(),
 )
 
 /** One finished day queued for the P4 through the outbox (POST /learning/digests, Brief v2 milestone 1). */

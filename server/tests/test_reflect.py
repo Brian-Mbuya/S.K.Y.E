@@ -167,3 +167,12 @@ def test_the_pulse_at_a_place_is_a_fact_the_guess_can_rest_on() -> None:
     assert vouch(r, day)[1] == [
         {"key": "place:FIELD", "value": "Training", "because": "pulse up to 168"}
     ]
+
+
+def test_hours_the_phone_was_not_checking_are_named_as_such() -> None:
+    day = DAY.model_copy(update={"quiet": ["02:10–06:40"]})
+    assert (
+        "No readings (the phone was not checking; say nothing about these hours): 02:10–06:40"
+        in facts(day)
+    )
+    assert "No readings" not in facts(DAY)

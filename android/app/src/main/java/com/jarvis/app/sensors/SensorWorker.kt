@@ -385,16 +385,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     private suspend fun housekeeping(container: AppContainer, now: Instant, nowMs: Long) {
         val store = container.sensors
         val db = container.database
-        if (store.isEnabled(Sensor.MPESA)) {
-            // The inbox holds months of history: read it once a day, idempotent
-            // on the transaction codes, so the ledger is never weeks behind.
-            val last = store.backfillAt() ?: 0L
-            if (nowMs - last > 24 * 60 * 60_000L) {
-                val rows = runCatching { MpesaBackfill.run(applicationContext, container) }.getOrDefault(0)
-                store.setBackfillAt(nowMs)
-                if (rows > 0) Log.i(TAG, "M-Pesa backfill queued $rows transactions")
-            }
-        }
+        // M-Pesa comes from its notifications only (2026-10-14, his answer: the SMS inbox backfill is gone, ADR 0007).
         // The cheap passive extras every tick — dataset for the brain, decides nothing now.
         runCatching {
             val extras = Sensors.extras(applicationContext)
