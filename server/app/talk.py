@@ -29,6 +29,7 @@ from app.auth.jwt import get_current_user_id
 from app.brain.model_config import build_brain, load_models, resolve, unavailable_reason
 from app.config import Settings, get_settings
 from app.db import get_session
+from app.learning.live import live_request as reflect_live
 from app.messages.understand import BUDGET_KEY, _put, budget, over_budget
 from app.models import Course, Document, Question
 from app.talk_rules import (
@@ -491,9 +492,10 @@ async def talk(
     checked = False
     for strict in (False, True):
         try:
-            said, usage, _cost = await brain.reason_structured(
-                render(body, found, strict, papers), response_model=Said, role=ROLE
-            )
+            async with reflect_live():
+                said, usage, _cost = await brain.reason_structured(
+                    render(body, found, strict, papers), response_model=Said, role=ROLE
+                )
             said = said.model_copy(update={"say": mend_days(said.say, body.briefing)})
         except Exception as exc:  # the phone has its own answer; a failure costs nothing
             logger.warning("talk failed: %s", exc)

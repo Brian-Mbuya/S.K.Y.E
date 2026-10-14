@@ -1389,6 +1389,36 @@ class ContextEvent(Base):
     )
 
 
+class DayDigest(Base):
+    """One of his days as the phone's sensors summed it, waiting for the P4 (Brief v2, milestone 1).
+
+    The phone queues each finished day through the outbox, idempotent on ``digest_id``
+    (``digest:YYYY-MM-DD``); the Dell stores it without calling a model, and the reflection job
+    works through the backlog oldest first whenever the Dell is on. A day counts as read only
+    once its ``result`` is stored, so a run cut off by heat or a switch-off is simply run again.
+    Kept 12 weeks (his answer, 14 Oct 2026).
+    """
+
+    __tablename__ = "day_digests"
+    __table_args__ = (UniqueConstraint("user_id", "digest_id", name="uq_day_digest_user_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    digest_id: Mapped[str] = mapped_column(String(40))
+    day: Mapped[date] = mapped_column(Date, index=True)
+    payload: Mapped[Any] = mapped_column(JSON, default=dict)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    processed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    result: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    model: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
 class ContextSnapshot(Base):
     """The reduced current situation, recomputed from events.
 

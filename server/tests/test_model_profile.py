@@ -29,7 +29,7 @@ async def test_applying_a_profile_moves_the_rows_and_is_idempotent(
 ) -> None:
     profiles = load_profiles()
     changed = await apply_profile(db_session, profiles["local"])
-    assert len(changed) == 3  # OCR is already where the local profile keeps it
+    assert len(changed) == 4  # OCR is already where the local profile keeps it; reflect is new
     rows = {m.role: m for m in (await db_session.scalars(select(Model))).all()}
     assert rows["default"].params["api_base"]
     assert rows["extraction"].params["instructor_mode"] == "json_schema_mode"
@@ -37,6 +37,6 @@ async def test_applying_a_profile_moves_the_rows_and_is_idempotent(
     assert await apply_profile(db_session, profiles["local"]) == []
 
     back = await apply_profile(db_session, profiles["hosted"])
-    assert len(back) == 3
+    assert len(back) == 4
     rows = {m.role: m for m in (await db_session.scalars(select(Model))).all()}
     assert rows["default"].params == {}

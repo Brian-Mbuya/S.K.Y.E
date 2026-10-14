@@ -102,5 +102,7 @@ def test_a_reason_with_a_made_up_number_is_left_blank_not_the_proposal() -> None
     assert proposals == [{"key": "band:classday|EVENING", "value": "Gaming", "because": ""}]
 
 
-def test_the_route_needs_his_token(client: TestClient) -> None:
-    assert client.post("/learning/reflect", json=DAY.model_dump()).status_code == 401
+def test_the_digest_routes_need_his_token(client: TestClient) -> None:
+    body = {"digest_id": "digest:2026-10-13", "digest": DAY.model_dump()}
+    assert client.post("/learning/digests", json=body).status_code == 401
+    assert client.get("/learning/reflections").status_code == 401

@@ -11,7 +11,6 @@ import com.jarvis.app.brain.Questions
 import com.jarvis.app.data.local.EventRow
 import com.jarvis.app.data.remote.ReflectHome
 import com.jarvis.app.data.remote.ReflectIn
-import com.jarvis.app.data.remote.ReflectOut
 import com.jarvis.app.data.remote.ReflectProposal
 import com.jarvis.app.data.remote.ReflectStay
 import com.jarvis.app.sensors.UsageMark
@@ -26,14 +25,17 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * Skye's night on the P4 (2026-10-13, Brian: "i hope skye is using the p4, cause its currently idle, does it even
- * process my stuff"). Once a morning the phone sends yesterday as a digest built from its own sensors ([digest]):
- * where he was and what he had open there, the long stretches at home, steps, pulse, sleep, how many messages each
- * chat sent, what Skye already knows and what it cannot explain. The P4 (`POST /learning/reflect`) says the day back
- * and proposes what to learn; Python on the Dell keeps only what the digest backs.
+ * Skye's days on the P4 (2026-10-13, Brian: "i hope skye is using the p4, cause its currently idle, does it even
+ * process my stuff"). Each finished day becomes a digest built from the phone's own sensors ([digest]): where he was
+ * and what he had open there, the long stretches at home, steps, pulse, sleep, how many messages each chat sent, what
+ * Skye already knows and what it cannot explain. The P4 says the day back and proposes what to learn; Python on the
+ * Dell keeps only what the digest backs.
  *
- * What comes back: the day in a few sentences, a card in the morning ([notice]); and its guesses, which become
- * Skye's questions with the guess first ([guessFor]) — a guess is never a fact until he answers.
+ * Durable from 14 Oct (Brief v2, milestone 1): the day is queued in the outbox ([run]), the Dell reads its backlog
+ * when it is on, the phone fetches what was read into Room ([fetch]) and uses only that copy. What comes back: the day
+ * in a few sentences, a card when it arrives ([notice]); and its guesses, which become Skye's questions with the guess
+ * first ([guessFor]) — a guess is never a fact until he answers. The live read and the 3-hourly read are gone (his
+ * answer: "drop the live every 3 hours. Use the queue alone").
  */
 object Nightly {
     @Serializable
@@ -109,53 +111,83 @@ object Nightly {
             else -> null
         }
 
-    fun read(context: Context): Read? =
-        runCatching { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("read", null)?.let { json.decodeFromString(Read.serializer(), it) } }.getOrNull()
+    // --- what came back, kept on the phone ------------------------------------------------------
 
-    /** The P4's guess for one of Skye's questions, from the last night's read. */
-    fun guessFor(context: Context, questionId: String): ReflectProposal? =
-        keyOf(questionId)?.let { k -> listOfNotNull(soFar(context), read(context)).flatMap { it.proposals }.firstOrNull { it.key == k } }
+    /** The last fortnight of reads, newest day first: read from Room by [load], so callers need no database. */
+    @Volatile var recent: List<Read> = emptyList()
+        private set
 
-    /** How long between tries when the Dell is off. */
-    private const val RETRY_MS = 30 * 60_000L
+    private val proposalsSer = kotlinx.serialization.builtins.ListSerializer(ReflectProposal.serializer())
 
-    /** How often his day so far goes to the P4 while the Dell is up. */
-    private const val SO_FAR_MS = 3 * 60 * 60_000L
+    fun readOf(row: com.jarvis.app.data.local.ReflectionRow): Read =
+        Read(row.day, row.fetchedAt, row.summary, runCatching { json.decodeFromString(proposalsSer, row.proposals) }.getOrDefault(emptyList()))
+
+    /** The phone's own copy into memory; called at the start of each context build and after a fetch. */
+    suspend fun load(app: JarvisApp) {
+        recent = runCatching { app.container.database.reflectionDao().latest(14).map(::readOf) }.getOrDefault(recent)
+    }
+
+    /** The newest read the phone has, or null. */
+    fun read(@Suppress("UNUSED_PARAMETER") context: Context): Read? = recent.firstOrNull()
+
+    /** The P4's guess for one of Skye's questions, from the newest day that made one. A guess, never a fact. */
+    fun guessFor(@Suppress("UNUSED_PARAMETER") context: Context, questionId: String): ReflectProposal? =
+        keyOf(questionId)?.let { k -> recent.flatMap { it.proposals }.firstOrNull { it.key == k } }
+
+    // --- the queue: each finished day, however long the Dell is off ------------------------------
+
+    /** How far back a day not yet queued is still built: the phone's usage events reach back about a week. */
+    const val QUEUE_BACK_DAYS = 7L
+
+    /** How often the phone asks the Dell what it has read. */
+    private const val FETCH_MS = 30 * 60_000L
+
+    /** Kept on the phone 12 weeks, like the Dell's digests (his answer, 14 Oct). */
+    private const val KEEP_DAYS = 84L
+
+    /** The days to queue: finished ones up to [QUEUE_BACK_DAYS] back, oldest first, minus those already queued. */
+    fun toQueue(today: LocalDate, queued: (LocalDate) -> Boolean): List<LocalDate> =
+        (QUEUE_BACK_DAYS downTo 1L).map { today.minusDays(it) }.filterNot(queued)
 
     /**
-     * From the worker. The P4 works in intervals, whenever the Dell is up (2026-10-13, Brian: "make the p4 process the
-     * data like maybe in intervals cause it won't always be running"): yesterday once a morning (04:00–12:00), kept for
-     * the morning card; and his day so far every three hours (08:00–23:00), whose guesses join Skye's questions at
-     * once. Offline or the model off, it tries again in half an hour.
+     * From the worker (Brief v2, milestone 1). Each finished day goes into the outbox as `digest:YYYY-MM-DD`, built from
+     * what the phone holds, whether or not the Dell is on: the outbox keeps it until the Dell takes it, and the Dell reads
+     * the backlog on start and every six hours. No live call, nothing waits on the P4. Every half hour the phone asks
+     * what has been read since its last fetch and keeps it ([fetch]).
      */
     suspend fun run(app: JarvisApp, now: ZonedDateTime, slots: List<com.jarvis.app.data.local.CachedSlot>) {
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        for (day in toQueue(now.toLocalDate()) { prefs.getBoolean("queued:$it", false) }) {
+            val body = runCatching { build(app, day, now.zone, slots) }.getOrNull() ?: continue
+            app.container.outbox.queueDigest(com.jarvis.app.data.remote.DigestIn("digest:$day", body))
+            prefs.edit().putBoolean("queued:$day", true).apply()
+        }
         val nowMs = now.toInstant().toEpochMilli()
-        if (nowMs - prefs.getLong("tried", 0L) < RETRY_MS) return
-        val yesterday = now.toLocalDate().minusDays(1)
-        val (day, key) =
-            when {
-                now.hour in 4..11 && read(app)?.day != yesterday.toString() -> yesterday to "read"
-                now.hour in 8..22 && nowMs - (soFar(app)?.at ?: 0L) >= SO_FAR_MS -> now.toLocalDate() to "today"
-                else -> return
-            }
-        prefs.edit().putLong("tried", nowMs).apply()
-        val until = if (key == "read") now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli() else nowMs
-        val out = reflect(app, day, until, now.zone, slots) ?: return
-        prefs.edit().putString(key, json.encodeToString(Read.serializer(), Read(day.toString(), nowMs, out.summary, out.proposals))).apply()
-        Learner.forget()
+        if (nowMs - prefs.getLong("fetched", 0L) >= FETCH_MS && fetch(app, now.toLocalDate())) prefs.edit().putLong("fetched", nowMs).apply()
     }
 
-    /** His day so far, as the P4 last read it (today only). */
-    fun soFar(context: Context): Read? =
-        runCatching { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("today", null)?.let { json.decodeFromString(Read.serializer(), it) } }
-            .getOrNull()?.takeIf { it.day == LocalDate.now().toString() }
-
-    /** [day] up to [untilMs] to the P4: null when the Dell or its model is away. */
-    private suspend fun reflect(app: JarvisApp, day: LocalDate, untilMs: Long, zone: ZoneId, slots: List<com.jarvis.app.data.local.CachedSlot>): ReflectOut? {
+    /** What the Dell has read since the newest the phone keeps, into Room. False when the Dell did not answer. */
+    suspend fun fetch(app: JarvisApp, today: LocalDate = LocalDate.now()): Boolean {
         val c = app.container
-        val token = c.settings.token.first().takeIf { it.isNotBlank() } ?: return null
+        val token = c.settings.token.first().takeIf { it.isNotBlank() } ?: return false
+        val dao = c.database.reflectionDao()
+        val since = runCatching { dao.lastProcessed() }.getOrNull()
+        val got = runCatching { c.api(c.settings.baseUrl.first()).reflections("Bearer $token", since) }.getOrNull() ?: return false
+        val now = System.currentTimeMillis()
+        if (got.isNotEmpty()) {
+            dao.put(got.map { r -> com.jarvis.app.data.local.ReflectionRow(r.digestId, r.day, r.summary, json.encodeToString(proposalsSer, r.proposals), r.processedAt, r.model, now) })
+            Learner.forget()
+        }
+        runCatching { dao.pruneBefore(today.minusDays(KEEP_DAYS).toString()) }
+        load(app)
+        return true
+    }
+
+    /** [day] as the phone's sensors saw it: the digest that goes to the P4. */
+    suspend fun build(app: JarvisApp, day: LocalDate, zone: ZoneId, slots: List<com.jarvis.app.data.local.CachedSlot>): ReflectIn {
+        val c = app.container
         val from = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        val untilMs = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
         val changes = runCatching { c.database.eventDao().ofType(EventType.PLACE_CHANGED, from - 86_400_000L) }.getOrDefault(emptyList()).filter { it.at < untilMs }
         val marks = com.jarvis.app.sensors.Sensors.usageMarksBetween(app, from, untilMs).orEmpty()
         val bodyLog = com.jarvis.app.sensors.BodyLog
@@ -164,20 +196,23 @@ object Nightly {
         val night = runCatching { BodySense.nights(bodyLog.nights(app, "watch"), emptyList(), bodyLog.nights(app, "phone")).lastOrNull { it.date == day } }.getOrNull()
         val chats = runCatching { c.messages.since(from).filter { it.at < untilMs }.groupingBy { it.convoTitle }.eachCount() }.getOrDefault(emptyMap())
         val open = Learner.questions(app).mapNotNull { keyOf(it.id) }
-        val body =
-            digest(
-                day, zone, changes, marks, OfferLearning.dayType(day, slots), steps, bodyLog.restingOn(app, day),
-                BodySense.median(bodyLog.restingBefore(app, day).takeLast(14)), bodyLog.pulse(app, day), night?.minutes, chats, Learner.facts(app), open,
-                untilMs = untilMs,
-            )
-        val out = runCatching { c.api(c.settings.baseUrl.first()).reflect("Bearer $token", body) }.getOrNull() ?: return null
-        return out.takeUnless { it.why != null && it.summary.isBlank() && it.proposals.isEmpty() }
+        return digest(
+            day, zone, changes, marks, OfferLearning.dayType(day, slots), steps, bodyLog.restingOn(app, day),
+            BodySense.median(bodyLog.restingBefore(app, day).takeLast(14)), bodyLog.pulse(app, day), night?.minutes, chats, Learner.facts(app), open,
+            untilMs = untilMs,
+        )
     }
 
-    /** The morning card: yesterday, as Skye saw it, once he is up, until noon. */
+    /**
+     * A day as the P4 read it, once, when it arrives: the Dell may read Monday on Thursday, so any of the last three
+     * days, in the daytime, while he is up and not in class.
+     */
     fun notice(read: Read?, now: ZonedDateTime, awake: Boolean, inClass: Boolean): BodySense.Notice? {
         read ?: return null
-        if (!awake || inClass || now.hour !in 5..11 || read.summary.isBlank() || read.day != now.toLocalDate().minusDays(1).toString()) return null
-        return BodySense.Notice("day:${read.day}", "Yesterday, as Skye saw it", read.summary, "read on the Dell's P4 from your phone's sensors; every number checked against them")
+        val day = runCatching { LocalDate.parse(read.day) }.getOrNull() ?: return null
+        val today = now.toLocalDate()
+        if (!awake || inClass || now.hour !in 6..21 || read.summary.isBlank() || day.isBefore(today.minusDays(3)) || !day.isBefore(today)) return null
+        val name = if (day == today.minusDays(1)) "Yesterday" else day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)
+        return BodySense.Notice("day:${read.day}", "$name, as Skye saw it", read.summary, "read on the Dell's P4 from your phone's sensors; every number checked against them")
     }
 }
