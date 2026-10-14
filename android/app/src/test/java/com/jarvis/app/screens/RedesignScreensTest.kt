@@ -141,20 +141,24 @@ class RedesignScreensTest {
 
     @Composable
     private fun Chrome(page: Int, content: @Composable () -> Unit) {
-        Column(Modifier.fillMaxSize().background(Hud.Ground)) {
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(Hud.Ground)) {
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.jarvis.app.R.drawable.skye_frame), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
+        Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).statusBarsPadding()) { content() }
             HomeBottom(dock = dock, actions = actions, onSearch = {})
+        }
         }
     }
 
     @Test
-    fun `home`() = render("redesign-home") { Chrome(2) { HomePage(day, emptyList(), forNow, actions, onAnswer = {}, onJarvis = {}, onOpenSettings = {}) } }
+    fun `home`() = render("redesign-home") { Chrome(1) { HomePage(day, emptyList(), forNow, actions, onAnswer = {}, onJarvis = {}, onOpenSettings = {}) } }
+
+    /** HOME with six things waiting fits a 390x888 screen with no scrolling (redesign v2, item 4). */
+    @Test
+    fun `home full`() = render("redesign-home-full") { Chrome(1) { HomePage(day.copy(question = com.jarvis.app.brain.Questions.Question("learn.band.classday|LATE", "Late nights at home on class days: what is that time usually?", "So offers keep out of it.", com.jarvis.app.brain.Questions.Kind.ONE, listOf("Gaming", "Studying", "Resting"))), emptyList(), forNow, actions, onAnswer = {}, onJarvis = {}, onOpenSettings = {}) } }
 
     @Test
-    fun `inbox`() = render("redesign-inbox") { Chrome(0) { HomeContent(day, emptyList(), HomeActions(), translucent = true, page = JarvisPage.INBOX) } }
-
-    @Test
-    fun `body`() = render("redesign-body") { Chrome(1) { HomeContent(day, emptyList(), HomeActions(), translucent = true, page = JarvisPage.BODY) } }
+    fun `body`() = render("redesign-body") { Chrome(0) { HomeContent(day, emptyList(), HomeActions(), translucent = true, page = JarvisPage.BODY) } }
 
     private fun at(h: Int, m: Int = 0) = java.time.ZonedDateTime.now().withHour(h).withMinute(m).withSecond(0).withNano(0)
 
@@ -193,8 +197,8 @@ class RedesignScreensTest {
         )
 
     @Test
-    fun `today`() = render("redesign-today") { Chrome(3) { HomeContent(week, emptyList(), HomeActions(), translucent = true, page = JarvisPage.TODAY) } }
+    fun `today`() = render("redesign-today") { Chrome(2) { HomeContent(week, emptyList(), HomeActions(), translucent = true, page = JarvisPage.TODAY) } }
 
     @Test
-    fun `week`() = render("redesign-week") { Chrome(4) { HomeContent(week, emptyList(), HomeActions(), translucent = true, page = JarvisPage.WEEK) } }
+    fun `week`() = render("redesign-week") { Chrome(3) { HomeContent(week, emptyList(), HomeActions(), translucent = true, page = JarvisPage.WEEK) } }
 }

@@ -214,7 +214,7 @@ class LauncherScreensTest {
         Wallpaper {
             Column(Modifier.fillMaxSize().drawBehind { homeScrim(jarvis = 0f) }) {
                 HomePage(state, systems, suggestions, actions, onAnswer = {}, onJarvis = {}, onOpenSettings = {}, modifier = Modifier.weight(1f).statusBarsPadding())
-                HomeBottom(pages = 2, page = 1, dock = dock, actions = actions, onDrawer = {}, onSearch = {})
+                HomeBottom(dock = dock, actions = actions, onSearch = {})
             }
         }
     }

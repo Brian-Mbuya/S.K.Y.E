@@ -76,6 +76,8 @@ object MessageIntake {
         stamp: Long? = null,
         /** Pasted into the capture bar: read, but not a line of any chat. */
         pasted: Boolean = false,
+        /** The app the line came from, kept so a tap opens its chat. */
+        pkg: String? = null,
     ): Result {
         val container = app.container
         val db = container.database
@@ -86,7 +88,7 @@ object MessageIntake {
         val id = MessageMemory.idOf(line.convo, line.sender, line.text, stamp)
         if (!pasted && memory.byId(id) != null) return Result(emptyList(), emptyList())
         if (!pasted && MessageReader.isNoise(line)) {
-            memory.add(heard(id, line, MessageReader.Kind.NOISE, ""), nowMs)
+            memory.add(heard(id, line, MessageReader.Kind.NOISE, "").copy(pkg = pkg), nowMs)
             return Result(emptyList(), emptyList())
         }
         // The timetable with the extra classes he accepted, so a word about one of those finds its day.
@@ -229,7 +231,7 @@ object MessageIntake {
             }
         }
 
-        val heard = heard(id, line, kind, summary, ref)
+        val heard = heard(id, line, kind, summary, ref).copy(pkg = pkg)
         if (!pasted) {
             memory.add(heard, nowMs)
             EventLog.record(db, EventType.MESSAGE_READ, id, mapOf("kind" to kind.name, "in" to line.convoTitle), at = nowMs)

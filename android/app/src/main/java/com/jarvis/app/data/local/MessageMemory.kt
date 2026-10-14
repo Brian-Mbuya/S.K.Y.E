@@ -42,6 +42,8 @@ data class HeardMessage(
     val phoneTries: Int = 0,
     /** Which model read it, as data (dual brain M4): "dell" or "phone"; null while only the rules have. */
     val readBy: String? = null,
+    /** The app it came from ("com.whatsapp"), so a tap opens that chat (redesign v2); null on older rows. */
+    val pkg: String? = null,
 )
 
 /**

@@ -20,6 +20,16 @@ object Replies {
     private const val KEEP_MS = 24 * 60 * 60_000L
     private val chats = LinkedHashMap<String, Chat>()
 
+    /** Each chat's latest notification tap (redesign v2): what opens that chat, kept beside the reply box. */
+    private val opens = LinkedHashMap<String, Pair<PendingIntent, Long>>()
+
+    /** The latest tap that opens [chat] in [pkg], while it is within a day; null otherwise. */
+    fun opener(pkg: String?, chat: String, now: Long = System.currentTimeMillis()): PendingIntent? =
+        synchronized(opens) {
+            opens.entries.filter { (k, v) -> now - v.second <= KEEP_MS && k.endsWith("|" + chatOf(chat).lowercase()) && (pkg == null || k.startsWith("$pkg|")) }
+                .maxByOrNull { it.value.second }?.value?.first
+        }
+
     /** The app's name as he says it. */
     fun appName(pkg: String): String =
         when (pkg) {
@@ -33,6 +43,13 @@ object Replies {
     /** A posted notification: keep its reply box under the chat's name, when it has one. */
     fun heard(sbn: StatusBarNotification) {
         val n = sbn.notification ?: return
+        val shown = (n.extras?.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) ?: n.extras?.getCharSequence(Notification.EXTRA_TITLE))?.toString()?.let(::chatOf)
+        if (!shown.isNullOrBlank() && n.contentIntent != null) {
+            synchronized(opens) {
+                opens.entries.removeIf { sbn.postTime - it.value.second > KEEP_MS }
+                opens["${sbn.packageName}|${shown.lowercase()}"] = n.contentIntent to sbn.postTime
+            }
+        }
         val reply = n.actions?.firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true } ?: return
         val input = reply.remoteInputs.first { it.allowFreeFormInput }
         val extras = n.extras ?: return
