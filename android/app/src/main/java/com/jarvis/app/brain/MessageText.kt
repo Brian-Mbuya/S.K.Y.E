@@ -8,6 +8,26 @@ package com.jarvis.app.brain
  * at all and "PMCOSC" no time. This puts the boundaries back, and nothing else.
  */
 object MessageText {
+    /**
+     * A company's sender, not a person (2026-10-14: 216 of JTL's "Your subscription for Daily 500MB" texts on one
+     * day were counted as chats for the P4, and read as plans "With JTL · 19:01"). His network, M-Pesa, the banks
+     * and the power company by name; otherwise an SMS sender id in capitals ("KPLC", "NCBA") or a short code
+     * ("22141"). A contact he saved — "Mum", "lewis.dev", "Davis" — is none of these.
+     */
+    fun service(title: String): Boolean {
+        val t = title.trim()
+        if (t.isEmpty()) return false
+        if (t.lowercase().replace(Regex("""[^a-z0-9]"""), "") in SERVICES) return true
+        return (Regex("""^[A-Z0-9][A-Z0-9_-]{1,10}$""").matches(t) && t.any { it.isLetter() }) || Regex("""^\d{3,6}$""").matches(t)
+    }
+
+    private val SERVICES =
+        setOf(
+            "jtl", "faiba", "faiba4g", "safaricom", "safaricomplc", "airtel", "airtelke", "telkom", "mpesa", "fuliza", "mshwari",
+            "kplc", "kenyapower", "equity", "equitybank", "kcb", "ncba", "coopbank", "absa", "stanbic", "zuku", "bonga", "dstv",
+            "gotv", "tala", "hustlerfund", "ecitizen", "kra", "helb", "nhif", "sha",
+        )
+
     private val SEPARATORS = Regex("""[  \u0085]""")
     private val INVISIBLE = Regex("""[​-‏‪-‮⁠-⁩﻿]""")
 

@@ -40,6 +40,31 @@ class NightlyTest {
     }
 
     @Test
+    fun `what the P4 reads of a day is that day - awake hours at home, people not companies, its own open questions`() {
+        // 2026-10-14, the P4's first reads of his week: a Saturday's sleep-in read as "at home, little on the phone"
+        // → "Studying", the guess filed under class-day mornings, and JTL's 216 bundle texts listed as a chat.
+        val saturday = LocalDate.of(2026, 10, 10)
+        fun at(h: Int, m: Int = 0) = ZonedDateTime.of(saturday.atTime(h, m), zone).toInstant().toEpochMilli()
+        val changes = listOf(EventRow(at = at(0, 1), type = EventType.PLACE_CHANGED, refId = "HOME", context = null, outcome = null), EventRow(at = at(10, 37), type = EventType.PLACE_CHANGED, refId = "CAMPUS", context = null, outcome = null), EventRow(at = at(11, 22), type = EventType.PLACE_CHANGED, refId = "HOME", context = null, outcome = null))
+        val night = com.jarvis.app.sensors.SleepNight(saturday, java.time.LocalTime.of(2, 12), java.time.LocalTime.of(9, 49), 457)
+        val open = listOf("band:classday|MORNING", "band:weekend|MORNING", "band:weekend|AFTERNOON", "place:CAMPUS", "place:KINGS")
+        val d =
+            Nightly.digest(
+                saturday, zone, changes, emptyList(), "weekend", null, null, null, emptyList(), 457, mapOf("JTL" to 216, "GDG Chuka Main" to 53, "Safaricom" to 16, "Mum" to 4, "22141" to 3), Learner.Facts(), open,
+                untilMs = at(16), asleep = listOf(Nightly.span(night, zone)),
+            )
+        // 08:00–11:59: home until 09:49 asleep, then awake 09:49–10:37 (48 min), out 10:37–11:22, home 11:22–11:59
+        // (37): 85 awake minutes, under a block's 90 — the sleep had made it 157 and "at home, little on the phone".
+        assertTrue(d.home.toString(), d.home.none { it.key == "weekend|MORNING" })
+        assertEquals(240, d.home.single { it.key == "weekend|AFTERNOON" }.minutes)
+        assertEquals(mapOf("GDG Chuka Main" to 53, "Mum" to 4), d.chats)
+        assertEquals(listOf("band:weekend|AFTERNOON", "place:CAMPUS"), d.open)
+        // A night that began before midnight is the evening before.
+        val late = com.jarvis.app.sensors.SleepNight(saturday, java.time.LocalTime.of(22, 10), java.time.LocalTime.of(3, 25), 315)
+        assertEquals(ZonedDateTime.of(saturday.minusDays(1).atTime(22, 10), zone).toInstant().toEpochMilli(), Nightly.span(late, zone).first)
+    }
+
+    @Test
     fun `the P4's guess goes first on Skye's question, said, never taken as the answer`() {
         val q = Questions.Question("learn.place.KINGS", "You've spent 14 h at Kings over 7 days, mostly afternoons. What do you do there?", "", Questions.Kind.ONE, Learner.Purpose.entries.map { it.said })
         val g = Learner.withGuess(q, ReflectProposal("place:KINGS", "Hanging out", "game 55 min there"))

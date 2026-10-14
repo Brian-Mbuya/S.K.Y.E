@@ -145,8 +145,15 @@ def facts(d: Digest) -> str:
             for s in d.stays
         ]
     if d.home:
-        lines.append("Long stretches at home:")
-        lines += [f"- {stretch(h.key)}: {hm(h.minutes)}{_apps(h.apps)}" for h in d.home]
+        # A block is hours on the clock, not a stay (14 Oct: "you were at home from 08:00 to
+        # 12:00, then 12:00 to 17:00" while he was at Hillside from 16:53): said as how much of
+        # it he was home for.
+        lines.append(
+            "Time at home, by block of the day (a block is a span of the clock, not a stay):"
+        )
+        for h in d.home:
+            block = stretch(h.key).replace(" (", " block (", 1)
+            lines.append(f"- {block}: {hm(h.minutes)} of it at home{_apps(h.apps)}")
     body = []
     if d.steps is not None:
         body.append(f"steps {d.steps:,}")
@@ -174,7 +181,9 @@ def choices(key: str) -> list[str]:
 SYSTEM = (
     "You are Skye, Brian's personal assistant, reading back his day from the phone's sensors. "
     "Write 'summary': three short sentences to him ('you'), only from the facts given; "
-    "copy times, places and numbers exactly; no advice, no guesses about feelings. Then "
+    "copy times, places and numbers exactly; no advice, no guesses about feelings. A block of "
+    "the day is a span of the clock: say how long of it he was home, never 'at home from' its "
+    "start 'to' its end. Then "
     "'proposals': for at most two of the UNEXPLAINED keys, what you think it is, as {key, "
     "value, because}, with value copied exactly from that key's list and 'because' naming a "
     "fact (the apps used there, the time, how long). Propose nothing the facts do not suggest; "
@@ -194,19 +203,42 @@ def render(d: Digest) -> list[dict[str, str]]:
 
 
 _SENTENCE = re.compile(r"[^.!?]+[.!?]?")
+_SPAN = re.compile(r"(\d{1,2}:\d{2})\s*(?:to|–|-|until|and)\s*(\d{1,2}:\d{2})")
+_BLOCK_EDGES = {(hours.split("–")[0], hours.split("–")[1]) for _, hours in _BANDS.values()}
+
+
+def block_as_stay(sentence: str, d: Digest) -> bool:
+    """ "At home from 08:00 to 12:00": a block's edges said as a stay, when no stay ran edge to
+    edge."""
+    stays = {(s.start, s.end) for s in d.stays}
+    return any(
+        (a.zfill(5), b.zfill(5)) in _BLOCK_EDGES and (a.zfill(5), b.zfill(5)) not in stays
+        for a, b in _SPAN.findall(sentence)
+    )
+
+
+def evidenced(d: Digest) -> set[str]:
+    """The keys this day speaks to: the places he stayed at, the home blocks it has (14 Oct: a
+    Saturday's home mornings filed under class-day mornings)."""
+    return {f"place:{s.place}" for s in d.stays} | {f"band:{h.key}" for h in d.home}
 
 
 def vouch(r: Reflection, d: Digest) -> tuple[str, list[dict[str, str]]]:
     """What Python keeps: the sentences the facts back, and proposals for open keys with listed
     values."""
     source = facts(d)
-    kept = [s.strip() for s in _SENTENCE.findall(r.summary) if s.strip() and backed(s, source)]
+    kept = [
+        s.strip()
+        for s in _SENTENCE.findall(r.summary)
+        if s.strip() and backed(s, source) and not block_as_stay(s, d)
+    ]
     summary = " ".join(kept[:4])
     proposals: list[dict[str, str]] = []
+    here = evidenced(d)
     for p in r.proposals:
         key = p.key.strip()
         value = next((c for c in choices(key) if c.lower() == p.value.strip().lower()), None)
-        if key in d.open and value and all(q["key"] != key for q in proposals):
+        if key in d.open and key in here and value and all(q["key"] != key for q in proposals):
             because = p.because.strip()[:160]
             proposals.append(
                 {"key": key, "value": value, "because": because if backed(because, source) else ""}
