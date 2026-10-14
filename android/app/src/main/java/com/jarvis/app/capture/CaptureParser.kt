@@ -253,6 +253,7 @@ object CaptureParser {
 
         var date: LocalDate? = null
         var dayLabel: String? = null
+        var byWeekday = false
         val shortDate = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
         // A date, in any of the ways people write one, before the day words
         // — "3 oct" must not be read as a task called "3 oct".
@@ -327,6 +328,7 @@ object CaptureParser {
             // keshokutwa, jana, Jumatano: the Swahili days his groups write (2026-10-11).
             com.jarvis.app.brain.SwahiliTime.dayAt(low, today)?.let { (d, range) ->
                 date = d
+                byWeekday = d == today
                 dayLabel = d.format(shortDate)
                 strip += range
             }
@@ -352,6 +354,7 @@ object CaptureParser {
                         // friday" is the one after that.
                         val coming = today.with(TemporalAdjusters.nextOrSame(dow))
                         date = if (qualifier == "next") coming.plusWeeks(1) else coming
+                        byWeekday = true
                         dayLabel =
                             dow.name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() }.take(3)
                     }
@@ -424,6 +427,15 @@ object CaptureParser {
                         else -> left
                     }
                 }
+
+        // Today's weekday at a time already gone is next week's (2026-10-14: "CAT ya 434 ni Jumatano saa tatu asubuhi",
+        // typed on a Wednesday at 17:00, was dated that morning).
+        val now = clock ?: java.time.LocalDateTime.now()
+        val at = time
+        if (byWeekday && date == today && at != null && now.toLocalDate() == today && at < now.toLocalTime()) {
+            date = today.plusWeeks(1)
+            dayLabel = date!!.format(shortDate)
+        }
 
         return Capture(
             kind = kind,

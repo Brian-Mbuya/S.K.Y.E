@@ -186,8 +186,10 @@ SYSTEM = (
     "start 'to' its end. Then "
     "'proposals': for at most two of the UNEXPLAINED keys, what you think it is, as {key, "
     "value, because}, with value copied exactly from that key's list and 'because' naming a "
-    "fact (the apps used there, the time, how long). Propose nothing the facts do not suggest; "
-    "an empty list is fine."
+    "fact (the apps used there, the time, how long). Guess only where one thing fills most of "
+    "the time (games for most of a block, study apps for most of a stay); a little phone use "
+    "says nothing about what he did, so then propose nothing for that key. An empty list is "
+    "fine."
 )
 
 
@@ -203,18 +205,26 @@ def render(d: Digest) -> list[dict[str, str]]:
 
 
 _SENTENCE = re.compile(r"[^.!?]+[.!?]?")
-_SPAN = re.compile(r"(\d{1,2}:\d{2})\s*(?:to|–|-|until|and)\s*(\d{1,2}:\d{2})")
+_STAY_SPAN = re.compile(
+    r"\b(?:from|between)\s+(\d{1,2}:\d{2})\s*(?:to|–|-|until|and)\s*(\d{1,2}:\d{2})"
+)
+_DURATION = re.compile(r"\b\d+\s*(?:h|hours?|min|minutes?)\b")
+_CLAUSE = re.compile(r"[,;]|\bthen\b")
 _BLOCK_EDGES = {(hours.split("–")[0], hours.split("–")[1]) for _, hours in _BANDS.values()}
 
 
 def block_as_stay(sentence: str, d: Digest) -> bool:
-    """ "At home from 08:00 to 12:00": a block's edges said as a stay, when no stay ran edge to
-    edge."""
+    """ "At home from 08:00 to 12:00": a block's edges said as a stay — no stay ran edge to edge
+    and the clause gives no time spent. "Home for 3 h 59 min in the morning block (08:00–12:00)"
+    and "3 h 59 min from 08:00 to 12:00" say the block as a block."""
     stays = {(s.start, s.end) for s in d.stays}
-    return any(
-        (a.zfill(5), b.zfill(5)) in _BLOCK_EDGES and (a.zfill(5), b.zfill(5)) not in stays
-        for a, b in _SPAN.findall(sentence)
-    )
+    for m in _STAY_SPAN.finditer(sentence):
+        pair = (m.group(1).zfill(5), m.group(2).zfill(5))
+        if pair not in _BLOCK_EDGES or pair in stays:
+            continue
+        if not _DURATION.search(_CLAUSE.split(sentence[: m.start()])[-1]):
+            return True
+    return False
 
 
 def evidenced(d: Digest) -> set[str]:
