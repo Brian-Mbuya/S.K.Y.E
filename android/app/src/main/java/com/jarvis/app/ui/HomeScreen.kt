@@ -333,6 +333,14 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
     }
 
     val gym = GymActions(onDone = { vm.gymMark(it, done = true) }, onSkip = { vm.gymMark(it, done = false) }, onUndo = vm::gymUndo)
+    val hold: (Row) -> Unit = { r ->
+        when {
+            r.id.startsWith("suggest:") -> vm.declineSuggestion(r)
+            r.coursework && r.taskId != null -> dating = r
+            r.editKind() != null -> if (focus != null) focus.editing = r else editing = r
+            r.classId != null -> classing = r
+        }
+    }
     HomeContent(
         state = state,
         systems = systems,
@@ -349,14 +357,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 namePlace = { ssid, place -> vm.namePlace(ssid, place) },
                 declinePlace = { vm.declinePlace(it) },
                 tick = { confirming = it },
-                hold = { r ->
-                    when {
-                        r.id.startsWith("suggest:") -> vm.declineSuggestion(r)
-                        r.coursework && r.taskId != null -> dating = r
-                        r.editKind() != null -> if (focus != null) focus.editing = r else editing = r
-                        r.classId != null -> classing = r
-                    }
-                },
+                hold = hold,
                 maybe = { if (it.id.startsWith("suggest:")) vm.takeSuggestion(it) else maybe = it },
                 gym = gym,
                 where = { where = true },
@@ -364,6 +365,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 pulse = { vm.pulse() },
                 inboxDone = { vm.inboxDone(it) },
                 reply = { p, text -> vm.reply(p, text) },
+                drop = { r -> vm.drop(r, hold) },
             ),
         page = page,
     )
@@ -395,6 +397,8 @@ class HomeActions(
     /** INBOX: done with someone, or a reply to them. */
     val inboxDone: (Person) -> Unit = {},
     val reply: (Person, String) -> Unit = { _, _ -> },
+    /** TODAY's clash card: this one goes (the other is kept). */
+    val drop: (Row) -> Unit = {},
 )
 
 /** The home screen as a picture of [state]: no view model, no services — the same UI the launcher shows. */
@@ -1265,7 +1269,7 @@ private val TIME_COLUMN = 48.dp
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TimelineRow(row: Row, last: Boolean, onTick: (String) -> Unit, gym: GymActions, onHold: (Row) -> Unit, onMaybe: (Row) -> Unit) {
+internal fun TimelineRow(row: Row, last: Boolean, onTick: (String) -> Unit, gym: GymActions, onHold: (Row) -> Unit, onMaybe: (Row) -> Unit) {
     val hasChecklist = row.exercises.isNotEmpty()
     val allDone = hasChecklist && row.exercises.all { it.done || it.skipped }
     var expanded by remember(row.id) { mutableStateOf(row.live && hasChecklist && !allDone) }
@@ -1465,14 +1469,14 @@ object PageTint {
 @Composable
 private fun LauncherPage(state: HomeUiState, systems: List<SystemItem>, actions: HomeActions, page: JarvisPage, translucent: Boolean) {
     // The redesign's pages stand on the canvas's own dark ground, not the wallpaper (2026-10-14).
-    val hud = page == JarvisPage.INBOX || page == JarvisPage.BODY
+    val hud = page != JarvisPage.ALL
     Box(Modifier.fillMaxSize().background(if (hud) Hud.Ground else if (translucent) Color.Transparent else JarvisColors.Background)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = if (hud) 20.dp else 18.dp)) {
             when (page) {
                 JarvisPage.INBOX -> HudInbox(state, actions)
                 JarvisPage.BODY -> HudBody(state, actions)
-                JarvisPage.TODAY -> TodayPage(state, systems, actions)
-                JarvisPage.WEEK -> WeekPage(state)
+                JarvisPage.TODAY -> HudToday(state, actions)
+                JarvisPage.WEEK -> HudWeek(state)
                 JarvisPage.ALL -> Unit
             }
             Spacer(Modifier.height(28.dp))
@@ -1529,56 +1533,6 @@ private fun FreeChip(text: String, tint: Color) {
         Box(Modifier.size(6.dp).clip(CircleShape).background(tint))
         Spacer(Modifier.width(8.dp))
         Text(text.uppercase(), fontSize = 11.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = tint)
-    }
-}
-
-@Composable
-private fun TodayPage(state: HomeUiState, systems: List<SystemItem>, actions: HomeActions) {
-    val waiting = needs(state, systems)
-    val far = java.time.ZonedDateTime.now().plusYears(10)
-    // The day and the suggested uses of its free time, in time order; tasks with no time after.
-    val rows = (state.today + state.suggestions).sortedBy { it.at ?: far }
-    PageHead("TODAY", PageTint.Today, right = state.kicker.substringBefore(" · "), count = state.suggestions.size)
-    if (state.freeLine.isNotBlank()) FreeChip(state.freeLine, PageTint.Body)
-    waiting.pressing.forEach { alert -> AlertRow(alert, onAnswer = { actions.answer(alert, it) }) { actions.dismiss(alert) } }
-    Spacer(Modifier.height(8.dp))
-    if (rows.isEmpty()) Faint("Nothing left today — the evening is yours.")
-    rows.forEachIndexed { i, row -> TimelineRow(row, last = i == rows.lastIndex, onTick = actions.tick, gym = actions.gym, onHold = actions.hold, onMaybe = actions.maybe) }
-    if (state.coursework.isNotEmpty()) {
-        SubHead("COURSEWORK", PageTint.Week, right = "${state.coursework.size}")
-        state.coursework.forEachIndexed { i, row -> TimelineRow(row, last = i == state.coursework.lastIndex, onTick = actions.tick, gym = actions.gym, onHold = actions.hold, onMaybe = actions.maybe) }
-    }
-    val coming = state.tomorrow + state.ahead
-    if (coming.isNotEmpty()) {
-        SubHead("NEXT", PageTint.Today, right = state.tomorrowNote.uppercase())
-        coming.take(6).forEach { CompactRow(it) }
-    }
-}
-
-@Composable
-private fun WeekPage(state: HomeUiState) {
-    PageHead("WEEK", PageTint.Week, right = "MONEY · CLASSES")
-    state.money?.let { m ->
-        SubHead("MONEY", PageTint.Week)
-        MoneyDetail(m, state.moneyDayLine, state.moneyWeekLine, state.moneyRunwayLine)
-    }
-    if (state.weekAhead.any { it.classes.isNotEmpty() }) {
-        SubHead("THIS WEEK", PageTint.Week, right = "EXPECTED")
-        state.weekAhead.filter { it.classes.isNotEmpty() }.forEach { WeekDayRow(it) }
-    }
-    if (state.predictions.isNotEmpty()) {
-        SubHead("PREDICTED", PageTint.Week)
-        state.predictions.forEach { ReadingRow(it) }
-    }
-    if (state.costs.isNotEmpty()) {
-        // The card says its own name ("WHAT IT'S COSTING"); a heading above it said it twice (2026-10-12, emulator).
-        Spacer(Modifier.height(12.dp))
-        CostsLine(state.costs, open = true) {}
-    }
-    state.week?.let { w ->
-        SubHead("LAST WEEK", PageTint.Week)
-        Text(w.headline, fontSize = 14.sp, color = JarvisColors.Text, modifier = Modifier.padding(top = 4.dp))
-        w.lines.take(4).forEach { Faint(it) }
     }
 }
 

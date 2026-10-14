@@ -84,7 +84,14 @@ data class Row(
     val classDate: String? = null,
     /** A CAT, an assignment, a project: ticked when handed in, held to set its due date. */
     val coursework: Boolean = false,
+    /** When it ends, for TODAY's day strip (the redesign, 2026-10-14). */
+    val end: ZonedDateTime? = null,
 )
+
+/** WEEK's classes (the redesign, 2026-10-14): a day of them, and each class with how often he made that unit. */
+data class WeekClassDay(val label: String, val today: Boolean, val classes: List<WeekClass>, val note: String = "")
+
+data class WeekClass(val time: String, val unit: String, val venue: String, val went: Int, val of: Int, val clash: Boolean = false)
 
 /**
  * One message Jarvis read, as the HEARD section shows it. HEARD is the log, not a second
@@ -227,6 +234,8 @@ data class HomeUiState(
     val body: Body = Body(),
     /** INBOX: the people waiting on him, newest first. */
     val waiting: List<Person> = emptyList(),
+    /** WEEK: today to Saturday, class by class. */
+    val weekClasses: List<WeekClassDay> = emptyList(),
     /** HOME under the ring: "13:00 COSC 435" and its leave time, the thing after what is now. */
     val thenAt: String = "",
     val thenLeave: String = "",
@@ -637,6 +646,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 messages = messages,
                 heard = heardLines(now),
                 waiting = runCatching { waitingPeople(now) }.getOrDefault(emptyList()),
+                weekClasses = runCatching { weekClasses(ctx) }.getOrDefault(emptyList()),
                 thenAt = runCatching { thenOf(ctx, commitments)?.first }.getOrNull().orEmpty(),
                 thenLeave = runCatching { thenOf(ctx, commitments)?.second }.getOrNull().orEmpty(),
                 watch =
@@ -770,7 +780,33 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             classId = if (c.kind == Commitment.Kind.CLASS) "class:${c.title}:${local.toLocalDate()}" else null,
             classUnit = if (c.kind == Commitment.Kind.CLASS) c.title else null,
             classDate = if (c.kind == Commitment.Kind.CLASS) local.toLocalDate().toString() else null,
+            end = c.end,
         )
+    }
+
+    /**
+     * WEEK's classes, structured (the redesign): today to Saturday, each class with the times he made that unit
+     * ([JarvisContext.attendanceByUnit]); a day with none says so.
+     */
+    private fun weekClasses(ctx: JarvisContext): List<WeekClassDay> {
+        val today = ctx.now.toLocalDate()
+        val saturday = today.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SATURDAY))
+        val clock = DateTimeFormatter.ofPattern("HH:mm")
+        return generateSequence(today) { it.plusDays(1) }.takeWhile { !it.isAfter(saturday) }.map { day ->
+            val noon = day.atTime(12, 0).atZone(ctx.now.zone)
+            val planned = runCatching { com.jarvis.app.brain.ScheduleEngine.today(com.jarvis.app.brain.ClassChanges.apply(ctx.slots, day, ctx.changes), noon) }.getOrDefault(emptyList())
+            val classes =
+                planned.map { s ->
+                    val (went, of) = ctx.attendanceByUnit[s.code] ?: (0 to 0)
+                    WeekClass(s.start.format(clock), s.code, s.venue.orEmpty(), went, of, clash = planned.any { o -> o !== s && o.start.isBefore(s.end) && s.start.isBefore(o.end) })
+                }
+            val label =
+                when (day) {
+                    today -> "TODAY · " + day.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).uppercase() + " " + day.dayOfMonth
+                    else -> day.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).uppercase() + " " + day.dayOfMonth
+                }
+            WeekClassDay(label, day == today, classes, if (classes.isEmpty()) "No classes" else "")
+        }.toList()
     }
 
     /**
@@ -897,6 +933,19 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 lastAt = last.at,
             )
         }.sortedByDescending { it.lastAt }
+    }
+
+    /**
+     * TODAY's clash card (the redesign): he keeps one; the other goes — a block off today, a reminder taken back, a
+     * suggestion declined. Anything else opens its own sheet, where he says what happens to it.
+     */
+    fun drop(row: Row, open: (Row) -> Unit) {
+        when {
+            row.id.startsWith("suggest:") -> declineSuggestion(row)
+            row.routine -> blockNotToday(row)
+            row.reminderId != null -> removeReminder(row)
+            else -> open(row)
+        }
     }
 
     /** INBOX: done with someone — their asks so far leave the list; a new one brings them back. */
