@@ -2,7 +2,6 @@ package com.jarvis.app.speech
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
@@ -30,7 +29,13 @@ object Voice {
     private val main = Handler(Looper.getMainLooper())
     private var tts: TextToSpeech? = null
     private var ready = false
-    private val pending = ArrayDeque<String>()
+
+    /** Lines waiting, each with the moment after which it is stale and dropped unsaid (Brief v2, voice polish). */
+    private val pending = ArrayDeque<Pair<String, Long>>()
+    private var speaking = false
+
+    /** How long a line may wait to be said before its moment has passed. */
+    const val FRESH_MS = 2 * 60_000L
 
     // Off unless he turns it on (2026-10-11, Brian: "the voice is robot … strip the voice stuff for now").
     fun enabled(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("on2", false)
@@ -40,18 +45,22 @@ object Voice {
         if (on) say(context, "At your service, sir.") else stop()
     }
 
-    /** Say [text] — queued behind anything already being said. */
-    fun say(context: Context, text: String) {
-        if (text.isBlank()) return
+    /**
+     * Say [text] in its spoken form ([SayForm.of]: no symbol read out), queued behind anything already being said. A line
+     * still waiting after [freshMs] is dropped unsaid: an alert for something already over is worse than silence.
+     */
+    fun say(context: Context, text: String, freshMs: Long = FRESH_MS) {
+        val line = SayForm.of(text)
+        if (line.isBlank()) return
         val app = context.applicationContext
+        val until = System.currentTimeMillis() + freshMs
         main.post {
+            pending.addLast(line to until)
             val engine = tts
-            if (engine != null && ready) {
-                engine.speak(text, TextToSpeech.QUEUE_ADD, null, "jarvis-${System.nanoTime()}")
+            if (engine != null) {
+                if (ready && !speaking) next(engine)
                 return@post
             }
-            pending.addLast(text)
-            if (engine != null) return@post
             tts =
                 TextToSpeech(app) { status ->
                     val t = tts ?: return@TextToSpeech
@@ -64,8 +73,36 @@ object Voice {
                         return@TextToSpeech
                     }
                     configure(t)
-                    while (pending.isNotEmpty()) t.speak(pending.removeFirst(), TextToSpeech.QUEUE_ADD, null, "jarvis-${System.nanoTime()}")
+                    t.setOnUtteranceProgressListener(
+                        object : android.speech.tts.UtteranceProgressListener() {
+                            override fun onStart(id: String?) = Unit
+
+                            override fun onDone(id: String?) {
+                                main.post { speaking = false; tts?.let(::next) }
+                            }
+
+                            @Deprecated("Deprecated in Java")
+                            override fun onError(id: String?) {
+                                main.post { speaking = false; tts?.let(::next) }
+                            }
+                        },
+                    )
+                    next(t)
                 }
+        }
+    }
+
+    /** The next line still in its moment, one at a time; stale ones go unsaid. On the main thread. */
+    private fun next(engine: TextToSpeech) {
+        val now = System.currentTimeMillis()
+        while (pending.isNotEmpty()) {
+            val (line, until) = pending.removeFirst()
+            if (now > until) {
+                Log.i(TAG, "dropped a stale line (${(now - until) / 1000}s late)")
+                continue
+            }
+            speaking = engine.speak(line, TextToSpeech.QUEUE_ADD, null, "jarvis-${System.nanoTime()}") == TextToSpeech.SUCCESS
+            if (speaking) return
         }
     }
 
@@ -79,35 +116,54 @@ object Voice {
     }
 
     fun stop() {
-        main.post { runCatching { tts?.stop() } }
+        main.post {
+            pending.clear()
+            speaking = false
+            runCatching { tts?.stop() }
+        }
     }
 
-    /** British English, as the films have it — the best offline voice the phone has for it; its own language otherwise. */
+    /** Google's speech engine, the one the voice picking and the lowered pitch were tuned for. */
+    private const val GOOGLE_TTS = "com.google.android.tts"
+
+    /**
+     * British English, as the films have it. With Google's engine: its British male voices first and the pitch a touch
+     * low. With any other engine (a neural one he chose, Brief v2: "test the sherpa-onnx engine with a Piper voice"): its
+     * own default voice, pitch untouched, since the Google tuning makes a neural voice worse.
+     */
     private fun configure(t: TextToSpeech) {
+        val google = runCatching { t.defaultEngine == GOOGLE_TTS }.getOrDefault(false)
         runCatching {
             if (t.isLanguageAvailable(Locale.UK) >= TextToSpeech.LANG_AVAILABLE) t.language = Locale.UK
-            t.voices
+            if (google) t.voices
                 ?.filter { it.locale.language == "en" && it.locale.country == "GB" && !it.isNetworkConnectionRequired }
                 // A man's voice, as the films have it: Google's British male voices first (rjs, gbd, gbb), then quality.
                 ?.maxWithOrNull(compareBy({ v -> listOf("rjs", "gbd", "gbb").indexOfFirst { v.name.contains(it) }.let { if (it < 0) -1 else 3 - it } }, { it.quality }))
                 ?.let { t.voice = it }
         }
-        t.setPitch(0.92f)
+        t.setPitch(if (google) 0.92f else 1.0f)
         t.setSpeechRate(1.0f)
         t.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
     }
 
-    /** Is what the phone plays going only to his ears — wired or Bluetooth earphones? */
+    /**
+     * Is what the phone plays going only to his ears? Earphones on, and nothing loud in the room taking the sound: a
+     * Bluetooth device counts only when it says it is headphones (2026-10-14, Brief v2: any A2DP output used to count, so
+     * a speaker or a car would have played a private alert out loud). [SayForm.private] decides.
+     */
     fun inEars(context: Context): Boolean {
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
-        val ears =
-            buildSet {
-                add(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
-                add(AudioDeviceInfo.TYPE_WIRED_HEADSET)
-                add(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
-                add(AudioDeviceInfo.TYPE_USB_HEADSET)
-                if (Build.VERSION.SDK_INT >= 31) add(AudioDeviceInfo.TYPE_BLE_HEADSET)
-            }
-        return runCatching { audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in ears } }.getOrDefault(false)
+        val adapter = runCatching { (context.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager)?.adapter }.getOrNull()
+        val outputs =
+            runCatching {
+                audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { d ->
+                    val cls =
+                        if (d.type in SayForm.BLUETOOTH && Build.VERSION.SDK_INT >= 28 && adapter != null) {
+                            runCatching { adapter.getRemoteDevice(d.address).bluetoothClass?.deviceClass }.getOrNull()
+                        } else null
+                    d.type to cls
+                }
+            }.getOrDefault(emptyList())
+        return SayForm.private(outputs)
     }
 }
