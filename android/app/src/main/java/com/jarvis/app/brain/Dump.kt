@@ -100,6 +100,15 @@ object Dump {
         }
         safe(out, "pulse") { com.jarvis.app.sensors.BodyLog.pulse(c.appContext, now.toLocalDate()) }?.let { p ->
             out.println("  pulse log today: ${p.size} readings" + (p.takeIf { it.isNotEmpty() }?.let { l -> " · max ${l.maxOf { it.second }} at %02d:%02d".format(l.maxBy { it.second }.first / 60, l.maxBy { it.second }.first % 60) + " · last ${l.takeLast(6).joinToString { (m, b) -> "%02d:%02d %d".format(m / 60, m % 60, b) }}" } ?: ""))
+            // The pulse at each place today, to judge a gym visit by (2026-10-14: was 12:55–13:23 at GYM training?).
+            val startOfDay = now.toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+            val changes = safe(out, "stays") { db.eventDao().ofType(EventType.PLACE_CHANGED, startOfDay) }.orEmpty().filter { it.refId != null }.sortedBy { it.at }
+            changes.forEachIndexed { i, e ->
+                val until = changes.getOrNull(i + 1)?.at ?: nowMs
+                fun minute(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).let { it.hour * 60 + it.minute }
+                val inStay = p.filter { (m, _) -> m in minute(e.at)..minute(until) }.map { it.second }
+                out.println("  stay ${e.refId} ${t(e.at)}–${t(until)} pulse " + (inStay.takeIf { it.isNotEmpty() }?.let { "${it.min()}–${it.max()} (${it.size} readings)" } ?: "none") + if (e.refId.equals("GYM", true)) " · training bar ${GymConfirm.trainingPulse(ctx.usualResting)}" else "")
+            }
         }
         safe(out, "spots") { c.sensors.spots.first() }?.forEach { out.println("  spot «${it.label}» ${it.place} r=${it.radiusM}") }
 

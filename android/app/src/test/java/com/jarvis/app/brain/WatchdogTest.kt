@@ -2,6 +2,7 @@ package com.jarvis.app.brain
 
 import com.jarvis.app.data.local.EventRow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -178,5 +179,33 @@ class WatchdogTest {
         assertEquals(RecoveryAction.NONE, behind.action)
         assertTrue(Watchdog.examine(facts().copy(updateOutcome = "CURRENT")).isEmpty())
         assertTrue("never checked is not a fault", Watchdog.examine(facts().copy(updateOutcome = "NEVER_CHECKED")).isEmpty())
+    }
+
+    @Test
+    fun `tailscale off on the phone is said within the hour, not after six`() {
+        // 2026-10-14: off from 02:48 — the phone on his home Wi-Fi, the Dell reachable only over Tailscale, and
+        // nothing reached it or the P4 all day without a word.
+        val off = facts(success = ago(14 * 60)).copy(overTailnet = true, internetUp = true, vpnUp = false)
+        val found = Watchdog.examine(off).single()
+        assertEquals(HealthCheck.TAILSCALE, found.check)
+        assertEquals(RecoveryAction.NONE, found.action)
+        assertTrue(found.problem, found.problem.startsWith("Tailscale is off on this phone, so the Dell last heard from Skye 14 h"))
+        // Only he can switch it on: escalated at once, so it is on HOME.
+        assertTrue(Watchdog.plan(listOf(found), emptyList(), now).single() is HealStep.Escalate)
+        // Not yet an hour: a blip. No internet at all, a VPN up, or a Dell on the LAN: not this.
+        assertTrue(Watchdog.examine(off.copy(lastSyncSuccessAt = ago(30))).isEmpty())
+        assertTrue(Watchdog.examine(off.copy(internetUp = false)).isEmpty())
+        assertTrue(Watchdog.examine(off.copy(internetUp = null)).isEmpty())
+        assertTrue(Watchdog.examine(off.copy(vpnUp = true)).isEmpty())
+        assertTrue(Watchdog.examine(off.copy(overTailnet = false)).isEmpty())
+    }
+
+    @Test
+    fun `a tailscale address is told from a LAN one`() {
+        assertTrue(com.jarvis.app.sensors.SelfHealing.tailnet("https://desktop-9629o3k.tail126952.ts.net"))
+        assertTrue(com.jarvis.app.sensors.SelfHealing.tailnet("http://100.123.116.10:8000/"))
+        assertFalse(com.jarvis.app.sensors.SelfHealing.tailnet("http://192.168.100.23:8000"))
+        assertFalse(com.jarvis.app.sensors.SelfHealing.tailnet("http://100.200.1.1:8000"))
+        assertFalse(com.jarvis.app.sensors.SelfHealing.tailnet(""))
     }
 }

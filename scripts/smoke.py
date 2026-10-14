@@ -176,6 +176,18 @@ def taps(p: Phone, change: bool) -> None:
     tap on the task and modify or edit however i want"): what a thumb does, each step checked for a crash. With
     [change] (the emulator), a task is renamed and moved to tomorrow on its sheet and the change must show."""
     home(p)
+    # Every page, by its name under the page (the redesign, 2026-10-14): each must open and say what it is.
+    for tab, expect in (("INBOX", r"waiting on you|INBOX"), ("BODY", r"LAST NIGHT|PULSE"), ("TODAY", r"TODAY"), ("WEEK", r"CLASSES|MONEY|WEEK"), ("HOME", r"NEEDS YOU|FOR NOW|NOW|NEXT UP|NOTHING ON")):
+        if not p.tap_text(rf"^{tab}( \d+)?$"):
+            p.failures.append(f"no page tab {tab}")
+            continue
+        time.sleep(2.5)
+        shown = [l for l, _ in p.ui()]
+        ok = any(re.search(expect, l) for l in shown)
+        print(f"  page     {tab:8} {'ok' if ok else 'MISSING ' + expect} · " + " · ".join(shown[:6])[:150])
+        if not ok:
+            p.failures.append(f"page {tab} shows none of {expect}: {shown[:8]}")
+        p.crashed(f"page {tab}")
     # Skye's question card: "Later" puts it off a day.
     if any(l == "SKYE ASKS" for l, _ in p.ui()):
         p.tap_text(r"^LATER$")

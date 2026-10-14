@@ -584,11 +584,14 @@ internal data class Waiting(
     val summary: String,
 )
 
+/** Tailscale's Android app: its own switch is the fix for the Dell being out of reach. */
+internal const val TAILSCALE_APP = "com.tailscale.ipn"
+
 /** NEEDS YOU, worked out once for every surface that shows it: the JARVIS page and the launcher's HOME. */
 internal fun needs(state: HomeUiState, systems: List<SystemItem>): Waiting {
     val (pressing, rest) = state.alerts.partition { it.pressing }
     val (decisions, hunches) = rest.partition { alert -> alert.actions.any { it == InterventionAction.ACCEPT || it == InterventionAction.ADJUST } }
-    val broken = state.health.map { (check, problem) -> SystemItem("health:$check", healthTitle(check), problem.replaceFirstChar { it.uppercase() } + ".") }
+    val broken = state.health.map { (check, problem) -> SystemItem("health:$check", healthTitle(check), problem.replaceFirstChar { it.uppercase() } + ".", opens = TAILSCALE_APP.takeIf { check == "TAILSCALE" }) }
     val count = systems.size + broken.size + decisions.size + (if (state.newPlace != null) 1 else 0)
     return Waiting(pressing, decisions, hunches, systems + broken, count, needsSummary(decisions.size, systems.size + broken.size, state.newPlace != null))
 }
@@ -674,7 +677,7 @@ private fun Readout(text: String, tint: Color) {
 
 // --- SYSTEMS ------------------------------------------------------------------------------
 
-data class SystemItem(val key: String, val title: String, val detail: String)
+data class SystemItem(val key: String, val title: String, val detail: String, /** An app its Fix opens instead of Settings. */ val opens: String? = null)
 
 /** The SYSTEMS title for something the watchdog raised. */
 internal fun healthTitle(check: String): String =
@@ -692,6 +695,7 @@ internal fun healthTitle(check: String): String =
         "DATABASE" -> "Skye's records"
         "HEALTH_SYNC" -> "Watch health data"
         "UPDATES" -> "Updates"
+        "TAILSCALE" -> "Tailscale is off"
         else -> check.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
 
