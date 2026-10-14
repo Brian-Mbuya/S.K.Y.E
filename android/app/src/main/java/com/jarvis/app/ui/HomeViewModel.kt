@@ -93,6 +93,27 @@ data class Row(
  */
 data class Heard(val id: String, val kind: String, val summary: String, val source: String, val time: String, val text: String, val via: String, val outcome: String = "")
 
+/** When he last marked each person in INBOX done. */
+private const val INBOX_PREFS = "skye_inbox"
+
+/**
+ * Someone waiting on him (the redesign's INBOX, 2026-10-14): their asks since he last marked them done, his reading of
+ * them when a model made one ([reading], shown with ≈), and their own words, cut short.
+ */
+data class Person(
+    val key: String,
+    val name: String,
+    val count: Int,
+    /** "10:18", or "YESTERDAY". */
+    val last: String,
+    val yesterday: Boolean,
+    val reading: String,
+    val quotes: List<String>,
+    /** The chat a reply goes to. */
+    val chat: String,
+    val lastAt: Long,
+)
+
 /** The watch at a glance: chosen, linked, what it reads. */
 data class WatchTile(val chosen: Boolean = false, val linked: Boolean = false, val battery: Int? = null, val hr: Int? = null, val canLink: Boolean = false)
 
@@ -204,6 +225,11 @@ data class HomeUiState(
     val freeLine: String = "",
     /** The BODY page: the watch and the phone, as numbers. */
     val body: Body = Body(),
+    /** INBOX: the people waiting on him, newest first. */
+    val waiting: List<Person> = emptyList(),
+    /** HOME under the ring: "13:00 COSC 435" and its leave time, the thing after what is now. */
+    val thenAt: String = "",
+    val thenLeave: String = "",
 )
 
 /** The body and the devices, at a glance (2026-10-08): the BODY page's tiles. */
@@ -213,6 +239,18 @@ data class Body(
     val heartRate: Int? = null,
     /** "4 min ago". */
     val heartAge: String = "",
+    /** Today's pulse range from the watch's log, and his usual sitting pulse. */
+    val pulseMin: Int? = null,
+    val pulseMax: Int? = null,
+    val sitting: Int? = null,
+    /** Last night, structured for the sleep bar: bed and wake as minutes after 20:00 the evening before, its source. */
+    val sleepFrom: Int? = null,
+    val sleepTo: Int? = null,
+    val sleepBed: String = "",
+    val sleepWake: String = "",
+    val sleepSource: String = "",
+    /** "Short and late", "A full night": last night against his own usual. */
+    val sleepVerdict: String = "",
     /** "today 77–108 · 8 readings", from the watch's own pulse log. */
     val heartDay: String = "",
     /** "6h10" last night. */
@@ -453,6 +491,15 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             heartRate = pulse?.second,
             heartAge = hrAt?.let { val m = (nowMs - it) / 60_000L; if (m < 1) "now" else if (m < 60) "$m min ago" else "${m / 60} h ago" }.orEmpty(),
             heartDay = logged.map { it.second }.takeIf { it.isNotEmpty() }?.let { "today ${it.min()}–${it.max()}" }.orEmpty(),
+            pulseMin = logged.minOfOrNull { it.second },
+            pulseMax = logged.maxOfOrNull { it.second },
+            sitting = ctx.usualResting ?: ctx.restingPulse,
+            sleepFrom = lastNight?.let { sinceEight(it.bed) },
+            sleepTo = lastNight?.let { sinceEight(it.wake) },
+            sleepBed = lastNight?.bed?.format(clock).orEmpty(),
+            sleepWake = lastNight?.wake?.format(clock).orEmpty(),
+            sleepSource = lastNight?.let { sleptFrom(it) }.orEmpty(),
+            sleepVerdict = lastNight?.let { n -> verdict(n, ctx.sleepNights.filter { it.date.isBefore(n.date) }.takeLast(14).map { it.minutes }) }.orEmpty(),
             slept = lastNight?.let { hm(it.minutes) }.orEmpty(),
             sleptLine = lastNight?.let { n -> "${n.bed.format(clock)} → ${n.wake.format(clock)}" + (sleptFrom(n)?.let { " · $it" } ?: "") }.orEmpty(),
             // Each counter that has spoken today, so "of 10,000" never hides which one counted (2026-10-09).
@@ -470,6 +517,26 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             place = ctx.place?.lowercase()?.replace('_', ' ')?.replaceFirstChar { it.uppercase() }.orEmpty(),
             weather = weather?.line().orEmpty(),
         )
+    }
+
+    /** Minutes after 20:00 the evening before: the sleep bar runs 20:00 → 12:00. */
+    private fun sinceEight(t: java.time.LocalTime): Int = ((t.hour * 60 + t.minute) - 20 * 60).let { if (it < 0) it + 24 * 60 else it }
+
+    /** Last night in a few words, against his own usual (median of the fortnight before), never a fixed rule. */
+    private fun verdict(n: com.jarvis.app.sensors.SleepNight, before: List<Int>): String {
+        val usual = before.sorted().getOrNull(before.size / 2)
+        val usualBed = null as Int?
+        val short = usual != null && n.minutes < usual - 60
+        val long = usual != null && n.minutes > usual + 90
+        val late = n.bed.hour in 2..6
+        return when {
+            short && late -> "Short and late"
+            short -> "Short"
+            late -> "Late"
+            long -> "Long"
+            usual == null && usualBed == null -> "Last night"
+            else -> "As usual"
+        }
     }
 
     /** Which sensor a night came from: the watch's staging, else the screen's dark stretch, else Health Connect. */
@@ -569,6 +636,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 moneyRunwayLine = ctx.money?.runway?.let { com.jarvis.app.sensors.Money.runwayLine(it, now.toLocalDate()) } ?: "",
                 messages = messages,
                 heard = heardLines(now),
+                waiting = runCatching { waitingPeople(now) }.getOrDefault(emptyList()),
+                thenAt = runCatching { thenOf(ctx, commitments)?.first }.getOrNull().orEmpty(),
+                thenLeave = runCatching { thenOf(ctx, commitments)?.second }.getOrNull().orEmpty(),
                 watch =
                     WatchTile(
                         chosen = container.watch.configured(),
@@ -799,6 +869,70 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /** What Jarvis read, newest first — only what needed or said something. */
+    /**
+     * INBOX (the redesign, 2026-10-14): the people with an ask waiting on him, since he last marked them done — one card
+     * each, a group's asks by the person who asked.
+     */
+    private fun waitingPeople(now: ZonedDateTime): List<Person> {
+        val prefs = container.appContext.getSharedPreferences(INBOX_PREFS, android.content.Context.MODE_PRIVATE)
+        val clock = DateTimeFormatter.ofPattern("HH:mm")
+        fun keyOf(h: com.jarvis.app.data.local.HeardMessage) = if (h.group) "${h.convo}|${h.sender.orEmpty().lowercase()}" else h.convo
+        val asks = heardRows.filter { it.kind == "ASK" }.groupBy(::keyOf)
+        return asks.mapNotNull { (key, list) ->
+            val since = prefs.getLong(key, 0L)
+            val open = list.filter { it.at > since }.sortedBy { it.at }
+            val last = open.lastOrNull() ?: return@mapNotNull null
+            val all = heardRows.filter { keyOf(it) == key && it.at > since }
+            val at = java.time.Instant.ofEpochMilli(last.at).atZone(now.zone)
+            val yesterday = at.toLocalDate().isBefore(now.toLocalDate())
+            Person(
+                key = key,
+                name = (if (last.group) last.sender else last.convoTitle)?.takeIf { it.isNotBlank() } ?: last.convoTitle,
+                count = all.size.coerceAtLeast(open.size),
+                last = if (yesterday) "YESTERDAY" else at.format(clock),
+                yesterday = yesterday,
+                reading = last.summary.takeIf { last.via != "rules" && it.isNotBlank() && it != last.text }.orEmpty(),
+                quotes = open.takeLast(2).map { m -> m.text.trim().replace(Regex("""\s+"""), " ").let { if (it.length > 60) "…" + it.takeLast(58) else it } },
+                chat = last.convoTitle,
+                lastAt = last.at,
+            )
+        }.sortedByDescending { it.lastAt }
+    }
+
+    /** INBOX: done with someone — their asks so far leave the list; a new one brings them back. */
+    fun inboxDone(person: Person) {
+        container.appContext.getSharedPreferences(INBOX_PREFS, android.content.Context.MODE_PRIVATE).edit().putLong(person.key, person.lastAt).apply()
+        _state.value = _state.value.copy(waiting = _state.value.waiting.filterNot { it.key == person.key }, toast = "Done — ${person.name}.")
+    }
+
+    /** INBOX: his reply, sent through the chat's own notification reply box on his tap of Send. */
+    fun reply(person: Person, text: String) {
+        val words = text.trim().takeIf { it.isNotBlank() } ?: return
+        viewModelScope.launch {
+            val sent =
+                runCatching {
+                    val (chat, said) = com.jarvis.app.control.Replies.resolve(person.name, words) ?: com.jarvis.app.control.Replies.resolve(person.chat, words) ?: return@runCatching false
+                    com.jarvis.app.control.Replies.send(container.appContext, chat, said)
+                }.getOrDefault(false)
+            if (sent) inboxDone(person) else _state.value = _state.value.copy(toast = "That chat's reply box has gone — open ${person.chat} to answer.")
+            if (sent) _state.value = _state.value.copy(toast = "Sent to ${person.name}.")
+        }
+    }
+
+    /** HOME under the ring: what comes after the thing on the ring today, and when to leave for it if it is a class. */
+    private fun thenOf(ctx: JarvisContext, commitments: List<Commitment>): Pair<String, String>? {
+        val now = ctx.now
+        val hero = hero(ctx, commitments)
+        val clock = DateTimeFormatter.ofPattern("HH:mm")
+        val next =
+            todayRows(ctx, commitments)
+                .filter { it.at != null && it.at.isAfter(now) && it.title != hero?.title && !it.tentative }
+                .minByOrNull { it.at!! } ?: return null
+        val cls = ctx.nextClass?.takeIf { it.code == next.title || next.title.startsWith(it.code) }
+        val leave = cls?.leaveAt?.takeIf { it.isAfter(now) }?.format(clock).orEmpty()
+        return "${next.at!!.format(clock)} ${next.title}" to leave
+    }
+
     private fun heardLines(now: ZonedDateTime): List<Heard> {
         val clock = DateTimeFormatter.ofPattern("HH:mm")
         val shown = setOf("CONFIRM", "EVENT", "CHANGE", "TASK", "REMINDER", "ASK", "LISTING")
