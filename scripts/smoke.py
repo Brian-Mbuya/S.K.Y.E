@@ -176,18 +176,33 @@ def taps(p: Phone, change: bool) -> None:
     tap on the task and modify or edit however i want"): what a thumb does, each step checked for a crash. With
     [change] (the emulator), a task is renamed and moved to tomorrow on its sheet and the change must show."""
     home(p)
-    # Every page, by its name under the page (the redesign, 2026-10-14): each must open and say what it is.
-    for tab, expect in (("INBOX", r"waiting on you|INBOX"), ("BODY", r"LAST NIGHT|PULSE"), ("TODAY", r"TODAY"), ("WEEK", r"CLASSES|MONEY|WEEK"), ("HOME", r"NEEDS YOU|FOR NOW|NOW|NEXT UP|NOTHING ON")):
-        if not p.tap_text(rf"^{tab}( \d+)?$"):
-            p.failures.append(f"no page tab {tab}")
-            continue
-        time.sleep(2.5)
+    # Every page by swiping (redesign v2: no page names, no INBOX): BODY left of HOME, TODAY and WEEK right. On each, a
+    # swipe up must open the drawer (its search field shows), and a back closes it.
+    def page_check(name: str, expect: str) -> None:
+        time.sleep(2.0)
         shown = [l for l, _ in p.ui()]
         ok = any(re.search(expect, l) for l in shown)
-        print(f"  page     {tab:8} {'ok' if ok else 'MISSING ' + expect} · " + " · ".join(shown[:6])[:150])
+        p.shell("input swipe 540 1700 540 500 250")
+        time.sleep(1.5)
+        drawer = any(re.search(r"Search apps|search apps|MATCHES|Commands", l) for l in [l for l, _ in p.ui()])
+        p.key("KEYCODE_BACK")
+        time.sleep(1.0)
+        print(f"  page     {name:8} {'ok' if ok else 'MISSING ' + expect} · drawer {'opens' if drawer else 'DID NOT OPEN'} · " + " · ".join(shown[:5])[:120])
         if not ok:
-            p.failures.append(f"page {tab} shows none of {expect}: {shown[:8]}")
-        p.crashed(f"page {tab}")
+            p.failures.append(f"page {name} shows none of {expect}: {shown[:8]}")
+        if not drawer:
+            p.failures.append(f"swipe up on {name} did not open the drawer")
+        p.crashed(f"page {name}")
+
+    page_check("HOME", r"NEEDS YOU|FOR NOW|NOW|NEXT UP|NOTHING ON")
+    p.shell("input swipe 100 1200 900 1200 300")
+    page_check("BODY", r"LAST NIGHT|PULSE|BODY")
+    home(p)
+    p.shell("input swipe 900 1200 100 1200 300")
+    page_check("TODAY", r"TODAY")
+    p.shell("input swipe 900 1200 100 1200 300")
+    page_check("WEEK", r"CLASSES|MONEY|WEEK")
+    home(p)
     # Skye's question card: "Later" puts it off a day.
     if any(l == "SKYE ASKS" for l, _ in p.ui()):
         p.tap_text(r"^LATER$")
