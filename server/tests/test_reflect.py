@@ -45,7 +45,10 @@ def test_the_facts_are_lines_the_summary_can_be_checked_against() -> None:
         "- Hillside 16:53–18:21 (1 h 28 min); on the phone: study apps 40 min, social apps 12 min"
         in f
     )
-    assert "- class-day evening (17:00–21:00): 3 h 10 min; on the phone: games 120 min" in f
+    assert (
+        "- class-day evening block (17:00–21:00): 3 h 10 min of it at home; "
+        "on the phone: games 120 min" in f
+    )
     assert (
         "Body: steps 4,902; resting pulse 83 (usual 88); highest pulse 117; slept 6 h 10 min" in f
     )
@@ -100,6 +103,44 @@ def test_a_reason_with_a_made_up_number_is_left_blank_not_the_proposal() -> None
     )
     _, proposals = vouch(r, DAY)
     assert proposals == [{"key": "band:classday|EVENING", "value": "Gaming", "because": ""}]
+
+
+def test_a_block_said_as_a_stay_is_dropped() -> None:
+    # 14 Oct, the P4 on his 13 Oct: "You were at home from 08:00 to 12:00, then 12:00 to 17:00"
+    # while he was at Hillside from 16:53. A block is a span of the clock; the stays are where he
+    # was.
+    r = Reflection(
+        summary=(
+            "You were at home from 17:00 to 21:00. "
+            "You were at Hillside 16:53–18:21. "
+            "You spent 3 h 10 min of the class-day evening block at home."
+        ),
+        proposals=[],
+    )
+    summary, _ = vouch(r, DAY)
+    assert summary == (
+        "You were at Hillside 16:53–18:21. "
+        "You spent 3 h 10 min of the class-day evening block at home."
+    )
+
+
+def test_a_guess_must_rest_on_this_days_facts() -> None:
+    # 14 Oct: a Saturday's digest listed every open question; the P4 filed weekend mornings under
+    # "band:classday|MORNING". Only a place he stayed at, or a home block this day has, may be
+    # guessed.
+    day = DAY.model_copy(update={"open": [*DAY.open, "band:classday|MORNING", "place:LIBRARY"]})
+    r = Reflection(
+        summary="",
+        proposals=[
+            Proposal(key="band:classday|MORNING", value="Studying", because="at home"),
+            Proposal(key="place:LIBRARY", value="Studying", because="usually"),
+            Proposal(key="band:classday|EVENING", value="Gaming", because="games 120 min"),
+        ],
+    )
+    _, proposals = vouch(r, day)
+    assert proposals == [
+        {"key": "band:classday|EVENING", "value": "Gaming", "because": "games 120 min"}
+    ]
 
 
 def test_the_digest_routes_need_his_token(client: TestClient) -> None:

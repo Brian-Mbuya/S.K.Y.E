@@ -153,7 +153,7 @@ object ChatRead {
      * an explicit time only ("4pm", "16:00", "at 4"), never one already gone or more than a week off.
      */
     fun plan(line: MessageReader.Line, units: Set<String>, now: ZonedDateTime): Plan? {
-        if (line.group) return null
+        if (line.group || MessageText.service(line.convoTitle)) return null
         val low = line.text.lowercase(Locale.ROOT)
         if (MessageReader.unitIn(low, units) != null) return null
         if (!(AMPM.containsMatchIn(low) || Regex("""\b\d{1,2}:\d{2}\b""").containsMatchIn(low) || BARE.containsMatchIn(low))) return null

@@ -64,6 +64,7 @@ object Nightly {
         facts: Learner.Facts,
         open: List<String>,
         untilMs: Long? = null,
+        asleep: List<Pair<Long, Long>> = emptyList(),
     ): ReflectIn {
         val from = day.atStartOfDay(zone).toInstant().toEpochMilli()
         val to = untilMs ?: day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -79,7 +80,9 @@ object Nightly {
             Learner.Band.entries.mapNotNull { b ->
                 val a = day.atTime(b.hours.first, 0).atZone(zone).toInstant().toEpochMilli()
                 val z = day.atTime(b.hours.last, 59).atZone(zone).toInstant().toEpochMilli()
-                val parts = home.mapNotNull { s -> (maxOf(s.from, a) to minOf(s.to, z)).takeIf { it.second > it.first } }
+                // Awake at home only (2026-10-14: a Saturday morning "at home 2 h 37 min, little on the phone" was his
+                // sleep until 09:49, and the P4 guessed "Studying").
+                val parts = home.mapNotNull { s -> (maxOf(s.from, a) to minOf(s.to, z)).takeIf { it.second > it.first } }.flatMap { awake(it, asleep) }
                 val minutes = parts.sumOf { it.second - it.first } / 60_000L
                 if (minutes < Learner.BAND_MINUTES) return@mapNotNull null
                 val apps = parts.fold(emptyMap<String, Int>()) { acc, (p, q) -> Learner.focus(marks, p, q).let { f -> (acc.keys + f.keys).associateWith { (acc[it] ?: 0) + (f[it] ?: 0) } } }
@@ -97,10 +100,26 @@ object Nightly {
             usualResting = usualResting,
             peakPulse = pulse.maxOfOrNull { it.second },
             sleepMinutes = sleepMinutes,
-            chats = chats.entries.sortedByDescending { it.value }.take(12).associate { it.key.take(60) to it.value },
+            // People and groups only: JTL's 216 bundle texts on 13 Oct were not a conversation (2026-10-14).
+            chats = chats.entries.filterNot { com.jarvis.app.brain.MessageText.service(it.key) }.sortedByDescending { it.value }.take(12).associate { it.key.take(60) to it.value },
             known = known,
-            open = open.take(12),
+            // Only what this day can speak to: a place he stayed at, a home block of this kind of day (2026-10-14: a
+            // Saturday's home mornings were offered as "band:classday|MORNING" and the P4 took them).
+            open = open.filter { k -> (k.startsWith("place:") && out.any { "place:${it.place}" == k }) || (k.startsWith("band:") && bands.any { "band:${it.key}" == k }) }.take(12),
         )
+    }
+
+    /** [part] less the hours he slept: the pieces of it he was awake for. */
+    internal fun awake(part: Pair<Long, Long>, asleep: List<Pair<Long, Long>>): List<Pair<Long, Long>> =
+        asleep.sortedBy { it.first }.fold(listOf(part)) { pieces, (s, e) ->
+            pieces.flatMap { (a, z) -> listOf(a to minOf(z, s), maxOf(a, e) to z).filter { it.second > it.first } }
+        }
+
+    /** A night as the hours it covered: [SleepNight.date] is the morning it ended, so a bedtime after the wake was the evening before. */
+    internal fun span(n: com.jarvis.app.sensors.SleepNight, zone: ZoneId): Pair<Long, Long> {
+        val wake = n.date.atTime(n.wake).atZone(zone).toInstant().toEpochMilli()
+        val bed = (if (n.bed <= n.wake) n.date else n.date.minusDays(1)).atTime(n.bed).atZone(zone).toInstant().toEpochMilli()
+        return bed to wake
     }
 
     /** Skye's question ids as the Dell's keys: "learn.place.KINGS" → "place:KINGS". */
@@ -193,13 +212,16 @@ object Nightly {
         val bodyLog = com.jarvis.app.sensors.BodyLog
         val steps =
             runCatching { BodySense.steps(bodyLog.watchSteps(app, day), BodySense.phoneHourly(bodyLog.phoneSamples(app), day, zone))?.total }.getOrNull()
-        val night = runCatching { BodySense.nights(bodyLog.nights(app, "watch"), emptyList(), bodyLog.nights(app, "phone")).lastOrNull { it.date == day } }.getOrNull()
+        val nights = runCatching { BodySense.nights(bodyLog.nights(app, "watch"), emptyList(), bodyLog.nights(app, "phone")) }.getOrDefault(emptyList())
+        val night = nights.lastOrNull { it.date == day }
+        // The night that ended this morning and the one that began tonight.
+        val asleep = nights.filter { it.date == day || it.date == day.plusDays(1) }.map { span(it, zone) }
         val chats = runCatching { c.messages.since(from).filter { it.at < untilMs }.groupingBy { it.convoTitle }.eachCount() }.getOrDefault(emptyMap())
         val open = Learner.questions(app).mapNotNull { keyOf(it.id) }
         return digest(
             day, zone, changes, marks, OfferLearning.dayType(day, slots), steps, bodyLog.restingOn(app, day),
             BodySense.median(bodyLog.restingBefore(app, day).takeLast(14)), bodyLog.pulse(app, day), night?.minutes, chats, Learner.facts(app), open,
-            untilMs = untilMs,
+            untilMs = untilMs, asleep = asleep,
         )
     }
 
