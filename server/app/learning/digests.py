@@ -3,8 +3,9 @@
 ``POST /learning/digests`` stores a finished day the phone queued through its outbox, idempotent on
 ``digest_id`` (``digest:YYYY-MM-DD``): a resend of the same day is the same row; a changed day is
 stored again and read again, replacing what was made of it. It never calls a model: the Dell may
-be minutes from being switched off. ``GET /learning/reflections?since=`` gives the phone what the
-backlog job (``reflect.run_backlog``) has read since its last fetch, for it to keep.
+be minutes from being switched off; it moves the backlog run up to two minutes away instead.
+``GET /learning/reflections?since=`` gives the phone what the backlog job
+(``reflect.run_backlog``) has read since its last fetch, for it to keep.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from app.auth.jwt import get_current_user_id
 from app.db import get_session
 from app.learning.reflect import Digest
 from app.models import DayDigest
+from app.scheduling.scheduler import nudge_reflection
 
 router = APIRouter(prefix="/learning", tags=["learning"])
 
@@ -61,6 +63,7 @@ async def put_digest(
             )
         )
         await session.commit()
+        nudge_reflection()
         return {"stored": True, "changed": True}
     if row.payload == payload:
         return {"stored": True, "changed": False}
@@ -69,6 +72,7 @@ async def put_digest(
     row.attempts = 0
     row.error = None
     await session.commit()
+    nudge_reflection()
     return {"stored": True, "changed": True}
 
 
