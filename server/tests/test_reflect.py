@@ -113,14 +113,16 @@ def test_a_block_said_as_a_stay_is_dropped() -> None:
         summary=(
             "You were at home from 17:00 to 21:00. "
             "You were at Hillside 16:53–18:21. "
-            "You spent 3 h 10 min of the class-day evening block at home."
+            "You spent 3 h 10 min of the class-day evening block at home. "
+            "You were home for 3 h 10 min in the class-day evening block (17:00–21:00)."
         ),
         proposals=[],
     )
     summary, _ = vouch(r, DAY)
     assert summary == (
         "You were at Hillside 16:53–18:21. "
-        "You spent 3 h 10 min of the class-day evening block at home."
+        "You spent 3 h 10 min of the class-day evening block at home. "
+        "You were home for 3 h 10 min in the class-day evening block (17:00–21:00)."
     )
 
 
