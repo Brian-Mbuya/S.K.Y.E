@@ -166,6 +166,20 @@ async def _brief_tick(settings: Settings) -> None:
         logger.warning("brief tick failed: %s", exc)
 
 
+def nudge_reflection(delay_s: int = 120) -> None:
+    """A day just arrived: read the backlog in two minutes rather than at the next six-hourly run.
+
+    The Dell is on only some of the time; a day the phone delivers just after start would
+    otherwise wait six hours. Several deliveries in a row move the run once.
+    """
+    job = _scheduler.get_job("reflect_tick") if _scheduler is not None else None
+    if job is None:
+        return
+    at = datetime.now(UTC) + timedelta(seconds=delay_s)
+    if job.next_run_time is None or job.next_run_time > at:
+        job.modify(next_run_time=at)
+
+
 async def start_scheduler(settings: Settings) -> None:
     global _scheduler
     if _scheduler is not None:
