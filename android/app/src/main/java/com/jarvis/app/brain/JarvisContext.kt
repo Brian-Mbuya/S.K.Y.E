@@ -143,6 +143,8 @@ data class JarvisContext(
     val probation: Set<String> = emptySet(),
     /** The forecast the phone last fetched for his town ([com.jarvis.app.ai.WeatherBook]), and when. */
     val weather: com.jarvis.app.ai.Weather? = null,
+    /** This morning's news picked by what his chats talk about ([com.jarvis.app.ai.NewsBrief]), for the brief. */
+    val news: List<com.jarvis.app.ai.NewsBrief.Line> = emptyList(),
 ) {
     /**
      * The workout is over: every exercise ticked or skipped, or the session ended (2026-09-29: all

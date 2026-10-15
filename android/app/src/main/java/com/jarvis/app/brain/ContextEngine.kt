@@ -1,5 +1,6 @@
 package com.jarvis.app.brain
 
+import com.jarvis.app.ai.NewsBrief
 import com.jarvis.app.ai.WeatherBook
 import com.jarvis.app.capture.NotToday
 import android.content.Context
@@ -572,6 +573,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             changes = com.changes, travelHistory = cls.travel, nextClass = cls.nextClass, interventions = emptyList(), watch = WatchState(), nagsEnabled = true,
             coursework = com.coursework, upNow = upNow(sig, now.toInstant().toEpochMilli()),
             weather = runCatching { WeatherBook.cached(appContext) }.getOrNull(),
+            news = runCatching { NewsBrief.today(appContext, now.toLocalDate())?.lines.orEmpty() }.getOrDefault(emptyList()),
         )
 
     // --- phase 6: what Jarvis would say --------------------------------------------------
