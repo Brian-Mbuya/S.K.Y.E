@@ -46,6 +46,34 @@ object ClockAlarms {
             context.startActivity(i)
         }.isSuccess
 
+    /**
+     * Whether the Clock app really holds a wake alarm (Brian's brief, 15 Oct: "dispatching ACTION_SET_ALARM is not the
+     * same as verifying that the Clock app stored and will ring that alarm"). Android tells any app only the NEXT alarm
+     * clock set on the phone, so this can confirm an alarm only when it is the next one:
+     *  - VERIFIED: the next alarm clock is another app's, within a minute of [at];
+     *  - MISSING: the next alarm clock comes after [at], or there is none, or it is Skye's own: the Clock app did not
+     *    store it, so Skye must ring it itself;
+     *  - UNKNOWN: an earlier alarm hides it; checked again later.
+     */
+    enum class Verdict { VERIFIED, MISSING, UNKNOWN }
+
+    fun judge(nextTrigger: Long?, nextIsOurs: Boolean, at: Long): Verdict =
+        when {
+            nextTrigger == null -> Verdict.MISSING
+            nextIsOurs -> if (nextTrigger <= at - 60_000L) Verdict.UNKNOWN else Verdict.MISSING
+            kotlin.math.abs(nextTrigger - at) <= 60_000L -> Verdict.VERIFIED
+            nextTrigger < at -> Verdict.UNKNOWN
+            else -> Verdict.MISSING
+        }
+
+    /** [judge], read off the phone's alarm manager. */
+    fun verify(context: Context, at: Long): Verdict {
+        val am = context.getSystemService(android.app.AlarmManager::class.java) ?: return Verdict.UNKNOWN
+        val next = runCatching { am.nextAlarmClock }.getOrNull()
+        val ours = next?.showIntent?.creatorPackage == context.packageName
+        return judge(next?.triggerTime, ours, at)
+    }
+
     /** The Clock app's own list of alarms. */
     fun show(context: Context): Boolean = runCatching { context.startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
 }

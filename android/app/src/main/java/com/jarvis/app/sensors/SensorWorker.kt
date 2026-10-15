@@ -383,6 +383,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
     /** M-Pesa's daily backfill, the passive extras, pruning, and the watch's health data. */
     private suspend fun housekeeping(container: AppContainer, now: Instant, nowMs: Long) {
+        // His wake alarms: still in the Clock app? If not, Skye rings them (one authority, never both).
+        runCatching { com.jarvis.app.notifications.LocalReminders.checkClock(container, applicationContext, nowMs) }
         val store = container.sensors
         val db = container.database
         // M-Pesa comes from its notifications only (2026-10-14, his answer: the SMS inbox backfill is gone, ADR 0007).
