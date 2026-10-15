@@ -162,7 +162,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     private suspend fun bar(intent: Bar.Intent, context: Context): String {
         val now = ZonedDateTime.now(zone)
         val nowMs = now.toInstant().toEpochMilli()
-        suspend fun wakes() = container.database.reminderDao().upcoming(nowMs).filter { it.kind == "reminder" && (it.title == "Wake up" || WAKE_WORDS.containsMatchIn(it.title)) }.sortedBy { it.fireAt }
+        suspend fun wakes() = container.database.reminderDao().upcoming(nowMs).filter { (it.kind == "reminder" || it.kind == LocalReminders.CLOCK) && (it.title == "Wake up" || WAKE_WORDS.containsMatchIn(it.title)) }.sortedBy { it.fireAt }
         fun at(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(zone)
         return when (intent) {
             is Bar.Intent.SaysPlace -> {
@@ -177,6 +177,10 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 }
             }
             is Bar.Intent.Repeat -> {
+                // A repeating wake alarm is the Clock app's, on its days (2026-10-15).
+                if (intent.wake && com.jarvis.app.control.ClockAlarms.set(context, intent.at, intent.days)) {
+                    return "Alarm set in your Clock app — ${com.jarvis.app.capture.Bar.days(intent.days)} at %02d:%02d.".format(intent.at.hour, intent.at.minute)
+                }
                 val r = com.jarvis.app.notifications.RepeatBook.add(context, intent.title, intent.days, intent.at)
                 com.jarvis.app.notifications.RepeatBook.arm(container, context, now)
                 com.jarvis.app.notifications.RepeatBook.said(r) + ". Say “stop ${intent.title.lowercase()}” to end it."
@@ -190,8 +194,8 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                     com.jarvis.app.notifications.RepeatBook.skip(context, it.title, at(it.fireAt).toLocalDate())
                     LocalReminders.remove(container, context, it)
                 }
-                LocalReminders.add(container, context, old?.title ?: "Wake up", target)
-                (if (old != null) "Alarm moved to " else "Alarm set for ") + whenLabel(target, now) + "."
+                wakeAlarm(context, old?.title ?: "Wake up", target)
+                (if (old != null) "Alarm moved to " else "Alarm set for ") + whenLabel(target, now) + " in your Clock app."
             }
             is Bar.Intent.AlarmOff -> {
                 val hit = wakes().filter { r -> (intent.date == null || at(r.fireAt).toLocalDate() == intent.date) && (intent.at == null || at(r.fireAt).toLocalTime().withSecond(0).withNano(0) == intent.at) }
@@ -206,11 +210,22 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             Bar.Intent.Alarms -> {
                 val list = wakes().take(5).map { "${whenLabel(at(it.fireAt), now)} — ${LocalReminders.displayTitle(it.title)}" }
                 val repeats = com.jarvis.app.notifications.RepeatBook.all(context).map { com.jarvis.app.notifications.RepeatBook.said(it) }
-                if (list.isEmpty() && repeats.isEmpty()) "No alarms set. Say “wake me at 6:30” or “wake me at 6:30 every weekday”."
+                com.jarvis.app.control.ClockAlarms.show(context)
+                if (list.isEmpty() && repeats.isEmpty()) "Your Clock app's alarms are open. Say “wake me at 6:30” or “wake me at 6:30 every weekday”."
                 else (listOf("Alarms:") + list + (if (repeats.isNotEmpty()) listOf("Repeating:") + repeats else emptyList())).joinToString("\n")
             }
             else -> ""
         }
+    }
+
+    /**
+     * His wake alarm, set in the phone's Clock app (2026-10-15: Skye's own did not wake him) and kept as a "clock" row so
+     * his night is planned to it; Skye's own alarm only when the phone has no Clock app that takes it. True when in Clock.
+     */
+    private suspend fun wakeAlarm(context: Context, title: String, at: ZonedDateTime): Boolean {
+        val inClock = com.jarvis.app.control.ClockAlarms.set(context, at.toLocalTime())
+        LocalReminders.add(container, context, title, at, kind = if (inClock) LocalReminders.CLOCK else "reminder")
+        return inClock
     }
 
     /** Do an edit he said in words, and say what was done. */
@@ -450,9 +465,14 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                     val routine = container.sensors.routine.first()
                     val slots = runCatching { container.database.academicDao().slots() }.getOrDefault(emptyList())
                     val fireAt = fireAt(capture, now, routine, slots)
-                    // Armed on the phone first: the alarm clock does not wait for the Dell.
-                    LocalReminders.add(container, context, capture.title, fireAt)
-                    (if (capture.title == "Wake up") "Alarm set — " else "Reminder set — ") + whenLabel(fireAt, now)
+                    // Armed on the phone first: the alarm clock does not wait for the Dell. A wake alarm is the Clock app's.
+                    if (capture.title == "Wake up") {
+                        val inClock = wakeAlarm(context, capture.title, fireAt)
+                        "Alarm set — " + whenLabel(fireAt, now) + if (inClock) " in your Clock app" else ""
+                    } else {
+                        LocalReminders.add(container, context, capture.title, fireAt)
+                        "Reminder set — " + whenLabel(fireAt, now)
+                    }
                 }
                 capture.kind == CaptureKind.REMOVE -> return remove(capture, context)
                 else -> {

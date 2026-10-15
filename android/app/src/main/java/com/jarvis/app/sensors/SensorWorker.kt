@@ -672,7 +672,15 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val owed = result.intervention.speaks && !result.notify && com.jarvis.app.brain.Deliveries.owed(db.eventDao().about(intervention.id), intervention.status)
         val delivery =
             com.jarvis.app.brain.Deliveries.decide(result, owed) { policy.weigh(com.jarvis.app.brain.Deliveries.proposal(result.intervention, ctx.assessment)) }
-        if (delivery.notify) {
+        // The morning brief is shown once, the first tick he is up (2026-10-15, Brian: "not even a morning brief"): it
+        // was a quiet card the attention policy could hold all morning. Never in class, never while he sleeps.
+        val briefDay = ctx.now.toLocalDate().toString()
+        val briefPrefs = applicationContext.getSharedPreferences("skye_brief", android.content.Context.MODE_PRIVATE)
+        val brief =
+            intervention.type == com.jarvis.app.brain.Intervention.TYPE_BRIEF && !inClass &&
+                ctx.assessment.sleep.value == com.jarvis.app.brain.SleepState.AWAKE && !briefPrefs.getBoolean(briefDay, false)
+        if (brief) briefPrefs.edit().putBoolean(briefDay, true).apply()
+        if (delivery.notify || brief) {
             // In class the phone stays silent and the wrist carries it (2026-09-25).
             InterventionNotifier.show(applicationContext, result.intervention, quiet = inClass)
             runCatching {

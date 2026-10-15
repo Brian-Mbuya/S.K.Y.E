@@ -714,7 +714,7 @@ object RoutinePlanner {
     /** His own wake alarms by day — the earliest morning one each day (a 14:00 "wake up" is a nap, not a morning). */
     fun wakeAlarms(reminders: List<ReminderEventEntity>, zone: ZoneId): Map<LocalDate, LocalTime> =
         reminders
-            .filter { it.kind == "reminder" && WAKE_WORDS.containsMatchIn(it.title) }
+            .filter { (it.kind == "reminder" || it.kind == "clock") && WAKE_WORDS.containsMatchIn(it.title) }
             .map { java.time.Instant.ofEpochMilli(it.fireAt).atZone(zone) }
             .filter { it.toLocalTime() in LocalTime.of(3, 0)..LocalTime.of(12, 0) }
             .groupBy({ it.toLocalDate() }, { it.toLocalTime() })

@@ -158,7 +158,12 @@ private fun Header(state: HomeUiState, onOpenSettings: () -> Unit, onClock: () -
                     Text(" ${b.pct}%${if (b.charging) "+" else ""}", style = Hud.mono(15.sp, if (low) Hud.Red else if (b.charging) Hud.Teal else Hud.Muted))
                 }
             }
-            if (state.body.temp.isNotBlank()) Text("☀ ${state.body.temp}", style = Hud.mono(15.sp, Hud.Muted))
+            if (state.body.temp.isNotBlank()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    WeatherGlyph(state.body.skyKind, rain = state.body.rainToday != null)
+                    Text(" ${state.body.temp}", style = Hud.mono(15.sp, Hud.Muted))
+                }
+            }
             // Whether the Dell is up (redesign v2): read from sync results, never a ping (data/sync/Reachability).
             val (link, tint) = com.jarvis.app.ui.linkState(state)
             Row(Modifier.heightIn(min = 28.dp).clickable { onOpenSettings() }, verticalAlignment = Alignment.CenterVertically) {
@@ -167,6 +172,61 @@ private fun Header(state: HomeUiState, onOpenSettings: () -> Unit, onClock: () -
             }
             Box(Modifier.size(40.dp).clip(CircleShape).clickable { onOpenSettings() }, contentAlignment = Alignment.Center) {
                 Icon(JarvisIcons.Settings, contentDescription = "Settings", tint = Hud.Faint, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+/**
+ * The sky as it is (2026-10-15, Brian: "make it actually show what's happening"): a sun, a sun behind a cloud, a cloud,
+ * fog, rain falling, a storm; drops under a dry sky when rain is likely later today.
+ */
+@Composable
+private fun WeatherGlyph(kind: String, rain: Boolean) {
+    Canvas(Modifier.size(18.dp)) {
+        val w = size.width
+        val stroke = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round)
+        val sun = Hud.Amber
+        val cloud = Hud.Muted
+        fun drawSun(c: Offset, r: Float) {
+            drawCircle(sun, r, c, style = stroke)
+            for (i in 0 until 8) {
+                val a = Math.toRadians(i * 45.0)
+                drawLine(sun, Offset(c.x + (r * 1.45f * cos(a)).toFloat(), c.y + (r * 1.45f * sin(a)).toFloat()), Offset(c.x + (r * 1.9f * cos(a)).toFloat(), c.y + (r * 1.9f * sin(a)).toFloat()), 1.4.dp.toPx(), StrokeCap.Round)
+            }
+        }
+        fun drawCloud(top: Float) {
+            drawCircle(cloud, w * 0.2f, Offset(w * 0.38f, top + w * 0.22f), style = stroke)
+            drawCircle(cloud, w * 0.16f, Offset(w * 0.64f, top + w * 0.28f), style = stroke)
+            drawLine(cloud, Offset(w * 0.18f, top + w * 0.44f), Offset(w * 0.82f, top + w * 0.44f), 1.5.dp.toPx(), StrokeCap.Round)
+        }
+        fun drawDrops(top: Float, tint: Color) {
+            listOf(0.32f, 0.52f, 0.72f).forEach { x -> drawLine(tint, Offset(w * x, top), Offset(w * (x - 0.06f), top + w * 0.2f), 1.4.dp.toPx(), StrokeCap.Round) }
+        }
+        when (kind) {
+            "sun", "" -> {
+                drawSun(Offset(w / 2, if (rain) w * 0.36f else w / 2), w * 0.2f)
+                if (rain) drawDrops(w * 0.76f, Hud.Blue)
+            }
+            "partly" -> {
+                drawSun(Offset(w * 0.34f, w * 0.3f), w * 0.14f)
+                drawCloud(w * 0.3f)
+                if (rain) drawDrops(w * 0.82f, Hud.Blue)
+            }
+            "fog" -> listOf(0.35f, 0.55f, 0.75f).forEach { y -> drawLine(cloud, Offset(w * 0.15f, w * y), Offset(w * 0.85f, w * y), 1.5.dp.toPx(), StrokeCap.Round) }
+            "rain" -> {
+                drawCloud(0f)
+                drawDrops(w * 0.62f, Hud.Blue)
+            }
+            "storm" -> {
+                drawCloud(0f)
+                drawLine(Hud.Amber, Offset(w * 0.55f, w * 0.55f), Offset(w * 0.42f, w * 0.75f), 1.6.dp.toPx(), StrokeCap.Round)
+                drawLine(Hud.Amber, Offset(w * 0.42f, w * 0.75f), Offset(w * 0.6f, w * 0.75f), 1.6.dp.toPx(), StrokeCap.Round)
+                drawLine(Hud.Amber, Offset(w * 0.6f, w * 0.75f), Offset(w * 0.48f, w * 0.97f), 1.6.dp.toPx(), StrokeCap.Round)
+            }
+            else -> {
+                drawCloud(w * 0.12f)
+                if (rain) drawDrops(w * 0.72f, Hud.Blue)
             }
         }
     }
