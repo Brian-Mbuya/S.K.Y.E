@@ -1455,6 +1455,36 @@ class KnowledgeRecord(Base):
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class PhoneReading(Base):
+    """A line the phone's small model labelled, sent for the P4 to check (15 Oct, Brian: "the p4
+    becomes the teacher for the local model"). The P4 reads it again with the Dell's own checked
+    reader; where the two disagree and the Dell's reading is backed by the line, it is a lesson the
+    phone fetches and uses as an example. The phone model's weights are never retrained."""
+
+    __tablename__ = "phone_readings"
+    __table_args__ = (UniqueConstraint("user_id", "line_id", name="uq_phone_reading_line"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    line_id: Mapped[str] = mapped_column(String(40))
+    conversation: Mapped[str] = mapped_column(String(120))
+    is_group: Mapped[bool] = mapped_column(Boolean, default=True)
+    sender: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    text: Mapped[str] = mapped_column(String(1200))
+    said_at: Mapped[str] = mapped_column(String(40))
+    phone_kind: Mapped[str] = mapped_column(String(16))
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    teacher_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    teacher_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    lesson: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class WeekReflection(Base):
     """A week of his days read together on Sunday evening (Brief v2, milestone 3): one row per week
     so a Dell that was off on Sunday catches it up once, and a week with nothing to ask is still
