@@ -71,9 +71,13 @@ function Restart-Ollama {
         # The P4 over Vulkan; CUDA off (its probe hangs or fails on this driver); his models and keep-alive.
         $env:OLLAMA_VULKAN = "1"
         $env:CUDA_VISIBLE_DEVICES = "-1"
-        # His models live on C: (the 4B instruct and the 8B were pulled there on 10-10; B: has older copies).
-        $env:OLLAMA_MODELS = "C:\JarvisAI\models"
+        # His models live on B: (10-15: C: had lost the 4B instruct and the 8B; B: holds every model he uses).
+        $env:OLLAMA_MODELS = "B:\JarvisAI\models"
         if (-not $env:OLLAMA_KEEP_ALIVE) { $env:OLLAMA_KEEP_ALIVE = "24h" }
+        # One model on the card at a time (10-15: the 8B loaded beside the resident 4B overran the P4's 7.7 GB and the
+        # Dell blue-screened twice, VIDEO_MEMORY_MANAGEMENT_INTERNAL 0x10E). Ollama unloads one before loading another.
+        $env:OLLAMA_MAX_LOADED_MODELS = "1"
+        $env:OLLAMA_NUM_PARALLEL = "1"
         $env:OLLAMA_HOST = "127.0.0.1:11434"
         Start-Process -FilePath $Server -ArgumentList "serve" -WindowStyle Hidden `
             -RedirectStandardError (Join-Path $Dir "ollama-server.log") -RedirectStandardOutput (Join-Path $Dir "ollama-server.out")
