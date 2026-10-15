@@ -90,6 +90,9 @@ object EventType {
     /** A message was read and given a kind (refId is the message id). */
     const val MESSAGE_READ = "MessageRead"
 
+    /** A message could not be read (refId is the message id; context: the app, the stage, the error class). */
+    const val MESSAGE_FAILED = "MessageFailed"
+
     // Self-healing (brain/Watchdog.kt): refId is the RecoveryAction, context names the check.
     const val RECOVERY_ATTEMPTED = "RecoveryAttempted"
     const val RECOVERY_VERIFIED = "RecoveryVerified"

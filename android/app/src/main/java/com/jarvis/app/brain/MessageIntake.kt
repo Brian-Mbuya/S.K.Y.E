@@ -86,7 +86,10 @@ object MessageIntake {
         val line = MessageReader.line(title, text, stamp ?: nowMs, conversationTitle, isGroup, sender)
         val memory = container.messages
         val id = MessageMemory.idOf(line.convo, line.sender, line.text, stamp)
-        if (!pasted && memory.byId(id) != null) return Result(emptyList(), emptyList())
+        // Read once; a line that failed before is read again (15 Oct brief: no message disappears silently).
+        val before = if (pasted) null else memory.byId(id)
+        if (before != null && before.kind != FAILED) return Result(emptyList(), emptyList())
+        if (before != null) memory.remove(id)
         if (!pasted && MessageReader.isNoise(line)) {
             memory.add(heard(id, line, MessageReader.Kind.NOISE, "").copy(pkg = pkg), nowMs)
             return Result(emptyList(), emptyList())
@@ -257,6 +260,57 @@ object MessageIntake {
         }
         if (notes.isNotEmpty()) Log.i(TAG, "read: ${notes.joinToString(" · ")}")
         return Result(done, notes)
+    }
+
+    /** A line whose reading threw: kept with the reason, shown in the dump, read again on the next tick (at most [TRIES]). */
+    const val FAILED = "FAILED"
+    private const val TRIES = 3
+
+    /**
+     * Intake with an outcome every time (15 Oct brief: "every eligible incoming message must reach a durable, traceable
+     * outcome"): read, or kept as FAILED with the stage and error class, logged without its words. Never throws.
+     */
+    suspend fun handleSafely(
+        app: JarvisApp,
+        title: String,
+        text: String,
+        conversationTitle: String? = null,
+        isGroup: Boolean? = null,
+        sender: String? = null,
+        stamp: Long? = null,
+        pkg: String? = null,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val line = MessageReader.line(title, text, stamp ?: nowMs, conversationTitle, isGroup, sender)
+        val id = MessageMemory.idOf(line.convo, line.sender, line.text, stamp)
+        return try {
+            handle(app, title, text, nowMs = nowMs, conversationTitle = conversationTitle, isGroup = isGroup, sender = sender, stamp = stamp, pkg = pkg)
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            val tries = (app.container.messages.byId(id)?.phoneTries ?: 0) + 1
+            Log.w(TAG, "message $id from $pkg failed at intake (try $tries): ${e.javaClass.simpleName}")
+            runCatching {
+                app.container.messages.remove(id)
+                app.container.messages.add(
+                    heard(id, line, MessageReader.Kind.FYI, "Not read: ${e.javaClass.simpleName}").copy(kind = if (tries >= TRIES) "FAILED_FINAL" else FAILED, pkg = pkg, phoneTries = tries),
+                    nowMs,
+                )
+                EventLog.record(app.container.database, EventType.MESSAGE_FAILED, id, mapOf("pkg" to pkg, "stage" to "intake", "error" to e.javaClass.simpleName, "try" to tries), at = nowMs)
+            }
+            false
+        }
+    }
+
+    /** The lines that failed, read again; returns how many were read this time. */
+    suspend fun retryFailed(app: JarvisApp, nowMs: Long = System.currentTimeMillis()): Int {
+        val failed = runCatching { app.container.messages.since(nowMs - 3 * 24 * 60 * 60_000L) }.getOrDefault(emptyList()).filter { it.kind == FAILED }
+        var read = 0
+        for (m in failed) {
+            if (handleSafely(app, m.convoTitle, m.text, conversationTitle = m.convoTitle, isGroup = m.group, sender = m.sender, stamp = m.at, pkg = m.pkg, nowMs = nowMs)) read++
+        }
+        return read
     }
 
     private fun heard(id: String, line: MessageReader.Line, kind: MessageReader.Kind, summary: String, ref: String? = null) =
