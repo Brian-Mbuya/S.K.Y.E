@@ -86,6 +86,8 @@ class AppContainer(context: Context) {
     /** The silent brain's jobs (dual brain M2, 2026-10-09): what to think about in the background, and how it ended. */
     /** His answers to model readings, as labels for a better phone model (dual brain M4); never leaves the phone. */
     val labels = com.jarvis.app.ai.LabelBook(java.io.File(context.applicationContext.filesDir, "labels.json"))
+    /** What the P4 taught the phone's model (2026-10-15). */
+    val lessons = com.jarvis.app.ai.LessonBook(java.io.File(context.applicationContext.filesDir, "lessons.json"))
     val jobs = com.jarvis.app.cognition.JobStore(java.io.File(context.applicationContext.filesDir, "cognition_jobs.json"))
 
     /** The moment the worker last decided, so an open screen re-renders at once. */

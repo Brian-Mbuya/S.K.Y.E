@@ -493,6 +493,29 @@ data class RecordOut(
     @SerialName("review_at") val reviewAt: String,
 )
 
+/** A line the phone's model read, for the P4 to check (2026-10-15, the teacher). Idempotent on [lineId]. */
+@Serializable
+data class PhoneReadingIn(
+    @SerialName("line_id") val lineId: String,
+    val conversation: String,
+    val group: Boolean,
+    val sender: String? = null,
+    val text: String,
+    val at: String,
+    val kind: String,
+)
+
+/** A line the P4 read otherwise than the phone's model did: [kind] is the right one. */
+@Serializable
+data class LessonOut(
+    @SerialName("line_id") val lineId: String,
+    val conversation: String = "",
+    val text: String,
+    @SerialName("phone_kind") val phoneKind: String,
+    val kind: String,
+    @SerialName("checked_at") val checkedAt: String,
+)
+
 /** His answer to Skye's question on [key], for the Dell's records. */
 @Serializable
 data class RecordAnswer(val key: String, val value: String)

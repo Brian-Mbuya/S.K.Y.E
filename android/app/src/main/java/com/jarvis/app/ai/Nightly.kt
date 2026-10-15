@@ -250,6 +250,11 @@ object Nightly {
             }
             records.pruneBefore(now - KEEP_DAYS * 86_400_000L)
         }
+        // The teacher's corrections of the phone's model (2026-10-15), since the newest the phone keeps.
+        runCatching {
+            val got = c.api(c.settings.baseUrl.first()).lessons("Bearer $token", c.lessons.since())
+            c.lessons.add(got.map { l -> LessonBook.Lesson(l.lineId, l.conversation, l.text, l.phoneKind, l.kind, l.checkedAt) })
+        }
         load(app)
         return true
     }

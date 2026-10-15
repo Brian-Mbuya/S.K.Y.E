@@ -64,10 +64,11 @@ object MessageMind {
         if (!c.brainModel.present) return null
         val m = c.messages.byId(id)?.takeIf { it.kind == MessageReader.Kind.FYI.name && it.via == "rules" && ReadState.phoneMayRead(it, nowMs) } ?: return null
         val slots = runCatching { c.database.academicDao().slots() }.getOrDefault(emptyList())
+        val lessons = runCatching { c.lessons.all() }.getOrDefault(emptyList())
         // The try is counted before the model runs: a crash or a kill mid-read still uses one up.
         c.messages.update(m.id) { ReadState.phoneTrying(it) }
         val before = c.messages.conversation(m.convo, m.at - 12 * 60 * 60_000L).lastOrNull { it.at < m.at }
-        val out = runCatching { read(c.brainModel, m, before, slots) }.onFailure { Log.w(TAG, "model read failed for ${m.id}", it) }.getOrNull()
+        val out = runCatching { read(c.brainModel, m, before, slots, lessons = lessons) }.onFailure { Log.w(TAG, "model read failed for ${m.id}", it) }.getOrNull()
         if (out == null) {
             c.messages.update(m.id) { ReadState.phoneAnswered(it, read = false) }
             Log.i(TAG, "no reading for ${m.id} (try ${m.phoneTries + 1} of ${ReadState.PHONE_TRIES})")
@@ -75,18 +76,28 @@ object MessageMind {
         }
         runCatching { MessageIntake.applyModel(app, m, out, by = "Skye on the phone", readBy = MessageIntake.READ_BY_PHONE) }
         c.messages.update(m.id) { ReadState.phoneAnswered(it, read = true) }
+        // For the P4 to check (2026-10-15, the teacher): the line and the phone's kind, only while he lets the Dell
+        // read his messages (Settings → Privacy) — the same line the Dell's own reader would have been given.
+        if (com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) runCatching { c.outbox.queuePhoneReading(toTeacher(m, out.kind)) }
         Log.i(TAG, "read ${m.id}: ${out.kind} (${out.confidence})")
         return true
     }
 
-    /** [m] read: the model's label, the rest from the rules. Null when the model gave no label. */
-    suspend fun read(model: OnPhoneModel, m: HeardMessage, before: HeardMessage?, slots: List<CachedSlot>, zone: ZoneId = ZoneId.systemDefault()): UnderstandOut? {
+    /**
+     * [m] read: the model's label, the rest from the rules. Null when the model gave no label. [lessons] are what the P4
+     * taught ([LessonBook]): a line it already corrected is read its way with no model, and the nearest ones are
+     * examples in the model's instructions.
+     */
+    suspend fun read(model: OnPhoneModel, m: HeardMessage, before: HeardMessage?, slots: List<CachedSlot>, zone: ZoneId = ZoneId.systemDefault(), lessons: List<LessonBook.Lesson> = emptyList()): UnderstandOut? {
         // The rules narrow the choice first (2026-10-08): out of all eight a 0.6B model picked "event" for half of
         // what it saw; out of the two to four a line's shape allows, it only has to tell those apart.
         val choice = candidates(m, slots)
         if (choice.size == 1) return reading(choice.single(), m, slots, zone)
+        // The same line again (a repost, a forward): the teacher's answer, prepared, no model.
+        LessonBook.same(lessons, m.text)?.let { return reading(it.kind, m, slots, zone) }
+        val taught = LessonBook.nearest(lessons, m.text, choice)
         val raw =
-            model.converse(ConversationConfig(systemInstruction = Contents.of(system(choice)), samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0, seed = 1))) { convo ->
+            model.converse(ConversationConfig(systemInstruction = Contents.of(system(choice, taught)), samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0, seed = 1))) { convo ->
                 convo.sendMessage(prompt(m, before), mapOf<String, Any>("enable_thinking" to false)).contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
             }
         val label = label(raw)?.takeIf { it in choice } ?: return null
@@ -157,11 +168,27 @@ object MessageMind {
             "😂😂 that was wild" to "noise",
         )
 
-    /** The instructions for [choice]: only its labels, their meanings, and examples of them. */
-    fun system(choice: List<String>): String =
+    /**
+     * The instructions for [choice]: only its labels, their meanings, and examples of them — the fixed ones, then
+     * [taught], lines like this one the P4 corrected (2026-10-15), last so they sit nearest the line.
+     */
+    fun system(choice: List<String>, taught: List<LessonBook.Lesson> = emptyList()): String =
         "You label one chat message for Brian, a university student. Answer with ONE word from: ${choice.joinToString(", ")}.\n" +
             choice.joinToString(" ") { "${it} = ${MEANING[it]}." } + "\nExamples:\n" +
-            EXAMPLES.filter { it.second in choice }.joinToString("\n") { (t, l) -> "\"$t\" -> $l" }
+            (EXAMPLES.filter { it.second in choice } + taught.map { it.text.replace('\n', ' ').replace('"', '\'').take(140) to it.kind })
+                .joinToString("\n") { (t, l) -> "\"$t\" -> $l" }
+
+    /** The phone's reading of [m], for the P4 to check (the Dell's limits: 120, 80 and 1200 characters). */
+    fun toTeacher(m: HeardMessage, kind: String, zone: ZoneId = ZoneId.systemDefault()): com.jarvis.app.data.remote.PhoneReadingIn =
+        com.jarvis.app.data.remote.PhoneReadingIn(
+            lineId = m.id.take(40),
+            conversation = m.convoTitle.take(120),
+            group = m.group,
+            sender = m.sender?.take(80),
+            text = m.text.take(1200),
+            at = Instant.ofEpochMilli(m.at).atZone(zone).toOffsetDateTime().toString(),
+            kind = kind.take(16),
+        )
 
     fun prompt(m: HeardMessage, before: HeardMessage?): String =
         buildString {
