@@ -34,7 +34,8 @@ object Cognition {
     fun conditions(context: Context, ctx: JarvisContext, nowMs: Long): Conditions {
         val thermal =
             if (Build.VERSION.SDK_INT >= 29) runCatching { (context.getSystemService(Context.POWER_SERVICE) as PowerManager).currentThermalStatus }.getOrNull() else null
-        return Conditions(nowMs, ctx.battery?.pct, ctx.battery?.charging == true, thermal, ctx.attention.value)
+        val present = runCatching { (context.applicationContext as com.jarvis.app.JarvisApp).container.brainModel.present }.getOrDefault(true)
+        return Conditions(nowMs, ctx.battery?.pct, ctx.battery?.charging == true, thermal, ctx.attention.value, modelPresent = present)
     }
 
     /** One tick: queue what is new, run what may run. Returns how many jobs ended this tick. */

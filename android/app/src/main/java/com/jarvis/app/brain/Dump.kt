@@ -137,7 +137,10 @@ object Dump {
         safe(out, "ledger") { db.ledgerDao().since(nowMs - 3 * 24 * 60 * 60_000L) }?.takeLast(15)?.forEach { out.println("  ${t(it.at)} $it") }
 
         section("BACKGROUND THINKING")
-        safe(out, "jobs") { c.jobs.all() }?.takeLast(12)?.forEach { out.println("  job ${it.id.take(48)} ${it.state} tries=${it.tries}") }
+        // The phone's model: there or not, where it ran; each job with why it has or has not run (15 Oct brief).
+        out.println("  model file " + (if (c.brainModel.present) "present (${c.brainModel.file.length() / 1_000_000} MB)" else "MISSING: model jobs wait, never fail") + (c.brainModel.backend?.let { " · loaded on $it" } ?: " · not loaded now"))
+        val conditions = safe(out, "conditions") { com.jarvis.app.cognition.Cognition.conditions(c.appContext, ctx, nowMs) }
+        safe(out, "jobs") { c.jobs.all() }?.takeLast(12)?.forEach { out.println("  job ${it.id.take(48)} tries=${it.tries} · " + (conditions?.let { k -> com.jarvis.app.cognition.Queue.why(it, k) } ?: it.state)) }
         safe(out, "labels") { c.labels.labels() }?.let { out.println("  labels ${it.size} (accepted ${it.count { l -> l.accepted }})") }
         safe(out, "heard") { c.messages.since(nowMs - 24 * 60 * 60_000L) }?.filter { it.kind != "NOISE" }?.takeLast(25)
             ?.forEach { out.println("  heard ${t(it.at)} [${it.kind}/${it.via}] dell=${it.dellOutcome} phone=${it.phoneOutcome} ${it.summary.take(110)}") }
