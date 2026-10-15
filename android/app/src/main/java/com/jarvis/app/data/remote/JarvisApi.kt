@@ -201,6 +201,20 @@ interface JarvisApi {
         @retrofit2.http.Query("since") since: String? = null,
     ): List<RecordOut>
 
+    /** The phone model's readings, for the P4 to check (the teacher, 2026-10-15). Idempotent on each line's id. */
+    @POST("learning/phone-readings")
+    suspend fun putPhoneReadings(
+        @Header("Authorization") auth: String,
+        @Body body: List<PhoneReadingIn>,
+    ): kotlinx.serialization.json.JsonObject
+
+    /** The P4's corrections of the phone model checked since [since] (ISO), oldest first. */
+    @GET("learning/lessons")
+    suspend fun lessons(
+        @Header("Authorization") auth: String,
+        @retrofit2.http.Query("since") since: String? = null,
+    ): List<LessonOut>
+
     /** His answer to a question the P4 guessed on: confirms or rejects its records. Idempotent. */
     @POST("learning/records/answer")
     suspend fun answerRecord(

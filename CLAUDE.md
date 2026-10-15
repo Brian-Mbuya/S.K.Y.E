@@ -441,6 +441,14 @@ re-litigate them:
     needs his hand on the phone, not a lit screen.
   - **A failed release build stages nothing.** `stage-android-release.sh` had signed the previous
     APK under the new version name.
+- **The P4 teaches the phone's model (2026-10-15).** Brian: "the p4 becomes the teacher for the local model".
+  The phone's reading of a line (the line and its kind) goes to the Dell through the outbox
+  (`POST /learning/phone-readings`), only while Settings → Privacy lets the Dell read his messages. This
+  narrows M4's "a phone model's labels stay on the phone" for readings only; his Accept/Ignore on them still
+  stays. On the reflection tick, while the card is cool, `app/learning/teacher.py` reads each line again
+  with `understand()`; a backed reading (≥ 0.4) of another kind is a lesson. The phone keeps lessons in
+  `ai/LessonBook` (a JSON file): the same line again is read the teacher's way with no model, and the
+  nearest three are examples in `MessageMind.system`. No weights are retrained.
 - **Message rules are tuned on his real notifications, replayed (2026-10-08).** Export the Dell's
   `context_events` (source notifications) to a file OUTSIDE the repo and run
   `JARVIS_CORPUS=<file> JARVIS_CORPUS_OUT=<tsv> ./gradlew testDebugUnitTest --tests '*CorpusReplayTest'`;

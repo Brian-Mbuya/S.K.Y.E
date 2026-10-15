@@ -13,6 +13,7 @@ import com.jarvis.app.data.remote.TaskEdit
 import com.jarvis.app.data.remote.DigestIn
 import com.jarvis.app.data.remote.TaskEditOp
 import com.jarvis.app.data.remote.RecordAnswer
+import com.jarvis.app.data.remote.PhoneReadingIn
 import java.util.UUID
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -150,6 +151,18 @@ class Outbox(
                 eventId = UUID.randomUUID().toString(),
                 type = TYPE_RECORD_ANSWER,
                 payload = json.encodeToString(RecordAnswer.serializer(), answer),
+                createdAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    /** A line the phone's model read, for the P4 to check (the teacher, 2026-10-15). The Dell keeps each line once. */
+    suspend fun queuePhoneReading(reading: PhoneReadingIn) {
+        dao.enqueue(
+            OutboxEvent(
+                eventId = UUID.randomUUID().toString(),
+                type = TYPE_PHONE_READING,
+                payload = json.encodeToString(PhoneReadingIn.serializer(), reading),
                 createdAt = System.currentTimeMillis(),
             )
         )
@@ -340,6 +353,10 @@ class Outbox(
                 api.answerRecord(auth, json.decodeFromString(RecordAnswer.serializer(), event.payload))
                 Delivery.ACCEPTED
             }
+            TYPE_PHONE_READING -> {
+                api.putPhoneReadings(auth, listOf(json.decodeFromString(PhoneReadingIn.serializer(), event.payload)))
+                Delivery.ACCEPTED
+            }
             TYPE_TASK_EDIT -> {
                 val op = json.decodeFromString(TaskEditOp.serializer(), event.payload)
                 // Made on this phone and not numbered yet: the create went first, so find it by its old title.
@@ -376,8 +393,9 @@ class Outbox(
         private const val TYPE_TASK_EDIT = "task_edit"
         private const val TYPE_DIGEST = "digest"
         private const val TYPE_RECORD_ANSWER = "record_answer"
+        private const val TYPE_PHONE_READING = "phone_reading"
         private const val CONTEXT_BATCH = 50
-        private val KNOWN = setOf(TYPE_REMINDER_CREATE, TYPE_REMINDER_DELETE, TYPE_TASK_CREATE, TYPE_TASK_COMPLETE, TYPE_ASSESSMENT_CREATE, TYPE_CONTEXT_EVENT, TYPE_TASK_SKIP, TYPE_TASK_DELETE, TYPE_TASK_EDIT, TYPE_DIGEST, TYPE_RECORD_ANSWER)
+        private val KNOWN = setOf(TYPE_REMINDER_CREATE, TYPE_REMINDER_DELETE, TYPE_TASK_CREATE, TYPE_TASK_COMPLETE, TYPE_ASSESSMENT_CREATE, TYPE_CONTEXT_EVENT, TYPE_TASK_SKIP, TYPE_TASK_DELETE, TYPE_TASK_EDIT, TYPE_DIGEST, TYPE_RECORD_ANSWER, TYPE_PHONE_READING)
 
         /**
          * What an HTTP status means for a queued write (2026-10-07). 401/403 is the token —
