@@ -290,6 +290,10 @@ data class Body(
     /** "23°" and "drizzle · rain 84% · 3 h", for a tile that does not cut the word off. */
     val temp: String = "",
     val sky: String = "",
+    /** What the sky is doing now, for the icon (2026-10-15, Brian: "make it actually show what's happening"). */
+    val skyKind: String = "",
+    /** The chance of rain today, when it is worth a drop on the icon. */
+    val rainToday: Int? = null,
 )
 
 /** The week in one line ("Classes 9/10 · Gym 2/3 · …"), the review a tap under it, and the week ahead. */
@@ -521,6 +525,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             watchSeen = ctx.watch.lastSeenAt?.takeIf { !container.watch.linked }?.let { "seen " + java.time.Instant.ofEpochMilli(it).atZone(ctx.now.zone).format(clock) }.orEmpty(),
             temp = weather?.nowC?.let { "${it.toInt()}°" }.orEmpty(),
             sky = listOfNotNull(weather?.now, weather?.rainNext3h?.takeIf { it >= 30 }?.let { "rain $it% · 3 h" }).joinToString(" · "),
+            skyKind = com.jarvis.app.ai.WeatherBook.kind(weather?.now),
+            rainToday = listOfNotNull(weather?.rainToday, weather?.rainNext3h).maxOrNull()?.takeIf { it >= 40 },
             tonight = sleep?.let { s -> s.start.format(DateTimeFormatter.ofPattern("HH:mm")) + (s.end?.let { " → " + it.format(DateTimeFormatter.ofPattern("HH:mm")) } ?: "") }.orEmpty(),
             watchLinked = container.watch.linked,
             watchBattery = ctx.watch.batteryPct,

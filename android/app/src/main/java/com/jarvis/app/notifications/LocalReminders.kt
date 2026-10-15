@@ -32,14 +32,15 @@ object LocalReminders {
     fun displayTitle(title: String): String = com.jarvis.app.brain.Links.strip(title).replace(Regex("""\s+at\s+\d{1,2}:\d{2}$"""), "")
 
     /** Arm [title] at [fireAt] on this phone and queue it for the Dell. Returns the armed row. */
-    suspend fun add(container: AppContainer, context: Context, title: String, fireAt: ZonedDateTime): ReminderEventEntity {
+    suspend fun add(container: AppContainer, context: Context, title: String, fireAt: ZonedDateTime, kind: String = "reminder"): ReminderEventEntity {
         val eventId = UUID.randomUUID().toString()
         val id = ReminderDao.LOCAL_PREFIX + eventId
         val row =
             ReminderEventEntity(
                 id = id,
                 alarmId = id.hashCode(),
-                kind = "reminder",
+                // "clock": his wake alarm, set in the Clock app, which rings it; kept here so his night is planned to it.
+                kind = kind,
                 channel = NotificationChannels.REMINDERS,
                 fireAt = fireAt.toInstant().toEpochMilli(),
                 title = title.take(80),
@@ -48,6 +49,10 @@ object LocalReminders {
                 deepLink = "jarvis://today",
             )
         container.database.reminderDao().upsert(listOf(row))
+        if (kind == CLOCK) {
+            EventLog.record(container.database, EventType.REMINDER_CREATED, id, mapOf("title" to row.title, "fireAt" to row.fireAt, "in" to "clock"))
+            return row
+        }
         ReminderScheduler(context).schedule(row)
         container.outbox.queueReminder(title, fireAt.toOffsetDateTime().toString(), fireAt.zone.id, eventId)
         EventLog.record(container.database, EventType.REMINDER_CREATED, id, mapOf("title" to row.title, "fireAt" to row.fireAt))
@@ -60,7 +65,11 @@ object LocalReminders {
      * cached as one row per occurrence, all sharing the server's id; they go
      * together, and the Dell is told once.
      */
+    /** A wake alarm the Clock app rings ([com.jarvis.app.control.ClockAlarms]); Skye only keeps its time. */
+    const val CLOCK = "clock"
+
     suspend fun remove(container: AppContainer, context: Context, row: ReminderEventEntity) {
+        if (row.kind == CLOCK) com.jarvis.app.control.ClockAlarms.dismiss(context, java.time.Instant.ofEpochMilli(row.fireAt).atZone(java.time.ZoneId.systemDefault()).toLocalTime())
         val dao = container.database.reminderDao()
         val scheduler = ReminderScheduler(context)
         val (serverId, eventId) =

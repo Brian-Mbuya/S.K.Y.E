@@ -73,6 +73,8 @@ class ReminderScheduler(private val context: Context) {
     fun schedule(event: ReminderEventEntity, now: Long = System.currentTimeMillis()) {
         val manager = alarms ?: return
         if (event.fireAt <= now) return
+        // The Clock app rings his wake alarms; Skye never rings them a second time.
+        if (event.kind == LocalReminders.CLOCK) return
         val pending = intentFor(event) ?: return
         try {
             if (event.kind == "reminder" && canScheduleExact()) {

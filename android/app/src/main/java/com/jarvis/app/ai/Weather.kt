@@ -39,6 +39,7 @@ data class Weather(
         when {
             (rainNext3h ?: 0) >= 60 -> "Rain likely soon ($rainNext3h% in the next 3 h) — take an umbrella"
             (rainToday ?: 0) >= 50 -> "Rain likely later today ($rainToday%) — take an umbrella"
+            (rainToday ?: 0) >= 30 -> "Rain possible today ($rainToday%) — an umbrella won't hurt"
             else -> null
         }
 
@@ -110,6 +111,20 @@ object WeatherBook {
             tomorrowMaxC = d("temperature_2m_max", 1),
             rainTomorrow = d("precipitation_probability_max", 1)?.toInt(),
         )
+    }
+
+    /** The word for the icon: sun, partly, cloud, fog, rain, storm; blank with nothing known. */
+    fun kind(now: String?): String {
+        val n = now?.lowercase() ?: return ""
+        return when {
+            "thunder" in n -> "storm"
+            listOf("rain", "drizzle", "shower").any { it in n } -> "rain"
+            "fog" in n -> "fog"
+            "overcast" in n -> "cloud"
+            "partly" in n -> "partly"
+            "clear" in n -> "sun"
+            else -> "cloud"
+        }
     }
 
     private val WMO =
