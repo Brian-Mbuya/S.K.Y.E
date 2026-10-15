@@ -77,18 +77,7 @@ class JarvisNotificationListener : NotificationListenerService() {
                 // own conversation structure says the group, the sender and each
                 // message's time; the last few lines are read in order, so a
                 // "(2 messages)" post is two lines of one conversation.
-                val lines = conversation(sbn)
-                if (lines != null && lines.messages.isNotEmpty()) {
-                    for (m in lines.messages) {
-                        runCatching {
-                            com.jarvis.app.brain.MessageIntake.handle(
-                                app, title, m.text, conversationTitle = lines.title, isGroup = lines.group, sender = m.sender, stamp = m.at, pkg = sbn.packageName,
-                            )
-                        }
-                    }
-                } else {
-                    runCatching { com.jarvis.app.brain.MessageIntake.handle(app, title, text, pkg = sbn.packageName) }
-                }
+                read(app, sbn, title, text)
                 com.jarvis.app.brain.EventLog.record(
                     app.container.database,
                     com.jarvis.app.brain.EventType.NOTIFICATION_RECEIVED,
@@ -160,7 +149,41 @@ class JarvisNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         badges()
-        runCatching { activeNotifications?.filter { it.packageName in MESSAGING_PACKAGES }?.sortedBy { it.postTime }?.forEach { com.jarvis.app.control.Replies.heard(it) } }
+        val waiting = runCatching { activeNotifications?.filter { it.packageName in MESSAGING_PACKAGES }?.sortedBy { it.postTime } }.getOrNull().orEmpty()
+        waiting.forEach { runCatching { com.jarvis.app.control.Replies.heard(it) } }
+        // Catch-up (15 Oct brief): messages that arrived while the listener was down (a restart, an update) and are still
+        // in the shade are read now. Each line's id is stable, so one already read is skipped, never doubled. What
+        // Android no longer shows cannot be recovered, and is not claimed.
+        val app = applicationContext as? JarvisApp ?: return
+        scope.launch {
+            if (!app.container.sensors.isEnabled(Sensor.MESSAGES)) return@launch
+            for (sbn in waiting) {
+                val extras = sbn.notification.extras ?: continue
+                val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+                val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
+                if ((title.isBlank() && text.isBlank()) || isSummary(sbn, title, text)) continue
+                read(app, sbn, title, text)
+            }
+            android.util.Log.i("jarvis.listener", "reconnected: ${waiting.size} chat notifications looked at")
+        }
+    }
+
+    /**
+     * One notification's lines into intake, each with an outcome ([com.jarvis.app.brain.MessageIntake.handleSafely]).
+     * A line's time is the app's own (MessagingStyle) or, without one, the notification's "when": the same message
+     * re-posted keeps it, so it is not read twice, and the same words sent again later get a new one, so they are not
+     * dropped as a duplicate (15 Oct brief).
+     */
+    private suspend fun read(app: JarvisApp, sbn: StatusBarNotification, title: String, text: String) {
+        val lines = conversation(sbn)
+        if (lines != null && lines.messages.isNotEmpty()) {
+            for (m in lines.messages) {
+                com.jarvis.app.brain.MessageIntake.handleSafely(app, title, m.text, conversationTitle = lines.title, isGroup = lines.group, sender = m.sender, stamp = m.at, pkg = sbn.packageName)
+            }
+        } else {
+            val stamp = sbn.notification.`when`.takeIf { it > 0 }
+            com.jarvis.app.brain.MessageIntake.handleSafely(app, title, text, stamp = stamp, pkg = sbn.packageName)
+        }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {

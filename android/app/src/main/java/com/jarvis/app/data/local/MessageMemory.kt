@@ -109,6 +109,13 @@ class MessageMemory(private val file: File) {
             }
         }
 
+    /** Take one line out, so a line that failed can be read again under its own id. */
+    suspend fun remove(id: String) =
+        lock.withLock {
+            val list = load()
+            if (list.removeAll { it.id == id }) save(list)
+        }
+
     suspend fun byId(id: String): HeardMessage? = lock.withLock { load().firstOrNull { it.id == id } }
 
     suspend fun since(atMs: Long): List<HeardMessage> = lock.withLock { load().filter { it.at >= atMs }.sortedBy { it.at } }

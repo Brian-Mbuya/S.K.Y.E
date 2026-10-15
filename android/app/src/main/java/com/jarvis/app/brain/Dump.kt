@@ -112,6 +112,14 @@ object Dump {
         }
         safe(out, "spots") { c.sensors.spots.first() }?.forEach { out.println("  spot «${it.label}» ${it.place} r=${it.radiusM}") }
 
+        // Messages, by outcome (15 Oct brief: a notification counted is not a message understood).
+        section("MESSAGES (24 h)")
+        safe(out, "messages") { c.messages.since(nowMs - 24 * 60 * 60_000L) }?.let { ms ->
+            out.println("  ${ms.size} lines · " + ms.groupingBy { it.kind }.eachCount().entries.sortedByDescending { it.value }.joinToString(" · ") { "${it.key} ${it.value}" })
+            out.println("  model reads: dell ${ms.count { it.readBy == "dell" }} · phone ${ms.count { it.readBy == "phone" }} · waiting on a brain ${ms.count { !it.modelAsked && it.kind == "FYI" && it.dellOutcome == null }}")
+            ms.filter { it.kind.startsWith("FAILED") }.takeLast(5).forEach { m -> out.println("  failed ${m.id} ${t(m.at)} ${m.pkg} try ${m.phoneTries}: ${m.summary}") }
+        }
+
         // The background ticks (Brief v2: "log the gap between ticks and show it in diagnostics").
         section("TICKS (24 h)")
         safe(out, "ticks") { db.readingDao().since("extra", nowMs - 24 * 60 * 60_000L).map { it.at }.sorted() }?.let { ticks ->
