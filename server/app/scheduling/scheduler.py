@@ -28,7 +28,7 @@ from app.config import Settings
 from app.context.service import purge_expired
 from app.db import SessionLocal
 from app.execution.runner import run_once as run_jobs_once
-from app.learning import mobility, reflect, weekly
+from app.learning import mobility, reflect, teacher, weekly
 from app.learning.policy import PolicyConfig
 from app.learning.tick import run_once
 from app.notifications.fcm import get_fcm_sender
@@ -165,6 +165,15 @@ async def _reflect_run(settings: Settings) -> None:
         )
         if week:
             logger.info("reflection: week %s read", week)
+        # Then the teacher (15 Oct): the phone model's readings checked while the card is cool.
+        ok, why = reflect.heat_ok(
+            reflect.read_status(settings.p4_status_path), datetime.now(UTC), limit=reflect.RUN_MAX_C
+        )
+        if ok:
+            async with SessionLocal() as session:
+                await teacher.teach(session, settings, settings.jarvis_user_id)
+        else:
+            logger.info("teacher waits: %s", why)
     except Exception as exc:  # a failed run leaves its days for the next one
         logger.warning("reflection tick failed: %s", exc)
 
