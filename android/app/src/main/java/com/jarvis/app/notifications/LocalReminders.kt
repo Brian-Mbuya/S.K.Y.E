@@ -68,6 +68,36 @@ object LocalReminders {
     /** A wake alarm the Clock app rings ([com.jarvis.app.control.ClockAlarms]); Skye only keeps its time. */
     const val CLOCK = "clock"
 
+    /**
+     * One authority for each wake-up (15 Oct brief): each upcoming "clock" row is checked against the phone's next
+     * alarm clock. Confirmed, it stays the Clock app's. Missing (the Clock app never stored it, or it was turned off
+     * there), Skye takes it over: the row becomes Skye's own reminder alarm, armed now, so something always rings and
+     * never both. Hidden behind an earlier alarm, it is checked again next tick. Runs on the phone; no Dell, no network.
+     */
+    suspend fun checkClock(container: AppContainer, context: Context, nowMs: Long = System.currentTimeMillis()): Map<String, com.jarvis.app.control.ClockAlarms.Verdict> {
+        val dao = container.database.reminderDao()
+        val rows = runCatching { dao.upcoming(nowMs) }.getOrDefault(emptyList()).filter { it.kind == CLOCK }.sortedBy { it.fireAt }
+        val out = linkedMapOf<String, com.jarvis.app.control.ClockAlarms.Verdict>()
+        for (row in rows) {
+            val v = com.jarvis.app.control.ClockAlarms.verify(context, row.fireAt)
+            out[row.id] = v
+            when (v) {
+                com.jarvis.app.control.ClockAlarms.Verdict.MISSING -> {
+                    val mine = row.copy(kind = "reminder")
+                    dao.upsert(listOf(mine))
+                    ReminderScheduler(context).schedule(mine, nowMs)
+                    EventLog.record(container.database, EventType.REMINDER_CREATED, row.id, mapOf("title" to row.title, "fireAt" to row.fireAt, "in" to "skye", "why" to "clock app did not hold it"))
+                    Log.w(TAG, "wake ${row.id}: not in the Clock app; Skye rings it")
+                }
+                com.jarvis.app.control.ClockAlarms.Verdict.VERIFIED -> Log.i(TAG, "wake ${row.id}: confirmed in the Clock app")
+                com.jarvis.app.control.ClockAlarms.Verdict.UNKNOWN -> Log.i(TAG, "wake ${row.id}: behind an earlier alarm, checked again later")
+            }
+            // Only the soonest can be seen; a later one waits for its turn.
+            if (v != com.jarvis.app.control.ClockAlarms.Verdict.MISSING) break
+        }
+        return out
+    }
+
     suspend fun remove(container: AppContainer, context: Context, row: ReminderEventEntity) {
         if (row.kind == CLOCK) com.jarvis.app.control.ClockAlarms.dismiss(context, java.time.Instant.ofEpochMilli(row.fireAt).atZone(java.time.ZoneId.systemDefault()).toLocalTime())
         val dao = container.database.reminderDao()

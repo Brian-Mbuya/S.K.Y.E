@@ -225,7 +225,11 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     private suspend fun wakeAlarm(context: Context, title: String, at: ZonedDateTime): Boolean {
         val inClock = com.jarvis.app.control.ClockAlarms.set(context, at.toLocalTime())
         LocalReminders.add(container, context, title, at, kind = if (inClock) LocalReminders.CLOCK else "reminder")
-        return inClock
+        if (!inClock) return false
+        // Asked is not set: a few seconds on, Skye checks the Clock app holds it, and rings it itself if not.
+        kotlinx.coroutines.delay(4_000)
+        val v = LocalReminders.checkClock(container, context).values.firstOrNull()
+        return v != com.jarvis.app.control.ClockAlarms.Verdict.MISSING
     }
 
     /** Do an edit he said in words, and say what was done. */
@@ -468,7 +472,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                     // Armed on the phone first: the alarm clock does not wait for the Dell. A wake alarm is the Clock app's.
                     if (capture.title == "Wake up") {
                         val inClock = wakeAlarm(context, capture.title, fireAt)
-                        "Alarm set — " + whenLabel(fireAt, now) + if (inClock) " in your Clock app" else ""
+                        "Alarm set — " + whenLabel(fireAt, now) + if (inClock) " in your Clock app" else " (Skye rings it)"
                     } else {
                         LocalReminders.add(container, context, capture.title, fireAt)
                         "Reminder set — " + whenLabel(fireAt, now)
