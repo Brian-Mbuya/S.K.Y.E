@@ -83,6 +83,7 @@ object MessageIntake {
         val db = container.database
         val zone = ZoneId.systemDefault()
         val now = Instant.ofEpochMilli(nowMs).atZone(zone)
+        val startedAt = System.currentTimeMillis()
         val line = MessageReader.line(title, text, stamp ?: nowMs, conversationTitle, isGroup, sender)
         val memory = container.messages
         val id = MessageMemory.idOf(line.convo, line.sender, line.text, stamp)
@@ -237,6 +238,15 @@ object MessageIntake {
         val heard = heard(id, line, kind, summary, ref).copy(pkg = pkg)
         if (!pasted) {
             memory.add(heard, nowMs)
+            // The tasks the rules made from this line go to the P4 to be checked (2026-10-19, the teacher): kept by the
+            // line's id so a doubt can name them; sent only while he lets the Dell read his messages.
+            runCatching {
+                val made = db.eventDao().ofType(EventType.TASK_CREATED, startedAt).filter { EventFields.string(it, "from") == "message" }.mapNotNull { EventFields.string(it, "title") }
+                if (made.isNotEmpty()) {
+                    com.jarvis.app.ai.TeacherDoubts.made(app, id, made)
+                    if (com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) container.outbox.queuePhoneReading(com.jarvis.app.ai.MessageMind.toTeacher(heard, "task"))
+                }
+            }
             EventLog.record(db, EventType.MESSAGE_READ, id, mapOf("kind" to kind.name, "in" to line.convoTitle), at = nowMs)
             // What the rules could not place, but that clearly says something: the Dell's model reads it —
             // unless he keeps his messages on the phone (Settings → Privacy).
