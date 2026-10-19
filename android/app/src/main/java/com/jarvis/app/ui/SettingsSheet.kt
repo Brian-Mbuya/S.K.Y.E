@@ -286,16 +286,6 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                     classMode = !classMode
                     com.jarvis.app.notifications.ClassMode.setEnabled(context, classMode)
                 }
-                // Jarvis speaks (2026-09-25): the phone's own offline voice, British when it has one.
-                var speaks by remember { mutableStateOf(com.jarvis.app.speech.Voice.enabled(context)) }
-                ToggleRow(
-                    "Skye speaks",
-                    if (speaks) "A morning brief when you turn the wake alarm off, a status report when you hold the ring or type \"status\", and pressing alerts in your earbuds — never in class" else "Off — Skye stays silent",
-                    speaks,
-                ) {
-                    speaks = !speaks
-                    com.jarvis.app.speech.Voice.setEnabled(context, speaks)
-                }
                 // App control (2026-10-11): the phone's Accessibility switch is his; this row opens it.
                 val hands = remember(grantList) { com.jarvis.app.control.HandsService.enabled(context) }
                 ToggleRow(
@@ -305,6 +295,12 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 ) {
                     runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 }
+            }
+
+            // --- the voice (2026-10-19, Brian's pack, brief 02) -----------------------------------
+            var speaks by remember { mutableStateOf(com.jarvis.app.speech.Voice.enabled(context)) }
+            Group("VOICE", if (speaks) "on · the morning brief" else "off", open = open["VOICE"] == true, onToggle = { open["VOICE"] = open["VOICE"] != true }) {
+                VoiceSettings(app, speaks) { speaks = it }
             }
 
             // --- places ----------------------------------------------------------------
@@ -701,7 +697,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
 
             if (view.selected != null) Spacer(Modifier.height(32.dp))
             if (view.selected == null) {
-                TileGroup("YOUR LIFE", view, listOf("TIMETABLE", "HOW I LIVE", "MONEY", "PLACES", "ALARMS", "QUIET HOURS"))
+                TileGroup("YOUR LIFE", view, listOf("TIMETABLE", "HOW I LIVE", "MONEY", "PLACES", "ALARMS", "VOICE", "QUIET HOURS"))
                 TileGroup("PHONE & WATCH", view, listOf("SIGNALS", "WATCH", "LOCK SCREEN", "PRIVACY"))
                 TileGroup("SKYE", view, listOf("WEEK", "LEARNED", "WHY", "MISSED"))
                 Text(
@@ -918,7 +914,8 @@ private fun StatusCard(state: SettingsSheetState, onOpen: () -> Unit) {
             Node("P4", if (up) tint else JarvisColors.TextFaint)
         }
         val pending = state.link?.pendingWrites ?: 0
-        val line = listOf(if (pending > 0) "$pending waiting to reach the Dell" else "Everything sent", state.p4Read.ifBlank { "the P4 reads your days while the Dell is on" }).joinToString(" · ")
+        val p4 = com.jarvis.app.ai.P4State.read(LocalContext.current)?.let { com.jarvis.app.ai.P4State.line(it) }
+        val line = listOfNotNull(if (pending > 0) "$pending waiting to reach the Dell" else "Everything sent", state.p4Read.ifBlank { "the P4 reads your days while the Dell is on" }, p4).joinToString(" · ")
         Text(line, fontSize = 13.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 12.dp))
     }
 }
@@ -1395,6 +1392,52 @@ private fun SmallButton(label: String, accent: Boolean, enabled: Boolean = true,
  * sideloaded app's notification access is a "restricted setting" until the
  * owner allows it from the app's own info page.
  */
+/**
+ * The voice, its switch and its proof (2026-10-19, Brian's pack, brief 02): what the last morning brief did — spoken,
+ * failed and why, or skipped because the voice is off — which engine and voice speak, a test line, and a preview of the
+ * brief that never marks the morning as briefed.
+ */
+@Composable
+private fun VoiceSettings(app: JarvisApp, speaks: Boolean, onSpeaks: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var heard by remember { mutableStateOf<String?>(null) }
+    var tick by remember { mutableStateOf(0) }
+    ToggleRow(
+        "Skye speaks",
+        if (speaks) "A morning brief when you turn the wake alarm off, a status report when you hold the ring or type \"status\", and pressing alerts in your earbuds — never in class" else "Off — Skye stays silent, and the morning brief is skipped",
+        speaks,
+    ) {
+        onSpeaks(!speaks)
+        com.jarvis.app.speech.Voice.setEnabled(context, !speaks)
+        tick += 1
+    }
+    val last = remember(tick, heard) { com.jarvis.app.speech.MorningBrief.last(context) }
+    val zone = java.time.ZoneId.systemDefault()
+    val lastLine =
+        last?.let { l ->
+            val at = java.time.Instant.ofEpochMilli(l.at).atZone(zone).format(java.time.format.DateTimeFormatter.ofPattern("EEE HH:mm", java.util.Locale.ENGLISH))
+            "Last morning brief (${l.day}): ${l.state.replace('_', ' ')} at $at" + (l.why?.let { " — $it" } ?: "")
+        } ?: "No morning brief yet: it comes when you turn the wake alarm off."
+    Text(lastLine, fontSize = 13.sp, lineHeight = 18.sp, color = JarvisColors.Text, modifier = Modifier.padding(top = 6.dp))
+    Text("Engine: " + (com.jarvis.app.speech.Voice.engineLine() ?: "starts on the first line"), fontSize = 12.5.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 2.dp))
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SmallButton("Test voice", accent = true) {
+            heard = "Saying a test line…"
+            com.jarvis.app.speech.Voice.say(context, "This is Skye. If you can hear this, the voice works.") { state, why -> heard = "Test line: ${state.name.lowercase()}" + (why?.let { " — $it" } ?: "") }
+        }
+        SmallButton("Preview brief", accent = false) {
+            heard = "Reading this morning's brief…"
+            scope.launch {
+                val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { com.jarvis.app.brain.Briefing.morning(app.container.context.build()) }.getOrNull() } ?: com.jarvis.app.speech.MorningBrief.FALLBACK
+                // A preview: said, never counted as this morning's brief.
+                com.jarvis.app.speech.Voice.say(context, text) { state, why -> heard = "Preview: ${state.name.lowercase()}" + (why?.let { " — $it" } ?: "") }
+            }
+        }
+    }
+    heard?.let { Text(it, fontSize = 12.5.sp, color = JarvisColors.TextFaint) }
+}
+
 /**
  * Is the alarm armed, and will it ring? (2026-10-19, Brian's pack, brief 01 B): the next alarm the phone itself holds,
  * a test alarm two minutes ahead through the same path as his own, the grants an alarm needs, and each recent alarm's
