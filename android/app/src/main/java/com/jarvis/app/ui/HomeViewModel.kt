@@ -329,6 +329,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private var workouts: List<com.jarvis.app.data.local.WorkoutRow> = emptyList()
     private var heardRows: List<com.jarvis.app.data.local.HeardMessage> = emptyList()
     private var maybes: List<com.jarvis.app.data.local.ScheduleChangeRow> = emptyList()
+
+    /** Tasks Skye made from a message that the P4 reads as just information (2026-10-19, the teacher). */
+    private var doubts: List<com.jarvis.app.ai.TeacherDoubts.Doubt> = emptyList()
     /** The places he named himself (church, a friend's), for "where are you". */
     private var ownPlaces: List<String> = emptyList()
     /** Errands still to do (a place or a window), from the phone. */
@@ -398,6 +401,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         eventsToday = runCatching { db.eventDao().since(now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()) }.getOrDefault(emptyList())
         workouts = runCatching { db.workoutDao().recent(30) }.getOrDefault(emptyList())
         heardRows = runCatching { container.messages.since(nowMs - 24 * 60 * 60_000L) }.getOrDefault(emptyList())
+        doubts =
+            runCatching {
+                com.jarvis.app.ai.TeacherDoubts.doubts(container.appContext, container.lessons.all(), db.taskDao().pending().map { it.title }.toSet())
+            }.getOrDefault(emptyList())
         maybes =
             com.jarvis.app.brain.Consequence.oneCardPerEvent(
                 runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList()).filter {
@@ -1140,13 +1147,27 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                         warn = d.action in WARN_ACTIONS || d.urgent,
                     )
                 }
-        return interventions + nudges
+        // The P4's doubts about tasks Skye made from messages: keep it, or undo it (2026-10-19).
+        val doubtCards =
+            doubts.filter { "doubt:${it.lineId}" !in dismissed }.take(2).map { d ->
+                Alert(
+                    id = "doubt:${d.lineId}",
+                    action = "doubt",
+                    title = "The P4 doubts a task Skye made: “${d.tasks.first()}”",
+                    detail = "It came from ${d.chat}: “${d.text.replace('\n', ' ').take(180)}”. The P4 reads that message as ${if (d.teacherKind == "noise") "chatter" else "just information"}, not something for you to do.",
+                    warn = false,
+                    actions = listOf(InterventionAction.KEEP, InterventionAction.UNDO),
+                    why = listOf("checked on the Dell's P4 against the message's own words"),
+                )
+            }
+        return interventions + doubtCards + nudges
     }
 
     // --- his answers ------------------------------------------------------------------
 
     /** The class card's buttons: I'm going / Skip, written where the notification writes them. */
     fun answer(alert: Alert, action: InterventionAction) {
+        if (alert.id.startsWith("doubt:")) return answerDoubt(alert, action)
         dismissed = dismissed + alert.id
         DismissedBook.add(container.appContext, alert.id)
         answered = answered + (alert.id to action.response)
@@ -1162,6 +1183,27 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         })
         viewModelScope.launch {
             runCatching { InterventionReceiver.respond(container.appContext as com.jarvis.app.JarvisApp, alert.id, action.response) }
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /** His word on a task the P4 doubts: kept, or taken back here and on the Dell. The P4 never deletes it itself. */
+    private fun answerDoubt(alert: Alert, action: InterventionAction) {
+        val lineId = alert.id.removePrefix("doubt:")
+        val d = doubts.firstOrNull { it.lineId == lineId }
+        dismissed = dismissed + alert.id
+        com.jarvis.app.ai.TeacherDoubts.answered(container.appContext, lineId)
+        _state.value = _state.value.copy(alerts = _state.value.alerts.filterNot { it.id == alert.id }, toast = if (action == InterventionAction.UNDO) "Undone — that task is gone." else "Kept.")
+        viewModelScope.launch {
+            if (action == InterventionAction.UNDO && d != null) {
+                val db = container.database
+                for (t in runCatching { db.taskDao().pending() }.getOrDefault(emptyList()).filter { p -> d.tasks.any { it.equals(p.title, ignoreCase = true) } }) {
+                    runCatching { db.taskDao().setStatus(t.id, "deleted") }
+                    runCatching { container.outbox.queueTaskDelete(t.id, t.title) }
+                    EventLog.record(db, EventType.TASK_SKIPPED, t.id, mapOf("reason" to "the P4 read its message as information"), outcome = "deleted")
+                }
+                drainOutbox()
+            }
             readAndRender(ZonedDateTime.now())
         }
     }
