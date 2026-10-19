@@ -221,6 +221,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val calendar =
             runCatching { CalendarEvents.relevant(Calendars.read(appContext, nowMs - 12L * 60 * 60_000L, nowMs + 15L * 86_400_000L, now.zone), com.slots, now) }
                 .getOrDefault(emptyList())
+                // An occurrence he dropped from his day (the clash card, 2026-10-19), by its key, never its title.
+                .filterNot { EventDrops.has(appContext, EventDrops.calendarKey(it.id, it.start.toEpochSecond())) }
         val judged = runCatching { db.eventDao().ofType(EventType.BLOCK_JUDGED, nowMs - 120L * 86_400_000L) }.getOrDefault(emptyList())
         val session = runCatching { db.workoutDao().byDate(today.toString()) }.getOrNull()
         val storedTicks = if (session == null) runCatching { store.gymDone(today).first() }.getOrDefault(emptySet()) else emptySet()

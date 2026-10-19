@@ -254,7 +254,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                         com.jarvis.app.ai.BrainTools.bestMatch(e.needle, open)
                     } ?: return if (open.isEmpty()) "No open tasks." else "No open task matches “${e.needle}”."
                 db.taskDao().setStatus(target.id, "deleted")
-                container.outbox.queueTaskDelete(target.id)
+                container.outbox.queueTaskDelete(target.id, target.title)
                 com.jarvis.app.brain.EventLog.record(db, com.jarvis.app.brain.EventType.TASK_SKIPPED, target.id, mapOf("why" to "deleted"), outcome = "deleted")
                 drain()
                 "Deleted — ${target.title}"

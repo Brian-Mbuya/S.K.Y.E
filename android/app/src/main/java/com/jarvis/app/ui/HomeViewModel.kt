@@ -209,6 +209,8 @@ data class HomeUiState(
     val needsToken: Boolean = false,
     /** A short line to show for a moment — "Dismissed. Two more and it stops." */
     val toast: String? = null,
+    /** The calendar occurrence the toast can put back ("Undo"), while it shows (2026-10-19). */
+    val undoDrop: String? = null,
     /** What Jarvis read in the groups today: confirmations, events, changes, tasks, questions for him. */
     val heard: List<Heard> = emptyList(),
     val watch: WatchTile = WatchTile(),
@@ -951,7 +953,14 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
      * suggestion declined. Anything else opens its own sheet, where he says what happens to it.
      */
     fun drop(row: Row, open: (Row) -> Unit) {
+        val calendar = com.jarvis.app.brain.EventDrops.keyOfRow(row.id)
         when {
+            // An event from his calendar (2026-10-19: "keep one" did nothing for it): off his day, by its key, with Undo.
+            calendar != null -> {
+                com.jarvis.app.brain.EventDrops.drop(container.appContext, calendar)
+                viewModelScope.launch { runCatching { com.jarvis.app.brain.EventLog.record(container.database, com.jarvis.app.brain.EventType.EVENT_DROPPED, calendar, mapOf("via" to "clash")) } }
+                _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id == row.id }, toast = "${row.title} is off your day. Tap Undo to put it back.", undoDrop = calendar)
+            }
             row.id.startsWith("suggest:") -> declineSuggestion(row)
             row.routine -> blockNotToday(row)
             row.reminderId != null -> removeReminder(row)
@@ -1581,7 +1590,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id == row.id }, toast = "Deleted — ${row.title}.")
         viewModelScope.launch {
             runCatching { container.database.taskDao().setStatus(id, "skipped") }
-            if (!id.startsWith("local:")) runCatching { container.outbox.queueTaskDelete(id) }
+            runCatching { container.outbox.queueTaskDelete(id, row.title) }
             EventLog.record(container.database, EventType.TASK_SKIPPED, id, mapOf("reason" to "deleted"), outcome = "deleted")
             drainOutbox()
             readAndRender(ZonedDateTime.now())
@@ -1660,7 +1669,16 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun clearToast() {
-        _state.value = _state.value.copy(toast = null)
+        _state.value = _state.value.copy(toast = null, undoDrop = null)
+    }
+
+    /** The dropped calendar occurrence back on his day. */
+    fun undoDrop() {
+        val key = _state.value.undoDrop ?: return
+        com.jarvis.app.brain.EventDrops.undo(container.appContext, key)
+        _state.value = _state.value.copy(toast = "Back on your day.", undoDrop = null)
+        viewModelScope.launch { runCatching { com.jarvis.app.brain.EventLog.record(container.database, com.jarvis.app.brain.EventType.EVENT_DROPPED, key, mapOf("undone" to true)) } }
+        com.jarvis.app.sensors.SensorWorker.enqueue(container.appContext)
     }
 
     private fun words(n: Int): String = when (n) { 1 -> "One"; 2 -> "Two"; else -> n.toString() }

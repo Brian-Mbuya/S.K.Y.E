@@ -563,24 +563,35 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
         // One toast for the whole launcher (redesign v2): one line, just above the dock, over the page — never in its
         // layout; gone after 3 s or on a tap.
         home.toast?.let { message ->
+            val undo = home.undoDrop
             LaunchedEffect(message) {
-                delay(3000)
+                // Long enough to reach Undo when there is one.
+                delay(if (undo != null) 6000 else 3000)
                 homeVm.clearToast()
             }
             Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 146.dp), contentAlignment = Alignment.BottomCenter) {
-                Text(
-                    message,
-                    style = com.jarvis.app.ui.Hud.words(13.sp, com.jarvis.app.ui.Hud.Text),
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier =
-                        Modifier.padding(horizontal = 32.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(com.jarvis.app.ui.Hud.Card)
-                            .border(1.dp, com.jarvis.app.ui.Hud.Orange.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
-                            .clickable { homeVm.clearToast() }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                )
+                androidx.compose.foundation.layout.Row(
+                    Modifier.padding(horizontal = 24.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(com.jarvis.app.ui.Hud.Card)
+                        .border(1.dp, com.jarvis.app.ui.Hud.Orange.copy(alpha = 0.5f), RoundedCornerShape(18.dp)),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        message,
+                        style = com.jarvis.app.ui.Hud.words(13.sp, com.jarvis.app.ui.Hud.Text),
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).clickable { homeVm.clearToast() }.padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
+                    if (undo != null) {
+                        Text(
+                            "UNDO",
+                            style = com.jarvis.app.ui.Hud.mono(12.sp, com.jarvis.app.ui.Hud.Orange, 1.5.sp),
+                            modifier = Modifier.clickable { homeVm.undoDrop() }.padding(horizontal = 14.dp, vertical = 14.dp),
+                        )
+                    }
+                }
             }
         }
 

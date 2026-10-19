@@ -171,7 +171,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         runCatching {
             for (t in container.database.taskDao().pending().filter { com.jarvis.app.brain.MessageIntel.misfiledAssignment(it.title, it.detail) }) {
                 container.database.taskDao().setStatus(t.id, "skipped")
-                container.outbox.queueTaskDelete(t.id)
+                container.outbox.queueTaskDelete(t.id, t.title)
                 EventLog.record(container.database, EventType.TASK_SKIPPED, t.id, mapOf("why" to "misread message"), outcome = "deleted", at = nowMs)
             }
         }
