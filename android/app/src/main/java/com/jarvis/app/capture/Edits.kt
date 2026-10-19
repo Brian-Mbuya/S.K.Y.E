@@ -14,6 +14,9 @@ object Edits {
         /** Delete a task: [needle] its words, empty for "that task" (the last one he made). */
         data class DeleteTask(val needle: String) : Edit
 
+        /** "472 is on tomorrow", "COSC 472 is still on": his own "it's off" for that class and day taken back (2026-10-19). */
+        data class ClassOn(val unit: String, val date: LocalDate) : Edit
+
         /** "Delete the Chuka Fits reminder", "remove reminder for laundry": the upcoming reminder whose words hold [needle] (2026-10-19). */
         data class DeleteReminder(val needle: String) : Edit
 
@@ -55,6 +58,20 @@ object Edits {
                 else -> today.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.valueOf(d.uppercase(Locale.ROOT))))
             }
         return Edit.SkipClass(m.groupValues[1].uppercase(Locale.ROOT).replace(Regex("""\s+"""), " "), date)
+    }
+
+    private val CLASS_ON =
+        Regex("""^\s*(?:the\s+|my\s+)?((?:[a-z]{4}\s*)?\d{3})(?:\s+(?:class|lecture|lec))?\s+is\s+(?:still\s+)?(?:on|happening)(?:\s+after\s+all)?(?:\s+(today|tomorrow|kesho|leo|monday|tuesday|wednesday|thursday|friday|saturday|sunday))?\s*[.!]?$""")
+
+    private fun classOn(low: String, today: LocalDate): Edit.ClassOn? {
+        val m = CLASS_ON.find(low) ?: return null
+        val date =
+            when (val d = m.groupValues[2]) {
+                "", "today", "leo" -> today
+                "tomorrow", "kesho" -> today.plusDays(1)
+                else -> today.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.valueOf(d.uppercase(Locale.ROOT))))
+            }
+        return Edit.ClassOn(m.groupValues[1].uppercase(Locale.ROOT).replace(Regex("""\s+"""), "").replace(Regex("""^([A-Z]{4})(\d{3})$"""), "$1 $2"), date)
     }
 
     private val EVERY = Regex("""\b(?:every\s+(day|night|evening|morning|afternoon|weekday|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?|(daily|nightly))\b""")
@@ -120,6 +137,7 @@ object Edits {
         val low = raw.trim().lowercase(Locale.ROOT)
         habit(raw.trim(), low, today)?.let { return it }
         skipClass(low, today)?.let { return it }
+        classOn(low, today)?.let { return it }
         DONT_REMIND.find(low)?.let { return Edit.StopHabit(it.groupValues[1].trim()) }
         STOP.find(low)?.let { return Edit.StopHabit(it.groupValues[1].trim()) }
         DONE_WITH.find(low)?.let { m ->

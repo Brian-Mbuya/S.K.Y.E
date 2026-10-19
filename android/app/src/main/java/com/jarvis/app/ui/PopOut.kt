@@ -39,8 +39,13 @@ import androidx.compose.ui.window.DialogWindowProvider
  * buttons were cut off; here it has the whole screen: every word, every option as a full-width 48 dp button, Close,
  * and it scrolls if it is long. Android 12+ blurs the screen behind; older phones dim it.
  */
+/** When the pop-out showed: its buttons ignore taps for [PopOutGuardMs] after (2026-10-19, a tap opened a card and answered it). */
+val LocalPopShownAt = androidx.compose.runtime.compositionLocalOf { 0L }
+const val PopOutGuardMs = 500L
+
 @Composable
 fun PopOut(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val shownAt = androidx.compose.runtime.remember { System.currentTimeMillis() }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
         SideEffect {
@@ -64,7 +69,7 @@ fun PopOut(onDismiss: () -> Unit, content: @Composable () -> Unit) {
                     .verticalScroll(rememberScrollState())
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) { content() }
+            ) { androidx.compose.runtime.CompositionLocalProvider(LocalPopShownAt provides shownAt) { content() } }
         }
     }
 }
@@ -81,12 +86,13 @@ fun PopText(text: String, color: Color = Hud.Muted) = Text(text, style = PopBody
 /** One answer as a full-width button, at least 48 dp tall. */
 @Composable
 fun PopButton(label: String, tint: Color, filled: Boolean = false, onClick: () -> Unit) {
+    val shownAt = LocalPopShownAt.current
     Box(
         Modifier.fillMaxWidth()
             .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(26.dp))
             .then(if (filled) Modifier.background(tint) else Modifier.border(1.dp, tint, RoundedCornerShape(26.dp)))
-            .clickable(onClick = onClick)
+            .clickable { if (System.currentTimeMillis() - shownAt >= PopOutGuardMs) onClick() }
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
