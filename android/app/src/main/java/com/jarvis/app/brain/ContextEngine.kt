@@ -990,6 +990,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         // And rain coming at all, once a part of the day (2026-10-19: "alarm for rain"), unless the leaving one said it.
         if (leavingRain == null) BodySense.rainAhead(now, awake, fresh?.now, fresh?.rainNext3h)?.let { notices += it }
         BodySense.watchOff(now, ctx.watch.connected, ctx.watch.lastSeenAt, ctx.watch.linkLostAt, awake)?.let { notices += it }
+        // A public holiday tomorrow, said the evening before (2026-10-19).
+        if (awake) Holidays.eve(now, ctx.calendar)?.let { notices += it }
         // The gym, noticed from where he was and what his pulse did there (2026-10-10; both, 2026-10-13).
         val placeChanges = runCatching { container.database.eventDao().ofType(EventType.PLACE_CHANGED, today.atStartOfDay(now.zone).toInstant().toEpochMilli()) }.getOrDefault(emptyList())
         runCatching {

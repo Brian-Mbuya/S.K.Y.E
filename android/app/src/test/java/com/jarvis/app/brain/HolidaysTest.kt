@@ -25,6 +25,7 @@ class HolidaysTest {
 
     @Test
     fun `an all-day event from another calendar is not a holiday`() {
-        assertTrue(Holidays.asks(mon, listOf(allDay(tue, "Mum's birthday", "brian@gmail.com")), slots, emptyList()) { false }.isEmpty())
+        val nextMon = mon.plusDays(7)
+        assertTrue(Holidays.asks(nextMon, listOf(allDay(nextMon.plusDays(1), "Mum's birthday", "brian@gmail.com")), slots, emptyList()) { false }.isEmpty())
     }
 }

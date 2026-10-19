@@ -164,13 +164,7 @@ private fun Header(state: HomeUiState, onOpenSettings: () -> Unit, onClock: () -
             }
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-            state.battery?.let { b ->
-                val low = b.pct <= 20 && !b.charging
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    BatteryGlyph(b.pct, if (low) Hud.Red else Hud.Muted)
-                    Text(" ${b.pct}%${if (b.charging) "+" else ""}", style = Hud.mono(15.sp, if (low) Hud.Red else if (b.charging) Hud.Teal else Hud.Muted))
-                }
-            }
+            // No battery here (2026-10-19, Brian: "it's provided by the system hence is a repetition").
             if (state.body.temp.isNotBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     WeatherGlyph(state.body.skyKind, rain = state.body.rainToday != null)
