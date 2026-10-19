@@ -101,6 +101,8 @@ data class JarvisContext(
     val revisionDays: List<Pair<java.time.LocalDate, Boolean>> = emptyList(),
     /** How each kind of prediction has fared against reality. */
     val predictionAccuracy: List<Accuracy> = emptyList(),
+    /** How well each kind's probabilities matched what happened (Brier, against its own hit rate; 2026-10-19). */
+    val calibration: List<PredictionLedger.Calibration> = emptyList(),
     // --- sessions: the day as stretches, not events (§10) -----------------------------
     /** Last night and today, as sessions (sleep, trips, classes, gym, study). */
     val sessions: List<Session> = emptyList(),

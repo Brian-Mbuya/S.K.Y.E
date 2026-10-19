@@ -65,7 +65,7 @@ object PredictionLedger {
         if (standing != null && moved) {
             val predicted = standing.refId ?: ""
             val right = Predictor.wasCorrect(predicted, place)
-            out += LedgerEntry(if (right) EventType.PREDICTION_CONFIRMED else EventType.PREDICTION_WRONG, place, mapOf("kind" to PredictionKind.PLACE, "predicted" to predicted, "actual" to place))
+            out += LedgerEntry(if (right) EventType.PREDICTION_CONFIRMED else EventType.PREDICTION_WRONG, place, scored(mapOf("kind" to PredictionKind.PLACE, "predicted" to predicted, "actual" to place), standing, right))
         }
         if (standing == null || moved) {
             guess()?.takeIf { !it.place.equals(place, ignoreCase = true) }?.let { g ->
@@ -90,7 +90,7 @@ object PredictionLedger {
         val begun = standing != null && after != null && latest.start > after
         if (standing != null && begun) {
             val right = standing.refId == latest.token
-            out += LedgerEntry(if (right) EventType.PREDICTION_CONFIRMED else EventType.PREDICTION_WRONG, latest.token, mapOf("kind" to PredictionKind.ACTIVITY, "predicted" to standing.refId, "actual" to latest.token))
+            out += LedgerEntry(if (right) EventType.PREDICTION_CONFIRMED else EventType.PREDICTION_WRONG, latest.token, scored(mapOf("kind" to PredictionKind.ACTIVITY, "predicted" to standing.refId, "actual" to latest.token), standing, right))
         }
         if (standing == null || begun) {
             guess()?.let { g ->
@@ -193,6 +193,44 @@ object PredictionLedger {
     }
 
     private fun mapOfNotNull(vararg pairs: Pair<String, Any?>): Map<String, Any?> = pairs.filter { it.second != null }.toMap()
+
+    /** A verdict with the probability its guess was made with, and that guess's Brier score (2026-10-19). */
+    private fun scored(fields: Map<String, Any?>, made: EventRow, right: Boolean): Map<String, Any?> {
+        val p = EventFields.double(made, "confidence") ?: return fields
+        val d = p - if (right) 1.0 else 0.0
+        return fields + mapOf("p" to p, "brier" to d * d)
+    }
+
+    /**
+     * How well a kind's probabilities have matched what happened (2026-10-19, Brian's pack, brief 04: "judge
+     * predictions later using calibration and Brier score"). [brier] is the mean squared gap between the probability
+     * said and the outcome (0 is perfect); [baseline] is the same score for always saying the kind's own hit rate, so
+     * [skill] above 0 means the probabilities beat that. Only verdicts that carry their probability count.
+     */
+    data class Calibration(val kind: String, val n: Int, val brier: Double, val baseline: Double, val bins: List<Bin>) {
+        val skill: Double get() = if (baseline <= 0.0) 0.0 else 1.0 - brier / baseline
+
+        /** Guesses said with probabilities in [from, to): how many, the mean said, and how often right. */
+        data class Bin(val from: Double, val to: Double, val n: Int, val said: Double, val right: Double)
+    }
+
+    fun calibration(log: List<EventRow>): List<Calibration> =
+        log.filter { it.type in VERDICTS && EventFields.double(it, "p") != null }
+            .groupBy { kindOf(it) }
+            .map { (kind, rows) ->
+                val pairs = rows.map { EventFields.double(it, "p")!! to if (it.type == EventType.PREDICTION_CONFIRMED) 1.0 else 0.0 }
+                val brier = pairs.sumOf { (p, o) -> (p - o) * (p - o) } / pairs.size
+                val rate = pairs.sumOf { it.second } / pairs.size
+                val bins =
+                    (0 until 5).mapNotNull { i ->
+                        val from = i * 0.2
+                        val to = from + 0.2
+                        val inBin = pairs.filter { (p, _) -> p >= from && (p < to || (i == 4 && p <= 1.0)) }
+                        if (inBin.isEmpty()) null else Calibration.Bin(from, to, inBin.size, inBin.sumOf { it.first } / inBin.size, inBin.sumOf { it.second } / inBin.size)
+                    }
+                Calibration(kind, pairs.size, brier, rate * (1 - rate), bins)
+            }
+            .sortedBy { it.kind }
 
     // --- how each kind has done -----------------------------------------------------------
 
