@@ -722,6 +722,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                     .firstNotNullOfOrNull { InterventionEngine.forTrip(it, sig.resolved?.place, now, leaveFor(it.start)) },
                 summary?.let { InterventionEngine.forBudget("day", it.today, now.toLocalDate().toString(), InterventionEngine.moneyAdvice(it, now.toLocalDate(), week = false)) },
                 summary?.let { InterventionEngine.forBudget("week", it.week, "from-${Money.weekStart(now).toLocalDate()}", InterventionEngine.moneyAdvice(it, now.toLocalDate(), week = true)) },
+                // One large spend, and money about to run out (2026-10-19, Brian's pack, brief 01 E).
+                money.ledger?.let { MoneyAlerts.bigSpend(it, now, money.budgets, summary) },
+                MoneyAlerts.lowRunway(summary, now),
             )
     }
 
