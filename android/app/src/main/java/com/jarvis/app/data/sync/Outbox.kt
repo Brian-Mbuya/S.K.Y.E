@@ -180,9 +180,24 @@ class Outbox(
         )
     }
 
-    /** A task deleted on his word: gone on the Dell too (repair notes M). */
-    suspend fun queueTaskDelete(taskId: String) {
-        if (taskId.startsWith("local:")) return
+    /**
+     * A task deleted on his word: gone on the Dell too (repair notes M). One made on this phone and not numbered by the
+     * Dell yet ("local:") used to be skipped here, so the create still in the queue made it on the Dell and the next
+     * sync brought it back (2026-10-19, Brian's pack, brief 01 D: "a queued create followed by a delete must not
+     * resurrect the event"). Now its create leaves the queue if it is still there; if it already went, the Dell's
+     * task of that [title] is deleted once the queue reaches this.
+     */
+    suspend fun queueTaskDelete(taskId: String, title: String? = null) {
+        if (taskId.startsWith("local:")) {
+            title ?: return
+            val unsent = dao.pending().filter { it.type == TYPE_TASK_CREATE && runCatching { json.decodeFromString(TaskCreate.serializer(), it.payload).title }.getOrNull() == title }
+            if (unsent.isNotEmpty()) {
+                unsent.forEach { dao.delete(it.eventId) }
+                return
+            }
+            dao.enqueue(OutboxEvent(eventId = UUID.randomUUID().toString(), type = TYPE_TASK_DELETE, payload = TITLE + title, createdAt = System.currentTimeMillis()))
+            return
+        }
         dao.enqueue(OutboxEvent(eventId = UUID.randomUUID().toString(), type = TYPE_TASK_DELETE, payload = taskId, createdAt = System.currentTimeMillis()))
     }
 
@@ -365,8 +380,14 @@ class Outbox(
                 Delivery.ACCEPTED
             }
             TYPE_TASK_DELETE -> {
-                val r = api.deleteTask(auth, event.payload)
-                if (r.isSuccessful) Delivery.ACCEPTED else throw retrofit2.HttpException(r)
+                // Made here, already on the Dell under its own id: found by its title, as an edit is.
+                val id = if (event.payload.startsWith(TITLE)) api.listTasks(auth).firstOrNull { it.title == event.payload.removePrefix(TITLE) }?.id else event.payload
+                if (id == null) {
+                    Delivery.ACCEPTED
+                } else {
+                    val r = api.deleteTask(auth, id)
+                    if (r.isSuccessful || r.code() == 404) Delivery.ACCEPTED else throw retrofit2.HttpException(r)
+                }
             }
             TYPE_REMINDER_DELETE -> {
                 val body = json.decodeFromString(ReminderDelete.serializer(), event.payload)
@@ -394,6 +415,8 @@ class Outbox(
         private const val TYPE_DIGEST = "digest"
         private const val TYPE_RECORD_ANSWER = "record_answer"
         private const val TYPE_PHONE_READING = "phone_reading"
+        /** A task delete by title, for one made on the phone (queueTaskDelete). */
+        private const val TITLE = "title:"
         private const val CONTEXT_BATCH = 50
         private val KNOWN = setOf(TYPE_REMINDER_CREATE, TYPE_REMINDER_DELETE, TYPE_TASK_CREATE, TYPE_TASK_COMPLETE, TYPE_ASSESSMENT_CREATE, TYPE_CONTEXT_EVENT, TYPE_TASK_SKIP, TYPE_TASK_DELETE, TYPE_TASK_EDIT, TYPE_DIGEST, TYPE_RECORD_ANSWER, TYPE_PHONE_READING)
 

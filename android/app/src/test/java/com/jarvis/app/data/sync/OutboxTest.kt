@@ -96,4 +96,27 @@ class OutboxTest {
         assertEquals(Outbox.Delivery.UNREACHABLE, Outbox.of(429))
         assertEquals(Outbox.Delivery.UNREACHABLE, Outbox.of(502))
     }
+
+    @Test
+    fun `a task made offline and deleted before it was sent never reaches the Dell`() = runBlocking {
+        val dao = FakeDao()
+        val outbox = Outbox(dao)
+        outbox.queueTask("Buy airtime")
+        outbox.queueTask("Laundry")
+        outbox.queueTaskDelete("local:abc", "Buy airtime")
+        // Only the other create is left: nothing for the next sync to bring back.
+        assertEquals(listOf("task_create"), dao.pending().map { it.type })
+        assertEquals(true, dao.pending().single().payload.contains("Laundry"))
+    }
+
+    @Test
+    fun `a task made offline whose create already went is deleted on the Dell by its title`() = runBlocking {
+        val dao = FakeDao()
+        Outbox(dao).queueTaskDelete("local:abc", "Buy airtime")
+        assertEquals(listOf("task_delete" to "title:Buy airtime"), dao.pending().map { it.type to it.payload })
+        // Without a title there is nothing to find it by, so nothing is queued.
+        val empty = FakeDao()
+        Outbox(empty).queueTaskDelete("local:abc")
+        assertEquals(0, empty.pending().size)
+    }
 }

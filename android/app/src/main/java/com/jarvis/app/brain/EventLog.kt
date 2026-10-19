@@ -78,6 +78,8 @@ object EventType {
     const val PREDICTION_REVIEWED = "PredictionReviewed"
     /** He took or turned down one of the day's offers (refId = its kind; the hour band and kind of day, M3). */
     const val SUGGESTION_DECIDED = "SuggestionDecided"
+    /** He dropped a calendar occurrence from his day, or put it back (refId = its key; 2026-10-19). */
+    const val EVENT_DROPPED = "EventDropped"
     /** A button on the watch did something: dismissed an alarm, asked what is next. */
     const val WATCH_ACTION = "WatchAction"
 
