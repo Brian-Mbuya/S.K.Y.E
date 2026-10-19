@@ -818,6 +818,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val sessions: List<Session>,
         val nextActivity: ActivityForecast?,
         val accuracy: List<Accuracy>,
+        val calibration: List<PredictionLedger.Calibration> = emptyList(),
     )
 
     private suspend fun predictions(now: ZonedDateTime, nowMs: Long, sig: Signals, com: Commitments, inputs: DayInputs, cls: Classes, said: Said): Ahead {
@@ -844,7 +845,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val judgedPredictions =
             runCatching { db.eventDao().ofType(EventType.PREDICTION_CONFIRMED, nowMs - 60L * 86_400_000L) + db.eventDao().ofType(EventType.PREDICTION_WRONG, nowMs - 60L * 86_400_000L) }.getOrNull()
         val accuracy = judgedPredictions?.let { rows -> runCatching { PredictionLedger.accuracy(rows) }.getOrNull() } ?: emptyList()
-        return Ahead(nextPlace(now, sig, cls, moves), stateLog, workouts, gymHabit, sessions, nextActivity, accuracy)
+        val calibration = judgedPredictions?.let { rows -> runCatching { PredictionLedger.calibration(rows) }.getOrNull() } ?: emptyList()
+        return Ahead(nextPlace(now, sig, cls, moves), stateLog, workouts, gymHabit, sessions, nextActivity, accuracy, calibration)
     }
 
     private fun nextPlace(now: ZonedDateTime, sig: Signals, cls: Classes, moves: List<Predictor.Transition>): Predictor.PlacePrediction? =
@@ -1152,6 +1154,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             revisionDays = Recurring.days(inputs.judged).filter { it.first.isAfter(now.toLocalDate().minusDays(15)) },
             calendar = inputs.calendar,
             predictionAccuracy = ahead.accuracy,
+            calibration = ahead.calibration,
             probation = cls.probation,
             sessions = ahead.sessions,
             nextActivity = ahead.nextActivity,
