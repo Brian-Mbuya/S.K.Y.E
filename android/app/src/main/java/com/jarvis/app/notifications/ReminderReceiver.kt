@@ -39,6 +39,7 @@ class ReminderReceiver : BroadcastReceiver() {
         // this measures whether it fires them late). Read with `adb logcat -s JarvisReminders`.
         intent.getLongExtra(ReminderScheduler.EXTRA_FIRE_AT, 0L).takeIf { it > 0 }?.let { at ->
             Log.i(ReminderScheduler.TAG, "fired $kind ${(System.currentTimeMillis() - at) / 1000} s after its time")
+            if (kind == "reminder") AlarmTrail.note(context, id, AlarmTrail.FIRED, "${(System.currentTimeMillis() - at) / 1000} s after its time")
         }
 
         if (
@@ -48,6 +49,7 @@ class ReminderReceiver : BroadcastReceiver() {
             // Permission was revoked after the alarm was set. Nothing to do —
             // the app stays usable and does not crash.
             Log.i(ReminderScheduler.TAG, "notification permission absent; skipping $id")
+            if (kind == "reminder") AlarmTrail.note(context, id, AlarmTrail.NO_PERMISSION)
             return
         }
 
@@ -63,6 +65,7 @@ class ReminderReceiver : BroadcastReceiver() {
             // In class nothing rings (2026-09-25): the wrist buzzes and says it, the shade keeps it.
             if (ClassMode.quietNow(context)) {
                 ClassMode.quietReminder(context, id, title, said)
+                AlarmTrail.note(context, id, AlarmTrail.HELD_QUIET)
                 return
             }
             AlarmService.ring(context, id, title, said, AlarmService.MODE_ALARM)

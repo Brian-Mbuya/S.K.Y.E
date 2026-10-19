@@ -74,14 +74,14 @@ class AlarmService : Service() {
                 if (current?.getStringExtra(EXTRA_MODE) == MODE_FIND) {
                     stop()
                 } else {
-                    current?.getStringExtra(ReminderScheduler.EXTRA_ID)?.let { answered(it); log(EventType.REMINDER_SNOOZED, it, emptyMap(), "snoozed") }
+                    current?.getStringExtra(ReminderScheduler.EXTRA_ID)?.let { answered(it); log(EventType.REMINDER_SNOOZED, it, emptyMap(), "snoozed"); AlarmTrail.note(this, it, AlarmTrail.SNOOZED) }
                     snooze()
                 }
             }
             ACTION_STOP -> {
                 val mode = current?.getStringExtra(EXTRA_MODE)
                 if (mode != MODE_FIND) {
-                    current?.getStringExtra(ReminderScheduler.EXTRA_ID)?.let { answered(it); log(EventType.REMINDER_DISMISSED, it, emptyMap(), "dismissed") }
+                    current?.getStringExtra(ReminderScheduler.EXTRA_ID)?.let { answered(it); log(EventType.REMINDER_DISMISSED, it, emptyMap(), "dismissed"); AlarmTrail.note(this, it, AlarmTrail.DISMISSED) }
                 }
                 stop()
                 // Up, and the alarm off: the day ahead, said once a morning (2026-09-25).
@@ -137,6 +137,7 @@ class AlarmService : Service() {
         Log.i(TAG, "ringing $id ($mode)")
         // Finding the phone is not a reminder: it stays out of the reminder answer rate.
         if (mode != MODE_FIND) log(EventType.REMINDER_SHOWN, id, mapOf("mode" to mode, "title" to title))
+        if (mode != MODE_FIND) AlarmTrail.note(this, id, AlarmTrail.RANG, if (mode == MODE_WAKE) "wake alarm" else "")
     }
 
     private fun morningBrief() {
@@ -172,6 +173,7 @@ class AlarmService : Service() {
         } else {
             Log.i(TAG, "$id unanswered; giving up")
             log(EventType.REMINDER_MISSED, id, mapOf("autoSnoozes" to count - 1), "missed")
+            AlarmTrail.note(this, id, AlarmTrail.MISSED, "rang ${count - 1} times unanswered")
             stop()
         }
     }

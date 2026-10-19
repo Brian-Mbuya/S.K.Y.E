@@ -275,6 +275,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                     lineHeight = 17.sp,
                     color = JarvisColors.TextFaint,
                 )
+                AlarmChecks(app, grantList)
                 // Class mode (2026-09-25): nothing rings in class; the wrist buzzes instead.
                 var classMode by remember { mutableStateOf(com.jarvis.app.notifications.ClassMode.enabled(context)) }
                 ToggleRow(
@@ -1375,6 +1376,64 @@ private fun SmallButton(label: String, accent: Boolean, enabled: Boolean = true,
  * sideloaded app's notification access is a "restricted setting" until the
  * owner allows it from the app's own info page.
  */
+/**
+ * Is the alarm armed, and will it ring? (2026-10-19, Brian's pack, brief 01 B): the next alarm the phone itself holds,
+ * a test alarm two minutes ahead through the same path as his own, the grants an alarm needs, and each recent alarm's
+ * trail ([com.jarvis.app.notifications.AlarmTrail]) so a silent one says where it stopped.
+ */
+@Composable
+private fun AlarmChecks(app: JarvisApp, grantList: List<Grant>) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var tick by remember { mutableStateOf(0) }
+    var said by remember { mutableStateOf<String?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    val zone = java.time.ZoneId.systemDefault()
+    fun hm(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(zone).let { java.time.format.DateTimeFormatter.ofPattern("EEE HH:mm", java.util.Locale.ENGLISH).format(it) }
+    val next = remember(tick) {
+        val am = context.getSystemService(Context.ALARM_SERVICE) as? android.app.AlarmManager
+        runCatching { am?.nextAlarmClock }.getOrNull()?.let { info ->
+            val who = runCatching { info.showIntent?.creatorPackage }.getOrNull()
+            "${hm(info.triggerTime)} · " + when (who) {
+                null -> "set by an app"
+                context.packageName -> "Skye's"
+                else -> if (who.contains("clock", ignoreCase = true) || who.contains("deskclock")) "the Clock app's" else who
+            }
+        } ?: "none"
+    }
+    val trails = remember(tick) { com.jarvis.app.notifications.AlarmTrail.recent(context, System.currentTimeMillis() - 48 * 60 * 60_000L).take(5) }
+    Text("Next alarm the phone holds: $next", fontSize = 13.sp, color = JarvisColors.Text, modifier = Modifier.padding(top = 6.dp))
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SmallButton("Test alarm", accent = true) {
+            scope.launch {
+                val at = java.time.ZonedDateTime.now(zone).plusMinutes(2).withSecond(0).withNano(0)
+                runCatching { com.jarvis.app.notifications.LocalReminders.add(app.container, context, "Test alarm", at) }
+                said = "Test alarm set for ${"%02d:%02d".format(at.hour, at.minute)}. Lock the phone; it should ring then. Each step shows below."
+                tick += 1
+            }
+        }
+        SmallButton(if (checking) "Hide checks" else "Check permissions", accent = false) { checking = !checking; tick += 1 }
+    }
+    said?.let { Text(it, fontSize = 12.5.sp, lineHeight = 17.sp, color = JarvisColors.TextFaint) }
+    if (checking) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+        val channelOn = Build.VERSION.SDK_INT < 26 || runCatching { nm?.getNotificationChannel(com.jarvis.app.notifications.NotificationChannels.ALARMS)?.importance != android.app.NotificationManager.IMPORTANCE_NONE }.getOrDefault(true)
+        val wanted = listOf("Unrestricted battery", "Notifications", "Exact alarms", "Alarms over the lock screen")
+        val rows = grantList.filter { g -> wanted.any { g.name.startsWith(it) } }.map { it.name.substringBefore(" (") to it } +
+            listOf("Alarm notifications channel" to Grant("Alarm notifications channel", channelOn, open = { c -> c.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, c.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }))
+        rows.forEach { (name, g) ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text((if (g.granted) "✓  " else "✗  ") + name, fontSize = 13.sp, color = if (g.granted) JarvisColors.Text else JarvisColors.Danger, modifier = Modifier.weight(1f))
+                if (!g.granted) SmallButton("Fix", accent = true) { g.open(context) }
+            }
+        }
+    }
+    if (trails.isNotEmpty()) {
+        Text("RECENT ALARMS", fontSize = 11.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 8.dp))
+        trails.forEach { t -> Text(com.jarvis.app.notifications.AlarmTrail.line(t, zone), fontSize = 12.5.sp, lineHeight = 17.sp, color = JarvisColors.Text, modifier = Modifier.padding(vertical = 3.dp)) }
+    }
+}
+
 private data class Grant(
     val name: String,
     val granted: Boolean,

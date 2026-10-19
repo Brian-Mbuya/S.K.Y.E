@@ -76,25 +76,35 @@ class ReminderScheduler(private val context: Context) {
         // The Clock app rings his wake alarms; Skye never rings them a second time.
         if (event.kind == LocalReminders.CLOCK) return
         val pending = intentFor(event) ?: return
+        var how: String
         try {
             if (event.kind == "reminder" && canScheduleExact()) {
                 // A reminder he typed is an alarm clock to the OS too: never
                 // deferred by Doze, and the clock icon shows in the status bar.
                 manager.setAlarmClock(AlarmManager.AlarmClockInfo(event.fireAt, pending), pending)
+                how = "alarm clock"
             } else if (event.exact && canScheduleExact()) {
                 manager.setExactAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
                     event.fireAt,
                     pending,
                 )
+                how = "exact"
             } else {
                 // Degrade rather than fail. A daily brief a few minutes late is
                 // fine; a crash because a permission was denied is not.
                 manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, event.fireAt, pending)
+                how = if (canScheduleExact()) "inexact" else "inexact: exact alarms not allowed"
             }
         } catch (e: SecurityException) {
             Log.w(TAG, "exact alarm refused, falling back to inexact", e)
             manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, event.fireAt, pending)
+            how = "inexact: exact refused"
+        }
+        // Asked is not armed (2026-10-19): the OS is asked whether it holds it.
+        if (event.kind == "reminder") {
+            val held = isArmed(event)
+            AlarmTrail.note(context, event.id, if (held) AlarmTrail.ARMED else AlarmTrail.NOT_ARMED, if (held) "$how, checked with the phone" else how, title = event.title, due = event.fireAt)
         }
     }
 

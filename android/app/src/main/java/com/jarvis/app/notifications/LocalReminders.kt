@@ -49,6 +49,7 @@ object LocalReminders {
                 deepLink = "jarvis://today",
             )
         container.database.reminderDao().upsert(listOf(row))
+        AlarmTrail.note(context, id, AlarmTrail.ASKED, if (kind == CLOCK) "the Clock app rings it" else "Skye rings it", title = row.title, due = row.fireAt)
         if (kind == CLOCK) {
             EventLog.record(container.database, EventType.REMINDER_CREATED, id, mapOf("title" to row.title, "fireAt" to row.fireAt, "in" to "clock"))
             return row
@@ -83,13 +84,17 @@ object LocalReminders {
             out[row.id] = v
             when (v) {
                 com.jarvis.app.control.ClockAlarms.Verdict.MISSING -> {
+                    AlarmTrail.note(context, row.id, AlarmTrail.CLOCK_MISSING, title = row.title, due = row.fireAt)
                     val mine = row.copy(kind = "reminder")
                     dao.upsert(listOf(mine))
                     ReminderScheduler(context).schedule(mine, nowMs)
                     EventLog.record(container.database, EventType.REMINDER_CREATED, row.id, mapOf("title" to row.title, "fireAt" to row.fireAt, "in" to "skye", "why" to "clock app did not hold it"))
                     Log.w(TAG, "wake ${row.id}: not in the Clock app; Skye rings it")
                 }
-                com.jarvis.app.control.ClockAlarms.Verdict.VERIFIED -> Log.i(TAG, "wake ${row.id}: confirmed in the Clock app")
+                com.jarvis.app.control.ClockAlarms.Verdict.VERIFIED -> {
+                    AlarmTrail.note(context, row.id, AlarmTrail.CLOCK_CONFIRMED, title = row.title, due = row.fireAt)
+                    Log.i(TAG, "wake ${row.id}: confirmed in the Clock app")
+                }
                 com.jarvis.app.control.ClockAlarms.Verdict.UNKNOWN -> Log.i(TAG, "wake ${row.id}: behind an earlier alarm, checked again later")
             }
             // Only the soonest can be seen; a later one waits for its turn.
