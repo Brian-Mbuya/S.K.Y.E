@@ -204,6 +204,12 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     outcome = "adjusted", at = nowMs,
                 )
             }
+            val routineSleep = store.routine.first()
+            if (!prefs.getBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_10_19, false) && routineSleep.enabled) {
+                com.jarvis.app.sensors.RoutineSeeds.stated20261019(routineSleep)?.let { store.setRoutineJson(it.toJson()) }
+                prefs.edit().putBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_10_19, true).apply()
+                EventLog.record(container.database, EventType.RHYTHM_ADJUST, "seed:2026-10-19", mapOf("changed" to "sleep need 7.5 h (guidance 7–9 h for 18–25), floor 7 h"), outcome = "adjusted", at = nowMs)
+            }
             val routineLib = store.routine.first()
             if (!prefs.getBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_10_10, false) && routineLib.enabled) {
                 com.jarvis.app.sensors.RoutineSeeds.stated20261010(routineLib)?.let { store.setRoutineJson(it.toJson()) }

@@ -514,6 +514,14 @@ object RoutineSeeds {
      * bedtime and wind-down (Jarvis's own 2026-09-22 plan, never his) give way to his alarms, his
      * classes and his real mornings. Null when there is nothing to change.
      */
+    const val KEY_2026_10_19 = "stated_2026_10_19"
+
+    /** His sleep need from the guidance for his age, once (2026-10-19): 7.5 h, inside 7–9 h for 18–25. */
+    fun stated20261019(routine: Routine): Routine? {
+        if (!routine.enabled) return null
+        return routine.copy(sleepHours = 7.5).takeIf { it != routine }
+    }
+
     fun stated20261001(routine: Routine): Routine? {
         if (!routine.enabled) return null
         return routine.copy(gymDays = emptySet(), sleepHours = 6.0, wakeTarget = null, bedtimeLatest = null, windDown = null)
@@ -850,8 +858,11 @@ object RoutinePlanner {
     /** The latest a night is planned to start when he has not set one: his rule is wake minus six hours (02:00 for an 08:00 alarm), but past 03:00 nobody is "going to bed". */
     val LATEST_BED: LocalTime = LocalTime.of(3, 0)
 
-    /** The minimum sleep to defend under any bedtime: six hours (Brian, 2026-09-30). */
-    const val MIN_SLEEP_MINUTES = 6 * 60L
+    /**
+     * The minimum sleep to defend under any bedtime: seven hours (2026-10-19, Brian: "am 21 is 6 hours a day enough …
+     * use healthy stuff"; the National Sleep Foundation's range for 18–25 is 7–9 h). Was six (2026-09-30).
+     */
+    const val MIN_SLEEP_MINUTES = 7 * 60L
 
     /**
      * Still up past bedtime: the morning moves (2026-10-08, Brian at 02:00: "we said minimal is 6 hours

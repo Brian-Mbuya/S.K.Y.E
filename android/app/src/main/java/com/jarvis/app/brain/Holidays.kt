@@ -22,10 +22,25 @@ object Holidays {
 
     fun isHoliday(e: CalendarEvent): Boolean = e.allDay && (e.calendar?.contains("holiday", ignoreCase = true) == true)
 
-    /** His classes today and tomorrow that fall on a public holiday on his calendar, not yet answered or already off. */
+    /** The holiday on [day]: his holidays calendar first (it carries one-off gazetted days), else Kenya's table. */
+    fun on(day: LocalDate, calendar: List<CalendarEvent>): String? =
+        calendar.firstOrNull { isHoliday(it) && it.start.toLocalDate() == day }?.title ?: KenyaHolidays.on(day)?.let { it.name + if (it.expected) " (expected)" else "" }
+
+    /**
+     * The day before a holiday, said once in the evening (2026-10-19, Brian: "tomorrow is a holiday which i never knew
+     * about"): "Tomorrow is Mashujaa Day, a public holiday".
+     */
+    fun eve(now: java.time.ZonedDateTime, calendar: List<CalendarEvent>): BodySense.Notice? {
+        if (now.hour !in 17..22) return null
+        val tomorrow = now.toLocalDate().plusDays(1)
+        val name = on(tomorrow, calendar) ?: return null
+        return BodySense.Notice("holiday-eve:$tomorrow", "Tomorrow is $name", "A public holiday in Kenya. Classes are often off — Skye will ask about any you have.", "Kenya's public holidays and your holidays calendar")
+    }
+
+    /** His classes today and tomorrow that fall on a public holiday, not yet answered or already off. */
     fun asks(today: LocalDate, calendar: List<CalendarEvent>, slots: List<CachedSlot>, changes: List<ScheduleChangeRow>, answered: (String) -> Boolean): List<Ask> =
         listOf(today, today.plusDays(1)).flatMap { day ->
-            val holiday = calendar.firstOrNull { isHoliday(it) && it.start.toLocalDate() == day }?.title ?: return@flatMap emptyList()
+            val holiday = on(day, calendar) ?: return@flatMap emptyList()
             ClassChanges.apply(slots, day, changes)
                 .filter { it.weekday == day.dayOfWeek.value - 1 && !it.id.startsWith("event:") && !it.id.startsWith("weekly:") }
                 .map { Ask(it.courseCode, day, holiday, it.startTime.take(5)) }

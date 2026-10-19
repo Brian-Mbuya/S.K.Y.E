@@ -115,7 +115,7 @@ class TonightSimulationTest {
         val onlineClass = reminder("Online class", at(thursday, 8, 0))
         assertEquals("a morning 'Wake up' only — not a nap, not another reminder", mapOf(thursday to LocalTime.of(8, 0)), RoutinePlanner.wakeAlarms(listOf(wakeUp, nap, onlineClass), zone))
         assertEquals(LocalTime.of(8, 0), RoutinePlanner.wakeTime(after, slots, thursday, zone, alarms[thursday]))
-        assertEquals("six hours before 08:00", LocalTime.of(2, 0), RoutinePlanner.bedtime(after, slots, wednesday, zone, alarms))
+        assertEquals("seven hours before 08:00", LocalTime.of(1, 0), RoutinePlanner.bedtime(after, slots, wednesday, zone, alarms))
         assertEquals("wind-down an hour before", LocalTime.of(1, 0), RoutinePlanner.windDown(after, LocalTime.of(2, 0)))
         // Even the old routine now takes his alarm over the gym's 05:40 — before, the alarm was never read.
         assertEquals(LocalTime.of(8, 0), RoutinePlanner.wakeTime(before, slots, thursday, zone, alarms[thursday]))
@@ -128,7 +128,7 @@ class TonightSimulationTest {
         assertTrue(up.none { it.title.startsWith("Gym") })
         val card = Headlines.nextUp(up, now, "HOME")
         assertEquals("Sleep", card.title)
-        assertEquals("tonight 02:00", card.whenText)
+        assertEquals("tonight 01:00", card.whenText)
         val then = up.first { it.start.isAfter(at(thursday, 2, 0)) }
         assertEquals("Wake up", then.title)
         assertEquals(LocalTime.of(8, 0), then.start.toLocalTime())
@@ -160,7 +160,7 @@ class TonightSimulationTest {
         val wake = RoutinePlanner.wakeTime(after, slots, thursday, zone, alarms[thursday])
         val night = RoutinePlanner.nightOf(now.toLocalDateTime(), wake)
         assertEquals(wednesday, night)
-        assertEquals(LocalTime.of(2, 0), RoutinePlanner.bedtime(after, slots, night, zone, alarms))
+        assertEquals(LocalTime.of(1, 0), RoutinePlanner.bedtime(after, slots, night, zone, alarms))
         assertEquals("up at 08:00: from then on the night is tonight's", thursday, RoutinePlanner.nightOf(at(thursday, 8, 0).toLocalDateTime(), wake))
         assertEquals("no wake known: 04:00 divides them", thursday, RoutinePlanner.nightOf(now.toLocalDateTime(), null))
         assertEquals(wednesday, RoutinePlanner.nightOf(at(thursday, 3, 59).toLocalDateTime(), null))
@@ -197,7 +197,7 @@ class TonightSimulationTest {
     @Test
     fun `a class night still guards six hours`() {
         assertEquals(LocalTime.of(5, 45), RoutinePlanner.wakeTime(after, slots, friday, zone))
-        assertEquals(LocalTime.of(23, 45), RoutinePlanner.bedtime(after, slots, thursday, zone, alarms))
+        assertEquals(LocalTime.of(22, 45), RoutinePlanner.bedtime(after, slots, thursday, zone, alarms))
     }
 
     @Test
@@ -206,6 +206,6 @@ class TonightSimulationTest {
         val mornings = (1..10).map { d -> at(thursday.minusDays(d.toLong()), 8, 10).toInstant().toEpochMilli() to true }
         val usual = RhythmAnalytics.usualWake(mornings, now)
         assertEquals(LocalTime.of(8, 10), usual)
-        assertEquals("Friday night → a free Saturday: six hours before his real 08:10", LocalTime.of(2, 10), RoutinePlanner.bedtime(after, slots, friday, zone, emptyMap(), usual))
+        assertEquals("Friday night → a free Saturday: seven hours before his real 08:10", LocalTime.of(1, 10), RoutinePlanner.bedtime(after, slots, friday, zone, emptyMap(), usual))
     }
 }

@@ -49,6 +49,8 @@ object Guidance {
         CourseworkBook.briefLine(ctx.coursework, now.toLocalDateTime())?.let { parts += it }
         // His exam season (CATs in November, finals in December): every morning of the run-up says how near.
         ExamSeason.line(now.toLocalDate())?.let { parts += it }
+        // A public holiday today (2026-10-19).
+        Holidays.on(now.toLocalDate(), ctx.calendar)?.let { parts += "Today is $it, a public holiday" }
         // Today's forecast, every morning (2026-10-19, Brian: "the brief should have today's weather forecast"), from a
         // forecast of the last six hours: a forecast from last night says nothing about today's rain.
         ctx.weather?.takeIf { now.toInstant().toEpochMilli() - it.at in 0..6 * 60 * 60_000L }?.todayLine()?.let { parts += it }
