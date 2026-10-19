@@ -65,6 +65,9 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
 
     private var parsing: kotlinx.coroutines.Job? = null
 
+    /** Which day his "tomorrow" means right now: still up after midnight, the same awake stretch (2026-10-19). */
+    private fun dayRef() = com.jarvis.app.brain.DayReference.now(container.appContext, zone)
+
     fun onTextChange(value: String) {
         _state.value = _state.value.copy(text = value, saved = null)
         // Read once he pauses, off the main thread (2026-10-12): a parse per keystroke on the main
@@ -79,7 +82,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
 
     private suspend fun reparse() {
         val text = _state.value.text
-        val parsed = withContext(Dispatchers.Default) { CaptureParser.parse(text, LocalDate.now(zone), units.keys) }
+        val parsed = withContext(Dispatchers.Default) { com.jarvis.app.brain.DayReference.parse(text, dayRef(), units.keys) }
         if (_state.value.text == text) _state.value = _state.value.copy(parse = parsed)
     }
 
@@ -91,7 +94,8 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         if (text.isEmpty() || _state.value.thinking || committing == text) return
         committing = text
         // The reading of exactly these words, never a stale one from a keystroke ago.
-        val capture = CaptureParser.parse(text, LocalDate.now(zone), units.keys)
+        val ref = dayRef()
+        val capture = com.jarvis.app.brain.DayReference.parse(text, ref, units.keys)
         viewModelScope.launch {
             try {
                 commitLine(context, text, capture)
@@ -111,7 +115,8 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         }
         // What he means, read before anything is saved (2026-10-11, Bar): a greeting, a look-up for
         // Jarvis, where he is, a repeat, his alarm clock — never a task called "hello".
-        Bar.read(text, LocalDate.now(zone))?.let { intent ->
+        val ref = dayRef()
+        Bar.read(text, com.jarvis.app.brain.DayReference.baseFor(text, ref))?.let { intent ->
             when (intent) {
                 is Bar.Intent.Hello -> ask(text)
                 is Bar.Intent.Lookup -> ask("tell me about ${intent.query}", shown = text)
@@ -137,7 +142,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
         // "Delete that task", "move that reminder to 6", "not today": done, not saved (repair notes M, N, S).
-        Edits.parse(text, LocalDate.now(zone))?.let { e ->
+        Edits.parse(text, com.jarvis.app.brain.DayReference.baseFor(text, ref))?.let { e ->
             val said = withContext(Dispatchers.IO) { runCatching { edit(e, context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
             _state.value = CaptureUiState(saved = said)
             return
