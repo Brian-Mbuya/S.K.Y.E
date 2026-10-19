@@ -60,6 +60,11 @@
   .k { color: var(--muted); } .v { font: 13px var(--mono); text-align: right; color: var(--text); }
   .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--danger); } .mute { color: var(--faint); }
   .empty { color: var(--faint); font-style: italic; margin: 6px 0; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+  .col { border: 1px solid var(--hairline-soft); border-radius: 6px; padding: 10px 12px; }
+  .col h3 { margin: 0 0 6px; font: 600 11px/1 var(--mono); letter-spacing: .14em; color: var(--accent); }
+  .job { display: grid; grid-template-columns: 92px 84px 1fr; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--hairline-soft); font-size: 13px; }
+  .job .s { font: 600 12px var(--mono); }
 
   /* the core: the day as an arc, what is happening now inside it */
   .core { position: relative; display: grid; place-items: center; height: 248px; margin: 2px 0 6px; }
@@ -148,6 +153,12 @@
 </section>
 
 <main id="panels" hidden>
+  <section class="wide">
+    <h2>Status <span class="meta" id="status-meta"></span></h2>
+    <div class="cols" id="status-cols"></div>
+    <h2 style="margin-top:18px">His days, read by the P4 <span class="meta" id="days-meta"></span></h2>
+    <div id="status-jobs"></div>
+  </section>
   <section>
     <h2>Today <span class="meta" id="today-meta"></span></h2>
     <div class="core" id="core">
@@ -297,6 +308,52 @@
       banner("danger", "offline", "The server is not answering. Showing nothing rather than something stale.");
       return null;
     }
+  }
+
+  // --- status: the phone, the Dell and the P4 (19 Oct, brief 05) -----------------------------
+  function ago(iso) {
+    if (!iso) return "never";
+    const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+    return s < 90 ? `${s}s ago` : s < 5400 ? `${Math.round(s / 60)}m ago` : s < 172800 ? `${Math.round(s / 3600)}h ago` : `${Math.round(s / 86400)}d ago`;
+  }
+  async function status() {
+    const cols = $("status-cols");
+    try {
+      const o = await api("/learning/overview");
+      const ph = o.phone || {};
+      const p4 = o.p4 || {};
+      const word = { "idle": ["IDLE", "ok"], "work-waiting": ["QUEUED", "warn"], "ollama-down": ["MODEL DOWN", "bad"], "guardian-stale": ["OFF", "bad"], "no-guardian": ["OFF", "bad"] }[p4.verdict] || [p4.verdict, "mute"];
+      const loaded = (p4.ollama?.loaded || []).map((m) => `${esc(m.name)} · ${esc(m.vram_gb)} GB`).join(", ") || "none on the card";
+      let phone = "";
+      if (!ph.seen) phone = `<p class="empty">No snapshot from the phone yet.</p>`;
+      else {
+        phone += row("seen", `${ago(ph.received_at)}${ph.stale ? " · stale" : ""}`, ph.stale ? "warn" : "ok");
+        phone += row("build", esc(ph.app || "?"), ph.app ? "" : "mute");
+        phone += row("battery", `${esc(ph.battery ?? "?")}%${ph.charging ? " · charging" : ""}`);
+        phone += row("where", `${esc((ph.place || "?").toLowerCase())} · ${esc((ph.state || "").toLowerCase().replace(/_/g, " "))}`);
+        phone += row("outbox", ph.outbox_pending ? `${esc(ph.outbox_pending)} waiting` : "all sent", ph.outbox_pending ? "warn" : "ok");
+        phone += row("watch", ph.watch_linked ? "linked" : "not linked", ph.watch_linked ? "ok" : "warn");
+      }
+      let dell = "";
+      dell += row("revision", esc(o.dell?.revision || "?"));
+      dell += row("next P4 read", o.dell?.next_read ? new Date(o.dell.next_read).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : "not scheduled", o.dell?.next_read ? "" : "warn");
+      dell += row("teacher", `${esc(o.teacher?.checked ?? 0)}/${esc(o.teacher?.readings ?? 0)} checked · ${esc(o.teacher?.lessons ?? 0)} lessons`);
+      if (ph.app && o.dell?.revision) dell += row("phone vs Dell", `${esc(ph.app)} / ${esc(o.dell.revision)}`, "mute");
+      let gpu = "";
+      gpu += row("state", word[0], word[1]);
+      gpu += row("guardian", `${esc(p4.guardian?.temperature_c ?? "?")}°C · ${ago(p4.guardian?.at)}`, p4.guardian?.at ? "" : "bad");
+      gpu += row("loaded", loaded);
+      gpu += row("days", `${esc(p4.days?.waiting ?? 0)} waiting · ${esc(p4.days?.read ?? 0)} read · ${esc(p4.days?.failed ?? 0)} failed`, p4.days?.failed ? "bad" : p4.days?.waiting ? "warn" : "ok");
+      gpu += row("last read", p4.days?.last_read_day ? `${esc(p4.days.last_read_day)} · ${ago(p4.days.last_read_at)}` : "none yet");
+      gpu += row("week", p4.week?.read_at ? `${esc(p4.week.week_start)} · ${ago(p4.week.read_at)}` : (p4.week?.error ? esc(p4.week.error) : "not read yet"));
+      cols.innerHTML = `<div class="col"><h3>PHONE</h3>${phone}</div><div class="col"><h3>DELL</h3>${dell}</div><div class="col"><h3>P4</h3>${gpu}</div>`;
+      const jobs = o.jobs || [];
+      $("days-meta").textContent = `${jobs.filter((j) => j.state !== "DONE").length} not read`;
+      $("status-jobs").innerHTML = jobs.length
+        ? jobs.map((j) => `<div class="job"><span class="mute">${esc(j.day)}</span><span class="s ${j.state === "DONE" ? "ok" : j.state === "FAILED" ? "bad" : "warn"}">${esc(j.state)}</span><span>${esc(j.why)} <span class="mute">· sent ${ago(j.received_at)}${j.processed_at ? ` · read ${ago(j.processed_at)}` : ""}</span></span></div>`).join("")
+        : `<p class="empty">No days from the phone yet.</p>`;
+      $("status-meta").textContent = new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
+    } catch (e) { cols.innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
   }
 
   // --- panels ---------------------------------------------------------------
@@ -461,7 +518,7 @@
   // --- lifecycle ------------------------------------------------------------
   async function refreshAll() {
     const ready = await readiness();
-    await Promise.all([systems(ready), today(), semester(), papers(), jobs(), progress()]);
+    await Promise.all([status(), systems(ready), today(), semester(), papers(), jobs(), progress()]);
   }
 
   async function enter() {
@@ -470,7 +527,7 @@
       $("who").textContent = me.user_id; $("who").hidden = false; $("forget").hidden = false;
       $("gate").hidden = true; $("panels").hidden = false;
       await refreshAll();
-      setInterval(async () => { const r = await readiness(); systems(r); jobs(); }, 30000);
+      setInterval(async () => { const r = await readiness(); systems(r); jobs(); status(); }, 30000);
       setInterval(() => { today(); semester(); papers(); progress(); }, 120000);
     } catch (e) {
       token = null; try { localStorage.removeItem(KEY); } catch (_) {}
