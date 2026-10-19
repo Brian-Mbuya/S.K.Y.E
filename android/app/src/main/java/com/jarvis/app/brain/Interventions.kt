@@ -27,6 +27,9 @@ enum class InterventionAction(val label: String, val response: String) {
     ADJUST("Adjust", "adjusted"),
     KEEP("Keep", "kept"),
     UNDO("Undo", "undone"),
+    // A class on a public holiday (2026-10-19): his word, never assumed.
+    CLASS_ON("It's on", "class_on"),
+    CLASS_OFF("No class", "class_off"),
     // Why he is home (HomeWhy, 2026-10-13).
     GAMING("Gaming", "gaming"),
     UNWELL("Not well", "unwell"),

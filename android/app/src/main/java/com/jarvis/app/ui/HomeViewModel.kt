@@ -1147,6 +1147,21 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                         warn = d.action in WARN_ACTIONS || d.urgent,
                     )
                 }
+        // A class on a public holiday on his calendar: asked, never assumed (2026-10-19, Mashujaa Day).
+        val holidayCards =
+            runCatching {
+                com.jarvis.app.brain.Holidays.asks(ctx.now.toLocalDate(), ctx.calendar, ctx.slots, ctx.changes) { id -> com.jarvis.app.brain.Holidays.answered(container.appContext, id) || id in dismissed }
+            }.getOrDefault(emptyList()).map { a ->
+                Alert(
+                    id = a.id,
+                    action = "holiday",
+                    title = com.jarvis.app.brain.Holidays.title(a, ctx.now.toLocalDate()),
+                    detail = "${a.holiday} is a public holiday on your calendar; classes are often off. Skye plans your wake and the trip for it until you say.",
+                    warn = false,
+                    actions = listOf(InterventionAction.CLASS_OFF, InterventionAction.CLASS_ON),
+                    why = listOf("an all-day event on your holidays calendar on a class day"),
+                )
+            }
         // The P4's doubts about tasks Skye made from messages: keep it, or undo it (2026-10-19).
         val doubtCards =
             doubts.filter { "doubt:${it.lineId}" !in dismissed }.take(2).map { d ->
@@ -1160,7 +1175,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     why = listOf("checked on the Dell's P4 against the message's own words"),
                 )
             }
-        return interventions + doubtCards + nudges
+        return interventions + holidayCards + doubtCards + nudges
     }
 
     // --- his answers ------------------------------------------------------------------
@@ -1168,6 +1183,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     /** The class card's buttons: I'm going / Skip, written where the notification writes them. */
     fun answer(alert: Alert, action: InterventionAction) {
         if (alert.id.startsWith("doubt:")) return answerDoubt(alert, action)
+        if (alert.id.startsWith("holiday:")) return answerHoliday(alert, action)
         dismissed = dismissed + alert.id
         DismissedBook.add(container.appContext, alert.id)
         answered = answered + (alert.id to action.response)
@@ -1183,6 +1199,32 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         })
         viewModelScope.launch {
             runCatching { InterventionReceiver.respond(container.appContext as com.jarvis.app.JarvisApp, alert.id, action.response) }
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /** His word on a class on a public holiday: on as planned, or off (his own CANCELLED, as from the class sheet). */
+    private fun answerHoliday(alert: Alert, action: InterventionAction) {
+        val parts = alert.id.removePrefix("holiday:").split(':')
+        val unit = parts.getOrNull(0) ?: return
+        val date = parts.getOrNull(1) ?: return
+        dismissed = dismissed + alert.id
+        com.jarvis.app.brain.Holidays.answer(container.appContext, alert.id)
+        _state.value = _state.value.copy(alerts = _state.value.alerts.filterNot { it.id == alert.id }, toast = if (action == InterventionAction.CLASS_OFF) "$unit is off — your wake and the trip move with it." else "Kept — $unit stays on your day.")
+        if (action != InterventionAction.CLASS_OFF) return
+        viewModelScope.launch {
+            val db = container.database
+            val nowMs = System.currentTimeMillis()
+            val rowId =
+                db.scheduleChangeDao().put(
+                    com.jarvis.app.data.local.ScheduleChangeRow(
+                        unit = unit, kind = com.jarvis.app.brain.ScheduleChange.Kind.CANCELLED.name, date = date, time = null, venue = null,
+                        source = "You", excerpt = "You said it is off (public holiday).", confidence = 1.0, status = com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED,
+                        createdAt = nowMs, decidedAt = nowMs,
+                    ),
+                )
+            EventLog.record(db, EventType.SCHEDULE_CHANGE, "change:$rowId", mapOf("unit" to unit, "kind" to "CANCELLED", "date" to date, "via" to "him", "why" to "holiday"), outcome = "accepted", at = nowMs)
+            com.jarvis.app.sensors.SensorWorker.enqueue(container.appContext)
             readAndRender(ZonedDateTime.now())
         }
     }
