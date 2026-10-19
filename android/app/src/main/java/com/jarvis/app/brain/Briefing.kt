@@ -23,6 +23,8 @@ object Briefing {
         val lines = mutableListOf("Good morning, sir. It's ${spokenTime(now.toLocalTime())}, ${now.format(DAY)}.")
         sleep(ctx)?.let { lines += it }
         lines += day(ctx)
+        // The day's weather, said (2026-10-19): only from a forecast of the last six hours.
+        ctx.weather?.takeIf { ctx.now.toInstant().toEpochMilli() - it.at in 0..6 * 60 * 60_000L }?.todayLine()?.let { lines += speakable("$it.") }
         tests(ctx)?.let { lines += it }
         battery(ctx, morning = true)?.let { lines += it }
         money(ctx)?.let { lines += it }

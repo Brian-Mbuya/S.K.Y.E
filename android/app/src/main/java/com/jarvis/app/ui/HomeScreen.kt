@@ -1116,9 +1116,24 @@ private fun Bar(label: String, pace: Pace, band: String) {
 
 // --- alerts and proposals -------------------------------------------------------------------
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun AlertRow(alert: Alert, onAnswer: (InterventionAction) -> Unit, onDismiss: () -> Unit) {
     val tint = if (alert.urgency == Urgency.URGENT) JarvisColors.Danger else if (alert.warn) JarvisColors.Warn else if (alert.intervention) JarvisColors.Accent else JarvisColors.Danger
+    // A tap pops the whole message out over a blurred screen (2026-10-19, Brian: "you can only see the edge of buttons").
+    var open by remember(alert.id) { mutableStateOf(false) }
+    if (open) {
+        PopOut(onDismiss = { open = false }) {
+            PopTitle(alert.title)
+            if (alert.detail.isNotBlank()) PopText(alert.detail)
+            alert.actions.forEachIndexed { i, action ->
+                val label = if (action == InterventionAction.ACCEPT && alert.title.startsWith("Add ")) "Add" else action.label
+                PopButton(label, tint, filled = i == 0) { open = false; onAnswer(action) }
+            }
+            PopButton("Not now", Hud.Muted) { open = false; onDismiss() }
+            PopButton("Close", Hud.Faint) { open = false }
+        }
+    }
     Column(
         Modifier.fillMaxWidth()
             .padding(top = 8.dp)
@@ -1126,6 +1141,7 @@ internal fun AlertRow(alert: Alert, onAnswer: (InterventionAction) -> Unit, onDi
             .background(JarvisColors.Surface)
             .border(1.dp, JarvisColors.HairlineSoft, RoundedCornerShape(3.dp))
             .drawBehind { drawRect(tint, size = Size(2.dp.toPx(), size.height)) }
+            .clickable { open = true }
             .padding(start = 14.dp, end = 10.dp, top = 11.dp, bottom = 11.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
@@ -1135,15 +1151,13 @@ internal fun AlertRow(alert: Alert, onAnswer: (InterventionAction) -> Unit, onDi
             }
             Text("✕", fontSize = 13.sp, color = JarvisColors.TextFaint, modifier = Modifier.clickable { onDismiss() }.padding(start = 12.dp))
         }
-        // Three to a row: "why are you home" asks with six answers (2026-10-13), and one row ran off the card.
-        alert.actions.chunked(3).forEachIndexed { i, row ->
-            Row(Modifier.padding(top = if (i == 0) 9.dp else 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { action ->
-                    val label = if (action == InterventionAction.ACCEPT && alert.title.startsWith("Add ")) "Add" else action.label
-                    // The first of his reasons is Jarvis's guess: shown as the likely one.
-                    val guess = alert.id.startsWith("home-why:") && i == 0 && action == row.first()
-                    HudButton(label, primary = guess || action in setOf(InterventionAction.GOING, InterventionAction.ACCEPT, InterventionAction.ADJUST)) { onAnswer(action) }
-                }
+        // Wrapped, never cut (2026-10-19): a row of three long answers ran off the card's edge.
+        androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            alert.actions.forEachIndexed { i, action ->
+                val label = if (action == InterventionAction.ACCEPT && alert.title.startsWith("Add ")) "Add" else action.label
+                // The first of his reasons is Jarvis's guess: shown as the likely one.
+                val guess = alert.id.startsWith("home-why:") && i == 0
+                HudButton(label, primary = guess || action in setOf(InterventionAction.GOING, InterventionAction.ACCEPT, InterventionAction.ADJUST)) { onAnswer(action) }
             }
         }
     }
