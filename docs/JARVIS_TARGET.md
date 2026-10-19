@@ -26,6 +26,43 @@ version, voice and all.
 `PHONE_SMOKE_TEST.md`). What is left above that is mostly language and judgement, which is
 what the model buys.
 
+## Product vision: Skye Shell → Skye System Experience
+
+**North star:** make Skye feel like a coherent, personal phone experience—not merely an assistant app—while keeping Android's openness and the offline-first design. Learn from Apple's responsiveness and polish without copying iOS or pretending Skye can reproduce Apple's hardware/software integration.
+
+Build and prove the product in stages. **Level 1 comes first; Level 2 only follows after Level 1 is dependable. A custom OS is explicitly out of scope for now.**
+
+### Level 1 — Skye Shell (first milestone)
+
+A fast, personal launcher and home experience on the existing TECNO Spark 10 Pro, built on the installed Android system.
+
+- **90 Hz-aware motion:** verify the phone is actually running at 90 Hz; design interaction and animation work around the approximately 11.1 ms frame budget, and measure missed frames instead of assuming the refresh rate guarantees smoothness.
+- **Immediate feedback:** taps, navigation, opening the launcher, search and safe local actions should respond without waiting for model inference, the network or the Dell.
+- **Keep the UI independent:** no heavy work on Android's main thread; avoid unnecessary recomposition/redraws, blocking I/O and model calls in the interaction path.
+- **Progressive intelligence:** acknowledge first, carry out safe deterministic actions through existing guarded pathways, then provide deeper reasoning when it is ready. Never claim an action succeeded before confirmation.
+- **Offline-first by design:** urgent essentials continue working with the Dell off and without internet or Tailscale. The Dell remains an optional background reasoner, never a dependency for basic responsiveness.
+- **Personal, not an iOS clone:** preserve Skye's techy orange identity and functional-first design; explore custom layouts, widgets, contextual surfaces and user-led personalization.
+- **Safe and reversible:** stay on the phone's existing Android installation; no root, firmware flashing or custom-ROM experiment as part of this milestone.
+
+### Level 2 — Skye System Experience
+
+Extend the coherent Skye experience through Android-supported integration points as device APIs and permissions allow:
+
+- connected home/launcher experience, widgets, shortcuts, notifications and relevant default-app or assistant roles;
+- consistent interaction patterns and immediate feedback across the surfaces Skye can legitimately control;
+- explicit permission boundaries and transparent explanations for integrations;
+- graceful degradation when an integration, background process or optional service is unavailable.
+
+The lock screen, notification shade and other protected system surfaces remain controlled by Android unless supported APIs or system-level access genuinely allow otherwise. Do not promise control that a normal app or launcher does not have.
+
+### Performance proof before expansion
+
+On the real TECNO, with the Dell off and the phone offline where relevant, repeatedly measure launcher cold/warm start, tap-to-feedback, navigation, scrolling/frame pacing, safe local-action completion, memory use, battery impact and behaviour after hours of uptime. Record results and regressions; do not call it “Apple-level” based on a visual impression alone.
+
+**Gate:** stabilize and test Level 1 before pursuing Level 2. Preserve the user's school priorities; this is a staged product direction, not permission to let an endless launcher rewrite displace school or essential reliability work.
+
+**Not now:** building an operating system from AOSP, flashing a ROM, rooting the daily phone, or replacing the deterministic core with an LLM. Revisit a custom Android distribution only after the launcher/system-experience direction proves useful, the device/build requirements are understood, and a safe test device and recovery path exist.
+
 ## The rule underneath all of it
 
 Nothing is fixed; life is unpredictable — so every routine value is
