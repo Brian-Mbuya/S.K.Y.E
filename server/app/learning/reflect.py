@@ -140,6 +140,17 @@ def _place(key: str) -> str:
     return key.replace("_", " ").title()
 
 
+# His age, in his own words (19 Oct: "am 21"), and the published guidance for it the P4 judges his
+# body by (19 Oct, Brian: "use healthy stuff to optimize my body and day ... is 6 hours enough"):
+# US National Sleep Foundation, ages 18-25: 7-9 hours. Given as a fact, so a sentence comparing his
+# night with it is backed (no other numbers: they would vouch for made-up ones).
+HIS_AGE = 21
+GUIDANCE = (
+    f"Guidance for his age ({HIS_AGE}): 7–9 h of sleep a night (National Sleep Foundation, "
+    "ages 18–25)."
+)
+
+
 def facts(d: Digest) -> str:
     """The digest as lines of facts: what the model reads and what Python checks it against."""
     lines = [f"Day: {d.day}"]
@@ -172,6 +183,7 @@ def facts(d: Digest) -> str:
         body.append(f"slept {hm(d.sleep_minutes)}")
     if body:
         lines.append("Body: " + "; ".join(body))
+        lines.append(GUIDANCE)
     if d.chats:
         top = sorted(d.chats.items(), key=lambda kv: -kv[1])[:8]
         lines.append("Chats: " + "; ".join(f"{c} {n} messages" for c, n in top))
@@ -192,7 +204,8 @@ def choices(key: str) -> list[str]:
 SYSTEM = (
     "You are Skye, Brian's personal assistant, reading back his day from the phone's sensors. "
     "Write 'summary': three short sentences to him ('you'), only from the facts given; "
-    "copy times, places and numbers exactly; no advice, no guesses about feelings. A block of "
+    "copy times, places and numbers exactly; no guesses about feelings. One sentence may set his "
+    "sleep beside the guidance for his age, when the facts give both. A block of "
     "the day is a span of the clock: say how long of it he was home, never 'at home from' its "
     "start 'to' its end. Then "
     "'proposals': for at most two of the UNEXPLAINED keys, what you think it is, as {key, "
