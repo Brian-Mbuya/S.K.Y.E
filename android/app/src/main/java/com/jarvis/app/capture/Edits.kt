@@ -14,6 +14,9 @@ object Edits {
         /** Delete a task: [needle] its words, empty for "that task" (the last one he made). */
         data class DeleteTask(val needle: String) : Edit
 
+        /** "Delete the Chuka Fits reminder", "remove reminder for laundry": the upcoming reminder whose words hold [needle] (2026-10-19). */
+        data class DeleteReminder(val needle: String) : Edit
+
         /**
          * Move a reminder: [needle] its words (empty: the next one), to [time] on [date] (null: the same day / the
          * same time). [fromDate] and [fromTime] say which one when he names it by when it is ("tomorrow's game that's
@@ -103,6 +106,8 @@ object Edits {
     }
 
     private val DELETE_TASK = Regex("""^\s*(?:delete|remove|drop|cancel|clear)\s+(?:that|the|this|my)?\s*task\b\s*(.*)$""")
+    private val DELETE_REMINDER = Regex("""^\s*(?:delete|remove|drop|cancel|clear)\s+(?:that|the|this|my)?\s*(.+?)\s+reminder\s*[.!]?$""")
+    private val DELETE_REMINDER_LEAD = Regex("""^\s*(?:delete|remove|drop|cancel|clear)\s+(?:that|the|this|my)?\s*reminder\s+(?:for\s+|about\s+|called\s+)?(.+?)\s*[.!]?$""")
     private val DELETE_TASK_TAIL = Regex("""^\s*(?:delete|remove|drop)\s+(.+?)\s+(?:task|from my tasks|off my list)\s*$""")
     private val MOVE = Regex("""^\s*(?:move|push|shift|change|reschedule|postpone)\s+(.+?)\s+to\s+(.+?)\s*$""")
     private val NOISE = Regex("""\b(that|the|this|my|reminder|reminders|alarm|alarms|one)\b""")
@@ -126,6 +131,7 @@ object Edits {
         // matched "call mum"): a sweep is never an edit, and the brain answers it with a no.
         if (Regex("""^\s*(?:delete|remove|drop|cancel|clear)\b.*\b(?:all|every|everything|them)\b""").containsMatchIn(low)) return null
         DELETE_TASK.find(low)?.let { return Edit.DeleteTask(it.groupValues[1].trim()) }
+        (DELETE_REMINDER.find(low) ?: DELETE_REMINDER_LEAD.find(low))?.let { return Edit.DeleteReminder(it.groupValues[1].trim()) }
         DELETE_TASK_TAIL.find(low)?.let { return Edit.DeleteTask(NOISE.replace(it.groupValues[1], " ").trim()) }
         NOT_TODAY.find(low)?.let { m ->
             val word = (1..5).map { m.groupValues[it] }.firstOrNull { it.isNotBlank() }

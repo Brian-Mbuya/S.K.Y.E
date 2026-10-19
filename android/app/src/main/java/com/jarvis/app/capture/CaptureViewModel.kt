@@ -291,6 +291,18 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 com.jarvis.app.notifications.InterventionReceiver.respond(app, "class:${slot.courseCode}:${e.date}", com.jarvis.app.brain.InterventionAction.SKIP.response)
                 "Skipping ${slot.courseCode} $day. Skye won't send you to it."
             }
+            is Edits.Edit.DeleteReminder -> {
+                // By its words, never a sweep: one upcoming reminder, the soonest that matches, gone here and on the Dell.
+                val words = e.needle.split(Regex("""\s+""")).filter { it.length > 2 && it !in setOf("the", "my", "that", "this") }
+                val row =
+                    db.reminderDao().upcoming(now.toInstant().toEpochMilli()).filter { it.kind == "reminder" }.sortedBy { it.fireAt }
+                        .firstOrNull { r -> words.isNotEmpty() && words.all { LocalReminders.displayTitle(r.title).lowercase(Locale.ROOT).contains(it) } }
+                        ?: return "No reminder says “${e.needle}”."
+                LocalReminders.remove(container, context, row)
+                drain()
+                ReminderSyncWorker.enqueue(context.applicationContext)
+                "Deleted the reminder “${LocalReminders.displayTitle(row.title)}” (${whenLabel(java.time.Instant.ofEpochMilli(row.fireAt).atZone(zone), now)})."
+            }
             is Edits.Edit.MoveReminder -> {
                 val rows =
                     db.reminderDao().upcoming(now.toInstant().toEpochMilli()).filter { it.kind == "reminder" }.filter { r ->
