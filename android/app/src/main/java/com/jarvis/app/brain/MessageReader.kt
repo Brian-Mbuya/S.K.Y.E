@@ -218,7 +218,7 @@ object MessageReader {
     }
     private val EVENT_WORD =
         Regex(
-            """\b(meeting|meetup|meet up|fellowship|event|party|games?|game night|kick-?off|kick off|masterclass|sprint|installation|training|workshop|seminar|talk|hangout|vibe|vibing|sociali[sz]\w*|networking|gathering|service|mass|rehearsal|practice|match|tournament|bash|launch|webinar|forum|conference|activity|plot|outreach|dinner|lunch|concert|show|mentorship|bootcamp|hackathon)\b""",
+            """\b(meeting|meetup|meet up|fellowship|event|party|games?|game night|kick-?off|kick off|masterclass|sprint|installation|training|workshop|seminar|talk|hangout|vibe|vibing|sociali[sz]\w*|networking|gathering|service|mass|rehearsal|practice|match|tournament|bash|launch|webinar|forum|conference|activity|plot|outreach|dinner|lunch|concert|show|mentorship|bootcamp|hackathon|visit|trip|excursion|tour|pop-?up|clean-?up|retreat|hike|picnic|fundraiser|charity|exhibition|fair)\b""",
         )
     private val WEEKDAY = Regex("""\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|jumatatu|jumanne|jumatano|alhamisi|ijumaa|jumamosi|jumapili)\b""")
     private val TODAY_WORD = Regex("""\b(today|tonight|leo|this evening|this afternoon|usiku wa leo)\b""")
@@ -277,8 +277,22 @@ object MessageReader {
                 excerpt = firstSentence(line.text),
                 confidence = if (venue != null) 0.75 else 0.6,
             )
-        val summary = "$title · ${dayWord(date, now.toLocalDate())} ${time.format(CLOCK)}" + (place?.let { " · $it" } ?: "")
-        return Reading(Kind.EVENT, summary, ref = "event:${line.convo}:$date", event = change)
+        // What it costs, when the post says (2026-10-19, Brian's pack: "Prison Visit" with KSh 350 transport).
+        val cost = cost(line.text)
+        val summary = "$title · ${dayWord(date, now.toLocalDate())} ${time.format(CLOCK)}" + (place?.let { " · $it" } ?: "") + (cost?.let { " · $it" } ?: "")
+        val said = if (cost != null && !change.excerpt.contains(cost.substringAfter("KSh ").substringBefore(' '))) change.copy(excerpt = "${change.excerpt} ($cost)") else change
+        return Reading(Kind.EVENT, summary, ref = "event:${line.convo}:$date", event = said)
+    }
+
+    private val COST = Regex("""(?i)\b(?:(transport|entry|entrance|ticket|tickets|fee|fare|contribution|charges?)\W{0,3}(?:is\s+|of\s+|:\s*)?)?(?:ksh?s?|kes|sh)\.?\s?(\d[\d,]{1,6})\b""")
+    private val COST_FOR = Regex("""(?i)\b(transport|entry|entrance|ticket|fee|fare|contribution)\b""")
+
+    /** "KSh 350 transport", "KSh 200 entry", "KSh 500": the first amount a post names, with what it is for. */
+    fun cost(text: String): String? {
+        val m = COST.find(text) ?: return null
+        val amount = m.groupValues[2].replace(",", "").toIntOrNull()?.takeIf { it in 10..100_000 } ?: return null
+        val what = m.groupValues[1].lowercase(Locale.ROOT).ifBlank { null } ?: COST_FOR.find(text)?.value?.lowercase(Locale.ROOT)
+        return "KSh $amount" + (what?.let { " $it" } ?: "")
     }
 
     /** "It's today guys" after an announcement: the day it now says, or null. */
