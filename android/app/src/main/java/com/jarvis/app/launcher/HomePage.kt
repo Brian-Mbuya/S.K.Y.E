@@ -419,22 +419,32 @@ private fun AlertCard(a: Alert, onAnswer: (InterventionAction) -> Unit, onDismis
     val tint = if (warn) Hud.Red else Hud.Orange
     val main = a.actions.firstOrNull { it != InterventionAction.DISMISS }
     var open by remember(a.id) { mutableStateOf(false) }
-    HudCard(edge, fill, Modifier.clickable { open = !open }, padding = 12.dp) {
+    // A tap pops the whole card out over a blurred screen (2026-10-19, Brian: "you can only see the edge of buttons");
+    // in the stack it stays two lines and its main answer.
+    HudCard(edge, fill, Modifier.clickable { open = true }, padding = 12.dp) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(start = 2.dp)) {
-                    Text(a.title, style = Hud.words(16.sp, Hud.Text, FontWeight.SemiBold), maxLines = if (open) 4 else 2, overflow = TextOverflow.Ellipsis)
-                    if (a.detail.isNotBlank()) Text(a.detail, style = Hud.words(13.sp, Hud.Muted), maxLines = if (open) 6 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                    Text(a.title, style = Hud.words(16.sp, Hud.Text, FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (a.detail.isNotBlank()) Text(a.detail, style = Hud.words(13.sp, Hud.Muted), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                    if (a.actions.size > 1 || a.detail.length > 80) Text("TAP FOR ALL OF IT", style = Hud.mono(10.sp, Hud.Faint, 2.sp), modifier = Modifier.padding(top = 4.dp))
                 }
                 Spacer(Modifier.width(10.dp))
                 if (main != null) HudPill(main.label, tint) { onAnswer(main) } else HudPill("OK", tint) { onDismiss() }
             }
-            val rest = a.actions.filter { it != main }
-            if (open && rest.isNotEmpty()) {
-                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rest.take(3).forEach { r -> HudPill(r.label, Hud.Muted) { if (r == InterventionAction.DISMISS) onDismiss() else onAnswer(r) } }
-                }
+        }
+    }
+    if (open) {
+        com.jarvis.app.ui.PopOut(onDismiss = { open = false }) {
+            com.jarvis.app.ui.PopTitle(a.title)
+            if (a.detail.isNotBlank()) com.jarvis.app.ui.PopText(a.detail)
+            a.why.takeIf { it.isNotEmpty() }?.let { com.jarvis.app.ui.PopText("Why: " + it.joinToString("; "), Hud.Faint) }
+            if (main != null) com.jarvis.app.ui.PopButton(main.label, tint, filled = true) { open = false; onAnswer(main) }
+            a.actions.filter { it != main }.forEach { r ->
+                com.jarvis.app.ui.PopButton(r.label, Hud.Muted) { open = false; if (r == InterventionAction.DISMISS) onDismiss() else onAnswer(r) }
             }
+            if (main == null) com.jarvis.app.ui.PopButton("OK", tint, filled = true) { open = false; onDismiss() }
+            com.jarvis.app.ui.PopButton("Close", Hud.Faint) { open = false }
         }
     }
 }

@@ -264,6 +264,23 @@ object BodySense {
      * I'm leaving in 9 mins"): from 45 minutes before a leave-by to 5 after, when it is raining now or
      * 60%+ likely within three hours. Not for an online thing.
      */
+    /**
+     * Rain coming, whether or not he is about to leave (2026-10-19, Brian: "alarm for rain"): a forecast of 60% or more
+     * in the next three hours, while he is up, from 06:00 to 21:00, once a morning, an afternoon and an evening.
+     */
+    fun rainAhead(now: ZonedDateTime, awake: Boolean, weatherNow: String?, rainNext3h: Int?): Notice? {
+        if (!awake || now.hour !in 6..20 || (rainNext3h ?: 0) < 60) return null
+        val band = when (now.hour) { in 6..11 -> "morning"; in 12..16 -> "afternoon"; else -> "evening" }
+        val raining = weatherNow?.lowercase()?.contains(Regex("rain|drizzle|shower|thunder|storm")) == true
+        return Notice(
+            "rain-ahead:${now.toLocalDate()}:$band",
+            if (raining) "Raining, and more to come" else "Rain coming in the next 3 hours",
+            "$rainNext3h% chance in the next 3 h" + (weatherNow?.let { " · $it now" } ?: "") + " — take an umbrella if you go out",
+            "forecast $rainNext3h% rain in the next 3 h",
+            pressing = true,
+        )
+    }
+
     fun rain(now: ZonedDateTime, leaveAt: ZonedDateTime?, what: String?, online: Boolean, weatherNow: String?, rainNext3h: Int?): Notice? {
         if (leaveAt == null || online) return null
         val minutes = Duration.between(now, leaveAt).toMinutes()

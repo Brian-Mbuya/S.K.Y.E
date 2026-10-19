@@ -34,6 +34,25 @@ data class Weather(
                 ?: rainToday?.let { add("rain $it% today") }
         }.joinToString(" · ")
 
+    /**
+     * Today's forecast for the brief, every morning (2026-10-19, Brian: "the brief should have today's weather forecast"):
+     * "Today 14–24°, partly cloudy now, rain 71% — take an umbrella". Only the parts the forecast has.
+     */
+    fun todayLine(): String? {
+        val range = if (todayMinC != null && todayMaxC != null) "${todayMinC.toInt()}–${todayMaxC.toInt()}°" else nowC?.let { "${it.toInt()}° now" }
+        val sky = now?.let { "$it now" }?.takeIf { range?.endsWith("now") != true }
+        val rain =
+            when {
+                (rainNext3h ?: 0) >= 60 -> "rain likely soon ($rainNext3h% in the next 3 h) — take an umbrella"
+                (rainToday ?: 0) >= 50 -> "rain likely later ($rainToday%) — take an umbrella"
+                (rainToday ?: 0) >= 30 -> "rain possible ($rainToday%)"
+                rainToday != null -> "little chance of rain ($rainToday%)"
+                else -> null
+            }
+        val parts = listOfNotNull(range, sky, rain)
+        return if (parts.isEmpty()) null else "Today " + parts.joinToString(", ")
+    }
+
     /** For the morning: rain worth an umbrella today, else null (2026-10-09: "weather prediction and warnings"). */
     fun morningLine(): String? =
         when {
