@@ -38,8 +38,15 @@ def _validate() -> int:
     return 1 if problems else 0
 
 
-async def _run(model: str | None, role: str, limit: int | None, note: str) -> int:
-    cases = load()
+# The pack's own cases (19 Oct, Brian's recommendation pack, brief 07): posts with costs, Sheng,
+# an injection attempt. Kept beside the frozen golden set, never in it, and scored as dev.
+PACK_PATH = Path(__file__).resolve().parents[3] / "shared" / "evals" / "messages" / "pack.jsonl"
+
+
+async def _run(
+    model: str | None, role: str, limit: int | None, note: str, pack: bool = False
+) -> int:
+    cases = load() + (load(PACK_PATH) if pack else [])
     if problems := check(cases):
         print("golden set is not scoreable: " + "; ".join(problems))
         return 1
@@ -83,10 +90,11 @@ def main(argv: list[str]) -> int:
     run.add_argument("--role", default=ROLE)
     run.add_argument("--limit", type=int, default=None)
     run.add_argument("--note", default="")
+    run.add_argument("--pack", action="store_true", help="add the pack's own cases (pack.jsonl)")
     args = parser.parse_args(argv)
     if args.cmd == "validate":
         return _validate()
-    return asyncio.run(_run(args.model, args.role, args.limit, args.note))
+    return asyncio.run(_run(args.model, args.role, args.limit, args.note, args.pack))
 
 
 if __name__ == "__main__":
