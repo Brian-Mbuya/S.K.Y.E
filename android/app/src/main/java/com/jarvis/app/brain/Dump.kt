@@ -67,6 +67,9 @@ object Dump {
 
         section("REMINDERS ON THE PHONE")
         safe(out, "reminders") { db.reminderDao().all() }?.sortedBy { it.fireAt }?.forEach { out.println("  ${it.id.take(28)} ${it.kind} ${t(it.fireAt)} «${it.title.take(70)}» exact=${it.exact}") }
+        // Each alarm's trail (2026-10-19): asked, armed and checked, fired, rang, answered.
+        safe(out, "alarm trail") { com.jarvis.app.notifications.AlarmTrail.recent(c.appContext, nowMs - 48 * 60 * 60_000L) }?.take(10)
+            ?.forEach { out.println("  trail ${com.jarvis.app.notifications.AlarmTrail.line(it, now.zone).take(220)}") }
 
         section("TASKS · COURSEWORK · DEADLINES")
         ctx.tasks.forEach { out.println("  task ${it.id.take(8)} ${it.status} «${it.title}»") }
