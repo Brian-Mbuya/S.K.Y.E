@@ -291,6 +291,19 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 com.jarvis.app.notifications.InterventionReceiver.respond(app, "class:${slot.courseCode}:${e.date}", com.jarvis.app.brain.InterventionAction.SKIP.response)
                 "Skipping ${slot.courseCode} $day. Skye won't send you to it."
             }
+            is Edits.Edit.ClassOn -> {
+                // His own "off" for that class and day, taken back: the class, its wake and its trip return.
+                val units = db.academicDao().slots().map { it.courseCode }.distinct()
+                val unit = units.firstOrNull { it.equals(e.unit, ignoreCase = true) } ?: units.firstOrNull { it.endsWith(e.unit.takeLast(3)) } ?: return "No class ${e.unit} on your timetable."
+                val mine = db.scheduleChangeDao().about(unit, e.date.toString()).filter { it.kind == com.jarvis.app.brain.ScheduleChange.Kind.CANCELLED.name && it.status == com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED }
+                if (mine.isEmpty()) return "$unit on ${whenLabel(e.date.atStartOfDay(zone), now)} is already on."
+                val nowMs = System.currentTimeMillis()
+                mine.forEach { db.scheduleChangeDao().decide(it.id, com.jarvis.app.data.local.ScheduleChangeRow.IGNORED, nowMs) }
+                com.jarvis.app.brain.Holidays.forget(context, "holiday:$unit:${e.date}")
+                com.jarvis.app.brain.EventLog.record(db, com.jarvis.app.brain.EventType.SCHEDULE_CHANGE, "class:$unit:${e.date}", mapOf("unit" to unit, "kind" to "ON", "date" to e.date.toString(), "via" to "him"), outcome = "accepted", at = nowMs)
+                com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
+                "$unit is back on your day — your wake and the trip return with it."
+            }
             is Edits.Edit.DeleteReminder -> {
                 // By its words, never a sweep: one upcoming reminder, the soonest that matches, gone here and on the Dell.
                 val words = e.needle.split(Regex("""\s+""")).filter { it.length > 2 && it !in setOf("the", "my", "that", "this") }

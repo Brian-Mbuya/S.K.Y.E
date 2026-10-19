@@ -40,4 +40,7 @@ object Holidays {
     fun answered(context: Context, id: String): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(id, false)
 
     fun answer(context: Context, id: String) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(id, true).apply()
+
+    /** His answer taken back ("472 is on tomorrow"): the class is on, and is not asked again. */
+    fun forget(context: Context, id: String) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(id, true).apply()
 }
