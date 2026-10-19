@@ -572,6 +572,25 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 if (state.why.isEmpty()) Text("Nothing said or held in the last day.", fontSize = 12.5.sp, color = JarvisColors.TextFaint)
             }
 
+            // --- what he missed (2026-10-19, Brian's pack: "an I missed this panel for the last 7 days") ----------------
+            val missed by androidx.compose.runtime.produceState(initialValue = emptyList<com.jarvis.app.brain.MissedAudit.Item>()) {
+                value =
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching {
+                            val zone = java.time.ZoneId.systemDefault()
+                            val today = java.time.LocalDate.now(zone)
+                            val dao = app.container.database.scheduleChangeDao()
+                            val changes = (0..7L).flatMap { d -> dao.onDate(today.minusDays(d).toString()) }
+                            com.jarvis.app.brain.MissedAudit.items(changes, com.jarvis.app.notifications.AlarmTrail.recent(context, System.currentTimeMillis() - 8L * 86_400_000L), today, System.currentTimeMillis(), zone)
+                        }.getOrDefault(emptyList())
+                    }
+            }
+            Group("MISSED", if (missed.isEmpty()) "nothing in 7 days" else "${missed.size} in 7 days", open = open["MISSED"] == true, onToggle = { open["MISSED"] = open["MISSED"] != true }) {
+                Text("Events from your chats and alarms from the last 7 days that have passed: when Skye heard of each, what it made of it, and what kept it from you.", fontSize = 12.5.sp, lineHeight = 17.sp, color = JarvisColors.TextFaint)
+                missed.take(25).forEach { Text(it.line, fontSize = 13.sp, lineHeight = 18.sp, color = JarvisColors.Text, modifier = Modifier.padding(vertical = 4.dp)) }
+                if (missed.isEmpty()) Text("Nothing passed unseen.", fontSize = 12.5.sp, color = JarvisColors.TextFaint)
+            }
+
             // --- the watch ---------------------------------------------------------------
             Group("WATCH", "Oraimo Watch 5 Max", open = open["WATCH"] == true, onToggle = { open["WATCH"] = open["WATCH"] != true }) {
                 WatchGroup(app)
@@ -684,7 +703,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
             if (view.selected == null) {
                 TileGroup("YOUR LIFE", view, listOf("TIMETABLE", "HOW I LIVE", "MONEY", "PLACES", "ALARMS", "QUIET HOURS"))
                 TileGroup("PHONE & WATCH", view, listOf("SIGNALS", "WATCH", "LOCK SCREEN", "PRIVACY"))
-                TileGroup("SKYE", view, listOf("WEEK", "LEARNED", "WHY"))
+                TileGroup("SKYE", view, listOf("WEEK", "LEARNED", "WHY", "MISSED"))
                 Text(
                     "SKYE ${BuildConfig.VERSION_NAME.uppercase()} · TAP FOR UPDATES",
                     fontSize = 11.sp,
