@@ -149,6 +149,19 @@ private fun Header(state: HomeUiState, onOpenSettings: () -> Unit, onClock: () -
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 10.dp).clickable(quiet, null) { onDate() },
             )
+            // What the P4 is doing, and how old that reading is (2026-10-19, Brian's pack: "a compact state rail"): its own
+            // line under the date, so it never squeezes the clock.
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val p4 = remember(state.status) { com.jarvis.app.ai.P4State.read(context) }
+            if (p4 != null) {
+                Text(
+                    "P4 ${com.jarvis.app.ai.P4State.word(p4)} · ${com.jarvis.app.ai.P4State.age(p4.at).uppercase()} AGO",
+                    style = Hud.mono(11.sp, Hud.Faint, 2.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 6.dp).clickable(quiet, null) { onOpenSettings() },
+                )
+            }
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
             state.battery?.let { b ->
@@ -166,13 +179,9 @@ private fun Header(state: HomeUiState, onOpenSettings: () -> Unit, onClock: () -
             }
             // Whether the Dell is up (redesign v2): read from sync results, never a ping (data/sync/Reachability).
             val (link, tint) = com.jarvis.app.ui.linkState(state)
-            // And what the P4 is doing, with how old that reading is (2026-10-19, Brian's pack: "a compact state rail").
-            val context = androidx.compose.ui.platform.LocalContext.current
-            val p4 = remember(state.status) { com.jarvis.app.ai.P4State.read(context) }
             Row(Modifier.heightIn(min = 28.dp).clickable { onOpenSettings() }, verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(7.dp).clip(CircleShape).background(tint))
                 Text(" $link", style = Hud.mono(12.sp, tint, 2.sp))
-                if (p4 != null) Text(" · P4 ${com.jarvis.app.ai.P4State.word(p4)} ${com.jarvis.app.ai.P4State.age(p4.at)}", style = Hud.mono(12.sp, Hud.Faint, 1.sp), maxLines = 1)
             }
             Box(Modifier.size(40.dp).clip(CircleShape).clickable { onOpenSettings() }, contentAlignment = Alignment.Center) {
                 Icon(JarvisIcons.Settings, contentDescription = "Settings", tint = Hud.Faint, modifier = Modifier.size(20.dp))
