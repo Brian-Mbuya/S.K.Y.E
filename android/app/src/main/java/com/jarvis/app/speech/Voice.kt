@@ -30,15 +30,45 @@ object Voice {
     private var tts: TextToSpeech? = null
     private var ready = false
 
+    /**
+     * How a line ended (2026-10-19, Brian's pack, brief 02: "set spoken only after onDone"): queued, being said, said
+     * (the engine's onDone), failed (no engine, speak refused, onError), or dropped unsaid because its moment passed.
+     */
+    enum class State { QUEUED, SPEAKING, SPOKEN, FAILED, DROPPED }
+
+    /** One line waiting: its words, when it goes stale, and who wants to know how it ended. */
+    private class Line(val text: String, val until: Long, val onState: ((State, String?) -> Unit)?)
+
     /** Lines waiting, each with the moment after which it is stale and dropped unsaid (Brief v2, voice polish). */
-    private val pending = ArrayDeque<Pair<String, Long>>()
+    private val pending = ArrayDeque<Line>()
     private var speaking = false
+
+    /** Lines being said, by utterance id, for their onDone / onError. */
+    private val saying = HashMap<String, (State, String?) -> Unit>()
+
+    private fun tell(cb: ((State, String?) -> Unit)?, state: State, why: String? = null) {
+        if (cb != null) runCatching { cb(state, why) }
+    }
+
+    /** Which engine and voice speak, for Settings; null before the first line. */
+    fun engineLine(): String? =
+        tts?.let { t -> runCatching { listOfNotNull(t.defaultEngine, t.voice?.name, t.voice?.locale?.toString()).joinToString(" · ") }.getOrNull() }
 
     /** How long a line may wait to be said before its moment has passed. */
     const val FRESH_MS = 2 * 60_000L
 
     // Off unless he turns it on (2026-10-11, Brian: "the voice is robot … strip the voice stuff for now").
     fun enabled(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("on2", false)
+
+    /**
+     * Back on, once (2026-10-19, Brian's pack, brief 02: he wants the morning voice again). Set one time on an install that
+     * has never had it; after that the switch in Settings is his, and an update never flips it again.
+     */
+    fun turnOnOnce(context: Context) {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (p.getBoolean("on_again_1019", false)) return
+        p.edit().putBoolean("on2", true).putBoolean("on_again_1019", true).apply()
+    }
 
     fun setEnabled(context: Context, on: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("on2", on).apply()
@@ -49,13 +79,14 @@ object Voice {
      * Say [text] in its spoken form ([SayForm.of]: no symbol read out), queued behind anything already being said. A line
      * still waiting after [freshMs] is dropped unsaid: an alert for something already over is worse than silence.
      */
-    fun say(context: Context, text: String, freshMs: Long = FRESH_MS) {
+    fun say(context: Context, text: String, freshMs: Long = FRESH_MS, onState: ((State, String?) -> Unit)? = null) {
         val line = SayForm.of(text)
-        if (line.isBlank()) return
+        if (line.isBlank()) return tell(onState, State.DROPPED, "nothing to say")
         val app = context.applicationContext
         val until = System.currentTimeMillis() + freshMs
         main.post {
-            pending.addLast(line to until)
+            pending.addLast(Line(line, until, onState))
+            tell(onState, State.QUEUED)
             val engine = tts
             if (engine != null) {
                 if (ready && !speaking) next(engine)
@@ -67,6 +98,7 @@ object Voice {
                     ready = status == TextToSpeech.SUCCESS
                     if (!ready) {
                         Log.w(TAG, "no text-to-speech on this phone ($status)")
+                        pending.forEach { tell(it.onState, State.FAILED, "the phone's speech engine did not start ($status)") }
                         pending.clear()
                         runCatching { t.shutdown() }
                         tts = null
@@ -75,15 +107,21 @@ object Voice {
                     configure(t)
                     t.setOnUtteranceProgressListener(
                         object : android.speech.tts.UtteranceProgressListener() {
-                            override fun onStart(id: String?) = Unit
+                            override fun onStart(id: String?) {
+                                main.post { id?.let { saying[it] }?.let { tell(it, State.SPEAKING) } }
+                            }
 
                             override fun onDone(id: String?) {
-                                main.post { speaking = false; tts?.let(::next) }
+                                main.post { tell(id?.let { saying.remove(it) }, State.SPOKEN); speaking = false; tts?.let(::next) }
                             }
 
                             @Deprecated("Deprecated in Java")
                             override fun onError(id: String?) {
-                                main.post { speaking = false; tts?.let(::next) }
+                                main.post { tell(id?.let { saying.remove(it) }, State.FAILED, "the speech engine reported an error"); speaking = false; tts?.let(::next) }
+                            }
+
+                            override fun onError(id: String?, errorCode: Int) {
+                                main.post { tell(id?.let { saying.remove(it) }, State.FAILED, "the speech engine reported error $errorCode"); speaking = false; tts?.let(::next) }
                             }
                         },
                     )
@@ -96,13 +134,18 @@ object Voice {
     private fun next(engine: TextToSpeech) {
         val now = System.currentTimeMillis()
         while (pending.isNotEmpty()) {
-            val (line, until) = pending.removeFirst()
-            if (now > until) {
-                Log.i(TAG, "dropped a stale line (${(now - until) / 1000}s late)")
+            val l = pending.removeFirst()
+            if (now > l.until) {
+                Log.i(TAG, "dropped a stale line (${(now - l.until) / 1000}s late)")
+                tell(l.onState, State.DROPPED, "waited past its moment")
                 continue
             }
-            speaking = engine.speak(line, TextToSpeech.QUEUE_ADD, null, "jarvis-${System.nanoTime()}") == TextToSpeech.SUCCESS
+            val id = "jarvis-${System.nanoTime()}"
+            l.onState?.let { saying[id] = it }
+            speaking = engine.speak(l.text, TextToSpeech.QUEUE_ADD, null, id) == TextToSpeech.SUCCESS
             if (speaking) return
+            saying.remove(id)
+            tell(l.onState, State.FAILED, "the speech engine refused the line")
         }
     }
 
@@ -117,6 +160,7 @@ object Voice {
 
     fun stop() {
         main.post {
+            pending.forEach { tell(it.onState, State.DROPPED, "stopped") }
             pending.clear()
             speaking = false
             runCatching { tts?.stop() }

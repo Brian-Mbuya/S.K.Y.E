@@ -142,16 +142,8 @@ class AlarmService : Service() {
 
     private fun morningBrief() {
         val app = applicationContext as? JarvisApp ?: return
-        if (!com.jarvis.app.speech.Voice.enabled(app)) return
-        val prefs = app.getSharedPreferences("jarvis_voice", Context.MODE_PRIVATE)
-        val today = java.time.LocalDate.now().toString()
-        if (prefs.getString("briefed_on", null) == today) return
-        prefs.edit().putString("briefed_on", today).apply()
-        CoroutineScope(Dispatchers.IO).launch {
-            runCatching { com.jarvis.app.brain.Briefing.morning(app.container.context.build()) }
-                .onSuccess { com.jarvis.app.speech.Voice.say(app, it) }
-                .onFailure { Log.w(TAG, "no morning brief", it) }
-        }
+        // Never in the alarm's way: the brief is its own, after the ring has stopped (Brian's pack, brief 02).
+        runCatching { com.jarvis.app.speech.MorningBrief.deliver(app) }.onFailure { Log.w(TAG, "no morning brief", it) }
     }
 
     private fun log(type: String, id: String, context: Map<String, Any?>, outcome: String? = null) {

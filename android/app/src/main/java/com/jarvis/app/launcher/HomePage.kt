@@ -166,9 +166,13 @@ private fun Header(state: HomeUiState, onOpenSettings: () -> Unit, onClock: () -
             }
             // Whether the Dell is up (redesign v2): read from sync results, never a ping (data/sync/Reachability).
             val (link, tint) = com.jarvis.app.ui.linkState(state)
+            // And what the P4 is doing, with how old that reading is (2026-10-19, Brian's pack: "a compact state rail").
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val p4 = remember(state.status) { com.jarvis.app.ai.P4State.read(context) }
             Row(Modifier.heightIn(min = 28.dp).clickable { onOpenSettings() }, verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(7.dp).clip(CircleShape).background(tint))
                 Text(" $link", style = Hud.mono(12.sp, tint, 2.sp))
+                if (p4 != null) Text(" · P4 ${com.jarvis.app.ai.P4State.word(p4)} ${com.jarvis.app.ai.P4State.age(p4.at)}", style = Hud.mono(12.sp, Hud.Faint, 1.sp), maxLines = 1)
             }
             Box(Modifier.size(40.dp).clip(CircleShape).clickable { onOpenSettings() }, contentAlignment = Alignment.Center) {
                 Icon(JarvisIcons.Settings, contentDescription = "Settings", tint = Hud.Faint, modifier = Modifier.size(20.dp))
@@ -459,43 +463,53 @@ private fun SuggestionCard(free: String, s: com.jarvis.app.ui.Row, onTake: () ->
  * Skye's question (Questions, Learner): the ask, why it asks, and the answers as chips — the P4's guess first when it
  * made one. One answer for a single choice; for several, pick and "Done". "Later" brings it back tomorrow.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun QuestionCard(q: com.jarvis.app.brain.Questions.Question, onAnswer: (List<String>) -> Unit, onLater: () -> Unit) {
     var picked by remember(q.id) { mutableStateOf(listOf<String>()) }
+    // Never clipped (2026-10-19, Brian's pack, brief 03: the weekend-mornings question was cut off): the card grows
+    // with its words and scrolls inside itself when HOME has no more room; the question and why are in a plain sans
+    // face on the opaque card, the options wrap, and every target is at least 48 dp.
+    val body = androidx.compose.ui.text.TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif, fontSize = 16.sp, lineHeight = 22.sp, color = Hud.Text)
     HudCard(Hud.Line2, Hud.Card, padding = 12.dp) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("SKYE ASKS", style = Hud.mono(11.sp, Hud.Orange, 2.sp), modifier = Modifier.weight(1f))
-                Text("LATER", style = Hud.mono(11.sp, Hud.Faint, 2.sp), modifier = Modifier.clickable { onLater() }.padding(6.dp))
-            }
-            Text(q.ask, style = Hud.words(16.sp, Hud.Text), modifier = Modifier.padding(top = 2.dp))
-            Text(q.why, style = Hud.words(12.sp, Hud.Faint), modifier = Modifier.padding(top = 2.dp))
+        Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+            Text("SKYE ASKS", style = Hud.mono(11.sp, Hud.Orange, 2.sp))
+            Text(q.ask, style = body, modifier = Modifier.padding(top = 4.dp))
+            Text(q.why, style = body.copy(fontSize = 13.sp, lineHeight = 18.sp, color = Hud.Muted), modifier = Modifier.padding(top = 4.dp))
             val many = q.kind == com.jarvis.app.brain.Questions.Kind.MANY
             val options = if (many) q.options + "Done" else q.options
-            options.chunked(3).forEach { row ->
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    row.forEach { option ->
-                        val on = option in picked
-                        val done = many && option == "Done"
-                        Text(
-                            option,
-                            style = Hud.words(13.sp, if (on || done) Hud.Ground else Hud.Text),
-                            maxLines = 1,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .then(if (on) Modifier.background(Hud.Orange) else if (done) Modifier.background(Hud.Text.copy(alpha = if (picked.isEmpty()) 0.35f else 0.9f)) else Modifier.border(1.dp, Hud.Line2, RoundedCornerShape(20.dp)))
-                                .clickable {
-                                    when {
-                                        !many -> onAnswer(listOf(option))
-                                        done -> if (picked.isNotEmpty()) onAnswer(picked)
-                                        option == com.jarvis.app.brain.Questions.NONE -> picked = listOf(option)
-                                        on -> picked = picked - option
-                                        else -> picked = (picked - com.jarvis.app.brain.Questions.NONE + option).takeLast(q.max)
-                                    }
+            androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                options.forEach { option ->
+                    val on = option in picked
+                    val done = many && option == "Done"
+                    Box(
+                        Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .then(if (on) Modifier.background(Hud.Orange) else if (done) Modifier.background(Hud.Text.copy(alpha = if (picked.isEmpty()) 0.35f else 0.9f)) else Modifier.border(1.dp, Hud.Line2, RoundedCornerShape(24.dp)))
+                            .clickable {
+                                when {
+                                    !many -> onAnswer(listOf(option))
+                                    done -> if (picked.isNotEmpty()) onAnswer(picked)
+                                    option == com.jarvis.app.brain.Questions.NONE -> picked = listOf(option)
+                                    on -> picked = picked - option
+                                    else -> picked = (picked - com.jarvis.app.brain.Questions.NONE + option).takeLast(q.max)
                                 }
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                        )
+                            }
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(option, style = body.copy(fontSize = 14.sp, color = if (on || done) Hud.Ground else Hud.Text))
                     }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+                Box(Modifier.heightIn(min = 48.dp).clickable { onLater() }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                    Text("LATER", style = Hud.mono(12.sp, Hud.Muted, 2.sp))
+                }
+                // "Doesn't apply": a durable answer, so it is not asked again.
+                Box(Modifier.heightIn(min = 48.dp).clickable { onAnswer(listOf(com.jarvis.app.brain.Questions.NONE)) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                    Text("SKIP", style = Hud.mono(12.sp, Hud.Muted, 2.sp))
                 }
             }
         }

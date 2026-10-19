@@ -201,6 +201,10 @@ interface JarvisApi {
         @retrofit2.http.Query("since") since: String? = null,
     ): List<RecordOut>
 
+    /** What the P4 is doing and why (read-only; never loads a model), for HOME's rail (2026-10-19). */
+    @GET("learning/p4")
+    suspend fun p4(@Header("Authorization") auth: String): kotlinx.serialization.json.JsonObject
+
     /** The phone model's readings, for the P4 to check (the teacher, 2026-10-15). Idempotent on each line's id. */
     @POST("learning/phone-readings")
     suspend fun putPhoneReadings(

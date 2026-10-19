@@ -15,6 +15,8 @@ class JarvisApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        // The morning voice, back on once at his word (2026-10-19); the switch stays his.
+        com.jarvis.app.speech.Voice.turnOnOnce(this)
         // Channels must exist before the first alarm fires, and the window
         // must be kept fresh even if the user never opens the app.
         NotificationChannels.ensure(this)
