@@ -144,7 +144,7 @@ object Dump {
         out.println("  voice " + (if (com.jarvis.app.speech.Voice.enabled(c.appContext)) "on" else "off") + " · last brief " + (com.jarvis.app.speech.MorningBrief.last(c.appContext)?.let { "${it.day} ${it.state}${it.why?.let { w -> " ($w)" } ?: ""}" } ?: "none yet"))
         out.println("  p4 " + (com.jarvis.app.ai.P4State.read(c.appContext)?.let { com.jarvis.app.ai.P4State.line(it) } ?: "not read yet"))
         // The phone's model: there or not, where it ran; each job with why it has or has not run (15 Oct brief).
-        out.println("  model file " + (if (c.brainModel.present) "present (${c.brainModel.file.length() / 1_000_000} MB)" else "MISSING: model jobs wait, never fail") + (c.brainModel.backend?.let { " · loaded on $it" } ?: " · not loaded now"))
+        out.println("  model file " + (if (c.brainModel.present) "present (${c.brainModel.file.length() / 1_000_000} MB)" else "MISSING: model jobs wait, never fail") + (c.brainModel.backend?.let { " · loaded on $it from ${c.brainModel.loadedFile}" } ?: " · not loaded now"))
         val conditions = safe(out, "conditions") { com.jarvis.app.cognition.Cognition.conditions(c.appContext, ctx, nowMs) }
         safe(out, "jobs") { c.jobs.all() }?.takeLast(12)?.forEach { out.println("  job ${it.id.take(48)} tries=${it.tries} · " + (conditions?.let { k -> com.jarvis.app.cognition.Queue.why(it, k) } ?: it.state)) }
         safe(out, "labels") { c.labels.labels() }?.let { out.println("  labels ${it.size} (accepted ${it.count { l -> l.accepted }})") }

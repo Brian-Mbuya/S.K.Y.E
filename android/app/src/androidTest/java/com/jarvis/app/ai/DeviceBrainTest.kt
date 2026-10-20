@@ -122,12 +122,12 @@ class DeviceBrainTest {
         val longSystem = "You are Jarvis. " + "Brian has a class at 10:00 in SRP B01C and leaves at 09:40. ".repeat(40)
         for (b in (args.getString("backends") ?: "cpu4").split(",")) {
             val backend = if (b == "gpu") com.google.ai.edge.litertlm.Backend.GPU() else com.google.ai.edge.litertlm.Backend.CPU(numOfThreads = b.removePrefix("cpu").toIntOrNull() ?: 4)
-            val e = com.google.ai.edge.litertlm.Engine(com.google.ai.edge.litertlm.EngineConfig(modelPath = file.path, backend = backend, cacheDir = app.cacheDir.path))
+            val e = com.google.ai.edge.litertlm.Engine(com.google.ai.edge.litertlm.EngineConfig(modelPath = file.path, backend = backend, maxNumTokens = args.getString("tokens")?.toIntOrNull(), cacheDir = app.cacheDir.path))
             val tl = System.currentTimeMillis()
             try {
                 e.initialize()
             } catch (t: Throwable) {
-                Log.i("JarvisBrainTest", "${file.name} $b would not load: ${t.message?.take(300)}")
+                (t.message ?: "").lines().forEachIndexed { i, l -> Log.i("JarvisBrainTest", "${file.name} $b would not load [$i]: $l") }
                 continue
             }
             val load = System.currentTimeMillis() - tl
