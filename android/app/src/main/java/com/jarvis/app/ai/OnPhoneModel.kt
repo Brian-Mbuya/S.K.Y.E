@@ -38,6 +38,10 @@ class OnPhoneModel(private val context: Context, private val scope: CoroutineSco
     val present: Boolean
         get() = file.isFile && file.length() > MIN_BYTES
 
+    /** Which file is loaded: the brain, or its fallback. */
+    @Volatile var loadedFile: String? = null
+        private set
+
     /** "gpu" or "cpu" once loaded; null before. */
     val backend: String?
         get() = backendUsed
@@ -71,16 +75,20 @@ class OnPhoneModel(private val context: Context, private val scope: CoroutineSco
         // failure falls back to the CPU, which always works.
         val tries = listOf("gpu" to Backend.GPU(), "cpu" to Backend.CPU())
         var last: Throwable? = null
-        for ((name, backend) in tries) {
-            val e = Engine(EngineConfig(modelPath = file.path, backend = backend, maxNumTokens = MAX_TOKENS, cacheDir = cache))
+        // The brain, then the one it replaced (2026-10-20: Gemma 4 E2B in, the Qwen3 0.6B kept beside it as
+        // jarvis-brain-fallback.litertlm), so a model that will not load never leaves Skye without one.
+        val files = listOf(file, File(file.parentFile, FALLBACK_NAME)).filter { it.isFile && it.length() > MIN_BYTES }
+        for (f in files) for ((name, backend) in tries) {
+            val e = Engine(EngineConfig(modelPath = f.path, backend = backend, maxNumTokens = MAX_TOKENS, cacheDir = cache))
             try {
                 e.initialize()
                 backendUsed = name
-                Log.i(TAG, "brain loaded on $name from ${file.name} (${file.length() / 1_000_000} MB)")
+                loadedFile = f.name
+                Log.i(TAG, "brain loaded on $name from ${f.name} (${f.length() / 1_000_000} MB)")
                 return e
             } catch (t: Throwable) {
                 last = t
-                Log.w(TAG, "brain would not load on $name", t)
+                Log.w(TAG, "brain would not load on $name from ${f.name}", t)
                 runCatching { e.close() }
             }
         }
@@ -97,6 +105,7 @@ class OnPhoneModel(private val context: Context, private val scope: CoroutineSco
         private const val TAG = "JarvisBrain"
         const val MODELS_DIR = "models"
         const val FILE_NAME = "jarvis-brain.litertlm"
+        const val FALLBACK_NAME = "jarvis-brain-fallback.litertlm"
         const val IDLE_MS = 10 * 60_000L
         const val MAX_TOKENS = 2048
         private const val MIN_BYTES = 50_000_000L

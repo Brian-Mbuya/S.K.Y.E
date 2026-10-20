@@ -449,6 +449,13 @@ re-litigate them:
   with `understand()`; a backed reading (≥ 0.4) of another kind is a lesson. The phone keeps lessons in
   `ai/LessonBook` (a JSON file): the same line again is read the teacher's way with no model, and the
   nearest three are examples in `MessageMind.system`. No weights are retrained.
+- **Models after the M4 test (2026-10-20, Brian: "replace the models").** Phone: Gemma 4 E2B
+  (`gemma-4-E2B-it.litertlm`, LiteRT-LM 0.16.1, no toolchain change) won on his TECNO: held-out 39/40
+  vs the 0.6B's 36/40, 3 misses of 70 vs 7, p50 2.9 s vs 4.1 s a line. The 0.6B stays beside it as
+  `jarvis-brain-fallback.litertlm`, loaded if the brain will not. P4: qwen3.5:4b lost to the serving
+  qwen3:4b-instruct-2507 on messages (64 vs 65/80, wrong-and-sure 5 vs 3) and reflection (42/47 vs 63/63
+  kept, 3/10 vs 10/10 consistent), so the P4 is unchanged. Runtime 0.18.0 broke the 0.6B's template, and
+  0.17+ needs Kotlin 2.4; neither is needed. Check a model download's sha256 against the source.
 - **Message rules are tuned on his real notifications, replayed (2026-10-08).** Export the Dell's
   `context_events` (source notifications) to a file OUTSIDE the repo and run
   `JARVIS_CORPUS=<file> JARVIS_CORPUS_OUT=<tsv> ./gradlew testDebugUnitTest --tests '*CorpusReplayTest'`;
