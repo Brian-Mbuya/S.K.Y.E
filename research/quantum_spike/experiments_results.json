@@ -1,0 +1,76 @@
+{
+ "run_at": "2026-10-20T21:12:10",
+ "e2_e3": {
+  "readings_to_visits": {
+   "visits": 121,
+   "moves_scored": 60,
+   "places": [
+    "CAMPUS",
+    "GYM",
+    "HOME",
+    "LECTURE_HALL",
+    "LIBRARY",
+    "TOWN"
+   ],
+   "first": "2026-09-20T10:21:10",
+   "last": "2026-10-20T20:59:10"
+  },
+  "e2": [
+   {
+    "model": "Skye-style single guess (place only)",
+    "n": 60,
+    "top_guess_right": 0.517,
+    "log_loss": 1.439,
+    "brier": 0.668,
+    "calibration_gap": 0.077
+   },
+   {
+    "model": "full probability spread (place + time, Bayesian)",
+    "n": 60,
+    "top_guess_right": 0.567,
+    "log_loss": 1.205,
+    "brier": 0.606,
+    "calibration_gap": 0.145
+   }
+  ],
+  "e3": [
+   {
+    "model": "simulated circuit with interference (phase 0.00 rad)",
+    "n": 60,
+    "top_guess_right": 0.583,
+    "log_loss": 1.301,
+    "brier": 0.643,
+    "calibration_gap": 0.213
+   },
+   {
+    "model": "same two contexts as ordinary probabilities",
+    "n": 60,
+    "top_guess_right": 0.617,
+    "log_loss": 1.332,
+    "brier": 0.654,
+    "calibration_gap": 0.258
+   }
+  ],
+  "qubits": 4,
+  "seconds": 0.03
+ },
+ "e4": {
+  "qubits": 8,
+  "amplitudes": 256,
+  "random_guess_chance": 0.0039,
+  "qaoa": [
+   {
+    "depth": 1,
+    "chance_one_shot_is_best_day": 0.005,
+    "shots_for_95pct": 656
+   },
+   {
+    "depth": 2,
+    "chance_one_shot_is_best_day": 0.014,
+    "shots_for_95pct": 219
+   }
+  ],
+  "simulation_seconds": 0.06,
+  "exact_seconds": 4e-06
+ }
+}
