@@ -69,6 +69,8 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     private fun dayRef() = com.jarvis.app.brain.DayReference.now(container.appContext, zone)
 
     fun onTextChange(value: String) {
+        // The model wakes while he types, so his line is read when he presses Enter (2026-10-20).
+        if (value.length == 1) viewModelScope.launch(Dispatchers.IO) { com.jarvis.app.ai.BarMind.warm(container.brainModel) }
         _state.value = _state.value.copy(text = value, saved = null)
         // Read once he pauses, off the main thread (2026-10-12): a parse per keystroke on the main
         // thread made the field drop letters while he typed.
@@ -107,7 +109,19 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /** Days the model read as "I won't attend class" and he has not said yes to yet (2026-10-20). */
+    private var pendingSkip: ClosedRange<java.time.LocalDate>? = null
+
     private suspend fun commitLine(context: Context, text: String, capture: com.jarvis.app.capture.Capture?) {
+        // His yes to "Skip your classes until …?": each class gets his Skip, as from its card.
+        pendingSkip?.let { days ->
+            pendingSkip = null
+            if (Regex("""^\s*(yes|yeah|yep|ok|okay|sure|skip them|do it|ndio)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+                val said = withContext(Dispatchers.IO) { runCatching { edit(Edits.Edit.SkipClasses(days.start, days.endInclusive), context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
+                _state.value = CaptureUiState(saved = said)
+                return
+            }
+        }
         // "/" opens the command list; a line with no word in it is never a task (2026-10-12: "/" was saved as one).
         if (text.none { it.isLetterOrDigit() }) {
             _state.value = CaptureUiState()
@@ -146,6 +160,36 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             val said = withContext(Dispatchers.IO) { runCatching { edit(e, context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
             _state.value = CaptureUiState(saved = said)
             return
+        }
+        // What the line is, read by the phone's model (2026-10-20, Brian: "I thought the model had real world knowledge to
+        // distinguish what from what"): a statement about himself is never saved as a task or an errand. The rules then
+        // fill only the exact fields. No model, too slow or no label: the rules decide as before.
+        if (container.brainModel.present) _state.value = CaptureUiState(asked = text, thinking = true)
+        val read = withContext(Dispatchers.IO) { com.jarvis.app.ai.BarMind.read(container.brainModel, text) }
+        if (read == null && container.brainModel.present) _state.value = CaptureUiState()
+        when (read) {
+            "skip_classes" -> {
+                val today = ZonedDateTime.now(zone).toLocalDate()
+                val days = com.jarvis.app.brain.NotGoing.days(text, today)
+                val classes = withContext(Dispatchers.IO) { container.context.build(ZonedDateTime.now(zone)).let { com.jarvis.app.brain.NotGoing.classes(days, it.slots, it.changes) } }
+                val until = if (days.endInclusive == today) "today" else "until " + days.endInclusive.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH))
+                if (classes.isEmpty()) {
+                    _state.value = CaptureUiState(asked = text, answer = "You have no classes $until, so there's nothing to skip.")
+                } else {
+                    pendingSkip = days
+                    _state.value = CaptureUiState(asked = text, answer = "Skip your ${classes.size} class${if (classes.size == 1) "" else "es"} $until (" + classes.joinToString(", ") { (_, u, d) -> "$u ${d.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }}" } + ")? Type yes to skip them.")
+                }
+                return
+            }
+            "statement", "note" -> {
+                val n = withContext(Dispatchers.IO) { container.notebook.remember(text) }
+                _state.value = CaptureUiState(saved = "Noted — ${n.text}. Not a task.")
+                return
+            }
+            "question" -> {
+                ask(text)
+                return
+            }
         }
         // "Remember that …" is kept as said: no model needed to write a note down.
         com.jarvis.app.ai.Ask.remember(text)?.let { fact ->
@@ -290,6 +334,15 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 val app = context.applicationContext as com.jarvis.app.JarvisApp
                 com.jarvis.app.notifications.InterventionReceiver.respond(app, "class:${slot.courseCode}:${e.date}", com.jarvis.app.brain.InterventionAction.SKIP.response)
                 "Skipping ${slot.courseCode} $day. Skye won't send you to it."
+            }
+            is Edits.Edit.SkipClasses -> {
+                val ctx = container.context.build(now)
+                val classes = com.jarvis.app.brain.NotGoing.classes(e.from..e.to, ctx.slots, ctx.changes)
+                val until = if (e.to == e.from) "today" else "until " + e.to.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH))
+                if (classes.isEmpty()) return "No classes $until — nothing to skip."
+                val app = context.applicationContext as com.jarvis.app.JarvisApp
+                classes.forEach { (id, _, _) -> com.jarvis.app.notifications.InterventionReceiver.respond(app, id, com.jarvis.app.brain.InterventionAction.SKIP.response) }
+                "Skipping ${classes.size} class${if (classes.size == 1) "" else "es"} $until: " + classes.joinToString(", ") { (_, unit, d) -> "$unit ${d.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }}" } + ". Skye won't send you to them."
             }
             is Edits.Edit.ClassOn -> {
                 // His own "off" for that class and day, taken back: the class, its wake and its trip return.

@@ -67,8 +67,9 @@ class ReadStateTest {
     }
 
     @Test
-    fun `6 - kept on the phone by privacy - the phone's after the usual window`() {
-        assertFalse(waiting(line, at + 10 * min))
+    fun `6 - never sent to the Dell - the phone reads it at once`() {
+        // 2026-10-20: Gemma reads first; the Dell checks its readings afterwards.
+        assertTrue(waiting(line, at + 1 * min))
         assertTrue(waiting(line, at + 20 * min))
         assertFalse("a day old is not news", waiting(line, at + 25 * 60 * min))
     }

@@ -53,7 +53,7 @@ class BackgroundMindTest {
     }
 
     @Test
-    fun `only unplaced lines that say something, not yet read, are waiting`() {
+    fun `every unplaced line not yet read is waiting, at once`() {
         val at = now.toInstant().toEpochMilli()
         val msgs =
             listOf(
@@ -62,9 +62,9 @@ class BackgroundMindTest {
                 HeardMessage("3", "c", "COSC 434 GROUP", "Isaac", "class at 10 tomorrow", at - 32 * 60_000L, true, "CHANGE", "", via = "rules"),
                 HeardMessage("4", "c", "COSC 434 GROUP", "Isaac", "deadline friday 5pm", at - 33 * 60_000L, true, "FYI", "", modelAsked = true),
             )
-        assertEquals(listOf("1"), MessageMind.waiting(msgs, at).map { it.id })
-        // The Dell has the first twenty minutes.
-        assertTrue(MessageMind.waiting(msgs, at - 15 * 60_000L).isEmpty())
+        // 2026-10-20: the phone's model reads every line the rules left unplaced ("lol" too: it says noise), and at once.
+        assertEquals(listOf("1", "2"), MessageMind.waiting(msgs, at).map { it.id })
+        assertEquals(listOf("1", "2"), MessageMind.waiting(msgs, at - 29 * 60_000L).map { it.id })
         val p = MessageMind.prompt(msgs[0], msgs[1])
         assertTrue(p.contains("Just before, Isaac said: \"lol\""))
         assertTrue(p.endsWith("\"meeting moved to 8pm tomorrow\" ->"))

@@ -14,6 +14,9 @@ object Edits {
         /** Delete a task: [needle] its words, empty for "that task" (the last one he made). */
         data class DeleteTask(val needle: String) : Edit
 
+        /** "I won't be going to any class until Sunday": his Skip on every class in [from]..[to] (2026-10-20). */
+        data class SkipClasses(val from: LocalDate, val to: LocalDate) : Edit
+
         /** "472 is on tomorrow", "COSC 472 is still on": his own "it's off" for that class and day taken back (2026-10-19). */
         data class ClassOn(val unit: String, val date: LocalDate) : Edit
 

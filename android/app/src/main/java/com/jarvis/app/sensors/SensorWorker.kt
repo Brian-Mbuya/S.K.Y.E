@@ -204,6 +204,16 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     outcome = "adjusted", at = nowMs,
                 )
             }
+            if (!prefs.getBoolean(STATEMENT_ERRANDS_KEY, false)) {
+                runCatching {
+                    val dao = container.database.errandDao()
+                    for (e in dao.open().filter { it.title.equals("I won't be going to any class", ignoreCase = true) }) {
+                        dao.delete(e.id)
+                        EventLog.record(container.database, EventType.RHYTHM_ADJUST, "errand:${e.id}", mapOf("removed" to "a statement read as an errand", "title" to e.title), outcome = "adjusted", at = nowMs)
+                    }
+                }
+                prefs.edit().putBoolean(STATEMENT_ERRANDS_KEY, true).apply()
+            }
             val routineSleep = store.routine.first()
             if (!prefs.getBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_10_19, false) && routineSleep.enabled) {
                 com.jarvis.app.sensors.RoutineSeeds.stated20261019(routineSleep)?.let { store.setRoutineJson(it.toJson()) }
@@ -696,10 +706,19 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             runCatching {
                 val iv = result.intervention
                 container.wrist.onIntervention(iv.title, iv.body, buzz = iv.urgency >= com.jarvis.app.brain.Urgency.NORMAL)
-                // In his earbuds, what is pressing is also said (2026-09-25) — never in class.
-                if (!inClass && iv.urgency >= com.jarvis.app.brain.Urgency.HIGH && com.jarvis.app.speech.Voice.enabled(applicationContext) && com.jarvis.app.speech.Voice.inEars(applicationContext)) {
-                    com.jarvis.app.speech.Voice.say(applicationContext, com.jarvis.app.brain.Briefing.alert(iv.title, iv.body))
+                // Said out loud (2026-10-20, Brian: "sound out the notifications otherwise what's the voice for"): what needs him,
+                // never in class or a quiet place, never at night. In his earbuds the whole alert; on the speaker its title
+                // only, so a message's words are not read out to the room.
+                val voiceOn = com.jarvis.app.speech.Voice.enabled(applicationContext)
+                val night = ctx.now.hour !in 7..21 || ctx.assessment.sleep.value != com.jarvis.app.brain.SleepState.AWAKE
+                val quiet = inClass || runCatching { com.jarvis.app.notifications.ClassMode.quietNow(applicationContext) }.getOrDefault(false)
+                if (voiceOn && !night && !quiet && iv.urgency >= com.jarvis.app.brain.Urgency.NORMAL && iv.type != com.jarvis.app.brain.Intervention.TYPE_BRIEF) {
+                    val ears = com.jarvis.app.speech.Voice.inEars(applicationContext)
+                    com.jarvis.app.speech.Voice.say(applicationContext, if (ears) com.jarvis.app.brain.Briefing.alert(iv.title, iv.body) else com.jarvis.app.brain.Briefing.alert(iv.title, ""))
                 }
+                // The morning brief, said the first time he is up, whichever alarm woke him (2026-10-20: the Clock app rang
+                // and Skye's brief never spoke). MorningBrief keeps it to once a day and records what was heard.
+                if (brief && voiceOn && !quiet) com.jarvis.app.speech.MorningBrief.deliver(applicationContext as JarvisApp)
             }
         }
         delivery.record?.let { type ->
@@ -923,6 +942,9 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     }
 
     companion object {
+        /** Errands that were his statements ("I won't be going to any class …"), cleaned once (2026-10-20). */
+        private const val STATEMENT_ERRANDS_KEY = "statement_errands_2026_10_20"
+
         const val TAG = "jarvis.sensors"
         /** The one catch-up read of his chats with the 2026-10-01 rules. */
         private const val CHAT_REREAD_KEY = "chat_reread_2026_10_01"

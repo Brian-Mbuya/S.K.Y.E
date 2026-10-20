@@ -50,8 +50,9 @@ object MessageMind {
      * [DELL_FIRST_MS] when it never answered, never when it did.
      */
     fun waiting(all: List<HeardMessage>, nowMs: Long): List<HeardMessage> =
+        // Every line the rules left unplaced (2026-10-20, Brian: "is the Gemma model even doing anything"): not only the
+        // ones with a time or a unit in them, and without waiting for the Dell, which checks the readings afterwards.
         all.filter { it.kind == MessageReader.Kind.FYI.name && it.via == "rules" && ReadState.phoneMayRead(it, nowMs) }
-            .filter { MessageReader.hasSignal(MessageReader.Line(it.convoTitle, it.sender, it.text, it.at, it.group)) }
             .sortedByDescending { it.at }
             .take(PER_PASS)
 
