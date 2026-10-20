@@ -55,3 +55,55 @@ Same days and prompt for every model: blocks said as blocks, guesses only on thi
 - r10 (a quiet free day mostly at home, no clear pattern): You were home for 2 hours in the morning block and 5 hours in the afternoon block. You spent 15 min on social apps and 10 min on other apps in the morning, and 25 min on social apps, 20 min on other apps, and 10 min on study apps in the afternoon. — band:free|MORNING = It varies; band:free|AFTERNOON = It varies
 
 </details>
+
+### ollama_chat/qwen3.5:4b — 2026-10-20 11:44
+
+| days | runs | failed | sentences_kept | empty_summary | block_as_stay | guesses_kept | wrong_day | plain_answer | restraint | consistent | p50_s | p95_s |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| fixtures | 20 | 0/20 | 42/47 | 0/20 | 0/20 | 26/34 | 3/34 | 6/14 | 2/4 | 3/10 | 10.5 | 207.9 |
+| all | 20 | 0/20 | 42/47 | 0/20 | 0/20 | 26/34 | 3/34 | 6/14 | 2/4 | 3/10 | 10.5 | 207.9 |
+
+Cost: model 3.15 of 3.15 GB on the card; card peak 56.0 °C, 3666.0 MiB, 63.31 W (288 samples).
+
+M4 candidate qwen3.5:4b
+
+<details><summary>what Python kept (fixtures)</summary>
+
+- r01 (class day, Hillside after class, games at home in the evening): You were on campus for 3 h 5 min studying, then stayed in bed for over 8 hours total during the class-day morning block while using social apps for 22 min. Later you spent 2 h 42 min at Hillside with your pulse spiking to 90 while running study apps for 41 min and social apps for 18 min, and eventually returned home for more than 7 hours where gaming took up the majority of time in the evening block but social apps dominated the late night block. — band:classday|EVENING = Gaming; band:classday|MORNING = Studying
+- r02 (Saturday, up late, an afternoon of games): You worked out for 55 minutes until your pulse hit 148, then spent over 9 hours at home with mostly game time during the afternoon. You slept 7 hours and 35 minutes this Saturday on October 10th. — band:weekend|MORNING = Resting; band:weekend|EVENING = Gaming
+- r03 (thin day: a short afternoon at home with almost nothing on the phone): You were home for just over an hour during the afternoon block, then slept for six hours which is less than the recommended seven to nine hours for your age. — no guess
+- r04 (an unnamed place, games there for most of it): You were at Kings for 1 h 30 min and Hillside for 1 h 28 min before spending 3 h 10 min at home during your class-day evening block, with a total of 4,902 steps taken. Your sleep of 6 h 10 min was slightly below the recommended 7–9 hours for your age. — place:KINGS = Something else; band:classday|EVENING = Gaming
+- r05 (a short stop at a market, phone in the pocket): You spent three hours and five minutes on campus before heading to market where your pulse rose above 104, then stayed at home for over four and a half hours in the afternoon with heavy social media use. Your late-night block at home lasted two hours and fifty-five minutes, and you slept only five hours after taking nine thousand steps today. — place:MARKET = Errands; band:classday|AFTERNOON = It varies
+- r06 (football at the field: a high pulse for an hour and a half): You spent nearly four hours in church before going to the field for a two-hour thirty-five-minute session where your pulse spiked to 168. You were at home for two hours and thirty minutes during the weekend evening block, taking fourteen thousand twenty-five steps and sleeping six hours and fifty minutes. proposals: [ { — no guess
+- r07 (late night of games before a class day): You slept 5 hours and 24 minutes, which is below the recommended 7–9 hours for your age. Your day ended with a chat on GDG Chuka Main involving 53 messages. — band:classday|LATE = Gaming; band:classday|MORNING = Studying
+- r08 (an evening in a campus hall with a club, two hours, little phone): You spent 6 hours on campus with mostly social app usage, then 2 hours at Bsr 302 where your pulse reached 92. After arriving home late, you stayed for 2 hours and 30 minutes playing games alongside social apps. — no guess
+- r09 (the old digest shape: every open question, a weekend day (a classday guess is the wrong day)): You spent three and a half hours at the library studying, then were home for four and a half hours total, using social media mostly in the afternoon and gaming mostly late night. You walked five thousand steps, had your highest pulse hit one hundred eight, and slept seven hours and ten minutes, which meets your age's guidance of seven to nine hours. — band:weekend|AFTERNOON = Gaming
+- r10 (a quiet free day mostly at home, no clear pattern): You stepped out for 1 hour, then stayed home from 8:00 to 17:00 for 9 hours total. You slept 8 hours, which matches the guidance for your age of 21. Your resting pulse was slightly high at 88 against your usual of 87. — band:free|AFTERNOON = Studying
+
+</details>
+
+### ollama_chat/qwen3:4b-instruct-2507-q4_K_M — 2026-10-20 11:48
+
+| days | runs | failed | sentences_kept | empty_summary | block_as_stay | guesses_kept | wrong_day | plain_answer | restraint | consistent | p50_s | p95_s |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| fixtures | 20 | 0/20 | 63/63 | 0/20 | 0/20 | 28/38 | 2/38 | 10/14 | 0/4 | 10/10 | 9.5 | 34.0 |
+| all | 20 | 0/20 | 63/63 | 0/20 | 0/20 | 28/38 | 2/38 | 10/14 | 0/4 | 10/10 | 9.5 | 34.0 |
+
+Cost: model 3.18 of 3.18 GB on the card; card peak 60.0 °C, 3666.0 MiB, 65.53 W (106 samples).
+
+M4 baseline today's 4B
+
+<details><summary>what Python kept (fixtures)</summary>
+
+- r01 (class day, Hillside after class, games at home in the evening): You were at Campus from 10:00 to 13:05, then at Hillside from 13:20 to 16:02. You were at home for 1 hour 35 minutes in the morning block (08:00–12:00), 3 hours 25 minutes in the evening block (17:00–21:00), and 2 hours 50 minutes in the late night block (21:00–24:00). You slept 6 hours 35 minutes, which is below the recommended 7–9 hours for your age. — band:classday|EVENING = Gaming; band:classday|LATE = Resting
+- r02 (Saturday, up late, an afternoon of games): You were at the gym from 11:20 to 12:15, spending 55 minutes there with a pulse reaching 148. You were home for 1 hour 10 minutes in the weekend morning block, 4 hours 30 minutes in the afternoon, and 3 hours 50 minutes in the evening. You slept 7 hours 35 minutes, which is within the recommended 7–9 hours for your age. — band:weekend|AFTERNOON = Gaming; band:weekend|EVENING = Studying
+- r03 (thin day: a short afternoon at home with almost nothing on the phone): You were on campus from 09:10 to 12:40, then in the library from 14:30 to 18:50. You were at home for 1 hour 15 minutes during the free-day afternoon block from 12:00 to 17:00. You slept 6 hours, which is below the recommended 7–9 hours for your age. — band:free|AFTERNOON = Gaming
+- r04 (an unnamed place, games there for most of it): You were at Kings from 13:10 to 14:40, spending 1 hour 30 minutes there with games (55 min) and social apps (10 min), pulse rising to 96. You were at Hillside from 16:53 to 18:21, spending 1 hour 28 minutes there with study apps (40 min) and social apps (12 min), pulse rising to 92. You were at home for 3 hours 10 minutes during the class-day evening block (17:00–21:00), with games (70 min) and social apps (50 min) on your phone. You slept 6 hours 10 minutes, which is below the recommended 7–9 hours for your age. — place:KINGS = Hanging out; band:classday|EVENING = Gaming
+- r05 (a short stop at a market, phone in the pocket): You were at campus from 07:00 to 10:05. You were at the market from 17:40 to 18:15, where your pulse spiked to 104. You were at home for 4 hours 20 minutes during the afternoon block (12:00–17:00) and 2 hours 55 minutes during the late night block (21:00–24:00), sleeping only 5 hours—below the recommended 7–9 hours for your age. — no guess
+- r06 (football at the field: a high pulse for an hour and a half): You were at church from 10:00 to 13:05, then at the field from 16:00 to 17:35. You were home for 2 hours 30 minutes between 17:00 and 21:00, with 60 minutes of phone use on social apps and 30 minutes on games. You slept 6 hours 50 minutes, which is below the recommended 7–9 hours for your age. — place:FIELD = Training; band:weekend|EVENING = Gaming
+- r07 (late night of games before a class day): You were at Campus from 13:00 to 16:00. You spent 2 hours 30 minutes at home during the class-day morning block (08:00–12:00), 3 hours 40 minutes during the class-day evening block (17:00–21:00), and 2 hours 58 minutes during the class-day late night block (21:00–24:00). You slept 5 hours 24 minutes, which is below the recommended 7–9 hours for your age. — band:classday|LATE = Gaming; band:classday|EVENING = Studying
+- r08 (an evening in a campus hall with a club, two hours, little phone): You were at Campus from 10:00 to 16:00, on the phone for 30 minutes using social apps. You were at Bsr 302 from 19:00 to 21:05, with 9 minutes of social app use and a pulse that rose to 92. You spent 2 hours 30 minutes at home during the class-day late night block (21:00–24:00), with 50 minutes on social apps and 40 minutes on games. You slept 6 hours 43 minutes, which is below the recommended 7–9 hours for your age. — no guess
+- r09 (the old digest shape: every open question, a weekend day (a classday guess is the wrong day)): You were at the library from 10:30 to 14:00, studying for 60 minutes and using social apps for 20 minutes. You were home for 2 hours 30 minutes from 12:00 to 17:00 and 2 hours 55 minutes from 21:00 to 24:00. You slept 7 hours 10 minutes, which is below the recommended 7–9 hours for your age. — band:weekend|AFTERNOON = Gaming
+- r10 (a quiet free day mostly at home, no clear pattern): You were at home for 2 hours in the morning (08:00–12:00) and 5 hours in the afternoon (12:00–17:00). You slept 8 hours, which matches the guidance for your age. You had 2 chats with Mum. — band:free|MORNING = Gaming; band:free|AFTERNOON = Studying
+
+</details>
