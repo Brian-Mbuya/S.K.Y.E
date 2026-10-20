@@ -455,18 +455,16 @@ private fun AlertCard(a: Alert, onAnswer: (InterventionAction) -> Unit, onDismis
 /** A use for his free time: take it, or not today. */
 @Composable
 private fun SuggestionCard(free: String, s: com.jarvis.app.ui.Row, onTake: () -> Unit, onSkip: () -> Unit) {
+    // Its words first, whole, and the two answers under them (2026-10-20, Brian: "I can't see the errand at all"; the
+    // buttons had taken the row and left "I won'…").
     HudCard(Hud.TealLine, Hud.Card, padding = 12.dp) {
         Column {
             Text(listOf(free.uppercase(), "SUGGESTED").filter { it.isNotBlank() }.joinToString(" · "), style = Hud.mono(11.sp, Hud.Teal, 2.sp))
-            Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("${s.time}  ${s.title}", style = Hud.words(16.sp, Hud.Text, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (s.meta.isNotBlank()) Text(s.meta, style = Hud.words(13.sp, Hud.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Spacer(Modifier.width(8.dp))
-                HudPill("Not today", Hud.Muted) { onSkip() }
-                Spacer(Modifier.width(6.dp))
+            Text("${s.time}  ${s.title}", style = Hud.words(16.sp, Hud.Text, FontWeight.SemiBold), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            if (s.meta.isNotBlank()) Text(s.meta, style = Hud.words(13.sp, Hud.Muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HudPill("Take", Hud.Teal) { onTake() }
+                HudPill("Not today", Hud.Muted) { onSkip() }
             }
         }
     }

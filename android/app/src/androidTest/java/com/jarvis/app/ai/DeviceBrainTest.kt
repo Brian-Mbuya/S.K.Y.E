@@ -113,6 +113,29 @@ class DeviceBrainTest {
     }
 
     /** Where the time goes on his phone: threads, and a short prompt against a long one. */
+    /** Typed lines (2026-10-20): what the phone's model says each is, against shared/evals/messages/bar.jsonl. */
+    @Test
+    fun barSet(): Unit = runBlocking {
+        val model = app.container.brainModel
+        assumeTrue("no model on the phone", model.present)
+        val lines = InstrumentationRegistry.getInstrumentation().context.assets.open("bar.jsonl").bufferedReader().readLines().filter { it.isNotBlank() }
+        var right = 0
+        val times = mutableListOf<Long>()
+        for (l in lines) {
+            val o = org.json.JSONObject(l)
+            val want = (0 until o.getJSONArray("want").length()).map { o.getJSONArray("want").getString(it) }
+            val t = System.currentTimeMillis()
+            val got = BarMind.read(model, o.getString("text"), waitMs = 60_000L)
+            val ms = System.currentTimeMillis() - t
+            times += ms
+            val ok = got in want
+            if (ok) right++
+            Log.i("JarvisBar", "${o.getString("id")} ${if (ok) "ok" else "MISS"} $got want $want ${ms}ms '${o.getString("text")}'")
+        }
+        times.sort()
+        Log.i("JarvisBar", "bar set: $right/${lines.size} right · p50 ${times[times.size / 2]} ms · p95 ${times[(times.size * 95) / 100]} ms on ${model.backend} from ${model.loadedFile}")
+    }
+
     @Test
     fun speedProfile(): Unit = runBlocking {
         // -e model <file in files/models> -e backends gpu,cpu4

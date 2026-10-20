@@ -139,6 +139,9 @@ object CourseworkBook {
         return (aCat && bCat) || (d.title != null && d.title.lowercase(Locale.ROOT).contains(a.substringBefore(" (")))
     }
 
+    /** A day its own words name ("COSC 435 CAT/test Monday"): said back as a question, never taken as the date (2026-10-20). */
+    private val WEEKDAY_SAID = Regex("""\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""")
+
     /** "30 marks · no due date yet" / "due Fri 2 Oct · in 3 days" / "due today 17:00" / "was due Mon". */
     fun meta(c: Coursework, now: LocalDateTime): String {
         val parts = mutableListOf<String>()
@@ -149,7 +152,7 @@ object CourseworkBook {
     }
 
     fun dueText(c: Coursework, now: LocalDateTime): String {
-        val due = c.due ?: return "no due date yet"
+        val due = c.due ?: return WEEKDAY_SAID.find(c.title.lowercase(java.util.Locale.ROOT))?.let { "${it.value.replaceFirstChar { ch -> ch.uppercase() }}? said in it · hold to set the date" } ?: "no due date yet"
         val days = ChronoUnit.DAYS.between(now.toLocalDate(), due.toLocalDate())
         val clock = if (due.toLocalTime() == LocalTime.of(23, 59)) "" else " " + "%02d:%02d".format(due.hour, due.minute)
         val day = due.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)

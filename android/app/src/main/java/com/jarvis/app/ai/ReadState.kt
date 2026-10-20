@@ -64,8 +64,8 @@ object ReadState {
             SKIPPED, FAILED -> true
             // Asked and never answered: the Dell's time is up.
             ASKED -> h.dellAt?.let { nowMs - it >= MessageMind.DELL_FIRST_MS } ?: (age >= MessageMind.DELL_FIRST_MS)
-            // Never sent (kept on the phone, no sign-in) — or about to be: the same window from the line's own time.
-            else -> age >= MessageMind.DELL_FIRST_MS
+            // Never sent to the Dell: the phone's model reads it now (2026-10-20: Gemma first, the P4 teaches after).
+            else -> true
         }
     }
 }
