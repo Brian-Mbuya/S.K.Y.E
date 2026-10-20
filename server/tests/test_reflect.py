@@ -176,3 +176,12 @@ def test_hours_the_phone_was_not_checking_are_named_as_such() -> None:
         in facts(day)
     )
     assert "No readings" not in facts(DAY)
+
+
+def test_his_sleep_against_the_guidance_is_said_by_python_not_the_model() -> None:
+    from app.learning.reflect import sleep_line
+
+    # 20 Oct eval: the 4B called 7 h 10 min "below the recommended 7-9 hours".
+    assert sleep_line(430) == "You slept 7 h 10 min, within the 7–9 h advised for your age."
+    assert sleep_line(370).split(",")[1].strip().startswith("under")
+    assert sleep_line(None) is None

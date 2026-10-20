@@ -204,8 +204,7 @@ def choices(key: str) -> list[str]:
 SYSTEM = (
     "You are Skye, Brian's personal assistant, reading back his day from the phone's sensors. "
     "Write 'summary': three short sentences to him ('you'), only from the facts given; "
-    "copy times, places and numbers exactly; no guesses about feelings. One sentence may set his "
-    "sleep beside the guidance for his age, when the facts give both. A block of "
+    "copy times, places and numbers exactly; no advice, no guesses about feelings. A block of "
     "the day is a span of the clock: say how long of it he was home, never 'at home from' its "
     "start 'to' its end. Then "
     "'proposals': for at most two of the UNEXPLAINED keys, what you think it is, as {key, "
@@ -251,6 +250,24 @@ def block_as_stay(sentence: str, d: Digest) -> bool:
     return False
 
 
+# A model's word on his sleep against the guidance is not kept (20 Oct eval: the 4B called 7 h 10
+# min "below the recommended 7-9 hours"); Python says it, from the numbers.
+_GUIDANCE_WORDS = re.compile(r"\b(recommend\w*|guidance|advised|healthy range)\b", re.IGNORECASE)
+
+
+def sleep_line(minutes: int | None) -> str | None:
+    """His night against the guidance for his age, said by Python: 7-9 h (NSF, ages 18-25)."""
+    if minutes is None or minutes <= 0:
+        return None
+    if minutes < 7 * 60:
+        where = "under"
+    elif minutes > 9 * 60:
+        where = "over"
+    else:
+        where = "within"
+    return f"You slept {hm(minutes)}, {where} the 7–9 h advised for your age."
+
+
 def evidenced(d: Digest) -> set[str]:
     """The keys this day speaks to: the places he stayed at, the home blocks it has (14 Oct: a
     Saturday's home mornings filed under class-day mornings)."""
@@ -264,7 +281,10 @@ def vouch(r: Reflection, d: Digest) -> tuple[str, list[dict[str, str]]]:
     kept = [
         s.strip()
         for s in _SENTENCE.findall(r.summary)
-        if s.strip() and backed(s, source) and not block_as_stay(s, d)
+        if s.strip()
+        and backed(s, source)
+        and not block_as_stay(s, d)
+        and not _GUIDANCE_WORDS.search(s)
     ]
     summary = " ".join(kept[:4])
     proposals: list[dict[str, str]] = []
@@ -352,6 +372,7 @@ async def reflect_one(
     spent["tokens_out"] = int(spent.get("tokens_out", 0)) + usage.completion_tokens
     await _put(session, user_id, BUDGET_KEY, spent)
     summary, proposals = vouch(out, digest)
+    summary = " ".join(x for x in [summary, sleep_line(digest.sleep_minutes)] if x)
     return summary, proposals, spec.model_string
 
 
