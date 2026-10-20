@@ -1,6 +1,6 @@
 # Skye and quantum simulation: what was done, and what it showed
 
-*Record of the experiments, 19–20 October 2026 (round 2 is at the end). All other milestones were put on hold for this at Brian's word.*
+*Record of the experiments, 19–20 October 2026 (rounds 2 and 3 are at the end). All other milestones were put on hold for this at Brian's word.*
 
 ## First, what "quantum simulation" means here
 
@@ -292,3 +292,327 @@ It was simulated over a week of 256 half-hour slots (8 qubits), with 3 slots fre
   default) and merges them into `round2_results.json`. That file holds numbers only: no places, no times.
 - The test that counts for experiment 7 is `c5`. It takes about 80 seconds.
 - Seeds are fixed, so a rerun gives the same numbers.
+
+---
+
+# Round 3 (20 October): every idea on the list, in every way that made sense
+
+*Brian sent a list of ideas from quantum theory and beyond, and said: "find all possible ways and a failure means you
+just haven't found the best method". So each idea got several variants. Each was compared with the strongest
+ordinary rival that had the same freedom, and scored only on days or moments it had never seen. Data: his place log
+(29 full days and today so far), plus his nudge, battery and screen logs, which he allowed exported to a file outside
+the repository. Everything ran on the Dell's CPU (`round3.py`, `round3_nudges.py`), apart from Skye and the P4.*
+
+## In one paragraph
+
+**The quantum ideas did not survive a fair fight; four ordinary ideas from his list clearly did.**
+
+- **Quantum ideas:**
+  - Round 2's one quantum win, the Born machine, was overturned. Once its classical twin was trained the standard
+    way, the twin matched or beat it in every setting.
+  - Interference with context, quantum walks and quantum cognition gave no gain either.
+- **What works, all from the "other theories" half of the list:**
+  - **Bayesian calibration:** Skye's percentages become honest.
+  - **Durations:** knowing how long he has been somewhere is the best "where next" for the next few hours.
+  - **Replanning every hour (control theory):** nearly doubles the value of planning once in the morning.
+  - **Surprise scores:** they find unusual hours and days.
+- **Nudges:** the sleep nudges change nothing he does, and a learning rule beats Skye's current nudging at every
+  cost tried.
+
+## Experiment 9: tensor networks, five settings, three classical twins (T)
+
+**Question:** in round 2 the Born machine beat its classical twin in 86.5% of resampled tests, short of proof. Does
+the edge hold up when the test is repeated, and when the model gets more room?
+
+- **The settings:**
+  - his hourly days, with three different ways of splitting days into test groups;
+  - a bigger bond (12), which gives room for memory, and covers a complex-valued Born machine of bond 6;
+  - weekday or weekend known all day;
+  - half-hour slots.
+- **The classical twins, three of them:**
+  - the plain twin from round 2;
+  - a "floored" twin, whose weights can never reach zero;
+  - a log-space twin. Each weight is e to a learned number, the standard way to train positive weights.
+
+The plain twin broke whenever it got more room. With the bigger bond, with weekdays/weekends and at half-hour slots,
+it set some paths to "impossible" and then met them on a test day, scoring 35 to 63. The floored twin fixed the
+breakage but learned worse. The log-space twin is the fair rival, and the table uses it:
+
+| Setting (strict test) | Markov chain | Classical twin, log space | Born machine | Born better in |
+|---|---|---|---|---|
+| Hourly, 3 splits averaged per day | 12.48 | **11.80** | 11.93 | 17.5% |
+| Bigger bond (12) | 12.40 | 11.69 | 11.68 | 52.8% (a tie) |
+| Weekday or weekend known | 12.59* | **11.76** | 12.40 | 0.8% |
+| Half-hour slots | 17.99 | 17.46 | 17.54 | 43.8% (a tie) |
+
+Scores are surprise per day, lower is better. \* The two-chains model (one for weekdays, one for weekends). A single
+chain told the kind of day only at midnight scored 12.48.
+
+Round 2's apparent edge came from the split and a weakly trained twin. Averaged over three splits, the Born machine
+and round 2's twin tie (11.93 each). The log-space twin beat the Born machine on all three splits: 11.67, 12.18 and
+11.56, against 11.76, 12.39 and 11.64.
+
+**Verdict:** the quantum rule is settled, and it does not help at his data size.
+
+- **What survives is the tensor network's shape.** Both twins and the Born machine beat the Markov chain by about 5%
+  a day, and by more when forecasting the rest of a day (experiment 12).
+- **Amplitudes that cancel add nothing** once the classical version is trained properly. That held in 5 settings.
+- Re-running it when he has 60 or more days is one command, but there is no sign that more data would flip it.
+
+## Experiment 10: interference with context (Q)
+
+**Question:** can amplitudes that reinforce or cancel join two pieces of evidence better than ordinary chances do? His
+example was that 8 PM before an exam is not 8 PM on an ordinary weekday.
+
+- **The two pieces of evidence:** where he is, and the clock (hour, and weekday or weekend).
+- **What learns its own numbers:** each situation, meaning where he is plus weekday or weekend. A second run added the
+  48 hours before each of his two CATs.
+- **The pairs:** six ways to join the evidence, in three pairs with the same number of free numbers.
+- **The test:** 667 hours, each predicted from other days only.
+
+| Free numbers | Classical rule | Its score | Quantum rule | Its score | Quantum better in |
+|---|---|---|---|---|---|
+| 1 | weighted average (mix) | **0.457** | one phase | 0.484 | 0.6% |
+| 2 | multiply the chances (pool) | 0.517 | phase and weight | 0.463 | 92.6% |
+| 7 | average plus a bias per place | 0.459 | a phase for every place | 0.460 | 38% |
+
+Scores are log loss, lower is better. Top guess right: 86 to 87% for all.
+
+With the CAT window added, the pattern was the same: mix 0.460, phase and weight 0.467, phase per place 0.464, and the
+quantum rules better in 0.1%, 97.6% and 39%.
+
+**Verdict:** no gain over the best classical rule.
+
+- The best rule overall is the simplest: a weighted average.
+- The quantum rules only beat multiplying the chances, the weakest classical rule.
+- The models did learn to cancel in some situations (8 to 11 phases away from zero), but it did not predict him
+  better.
+- **The exam idea cannot be tested yet.** The month holds only 2 CATs (94 hours in their 48-hour windows), and adding
+  that context made every model slightly worse. Retest it in his exam season (CATs in November, finals in December).
+
+## Experiment 11: quantum walks on his place graph (W)
+
+**Question:** a quantum walk moves through a graph as a wave, so paths interfere. Does that predict where he will be
+1, 2 or 3 hours from now better than a classical random walk?
+
+- The **quantum stochastic walk** mixes the two, with a dial omega: 1 is fully classical and 0 fully quantum. The
+  walk learns the dial itself.
+- Every walk got the same extras: a stay-put strength for each place, and a version per time of day.
+
+| Model | 1 hour | 2 hours | 3 hours |
+|---|---|---|---|
+| Classical walk | 0.487 | 0.644 | 0.681 |
+| Quantum walk | 0.606 | 0.857 | 0.943 |
+| Quantum stochastic walk | 0.488 | 0.645 | 0.679 |
+| Classical walk, by time of day | **0.459** | 0.606 | 0.662 |
+| Quantum stochastic walk, by time of day | 0.461 | **0.606** | **0.661** |
+| Clock-aware chain (round 2's) | 0.533 | 0.646 | 0.679 |
+
+**Verdict:** the pure quantum walk is a dead end by its nature, and the mixed walk gains nothing.
+
+- **The pure quantum walk was much worse at every horizon.** A wave sloshes back and forth and never settles, while
+  his habits settle. That is a mismatch in the maths, not a lack of data.
+- **The mixed walk chose to be mostly classical** (omega 0.74 to 0.96) and tied with the classical walk. Its edge at
+  3 hours was 0.002.
+
+## Experiment 12: Bayesian calibration (B)
+
+**Question:** when Skye says "70%", is it right 70% of the time? Can learning from evidence make it so?
+
+Each of 552 hours was predicted only from the days before it. Every setting a method learns was chosen by how well it
+would have predicted the week before (empirical Bayes).
+
+| Method | Log loss | Top guess right | Calibration gap | Gap for "he leaves within the hour" |
+|---|---|---|---|---|
+| Fixed smoothing (today's kind of count) | 0.614 | 83.0% | 0.140 | 0.173 |
+| Smoothing learned from his past | 0.576 | 83.0% | 0.046 | 0.083 |
+| **Hierarchy** (place+hour, backing off to place+time of day, then place) | 0.514 | 86.4% | **0.022** | **0.021** |
+| Hierarchy + weekday/weekend level | 0.533 | 86.4% | 0.032 | 0.025 |
+| Hierarchy + temperature scaling | 0.503 | 86.4% | 0.051 | 0.053 |
+| Bayesian mixture of depths | **0.491** | **86.6%** | 0.038 | 0.049 |
+
+**Verdict:** a clear win.
+
+- **The hierarchy's percentages are honest:** its calibration gap is about 2 points, against 14.
+- **The mixture predicts best** (log loss down 20%).
+- Every method beat fixed smoothing in at least 98.5% of resampled tests.
+- This is the cheapest improvement in the whole study: counting, done properly.
+
+## Experiment 13: durations, where he will be in the next hours (D)
+
+**Question:** routines have durations. Does knowing how long he has already been somewhere predict the next hours
+better? This is a semi-Markov model.
+
+Each of the last 15 days was forecast hour by hour from the days before it, given his day so far.
+
+| Model | 1 hour ahead | 2 hours | 3 hours | 6 hours | "Leaves within the hour" (Brier) |
+|---|---|---|---|---|---|
+| He stays put | 0.588 | 0.793 | 0.870 | 0.871 | 0.112 |
+| Clock-aware chain | 0.508 | 0.592 | 0.640 | 0.756 | 0.088 |
+| Classical twin, log space (day so far) | 0.479 | 0.538 | 0.565 | 0.653 | 0.086 |
+| Born machine (day so far) | 0.479 | 0.534 | **0.560** | **0.649** | 0.083 |
+| **Semi-Markov** (how long he has been there) | **0.461** | **0.530** | 0.561 | 0.652 | **0.078** |
+
+Each tensor network is shown at its better of two settings.
+
+**Verdict:** a clear win for durations.
+
+- The semi-Markov model is the best "where next" for the next 2 hours, level at 3, and the best at saying whether he
+  is about to leave. It is simple, readable and tiny.
+- The tensor networks reading his whole day so far come close, and are slightly ahead at 6 hours. Born and twin tie.
+
+## Experiment 14: surprise, finding unusual days (S)
+
+**Question:** information theory measures surprise: the model's own estimate of how unlikely what happened was. Does
+it catch unusual days, and does it say anything about today?
+
+- **Planted oddities** were added to real held-out days. The table shows how often the odd day scored more surprising
+  than a normal day (0.5 = chance, 1 = always).
+
+| Planted oddity | Chain | Classical twin | Born machine |
+|---|---|---|---|
+| An odd place for 3 hours | 0.87 | **0.91** | 0.86 |
+| The whole day 3 hours late | 0.47 to 0.59 | 0.47 to 0.55 | 0.47 to 0.53 |
+| Two days spliced at noon | 0.48 | 0.48 | 0.49 |
+
+- **His most unusual days** were the same for all three models (rank agreement 0.99): **30 September**, 28 September
+  and 23 September.
+  - 30 September holds 7 evening hours logged at the gym. That is probably the gym misreading fixed on 13 October, so
+    surprise catches sensor faults as well as real changes.
+- **Today, up to 21:00,** was more unusual than about 70% of his days.
+  - The most unusual hour was **16:00**: he was on campus, which no other day in the month had at that hour. He
+    stayed until about 20:00.
+
+**Verdict:** it works for the right kind of oddity.
+
+- It reliably flags being somewhere unusual.
+- It is blind to a normal day done late, or two normal halves glued together, because each hour looks ordinary.
+  Catching those needs a model of whole-day shape, which the tensor networks were not enough for.
+
+## Experiment 15: replanning the day as it happens (M)
+
+**Question:** control theory says to plan, act, observe, and plan again. Does replanning a day's offers every hour,
+from where he really is, beat planning once in the morning? Is an exact planner worth it, or a better forecast?
+
+- **The offers:** each is placed where he can take it. Revision at the library, the gym at the gym, an errand in town,
+  reading, laundry and a walk at home or on campus.
+- **The scoring:** an offer he could take scores its value. One he could not take loses half its value, as a wasted
+  interruption.
+- **The test:** his last 15 real days, each forecast from the days before it.
+
+| Plan | Value a day | Share of best possible | Offers a day | Ones he could take | Plan changes a day |
+|---|---|---|---|---|---|
+| No forecast (assume he is free anywhere) | -1.21 | -14% | 6.0 | 43% | 0 |
+| Planned once at 08:00 (exact) | 4.20 | 50% | 3.0 | 100% | 0 |
+| **Replanned every hour** (greedy) | **7.93** | **94%** | 4.1 | 98% | 0.07 |
+| Replanned every hour, exact (model predictive control) | 7.93 | 94% | 4.1 | 98% | 0.07 |
+| Replanned every hour, tensor network forecast | 7.93 | 94% | 4.1 | 98% | 0.27 |
+| Hindsight (knew his day) | 8.43 | 100% | 4.1 | 100% | 0 |
+
+**Verdict:** replanning is the big win; the rest doesn't matter at this size.
+
+- **Replanning as the day unfolds nearly doubles the value of planning once.** That is control theory's core idea.
+- Exact against greedy, and chain against tensor network, made no difference.
+- Skye already replans on every tick. The lesson is to keep doing that, with offers placed where he is likely to be.
+
+## Experiment 16: when to nudge, and when to stay quiet (N: active inference)
+
+**What a nudge actually changed.** Moments were taken every 10 minutes:
+
+- **Charge:** 991 moments with the battery at 30% or less and not charging. 296 of them were nudged.
+- **Sleep:** 548 moments with the screen on between 22:00 and 04:00. 137 of them were nudged.
+
+| | Goal within 30 minutes, nudged | Not nudged | Difference in the same situation | Nudges swiped away |
+|---|---|---|---|---|
+| CHARGE_NOW (he plugs in) | 47.6% | 23.5% | **+5 points** | 45% |
+| SLEEP_NOW (screen off for 30 minutes) | 15.3% | 16.1% | **-1.7 points** | 68% |
+
+The raw gap for charging is mostly the situation (nudges fire when the battery is lowest). Within the same battery
+level, time and screen state, a nudge adds about 5 points. **Sleep nudges change nothing,** and after midnight he
+swipes away 72 to 90% of them.
+
+**The replay.** His real moments were replayed in order. Each rule started knowing nothing and learned from the
+answers to its own choices, drawn from his response model. An interruption cost 0.1 of a goal, and a swipe another
+0.2.
+
+| Rule | Charge: value per moment | Nudges a month | Sleep: value per moment | Nudges a month |
+|---|---|---|---|---|
+| Never nudge | 0.304 | 0 | **0.169** | 0 |
+| What Skye did | 0.257 | 296 | 0.107 | 137 |
+| Best current guess (greedy Bayes) | 0.298 | 126 | 0.162 | 24 |
+| Thompson sampling | 0.282 | 264 | 0.142 | 71 |
+| Optimism (UCB) | 0.259 | 392 | 0.104 | 156 |
+| Active inference | 0.294 | 188 | 0.159 | 35 |
+| Active inference, light curiosity | 0.296 | 137 | 0.160 | 23 |
+| Oracle (knew his response model) | 0.313 | 170 | 0.169 | 0 |
+
+- **The costs change the winner, but not the lesson.**
+  - With free nudges, the learning rules beat Skye clearly for charging (0.389 and 0.385 against 0.314).
+  - At half the costs, active inference 0.323 ≈ best guess 0.322 > never 0.303 > Skye 0.285.
+  - At double the costs, staying quiet wins.
+
+**Verdict:**
+
+- **Learning beats Skye's rule.** Every learning rule beat what Skye did, at every cost tried.
+- **Sleep nudges should stop.** They do not work, and the best rule is silence.
+- **Active inference did as well as a plain best guess, but no better.** Its curiosity term bought nothing extra
+  within a month.
+- **The caveat:** nudges were not handed out at random, so these effects are estimates within situations. A small
+  randomised hold-back (Skye has one, at 15%, but it fired once) would make them certain.
+
+## Experiment 17: order effects, quantum cognition (O)
+
+**Question:** in quantum models of judgement, the order of questions changes the answers. The model also makes one
+prediction with no free numbers, the "QQ equality". Do his answers to back-to-back nudges show either?
+
+**Data:** 70 back-to-back pairs within an hour: charge then sleep 38, sleep then charge 32.
+
+| | Charge nudge first / second | Sleep nudge first / second | Second-vs-first gap beyond chance? | QQ equality |
+|---|---|---|---|---|
+| Did it (the goal happened) | 71% / 69% | 13% / 14% | no (p = 0.66) | holds (gap 0.01, range ±0.3) |
+| Swiped it away | 50% / 59% | 50% / 61% | no (p = 0.32) | holds (gap 0.005, range ±0.23) |
+
+**Verdict:** there are no order effects to explain, so this is dead at this data size.
+
+- Whichever came first, what he did was the same.
+- The second nudge was swiped a little more often whichever it was. That fits a plain "a second interruption annoys
+  more" as well as any quantum model.
+- The QQ equality holds, but trivially, and with intervals too wide to mean much. A real test needs hundreds of pairs.
+
+## Every idea, round 1 to 3: works, dead at this data size, or dead by nature
+
+| Idea | Status | Why |
+|---|---|---|
+| Quantum computers (QAOA, Grover, quantum annealing) | Dead for Skye's sizes | His problems are small and structured; ordinary solvers are exact in milliseconds |
+| Simulated quantum annealing | Works slightly, still loses | Beats ordinary annealing by about a point, loses to Skye's planner |
+| Interference (one phase, a phase per situation, a phase per place, CAT context) | No gain at this data size | The simplest classical average wins; retest exam context in November |
+| Born machine (quantum rule) | No gain at this data size | The classical twin, trained properly, matches or beats it in 5 settings |
+| Tensor networks (the shape) | **Works** | About 5% better than the chain on whole days; good rest-of-day forecasts |
+| Pure quantum walk | Dead by nature | A wave never settles into habits |
+| Quantum stochastic walk | No gain | It chooses to be classical |
+| Quantum cognition (order effects) | Dead at this data size | No order effect in 70 pairs; needs hundreds |
+| Bayesian calibration (hierarchy) | **Works** | Calibration gap 14 points to 2; log loss down 16 to 20% |
+| Durations (semi-Markov) | **Works** | Best "where next" for the next 2 hours, and best "about to leave" |
+| Surprise (information theory) | **Works** for odd places | Flags unusual hours and sensor faults; blind to shifted days |
+| Replanning (control theory) | **Works** | Nearly doubles planning once; exactness doesn't matter at this size |
+| Active inference | Ties a plain best guess | Both beat Skye's current nudging; sleep nudges should stop |
+
+## What round 3 means for Skye (proposals only; all milestones stay on hold)
+
+1. **Honest percentages:** a Bayesian hierarchy over his counts, for every prediction Skye shows.
+2. **"Where next" that knows durations:** the semi-Markov model for the next few hours, with the tensor network for
+   the rest of the day.
+3. **Keep replanning hourly,** with offers placed where he is likely to be.
+4. **Nudges that learn from his answers:**
+   - stop sleep nudges, or let them earn their place;
+   - add a working random hold-back so their effect can be measured.
+5. **An unusual-day score,** which would also catch sensor faults like the 30 September gym hours.
+
+## How to reproduce round 3
+
+- `python research/quantum_spike/round3.py <places.txt> [t t2 t3 th q w b d s m]` runs the named experiments and
+  merges them into `round3_results.json`. The tensor network runs take about 20 minutes; the others under 6 minutes
+  each.
+- `python research/quantum_spike/round3_nudges.py <recs.txt> <battery.txt> <screen.txt>` writes
+  `round3_nudges_results.json`.
+- All exports stay outside the repository. The results files hold numbers, dates and hours only.

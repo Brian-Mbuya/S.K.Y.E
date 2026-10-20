@@ -1,0 +1,868 @@
+{
+ "days": 29,
+ "q": {
+  "hours_scored": 667,
+  "hours_in_the_48h_before_a_CAT": 94,
+  "situation = place now, weekday or weekend": {
+   "mix": {
+    "log_loss": 0.457,
+    "top_guess_right": 0.8741
+   },
+   "phase": {
+    "log_loss": 0.4836,
+    "top_guess_right": 0.8561
+   },
+   "pool": {
+    "log_loss": 0.5171,
+    "top_guess_right": 0.8741
+   },
+   "amp": {
+    "log_loss": 0.4632,
+    "top_guess_right": 0.8651
+   },
+   "bias": {
+    "log_loss": 0.4591,
+    "top_guess_right": 0.8741
+   },
+   "full": {
+    "log_loss": 0.4603,
+    "top_guess_right": 0.8666
+   },
+   "quantum_beats_classical_share": {
+    "phase vs mix": 0.006,
+    "amp vs pool": 0.926,
+    "full vs bias": 0.383
+   },
+   "phases_away_from_zero": 8,
+   "phases_learned": 53
+  },
+  "with the CAT window": {
+   "mix": {
+    "log_loss": 0.4595,
+    "top_guess_right": 0.8681
+   },
+   "phase": {
+    "log_loss": 0.491,
+    "top_guess_right": 0.8606
+   },
+   "pool": {
+    "log_loss": 0.498,
+    "top_guess_right": 0.8711
+   },
+   "amp": {
+    "log_loss": 0.4671,
+    "top_guess_right": 0.8606
+   },
+   "bias": {
+    "log_loss": 0.4631,
+    "top_guess_right": 0.8681
+   },
+   "full": {
+    "log_loss": 0.4644,
+    "top_guess_right": 0.8606
+   },
+   "quantum_beats_classical_share": {
+    "phase vs mix": 0.001,
+    "amp vs pool": 0.976,
+    "full vs bias": 0.394
+   },
+   "phases_away_from_zero": 11,
+   "phases_learned": 87
+  }
+ },
+ "run_at": "2026-10-20T22:49:29",
+ "w": {
+  "log_loss": {
+   "classical": {
+    "1": 0.4872,
+    "2": 0.6443,
+    "3": 0.6809
+   },
+   "quantum": {
+    "1": 0.6061,
+    "2": 0.857,
+    "3": 0.9425
+   },
+   "qsw": {
+    "1": 0.4876,
+    "2": 0.6447,
+    "3": 0.6791
+   },
+   "classical, by hour band": {
+    "1": 0.459,
+    "2": 0.6058,
+    "3": 0.6621
+   },
+   "qsw, by hour band": {
+    "1": 0.4609,
+    "2": 0.6056,
+    "3": 0.6613
+   },
+   "clock-aware chain": {
+    "1": 0.5325,
+    "2": 0.6462,
+    "3": 0.6786
+   }
+  },
+  "qsw_omega_by_fold": [
+   0.964,
+   0.958,
+   0.95,
+   0.736,
+   0.747
+  ],
+  "quantum_walk_beats_classical_walk_share": {
+   "1": 0.0,
+   "2": 0.0,
+   "3": 0.0
+  },
+  "qsw_beats_classical_walk_share": {
+   "1": 0.403,
+   "2": 0.335,
+   "3": 0.99
+  },
+  "qsw_by_band_beats_classical_by_band_share": {
+   "1": 0.292,
+   "2": 0.536,
+   "3": 0.604
+  },
+  "seconds": 324
+ },
+ "b": {
+  "hours_scored": 552,
+  "hours_he_moved": 74,
+  "counts, fixed smoothing (the clock-aware chain)": {
+   "log_loss": 0.614,
+   "brier": 0.2551,
+   "top_guess_right": 0.8297,
+   "calibration_gap_top_guess": 0.1399,
+   "calibration_gap_he_leaves_within_the_hour": 0.1728
+  },
+  "counts, smoothing learned (empirical Bayes)": {
+   "log_loss": 0.5756,
+   "brier": 0.2427,
+   "top_guess_right": 0.8297,
+   "calibration_gap_top_guess": 0.0455,
+   "calibration_gap_he_leaves_within_the_hour": 0.0833
+  },
+  "hierarchy: place+hour > place+band > place": {
+   "log_loss": 0.5137,
+   "brier": 0.2085,
+   "top_guess_right": 0.8641,
+   "calibration_gap_top_guess": 0.0221,
+   "calibration_gap_he_leaves_within_the_hour": 0.0212
+  },
+  "hierarchy + weekday/weekend level": {
+   "log_loss": 0.533,
+   "brier": 0.2146,
+   "top_guess_right": 0.8641,
+   "calibration_gap_top_guess": 0.0322,
+   "calibration_gap_he_leaves_within_the_hour": 0.0254
+  },
+  "hierarchy + temperature": {
+   "log_loss": 0.5031,
+   "brier": 0.2127,
+   "top_guess_right": 0.8641,
+   "calibration_gap_top_guess": 0.0509,
+   "calibration_gap_he_leaves_within_the_hour": 0.0528
+  },
+  "Bayesian mixture of depths": {
+   "log_loss": 0.4906,
+   "brier": 0.2049,
+   "top_guess_right": 0.8659,
+   "calibration_gap_top_guess": 0.0377,
+   "calibration_gap_he_leaves_within_the_hour": 0.0494
+  },
+  "beats_fixed_smoothing_share": {
+   "counts, smoothing learned (empirical Bayes)": 0.992,
+   "hierarchy: place+hour > place+band > place": 0.998,
+   "hierarchy + weekday/weekend level": 0.985,
+   "hierarchy + temperature": 1.0,
+   "Bayesian mixture of depths": 1.0
+  },
+  "seconds": 7
+ },
+ "d": {
+  "log_loss": {
+   "semi-Markov (how long he has been there)": {
+    "1": 0.4613,
+    "2": 0.5302,
+    "3": 0.5609,
+    "6": 0.652
+   },
+   "classical twin (day so far)": {
+    "1": 0.4837,
+    "2": 0.5553,
+    "3": 0.5916,
+    "6": 0.6946
+   },
+   "floored twin (day so far)": {
+    "1": 0.4837,
+    "2": 0.5555,
+    "3": 0.592,
+    "6": 0.695
+   },
+   "log twin (day so far)": {
+    "1": 0.4791,
+    "2": 0.5384,
+    "3": 0.5662,
+    "6": 0.6548
+   },
+   "log twin, other setting": {
+    "1": 0.4834,
+    "2": 0.5397,
+    "3": 0.5652,
+    "6": 0.6527
+   },
+   "Born machine (day so far)": {
+    "1": 0.4792,
+    "2": 0.5372,
+    "3": 0.5656,
+    "6": 0.6578
+   },
+   "Born machine, other setting": {
+    "1": 0.4832,
+    "2": 0.5341,
+    "3": 0.5595,
+    "6": 0.6492
+   },
+   "clock-aware chain": {
+    "1": 0.5077,
+    "2": 0.5919,
+    "3": 0.64,
+    "6": 0.7563
+   },
+   "stays put": {
+    "1": 0.5882,
+    "2": 0.7928,
+    "3": 0.8701,
+    "6": 0.871
+   }
+  },
+  "leaves_within_the_hour_brier": {
+   "semi-Markov (how long he has been there)": 0.0783,
+   "classical twin (day so far)": 0.0871,
+   "floored twin (day so far)": 0.0872,
+   "log twin (day so far)": 0.0856,
+   "log twin, other setting": 0.0861,
+   "Born machine (day so far)": 0.0829,
+   "Born machine, other setting": 0.0828,
+   "clock-aware chain": 0.0884,
+   "stays put": 0.1116
+  },
+  "beats_chain_share": {
+   "semi-Markov (how long he has been there)": {
+    "1": 0.998,
+    "2": 1.0,
+    "3": 1.0,
+    "6": 1.0
+   },
+   "classical twin (day so far)": {
+    "1": 1.0,
+    "2": 1.0,
+    "3": 1.0,
+    "6": 1.0
+   },
+   "floored twin (day so far)": {
+    "1": 1.0,
+    "2": 1.0,
+    "3": 1.0,
+    "6": 1.0
+   },
+   "log twin (day so far)": {
+    "1": 1.0,
+    "2": 1.0,
+    "3": 1.0,
+    "6": 1.0
+   },
+   "log twin, other setting": {
+    "1": 0.999,
+    "2": 1.0,
+    "3": 1.0,
+    "6": 1.0
+   },
+   "Born machine (day so far)": {
+    "1": 1.0,
+    "2": 1.0,
+    "3": 1.0,
+    "6": 1.0
+   },
+   "Born machine, other setting": {
+    "1": 0.998,
+    "2": 1.0,
+    "3": 1.0,
+    "6": 1.0
+   },
+   "stays put": {
+    "1": 0.01,
+    "2": 0.0,
+    "3": 0.0,
+    "6": 0.0
+   }
+  },
+  "born_beats_twin_share": {
+   "1": 0.754,
+   "2": 0.999,
+   "3": 1.0,
+   "6": 1.0
+  },
+  "born_beats_floored_twin_share": {
+   "1": 0.757,
+   "2": 1.0,
+   "3": 1.0,
+   "6": 1.0
+  },
+  "born_beats_log_twin_share": {
+   "1": 0.522,
+   "2": 0.636,
+   "3": 0.584,
+   "6": 0.157
+  },
+  "semi_markov_beats_born_share": {
+   "1": 0.862,
+   "2": 0.718,
+   "3": 0.659,
+   "6": 0.748
+  },
+  "days_scored": 15,
+  "seconds": 25
+ },
+ "s": {
+  "auc_finding_planted_oddities": {
+   "chain": {
+    "an odd place for 3 hours | whole day": 0.866,
+    "an odd place for 3 hours | worst hour": 0.864,
+    "the day 3 hours late | whole day": 0.465,
+    "the day 3 hours late | worst hour": 0.592,
+    "two days spliced at noon | whole day": 0.476,
+    "two days spliced at noon | worst hour": 0.48
+   },
+   "classical twin": {
+    "an odd place for 3 hours | whole day": 0.911,
+    "an odd place for 3 hours | worst hour": 0.842,
+    "the day 3 hours late | whole day": 0.468,
+    "the day 3 hours late | worst hour": 0.546,
+    "two days spliced at noon | whole day": 0.478,
+    "two days spliced at noon | worst hour": 0.481
+   },
+   "Born machine": {
+    "an odd place for 3 hours | whole day": 0.862,
+    "an odd place for 3 hours | worst hour": 0.865,
+    "the day 3 hours late | whole day": 0.467,
+    "the day 3 hours late | worst hour": 0.532,
+    "two days spliced at noon | whole day": 0.474,
+    "two days spliced at noon | worst hour": 0.489
+   }
+  },
+  "most_unusual_days": {
+   "chain": [
+    [
+     "2026-09-30",
+     26.1
+    ],
+    [
+     "2026-09-23",
+     17.9
+    ],
+    [
+     "2026-09-28",
+     17.9
+    ]
+   ],
+   "classical twin": [
+    [
+     "2026-09-30",
+     26.6
+    ],
+    [
+     "2026-09-28",
+     21.2
+    ],
+    [
+     "2026-09-23",
+     17.5
+    ]
+   ],
+   "Born machine": [
+    [
+     "2026-09-30",
+     28.5
+    ],
+    [
+     "2026-09-28",
+     18.8
+    ],
+    [
+     "2026-09-23",
+     17.6
+    ]
+   ]
+  },
+  "chain_and_born_agree_rank_corr": 0.992,
+  "today": {
+   "date": "2026-10-20",
+   "chain": {
+    "hours_so_far": 22,
+    "surprise_so_far": 13.23,
+    "share_of_days_less_surprising": 0.69,
+    "most_surprising_hours": [
+     [
+      "16:00",
+      4.45,
+      1.0
+     ],
+     [
+      "19:00",
+      2.3,
+      0.83
+     ],
+     [
+      "17:00",
+      1.79,
+      0.83
+     ]
+    ]
+   },
+   "classical twin": {
+    "hours_so_far": 22,
+    "surprise_so_far": 14.46,
+    "share_of_days_less_surprising": 0.724,
+    "most_surprising_hours": [
+     [
+      "16:00",
+      5.96,
+      1.0
+     ],
+     [
+      "19:00",
+      2.18,
+      0.83
+     ],
+     [
+      "17:00",
+      1.91,
+      0.83
+     ]
+    ]
+   },
+   "Born machine": {
+    "hours_so_far": 22,
+    "surprise_so_far": 13.33,
+    "share_of_days_less_surprising": 0.724,
+    "most_surprising_hours": [
+     [
+      "16:00",
+      5.25,
+      1.0
+     ],
+     [
+      "19:00",
+      2.34,
+      0.83
+     ],
+     [
+      "18:00",
+      1.83,
+      0.66
+     ]
+    ]
+   }
+  }
+ },
+ "m": {
+  "no forecast (assume he is free everywhere)": {
+   "value_per_day": -1.21,
+   "of_hindsight_pct": -14.3,
+   "offers_per_day": 6.0,
+   "offers_he_could_take_pct": 43.3,
+   "plan_changes_per_day": 0.0
+  },
+  "chain forecast, planned once at 08:00, exact": {
+   "value_per_day": 4.2,
+   "of_hindsight_pct": 49.8,
+   "offers_per_day": 3.0,
+   "offers_he_could_take_pct": 100.0,
+   "plan_changes_per_day": 0.0
+  },
+  "chain forecast, replanned hourly, greedy": {
+   "value_per_day": 7.93,
+   "of_hindsight_pct": 94.1,
+   "offers_per_day": 4.13,
+   "offers_he_could_take_pct": 98.4,
+   "plan_changes_per_day": 0.07
+  },
+  "chain forecast, replanned hourly, exact (MPC)": {
+   "value_per_day": 7.93,
+   "of_hindsight_pct": 94.1,
+   "offers_per_day": 4.13,
+   "offers_he_could_take_pct": 98.4,
+   "plan_changes_per_day": 0.07
+  },
+  "twin forecast, replanned hourly, exact (MPC)": {
+   "value_per_day": 7.93,
+   "of_hindsight_pct": 94.1,
+   "offers_per_day": 4.13,
+   "offers_he_could_take_pct": 98.4,
+   "plan_changes_per_day": 0.27
+  },
+  "hindsight best (knew his day)": {
+   "value_per_day": 8.43,
+   "of_hindsight_pct": 100.0,
+   "offers_per_day": 4.13,
+   "offers_he_could_take_pct": 100.0,
+   "plan_changes_per_day": 0.0
+  },
+  "mpc_beats_once_share": 1.0,
+  "exact_beats_greedy_share": 0.0,
+  "twin_beats_chain_share": 0.0,
+  "days_scored": 15,
+  "seconds": 4
+ },
+ "t": {
+  "hourly, split 0": {
+   "surprise_per_day": {
+    "chain": 12.398,
+    "classical twin": 11.828,
+    "Born machine": 11.756
+   },
+   "settings_chosen": {
+    "chain": [
+     "0.1",
+     "0.25"
+    ],
+    "classical twin": [
+     "(0.001, 20)"
+    ],
+    "Born machine": [
+     "(0.0003, 40)",
+     "(0.001, 10)"
+    ]
+   },
+   "reference": "chain",
+   "beats_reference_share": {
+    "classical twin": 0.998,
+    "Born machine": 1.0
+   },
+   "born_beats_twin_share": 0.691
+  },
+  "hourly, split 1": {
+   "surprise_per_day": {
+    "chain": 12.822,
+    "classical twin": 12.268,
+    "Born machine": 12.392
+   },
+   "settings_chosen": {
+    "chain": [
+     "0.1",
+     "0.25"
+    ],
+    "classical twin": [
+     "(0.001, 20)"
+    ],
+    "Born machine": [
+     "(0.001, 10)",
+     "(0.003, 5)"
+    ]
+   },
+   "reference": "chain",
+   "beats_reference_share": {
+    "classical twin": 0.998,
+    "Born machine": 0.995
+   },
+   "born_beats_twin_share": 0.269
+  },
+  "hourly, split 2": {
+   "surprise_per_day": {
+    "chain": 12.213,
+    "classical twin": 11.708,
+    "Born machine": 11.637
+   },
+   "settings_chosen": {
+    "chain": [
+     "0.1",
+     "0.25"
+    ],
+    "classical twin": [
+     "(0.001, 20)"
+    ],
+    "Born machine": [
+     "(0.0003, 40)",
+     "(0.001, 10)"
+    ]
+   },
+   "reference": "chain",
+   "beats_reference_share": {
+    "classical twin": 0.997,
+    "Born machine": 1.0
+   },
+   "born_beats_twin_share": 0.673
+  },
+  "hourly, three splits averaged per day": {
+   "surprise_per_day": {
+    "chain": 12.478,
+    "classical twin": 11.934,
+    "Born machine": 11.928
+   },
+   "born_beats_twin_share": 0.528,
+   "twin_beats_chain_share": 0.999,
+   "born_beats_chain_share": 1.0
+  },
+  "weekday or weekend known": {
+   "surprise_per_day": {
+    "chain (day kind at the start only)": 12.481,
+    "two chains (weekday, weekend)": 12.594,
+    "classical twin": 58.424,
+    "Born machine": 12.403
+   },
+   "settings_chosen": {
+    "chain (day kind at the start only)": [
+     "0.1",
+     "0.25"
+    ],
+    "two chains (weekday, weekend)": [
+     "0.1"
+    ],
+    "classical twin": [
+     "(0.003, 10)"
+    ],
+    "Born machine": [
+     "(0.0003, 40)"
+    ]
+   },
+   "reference": "two chains (weekday, weekend)",
+   "beats_reference_share": {
+    "chain (day kind at the start only)": 0.638,
+    "classical twin": 0.125,
+    "Born machine": 0.746
+   },
+   "born_beats_twin_share": 0.935
+  },
+  "bond 9": {
+   "surprise_per_day": {
+    "chain": 12.398,
+    "classical twin": 34.88,
+    "Born machine": 11.819
+   },
+   "settings_chosen": {
+    "chain": [
+     "0.1",
+     "0.25"
+    ],
+    "classical twin": [
+     "(0.001, 20)"
+    ],
+    "Born machine": [
+     "(0.0003, 40)",
+     "(0.001, 10)"
+    ]
+   },
+   "reference": "chain",
+   "beats_reference_share": {
+    "classical twin": 0.362,
+    "Born machine": 0.999
+   },
+   "born_beats_twin_share": 0.784
+  },
+  "bond 12": {
+   "surprise_per_day": {
+    "chain": 12.398,
+    "classical twin": 34.869,
+    "Born machine": 11.682
+   },
+   "settings_chosen": {
+    "chain": [
+     "0.1",
+     "0.25"
+    ],
+    "classical twin": [
+     "(0.001, 20)"
+    ],
+    "Born machine": [
+     "(0.001, 10)"
+    ]
+   },
+   "reference": "chain",
+   "beats_reference_share": {
+    "classical twin": 0.362,
+    "Born machine": 1.0
+   },
+   "born_beats_twin_share": 0.878
+  },
+  "seconds": 308
+ },
+ "th": {
+  "surprise_per_day": {
+   "chain": 17.986,
+   "classical twin": 63.084,
+   "floored twin": 19.229,
+   "Born machine": 17.538
+  },
+  "settings_chosen": {
+   "chain": [
+    "0.1"
+   ],
+   "classical twin": [
+    "(0.001, 20)"
+   ],
+   "floored twin": [
+    "(0.001, 20)",
+    "(0.003, 10)"
+   ],
+   "Born machine": [
+    "(0.001, 20)",
+    "(0.003, 5)"
+   ]
+  },
+  "reference": "chain",
+  "beats_reference_share": {
+   "classical twin": 0.121,
+   "floored twin": 0.012,
+   "Born machine": 0.953
+  },
+  "born_beats_twin_share": 0.931,
+  "born_beats_floored_twin_share": 1.0,
+  "seconds": 123
+ },
+ "t2": {
+  "weekday or weekend known": {
+   "surprise_per_day": {
+    "two chains (weekday, weekend)": 12.594,
+    "floored twin": 12.363,
+    "Born machine": 12.403
+   },
+   "settings_chosen": {
+    "two chains (weekday, weekend)": [
+     "0.1"
+    ],
+    "floored twin": [
+     "(0.003, 10)"
+    ],
+    "Born machine": [
+     "(0.0003, 40)"
+    ]
+   },
+   "reference": "two chains (weekday, weekend)",
+   "beats_reference_share": {
+    "floored twin": 0.876,
+    "Born machine": 0.746
+   },
+   "born_beats_floored_twin_share": 0.455
+  },
+  "hourly, three splits averaged per day": {
+   "surprise_per_day": {
+    "chain": 12.478,
+    "floored twin": 12.312,
+    "Born machine": 11.928
+   },
+   "born_beats_floored_twin_share": 0.953,
+   "floored_twin_beats_chain_share": 0.776
+  },
+  "bond 9": {
+   "surprise_per_day": {
+    "chain": 12.398,
+    "floored twin": 11.849,
+    "Born machine": 11.819
+   },
+   "settings_chosen": {
+    "chain": [
+     "0.1",
+     "0.25"
+    ],
+    "floored twin": [
+     "(0.001, 20)"
+    ],
+    "Born machine": [
+     "(0.0003, 40)",
+     "(0.001, 10)"
+    ]
+   },
+   "reference": "chain",
+   "beats_reference_share": {
+    "floored twin": 0.994,
+    "Born machine": 0.999
+   },
+   "born_beats_floored_twin_share": 0.581
+  },
+  "bond 12": {
+   "surprise_per_day": {
+    "chain": 12.398,
+    "floored twin": 11.836,
+    "Born machine": 11.682
+   },
+   "settings_chosen": {
+    "chain": [
+     "0.1",
+     "0.25"
+    ],
+    "floored twin": [
+     "(0.001, 20)"
+    ],
+    "Born machine": [
+     "(0.001, 10)"
+    ]
+   },
+   "reference": "chain",
+   "beats_reference_share": {
+    "floored twin": 0.995,
+    "Born machine": 1.0
+   },
+   "born_beats_floored_twin_share": 0.806
+  }
+ },
+ "t3": {
+  "hourly, three splits averaged per day": {
+   "surprise_per_day": {
+    "log twin": 11.803,
+    "Born machine": 11.928
+   },
+   "born_beats_log_twin_share": 0.175
+  },
+  "bond 12": {
+   "surprise_per_day": {
+    "log twin": 11.685,
+    "Born machine": 11.682
+   },
+   "born_beats_log_twin_share": 0.528,
+   "settings_chosen": {
+    "log twin": [
+     "(0.001, 40)",
+     "(0.003, 10)"
+    ],
+    "Born machine": [
+     "(0.001, 10)"
+    ]
+   }
+  },
+  "weekday or weekend known": {
+   "surprise_per_day": {
+    "log twin": 11.76,
+    "Born machine": 12.403
+   },
+   "born_beats_log_twin_share": 0.008,
+   "settings_chosen": {
+    "log twin": [
+     "(0.003, 20)"
+    ],
+    "Born machine": [
+     "(0.0003, 40)"
+    ]
+   }
+  },
+  "half-hour slots": {
+   "surprise_per_day": {
+    "log twin": 17.464,
+    "Born machine": 17.538
+   },
+   "born_beats_log_twin_share": 0.438,
+   "settings_chosen": {
+    "log twin": [
+     "(0.001, 40)"
+    ],
+    "Born machine": [
+     "(0.001, 20)",
+     "(0.003, 5)"
+    ]
+   }
+  }
+ }
+}
