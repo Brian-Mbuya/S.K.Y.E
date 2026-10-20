@@ -1,0 +1,379 @@
+{
+ "run_at": "2026-10-20T21:28:07",
+ "d": {
+  "slots": 256,
+  "qubits": 8,
+  "free_slots": 3,
+  "grover_checks": 7,
+  "classical_expected_checks": 64.2,
+  "grover_success_chance": 0.997,
+  "simulation_seconds": 0.000136,
+  "classical_scan_seconds": 1.3e-05,
+  "checks_at_a_million_slots": {
+   "grover": 453,
+   "classical": 250000
+  }
+ },
+ "b": {
+  "contexts_with_their_own_number": 24,
+  "phases_learned_rad": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   1.83,
+   3.14,
+   3.14,
+   3.14,
+   3.14,
+   3.14,
+   3.14,
+   3.4,
+   4.19
+  ],
+  "results": [
+   {
+    "model": "quantum-like: a learned phase per context",
+    "n": 60,
+    "top_guess_right": 0.583,
+    "log_loss": 1.342,
+    "brier": 0.66,
+    "calibration_gap": 0.253
+   },
+   {
+    "model": "classical: a learned weight per context",
+    "n": 60,
+    "top_guess_right": 0.5,
+    "log_loss": 1.332,
+    "brier": 0.675,
+    "calibration_gap": 0.159
+   }
+  ],
+  "top_guess_gap_p_value": 0.18,
+  "quantum_lower_log_loss_share": 0.399
+ },
+ "c": {
+  "days": 29,
+  "train_days": 14,
+  "test_days": 15,
+  "places": 6,
+  "classical_per_hour_frequency_nll": 14.35,
+  "classical_markov_chain_nll": 13.96,
+  "born_machine": [
+   {
+    "bond_dimension": 2,
+    "parameters": 576,
+    "train_nll": 6.39,
+    "test_nll": 45.97,
+    "seconds": 2.9
+   },
+   {
+    "bond_dimension": 4,
+    "parameters": 2304,
+    "train_nll": 3.87,
+    "test_nll": 50.8,
+    "seconds": 3.0
+   }
+  ]
+ },
+ "a": {
+  "weeks": [
+   {
+    "days": 1,
+    "choices": 83,
+    "proven best (integer programme)": {
+     "of_best_pct": 100.0,
+     "broken_rules": 0,
+     "seconds": 1.02,
+     "proven": true
+    },
+    "greedy (Skye's way)": {
+     "of_best_pct": 100.0,
+     "broken_rules": 0,
+     "seconds": 0.001
+    },
+    "annealing": {
+     "of_best_pct": 96.2,
+     "worst_seed_pct": 93.3,
+     "broken_rules": 0,
+     "seconds": 0.1
+    },
+    "annealing, as many flips as quantum": {
+     "of_best_pct": 97.3,
+     "worst_seed_pct": 96.7,
+     "broken_rules": 0,
+     "seconds": 0.4
+    },
+    "quantum annealing (simulated)": {
+     "of_best_pct": 96.8,
+     "worst_seed_pct": 95.1,
+     "broken_rules": 0,
+     "seconds": 0.56
+    }
+   },
+   {
+    "days": 3,
+    "choices": 186,
+    "proven best (integer programme)": {
+     "of_best_pct": 100.0,
+     "broken_rules": 0,
+     "seconds": 0.013,
+     "proven": true
+    },
+    "greedy (Skye's way)": {
+     "of_best_pct": 97.2,
+     "broken_rules": 0,
+     "seconds": 0.003
+    },
+    "annealing": {
+     "of_best_pct": 94.2,
+     "worst_seed_pct": 93.4,
+     "broken_rules": 0,
+     "seconds": 0.4
+    },
+    "annealing, as many flips as quantum": {
+     "of_best_pct": 94.8,
+     "worst_seed_pct": 94.2,
+     "broken_rules": 0,
+     "seconds": 1.06
+    },
+    "quantum annealing (simulated)": {
+     "of_best_pct": 93.7,
+     "worst_seed_pct": 92.8,
+     "broken_rules": 0,
+     "seconds": 1.23
+    }
+   },
+   {
+    "days": 7,
+    "choices": 516,
+    "proven best (integer programme)": {
+     "of_best_pct": 100.0,
+     "broken_rules": 0,
+     "seconds": 0.021,
+     "proven": true
+    },
+    "greedy (Skye's way)": {
+     "of_best_pct": 98.4,
+     "broken_rules": 0,
+     "seconds": 0.008
+    },
+    "annealing": {
+     "of_best_pct": 91.0,
+     "worst_seed_pct": 90.1,
+     "broken_rules": 0,
+     "seconds": 0.68
+    },
+    "annealing, as many flips as quantum": {
+     "of_best_pct": 92.2,
+     "worst_seed_pct": 91.6,
+     "broken_rules": 0,
+     "seconds": 2.74
+    },
+    "quantum annealing (simulated)": {
+     "of_best_pct": 93.4,
+     "worst_seed_pct": 92.6,
+     "broken_rules": 0,
+     "seconds": 3.68
+    }
+   },
+   {
+    "days": 14,
+    "choices": 884,
+    "proven best (integer programme)": {
+     "of_best_pct": 100.0,
+     "broken_rules": 0,
+     "seconds": 0.036,
+     "proven": true
+    },
+    "greedy (Skye's way)": {
+     "of_best_pct": 97.5,
+     "broken_rules": 0,
+     "seconds": 0.015
+    },
+    "annealing": {
+     "of_best_pct": 90.5,
+     "worst_seed_pct": 89.6,
+     "broken_rules": 0,
+     "seconds": 1.31
+    },
+    "annealing, as many flips as quantum": {
+     "of_best_pct": 91.2,
+     "worst_seed_pct": 90.8,
+     "broken_rules": 0,
+     "seconds": 5.1
+    },
+    "quantum annealing (simulated)": {
+     "of_best_pct": 92.6,
+     "worst_seed_pct": 92.2,
+     "broken_rules": 0,
+     "seconds": 7.48
+    }
+   },
+   {
+    "days": 28,
+    "choices": 1776,
+    "proven best (integer programme)": {
+     "of_best_pct": 100.0,
+     "broken_rules": 0,
+     "seconds": 0.116,
+     "proven": true
+    },
+    "greedy (Skye's way)": {
+     "of_best_pct": 97.6,
+     "broken_rules": 0,
+     "seconds": 0.08
+    },
+    "annealing": {
+     "of_best_pct": 89.9,
+     "worst_seed_pct": 88.0,
+     "broken_rules": 0,
+     "seconds": 3.04
+    },
+    "annealing, as many flips as quantum": {
+     "of_best_pct": 92.1,
+     "worst_seed_pct": 91.5,
+     "broken_rules": 0,
+     "seconds": 12.74
+    },
+    "quantum annealing (simulated)": {
+     "of_best_pct": 92.7,
+     "worst_seed_pct": 91.7,
+     "broken_rules": 0,
+     "seconds": 18.37
+    }
+   }
+  ]
+ },
+ "c2": {
+  "fit_days": 9,
+  "check_days": 5,
+  "test_days": 15,
+  "markov_chain_test_nll": 13.96,
+  "markov_chain_from_fit_days_only_test_nll": 15.29,
+  "runs": [
+   {
+    "learning_rate": 0.001,
+    "start_test_nll": 15.31,
+    "steps_kept": 10,
+    "check_nll": 16.26,
+    "test_nll": 12.87
+   },
+   {
+    "learning_rate": 0.003,
+    "start_test_nll": 15.31,
+    "steps_kept": 5,
+    "check_nll": 16.5,
+    "test_nll": 12.69
+   },
+   {
+    "learning_rate": 0.01,
+    "start_test_nll": 15.31,
+    "steps_kept": 0,
+    "check_nll": 18.05,
+    "test_nll": 15.31
+   }
+  ]
+ },
+ "c3": {
+  "smoothing_chosen": 0.1,
+  "markov_chain_default_smoothing_test_nll": 13.96,
+  "markov_chain_tuned_test_nll": 13.31,
+  "born_settings_chosen": {
+   "learning_rate": 0.0003,
+   "steps": 2
+  },
+  "born_start_test_nll": 13.36,
+  "born_trained_test_nll": 13.4,
+  "born_without_signs_test_nll": 13.27,
+  "born_beats_chain_share": 0.003,
+  "test_days": 15
+ },
+ "c4": {
+  "days": 29,
+  "folds": 5,
+  "markov_chain_by_smoothing": {
+   "0.05": 13.07,
+   "0.1": 12.37,
+   "0.25": 12.1,
+   "0.5": 12.68,
+   "1.0": 14.26,
+   "2.0": 17.12,
+   "4.0": 21.32,
+   "8.0": 26.44
+  },
+  "born_machine_by_setting": {
+   "lr 0.001, 0 steps": 12.69,
+   "lr 0.001, 5 steps": 11.84,
+   "lr 0.001, 10 steps": 11.68,
+   "lr 0.001, 20 steps": 12.42,
+   "lr 0.001, 40 steps": 13.98,
+   "lr 0.001, 80 steps": 15.98,
+   "lr 0.003, 0 steps": 12.69,
+   "lr 0.003, 5 steps": 12.06,
+   "lr 0.003, 10 steps": 13.72,
+   "lr 0.003, 20 steps": 13.85,
+   "lr 0.003, 40 steps": 15.99,
+   "lr 0.003, 80 steps": 16.8
+  },
+  "best_markov": {
+   "smoothing": 0.25,
+   "nll": 12.1
+  },
+  "best_born": {
+   "learning_rate": 0.001,
+   "steps": 10,
+   "nll": 11.68,
+   "nll_without_signs": 14.01
+  },
+  "born_beats_chain_share": 0.996,
+  "born_beats_unsigned_share": 1.0
+ },
+ "c5": {
+  "days": 29,
+  "seconds": 77.1,
+  "nll_per_day": {
+   "markov chain (smoothing tuned)": 12.4,
+   "classical twin (weights only add)": 11.83,
+   "Born machine (amplitudes can cancel)": 11.68
+  },
+  "settings_chosen": {
+   "markov": [
+    "0.25",
+    "0.1",
+    "0.1",
+    "0.25",
+    "0.1"
+   ],
+   "plain": [
+    "(0.001, 20)",
+    "(0.001, 20)",
+    "(0.001, 20)",
+    "(0.001, 20)",
+    "(0.001, 20)"
+   ],
+   "born": [
+    "(0.001, 10)",
+    "(0.001, 10)",
+    "(0.001, 10)",
+    "(0.001, 10)",
+    "(0.001, 10)"
+   ]
+  },
+  "born_beats_markov_share": 1.0,
+  "born_beats_twin_share": 0.865,
+  "twin_beats_markov_share": 0.998,
+  "born_days_better_than_markov": 26
+ }
+}
