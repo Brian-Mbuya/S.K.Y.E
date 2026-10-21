@@ -286,6 +286,16 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                     classMode = !classMode
                     com.jarvis.app.notifications.ClassMode.setEnabled(context, classMode)
                 }
+                // The one-week trial (2026-10-21): round 3's winners; off puts the old ways back.
+                var trial by remember { mutableStateOf(com.jarvis.app.brain.Trial.on(context)) }
+                ToggleRow(
+                    "Trial week",
+                    if (trial) "On: honest percentages and how long you stay for \"where next\", the unusual-day score, and nags that learn (sleep nags held unless they work)" else "Off: the old predictor and fixed nags",
+                    trial,
+                ) {
+                    trial = !trial
+                    com.jarvis.app.brain.Trial.set(context, trial)
+                }
                 // App control (2026-10-11): the phone's Accessibility switch is his; this row opens it.
                 val hands = remember(grantList) { com.jarvis.app.control.HandsService.enabled(context) }
                 ToggleRow(
