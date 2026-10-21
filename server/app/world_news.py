@@ -35,12 +35,14 @@ KEY = "world.news"
 KEEP_HOURS = 48
 ROLE = "extraction"
 
+# (feed, Kenyan): a feed about all of Africa keeps only the stories that name Kenya.
 FEEDS = (
-    "https://www.standardmedia.co.ke/rss/kenya.php",
-    "https://www.capitalfm.co.ke/news/feed/",
-    "https://www.kenyans.co.ke/feeds/news",
-    "https://feeds.bbci.co.uk/news/world/africa/rss.xml",
+    ("https://www.standardmedia.co.ke/rss/kenya.php", True),
+    ("https://www.capitalfm.co.ke/news/feed/", True),
+    ("https://www.kenyans.co.ke/feeds/news", True),
+    ("https://feeds.bbci.co.uk/news/world/africa/rss.xml", False),
 )
+KENYA = re.compile(r"\bkenyan?s?\b|nairobi|east africa", re.IGNORECASE)
 
 Kind = Literal[
     "university",
@@ -65,23 +67,24 @@ KINDS: tuple[str, ...] = (
     "security",
 )
 
-# The words of each kind, for when the model is off. A strike comes first: a lecturers' strike
-# is about the university, but what it changes is whether there is class.
+# The words of each kind, for when the model is off: a floor, kept narrow (a footballer called a
+# "striker" is not a strike, a road toll is not the university). A strike comes first: a
+# lecturers' strike is about the university, but what it changes is whether there is class.
 WORDS: dict[str, str] = {
-    "strike": r"strike|go-slow|boycott|protest|demonstrat|closure|shut ?down|closed",
+    "strike": r"^(?!.*\b(drone|air|missile)\s+strikes?\b).*\b(strikes?|go-slow|boycott)\b",
     "university": (
-        r"universit|campus|lecturer|uasu|student|exam|kcse|kuccps|helb|fees|semester"
-        r"|chuka|college|tvet"
+        r"universit|\bcampus|\blecturers?\b|\buasu\b|\bstudents?\b|\bexams?\b|kuccps|\bhelb\b"
+        r"|semester|chuka|\btvet\b|school fees"
     ),
-    "transport": r"matatu|fuel|petrol|diesel|epra|fare|ntsa|road|traffic|transport",
+    "transport": r"\bmatatus?\b|\bfuel\b|\bpetrol\b|\bdiesel\b|\bepra\b|\bfares?\b|\bntsa\b",
     "power_water": (
-        r"kplc|kenya power|blackout|outage|power cut|electricity|water rationing|water shortage"
+        r"\bkplc\b|kenya power|blackout|power outage|power cut|water rationing|water shortage"
     ),
-    "weather": r"rain|flood|kmd|met department|weather|drought|landslide|storm|heatwave",
-    "health": r"ebola|cholera|outbreak|mpox|vaccin|health alert|disease|virus",
-    "holiday": r"holiday|gazette|mashujaa|jamhuri|madaraka|day off",
-    "money": r"tax|finance bill|m-pesa|mpesa|safaricom|loan|interest rate|kra|levy|price",
-    "security": r"attack|curfew|security alert|terror|insecurity|bandit",
+    "weather": r"\bheavy rain|\bfloods?\b|\bkmd\b|met department|weather|drought|landslide",
+    "health": r"ebola|cholera|outbreak|\bmpox\b|health alert",
+    "holiday": r"public holiday|gazette[sd]? .*holiday|mashujaa|jamhuri|madaraka",
+    "money": r"\btax(es)?\b|finance bill|m-pesa|mpesa|\bhelb\b|interest rates?|\bkra\b|\blevy\b",
+    "security": r"curfew|security alert|terror|insecurity|bandit",
 }
 
 
@@ -137,7 +140,7 @@ def kind_by_words(title: str) -> str | None:
 async def fetch(client: httpx.AsyncClient) -> list[tuple[str, str | None, datetime | None]]:
     seen: set[str] = set()
     out = []
-    for url in FEEDS:
+    for url, kenyan in FEEDS:
         try:
             r = await client.get(url, follow_redirects=True)
             r.raise_for_status()
@@ -146,7 +149,7 @@ async def fetch(client: httpx.AsyncClient) -> list[tuple[str, str | None, dateti
             continue
         for title, link, at in parse(r.text):
             key = re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
-            if key and key not in seen:
+            if key and key not in seen and (kenyan or KENYA.search(title)):
                 seen.add(key)
                 out.append((title, link, at))
     return out
