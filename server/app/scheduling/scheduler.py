@@ -149,6 +149,21 @@ async def _world_tick(settings: Settings) -> None:
         logger.warning("world news tick failed: %s", exc)
 
 
+async def _trial_tick(settings: Settings) -> None:
+    """The one-week trial (2026-10-21): yesterday scored with every model, old, new and shadow.
+    Heavy maths, so it runs in a thread and never holds up anything else."""
+    from app.learning import trial
+
+    try:
+        async with SessionLocal() as session:
+            done = await trial.run(session, settings.jarvis_user_id)
+            await session.commit()
+        if done:
+            logger.info("trial: scored %s", ", ".join(done))
+    except Exception as exc:
+        logger.warning("trial tick failed: %s", exc)
+
+
 async def _reflect_tick(settings: Settings) -> None:
     """His queued days, read by the P4 (Brief v2, milestone 1): on start and every six hours.
 
@@ -307,6 +322,15 @@ async def start_scheduler(settings: Settings) -> None:
         replace_existing=True,
         max_instances=1,
         next_run_time=datetime.now(UTC) + timedelta(seconds=150),
+    )
+    scheduler.add_job(
+        _trial_tick,
+        CronTrigger(hour=3, minute=30, timezone="Africa/Nairobi"),
+        args=[settings],
+        id="trial_tick",
+        replace_existing=True,
+        max_instances=1,
+        next_run_time=datetime.now(UTC) + timedelta(seconds=240),
     )
     # The morning brief is not scheduled (v5): it was a model writing prose
     # over study data no screen shows any more, and the 1.7B once invented

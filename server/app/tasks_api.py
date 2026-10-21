@@ -94,8 +94,8 @@ async def create_task(
     title = body.title.strip()
     if not title:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Title required.")
-    # The same task again within a week is the task already there (2026-10-20: one event poster heard nine times
-    # became nine tasks). Compared by its words, not its spacing or punctuation.
+    # The same task again within a week is the task already there (2026-10-20: one event
+    # poster heard nine times became nine tasks). Compared by its words, not its spacing.
     since = datetime.now(UTC) - timedelta(days=7)
     open_rows = (
         (

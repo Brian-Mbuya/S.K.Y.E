@@ -76,6 +76,8 @@ object Telemetry {
             // What the number means, and on how much (2026-10-19, Brian's pack, brief 04): a guess about what he may do,
             // never a plan or a fact; under [com.jarvis.app.brain.ForecastWords.WARM] comparable times it is "warming up".
             ctx.nextPlace?.let { add(Reading("NEXT PLACE", it.place.lowercase().replace('_', ' '), com.jarvis.app.brain.ForecastWords.place(it.place, it.confidence, it.samples) + trust(com.jarvis.app.brain.PredictionKind.PLACE))) }
+            // The trial's unusual-day score (2026-10-20): only on a day that stands out.
+            ctx.unusualDay?.let { add(Reading("TODAY", "unusual so far", it.removePrefix("Unusual day so far: "))) }
             ctx.nextActivity?.let { a ->
                 add(Reading("NEXT", a.token.lowercase().replace('_', ' ') + (a.startsAfterMinutes?.let { " in ~${it / 60}h${"%02d".format(it % 60)}" } ?: ""), com.jarvis.app.brain.ForecastWords.activity(a.token, a.confidence, a.samples) + trust(com.jarvis.app.brain.PredictionKind.ACTIVITY)))
             }

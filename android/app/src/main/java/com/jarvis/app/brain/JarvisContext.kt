@@ -89,6 +89,8 @@ data class JarvisContext(
     // --- predicted: forecasts, never facts (§5) -------------------------------------
     /** Where he will probably go next from here ([Predictor.nextPlace]); null on thin evidence. */
     val nextPlace: Predictor.PlacePrediction? = null,
+    /** "Unusual day so far: campus at 16:00, a first at that hour in 28 days" ([DaySurprise], the trial); null on an ordinary day. */
+    val unusualDay: String? = null,
     /** How the gym block tends to go, from its own record. */
     val gymHabit: RoutineHabit? = null,
     /** His calendars' events, next two weeks — on the phone only: not in [toJson], not sent to the Dell. */

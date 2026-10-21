@@ -819,6 +819,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val nextActivity: ActivityForecast?,
         val accuracy: List<Accuracy>,
         val calibration: List<PredictionLedger.Calibration> = emptyList(),
+        val unusualDay: String? = null,
     )
 
     private suspend fun predictions(now: ZonedDateTime, nowMs: Long, sig: Signals, com: Commitments, inputs: DayInputs, cls: Classes, said: Said): Ahead {
@@ -846,13 +847,20 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             runCatching { db.eventDao().ofType(EventType.PREDICTION_CONFIRMED, nowMs - 60L * 86_400_000L) + db.eventDao().ofType(EventType.PREDICTION_WRONG, nowMs - 60L * 86_400_000L) }.getOrNull()
         val accuracy = judgedPredictions?.let { rows -> runCatching { PredictionLedger.accuracy(rows) }.getOrNull() } ?: emptyList()
         val calibration = judgedPredictions?.let { rows -> runCatching { PredictionLedger.calibration(rows) }.getOrNull() } ?: emptyList()
-        return Ahead(nextPlace(now, sig, cls, moves), stateLog, workouts, gymHabit, sessions, nextActivity, accuracy, calibration)
+        // How unusual today is so far (the trial, 2026-10-20).
+        val unusual = if (Trial.on(appContext)) runCatching { DaySurprise.line(DaySurprise.today(moves, now)) }.getOrNull() else null
+        return Ahead(nextPlace(now, sig, cls, moves), stateLog, workouts, gymHabit, sessions, nextActivity, accuracy, calibration, unusual)
     }
 
     private fun nextPlace(now: ZonedDateTime, sig: Signals, cls: Classes, moves: List<Predictor.Transition>): Predictor.PlacePrediction? =
         sig.resolved?.place?.let { here ->
             // A class soon, from somewhere off campus: the timetable votes for campus (a tie-breaker only).
             val due = cls.nextClass?.takeIf { !PlaceAreas.onCampus(here) && it.state in setOf(ClassState.UPCOMING, ClassState.PREPARE, ClassState.LEAVE_NOW) && it.start.isBefore(now.plusHours(3)) }
+            val vote = due?.let { "CAMPUS" to "${it.code} at ${it.start.format(CLOCK)}" }
+            // The trial (2026-10-20): honest percentages and how long he has been here; the old way when it is off.
+            if (Trial.on(appContext)) {
+                return@let runCatching { PlaceForecast.nextPlace(moves, here, now, arrivedAt = moves.lastOrNull { it.to == here }?.at, expected = vote) }.getOrNull()
+            }
             Predictor.nextPlace(
                 moves, here, now,
                 previous = moves.lastOrNull { it.to == here }?.from,
@@ -1153,6 +1161,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             device = read.device,
             attention = read.attention,
             nextPlace = ahead.nextPlace,
+            unusualDay = ahead.unusualDay,
             gymHabit = ahead.gymHabit,
             revision = day.revision,
             revisionHabit = day.revisionHabit,
