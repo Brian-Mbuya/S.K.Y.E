@@ -224,7 +224,7 @@ private fun NowRing(state: HomeUiState) {
                 Text("NOTHING ON", style = Hud.label(11.sp, Hud.Orange))
                 Text("Your time", style = Hud.words(22.sp, Hud.Text, FontWeight.SemiBold), textAlign = TextAlign.Center)
             } else {
-                Text(next.label.uppercase(), style = Hud.mono(11.sp, Hud.Orange, 2.2.sp))
+                Text(next.label.uppercase().removeSuffix(" UP"), style = Hud.mono(11.sp, Hud.Orange, 2.2.sp))
                 // A course code in Michroma, as the canvas sets it; anything else in Barlow.
                 val code = next.kind == com.jarvis.app.ui.Commitment.Kind.CLASS && next.title.length <= 9
                 Text(
@@ -234,7 +234,9 @@ private fun NowRing(state: HomeUiState) {
                     maxLines = if (code) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val meta = listOf(next.meta, next.whenText).filter { it.isNotBlank() }.joinToString(" · ")
+                // "at 13:00" says nothing the room's line ("BSL303 · 13:00–16:00") has not said already.
+                val clock = Regex("""\d{1,2}:\d{2}""").find(next.whenText)?.value
+                val meta = listOf(next.meta, next.whenText.takeUnless { clock != null && next.meta.contains(clock) }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
                 if (meta.isNotBlank()) Text(meta, style = Hud.mono(11.sp, Hud.Muted), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 ring?.let { Text("${it.value} ${it.unit.lowercase()}", style = Hud.words(21.sp, Hud.Orange, FontWeight.SemiBold)) }
             }

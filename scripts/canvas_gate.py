@@ -61,8 +61,15 @@ def labels(p: Phone) -> list[str]:
 
 
 def classes_planned(p: Phone) -> str:
-    dump = p.shell(f"dumpsys activity service {PKG}/com.jarvis.app.watch.WatchLinkService")
-    return " ".join(line.strip() for line in dump.splitlines() if line.strip().startswith("CLASS"))
+    """Today's classes as the plan, the alarms and the ring read them (the debug receiver's op day)."""
+    p.adb("logcat", "-c")
+    sim(p, "--es op day")
+    for _ in range(15):
+        time.sleep(1)
+        line = next((l for l in p.adb("logcat", "-d", "-s", "jarvis.sim").splitlines() if "day →" in l), "")
+        if line:
+            return line.split("day →")[-1].strip()
+    return ""
 
 
 def run(serial: str, out: str) -> int:
@@ -81,6 +88,10 @@ def run(serial: str, out: str) -> int:
         page(p, n)
         shot(p, out, f"m2-{name}")
         p.crashed(f"page {name}")
+    before = classes_planned(p)
+    print("  planned  " + before[:160])
+    if "COSC 428" not in before:
+        p.failures.append(f"the day Skye plans from has no COSC 428 before the cancel: {before}")
     # Cancel COSC 428 from its TODAY row.
     page(p, 1)
     if not p.tap_text(r"^COSC 428$"):

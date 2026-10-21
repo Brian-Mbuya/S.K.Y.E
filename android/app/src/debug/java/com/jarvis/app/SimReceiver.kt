@@ -102,6 +102,12 @@ class SimReceiver : BroadcastReceiver() {
                         app.container.database.academicDao().putSlots(listOf(slot))
                         Log.i(TAG, "slot $code day $weekday $start–$end")
                     }
+                    "day" -> {
+                        // Today's classes as the plan, the alarms and the ring read them (ContextEngine → resolveDay).
+                        val ctx = app.container.context.build()
+                        val on = com.jarvis.app.brain.ScheduleEngine.today(com.jarvis.app.brain.ClassChanges.apply(ctx.slots, ctx.now.toLocalDate(), ctx.changes), ctx.now)
+                        Log.i(TAG, "day → " + on.joinToString(" · ") { "${it.code} ${it.start.toLocalTime()}" }.ifBlank { "no classes" })
+                    }
                     "mpesa" -> {
                         // An M-Pesa message through the listener's own path: parse, merge by code.
                         val text = intent.getStringExtra("text") ?: return@launch

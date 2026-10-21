@@ -233,16 +233,34 @@ private fun ScheduleRow(row: Row, place: String, next: Boolean, now: ZonedDateTi
             if (next) Text("NEXT", style = Hud.label(10.sp, Hud.Orange).copy(shadow = androidx.compose.ui.graphics.Shadow(Hud.Orange.copy(alpha = 0.6f), blurRadius = 16f)))
         }
         Spacer(Modifier.width(12.dp))
+        val code = row.classId != null
         Column(Modifier.weight(1f)) {
-            val code = row.classId != null
             Text(row.title, style = if (code) Hud.display(15.sp, Hud.Text) else Hud.words(17.sp, Hud.Text, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             val minutes = row.at?.let { java.time.Duration.between(now, it).toMinutes() }
             val sub = listOf(row.meta.replace("until ", "to "), if (next && minutes != null && minutes in 1..180) "in $minutes min" else "").filter { it.isNotBlank() }.joinToString(" · ")
-            if (sub.isNotBlank()) Text(sub, style = Hud.words(14.sp, Hud.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            // A class keeps its whole code: its leave time goes under it, in signal orange, not in a tag beside it.
+            val leaveUnder = code && leave != null && !elsewhere
+            if (sub.isNotBlank() || leaveUnder) {
+                Text(
+                    androidx.compose.ui.text.buildAnnotatedString {
+                        append(sub)
+                        if (leaveUnder) {
+                            if (sub.isNotBlank()) append(" · ")
+                            pushStyle(androidx.compose.ui.text.SpanStyle(color = Hud.Orange, fontWeight = FontWeight.SemiBold))
+                            append("leave $leave")
+                            pop()
+                        }
+                    },
+                    style = Hud.words(14.sp, Hud.Muted),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
         }
         when {
             elsewhere -> HudTag("AT ${place.uppercase()}", Hud.Amber)
-            leave != null -> HudTag("LEAVE $leave", Hud.Orange, filled = true)
+            leave != null && !code -> HudTag("LEAVE $leave", Hud.Orange, filled = true)
             row.pill == "due" -> HudTag("DUE", Hud.Violet)
         }
     }
