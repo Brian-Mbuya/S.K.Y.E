@@ -331,12 +331,24 @@ object ClassChanges {
     /**
      * The timetable for [date] with the accepted changes applied: a
      * cancelled class is gone, a moved one starts when the message said, a
-     * new venue replaces the room, an extra class is added.
+     * new venue replaces the room, an extra class is added. [resolve] less what is off.
      */
-    fun apply(slots: List<CachedSlot>, date: LocalDate, accepted: List<ScheduleChangeRow>): List<CachedSlot> {
+    fun apply(slots: List<CachedSlot>, date: LocalDate, accepted: List<ScheduleChangeRow>): List<CachedSlot> =
+        resolve(slots, date, accepted).filterNot { it.cancelled }.map { it.slot }
+
+    /**
+     * [date]'s classes and events as they stand (the canvas's `resolveDay`, roadmap M2): the timetable with what he
+     * accepted, a cancelled one kept and marked so a screen can strike it through and offer Undo. The ring, TODAY, WEEK,
+     * the alarms and the plan all read the day through this ([apply] is it, less what is off).
+     */
+    fun resolveDay(slots: List<CachedSlot>, date: LocalDate, accepted: List<ScheduleChangeRow>): List<ResolvedSlot> =
+        resolve(slots, date, accepted).filter { it.slot.weekday == date.dayOfWeek.value - 1 }.sortedBy { it.slot.startTime }
+
+    /** Every slot, [date]'s weekday resolved (the other weekdays as they are), in [apply]'s order. */
+    private fun resolve(slots: List<CachedSlot>, date: LocalDate, accepted: List<ScheduleChangeRow>): List<ResolvedSlot> {
         val today = accepted.filter { it.status == ScheduleChangeRow.ACCEPTED && it.date == date.toString() }
-        if (today.isEmpty()) return slots
         val weekday = date.dayOfWeek.value - 1
+        if (today.isEmpty()) return slots.map { ResolvedSlot(it, if (it.weekday == weekday && ResolvedSlot.online(it.venue)) ResolvedSlot.Status.ONLINE else ResolvedSlot.Status.ON) }
         // The day's classes: the timetable's and the extra ones — a room or a time
         // said later applies to both (2026-09-25: "venue will be SGT1" could never
         // reach the extra 10:00 COSC 472 that a class list had added).
@@ -347,20 +359,31 @@ object ClassChanges {
                 val end = c.endTime?.let { runCatching { LocalTime.parse(it) }.getOrNull() }?.takeIf { it.isAfter(start) } ?: start.plusHours(2)
                 base.copy(id = "extra:${c.id}", weekday = weekday, startTime = start.toString(), endTime = end.toString(), venue = c.venue ?: base.venue)
             }
-        val out = slots.filter { it.weekday != weekday }.toMutableList()
+        val out = slots.filter { it.weekday != weekday }.map { ResolvedSlot(it, ResolvedSlot.Status.ON) }.toMutableList()
         for (slot in slots.filter { it.weekday == weekday } + extras) {
             // What was said after it: an extra class's own row is how it came to be, not a change to it.
             val changes = today.filter { it.unit.equals(slot.courseCode, ignoreCase = true) && "extra:${it.id}" != slot.id }
-            if (changes.any { it.kind == ScheduleChange.Kind.CANCELLED.name }) continue
+            changes.lastOrNull { it.kind == ScheduleChange.Kind.CANCELLED.name }?.let { c ->
+                out += ResolvedSlot(slot, ResolvedSlot.Status.CANCELLED, c.id, c.source)
+                continue
+            }
             var s = slot
+            var status = ResolvedSlot.Status.ON
+            var by: ScheduleChangeRow? = null
             changes.lastOrNull { it.kind == ScheduleChange.Kind.MOVED.name && it.time != null }?.let { c ->
                 val start = LocalTime.parse(c.time)
                 val length = java.time.Duration.between(LocalTime.parse(slot.startTime), LocalTime.parse(slot.endTime))
                 val end = c.endTime?.let { runCatching { LocalTime.parse(it) }.getOrNull() }?.takeIf { it.isAfter(start) } ?: start.plus(length)
                 s = s.copy(startTime = start.toString(), endTime = end.toString(), venue = c.venue ?: s.venue)
+                status = ResolvedSlot.Status.MOVED
+                by = c
             }
-            changes.lastOrNull { it.kind == ScheduleChange.Kind.VENUE.name && it.venue != null }?.let { c -> s = s.copy(venue = c.venue) }
-            out += s
+            changes.lastOrNull { it.kind == ScheduleChange.Kind.VENUE.name && it.venue != null }?.let { c ->
+                s = s.copy(venue = c.venue)
+                by = by ?: c
+            }
+            if (status == ResolvedSlot.Status.ON && ResolvedSlot.online(s.venue)) status = ResolvedSlot.Status.ONLINE
+            out += ResolvedSlot(s, status, by?.id, by?.source)
         }
         // An event he added, WITH a real time: on the day's timeline — get ready, leave by — for
         // two hours. An event with no real hour (a club post that named a day but no time, parsed
@@ -370,19 +393,42 @@ object ClassChanges {
         // His word about an event reaches it as it reaches a class (2026-10-09: "Game" said off twice stayed on
         // the day): off takes it away, a new time moves it, a room changes it. And one event heard in two chats
         // of the same group, or twice in one, is one event (the family meeting was on the day twice).
-        val events = mutableListOf<CachedSlot>()
+        val events = mutableListOf<ResolvedSlot>()
         for (c in today.filter { it.kind == ScheduleChange.Kind.EVENT.name && it.time != null && it.time != "00:00" }.sortedBy { it.createdAt }) {
             val name = eventName(c)
             val about = today.filter { it.kind != ScheduleChange.Kind.EVENT.name && (it.unit.equals(name, ignoreCase = true) || it.unit.equals(c.unit, ignoreCase = true)) && it.createdAt >= c.createdAt }
-            if (about.any { it.kind == ScheduleChange.Kind.CANCELLED.name }) continue
+            val off = about.lastOrNull { it.kind == ScheduleChange.Kind.CANCELLED.name }
             val moved = about.lastOrNull { it.kind == ScheduleChange.Kind.MOVED.name && it.time != null }
             val start = LocalTime.parse(moved?.time ?: c.time)
             val venue = (about.lastOrNull { it.kind == ScheduleChange.Kind.VENUE.name && it.venue != null }?.venue ?: moved?.venue ?: c.venue)?.let(::eventVenue)
             val group = c.source.substringBefore(" · ").trim()
-            if (events.any { it.startTime == start.toString() && it.courseTitle.substringBefore(" · ").trim().equals(group, ignoreCase = true) }) continue
+            if (events.any { !it.cancelled && it.slot.startTime == start.toString() && it.slot.courseTitle.substringBefore(" · ").trim().equals(group, ignoreCase = true) }) continue
             val tz = slots.firstOrNull()?.tz ?: java.time.ZoneId.systemDefault().id
-            events += CachedSlot(id = "event:${c.id}", courseId = "", courseCode = name, courseTitle = c.source, weekday = weekday, startTime = start.toString(), endTime = start.plusHours(2).let { if (it < start) LocalTime.of(23, 59) else it }.toString(), venue = venue, tz = tz)
+            val slot = CachedSlot(id = "event:${c.id}", courseId = "", courseCode = name, courseTitle = c.source, weekday = weekday, startTime = start.toString(), endTime = start.plusHours(2).let { if (it < start) LocalTime.of(23, 59) else it }.toString(), venue = venue, tz = tz)
+            events +=
+                when {
+                    off != null -> ResolvedSlot(slot, ResolvedSlot.Status.CANCELLED, off.id, off.source)
+                    moved != null -> ResolvedSlot(slot, ResolvedSlot.Status.MOVED, moved.id, moved.source)
+                    else -> ResolvedSlot(slot, ResolvedSlot.Status.ON)
+                }
         }
         return out + events
+    }
+}
+
+/**
+ * One class or event of a day as it stands (roadmap M2, the canvas's `ResolvedSlot`): the slot as it will happen, whether
+ * it is on, off, moved or online, and the accepted change that made it so — its id is what Undo takes back, its source
+ * says who said so ("You" for his own word, else the chat).
+ */
+data class ResolvedSlot(val slot: CachedSlot, val status: Status, val changeId: Long? = null, val source: String? = null) {
+    enum class Status { ON, CANCELLED, MOVED, ONLINE }
+
+    val cancelled: Boolean
+        get() = status == Status.CANCELLED
+
+    companion object {
+        /** A room that is no room: the class happens on a screen ([Links.online]). */
+        fun online(venue: String?): Boolean = Links.online(venue)
     }
 }

@@ -183,6 +183,18 @@ object ClassChangeIntake {
     }
 
     /**
+     * Undo on a cancelled, moved or online class (roadmap M2): the accepted change [id] is taken back, so the day reads
+     * the timetable again everywhere — ring, TODAY, WEEK, the alarms — at the next build. False when it was not accepted.
+     */
+    suspend fun undo(db: JarvisDatabase, id: Long, nowMs: Long): Boolean {
+        val dao = db.scheduleChangeDao()
+        val row = runCatching { dao.byId(id) }.getOrNull()?.takeIf { it.status == ScheduleChangeRow.ACCEPTED } ?: return false
+        dao.decide(row.id, ScheduleChangeRow.IGNORED, nowMs)
+        EventLog.record(db, EventType.SCHEDULE_CHANGE, "change:${row.id}", mapOf("unit" to row.unit, "kind" to row.kind, "date" to row.date, "via" to "him"), outcome = "undone", at = nowMs)
+        return true
+    }
+
+    /**
      * He answered one word about an event, Add or Ignore: the same event's other words — another name,
      * another group ([Consequence.sameEvent]) — close with it rather than asking again.
      */
