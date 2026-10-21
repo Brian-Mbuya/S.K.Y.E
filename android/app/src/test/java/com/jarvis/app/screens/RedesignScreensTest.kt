@@ -10,7 +10,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.unit.dp
+import com.jarvis.app.ui.safeTop
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -47,7 +48,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h888dp-xxhdpi", application = android.app.Application::class)
+@Config(sdk = [34], qualifiers = "w393dp-h895dp-xxhdpi", application = android.app.Application::class)
 class RedesignScreensTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -143,8 +144,9 @@ class RedesignScreensTest {
     private fun Chrome(page: Int, content: @Composable () -> Unit) {
         androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(Hud.Ground)) {
             androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.jarvis.app.R.drawable.skye_frame), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = com.jarvis.app.ui.SafeArea.FRAME_DIM)))
         Column(Modifier.fillMaxSize()) {
-            Column(Modifier.weight(1f).statusBarsPadding()) { content() }
+            Column(Modifier.weight(1f).safeTop(own = 18.dp)) { content() }
             HomeBottom(dock = dock, actions = actions, onSearch = {})
         }
         }

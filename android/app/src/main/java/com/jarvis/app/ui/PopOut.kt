@@ -24,7 +24,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,7 +74,7 @@ fun PopOut(onDismiss: () -> Unit, content: @Composable () -> Unit) {
 }
 
 /** The plain, readable face for words in a pop-out (the techy faces stay for labels). */
-val PopBody = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 16.sp, lineHeight = 23.sp, color = Hud.Text)
+val PopBody = TextStyle(fontFamily = com.jarvis.app.ui.theme.JarvisType.Words, fontSize = 16.sp, lineHeight = 23.sp, color = Hud.Text)
 
 @Composable
 fun PopTitle(text: String) = Text(text, style = PopBody.copy(fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold))

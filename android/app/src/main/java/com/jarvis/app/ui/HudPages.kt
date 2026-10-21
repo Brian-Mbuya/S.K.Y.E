@@ -167,7 +167,7 @@ internal fun HudBody(state: HomeUiState, actions: HomeActions) {
             if (b.heartAge.isNotBlank()) Text("WATCH · ${b.heartAge.uppercase()}", style = Hud.mono(11.sp))
         }
         Row(Modifier.padding(top = 6.dp).clickable { actions.pulse() }, verticalAlignment = Alignment.Bottom) {
-            Text("♥", style = Hud.mono(32.sp, Hud.Pink))
+            Text("♥", style = Hud.mono(32.sp, Hud.Teal))
             Text(" ${b.heartRate ?: "—"} ", style = Hud.mono(32.sp, Hud.Text))
             Text(pulseWords(b.heartRate, b.sitting), style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(bottom = 4.dp))
         }

@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -22,6 +24,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -35,34 +39,41 @@ import androidx.compose.ui.unit.sp
 import com.jarvis.app.ui.theme.JarvisType
 
 /**
- * The redesign's parts (2026-10-14, Brian's canvas "Skye Launcher Redesign": "fewer words, one picture of the day").
- * Dark HUD, one colour per page, chamfered cards, mono labels, pill buttons. The colours are the canvas's own.
+ * The redesign's parts (2026-10-14, Brian's canvas "Skye Launcher Redesign": "fewer words, one picture of the day";
+ * tokens from the canvas "Skye UI Redesign", roadmap M2, 2026-10-22: "signal orange is earned"). Dark HUD, one colour per
+ * page, chamfered cards, mono labels, pill buttons. Signal orange only for now, next, needs action and early starts.
  */
 object Hud {
-    val Ground = Color(0xFF0A0908)
-    val Text = Color(0xFFF3EEE7)
-    val Muted = Color(0xFFA39A90)
-    val Faint = Color(0xFF8E857B)
-    val Line = Color(0xFF2B241D)
-    val Line2 = Color(0xFF3A2E22)
-    val Line3 = Color(0xFF1E1915)
-    val Card = Color(0xFF14110E)
-    val Tile = Color(0xFF1E1915)
+    val Ground = Color(0xFF000000)
+    val Text = Color(0xFFF2EDE6)
+    val Muted = Color(0xFFA89F95)
+    val Faint = Color(0xFF8F867C)
+    val Disabled = Color(0xFF6E655C)
+
+    /** Hairlines: [Line] between things, [Line3] the faint rule, [Line2] a control's border. */
+    val Line = Color(0xFF33241A)
+    val Line2 = Color(0xFF4A321F)
+    val Line3 = Color(0xFF221911)
+
+    /** Cards sit on the surface at 92% so the frame's lines never run behind text. */
+    val Card = Color(0xEB14100C)
+    val Tile = Color(0xFF221911)
 
     /** The handle above the dock: the only hint that up opens every app (redesign v2). */
     val Handle = Color(0xFF4A3A2A)
     val Orange = Color(0xFFFF7A1A)
-    val Red = Color(0xFFFF5A47)
+    /** Bad news only: [Red] for bars, [RedText] for words. */
+    val Red = Color(0xFFFF5A4A)
+    val RedText = Color(0xFFFF7A6E)
     val Amber = Color(0xFFFFB547)
-    val Pink = Color(0xFFFF6F8A)
     val Blue = Color(0xFF5AAEFF)
     val BlueLine = Color(0xFF24384A)
     val BlueCard = Color(0xFF10141A)
     val BlueAvatar = Color(0xFF18304A)
-    val Teal = Color(0xFF3FD6C8)
+    val Teal = Color(0xFF3FD6C6)
     val TealLine = Color(0xFF1E3B38)
-    val TealFill = Color(0xFF1A4A45)
-    val Violet = Color(0xFFB794FF)
+    val TealFill = Color(0xFF2A8C82)
+    val Violet = Color(0xFFB49CFF)
     val VioletLine = Color(0xFF33294A)
     val RedLine = Color(0xFF6A2A22)
     val RedCard = Color(0xFF170F0D)
@@ -89,7 +100,53 @@ object Hud {
     fun mono(size: TextUnit, color: Color = Faint, spacing: TextUnit = 0.sp) = TextStyle(fontFamily = JarvisType.Data, fontSize = size, color = color, letterSpacing = spacing)
 
     fun words(size: TextUnit, color: Color = Text, weight: FontWeight = FontWeight.Normal) = TextStyle(fontFamily = JarvisType.Words, fontSize = size, color = color, fontWeight = weight)
+
+    /** Michroma: page titles, course codes, hero numbers — never a sentence. */
+    fun display(size: TextUnit, color: Color = Text, spacing: TextUnit = 0.sp) = TextStyle(fontFamily = JarvisType.Display, fontSize = size, color = color, letterSpacing = spacing)
+
+    /** A label: JetBrains Mono, small, tracked wide (0.12–0.15 em). Labels only, never sentences. */
+    fun label(size: TextUnit = 11.sp, color: Color = Faint) = TextStyle(fontFamily = JarvisType.Data, fontSize = size, color = color, letterSpacing = (size.value * 0.14f).sp)
 }
+
+/**
+ * Where content may sit on the frame (the canvas brief §1): clear of the side rails and their glowing dots. The bottom is
+ * the dock and the search bar, which sit below the pages already.
+ */
+object SafeArea {
+    val Top = 64.dp
+    val Side = 48.dp
+
+    /** The black over the frame image, so its orange stays dimmer than any live signal. */
+    const val FRAME_DIM = 0.30f
+
+    /** How tall the fade is where a page scrolls out under the dock. */
+    val Fade = 28.dp
+}
+
+/**
+ * Content starts [SafeArea.Top] below the screen's top edge (never under the status bar), less [own]: the space the
+ * page's own header already leaves above itself.
+ */
+@Composable
+fun Modifier.safeTop(own: Dp = 0.dp): Modifier {
+    val bar = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    return this.padding(top = maxOf(SafeArea.Top - own, bar))
+}
+
+/** A page that scrolls inside the safe area fades out over its last [SafeArea.Fade] rather than being cut by the dock. */
+fun Modifier.fadeBottom(height: Dp = SafeArea.Fade): Modifier =
+    this
+        .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
+        .drawWithContent {
+            drawContent()
+            val h = height.toPx().coerceAtMost(size.height)
+            drawRect(
+                androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = size.height - h, endY = size.height),
+                topLeft = Offset(0f, size.height - h),
+                size = androidx.compose.ui.geometry.Size(size.width, h),
+                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+            )
+        }
 
 /** A chamfered card: a 1-px edge in [edge], filled with [fill]. */
 @Composable
@@ -123,8 +180,8 @@ fun HudTitle(title: String, tint: Color, line: Color, right: String = "") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(11.dp).rotate(45f).background(tint))
             Spacer(Modifier.width(14.dp))
-            Text(title, style = Hud.words(28.sp, Hud.Text, FontWeight.SemiBold).copy(letterSpacing = 6.sp), modifier = Modifier.weight(1f))
-            if (right.isNotBlank()) Text(right, style = Hud.mono(11.sp, tint, 2.sp), maxLines = 1)
+            Text(title, style = Hud.display(24.sp, Hud.Text, 2.sp), maxLines = 1, modifier = Modifier.weight(1f))
+            if (right.isNotBlank()) Text(right, style = Hud.label(11.sp, tint), maxLines = 1)
         }
         Box(Modifier.fillMaxWidth().padding(top = 14.dp).height(1.dp).background(line))
     }

@@ -27,7 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import com.jarvis.app.ui.safeTop
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
@@ -408,6 +408,8 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
     val frame = androidx.compose.ui.res.painterResource(com.jarvis.app.R.drawable.skye_frame)
     Box(Modifier.fillMaxSize().background(com.jarvis.app.ui.Hud.Ground)) {
         androidx.compose.foundation.Image(frame, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
+        // A 30% black over the frame (roadmap M2): its orange dims so a live signal is always the brightest thing.
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = com.jarvis.app.ui.SafeArea.FRAME_DIM)))
         Column(
             Modifier.fillMaxSize().graphicsLayer {
                 // As the drawer comes up, home steps back: it fades and shrinks a touch.
@@ -420,7 +422,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
             HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { page ->
                 val side = PAGES[page]
                 if (side != null) {
-                    Box(Modifier.fillMaxSize().statusBarsPadding().nestedScroll(drawerScroll)) {
+                    Box(Modifier.fillMaxSize().safeTop(own = 18.dp).nestedScroll(drawerScroll)) {
                         HomeScreen(
                             page = side,
                             drives = false,
@@ -459,7 +461,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                         onDismissAlert = { homeVm.dismiss(it) },
                         modifier =
                             Modifier.fillMaxSize()
-                                .statusBarsPadding()
+                                .safeTop(own = 18.dp)
                                 .then(homeDrag)
                                 .pointerInput(Unit) {
                                     detectTapGestures(onLongPress = {
