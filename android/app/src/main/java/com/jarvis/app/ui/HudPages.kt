@@ -135,7 +135,9 @@ private fun PersonCard(p: Person, onDone: () -> Unit, onReply: (String) -> Unit)
 @Composable
 internal fun HudBody(state: HomeUiState, actions: HomeActions) {
     val b = state.body
-    HudTitle("BODY", Hud.Teal, Hud.TealLine, right = if (b.watchLinked) "WATCH LINKED" else "WATCH NOT LINKED")
+    // The watch's real state (the canvas): linked and when it last sent anything, or not linked.
+    val synced = b.watchSyncedMinutes?.let { m -> if (m < 60) "${m}M" else "${m / 60}H" }
+    HudTitle("BODY", Hud.Teal, Hud.TealLine, right = if (b.watchLinked) listOfNotNull("WATCH LINKED", synced?.let { "SYNCED $it" }).joinToString(" · ") else "WATCH NOT LINKED")
     // Last night.
     Column(Modifier.padding(top = 18.dp)) {
         HudLabel("LAST NIGHT", Hud.Teal)
@@ -163,13 +165,24 @@ internal fun HudBody(state: HomeUiState, actions: HomeActions) {
     // Pulse, against his own sitting baseline on today's range.
     Column(Modifier.padding(top = 16.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
-            HudLabel("PULSE", modifier = Modifier.weight(1f))
+            HudLabel("PULSE", Hud.Teal, modifier = Modifier.weight(1f))
             if (b.heartAge.isNotBlank()) Text("WATCH · ${b.heartAge.uppercase()}", style = Hud.mono(11.sp))
         }
-        Row(Modifier.padding(top = 6.dp).clickable { actions.pulse() }, verticalAlignment = Alignment.Bottom) {
-            Text("♥", style = Hud.mono(32.sp, Hud.Teal))
-            Text(" ${b.heartRate ?: "—"} ", style = Hud.mono(32.sp, Hud.Text))
-            Text(pulseWords(b.heartRate, b.sitting), style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(bottom = 4.dp))
+        if (b.heartRate == null) {
+            // No reading today: said so, with the last there was (the UI brief §4b), never an old number as "now".
+            Row(Modifier.padding(top = 8.dp).clickable { actions.pulse() }, verticalAlignment = Alignment.CenterVertically) {
+                Text("♥", style = Hud.mono(26.sp, Hud.Teal))
+                Column(Modifier.padding(start = 12.dp)) {
+                    Text("No reading today", style = Hud.words(18.sp, Hud.Text, FontWeight.SemiBold))
+                    if (b.lastPulse.isNotBlank()) Text(b.lastPulse, style = Hud.words(14.sp, Hud.Muted))
+                }
+            }
+        } else {
+            Row(Modifier.padding(top = 6.dp).clickable { actions.pulse() }, verticalAlignment = Alignment.Bottom) {
+                Text("♥", style = Hud.mono(32.sp, Hud.Teal))
+                Text(" ${b.heartRate} ", style = Hud.display(28.sp, Hud.Text))
+                Text(pulseWords(b.heartRate, b.sitting, b.heartMinutes), style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(bottom = 4.dp))
+            }
         }
         val lo = b.pulseMin
         val hi = b.pulseMax
@@ -194,8 +207,10 @@ internal fun HudBody(state: HomeUiState, actions: HomeActions) {
         Column(Modifier.weight(1f)) {
             HudLabel("STEPS")
             if (b.steps != null && b.steps > 0) {
-                Text("%,d".format(b.steps), style = Hud.mono(24.sp, Hud.Text), modifier = Modifier.padding(top = 2.dp))
-                if (b.stepsSplit.isNotBlank()) Text(b.stepsSplit, style = Hud.words(12.sp, Hud.Muted))
+                Text("%,d".format(b.steps), style = Hud.display(22.sp, Hud.Text), modifier = Modifier.padding(top = 2.dp))
+                // The watch counted nothing today: the number is the phone's alone, and says so (the canvas).
+                val phoneOnly = (b.watchSteps ?: 0) == 0
+                if (phoneOnly) Text("phone only", style = Hud.words(13.sp, Hud.Muted)) else if (b.stepsSplit.isNotBlank()) Text(b.stepsSplit, style = Hud.words(12.sp, Hud.Muted))
             } else {
                 Text("The watch hasn't sent steps today", style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(top = 2.dp))
             }
@@ -231,7 +246,8 @@ internal fun HudBody(state: HomeUiState, actions: HomeActions) {
             Modifier.fillMaxWidth().padding(top = 10.dp).border(1.dp, Hud.Line).padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("☀ ", style = Hud.words(14.sp, Hud.Amber))
+            WeatherGlyph(b.skyKind, rain = b.rainToday != null)
+            Text(" ", style = Hud.words(14.sp, Hud.Text))
             Text(listOf(b.temp, b.sky.substringBefore(" · rain"), b.place).filter { it.isNotBlank() }.joinToString(" · "), style = Hud.words(14.sp, Hud.Text), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             b.sky.substringAfter(" · rain", "").takeIf { it.isNotBlank() }?.let { Text("rain$it", style = Hud.words(13.sp, Hud.Blue)) }
         }
@@ -247,13 +263,18 @@ private fun Meter(f: Float, tint: androidx.compose.ui.graphics.Color) {
     }
 }
 
-/** "normal for sitting", "up — moving?", "low": the pulse against his own sitting baseline, never a fixed number. */
-internal fun pulseWords(now: Int?, sitting: Int?): String =
-    when {
-        now == null -> "no reading yet"
-        sitting == null -> "now"
-        now >= sitting + 30 -> "now · well above sitting"
-        now >= sitting + 12 -> "now · above sitting"
-        now <= sitting - 12 -> "now · below sitting"
-        else -> "now · normal for sitting"
+/**
+ * "normal for sitting", "up — moving?", "low": the pulse against his own sitting baseline, never a fixed number. "now"
+ * only when the reading is under 10 minutes old (the UI brief §4b); else how old it is.
+ */
+internal fun pulseWords(now: Int?, sitting: Int?, minutes: Long? = 0): String {
+    if (now == null) return "no reading yet"
+    val whenSaid = when { minutes == null || minutes < 10 -> "now"; minutes < 60 -> "${minutes}m ago"; else -> "${minutes / 60}h ago" }
+    return when {
+        sitting == null -> whenSaid
+        now >= sitting + 30 -> "$whenSaid · well above sitting"
+        now >= sitting + 12 -> "$whenSaid · above sitting"
+        now <= sitting - 12 -> "$whenSaid · below sitting"
+        else -> "$whenSaid · normal for sitting"
     }
+}

@@ -302,6 +302,11 @@ object ClassChanges {
      * An event's name as he should see it: the post's own ("Movie Night") when the row was filed under the
      * group's name ("Gamenights that are Kool", read before 2026-10-08), else as filed.
      */
+    private val COUNTDOWN = Regex("""(?i)\b(?:\d+|one|two|three|four|five|six|seven|a)\s+(?:more\s+)?(?:days?|weeks?|sleeps?)\s+(?:to\s+go|left|remaining)\b|\bcount\s*down\b|\bdays?\s+to\s+go\b""")
+
+    /** "ONE More DAY TO GO", "3 days left", "countdown": a poster counting down, never a timed thing on his day. */
+    fun countdown(name: String): Boolean = COUNTDOWN.containsMatchIn(name)
+
     fun eventName(row: ScheduleChangeRow): String =
         if (Consequence.namedForChat(row)) MessageText.headline(row.excerpt) ?: row.unit else row.unit
 
@@ -396,6 +401,8 @@ object ClassChanges {
         val events = mutableListOf<ResolvedSlot>()
         for (c in today.filter { it.kind == ScheduleChange.Kind.EVENT.name && it.time != null && it.time != "00:00" }.sortedBy { it.createdAt }) {
             val name = eventName(c)
+            // A countdown is a poster, not an event (roadmap M2, 2026-10-22: "ONE More DAY TO GO" sat on Saturday at 04:00).
+            if (countdown(name)) continue
             val about = today.filter { it.kind != ScheduleChange.Kind.EVENT.name && (it.unit.equals(name, ignoreCase = true) || it.unit.equals(c.unit, ignoreCase = true)) && it.createdAt >= c.createdAt }
             val off = about.lastOrNull { it.kind == ScheduleChange.Kind.CANCELLED.name }
             val moved = about.lastOrNull { it.kind == ScheduleChange.Kind.MOVED.name && it.time != null }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -34,6 +35,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,18 +76,27 @@ internal fun HudToday(state: HomeUiState, actions: HomeActions) {
     val now = ZonedDateTime.now()
     val timed = state.today.filter { it.at != null && !it.tentative && it.at.toLocalDate() == now.toLocalDate() }.sortedBy { it.at }
     HudTitle("TODAY", Hud.Orange, TodayLine, right = state.kicker.substringBefore(" · ").uppercase())
-    DayStrip(timed, now)
+    DayStrip(timed, now, state.cancelledToday)
     val pairs = clashes(timed.filter { it.routine || it.classId != null || it.reminderId == null })
     val inPair = pairs.flatMap { listOf(it.first, it.second) }.toSet()
+    // Only the next class gets NEXT (the canvas): the first class not yet started.
+    val next = timed.firstOrNull { it.classId != null && !it.live && it.at!!.isAfter(now) }
+    // What is off today sits in its place on the day, struck through, with Undo (roadmap M2).
+    val items: List<Pair<String, Any>> = (timed.map { hm(it.at) to it } + state.cancelledToday.map { it.time to it }).sortedBy { it.first }
     Column(Modifier.padding(top = 10.dp)) {
-        if (timed.isEmpty()) Text("Nothing on the clock today.", style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(vertical = 10.dp))
-        timed.forEach { row ->
+        if (items.isEmpty()) Text("Nothing on the clock today.", style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(vertical = 10.dp))
+        items.forEach { (_, item) ->
+            if (item is Cancelled) {
+                CancelledRow(item, onUndo = { actions.undo(item.changeId, item.title) })
+                return@forEach
+            }
+            val row = item as Row
             val pair = pairs.firstOrNull { it.first == row }
             when {
                 pair != null -> ClashCard(pair.first, pair.second, onKeep = { keep -> actions.drop(if (keep == pair.first) pair.second else pair.first) })
                 row in inPair -> Unit
                 row.exercises.isNotEmpty() -> TimelineRow(row, last = false, onTick = actions.tick, gym = actions.gym, onHold = actions.hold, onMaybe = actions.maybe)
-                else -> ScheduleRow(row, state.body.place, onOpen = { actions.hold(row) })
+                else -> ScheduleRow(row, state.body.place, next = row == next, now = now, onOpen = { actions.hold(row) })
             }
         }
     }
@@ -93,7 +104,7 @@ internal fun HudToday(state: HomeUiState, actions: HomeActions) {
     val todo = state.today.filter { it.at == null && !it.fixed } + state.coursework
     if (todo.isNotEmpty()) {
         HudLabel("TO DO · ${todo.size}", modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
-        todo.forEachIndexed { i, row -> TodoRow(row, last = i == todo.lastIndex, onTick = { actions.tick(row.taskId ?: row.id) }, onOpen = { actions.hold(row) }) }
+        todo.forEachIndexed { i, row -> TodoRow(row, last = i == todo.lastIndex, onTick = { actions.tick(row.taskId ?: row.id) }, onOpen = { actions.hold(row) }, onConfirm = { d -> actions.confirmDue(row, d) }) }
     }
     SkyeRead(state.heard.filter { it.readAs.isNotBlank() }, actions)
 }
@@ -144,7 +155,7 @@ private fun ReadLine(h: Heard, last: Boolean, onAnswer: () -> Unit) {
 
 /** The day from 08:00 to 22:00: what is on as blocks, a clash in red, now as a line with its time over it. */
 @Composable
-private fun DayStrip(rows: List<Row>, now: ZonedDateTime) {
+private fun DayStrip(rows: List<Row>, now: ZonedDateTime, off: List<Cancelled> = emptyList()) {
     val from = 8 * 60
     val to = 22 * 60
     fun minute(t: ZonedDateTime) = t.hour * 60 + t.minute
@@ -180,6 +191,22 @@ private fun DayStrip(rows: List<Row>, now: ZonedDateTime) {
                     else -> drawRect(Hud.Line2, Offset(left, 0f), Size((right - left - 2f).coerceAtLeast(6f), size.height))
                 }
             }
+            // What is off today: hatched, so the gap reads as a class that is not happening rather than free time.
+            off.forEach { c ->
+                val a = runCatching { java.time.LocalTime.parse(c.time) }.getOrNull() ?: return@forEach
+                val e = runCatching { java.time.LocalTime.parse(c.end) }.getOrNull() ?: a.plusHours(2)
+                val left = x(a.hour * 60 + a.minute)
+                val right = x(e.hour * 60 + e.minute)
+                if (right <= left) return@forEach
+                drawRect(Color(0xFF17110C), Offset(left, 0f), Size(right - left - 2f, size.height))
+                clipRect(left, 0f, right - 2f, size.height) {
+                    var hx = left - size.height
+                    while (hx < right) {
+                        drawLine(Color(0xFF2A1D13), Offset(hx, size.height), Offset(hx + size.height, 0f), strokeWidth = 4f)
+                        hx += 8f
+                    }
+                }
+            }
             if (nowMin in from..to) drawRect(Hud.Orange, Offset(x(nowMin) - 1f, -8f), Size(2.dp.toPx(), size.height + 16f))
         }
         listOf(8, 12, 16, 20).forEach { h ->
@@ -189,26 +216,51 @@ private fun DayStrip(rows: List<Row>, now: ZonedDateTime) {
     }
 }
 
-/** One thing on the schedule: its time (NOW while on), what and where, and a tag — LEAVE, AT HILLSIDE, DUE. */
+/**
+ * One thing on the schedule: its time (NOW while on, NEXT under it for the next class — TODAY's one glow), what and where
+ * (a course code in Michroma), and a tag — LEAVE, AT HILLSIDE, DUE.
+ */
 @Composable
-private fun ScheduleRow(row: Row, place: String, onOpen: () -> Unit) {
+private fun ScheduleRow(row: Row, place: String, next: Boolean, now: ZonedDateTime, onOpen: () -> Unit) {
     val leave = row.pill.takeIf { it.startsWith("leave by") }?.removePrefix("leave by ")
     val elsewhere = row.live && row.classId != null && place.isNotBlank() && !place.equals("Lecture hall", ignoreCase = true) && !place.equals("Campus", ignoreCase = true)
     Row(
-        Modifier.fillMaxWidth().clickable { onOpen() }.padding(vertical = 10.dp),
+        Modifier.fillMaxWidth().clickable { onOpen() }.padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(if (row.live) "NOW" else row.time, style = Hud.mono(13.sp, if (row.live) Hud.Orange else Hud.Muted), modifier = Modifier.width(52.dp))
+        Column(Modifier.width(52.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(if (row.live) "NOW" else row.time, style = Hud.mono(13.sp, if (row.live) Hud.Orange else if (next) Hud.Text else Hud.Muted))
+            if (next) Text("NEXT", style = Hud.label(10.sp, Hud.Orange).copy(shadow = androidx.compose.ui.graphics.Shadow(Hud.Orange.copy(alpha = 0.6f), blurRadius = 16f)))
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(row.title, style = Hud.words(16.sp, Hud.Text, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val sub = row.meta.replace("until ", "to ")
-            if (sub.isNotBlank()) Text(sub, style = Hud.words(12.sp, Hud.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val code = row.classId != null
+            Text(row.title, style = if (code) Hud.display(15.sp, Hud.Text) else Hud.words(17.sp, Hud.Text, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val minutes = row.at?.let { java.time.Duration.between(now, it).toMinutes() }
+            val sub = listOf(row.meta.replace("until ", "to "), if (next && minutes != null && minutes in 1..180) "in $minutes min" else "").filter { it.isNotBlank() }.joinToString(" · ")
+            if (sub.isNotBlank()) Text(sub, style = Hud.words(14.sp, Hud.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
         when {
             elsewhere -> HudTag("AT ${place.uppercase()}", Hud.Amber)
             leave != null -> HudTag("LEAVE $leave", Hud.Orange, filled = true)
             row.pill == "due" -> HudTag("DUE", Hud.Violet)
+        }
+    }
+    HudRule()
+}
+
+/** A class or event that is off today, in its place: struck through, CANCELLED, and Undo. */
+@Composable
+private fun CancelledRow(c: Cancelled, onUndo: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(c.time, style = Hud.mono(13.sp, Hud.Disabled), modifier = Modifier.width(52.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(c.title, style = Hud.display(14.sp, Hud.Faint).copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (c.byHim) "CANCELLED · YOU SAID" else "CANCELLED", style = Hud.label(10.sp, Hud.Faint))
+        }
+        Box(Modifier.heightIn(min = 44.dp).clickable { onUndo() }, contentAlignment = Alignment.Center) {
+            Text("Undo", style = Hud.words(13.sp, Color(0xFFD9D1C7)), modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.6f)).border(1.dp, Hud.Line, RoundedCornerShape(4.dp)).padding(horizontal = 12.dp, vertical = 9.dp))
         }
     }
     HudRule()
@@ -239,31 +291,61 @@ private fun ClashCard(a: Row, b: Row, onKeep: (Row) -> Unit) {
     }
 }
 
-/** One thing to do: a box to tick, its words, where it came from; coursework with its kind. */
+/**
+ * One thing to do: a box to tick, its words, where it came from; coursework with its kind. A day named in undated
+ * coursework is worked out in code and shown with Confirm and Change (the canvas: no more "hold to set the date").
+ */
 @Composable
-private fun TodoRow(row: Row, last: Boolean, onTick: () -> Unit, onOpen: () -> Unit) {
+private fun TodoRow(row: Row, last: Boolean, onTick: () -> Unit, onOpen: () -> Unit, onConfirm: (LocalDate) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.Top) {
-        Box(Modifier.size(20.dp).clip(RoundedCornerShape(3.dp)).border(1.5.dp, Hud.Orange, RoundedCornerShape(3.dp)).clickable { onTick() })
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f).clickable { onOpen() }) {
+        Box(Modifier.size(44.dp).clickable { onTick() }.padding(12.dp)) {
+            Box(Modifier.size(20.dp).clip(RoundedCornerShape(3.dp)).border(1.5.dp, Hud.Orange, RoundedCornerShape(3.dp)))
+        }
+        Spacer(Modifier.width(2.dp))
+        Column(Modifier.weight(1f).clickable { onOpen() }.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val kind = if (row.coursework) Regex("""\b(CAT|ASSIGNMENT|PROJECT|EXAM|TEST)\b""", RegexOption.IGNORE_CASE).find(row.title)?.value?.uppercase() else null
+                val kind = if (row.coursework) KIND.find(row.title)?.value?.uppercase() else null
                 if (kind != null) {
-                    Text(kind, style = Hud.mono(11.sp, Hud.Violet), modifier = Modifier.border(1.dp, CatLine).padding(horizontal = 5.dp, vertical = 1.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Text(kind, style = Hud.label(10.sp, Hud.Violet), modifier = Modifier.border(1.dp, CatLine).padding(horizontal = 5.dp, vertical = 1.dp))
+                    Spacer(Modifier.width(8.dp))
                 }
-                Text(if (kind != null) row.title.replace(Regex("""\s*[—-]?\s*\b$kind\b""", RegexOption.IGNORE_CASE), "").trim() else row.title, style = Hud.words(15.sp, Hud.Text), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // The tag says the kind; the words keep the unit and anything else ("CAT/test Monday" → the tag CAT).
+                val words = if (kind != null) row.title.replace(Regex("""\s*[—-]?\s*\b(?:cat|test|assignment|project|exam)(?:\s*/\s*(?:cat|test))?\b""", RegexOption.IGNORE_CASE), "").let { t -> row.inferred?.let { t.replace(Regex("""(?i)\s*\b${it.second}\b"""), "") } ?: t }.trim() else row.title
+                Text(words, style = Hud.words(16.sp, Hud.Text, if (kind != null) FontWeight.SemiBold else FontWeight.Normal), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            val sub = row.meta.ifBlank { if (row.coursework) "no date yet" else "" }
-            if (sub.isNotBlank()) Text(sub, style = Hud.words(12.sp, Hud.Faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val inferred = row.inferred
+            if (inferred != null) {
+                val (day, said) = inferred
+                Text("${day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)} ${day.dayOfMonth} ${day.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)} · from “$said”", style = Hud.words(14.sp, Hud.Muted))
+                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallButton("Confirm", strong = true) { onConfirm(day) }
+                    SmallButton("Change", strong = false) { onOpen() }
+                }
+            } else {
+                val sub = row.meta.ifBlank { if (row.coursework) "no date yet" else "" }
+                if (sub.isNotBlank()) Text(sub, style = Hud.words(13.sp, Hud.Faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         // Where it happens (2026-10-14): ONLINE, IN TOWN, AT CAMPUS …; nothing for anywhere.
         if (row.where.isNotBlank()) {
             Spacer(Modifier.width(8.dp))
-            HudTag(row.where, if (row.where == "ONLINE") Hud.Blue else Hud.Amber)
+            Box(Modifier.padding(top = 10.dp)) { HudTag(row.where, if (row.where == "ONLINE") Hud.Blue else Hud.Amber) }
         }
     }
     if (!last) HudRule()
+}
+
+private val KIND = Regex("""\b(CAT|ASSIGNMENT|PROJECT|EXAM|TEST)\b""", RegexOption.IGNORE_CASE)
+
+/** A row's small button: 40 dp tall, 4 dp corners; [strong] raised, else outlined. */
+@Composable
+private fun SmallButton(text: String, strong: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(4.dp))
+            .then(if (strong) Modifier.background(Hud.Tile).border(1.dp, Hud.Line2, RoundedCornerShape(4.dp)) else Modifier.border(1.dp, Hud.Line, RoundedCornerShape(4.dp)))
+            .clickable { onClick() }.padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, style = Hud.words(14.sp, if (strong) Hud.Text else Hud.Muted, FontWeight.Medium)) }
 }
 
 /**
@@ -278,27 +360,22 @@ internal fun HudWeek(state: HomeUiState) {
     fun d(x: LocalDate) = x.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH).uppercase() + " " + x.dayOfMonth
     HudTitle("WEEK", Hud.Violet, Hud.VioletLine, right = "${d(sunday)} – ${d(saturday)}")
     state.money?.let { m -> Money(m, state.moneyRunwayLine) }
-    HudRule(modifier = Modifier.padding(top = 16.dp))
-    Column(Modifier.padding(top = 14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            HudLabel("CLASSES", modifier = Modifier.weight(1f))
-            Text("●", style = Hud.mono(10.sp, Hud.Violet))
-            Text(" WENT  ", style = Hud.mono(10.sp))
-            Text("○", style = Hud.mono(10.sp, Hud.Red))
-            Text(" MISSED", style = Hud.mono(10.sp))
-        }
+    HudRule(modifier = Modifier.padding(top = 18.dp))
+    Column(Modifier.padding(top = 16.dp)) {
+        HudLabel("CLASSES", Hud.Violet)
         state.weekClasses.forEach { day ->
-            Text(day.label, style = Hud.mono(11.sp, if (day.today) Hud.Orange else Hud.Faint, 2.sp), modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
-            if (day.classes.isEmpty()) Text(day.note.ifBlank { "No classes" }, style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(start = 56.dp, top = 5.dp, bottom = 5.dp))
+            Text(day.label, style = Hud.label(11.sp, if (day.today) Hud.Text else Hud.Faint), modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+            if (day.classes.isEmpty()) Text(day.note.ifBlank { "No classes" }, style = Hud.words(15.sp, Hud.Faint), modifier = Modifier.padding(start = 56.dp, top = 6.dp, bottom = 6.dp))
             day.classes.forEach { c ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(c.time, style = Hud.mono(12.sp, if (c.time < "08:00") Hud.Amber else Hud.Muted), modifier = Modifier.width(46.dp))
+                val off = c.status == "CANCELLED"
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(c.time, style = Hud.mono(12.sp, if (off) Hud.Disabled else if (c.status == "EARLY" || c.status == "NEXT") Hud.Orange else Hud.Muted), modifier = Modifier.width(46.dp))
                     Spacer(Modifier.width(10.dp))
-                    Row(Modifier.weight(1f)) {
-                        Text(c.unit, style = Hud.words(14.sp, Hud.Text), maxLines = 1)
-                        if (c.venue.isNotBlank()) Text(" · ${c.venue}", style = Hud.words(14.sp, Hud.Faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.weight(1f)) {
+                        Text(c.unit, style = Hud.words(16.sp, if (off) Hud.Faint else Hud.Text).copy(textDecoration = if (off) androidx.compose.ui.text.style.TextDecoration.LineThrough else null), maxLines = 1)
+                        if (c.venue.isNotBlank()) Text(c.venue, style = Hud.words(12.sp, if (off) Hud.Disabled else Hud.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (c.clash) HudTag("CLASH", Hud.Red) else Dots(c.went, c.of)
+                    if (c.clash) HudTag("CLASH", Hud.Red) else if (c.status.isNotBlank()) Text(c.status, style = Hud.label(10.sp, statusTint(c.status)))
                 }
             }
         }
@@ -312,55 +389,61 @@ internal fun HudWeek(state: HomeUiState) {
     }
 }
 
+/**
+ * WEEK's money, as the canvas has it (the UI brief §3 and §4d, one budget model): what is on M-Pesa, how long it lasts at
+ * his usual (the median of what he spends a day), then one bar of the week's spending against its budget — the part over
+ * it in red — and what is left: what over means for the days to come, or what each day to Saturday may spend
+ * ((budget − spent) ÷ days left, never below nothing). No separate "today" line.
+ */
 @Composable
 private fun Money(m: com.jarvis.app.sensors.MoneySummary, runwayLine: String) {
     fun kes(x: Double) = "%,d".format(x.toLong())
-    Column(Modifier.padding(top = 18.dp)) {
+    Column(Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HudLabel("MONEY", Hud.Violet)
-        val have = m.position.balanceKes
-        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Bottom) {
-            Text(have?.let { "KSh ${kes(it)}" } ?: "KSh —", style = Hud.mono(36.sp, Hud.Text))
-            Text(" on M-Pesa", style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(bottom = 4.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(m.position.balanceKes?.let { "KSh ${kes(it)}" } ?: "KSh —", style = Hud.display(28.sp, Hud.Text))
+            Text("  M-Pesa", style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(bottom = 3.dp))
         }
-        if (m.position.fulizaOutstandingKes > 0) Text("Fuliza owed KSh ${kes(m.position.fulizaOutstandingKes)}" + (m.position.fulizaDue?.let { " · due $it" } ?: ""), style = Hud.words(13.sp, Hud.Red))
+        if (m.position.fulizaOutstandingKes > 0) Text("Fuliza owed KSh ${kes(m.position.fulizaOutstandingKes)}" + (m.position.fulizaDue?.let { " · due $it" } ?: ""), style = Hud.words(14.sp, Hud.RedText))
         m.runway?.let { r ->
-            val lasts = if (r.days < 1) "today" else if (r.days < 2) "tomorrow" else "about ${r.days.toInt()} days"
-            Text("Lasts $lasts at your usual KSh ${kes(r.perDayKes)}/day", style = Hud.words(14.sp, Hud.Amber), modifier = Modifier.padding(top = 6.dp))
-        } ?: run { if (runwayLine.isNotBlank()) Text(runwayLine, style = Hud.words(14.sp, Hud.Amber), modifier = Modifier.padding(top = 6.dp)) }
+            val lasts = if (r.days < 1) "Less than a day" else if (r.days < 2) "About 1 day" else "About ${r.days.toInt()} days"
+            Text("$lasts at your usual ${kes(r.perDayKes)}/day", style = Hud.words(15.sp, Hud.Orange))
+        } ?: run { if (runwayLine.isNotBlank()) Text(runwayLine, style = Hud.words(15.sp, Hud.Orange)) }
         val week = m.week
         if (week.budgetKes > 0) {
-            BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp)) {
-                val w = maxWidth
-                val span = maxOf(week.spentKes, week.budgetKes) * 1.12
-                fun at(x: Double) = w * (x / span).toFloat().coerceIn(0f, 1f)
-                Text("THIS WEEK", style = Hud.mono(10.sp, Hud.Faint, 1.sp))
-                Text("BUDGET ${kes(week.budgetKes)}", style = Hud.mono(10.sp), modifier = Modifier.padding(start = (at(week.budgetKes) - 70.dp).coerceAtLeast(80.dp)))
-                Box(Modifier.padding(top = 18.dp).fillMaxWidth().height(10.dp).background(Hud.Line3))
-                Box(Modifier.padding(top = 18.dp).width(at(minOf(week.spentKes, week.budgetKes))).height(10.dp).background(Hud.Violet))
-                if (week.spentKes > week.budgetKes) Box(Modifier.padding(start = at(week.budgetKes), top = 18.dp).width(at(week.spentKes) - at(week.budgetKes)).height(10.dp).background(Hud.Red))
-                Box(Modifier.padding(start = at(week.budgetKes), top = 14.dp).width(2.dp).height(18.dp).background(Hud.Text))
-                Text("KSh ${kes(week.spentKes)}", style = Hud.mono(12.sp, Hud.Text), modifier = Modifier.padding(top = 34.dp))
-                val over = week.spentKes - week.budgetKes
-                Text(if (over > 0) "+${kes(over)} OVER" else "${kes(-over)} LEFT", style = Hud.mono(12.sp, if (over > 0) Hud.Red else Hud.Teal), modifier = Modifier.align(Alignment.TopEnd).padding(top = 34.dp))
+            val span = maxOf(week.spentKes, week.budgetKes).coerceAtLeast(1.0)
+            val within = minOf(week.spentKes, week.budgetKes)
+            val over = (week.spentKes - week.budgetKes).coerceAtLeast(0.0)
+            Row(Modifier.padding(top = 4.dp).fillMaxWidth().height(10.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF1E1813))) {
+                if (within > 0) Box(Modifier.weight((within / span).toFloat()).fillMaxHeight().background(Hud.Violet))
+                if (over > 0) Box(Modifier.weight((over / span).toFloat()).fillMaxHeight().background(Hud.Red))
+                val rest = (span - within - over).coerceAtLeast(0.0)
+                if (rest > 0) Spacer(Modifier.weight((rest / span).toFloat()))
             }
-        }
-        if (m.today.budgetKes > 0) {
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                Text("TODAY", style = Hud.mono(12.sp, Hud.Muted), modifier = Modifier.weight(1f))
-                Text("KSh ${kes(m.today.spentKes)} of ${kes(m.today.budgetKes)}", style = Hud.mono(12.sp, Hud.Muted))
+            Row(Modifier.fillMaxWidth()) {
+                Text("SPENT ${kes(week.spentKes)}", style = Hud.mono(12.sp, Hud.Text), modifier = Modifier.weight(1f))
+                Text("BUDGET ${kes(week.budgetKes)}", style = Hud.mono(12.sp, Hud.Muted))
+            }
+            val today = LocalDate.now()
+            val saturday = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+            val daysLeft = java.time.temporal.ChronoUnit.DAYS.between(today, saturday) + 1
+            fun short(d: LocalDate) = d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
+            if (over > 0) {
+                val after = if (today == saturday) "today" else if (today.plusDays(1) == saturday) "Sat" else "${short(today.plusDays(1))}–Sat"
+                Text("${kes(over)} over · nothing left for $after", style = Hud.words(14.sp, Hud.RedText))
+            } else {
+                val left = week.budgetKes - week.spentKes
+                Text("${kes(left)} left · about ${kes(left / daysLeft)} a day to Saturday", style = Hud.words(14.sp, Hud.Muted))
             }
         }
     }
 }
 
-/** How often he made a unit: a filled dot for each class he went to, a hollow red one for each missed, at most six. */
-@Composable
-private fun Dots(went: Int, of: Int) {
-    if (of <= 0) return
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        val shown = minOf(of, 6)
-        val filled = minOf(went, shown)
-        repeat(filled) { Box(Modifier.size(8.dp).clip(CircleShape).background(Hud.Violet)) }
-        repeat(shown - filled) { Box(Modifier.size(7.dp).clip(CircleShape).border(1.dp, Hud.Red, CircleShape)) }
+/** A class's word in its colour: signal orange only for what is next or early, teal for went, red for missed. */
+private fun statusTint(status: String): Color =
+    when (status) {
+        "NEXT", "EARLY", "NOW" -> Hud.Orange
+        "WENT" -> Hud.Teal
+        "MISSED" -> Hud.RedText
+        else -> Hud.Faint
     }
-}

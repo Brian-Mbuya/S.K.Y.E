@@ -148,6 +148,29 @@ class InterventionReceiver : BroadcastReceiver() {
                 SensorWorker.enqueue(app)
                 return
             }
+            // "Is COSC 428 on today?" answered No class (roadmap M2): his own cancellation of that day's class, from the
+            // card or the notification alike, which TODAY and HOME then show struck through with Undo.
+            if (id.startsWith("class:") && response == InterventionAction.CLASS_OFF.response) {
+                val parts = id.removePrefix("class:").split(':')
+                val unit = parts.getOrNull(0)
+                val date = parts.getOrNull(1)
+                if (unit != null && date != null) {
+                    val rowId =
+                        db.scheduleChangeDao().put(
+                            com.jarvis.app.data.local.ScheduleChangeRow(
+                                unit = unit, kind = com.jarvis.app.brain.ScheduleChange.Kind.CANCELLED.name, date = date, time = null, venue = null,
+                                source = "You", excerpt = "You said it is off.", confidence = 1.0, status = com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED,
+                                createdAt = now, decidedAt = now,
+                            ),
+                        )
+                    com.jarvis.app.brain.ClassChangeIntake.settle(db, rowId, now)
+                    EventLog.record(db, EventType.SCHEDULE_CHANGE, "change:$rowId", mapOf("unit" to unit, "kind" to "CANCELLED", "date" to date, "via" to "him", "why" to "asked"), outcome = "accepted", at = now)
+                }
+                runCatching { db.interventionDao().respond(id, response, now) }
+                InterventionNotifier.cancel(app, id)
+                SensorWorker.enqueue(app)
+                return
+            }
             // A use for the free time: Take it puts it in his day (with a ring at its start), Not now drops it for today.
             if (id.startsWith("suggest:")) {
                 val sid = id.removePrefix("suggest:")

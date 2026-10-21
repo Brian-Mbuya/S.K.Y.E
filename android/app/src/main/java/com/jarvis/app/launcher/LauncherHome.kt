@@ -452,6 +452,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                         onEditRow = { focus.editing = it },
                         onOpenPerson = { homeVm.openChat(it) },
                         onPersonDone = { homeVm.inboxDone(it) },
+                        onUndo = { id, title -> homeVm.undoChange(id, title) },
                         onOpenSettings = onOpenSettings,
                         onSpeak = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)

@@ -98,4 +98,27 @@ class ResolveDayTest {
         assertEquals(11L, rotaract.changeId)
         assertFalse(ClassChanges.apply(slots, wednesday, listOf(event, off)).any { it.id == "event:10" })
     }
+
+    @Test
+    fun `a countdown poster is never an event on the day`() {
+        val junk = change(12, ScheduleChange.Kind.EVENT, "ONE More DAY TO GO", time = "04:00", source = "GDG Core Team 26/27 · Isaac Kahura")
+        val real = change(13, ScheduleChange.Kind.EVENT, "GDG sync", time = "20:30", source = "GDG Core Team 26/27 · Isaac Kahura")
+        val day = ClassChanges.resolveDay(slots, wednesday, listOf(junk, real))
+        assertTrue(day.none { it.slot.id == "event:12" })
+        assertTrue(day.any { it.slot.id == "event:13" })
+        assertTrue(ClassChanges.countdown("3 days left!"))
+        assertFalse(ClassChanges.countdown("Rotaract fellowship"))
+    }
+
+    @Test
+    fun `a day named in undated coursework is worked out to confirm, never assumed`() {
+        val cw = Coursework("COSC 435", "CAT/test Monday", "", null, null, false, "t1", null)
+        // Thursday 22 October: the next Monday is the 26th.
+        assertEquals(LocalDate.of(2026, 10, 26) to "Monday", CourseworkBook.inferredDay(cw, LocalDate.of(2026, 10, 22)))
+        // On the Monday itself, that Monday.
+        assertEquals(LocalDate.of(2026, 10, 26), CourseworkBook.inferredDay(cw, LocalDate.of(2026, 10, 26))!!.first)
+        // A date already known is not guessed over; no day named, nothing to guess.
+        assertNull(CourseworkBook.inferredDay(cw.copy(due = LocalDate.of(2026, 10, 30).atTime(23, 59)), LocalDate.of(2026, 10, 22)))
+        assertNull(CourseworkBook.inferredDay(cw.copy(label = "assignment"), LocalDate.of(2026, 10, 22)))
+    }
 }
