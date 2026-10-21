@@ -366,6 +366,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 inboxDone = { vm.inboxDone(it) },
                 reply = { p, text -> vm.reply(p, text) },
                 drop = { r -> vm.drop(r, hold) },
+                label = { h, outcome, correct -> vm.label(h, outcome, correct) },
             ),
         page = page,
     )
@@ -399,6 +400,8 @@ class HomeActions(
     val reply: (Person, String) -> Unit = { _, _ -> },
     /** TODAY's clash card: this one goes (the other is kept). */
     val drop: (Row) -> Unit = {},
+    /** His answer on a line Skye read (roadmap M1): right / wrong / not useful, and the kind it really was. */
+    val label: (Heard, String, String?) -> Unit = { _, _, _ -> },
 )
 
 /** The home screen as a picture of [state]: no view model, no services — the same UI the launcher shows. */
@@ -416,6 +419,8 @@ fun HomeContent(state: HomeUiState, systems: List<SystemItem>, actions: HomeActi
     var dayOpen by remember { mutableStateOf(false) }
     var aheadOpen by remember { mutableStateOf(false) }
     var heardOpen by remember { mutableStateOf(false) }
+    var answering by remember { mutableStateOf<Heard?>(null) }
+    answering?.let { h -> ReadingAnswer(h, onAnswer = { outcome, correct -> actions.label(h, outcome, correct) }) { answering = null } }
     var weekOpen by remember { mutableStateOf(false) }
     var costsOpen by remember { mutableStateOf(false) }
 
@@ -520,7 +525,7 @@ fun HomeContent(state: HomeUiState, systems: List<SystemItem>, actions: HomeActi
             // HEARD — what Jarvis read in the groups, folded to one line.
             if (state.heard.isNotEmpty()) {
                 MoreLine(listOf((if (heardOpen) "Hide what was heard" else "Heard ${state.heard.size} in the groups today ›") to { heardOpen = !heardOpen }))
-                if (heardOpen) state.heard.forEach { HeardRow(it) }
+                if (heardOpen) state.heard.forEach { HeardRow(it) { h -> answering = h } }
             }
 
             // JARVIS — one line, and the state of the link to the Dell.
@@ -1432,9 +1437,68 @@ private fun CompactRow(r: Row) {
 
 // --- HEARD ------------------------------------------------------------------------------------
 
-/** One message Jarvis read: a glyph for what it was, the one line he made of it, who and when. A tap shows the words. */
+/** The kinds he can say a line really was, in his words (roadmap M1; the keys are [com.jarvis.app.ai.LabelBook.KINDS]). */
+internal val KIND_WORDS =
+    linkedMapOf(
+        "task" to "A task for me",
+        "ask" to "A question to me",
+        "event" to "An event",
+        "move" to "Class moved",
+        "cancel" to "Class off",
+        "venue" to "Room change",
+        "confirm" to "Class is on",
+        "fyi" to "Just news",
+        "noise" to "Noise",
+    )
+
+/**
+ * His answer on a line Skye read (roadmap M1): Right, Not useful, or Wrong and then what it really was. Not answering is
+ * no answer: the dialog closes and the reading keeps waiting.
+ */
 @Composable
-private fun HeardRow(h: Heard) {
+internal fun ReadingAnswer(h: Heard, onAnswer: (String, String?) -> Unit, onClose: () -> Unit) {
+    var wrong by remember(h.id) { mutableStateOf(false) }
+    val readAs = KIND_WORDS[h.readAs] ?: h.readAs
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = JarvisColors.Surface2,
+        titleContentColor = JarvisColors.Text,
+        textContentColor = JarvisColors.TextMuted,
+        shape = RoundedCornerShape(4.dp),
+        title = { Text(if (wrong) "What was it really?" else "Skye read this as: ${readAs.lowercase()}", fontSize = 17.sp) },
+        text = {
+            Column {
+                Text("“${h.text.take(220)}”", fontSize = 13.sp, lineHeight = 18.sp, color = JarvisColors.TextMuted)
+                if (h.source.isNotBlank()) Text(h.source, fontSize = 10.5.sp, fontFamily = JarvisType.Data, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 3.dp))
+                if (h.answered.isNotBlank()) Text("You said: ${h.answered}", fontSize = 12.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 6.dp))
+                Spacer(Modifier.height(12.dp))
+                if (!wrong) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Chip("Right") { onAnswer(com.jarvis.app.ai.LabelBook.RIGHT, null); onClose() }
+                        Chip("Wrong") { wrong = true }
+                        Chip("Not useful") { onAnswer(com.jarvis.app.ai.LabelBook.NOT_USEFUL, null); onClose() }
+                    }
+                } else {
+                    KIND_WORDS.filterKeys { it != h.readAs }.entries.chunked(2).forEach { pair ->
+                        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            pair.forEach { (kind, words) -> Chip(words) { onAnswer(com.jarvis.app.ai.LabelBook.WRONG, kind); onClose() } }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onClose) { Text("NOT NOW", fontFamily = JarvisType.Data, color = JarvisColors.TextMuted) } },
+    )
+}
+
+/**
+ * One message Jarvis read: a glyph for what it was, the one line he made of it, who and when. A tap shows the words; a
+ * long press on a line a model read answers that reading (roadmap M1).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HeardRow(h: Heard, onAnswer: (Heard) -> Unit) {
     var open by remember(h.id) { mutableStateOf(false) }
     val (glyph, tint) =
         when (h.kind) {
@@ -1446,12 +1510,19 @@ private fun HeardRow(h: Heard) {
             "ASK" -> "?" to JarvisColors.Accent
             else -> "≡" to JarvisColors.TextMuted
         }
-    Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 7.dp).animateContentSize(), verticalAlignment = Alignment.Top) {
+    val press = if (h.readAs.isNotBlank()) Modifier.combinedClickable(onClick = { open = !open }, onLongClick = { onAnswer(h) }) else Modifier.clickable { open = !open }
+    Row(Modifier.fillMaxWidth().then(press).padding(vertical = 7.dp).animateContentSize(), verticalAlignment = Alignment.Top) {
         Text(glyph, fontSize = 14.sp, fontFamily = JarvisType.Data, color = tint, modifier = Modifier.width(22.dp))
         Column(Modifier.weight(1f)) {
             Text(h.summary, fontSize = 14.sp, lineHeight = 19.sp, color = JarvisColors.Text)
             Text(
-                listOfNotNull(h.source.takeIf { it.isNotBlank() }, h.time, "read by the Dell".takeIf { h.via == "model" }, h.outcome.takeIf { it.isNotBlank() }).joinToString(" · "),
+                listOfNotNull(
+                    h.source.takeIf { it.isNotBlank() },
+                    h.time,
+                    "read by Skye".takeIf { h.via == "model" },
+                    h.outcome.takeIf { it.isNotBlank() },
+                    h.answered.takeIf { it.isNotBlank() }?.let { "you said $it" },
+                ).joinToString(" · "),
                 fontSize = 10.5.sp,
                 fontFamily = JarvisType.Data,
                 color = JarvisColors.TextFaint,
@@ -1569,6 +1640,8 @@ fun editActions(vm: HomeViewModel): EditActions =
         notDoing = { row, reason -> vm.skipTask(row.taskId ?: row.id, reason) },
         remindAt = { row, time -> vm.remindTask(row, time) },
         deleteTask = { vm.deleteTask(it) },
+        notATask = { vm.notATask(it) },
+        fromMessage = { vm.fromMessage(it) },
         checklist = { vm.checklist(it) },
         tickItem = { row, i -> vm.tickItem(row, i) },
         addItem = { row, text -> vm.addItem(row, text) },

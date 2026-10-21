@@ -456,6 +456,15 @@ re-litigate them:
   qwen3:4b-instruct-2507 on messages (64 vs 65/80, wrong-and-sure 5 vs 3) and reflection (42/47 vs 63/63
   kept, 3/10 vs 10/10 consistent), so the P4 is unchanged. Runtime 0.18.0 broke the 0.6B's template, and
   0.17+ needs Kotlin 2.4; neither is needed. Check a model download's sha256 against the source.
+- **Every reading is a label he can answer (2026-10-22, roadmap M1; supersedes M4's "only cards").** `ai/LabelBook`
+  v2 keeps every model reading (phone or Dell, tasks, questions, fyi and noise too) waiting under its message, with
+  what the model saw: the line before, group or direct, the allowed choices, taxonomy and prompt version, the model
+  (file, size, backend) and the teacher's kind. Four outcomes: right; wrong, with the kind it really was or "not a
+  task"; not useful (an ignored card, never "wrong"); unanswered, which is no label and drops after a week. He answers
+  by holding a line under TODAY's "Skye read N lines today" (or HEARD on the long page), with "Not a task" on a task a
+  message made, or with a card's Accept/Ignore. Only right/not-useful verdicts on the Dell's own readings go back to
+  it, and none while Settings → Privacy says the Dell may not read his messages. `scripts/label_gate.py` drives it
+  on a phone through the debug copy (never the release).
 - **Message rules are tuned on his real notifications, replayed (2026-10-08).** Export the Dell's
   `context_events` (source notifications) to a file OUTSIDE the repo and run
   `JARVIS_CORPUS=<file> JARVIS_CORPUS_OUT=<tsv> ./gradlew testDebugUnitTest --tests '*CorpusReplayTest'`;

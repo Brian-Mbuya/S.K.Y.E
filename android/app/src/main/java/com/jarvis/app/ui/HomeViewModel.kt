@@ -100,7 +100,20 @@ data class WeekClass(val time: String, val unit: String, val venue: String, val 
  * place to decide: [outcome] says what became of the word ("on your home", "accepted",
  * "replaced", "expired"), and the card itself is where he answers it.
  */
-data class Heard(val id: String, val kind: String, val summary: String, val source: String, val time: String, val text: String, val via: String, val outcome: String = "")
+data class Heard(
+    val id: String,
+    val kind: String,
+    val summary: String,
+    val source: String,
+    val time: String,
+    val text: String,
+    val via: String,
+    val outcome: String = "",
+    /** The kind a model read it as, while its reading waits for his answer or after he gave one (roadmap M1); "" for the rules'. */
+    val readAs: String = "",
+    /** What he said of that reading: "right", "not useful", "a question to me", "not a task"; "" while unanswered. */
+    val answered: String = "",
+)
 
 /** When he last marked each person in INBOX done. */
 private const val INBOX_PREFS = "skye_inbox"
@@ -328,6 +341,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private var eventsToday: List<com.jarvis.app.data.local.EventRow> = emptyList()
     private var workouts: List<com.jarvis.app.data.local.WorkoutRow> = emptyList()
     private var heardRows: List<com.jarvis.app.data.local.HeardMessage> = emptyList()
+
+    /** The readings he can answer by message id (roadmap M1, [com.jarvis.app.ai.LabelBook.status]). */
+    private var labelStatus: Map<String, com.jarvis.app.ai.LabelBook.Status> = emptyMap()
     private var maybes: List<com.jarvis.app.data.local.ScheduleChangeRow> = emptyList()
 
     /** Tasks Skye made from a message that the P4 reads as just information (2026-10-19, the teacher). */
@@ -401,6 +417,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         eventsToday = runCatching { db.eventDao().since(now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()) }.getOrDefault(emptyList())
         workouts = runCatching { db.workoutDao().recent(30) }.getOrDefault(emptyList())
         heardRows = runCatching { container.messages.since(nowMs - 24 * 60 * 60_000L) }.getOrDefault(emptyList())
+        labelStatus = runCatching { container.labels.status() }.getOrDefault(emptyMap())
         doubts =
             runCatching {
                 com.jarvis.app.ai.TeacherDoubts.doubts(container.appContext, container.lessons.all(), db.taskDao().pending().map { it.title }.toSet())
@@ -911,6 +928,25 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /** What became of a word that raised a card, in two words. */
+    /** His answer on a reading, as the line under it says it. */
+    private fun saidOf(s: com.jarvis.app.ai.LabelBook.Status): String =
+        when (s.verdict) {
+            null -> ""
+            com.jarvis.app.ai.LabelBook.RIGHT -> "right"
+            com.jarvis.app.ai.LabelBook.NOT_USEFUL -> "not useful"
+            else -> s.correct?.let { KIND_WORDS[it]?.lowercase() } ?: s.notKind?.let { "not a $it" } ?: "wrong"
+        }
+
+    /** His answer on a line Skye read (roadmap M1): right, not useful, or wrong and what it really was. Kept on the phone. */
+    fun label(h: Heard, outcome: String, correct: String?) {
+        viewModelScope.launch {
+            val kept = runCatching { container.labels.answer(h.id, outcome, correct) }.getOrDefault(false)
+            val said = saidOf(com.jarvis.app.ai.LabelBook.Status(h.readAs, outcome, correct))
+            _state.value = _state.value.copy(toast = if (kept) "Noted — $said." else "Skye has no reading of that line to correct.")
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
     private fun outcomeOf(ref: String?): String {
         val id = ref?.takeIf { it.startsWith("change:") }?.removePrefix("change:")?.toLongOrNull() ?: return ""
         return when (words[id]?.status) {
@@ -1017,21 +1053,26 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private fun heardLines(now: ZonedDateTime): List<Heard> {
         val clock = DateTimeFormatter.ofPattern("HH:mm")
         val shown = setOf("CONFIRM", "EVENT", "CHANGE", "TASK", "REMINDER", "ASK", "LISTING")
-        return heardRows
-            .filter { it.kind in shown && it.summary.isNotBlank() }
+        // Every line a model read is here too, fyi and noise included, so he can say whether it was right (roadmap M1).
+        val rows = heardRows.filter { (it.kind in shown && it.summary.isNotBlank()) || (it.via == "model" && it.id in labelStatus) }
+        // One line per summary: the copy a reading waits under, when the same words came twice.
+        val one = rows.groupBy { it.summary.ifBlank { it.text.take(100) } }.values.map { same -> same.filter { it.id in labelStatus }.maxByOrNull { it.at } ?: same.maxBy { it.at } }
+        return one
             .sortedByDescending { it.at }
-            .distinctBy { it.summary }
-            .take(8)
+            .take(12)
             .map { h ->
+                val status = labelStatus[h.id]
                 Heard(
                     id = h.id,
                     kind = h.kind,
-                    summary = h.summary,
+                    summary = h.summary.ifBlank { listOfNotNull(h.sender, h.text.replace('\n', ' ').take(100)).joinToString(": ") },
                     source = listOfNotNull(h.convoTitle.takeIf { h.group }, h.sender).joinToString(" · "),
                     time = java.time.Instant.ofEpochMilli(h.at).atZone(now.zone).format(clock),
                     text = h.text,
                     via = h.via,
                     outcome = outcomeOf(h.ref),
+                    readAs = status?.kind.orEmpty(),
+                    answered = status?.let(::saidOf).orEmpty(),
                 )
             }
     }
@@ -1669,6 +1710,18 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /** A task gone for good, here and on the Dell. */
+    /** "Not a task" (roadmap M1): deleted, and the reading that made it is kept as wrong, not a task. */
+    fun notATask(row: Row) {
+        deleteTask(row)
+        viewModelScope.launch {
+            val kept = runCatching { container.labels.notATask(row.title) }.getOrDefault(false)
+            _state.value = _state.value.copy(toast = if (kept) "Deleted — noted it wasn't a task." else "Deleted — ${row.title}.")
+        }
+    }
+
+    /** A task a message made (its notes say where it was asked), so "Not a task" can say so. */
+    fun fromMessage(row: Row): Boolean = taskNotes(row).contains("Asked in ")
+
     fun deleteTask(row: Row) {
         val id = row.taskId ?: row.id
         _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id == row.id }, toast = "Deleted — ${row.title}.")
