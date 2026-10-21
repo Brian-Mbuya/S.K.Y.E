@@ -564,8 +564,13 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val db = container.database
         val history = db.decisionDao().spokenSince(nowMs - 31L * 24 * 60 * 60_000L)
         val decision = LocalJarvis.decide(situation, history)
-        val nudgeVerdict = if (decision.speaks) policy.weigh(com.jarvis.app.brain.Deliveries.proposal(decision)) else null
-        val pushed = decision.speaks && nudgeVerdict?.acts == true
+        // The trial (2026-10-20): a nag that does not beat what he does unasked is held, and one in seven is a holdout.
+        val learned =
+            if (decision.speaks && com.jarvis.app.brain.Trial.on(applicationContext)) {
+                com.jarvis.app.brain.NudgeLearning.held(decision.action, policy.episodes, kotlin.random.Random.nextDouble(), kotlin.random.Random.nextDouble())
+            } else null
+        val nudgeVerdict = if (decision.speaks && learned == null) policy.weigh(com.jarvis.app.brain.Deliveries.proposal(decision)) else null
+        val pushed = decision.speaks && learned == null && nudgeVerdict?.acts == true
         db.decisionDao().put(
             DecisionRow(
                 id = decision.id,
@@ -573,7 +578,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 action = decision.action,
                 reasons = decision.reasons.joinToString("\n"),
                 spoke = pushed,
-                suppressedBy = if (decision.speaks && !pushed) "held:${nudgeVerdict?.reason ?: "policy"}" else decision.suppressedBy,
+                suppressedBy = if (decision.speaks && !pushed) (learned ?: "held:${nudgeVerdict?.reason ?: "policy"}") else decision.suppressedBy,
                 urgent = decision.urgent,
                 response = null,
                 synced = false,

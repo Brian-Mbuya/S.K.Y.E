@@ -90,6 +90,7 @@ object Dump {
         ctx.sessions.forEach { s -> out.println("  ${s.kind} ${t(s.start)}–${s.end?.let { t(it) } ?: "…"} ${s.place ?: ""} ${"%.2f".format(s.confidence)} ${s.why.joinToString("; ")}") }
 
         section("PREDICTION")
+        out.println("  unusual day ${ctx.unusualDay}")
         out.println("  next place ${ctx.nextPlace?.let { "${it.place} ${"%.2f".format(it.confidence)} n=${it.samples} when=${it.when_} ${it.why.joinToString("; ")}" }}")
         out.println("  next activity ${ctx.nextActivity}")
         out.println("  accuracy ${ctx.predictionAccuracy.joinToString { "${it.kind} ${it.right}/${it.total}" }} · probation ${ctx.probation}")
