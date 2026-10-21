@@ -118,7 +118,7 @@ object MessageReader {
     private val MEDIA_ONLY = Regex("""^(?:[📷🎥🎤📄🎵🖼️]\s*)?(?:sent an? )?(photo|video|sticker|gif|voice message|audio|document|contact|location|image)s?$""", RegexOption.IGNORE_CASE)
     private val SYSTEM =
         Regex(
-            """doing work in the background|checking for new messages|mentioned your group privately|new messages from|missed (voice|video) call|this message was deleted|you were added|joined using this group|changed the group|changed their phone number|is now an admin|left$|security code changed|messages and calls are end-to-end""",
+            """doing work in the background|checking for new messages|mentioned your group privately|new messages from|missed (voice|video) call|this message was deleted|you were added|joined using this group|changed the group|changed their phone number|is now an admin|left$|security code changed|messages and calls are end-to-end|^sending (?:a )?(?:file|photo|video|document|audio|image)\b|(?:incoming|ongoing) (?:voice|video) call""",
             RegexOption.IGNORE_CASE,
         )
     private val PROMO = Regex("""\*\d{2,4}(\*\d+)*#|\breply with \d\b|\bdial \*|\bbundle\b|\boffer\b|\bpromo""", RegexOption.IGNORE_CASE)

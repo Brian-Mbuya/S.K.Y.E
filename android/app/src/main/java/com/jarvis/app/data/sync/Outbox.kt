@@ -112,6 +112,10 @@ class Outbox(
         )
     }
 
+    /** The titles of tasks queued and not yet on the Dell: a task on its way is already his. */
+    suspend fun queuedTaskTitles(): List<String> =
+        dao.pending().filter { it.type == TYPE_TASK_CREATE }.mapNotNull { runCatching { json.decodeFromString(TaskCreate.serializer(), it.payload).title }.getOrNull() }
+
     suspend fun queueAssessment(body: AssessmentCreate) {
         dao.enqueue(
             OutboxEvent(

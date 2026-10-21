@@ -570,7 +570,9 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                     val title = list?.first ?: capture.title.ifBlank { capture.text }
                     list?.let { (t, items) -> Checklists.put(context.applicationContext, t, items) }
                     val due = capture.date?.let { d -> d.atTime(capture.time ?: LocalTime.of(9, 0)).atZone(zone) }
-                    val dueLabel = due?.let { "due " + whenLabel(it, ZonedDateTime.now(zone)) }
+                    // What the world adds (2026-10-20): a holiday on its day, or a weekend for an office.
+                    val dueLabel = listOfNotNull(due?.let { "due " + whenLabel(it, ZonedDateTime.now(zone)) }, com.jarvis.app.ai.WorldNow.taskNote(capture.text, LocalDate.now(zone)))
+                        .joinToString(" · ").ifBlank { null }
                     outbox.queueTask(title, dueLabel, due?.toOffsetDateTime()?.toString())
                     // Asked about once it is due: "Done: <title>?" (2026-10-08).
                     due?.let { com.jarvis.app.brain.CheckIns.setDue(context.applicationContext, title, it.toInstant().toEpochMilli()) }
