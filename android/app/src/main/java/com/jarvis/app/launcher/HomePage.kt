@@ -100,7 +100,7 @@ fun HomePage(
 ) {
     val context = LocalContext.current
     val waiting = needs(state, systems)
-    Column(modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+    Column(modifier.fillMaxSize().padding(horizontal = com.jarvis.app.ui.SafeArea.Side)) {
         Header(state, onOpenSettings, onClock = { HomeSystem.openClock(context) }, onDate = { HomeSystem.openCalendar(context) })
         // HOME never scrolls (redesign v2): NEEDS YOU is a stack, one card at a time, so the swipe up is always the drawer.
         Column(Modifier.weight(1f)) {
@@ -481,7 +481,7 @@ private fun QuestionCard(q: com.jarvis.app.brain.Questions.Question, onAnswer: (
     // Never clipped (2026-10-19, Brian's pack, brief 03: the weekend-mornings question was cut off): the card grows
     // with its words and scrolls inside itself when HOME has no more room; the question and why are in a plain sans
     // face on the opaque card, the options wrap, and every target is at least 48 dp.
-    val body = androidx.compose.ui.text.TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif, fontSize = 16.sp, lineHeight = 22.sp, color = Hud.Text)
+    val body = androidx.compose.ui.text.TextStyle(fontFamily = com.jarvis.app.ui.theme.JarvisType.Words, fontSize = 16.sp, lineHeight = 22.sp, color = Hud.Text)
     HudCard(Hud.Line2, Hud.Card, padding = 12.dp) {
         Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
             Text("SKYE ASKS", style = Hud.mono(11.sp, Hud.Orange, 2.sp))

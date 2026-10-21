@@ -1561,7 +1561,8 @@ private fun LauncherPage(state: HomeUiState, systems: List<SystemItem>, actions:
     // in the app, on the canvas's own dark ground.
     val hud = page != JarvisPage.ALL
     Box(Modifier.fillMaxSize().background(if (translucent) Color.Transparent else if (hud) Hud.Ground else JarvisColors.Background)) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = if (hud) 20.dp else 18.dp)) {
+        // In the frame (roadmap M2): clear of its side rails, fading out where the page scrolls under the dock.
+        Column(Modifier.fillMaxSize().then(if (hud) Modifier.fadeBottom() else Modifier).verticalScroll(rememberScrollState()).padding(horizontal = if (hud) SafeArea.Side else 18.dp)) {
             when (page) {
                 JarvisPage.INBOX -> HudInbox(state, actions)
                 JarvisPage.BODY -> HudBody(state, actions)

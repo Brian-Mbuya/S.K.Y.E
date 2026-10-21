@@ -16,16 +16,19 @@ than infrastructural:
 | [LiteLLM](https://github.com/BerriAI/litellm) | MIT | Provider seam for model calls |
 | [Instructor](https://github.com/567-labs/instructor) | MIT | Structured output over Pydantic contracts |
 
-## Bundled fonts (the Android app, v7 "techy orange")
+## Bundled fonts (the Android app)
 
-Both are unmodified and ship inside the APK with their licence text
+All are unmodified and ship inside the APK with their licence text
 (`android/app/src/main/assets/licenses/`), as the SIL Open Font License 1.1
-requires. Neither may be sold on its own; "Share" is a Reserved Font Name.
+requires. None may be sold on its own; "Share" is a Reserved Font Name.
 
 | Font | Licence | Use |
 |---|---|---|
-| [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch) — © 2018 The Chakra Petch Project Authors | SIL OFL 1.1 | Words: every label, title and sentence (`res/font/chakra_petch_*.ttf`) |
-| [Share Tech Mono](https://fonts.google.com/specimen/Share+Tech+Mono) — © 2012 Carrois Type Design, Ralph du Carrois | SIL OFL 1.1 | Data: times, counts, telemetry (`res/font/share_tech_mono_regular.ttf`) |
+| [Barlow](https://github.com/jpt/barlow) — © 2017 The Barlow Project Authors | SIL OFL 1.1 | Words: everything he reads (`res/font/barlow_*.ttf`, roadmap M2, 2026-10-22) |
+| [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) — © 2020 The JetBrains Mono Project Authors | SIL OFL 1.1 | Data: times, labels, counts (`res/font/jetbrains_mono_*.ttf`) |
+| [Michroma](https://github.com/googlefonts/Michroma-font) — © 2011 The Michroma Project Authors | SIL OFL 1.1 | Display: page titles, course codes, hero numbers (`res/font/michroma_regular.ttf`) |
+| [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch) — © 2018 The Chakra Petch Project Authors | SIL OFL 1.1 | The watch face and the lock-screen picture only (`res/font/chakra_petch_{semibold,bold}.ttf`) |
+| [Share Tech Mono](https://fonts.google.com/specimen/Share+Tech+Mono) — © 2012 Carrois Type Design, Ralph du Carrois | SIL OFL 1.1 | The watch face and the lock-screen picture only (`res/font/share_tech_mono_regular.ttf`) |
 
 ## Research and reference material
 
