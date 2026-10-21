@@ -217,6 +217,9 @@ object MessageMind {
             named && !question && ChatRead.requestForHim(line, MessageIntake.HIS_NAMES) != null -> listOf("task")
             unit != null && CLASS_NEWS.containsMatchIn(low) -> listOf("move", "cancel", "venue", "fyi")
             time != null && MessageReader.eventish(text) -> listOf("event", "fyi")
+            // The interrogative mood (a question mark, a question word) to him asks something of him: an answer, a deed
+            // or a favour, never chatter (2026-10-21: "Uko wapi bro?" had been read as a feeling).
+            question && (named || !m.group) -> listOf("question", "request", "favour")
             // Everything else, one-to-one lines included: the model says what the speaker is doing. Only a request can
             // become a task (2026-10-20); a one-to-one chat is to him, but most of it is talk, not work.
             else -> ACTS
@@ -273,6 +276,8 @@ object MessageMind {
             "Can I borrow your laptop tomorrow?" to "favour",
             "Buy 1 get 1 free at Naivas this week!" to "advert",
             "Where are you?" to "question",
+            "Uko wapi?" to "question",
+            "Ulifika salama?" to "question",
             "Niongeze 50 ingine ikuwe 100 sasa?" to "question",
             "Charity walk this Saturday, everyone is welcome to join" to "announcement",
             "Kamau hasn't paid yet, so I took the cheaper package" to "statement",
