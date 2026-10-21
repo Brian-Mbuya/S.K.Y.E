@@ -1,9 +1,11 @@
 package com.jarvis.app.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,6 +22,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -89,6 +95,51 @@ internal fun HudToday(state: HomeUiState, actions: HomeActions) {
         HudLabel("TO DO · ${todo.size}", modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
         todo.forEachIndexed { i, row -> TodoRow(row, last = i == todo.lastIndex, onTick = { actions.tick(row.taskId ?: row.id) }, onOpen = { actions.hold(row) }) }
     }
+    SkyeRead(state.heard.filter { it.readAs.isNotBlank() }, actions)
+}
+
+/** A reading's kind on its tag. */
+private val SHORT_KIND = mapOf("task" to "TASK", "ask" to "QUESTION", "event" to "EVENT", "move" to "MOVED", "cancel" to "OFF", "venue" to "ROOM", "confirm" to "ON", "fyi" to "NEWS", "noise" to "NOISE")
+
+/**
+ * What Skye's models read today, folded under the day (roadmap M1): each line with the kind it was read as. A press on a
+ * line asks whether that reading was right, wrong (and what it really was) or not useful.
+ */
+@Composable
+private fun SkyeRead(read: List<Heard>, actions: HomeActions) {
+    if (read.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    var answering by remember { mutableStateOf<Heard?>(null) }
+    answering?.let { h -> ReadingAnswer(h, onAnswer = { outcome, correct -> actions.label(h, outcome, correct) }) { answering = null } }
+    Text(
+        if (open) "Hide what Skye read" else "Skye read ${read.size} line${if (read.size == 1) "" else "s"} today ›",
+        style = Hud.words(13.sp, Hud.Faint),
+        modifier = Modifier.padding(top = 18.dp, start = 4.dp).clickable { open = !open },
+    )
+    if (open) {
+        Text("Hold a line to say whether Skye read it right.", style = Hud.words(12.sp, Hud.Faint), modifier = Modifier.padding(top = 4.dp, start = 4.dp, bottom = 4.dp))
+        read.forEachIndexed { i, h -> ReadLine(h, last = i == read.lastIndex) { answering = h } }
+    }
+}
+
+/** One line Skye read: the line, who and when, what he said of the reading; its kind on the right. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ReadLine(h: Heard, last: Boolean, onAnswer: () -> Unit) {
+    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onAnswer, onLongClick = onAnswer).padding(vertical = 9.dp), verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1f)) {
+            Text(h.summary, style = Hud.words(14.sp, Hud.Text), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(h.source.takeIf { it.isNotBlank() }, h.time, h.answered.takeIf { it.isNotBlank() }?.let { "you said $it" }).joinToString(" · "),
+                style = Hud.mono(10.sp, Hud.Faint),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        HudTag(SHORT_KIND[h.readAs] ?: h.readAs.uppercase(), if (h.answered.isNotBlank()) Hud.Muted else Hud.Blue)
+    }
+    if (!last) HudRule()
 }
 
 /** The day from 08:00 to 22:00: what is on as blocks, a clash in red, now as a line with its time over it. */

@@ -148,7 +148,8 @@ object Dump {
         out.println("  model file " + (if (c.brainModel.present) "present (${c.brainModel.file.length() / 1_000_000} MB)" else "MISSING: model jobs wait, never fail") + (c.brainModel.backend?.let { " · loaded on $it from ${c.brainModel.loadedFile}" } ?: " · not loaded now"))
         val conditions = safe(out, "conditions") { com.jarvis.app.cognition.Cognition.conditions(c.appContext, ctx, nowMs) }
         safe(out, "jobs") { c.jobs.all() }?.takeLast(12)?.forEach { out.println("  job ${it.id.take(48)} tries=${it.tries} · " + (conditions?.let { k -> com.jarvis.app.cognition.Queue.why(it, k) } ?: it.state)) }
-        safe(out, "labels") { c.labels.labels() }?.let { out.println("  labels ${it.size} (accepted ${it.count { l -> l.accepted }})") }
+        safe(out, "labels") { c.labels.labels() }?.let { ls -> out.println("  labels ${ls.size} (" + ls.groupingBy { it.verdict }.eachCount().entries.joinToString { "${it.key} ${it.value}" } + ")" + (ls.lastOrNull { it.verdict == com.jarvis.app.ai.LabelBook.WRONG }?.let { " · newest wrong: ${it.kind} → ${it.correct ?: "not " + it.notKind}" } ?: "")) }
+        safe(out, "label waiting") { c.labels.waitingCount() }?.let { out.println("  readings waiting for his answer $it") }
         safe(out, "lessons") { c.lessons.all() }?.let { ls -> out.println("  lessons from the P4 ${ls.size}" + (ls.lastOrNull()?.let { " · newest ${it.checkedAt.take(16)}: ${it.phoneKind} → ${it.kind}" } ?: "")) }
         safe(out, "heard") { c.messages.since(nowMs - 24 * 60 * 60_000L) }?.filter { it.kind != "NOISE" }?.takeLast(25)
             ?.forEach { out.println("  heard ${t(it.at)} [${it.kind}/${it.via}] dell=${it.dellOutcome} phone=${it.phoneOutcome} ${it.summary.take(110)}") }

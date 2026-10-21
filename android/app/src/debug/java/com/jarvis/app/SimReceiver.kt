@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
  *     adb shell am broadcast -a com.jarvis.app.debug.SIM --es op sensors --ez on true
  *     adb shell am broadcast -a com.jarvis.app.debug.SIM --es op place --es ssid AndroidWifi --es place HOME
  *     adb shell am broadcast -a com.jarvis.app.debug.SIM --es op tick
+ *     adb shell am broadcast -a com.jarvis.app.debug.SIM --es op read     # the phone's model reads the newest line now
  *
  * The release build has no such receiver; nothing here ships to the phone.
  */
@@ -79,6 +80,16 @@ class SimReceiver : BroadcastReceiver() {
                         val group = if (intent.hasExtra("group")) intent.getBooleanExtra("group", true) else null
                         val captured = com.jarvis.app.brain.MessageIntake.handle(app, title, text, conversationTitle = convo, isGroup = group, sender = sender)
                         Log.i(TAG, "message → " + (if (captured.isEmpty) "nothing" else (captured.captured + captured.notes.map { "note: $it" }).joinToString(" · ")))
+                    }
+                    "read" -> {
+                        // The phone's model reads the newest line it may read now, without waiting for the worker's gates
+                        // (roadmap M1's robot: plant a line, read it, answer the reading on the screen).
+                        app.container.scope.launch {
+                            val now = System.currentTimeMillis()
+                            val line = com.jarvis.app.ai.MessageMind.waiting(app.container.messages.since(now - 60 * 60_000L), now).firstOrNull()
+                            val read = line?.let { runCatching { com.jarvis.app.ai.MessageMind.readLine(app, it.id, now) }.getOrNull() }
+                            Log.i(TAG, "read → ${line?.id ?: "no line waiting"}: $read · ${line?.let { app.container.messages.byId(it.id)?.kind }}")
+                        }
                     }
                     "mpesa" -> {
                         // An M-Pesa message through the listener's own path: parse, merge by code.

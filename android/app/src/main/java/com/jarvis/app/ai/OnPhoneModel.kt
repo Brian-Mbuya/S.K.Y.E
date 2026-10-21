@@ -42,6 +42,10 @@ class OnPhoneModel(private val context: Context, private val scope: CoroutineSco
     @Volatile var loadedFile: String? = null
         private set
 
+    /** Which model, as a label keeps it (roadmap M1): the file, its size (Gemma's 2588 MB is not the 0.6B's 497) and backend. */
+    @Volatile var modelId: String? = null
+        private set
+
     /** "gpu" or "cpu" once loaded; null before. */
     val backend: String?
         get() = backendUsed
@@ -88,6 +92,7 @@ class OnPhoneModel(private val context: Context, private val scope: CoroutineSco
                 if (name == "gpu") prefs.edit().remove(gpuMark(f)).apply()
                 backendUsed = name
                 loadedFile = f.name
+                modelId = "${f.name} ${f.length() / 1_000_000} MB $name"
                 Log.i(TAG, "brain loaded on $name from ${f.name} (${f.length() / 1_000_000} MB)")
                 return e
             } catch (t: Throwable) {

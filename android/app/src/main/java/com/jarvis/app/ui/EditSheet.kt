@@ -66,6 +66,10 @@ class EditActions(
     val notDoing: (Row, String) -> Unit = { _, _ -> },
     val remindAt: (Row, LocalTime) -> Unit = { _, _ -> },
     val deleteTask: (Row) -> Unit = {},
+    /** "Not a task" (roadmap M1): deleted, and the reading of the message that made it kept as wrong. */
+    val notATask: (Row) -> Unit = {},
+    /** Whether a message made this task (only then is "Not a task" offered). */
+    val fromMessage: (Row) -> Boolean = { false },
     /** A task's checklist ([com.jarvis.app.capture.Checklists]): its items, a tick, a new item. */
     val checklist: (Row) -> List<com.jarvis.app.capture.Checklists.Item> = { emptyList() },
     val tickItem: (Row, Int) -> Unit = { _, _ -> },
@@ -259,6 +263,7 @@ fun EditSheet(row: Row, kind: EditKind, actions: EditActions, onClose: () -> Uni
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             SheetChip("Not doing it", on = why) { why = !why }
                             SheetChip("Delete", danger = true) { actions.deleteTask(row); onClose() }
+                            if (actions.fromMessage(row)) SheetChip("Not a task", danger = true) { actions.notATask(row); onClose() }
                         }
                         // Why, kept and not judged: the reasons teach the plan.
                         if (why) {

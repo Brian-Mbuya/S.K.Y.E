@@ -41,6 +41,11 @@ object MessageMind {
 
     val LABELS = listOf("move", "cancel", "venue", "event", "task", "ask", "fyi", "noise")
 
+    /** Which label set a reading was asked in, and which prompt (kept with each reading for his answer, roadmap M1). */
+    const val TAXONOMY_ACTS = "acts-v1"
+    const val TAXONOMY_KINDS = "kinds-v1"
+    const val PROMPT_VERSION = "acts-2026-10-21"
+
     /**
      * What the speaker is doing with the line (2026-10-20, speech act theory). Brian: "look at the type of tasks created
      * today" — replies ("Yes"), statements ("They'll upgrade when I pay and call them") and a poster heard nine times had
@@ -109,6 +114,15 @@ object MessageMind {
             Log.i(TAG, "no reading for ${m.id} (try ${m.phoneTries + 1} of ${ReadState.PHONE_TRIES})")
             return false
         }
+        // What the model saw, kept with the reading for his answer (roadmap M1): the line before, the choices, the prompt.
+        val seen =
+            LabelBook.Pending(
+                messageId = m.id, text = m.text.take(300), chat = m.convoTitle, group = m.group, kind = out.kind.lowercase(), readBy = MessageIntake.READ_BY_PHONE,
+                at = nowMs, before = before?.text?.take(300), choices = candidates(m, slots),
+                taxonomy = if (candidates(m, slots) == ACTS) TAXONOMY_ACTS else TAXONOMY_KINDS, prompt = PROMPT_VERSION,
+                model = c.brainModel.modelId ?: c.brainModel.loadedFile, teacher = LessonBook.same(lessons, m.text)?.kind,
+            )
+        runCatching { c.labels.reading(seen, nowMs) }
         runCatching { MessageIntake.applyModel(app, m, out, by = "Skye on the phone", readBy = MessageIntake.READ_BY_PHONE) }
         c.messages.update(m.id) { ReadState.phoneAnswered(it, read = true) }
         // For the P4 to check (2026-10-15, the teacher): the line and the phone's kind, only while he lets the Dell

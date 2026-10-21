@@ -692,6 +692,18 @@ object MessageIntake {
         val answer = out.getOrNull()
         answer?.skipped?.let { Log.i(TAG, "model skipped ${heard.id}: $it") }
         out.exceptionOrNull()?.let { Log.i(TAG, "the Dell could not read ${heard.id}: ${it.javaClass.simpleName}") }
+        // Every Dell reading waits for his answer too (roadmap M1), with the line before it.
+        if (answer != null && answer.skipped == null) {
+            runCatching {
+                container.labels.reading(
+                    com.jarvis.app.ai.LabelBook.Pending(
+                        messageId = heard.id, text = heard.text.take(300), chat = heard.convoTitle, group = heard.group, kind = answer.kind.lowercase(Locale.ROOT),
+                        readBy = READ_BY_DELL, at = System.currentTimeMillis(), before = history.lastOrNull()?.text?.take(300),
+                        taxonomy = com.jarvis.app.ai.MessageMind.TAXONOMY_KINDS, prompt = "dell", model = "dell",
+                    ),
+                )
+            }
+        }
         val applied = answer != null && answer.skipped == null && runCatching { applyModel(app, heard, answer) }.isSuccess
         container.messages.update(heard.id) { com.jarvis.app.ai.ReadState.dellAnswered(it, answer?.skipped, out.exceptionOrNull(), applied) }
     }
@@ -703,7 +715,10 @@ object MessageIntake {
     private suspend fun labelLater(app: JarvisApp, changeId: Long, heard: HeardMessage, kind: String, readBy: String) {
         runCatching {
             app.container.labels.proposed(
-                com.jarvis.app.ai.LabelBook.Pending(changeId, heard.id, heard.text.take(300), heard.convoTitle, heard.group, kind.lowercase(Locale.ROOT), readBy, System.currentTimeMillis()),
+                com.jarvis.app.ai.LabelBook.Pending(
+                    changeId = changeId, messageId = heard.id, text = heard.text.take(300), chat = heard.convoTitle, group = heard.group,
+                    kind = kind.lowercase(Locale.ROOT), readBy = readBy, at = System.currentTimeMillis(),
+                ),
             )
         }
     }
@@ -759,6 +774,8 @@ object MessageIntake {
                     val title = out.title?.take(80).orEmpty()
                     if (title.isNotBlank() && out.confidence >= 0.6) {
                         addTaskOnce(app, title, "Asked in ${heard.convoTitle}", "asked_of_him")
+                        // "Not a task" on this task will be this reading's label (roadmap M1).
+                        runCatching { app.container.labels.madeTask(heard.id, title) }
                         kind = MessageReader.Kind.TASK
                     }
                 }
