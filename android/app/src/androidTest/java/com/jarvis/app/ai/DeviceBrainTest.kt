@@ -112,6 +112,37 @@ class DeviceBrainTest {
         (rules.misses + byModel.misses).forEach { Log.i("JarvisGolden", "  miss $it") }
     }
 
+    /**
+     * Speech acts (2026-10-20): the kinds of line that became tasks on 20 Oct, and real requests, against
+     * shared/evals/messages/acts.jsonl. The safety number is junk tasks: a task made where none was wanted.
+     */
+    @Test
+    fun actsSet(): Unit = runBlocking {
+        val model = app.container.brainModel
+        assumeTrue("no model on the phone", model.present)
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val cases = GoldenSet.parse(assets.open("acts.jsonl").bufferedReader().readText())
+        val slots = GoldenSet.slots(assets.open("timetable.json").bufferedReader().readText())
+        val zone = java.time.ZoneId.of("Africa/Nairobi")
+        val score = GoldenSet.Score()
+        var tasks = 0
+        var junk = 0
+        var missed = 0
+        for (c in cases) {
+            val t = System.currentTimeMillis()
+            val out = MessageMind.read(model, c.heard(), null, slots, zone)
+            val ms = System.currentTimeMillis() - t
+            val ok = GoldenSet.score(c, out, ms, score)
+            val made = out?.kind == "task" && out.confidence >= 0.6
+            if (made) tasks++
+            if (made && "task" !in c.kinds) junk++
+            if (!made && c.kinds.firstOrNull() == "task") missed++
+            Log.i("JarvisActs", "${c.id} ${out?.kind} (${out?.confidence}) ${if (ok) "ok" else "MISS"} ${ms}ms title=${out?.title} '${c.text.take(50)}'")
+        }
+        Log.i("JarvisActs", "acts: ${score.line()} tasks=$tasks junk_tasks=$junk requests_missed=$missed")
+        score.misses.forEach { Log.i("JarvisActs", "  miss $it") }
+    }
+
     /** Where the time goes on his phone: threads, and a short prompt against a long one. */
     /** Typed lines (2026-10-20): what the phone's model says each is, against shared/evals/messages/bar.jsonl. */
     @Test

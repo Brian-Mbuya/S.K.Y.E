@@ -11,7 +11,8 @@ idempotent: a retry over a flaky link is the same act.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import re
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
@@ -41,6 +42,15 @@ class TaskCreate(BaseModel):
     title: str
     detail: str | None = None
     due_at: datetime | None = None
+
+
+def same_words(a: str, b: str) -> bool:
+    """Two titles that say the same words, whatever their case, spacing, punctuation or emoji."""
+
+    def words(s: str) -> list[str]:
+        return re.findall(r"[^\W_]+", s.lower())
+
+    return words(a) == words(b)
 
 
 def _out(t: Task) -> TaskOut:
@@ -84,6 +94,23 @@ async def create_task(
     title = body.title.strip()
     if not title:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Title required.")
+    # The same task again within a week is the task already there (2026-10-20: one event poster heard nine times
+    # became nine tasks). Compared by its words, not its spacing or punctuation.
+    since = datetime.now(UTC) - timedelta(days=7)
+    open_rows = (
+        (
+            await session.execute(
+                select(Task).where(
+                    Task.user_id == user_id, Task.status.not_in(CLOSED), Task.created_at >= since
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for existing in open_rows:
+        if same_words(existing.title, title):
+            return _out(existing)
     task = Task(
         user_id=user_id,
         title=title,

@@ -48,6 +48,7 @@ from app.self_knowledge.api import router as self_router
 from app.self_knowledge.health import readiness
 from app.talk import router as talk_router
 from app.tasks_api import router as tasks_router
+from app.world_news import router as world_router
 
 # Surface app INFO logs (scheduler fires, brain cost/latency, extraction) to stdout.
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -83,6 +84,7 @@ app.include_router(records_router)
 app.include_router(p4_router)
 app.include_router(teacher_router)
 app.include_router(overview_router)
+app.include_router(world_router)
 
 
 @app.get("/healthz")

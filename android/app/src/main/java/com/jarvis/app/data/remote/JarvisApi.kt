@@ -212,6 +212,10 @@ interface JarvisApi {
         @Body body: List<PhoneReadingIn>,
     ): kotlinx.serialization.json.JsonObject
 
+    /** The Kenyan news that could change his day, sorted on the Dell (2026-10-20). */
+    @GET("world/news")
+    suspend fun worldNews(@Header("Authorization") auth: String): WorldNewsOut
+
     /** The P4's corrections of the phone model checked since [since] (ISO), oldest first. */
     @GET("learning/lessons")
     suspend fun lessons(

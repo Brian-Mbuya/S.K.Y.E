@@ -135,6 +135,20 @@ async def _mobility_tick(settings: Settings) -> None:
 _reflect_lock = asyncio.Lock()
 
 
+async def _world_tick(settings: Settings) -> None:
+    """The news that could change his day, every three hours (2026-10-20). Its own job: a feed or a
+    model that is down never holds up anything else."""
+    from app import world_news
+
+    try:
+        async with SessionLocal() as session:
+            items = await world_news.refresh(session, settings, settings.jarvis_user_id)
+            await session.commit()
+        logger.info("world news: kept %d headline(s)", len(items))
+    except Exception as exc:
+        logger.warning("world news tick failed: %s", exc)
+
+
 async def _reflect_tick(settings: Settings) -> None:
     """His queued days, read by the P4 (Brief v2, milestone 1): on start and every six hours.
 
@@ -284,6 +298,15 @@ async def start_scheduler(settings: Settings) -> None:
         id="reflect_week",
         replace_existing=True,
         max_instances=1,
+    )
+    scheduler.add_job(
+        _world_tick,
+        IntervalTrigger(hours=3),
+        args=[settings],
+        id="world_tick",
+        replace_existing=True,
+        max_instances=1,
+        next_run_time=datetime.now(UTC) + timedelta(seconds=150),
     )
     # The morning brief is not scheduled (v5): it was a model writing prose
     # over study data no screen shows any more, and the 1.7B once invented

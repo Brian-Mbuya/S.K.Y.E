@@ -420,8 +420,11 @@ object MessageIntake {
     private suspend fun addTaskOnce(app: JarvisApp, title: String, detail: String, what: String): Boolean {
         val db = app.container.database
         val pending = runCatching { db.taskDao().pending().map { it.title } }.getOrDefault(emptyList())
-        if (pending.any { it.equals(title, ignoreCase = true) }) return false
-        app.container.outbox.queueTask(title, detail)
+        val queued = runCatching { app.container.outbox.queuedTaskTitles() }.getOrDefault(emptyList())
+        if ((pending + queued).any { com.jarvis.app.ai.MessageMind.sameWords(it, title) }) return false
+        // What the world adds (2026-10-20): the day it names is a holiday, or a weekend for an office.
+        val note = com.jarvis.app.ai.WorldNow.taskNote(title, LocalDate.now())
+        app.container.outbox.queueTask(title, listOfNotNull(detail, note).joinToString(" · "))
         EventLog.record(db, EventType.TASK_CREATED, null, mapOf("title" to title, "from" to "message", "what" to what))
         return true
     }
@@ -751,10 +754,11 @@ object MessageIntake {
                     ref = "event:${heard.convo}:${date ?: today}"
                 }
                 "task" -> {
-                    val title = (out.title ?: out.summary).take(80)
-                    // A task is created, not proposed: only when the model is sure.
+                    // A task is created, not proposed: only when the model is sure, with a deed for a title (never the
+                    // whole message, 2026-10-20), and once — the same words already on his list or on their way are it.
+                    val title = out.title?.take(80).orEmpty()
                     if (title.isNotBlank() && out.confidence >= 0.6) {
-                        app.container.outbox.queueTask(title, heard.text.take(200))
+                        addTaskOnce(app, title, "Asked in ${heard.convoTitle}", "asked_of_him")
                         kind = MessageReader.Kind.TASK
                     }
                 }

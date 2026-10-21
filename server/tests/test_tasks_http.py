@@ -147,3 +147,17 @@ def test_a_tapped_task_is_edited_however_he_wants(
         client.patch(f"/tasks/{task_id}", headers=headers, json={"title": "  "}).status_code == 400
     )
     assert client.patch("/tasks/nope", headers=headers, json={"title": "x"}).status_code == 404
+
+
+def test_the_same_task_twice_in_a_week_is_one_task(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    """2026-10-20: one event poster heard nine times became nine tasks. The same words again
+    are the task already there."""
+    first = _create(client, headers, "Prison Visit 🤝 A day to connect")
+    again = _create(client, headers, "prison visit — a day to connect!")
+    other = _create(client, headers, "Send the 451 notes — Kevin")
+    assert again == first
+    assert other != first
+    titles = [t["title"] for t in client.get("/tasks", headers=headers).json()]
+    assert len(titles) == 2

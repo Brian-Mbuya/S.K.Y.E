@@ -252,6 +252,8 @@ object Nightly {
         }
         // What the P4 is doing, for HOME's rail (2026-10-19): read-only on the Dell.
         runCatching { P4State.keep(app, c.api(c.settings.baseUrl.first()).p4("Bearer $token")) }
+        // The news that could change his day (2026-10-20): for the brief, his messages and his tasks.
+        runCatching { WorldNow.keep(app, c.api(c.settings.baseUrl.first()).worldNews("Bearer $token")) }
         // The teacher's corrections of the phone's model (2026-10-15), since the newest the phone keeps.
         runCatching {
             val got = c.api(c.settings.baseUrl.first()).lessons("Bearer $token", c.lessons.since())

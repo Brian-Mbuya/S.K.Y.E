@@ -505,6 +505,13 @@ data class PhoneReadingIn(
     val kind: String,
 )
 
+/** A headline the Dell found could change his day (2026-10-20, GET /world/news). */
+@Serializable
+data class WorldNewsItem(val title: String, val kind: String, val link: String? = null, val at: String? = null)
+
+@Serializable
+data class WorldNewsOut(@SerialName("fetched_at") val fetchedAt: String? = null, val items: List<WorldNewsItem> = emptyList())
+
 /** A line the P4 read otherwise than the phone's model did: [kind] is the right one. */
 @Serializable
 data class LessonOut(

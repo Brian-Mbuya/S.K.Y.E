@@ -47,9 +47,56 @@ class BackgroundMindTest {
         assertEquals(listOf("move"), MessageMind.candidates(line("COSC 451 practical moved to 9am Friday"), slots))
         assertEquals(listOf("task"), MessageMind.candidates(line("Brian check the repo and fix the login bug"), slots))
         assertEquals(listOf("event", "fyi"), MessageMind.candidates(line("Webinar on cloud careers tomorrow 6pm via Zoom"), slots))
-        assertEquals(listOf("ask", "fyi", "noise"), MessageMind.candidates(line("Uko wapi bro?", group = false), slots))
+        // 2026-10-20: everything else is a speech act for the model, one-to-one lines too.
+        assertEquals(MessageMind.ACTS, MessageMind.candidates(line("Uko wapi bro?", group = false), slots))
+        assertEquals(MessageMind.ACTS, MessageMind.candidates(line("They'll upgrade it once I pay and call them", group = false), slots))
+        assertEquals(listOf("noise"), MessageMind.candidates(line("Sending file to +254 700 000000", group = false), slots))
         assertEquals("15:00", MessageMind.reading("move", line("The 1pm 434 class is now at 3pm"), slots, zone).time)
         assertEquals("event", MessageMind.label("I think it is a meeting"))
+    }
+
+    @Test
+    fun `only a request aimed at him becomes a task, and its title is the deed, never the whole message`() {
+        val slots = listOf(CachedSlot("a", "c", "COSC 451", "AI", 4, "07:00", "10:00", "BSR401", "Africa/Nairobi"))
+        val at = now.toInstant().toEpochMilli()
+        fun line(text: String, group: Boolean = false, sender: String = "Kevin") = HeardMessage(text.hashCode().toString(), "c", if (group) "EB1/CS/23" else sender, sender, text, at, group, "FYI", "")
+        // Today's lines that became tasks, shortened and changed: the act each is, and what it becomes.
+        assertEquals("noise", MessageMind.reading("reply", line("Yes"), slots, zone).kind)
+        assertEquals("fyi", MessageMind.reading("statement", line("Otieno hasn't paid yet, so I took the cheaper package"), slots, zone).kind)
+        assertEquals("noise", MessageMind.reading("feeling", line("Ye pia, tumefanya sana inaboo 😂"), slots, zone).kind)
+        assertEquals("ask", MessageMind.reading("question", line("Niongeze 50 ingine ikuwe 100 sasa?"), slots, zone).kind)
+        assertEquals("fyi", MessageMind.reading("announcement", line("Prison visit: a day to connect and inspire", group = true), slots, zone).kind)
+        // A model that calls a statement a request still makes no task: the rules find no deed in it.
+        val wrong = MessageMind.reading("request", line("They'll upgrade it once I pay and call them"), slots, zone)
+        assertEquals("ask", wrong.kind)
+        assertNull(wrong.title)
+        // A real one: the rules word the deed and keep who asked.
+        val asked = MessageMind.reading("request", line("Can you send me the 451 notes tonight?"), slots, zone)
+        assertEquals("task", asked.kind)
+        assertEquals(0.6, asked.confidence, 0.0)
+        assertTrue(asked.title!!.endsWith("— Kevin"))
+        assertTrue(asked.title!!.contains("451 notes"))
+        // Money or a favour is his to answer, not work on his list; an advert is noise.
+        assertEquals("ask", MessageMind.reading("favour", line("Niaje, nikopeshe 500 nitakurudishia wiki ijayo"), slots, zone).kind)
+        assertEquals("noise", MessageMind.reading("advert", line("Buy 1 get 1 free at Naivas this week!", sender = "Naivas"), slots, zone).kind)
+        // A request to a group that does not name him is not his task.
+        assertEquals("fyi", MessageMind.reading("request", line("Guys bring your laptops tomorrow", group = true), slots, zone).kind)
+        // The model's own wording of a deed counts only when it is made of the line's words.
+        val worded = MessageMind.reading("request", line("Bro nitumie notes za 451 nikiwa free"), slots, zone, deed = "Tuma notes za 451 — Kevin")
+        assertEquals("task", worded.kind)
+        assertEquals("Tuma notes za 451 — Kevin", worded.title)
+        assertTrue(MessageMind.vouched("Tuma notes za 451", "Bro nitumie notes za 451 nikiwa free"))
+        assertTrue(!MessageMind.vouched("Submit the project report to the lecturer", "Bro nitumie notes za 451 nikiwa free"))
+    }
+
+    @Test
+    fun `the same words are the same line, whatever the emoji or spacing`() {
+        assertTrue(MessageMind.sameWords("Prison Visit 🤝🏾 A day to connect", "prison visit — a day to connect!"))
+        assertTrue(!MessageMind.sameWords("Prison Visit", "Prison Visit on Saturday"))
+        assertTrue(!MessageMind.sameWords("😂😂", "🎉"))
+        assertEquals("request", MessageMind.label("This is a task", MessageMind.ACTS))
+        assertEquals("reply", MessageMind.label("reply", MessageMind.ACTS))
+        assertEquals("feeling", MessageMind.label("a greeting", MessageMind.ACTS))
     }
 
     @Test
