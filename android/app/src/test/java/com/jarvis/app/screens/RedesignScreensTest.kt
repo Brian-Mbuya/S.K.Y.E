@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 import com.jarvis.app.ui.safeTop
 import androidx.compose.runtime.Composable
@@ -159,6 +160,51 @@ class RedesignScreensTest {
     @Test
     fun `home full`() = render("redesign-home-full") { Chrome(1) { HomePage(day.copy(question = com.jarvis.app.brain.Questions.Question("learn.band.classday|LATE", "Late nights at home on class days: what is that time usually?", "So offers keep out of it.", com.jarvis.app.brain.Questions.Kind.ONE, listOf("Gaming", "Studying", "Resting"))), emptyList(), forNow, actions, onAnswer = {}, onJarvis = {}, onOpenSettings = {}) } }
 
+    /** HOME with COSC 428 off today (roadmap M2): struck through under the ring, with Undo. */
+    @Test
+    fun `home cancelled`() =
+        render("redesign-home-cancelled") {
+            Chrome(1) { HomePage(day.copy(nextUp = day.nextUp?.copy(label = "NEXT", title = "COSC 435", meta = "BSL303", whenText = "13:00–16:00", live = false), ring = com.jarvis.app.ui.Ring(0.2f, "in 33", "MIN"), cancelledToday = listOf(com.jarvis.app.ui.Cancelled("COSC 428", "10:00", 5, true))), emptyList(), emptyList(), actions, onAnswer = {}, onJarvis = {}, onOpenSettings = {}) }
+        }
+
+    /** The same HOME with his font size at 1.15 (the canvas's "Done when"): nothing may cross a rail. */
+    @Test
+    fun `home large text`() = render("redesign-home-115") { Large { Chrome(1) { HomePage(day, emptyList(), emptyList(), actions, onAnswer = {}, onJarvis = {}, onOpenSettings = {}) } } }
+
+    /** A 600-character NEEDS YOU item (the canvas's "Done when"): a clean card on HOME and a sheet that scrolls. */
+    private val longItem by lazy {
+        com.jarvis.app.ui.NeedEntry(
+            com.jarvis.app.ui.NeedsYouItem.of(
+                "money", com.jarvis.app.ui.NeedsYouItem.Kind.ALERT, "You're KSh 834 over this week's budget",
+                "At your usual KSh 485 a day, the 569 on M-Pesa covers Thursday and leaves about KSh 84 for Friday. ".repeat(6).trim(),
+                chips = listOf("SPENT 2,334", "BUDGET 1,500", "M-PESA 569"),
+                actions = listOf(com.jarvis.app.ui.NeedAction("later", "Tonight"), com.jarvis.app.ui.NeedAction("set", "Set limits", primary = true)),
+                source = "SKYE · MONEY", time = "12:20", suggested = listOf("Set Thursday's limit to KSh 300", "Keep KSh 150 aside for Friday morning"),
+            ),
+            onAction = {},
+        )
+    }
+
+    @Test
+    fun `needs you card`() =
+        render("redesign-needs-card") {
+            Chrome(1) { Column(Modifier.padding(horizontal = com.jarvis.app.ui.SafeArea.Side)) { com.jarvis.app.ui.NeedsYouCard(longItem) {} } }
+        }
+
+    @Test
+    fun `needs you sheet`() =
+        render("redesign-needs-sheet") {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(Hud.Ground), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+                Column(Modifier.background(androidx.compose.ui.graphics.Color(0xFF14100C))) { com.jarvis.app.ui.NeedsYouSheetContent(longItem) {} }
+            }
+        }
+
+    @Composable
+    private fun Large(content: @Composable () -> Unit) {
+        val d = androidx.compose.ui.platform.LocalDensity.current
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, 1.15f)) { content() }
+    }
+
     @Test
     fun `body`() = render("redesign-body") { Chrome(0) { HomeContent(day, emptyList(), HomeActions(), translucent = true, page = JarvisPage.BODY) } }
 
@@ -166,7 +212,6 @@ class RedesignScreensTest {
 
     private val schedule =
         listOf(
-            com.jarvis.app.ui.Row("c1", "10:00", "COSC 428", "SRP B01C · until 13:00", "", true, at(10), live = true, classId = "class:COSC 428:x", end = at(13)),
             com.jarvis.app.ui.Row("c2", "13:00", "COSC 435", "BSL303 · until 16:00", "leave by 12:45", true, at(13), classId = "class:COSC 435:x", end = at(16)),
             com.jarvis.app.ui.Row("c3", "16:00", "COSC 464", "SRP B01A · until 19:00", "", true, at(16), classId = "class:COSC 464:x", end = at(19)),
             com.jarvis.app.ui.Row("e1", "19:00", "Fellowship", "BSR 302 · until 21:00", "", true, at(19), end = at(21)),
@@ -180,7 +225,8 @@ class RedesignScreensTest {
         day.copy(
             kicker = "WED 14 OCT · HILLSIDE · STUDYING",
             today = schedule,
-            coursework = listOf(com.jarvis.app.ui.Row("cw1", "", "COSC 434 CAT", "", "", false, null, taskId = "cw1", coursework = true)),
+            coursework = listOf(com.jarvis.app.ui.Row("cw1", "", "COSC 435 CAT/test Monday", "", "", false, null, taskId = "cw1", coursework = true, inferred = java.time.LocalDate.of(2026, 10, 26) to "Monday")),
+            cancelledToday = listOf(com.jarvis.app.ui.Cancelled("COSC 428", "10:00", 5, false, "13:00", "SRP B01C")),
             money =
                 com.jarvis.app.sensors.MoneySummary(
                     com.jarvis.app.sensors.Position(119.0, null, 0.0, null),
@@ -191,9 +237,9 @@ class RedesignScreensTest {
                 ),
             weekClasses =
                 listOf(
-                    com.jarvis.app.ui.WeekClassDay("TODAY · WED 14", true, listOf(com.jarvis.app.ui.WeekClass("10:00", "COSC 428", "SRP B01C", 0, 0), com.jarvis.app.ui.WeekClass("13:00", "COSC 435", "BSL303", 3, 3), com.jarvis.app.ui.WeekClass("16:00", "COSC 464", "SRP B01A", 2, 2))),
+                    com.jarvis.app.ui.WeekClassDay("TODAY · WED 14", true, listOf(com.jarvis.app.ui.WeekClass("10:00", "COSC 428", "SRP B01C", 0, 0, status = "CANCELLED"), com.jarvis.app.ui.WeekClass("13:00", "COSC 435", "BSL303", 3, 3, status = "NEXT"), com.jarvis.app.ui.WeekClass("16:00", "COSC 464", "SRP B01A", 2, 2, status = "LATER"))),
                     com.jarvis.app.ui.WeekClassDay("THU 15", false, emptyList(), "No classes"),
-                    com.jarvis.app.ui.WeekClassDay("FRI 16", false, listOf(com.jarvis.app.ui.WeekClass("07:00", "COSC 451", "BSL303", 0, 1))),
+                    com.jarvis.app.ui.WeekClassDay("FRI 16", false, listOf(com.jarvis.app.ui.WeekClass("07:00", "COSC 451", "BSL303", 0, 1, status = "EARLY"))),
                     com.jarvis.app.ui.WeekClassDay("SAT 17", false, emptyList(), "No classes"),
                 ),
         )
@@ -203,4 +249,10 @@ class RedesignScreensTest {
 
     @Test
     fun `week`() = render("redesign-week") { Chrome(3) { HomeContent(week, emptyList(), HomeActions(), translucent = true, page = JarvisPage.WEEK) } }
+
+    @Test
+    fun `today large text`() = render("redesign-today-115") { Large { Chrome(2) { HomeContent(week, emptyList(), HomeActions(), translucent = true, page = JarvisPage.TODAY) } } }
+
+    @Test
+    fun `week large text`() = render("redesign-week-115") { Large { Chrome(3) { HomeContent(week, emptyList(), HomeActions(), translucent = true, page = JarvisPage.WEEK) } } }
 }

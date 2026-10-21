@@ -188,7 +188,8 @@ object AppCatalog {
     }
 
     /** Whether the home screen shows FOR NOW, the apps for this moment. */
-    fun forNow(context: Context): Boolean = prefs(context).getBoolean("for_now", true)
+    // Off unless he turns it on (roadmap M2, the canvas: HOME has no app row; the switch stays under the wallpaper).
+    fun forNow(context: Context): Boolean = prefs(context).getBoolean("for_now", false)
 
     fun setForNow(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean("for_now", on).apply()

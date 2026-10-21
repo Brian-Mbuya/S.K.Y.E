@@ -142,6 +142,17 @@ object CourseworkBook {
     /** A day its own words name ("COSC 435 CAT/test Monday"): said back as a question, never taken as the date (2026-10-20). */
     private val WEEKDAY_SAID = Regex("""\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""")
 
+    /**
+     * A day named in undated coursework ("COSC 435 CAT/test Monday"), worked out in code (the UI brief §4e): the next such
+     * day from [today] (today when it is that day), and the word it came from. Only ever shown to confirm, never assumed.
+     */
+    fun inferredDay(c: Coursework, today: LocalDate): Pair<LocalDate, String>? {
+        if (c.due != null) return null
+        val said = WEEKDAY_SAID.find("${c.title} ${c.brief}".lowercase(Locale.ROOT))?.value ?: return null
+        val dow = java.time.DayOfWeek.valueOf(said.uppercase(Locale.ROOT))
+        return today.with(java.time.temporal.TemporalAdjusters.nextOrSame(dow)) to said.replaceFirstChar { it.uppercase() }
+    }
+
     /** "30 marks · no due date yet" / "due Fri 2 Oct · in 3 days" / "due today 17:00" / "was due Mon". */
     fun meta(c: Coursework, now: LocalDateTime): String {
         val parts = mutableListOf<String>()
@@ -152,7 +163,7 @@ object CourseworkBook {
     }
 
     fun dueText(c: Coursework, now: LocalDateTime): String {
-        val due = c.due ?: return WEEKDAY_SAID.find(c.title.lowercase(java.util.Locale.ROOT))?.let { "${it.value.replaceFirstChar { ch -> ch.uppercase() }}? said in it · hold to set the date" } ?: "no due date yet"
+        val due = c.due ?: return if (WEEKDAY_SAID.containsMatchIn("${c.title} ${c.brief}".lowercase(Locale.ROOT))) "" else "no due date yet"
         val days = ChronoUnit.DAYS.between(now.toLocalDate(), due.toLocalDate())
         val clock = if (due.toLocalTime() == LocalTime.of(23, 59)) "" else " " + "%02d:%02d".format(due.hour, due.minute)
         val day = due.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)

@@ -91,6 +91,17 @@ class SimReceiver : BroadcastReceiver() {
                             Log.i(TAG, "read → ${line?.id ?: "no line waiting"}: $read · ${line?.let { app.container.messages.byId(it.id)?.kind }}")
                         }
                     }
+                    "slot" -> {
+                        // A class in the timetable, kept on this copy only (roadmap M2's robot: a day to cancel and undo).
+                        //   --es code "COSC 428" --ei weekday 3 --es start 10:00 --es end 13:00 --es venue "SRP B01C"
+                        val code = intent.getStringExtra("code") ?: return@launch
+                        val weekday = intent.getIntExtra("weekday", -1).takeIf { it in 0..6 } ?: return@launch
+                        val start = intent.getStringExtra("start") ?: return@launch
+                        val end = intent.getStringExtra("end") ?: return@launch
+                        val slot = com.jarvis.app.data.local.CachedSlot("sim:$code:$weekday", "sim:$code", code, code, weekday, start, end, intent.getStringExtra("venue"), java.time.ZoneId.systemDefault().id)
+                        app.container.database.academicDao().putSlots(listOf(slot))
+                        Log.i(TAG, "slot $code day $weekday $start–$end")
+                    }
                     "mpesa" -> {
                         // An M-Pesa message through the listener's own path: parse, merge by code.
                         val text = intent.getStringExtra("text") ?: return@launch

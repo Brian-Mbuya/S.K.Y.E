@@ -367,6 +367,8 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 reply = { p, text -> vm.reply(p, text) },
                 drop = { r -> vm.drop(r, hold) },
                 label = { h, outcome, correct -> vm.label(h, outcome, correct) },
+                undo = { id, title -> vm.undoChange(id, title) },
+                confirmDue = { row, date -> vm.setCourseworkDue(row, date) },
             ),
         page = page,
     )
@@ -402,6 +404,10 @@ class HomeActions(
     val drop: (Row) -> Unit = {},
     /** His answer on a line Skye read (roadmap M1): right / wrong / not useful, and the kind it really was. */
     val label: (Heard, String, String?) -> Unit = { _, _, _ -> },
+    /** Undo on a class that is off (roadmap M2): its change id and its name. */
+    val undo: (Long, String) -> Unit = { _, _ -> },
+    /** Confirm on coursework's worked-out date (roadmap M2): that date becomes its due date. */
+    val confirmDue: (Row, java.time.LocalDate) -> Unit = { _, _ -> },
 )
 
 /** The home screen as a picture of [state]: no view model, no services — the same UI the launcher shows. */

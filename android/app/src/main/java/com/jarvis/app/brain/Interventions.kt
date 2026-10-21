@@ -247,8 +247,10 @@ object InterventionEngine {
                 make(event.state, 5, Urgency.NONE, "At destination", "${event.code} at $at, $where.", emptyList())
             ClassState.IN_CLASS ->
                 make(event.state, 5, Urgency.NONE, "In ${event.code}", "Until ${event.end.format(CLOCK)}, $where.", emptyList(), outcome = "in_class")
+            // Running and he is not there: asked, never assumed (roadmap M2, the canvas: "Is COSC 428 on today?"). Off
+            // makes it his own cancellation (Undo-able); Skip is his skip. Quiet: a card under NEEDS YOU, no push.
             ClassState.MISSED ->
-                make(event.state, 5, Urgency.LOW, "Missed ${event.code}", "It started at $at at $where.", emptyList(), outcome = "missed")
+                make(event.state, 5, Urgency.LOW, "Is ${event.code} on today?", "It started at $at at $where and you're not there. Skye won't guess.", listOf(InterventionAction.SKIP, InterventionAction.CLASS_OFF), outcome = "missed")
             ClassState.SKIPPED ->
                 make(event.state, 5, Urgency.NONE, "Skipped ${event.code}", "You said so.", emptyList(), outcome = "skipped")
             ClassState.DONE ->

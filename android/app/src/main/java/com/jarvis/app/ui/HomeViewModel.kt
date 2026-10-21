@@ -88,12 +88,14 @@ data class Row(
     val where: String = "",
     /** When it ends, for TODAY's day strip (the redesign, 2026-10-14). */
     val end: ZonedDateTime? = null,
+    /** Coursework with no date but a day named in it ("Monday"): that day worked out in code, and the word, to confirm (roadmap M2). */
+    val inferred: Pair<java.time.LocalDate, String>? = null,
 )
 
 /** WEEK's classes (the redesign, 2026-10-14): a day of them, and each class with how often he made that unit. */
 data class WeekClassDay(val label: String, val today: Boolean, val classes: List<WeekClass>, val note: String = "")
 
-data class WeekClass(val time: String, val unit: String, val venue: String, val went: Int, val of: Int, val clash: Boolean = false)
+data class WeekClass(val time: String, val unit: String, val venue: String, val went: Int, val of: Int, val clash: Boolean = false, val status: String = "")
 
 /**
  * One message Jarvis read, as the HEARD section shows it. HEARD is the log, not a second
@@ -167,6 +169,9 @@ data class Alert(
         get() = intervention && action == Intervention.TYPE_CHANGE && urgency >= Urgency.HIGH
 }
 
+/** A class or event that is off today: what, when it would have been, and the accepted change Undo takes back. */
+data class Cancelled(val title: String, val time: String, val changeId: Long, val byHim: Boolean, val end: String = "", val venue: String = "")
+
 /** A Wi-Fi the phone has dwelt on, waiting for one tap to be a place. */
 data class NewPlace(val ssid: String, val minutes: Long, val hasFix: Boolean)
 
@@ -229,6 +234,8 @@ data class HomeUiState(
     val watch: WatchTile = WatchTile(),
     val placeTile: PlaceTile = PlaceTile(),
     val ring: Ring? = null,
+    /** Today's classes and events that are off, each with the change Undo takes back (roadmap M2). */
+    val cancelledToday: List<Cancelled> = emptyList(),
     /** What the watchdog could not fix by itself, as (check, what is wrong) — for the SYSTEMS card. */
     val health: List<Pair<String, String>> = emptyList(),
     /** Sunday evening: the week just gone, as one line and the review under it ([com.jarvis.app.brain.WeeklyReview]). */
@@ -307,6 +314,14 @@ data class Body(
     val sky: String = "",
     /** What the sky is doing now, for the icon (2026-10-15, Brian: "make it actually show what's happening"). */
     val skyKind: String = "",
+    /** How old the pulse is, in minutes (the UI brief §4b: "now" only under 10); null with no reading today. */
+    val heartMinutes: Long? = null,
+    /** With no pulse today: the last one there was, "Last 89 bpm · 10h ago". */
+    val lastPulse: String = "",
+    /** Steps the watch counted today: 0 or null with steps from the phone alone says "phone only". */
+    val watchSteps: Int? = null,
+    /** When the watch last sent anything, in minutes, for BODY's header ("SYNCED 5M"). */
+    val watchSyncedMinutes: Long? = null,
     /** The chance of rain today, when it is worth a drop on the icon. */
     val rainToday: Int? = null,
 )
@@ -525,9 +540,14 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val logged = runCatching { com.jarvis.app.sensors.BodyLog.pulse(container.appContext, ctx.now.toLocalDate()) }.getOrDefault(emptyList())
         val fromLog = logged.lastOrNull()?.let { (minute, bpm) -> ctx.now.toLocalDate().atStartOfDay(ctx.now.zone).plusMinutes(minute.toLong()).toInstant().toEpochMilli() to bpm }
         val live = ctx.watch.heartRateAt?.let { at -> ctx.watch.heartRate?.let { at to it } }
-        val pulse = listOfNotNull(live, fromLog).maxByOrNull { it.first }
+        val dayStart = ctx.now.toLocalDate().atStartOfDay(ctx.now.zone).toInstant().toEpochMilli()
+        val newest = listOfNotNull(live, fromLog).maxByOrNull { it.first }
+        // Only today's pulse is today's (the UI brief §4b): an older one is "the last there was", never "now".
+        val pulse = newest?.takeIf { it.first >= dayStart }
         val hrAt = pulse?.first
         val nowMs = ctx.now.toInstant().toEpochMilli()
+        val before = newest?.takeIf { it.first < dayStart } ?: runCatching { com.jarvis.app.sensors.BodyLog.pulse(container.appContext, ctx.now.toLocalDate().minusDays(1)) }.getOrDefault(emptyList()).lastOrNull()?.let { (minute, bpm) -> ctx.now.toLocalDate().minusDays(1).atStartOfDay(ctx.now.zone).plusMinutes(minute.toLong()).toInstant().toEpochMilli() to bpm }
+        fun ago(at: Long): String = ((nowMs - at) / 60_000L).let { m -> if (m < 60) "${m}m ago" else "${m / 60}h ago" }
         val sleep = ctx.routineToday.firstOrNull { it.key == "sleep" }
         return Body(
             steps = ctx.watch.stepsToday,
@@ -552,6 +572,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             temp = weather?.nowC?.let { "${it.toInt()}°" }.orEmpty(),
             sky = listOfNotNull(weather?.now, weather?.rainNext3h?.takeIf { it >= 30 }?.let { "rain $it% · 3 h" }).joinToString(" · "),
             skyKind = com.jarvis.app.ai.WeatherBook.kind(weather?.now),
+            heartMinutes = hrAt?.let { (nowMs - it) / 60_000L },
+            lastPulse = if (pulse == null) before?.let { (at, bpm) -> "Last $bpm bpm · ${ago(at)}" }.orEmpty() else "",
+            watchSteps = ctx.bodySteps?.watch,
+            watchSyncedMinutes = listOfNotNull(ctx.watch.lastSeenAt, hrAt).maxOrNull()?.let { (nowMs - it) / 60_000L },
             rainToday = listOfNotNull(weather?.rainToday, weather?.rainNext3h).maxOrNull()?.takeIf { it >= 40 },
             tonight = sleep?.let { s -> s.start.format(DateTimeFormatter.ofPattern("HH:mm")) + (s.end?.let { " → " + it.format(DateTimeFormatter.ofPattern("HH:mm")) } ?: "") }.orEmpty(),
             watchLinked = container.watch.linked,
@@ -697,6 +721,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 knownPlaces = (com.jarvis.app.brain.Errands.CATEGORIES.toList() + ownPlaces).distinct(),
                 costs = costs(ctx),
                 ring = ring(ctx, commitments),
+                cancelledToday = cancelledToday(ctx),
                 health = health,
                 week =
                     ctx.lastWeek
@@ -828,14 +853,26 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val today = ctx.now.toLocalDate()
         val saturday = today.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SATURDAY))
         val clock = DateTimeFormatter.ofPattern("HH:mm")
+        // The one class that is NEXT, across the week: the first that has not started.
+        val next =
+            generateSequence(today) { it.plusDays(1) }.takeWhile { !it.isAfter(saturday) }
+                .flatMap { d -> runCatching { com.jarvis.app.brain.ScheduleEngine.today(com.jarvis.app.brain.ClassChanges.apply(ctx.slots, d, ctx.changes), d.atTime(12, 0).atZone(ctx.now.zone)) }.getOrDefault(emptyList()).asSequence() }
+                .firstOrNull { !it.optional && it.start.isAfter(ctx.now) }
         return generateSequence(today) { it.plusDays(1) }.takeWhile { !it.isAfter(saturday) }.map { day ->
             val noon = day.atTime(12, 0).atZone(ctx.now.zone)
-            val planned = runCatching { com.jarvis.app.brain.ScheduleEngine.today(com.jarvis.app.brain.ClassChanges.apply(ctx.slots, day, ctx.changes), noon) }.getOrDefault(emptyList())
-            val classes =
-                planned.map { s ->
-                    val (went, of) = ctx.attendanceByUnit[s.code] ?: (0 to 0)
-                    WeekClass(s.start.format(clock), s.code, s.venue.orEmpty(), went, of, clash = planned.any { o -> o !== s && o.start.isBefore(s.end) && s.start.isBefore(o.end) })
+            val resolved = runCatching { com.jarvis.app.brain.ClassChanges.resolveDay(ctx.slots, day, ctx.changes) }.getOrDefault(emptyList())
+            val planned = runCatching { com.jarvis.app.brain.ScheduleEngine.today(resolved.filterNot { it.cancelled }.map { it.slot }, noon) }.getOrDefault(emptyList())
+            val off =
+                resolved.filter { it.cancelled && !it.slot.id.startsWith("event:") }.map { r ->
+                    WeekClass(r.slot.startTime.take(5), r.slot.courseCode, r.slot.venue.orEmpty(), 0, 0, status = "CANCELLED")
                 }
+            val classes =
+                (
+                    planned.map { s ->
+                        val (went, of) = ctx.attendanceByUnit[s.code] ?: (0 to 0)
+                        WeekClass(s.start.format(clock), s.code, s.venue.orEmpty(), went, of, clash = planned.any { o -> o !== s && o.start.isBefore(s.end) && s.start.isBefore(o.end) }, status = weekStatus(ctx, s, next))
+                    } + off
+                ).sortedBy { it.time }
             val label =
                 when (day) {
                     today -> "TODAY · " + day.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).uppercase() + " " + day.dayOfMonth
@@ -843,6 +880,26 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 }
             WeekClassDay(label, day == today, classes, if (classes.isEmpty()) "No classes" else "")
         }.toList()
+    }
+
+    /**
+     * A class's word on WEEK (the canvas): WENT / MISSED / SKIPPED once it is over, as the day's log says; NEXT for the
+     * one class that is next; EARLY for a start before 08:00; LATER for the rest of today; nothing for a later day.
+     */
+    private fun weekStatus(ctx: JarvisContext, s: com.jarvis.app.brain.ScheduleEngine.Slot, next: com.jarvis.app.brain.ScheduleEngine.Slot?): String {
+        val id = "class:${s.code}:${s.start.toLocalDate()}"
+        val outcomes = eventsToday.filter { it.type == EventType.CLASS_STATE && it.refId == id }.mapNotNull { it.outcome }.toSet()
+        return when {
+            s.optional -> ""
+            "in_class" in outcomes || "completed" in outcomes -> "WENT"
+            "skipped" in outcomes -> "SKIPPED"
+            "missed" in outcomes -> "MISSED"
+            next != null && s.code == next.code && s.start == next.start -> "NEXT"
+            !s.start.isAfter(ctx.now) && s.end.isAfter(ctx.now) -> "NOW"
+            s.start.toLocalTime().isBefore(java.time.LocalTime.of(8, 0)) -> "EARLY"
+            s.start.toLocalDate() == ctx.now.toLocalDate() && s.start.isAfter(ctx.now) -> "LATER"
+            else -> ""
+        }
     }
 
     /**
@@ -906,6 +963,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 at = due?.atZone(ctx.now.zone),
                 taskId = c.taskId,
                 coursework = true,
+                inferred = if (due == null && c.taskId != null) com.jarvis.app.brain.CourseworkBook.inferredDay(c, ctx.now.toLocalDate()) else null,
             )
         }
     }
@@ -1077,6 +1135,27 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             }
     }
 
+    /** Today's classes and events that are off ([com.jarvis.app.brain.ClassChanges.resolveDay]), earliest first. */
+    private fun cancelledToday(ctx: JarvisContext): List<Cancelled> =
+        runCatching { com.jarvis.app.brain.ClassChanges.resolveDay(ctx.slots, ctx.now.toLocalDate(), ctx.changes) }
+            .getOrDefault(emptyList())
+            .filter { it.cancelled && it.changeId != null }
+            .map { Cancelled(it.slot.courseCode, it.slot.startTime.take(5), it.changeId!!, it.source == "You", it.slot.endTime.take(5), it.slot.venue.orEmpty()) }
+
+    /**
+     * Undo on a class or event that is off (roadmap M2): the change is taken back, and the ring, TODAY, WEEK and the
+     * alarms read the timetable again at once (the worker re-arms what it rings).
+     */
+    fun undoChange(changeId: Long, title: String) {
+        _state.value = _state.value.copy(cancelledToday = _state.value.cancelledToday.filterNot { it.changeId == changeId }, toast = "$title is back on.")
+        viewModelScope.launch {
+            val undone = runCatching { com.jarvis.app.brain.ClassChangeIntake.undo(container.database, changeId, System.currentTimeMillis()) }.getOrDefault(false)
+            if (!undone) _state.value = _state.value.copy(toast = "$title was already on.")
+            SensorWorker.enqueue(container.appContext)
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
     /**
      * The NOW ring: in a class, how much of it is gone; before the next thing
      * (within three hours), how much of the wait is gone — and the minutes left.
@@ -1225,6 +1304,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     fun answer(alert: Alert, action: InterventionAction) {
         if (alert.id.startsWith("doubt:")) return answerDoubt(alert, action)
         if (alert.id.startsWith("holiday:")) return answerHoliday(alert, action)
+        if (alert.id.startsWith("class:") && action == InterventionAction.CLASS_OFF) return classOff(alert)
         dismissed = dismissed + alert.id
         DismissedBook.add(container.appContext, alert.id)
         answered = answered + (alert.id to action.response)
@@ -1240,6 +1320,18 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         })
         viewModelScope.launch {
             runCatching { InterventionReceiver.respond(container.appContext as com.jarvis.app.JarvisApp, alert.id, action.response) }
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /** "No class" on "Is COSC 428 on today?" (roadmap M2): his own cancellation, shown struck through with Undo. */
+    private fun classOff(alert: Alert) {
+        val unit = alert.id.removePrefix("class:").substringBefore(':')
+        dismissed = dismissed + alert.id
+        DismissedBook.add(container.appContext, alert.id)
+        _state.value = _state.value.copy(alerts = _state.value.alerts.filterNot { it.id == alert.id }, toast = "$unit is off today. Undo is under the ring.")
+        viewModelScope.launch {
+            runCatching { InterventionReceiver.respond(container.appContext as com.jarvis.app.JarvisApp, alert.id, InterventionAction.CLASS_OFF.response) }
             readAndRender(ZonedDateTime.now())
         }
     }
