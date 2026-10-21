@@ -143,6 +143,36 @@ class DeviceBrainTest {
         score.misses.forEach { Log.i("JarvisActs", "  miss $it") }
     }
 
+    /**
+     * Eval set v2 (R0, 2026-10-21): golden + acts + pack + v2 (270 lines). One JSON line per reading goes to
+     * files/evals/v2-<tag>.jsonl in the app's external storage, and lines already there are skipped, so a run
+     * the memory manager kills is resumed by running it again. Scored on the Dell: `python -m evals.messages.v2 score`.
+     * `-e tag gemma` names the file.
+     */
+    @Test
+    fun v2Set(): Unit = runBlocking {
+        val model = app.container.brainModel
+        assumeTrue("no model on the phone", model.present)
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val cases = listOf("golden.jsonl", "acts.jsonl", "pack.jsonl", "v2.jsonl").flatMap { GoldenSet.parse(assets.open(it).bufferedReader().readText()) }
+        val slots = GoldenSet.slots(assets.open("timetable.json").bufferedReader().readText())
+        val zone = java.time.ZoneId.of("Africa/Nairobi")
+        val tag = InstrumentationRegistry.getArguments().getString("tag") ?: "model"
+        val out = java.io.File(app.getExternalFilesDir("evals"), "v2-$tag.jsonl")
+        val done = if (out.exists()) out.readLines().mapNotNull { runCatching { org.json.JSONObject(it).getString("id") }.getOrNull() }.toSet() else emptySet()
+        for (c in cases) {
+            if (c.id in done) continue
+            val t = System.currentTimeMillis()
+            val r = runCatching { MessageMind.read(model, c.heard(), null, slots, zone) }.getOrNull()
+            val ms = System.currentTimeMillis() - t
+            val o = org.json.JSONObject().put("id", c.id).put("ms", ms).put("confidence", r?.confidence ?: 0.0)
+            listOf("kind" to r?.kind, "unit" to r?.unit, "date" to r?.date, "time" to r?.time, "venue" to r?.venue).forEach { (k, v) -> o.put(k, v ?: org.json.JSONObject.NULL) }
+            out.appendText(o.toString() + "\n")
+            Log.i("JarvisV2", "${c.id} ${r?.kind} (${r?.confidence}) ${ms}ms")
+        }
+        Log.i("JarvisV2", "done: ${cases.size} lines in ${out.path} on ${model.backend} from ${model.loadedFile}")
+    }
+
     /** Where the time goes on his phone: threads, and a short prompt against a long one. */
     /** Typed lines (2026-10-20): what the phone's model says each is, against shared/evals/messages/bar.jsonl. */
     @Test

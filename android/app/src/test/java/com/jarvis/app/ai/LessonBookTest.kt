@@ -33,6 +33,16 @@ class LessonBookTest {
     }
 
     @Test
+    fun `the same line's lesson is used only within what the rules allow it`() {
+        // R0 (2026-10-21): "event" for a line whose shape allows only task/ask/fyi would step past the rules.
+        assertNull(MessageMind.sameLesson(taught, "Hackathon briefing at the main hall, 4pm today!", listOf("ask", "fyi")))
+        assertEquals("a", MessageMind.sameLesson(taught, "Hackathon briefing at the main hall, 4pm today!", listOf("event", "fyi"))?.lineId)
+        // A kind is allowed when its act is: "ask" stands for the act "question".
+        assertEquals("b", MessageMind.sameLesson(taught, "Kindly confirm attendance for Saturday's cleanup", MessageMind.ACTS)?.lineId)
+        assertNull(MessageMind.sameLesson(taught, "Kindly confirm attendance for Saturday's cleanup", listOf("noise")))
+    }
+
+    @Test
     fun `a kind only the Dell gives is never used on the phone`() {
         assertNull(LessonBook.same(taught, "Group meeting moved to Thursday"))
         assertTrue(LessonBook.nearest(taught, "Group meeting moved to Thursday", MessageMind.LABELS).isEmpty())

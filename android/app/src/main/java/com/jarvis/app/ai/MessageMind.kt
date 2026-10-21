@@ -129,7 +129,9 @@ object MessageMind {
         val choice = candidates(m, slots)
         if (choice.size == 1) return reading(choice.single(), m, slots, zone)
         // The same line again (a repost, a forward): the teacher's answer, prepared, no model.
-        LessonBook.same(lessons, m.text)?.let { return reading(it.kind, m, slots, zone) }
+        // Only within what the rules allow this line (R0, 2026-10-21): a lesson's kind outside the narrowed choice
+        // ("task" for a line whose shape allows only event or fyi) would step past the rules.
+        sameLesson(lessons, m.text, choice)?.let { return reading(it.kind, m, slots, zone) }
         // The teacher's lessons are kinds; asked for acts, they are shown as the act each kind comes from.
         val taught = LessonBook.nearest(lessons, m.text, choice + choice.mapNotNull { a -> ACT_OF.entries.firstOrNull { it.value == a }?.key })
             .map { if (it.kind in choice) it else it.copy(kind = ACT_OF[it.kind] ?: it.kind) }
@@ -146,6 +148,10 @@ object MessageMind {
             else null
         return reading(label, m, slots, zone, title)
     }
+
+    /** The teacher's answer for the same line, when its kind is one [choice] allows (as itself, or as its act). */
+    fun sameLesson(lessons: List<LessonBook.Lesson>, text: String, choice: List<String>): LessonBook.Lesson? =
+        LessonBook.same(lessons, text)?.takeIf { it.kind in choice || ACT_OF[it.kind] in choice }
 
     private fun forHim(m: HeardMessage): Boolean = MessageReader.addressesHim(m.text, MessageIntake.HIS_NAMES) || !m.group
 
