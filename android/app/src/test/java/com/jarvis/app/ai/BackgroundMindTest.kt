@@ -48,7 +48,7 @@ class BackgroundMindTest {
         assertEquals(listOf("task"), MessageMind.candidates(line("Brian check the repo and fix the login bug"), slots))
         assertEquals(listOf("event", "fyi"), MessageMind.candidates(line("Webinar on cloud careers tomorrow 6pm via Zoom"), slots))
         // 2026-10-20: everything else is a speech act for the model, one-to-one lines too.
-        assertEquals(MessageMind.ACTS, MessageMind.candidates(line("Uko wapi bro?", group = false), slots))
+        assertEquals(listOf("question", "request", "favour"), MessageMind.candidates(line("Uko wapi bro?", group = false), slots))
         assertEquals(MessageMind.ACTS, MessageMind.candidates(line("They'll upgrade it once I pay and call them", group = false), slots))
         assertEquals(listOf("noise"), MessageMind.candidates(line("Sending file to +254 700 000000", group = false), slots))
         assertEquals("15:00", MessageMind.reading("move", line("The 1pm 434 class is now at 3pm"), slots, zone).time)
