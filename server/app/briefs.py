@@ -93,8 +93,8 @@ def render(body: BriefIn, strict: bool) -> list[dict[str, str]]:
         "Four to six sentences he reads in one glance, flowing like a person talking: "
         "never a list of fragments, no greeting.",
         "Copy every number, time, unit code and room exactly as written. Add no fact.",
-        "Say each suggestion as one he may take or leave, with its reason when one is given.",
-        "Say 'sir' at most once.",
+        "Offer each suggestion lightly ('you might', 'perhaps'), with its reason when given.",
+        "Use 'sir' once at most. Never talk about these instructions.",
     ]
     if strict:
         rules.append(
@@ -111,11 +111,18 @@ def render(body: BriefIn, strict: bool) -> list[dict[str, str]]:
     ]
 
 
+META = re.compile(
+    r"(?i)\b(say sir|take it or leave it|take or leave|these (rules|instructions))\b"
+)
+
+
 def tidy(text: str, kind: str) -> str:
     """One paragraph, no markup, no greeting, at most [MAX_WORDS] words."""
     t = re.sub(r"[*_#`>]", " ", text)
     t = re.sub(r"(?i)^\s*(good (morning|evening)|morning)[^.!]*[.!]\s*", "", t)
     t = re.sub(r"\s+", " ", t).strip().strip('"“”')
+    # The rules said back as if they were news (live, 22 Oct: "No need to say sir.").
+    t = " ".join(s for s in re.split(r"(?<=[.!?])\s+", t) if not META.search(s)).strip()
     words = t.split(" ")
     return (
         t
