@@ -97,7 +97,7 @@ object BriefWriter {
     /**
      * The P4 writes the morning brief (2026-10-22, Brian: "make the p4 create the briefs each morning since it sounds
      * more better"): the day's facts and [advice] go to the Dell, which writes them as J.A.R.V.I.S. and vouches for every
-     * number (`POST /briefs/write`). True when it did; false leaves the morning to Gemma, then the template.
+     * number (`POST /learning/brief`). True when it did; false leaves the morning to Gemma, then the template.
      */
     suspend fun writeOnDell(app: JarvisApp, ctx: JarvisContext): Boolean {
         val day = ctx.now.toLocalDate()

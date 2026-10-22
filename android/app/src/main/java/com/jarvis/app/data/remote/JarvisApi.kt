@@ -217,7 +217,7 @@ interface JarvisApi {
     suspend fun worldNews(@Header("Authorization") auth: String): WorldNewsOut
 
     /** The P4's words for a morning or weekly brief, vouched for on the Dell (2026-10-22); null text when it won't. */
-    @POST("briefs/write")
+    @POST("learning/brief")
     suspend fun writeBrief(
         @Header("Authorization") auth: String,
         @Body body: BriefIn,
