@@ -195,12 +195,12 @@ def taps(p: Phone, change: bool) -> None:
         p.crashed(f"page {name}")
 
     page_check("HOME", r"NEEDS YOU|FOR NOW|NOW|NEXT UP|NOTHING ON")
-    p.shell("input swipe 100 1200 900 1200 300")
+    p.shell("input swipe 100 450 900 450 300")
     page_check("BODY", r"LAST NIGHT|PULSE|BODY")
     home(p)
-    p.shell("input swipe 900 1200 100 1200 300")
+    p.shell("input swipe 900 450 100 450 300")
     page_check("TODAY", r"TODAY")
-    p.shell("input swipe 900 1200 100 1200 300")
+    p.shell("input swipe 900 450 100 450 300")
     page_check("WEEK", r"CLASSES|MONEY|WEEK")
     home(p)
     # Skye's question card: "Later" puts it off a day.
@@ -222,7 +222,7 @@ def taps(p: Phone, change: bool) -> None:
         p.crashed("EDIT under Next up")
     # The JARVIS page's list: tap the checklist task the bar made, rename it, move it to tomorrow, save.
     home(p)
-    p.shell("input swipe 900 1200 100 1200 300")
+    p.shell("input swipe 900 450 100 450 300")
     time.sleep(2.5)
     found = False
     for _ in range(6):
@@ -344,10 +344,10 @@ def run(serial: str, enter_all: bool, only: str | None = None) -> int:
     p.key("KEYCODE_BACK")
     p.key("KEYCODE_BACK")
     taps(p, enter_all)
-    p.shell("input swipe 900 1200 100 1200 300")
+    p.shell("input swipe 900 450 100 450 300")
     time.sleep(2)
     p.crashed("swipe to the JARVIS page")
-    p.shell("input swipe 100 1200 900 1200 300")
+    p.shell("input swipe 100 450 900 450 300")
     time.sleep(1)
     p.shell(f"am start -n {PKG}/.MainActivity")
     time.sleep(4)
