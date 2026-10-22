@@ -121,6 +121,16 @@ class SimReceiver : BroadcastReceiver() {
                             Log.i(TAG, "brief said: " + com.jarvis.app.brain.Briefing.assemble(ctx, com.jarvis.app.ai.BriefWriter.written(app, ctx.now.toLocalDate(), facts) ?: facts))
                         }
                     }
+                    "ask_direct" -> {
+                        // A line answered as the bar answers a question (Direct, with its manners), timed; works locked.
+                        val text = intent.getStringExtra("text") ?: return@launch
+                        app.container.scope.launch {
+                            val t0 = System.currentTimeMillis()
+                            val ctx = app.container.context.build()
+                            val said = runCatching { com.jarvis.app.ai.Direct.answer(app, ctx, text) }.getOrElse { "error: ${it.javaClass.simpleName}" }
+                            Log.i(TAG, "direct “$text” in ${System.currentTimeMillis() - t0} ms → ${said.replace('\n', ' ')}")
+                        }
+                    }
                     "voices" -> {
                         // Every voice the phone's speech engine has, for picking the least robotic one. Silent: lists only.
                         var t: android.speech.tts.TextToSpeech? = null

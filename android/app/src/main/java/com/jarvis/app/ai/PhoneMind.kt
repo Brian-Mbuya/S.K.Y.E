@@ -96,7 +96,7 @@ class PhoneMind(private val app: JarvisApp) : ReasoningProvider {
         val PERSONAL_DAY = Regex("""(?i)\b(my|our)\s+(groups?|class(?:es)?|chats?|day|messages?|whatsapp)\b|\b(groups?|whatsapp|chat)\b""")
 
         /** "what's new in my groups", "summarise my messages", "anything important on WhatsApp". */
-        val DIGEST = Regex("""\b(what'?s new|summar|catch me up|anything important|important messages|what did i miss|missed)\b.*\b(message|messages|group|groups|whatsapp|chats?|texts?)\b|\b(messages|groups|chats)\b.*\b(today|summar|important|new)\b""")
+        val DIGEST = Regex("""\b(what'?s new|summar|catch me up|anything important|important messages|what did i miss|missed)\b.*\b(message|messages|group|groups|whatsapp|chats?|texts?)\b|\b(messages|groups|chats)\b.*\b(today|summar|important|new)\b|^what did (?:the |my )?(?:group|groups|class|guys|everyone|they) say\b|^any (?:news|updates?) (?:from|in) (?:the |my )?(?:group|groups|class)\b|^what did i miss\b""")
 
         /** "what did Davis say in the group", "any message from Angie": a search of what he was sent. */
         val MESSAGE_ASK = Regex("""\b(say|said|says|text|texted|message|messages|wrote|posted|sent)\b.*\b(group|chat|whatsapp|me|from|about)\b|\b(message|text|messages)\s+from\b""")

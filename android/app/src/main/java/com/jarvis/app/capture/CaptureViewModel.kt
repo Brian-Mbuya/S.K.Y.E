@@ -127,6 +127,19 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             _state.value = CaptureUiState()
             return
         }
+        // A social line — thanks, how are you, I'm tired, good night — answered at once in J.A.R.V.I.S.'s manner, from his own
+        // day (2026-10-22, the JARVIS bench: "thanks" had been saved as a note, "I'm tired" as a statement).
+        com.jarvis.app.ai.Manner.kind(text)?.let { k ->
+            val said =
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val ctx = container.context.build(ZonedDateTime.now(zone))
+                        com.jarvis.app.ai.Manner.reply(k, ctx, com.jarvis.app.ai.Manner.nextLine(ctx, com.jarvis.app.watch.WatchLine.whatsNext(ctx)))
+                    }.getOrElse { "At your service, sir." }
+                }
+            _state.value = CaptureUiState(asked = text, answer = said)
+            return
+        }
         // What he means, read before anything is saved (2026-10-11, Bar): a greeting, a look-up for
         // Jarvis, where he is, a repeat, his alarm clock — never a task called "hello".
         val ref = dayRef()
