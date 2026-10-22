@@ -99,6 +99,8 @@ fun HomePage(
     onPersonDone: (com.jarvis.app.ui.Person) -> Unit = {},
     /** Undo on a class that is off today (roadmap M2): its change id and its name. */
     onUndo: (Long, String) -> Unit = { _, _ -> },
+    /** The brief's sheet: opened by itself (false), or "Got it" (true). */
+    onBrief: (id: String, read: Boolean) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val waiting = needs(state, systems)
@@ -129,7 +131,7 @@ fun HomePage(
                     }
                 }
             }
-            NeedsYou(state, waiting, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone)
+            NeedsYou(state, waiting, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onBrief)
             Spacer(Modifier.weight(1f))
         }
         ForNow(suggestions, actions)
@@ -290,11 +292,19 @@ private fun NeedsYou(
     onJarvis: (Boolean) -> Unit,
     onOpenPerson: (com.jarvis.app.ui.Person) -> Unit,
     onPersonDone: (com.jarvis.app.ui.Person) -> Unit,
+    onBrief: (String, Boolean) -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val entries = needEntries(state, waiting, context, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone)
+    val entries = briefEntry(state, onBrief) + needEntries(state, waiting, context, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone)
     var open by remember { mutableStateOf<String?>(null) }
     var all by remember { mutableStateOf(false) }
+    // The brief pops up by itself, once (2026-10-22: "find a way to show it like the need you pop up").
+    androidx.compose.runtime.LaunchedEffect(state.brief?.id, state.brief?.popped) {
+        state.brief?.takeIf { !it.popped }?.let { b ->
+            open = "brief:${b.id}"
+            onBrief(b.id, false)
+        }
+    }
     if (entries.isEmpty()) {
         // What Skye noticed but needs nothing for: one quiet line.
         waiting.hunches.firstOrNull()?.let { h -> Text("Noticed: ${h.title}", style = Hud.words(13.sp, Hud.Faint), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 18.dp, start = 4.dp).clickable { onJarvis(false) }) }
@@ -329,6 +339,24 @@ private fun NeedsYou(
             )
         com.jarvis.app.ui.NeedsYouSheet(list) { all = false }
     }
+}
+
+/** The morning or weekly brief as NEEDS YOU's first item: its words in full in the sheet, and "Got it". */
+private fun briefEntry(state: HomeUiState, onBrief: (String, Boolean) -> Unit): List<com.jarvis.app.ui.NeedEntry> {
+    val b = state.brief ?: return emptyList()
+    val by =
+        when (b.by) {
+            "p4" -> "BY THE P4"
+            "gemma" -> "BY GEMMA"
+            else -> "SKYE'S OWN LINES"
+        }
+    val first = b.text.split(Regex("""(?<=[.!?])\s+""")).firstOrNull().orEmpty()
+    return listOf(
+        com.jarvis.app.ui.NeedEntry(
+            com.jarvis.app.ui.NeedsYouItem.of("brief:${b.id}", com.jarvis.app.ui.NeedsYouItem.Kind.SYSTEM, b.title, first, body = b.text, actions = listOf(com.jarvis.app.ui.NeedAction("read", "Got it", primary = true)), priority = 3, source = "SKYE · BRIEF · $by"),
+            onAction = { onBrief(b.id, true) },
+        ),
+    )
 }
 
 /** Every item NEEDS YOU holds, each made into a [com.jarvis.app.ui.NeedsYouItem] with what its answers do. */

@@ -254,6 +254,8 @@ data class HomeUiState(
     val suggestions: List<Row> = emptyList(),
     /** What Skye asks him now, one at a time (Questions, 2026-10-13: "should be asked by Jarvis"). */
     val question: com.jarvis.app.brain.Questions.Question? = null,
+    /** The morning or weekly brief, shown as a sheet that opens by itself once (2026-10-22: "show it like the need you pop up"). */
+    val brief: BriefCard? = null,
     /** "Free till 17:40", while he is in a free stretch. */
     val freeLine: String = "",
     /** The BODY page: the watch and the phone, as numbers. */
@@ -328,6 +330,12 @@ data class Body(
 
 /** The week in one line ("Classes 9/10 · Gym 2/3 · …"), the review a tap under it, and the week ahead. */
 data class WeekCard(val headline: String, val lines: List<String>, val ahead: List<String> = emptyList())
+
+/**
+ * A brief to read (2026-10-22): the morning one from waking till noon, the weekly one from Saturday evening through
+ * Sunday. [by] is who wrote it — "p4", "gemma", or "skye" for the phone's own lines; [popped] once it has opened by itself.
+ */
+data class BriefCard(val id: String, val title: String, val text: String, val by: String, val popped: Boolean)
 
 /**
  * The one screen, rendered from [JarvisContext] (pre-LLM upgrade §1, §7).
@@ -690,6 +698,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                             placeChanges = eventsToday,
                         ) ?: com.jarvis.app.ai.HeadAsks.next(container.appContext, now)
                     }.getOrNull(),
+                brief = runCatching { briefCard(ctx) }.getOrNull(),
                 suggestions = ctx.suggestions.map { s -> Row(id = "suggest:${s.id}", time = s.start.format(DateTimeFormatter.ofPattern("HH:mm")), title = s.title, meta = listOfNotNull(s.place?.lowercase()?.replace('_', ' '), s.why).joinToString(" · "), pill = "suggested", fixed = true, at = s.start, tentative = true) },
                 freeLine = runCatching { com.jarvis.app.brain.DayOptimizer.freeLine(com.jarvis.app.ai.Advisor.freeWindows(ctx), now)?.takeIf { ctx.state != com.jarvis.app.brain.RoutineState.SLEEP_WINDOW } }.getOrNull().orEmpty(),
                 body = body(ctx, weather),
@@ -1715,6 +1724,53 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             EventLog.record(container.database, EventType.RHYTHM_ADJUST, "question:$id", mapOf("answer" to values.joinToString(", ")), outcome = "answered")
             readAndRender(ZonedDateTime.now())
         }
+    }
+
+    private val briefPrefs get() = container.appContext.getSharedPreferences("skye_brief_card", android.content.Context.MODE_PRIVATE)
+
+    /**
+     * The brief for now, or null: the weekly one on Saturday evening and Sunday, else the morning one from when he is up
+     * until noon — the P4's words when it wrote them, Gemma's when it did, the phone's own lines when neither could.
+     * Gone once he says "Got it".
+     */
+    private fun briefCard(ctx: com.jarvis.app.brain.JarvisContext): BriefCard? {
+        val now = ctx.now
+        val awake = ctx.state != com.jarvis.app.brain.RoutineState.SLEEP_WINDOW || ctx.upNow
+        // The robot's test copy may show the morning brief at any hour (debug op brief_show); the release never.
+        val forced = com.jarvis.app.BuildConfig.DEBUG && briefPrefs.getBoolean("force", false)
+        if (!forced && com.jarvis.app.ai.WeeklyBrief.due(now)) {
+            val week = com.jarvis.app.ai.WeeklyBrief.weekOf(now)
+            val facts = com.jarvis.app.ai.WeeklyBrief.facts(ctx)
+            val id = "week:$week"
+            if (facts.isNotEmpty() && !briefPrefs.getBoolean("read:$id", false)) {
+                val written = com.jarvis.app.ai.WeeklyBrief.written(container.appContext, week, facts)
+                return BriefCard(id, "Your week", written ?: facts.joinToString("\n\n"), if (written != null) "p4" else "skye", briefPrefs.getBoolean("popped:$id", false))
+            }
+        }
+        if (!forced && (!awake || now.hour !in 5..11)) return null
+        val day = now.toLocalDate()
+        val id = "morning:$day"
+        if (briefPrefs.getBoolean("read:$id", false)) return null
+        val facts = com.jarvis.app.brain.Briefing.morningBody(ctx)
+        val by = com.jarvis.app.ai.BriefWriter.by(container.appContext, day, facts)
+        val body = com.jarvis.app.ai.BriefWriter.written(container.appContext, day, facts) ?: facts
+        // The night, the weather and the time change by the minute: said by the code around the written words.
+        val text = com.jarvis.app.brain.Briefing.assemble(ctx, body).removePrefix(com.jarvis.app.brain.Briefing.opening(ctx)).trim()
+        return BriefCard(id, "Good morning", text, by ?: "skye", briefPrefs.getBoolean("popped:$id", false))
+    }
+
+    /** The brief opened by itself: once is enough. */
+    fun briefPopped(id: String) {
+        briefPrefs.edit().putBoolean("popped:$id", true).apply()
+        _state.value.brief?.takeIf { it.id == id }?.let { _state.value = _state.value.copy(brief = it.copy(popped = true)) }
+    }
+
+    /** "Got it": the brief leaves HOME for the day (or the week). */
+    fun briefRead(id: String) {
+        briefPrefs.edit().putBoolean("read:$id", true).putBoolean("popped:$id", true).apply()
+        val by = _state.value.brief?.by.orEmpty()
+        _state.value = _state.value.copy(brief = null)
+        viewModelScope.launch { runCatching { EventLog.record(container.database, EventType.RHYTHM_ADJUST, "brief:$id", mapOf("by" to by), outcome = "read") } }
     }
 
     /** "Later": the question comes back tomorrow. */
