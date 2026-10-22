@@ -257,7 +257,10 @@ object Nightly {
         // The teacher's corrections of the phone's model (2026-10-15), since the newest the phone keeps.
         runCatching {
             val got = c.api(c.settings.baseUrl.first()).lessons("Bearer $token", c.lessons.since())
-            c.lessons.add(got.map { l -> LessonBook.Lesson(l.lineId, l.conversation, l.text, l.phoneKind, l.kind, l.checkedAt) })
+            // Candidates are lessons; every disagreement, silver too, is a question to him, not a verdict (roadmap M5):
+            // his answer is gold and outranks the P4 from then on.
+            c.lessons.add(got.filter { it.tier != "silver" }.map { l -> LessonBook.Lesson(l.lineId, l.conversation, l.text, l.phoneKind, l.kind, l.checkedAt) })
+            got.takeLast(5).forEach { l -> HeadAsks.note(app, HeadAsks.Disagreement(l.lineId, l.text, l.phoneKind, l.kind, isoMs(l.checkedAt).takeIf { it > 0 } ?: System.currentTimeMillis())) }
         }
         load(app)
         return true

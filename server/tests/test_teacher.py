@@ -68,6 +68,13 @@ def test_a_correction_needs_a_backed_reading_of_another_kind() -> None:
     assert not teacher.lesson("fyi", "move", 0.3)  # unbacked: checked() left it at 0.3
 
 
+def test_the_p4_is_a_candidate_only_when_its_checks_back_it_firmly() -> None:
+    # Teacher v2 (roadmap M5): gold is his own answer, never the P4's.
+    assert teacher.tier(0.85) == "candidate"
+    assert teacher.tier(0.45) == "silver"
+    assert teacher.tier(None) == "silver"
+
+
 @pytest.mark.asyncio
 async def test_readings_are_kept_once_checked_and_wrong_ones_become_lessons(
     world: tuple[TestClient, Any, dict[str, str]], monkeypatch: pytest.MonkeyPatch
@@ -96,7 +103,9 @@ async def test_readings_are_kept_once_checked_and_wrong_ones_become_lessons(
         assert await teacher.teach(s, get_settings(), USER) == 2
         assert await teacher.teach(s, get_settings(), USER) == 0  # once each
     got = client.get("/learning/lessons", headers=headers).json()
-    assert [(g["line_id"], g["phone_kind"], g["kind"]) for g in got] == [("m1", "fyi", "move")]
+    assert [(g["line_id"], g["phone_kind"], g["kind"], g["tier"]) for g in got] == [
+        ("m1", "fyi", "move", "candidate")
+    ]
     later = client.get(
         "/learning/lessons", headers=headers, params={"since": got[0]["checked_at"]}
     ).json()
