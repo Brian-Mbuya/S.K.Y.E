@@ -125,6 +125,8 @@ object MessageMind {
             )
         runCatching { c.labels.reading(seen, nowMs) }
         runCatching { MessageIntake.applyModel(app, m, out, by = "Skye on the phone", readBy = MessageIntake.READ_BY_PHONE) }
+        // The student head reads it too, in shadow: only whether it agrees is kept (roadmap M4).
+        runCatching { StudentHead.shadow(app, m.id, m.text, m.group, out.kind, nowMs) }
         c.messages.update(m.id) { ReadState.phoneAnswered(it, read = true) }
         // For the P4 to check (2026-10-15, the teacher): the line and the phone's kind, only while he lets the Dell
         // read his messages (Settings → Privacy) — the same line the Dell's own reader would have been given.
