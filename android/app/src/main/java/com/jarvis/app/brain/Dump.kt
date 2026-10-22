@@ -151,7 +151,7 @@ object Dump {
         safe(out, "labels") { c.labels.labels() }?.let { ls -> out.println("  labels ${ls.size} (" + ls.groupingBy { it.verdict }.eachCount().entries.joinToString { "${it.key} ${it.value}" } + ")" + (ls.lastOrNull { it.verdict == com.jarvis.app.ai.LabelBook.WRONG }?.let { " · newest wrong: ${it.kind} → ${it.correct ?: "not " + it.notKind}" } ?: "")) }
         safe(out, "label waiting") { c.labels.waitingCount() }?.let { out.println("  readings waiting for his answer $it") }
         safe(out, "student head") { com.jarvis.app.ai.StudentHead.current(c.appContext)?.manifest }.let { m ->
-            out.println("  student head " + (m?.let { "${it.labels} answers · held out ${it.heldOutRight}/${it.heldOut} · " } ?: "not trained yet · ") + (com.jarvis.app.ai.StudentHead.agreement(c.appContext) ?: "no shadow reads"))
+            out.println("  student head " + (m?.let { "${it.labels} answers · held out: head ${it.heldOutRight}/${it.heldOut}, model ${it.modelRight}/${it.heldOut}${if (com.jarvis.app.ai.StudentHead.beatsModel(it)) " (beats it)" else ""} · " } ?: "not trained yet · ") + (com.jarvis.app.ai.StudentHead.agreement(c.appContext) ?: "no shadow reads"))
         }
         out.println("  brief writer " + (com.jarvis.app.ai.BriefWriter.lastNote(c.appContext) ?: "not run yet"))
         safe(out, "lessons") { c.lessons.all() }?.let { ls -> out.println("  lessons from the P4 ${ls.size}" + (ls.lastOrNull()?.let { " · newest ${it.checkedAt.take(16)}: ${it.phoneKind} → ${it.kind}" } ?: "")) }

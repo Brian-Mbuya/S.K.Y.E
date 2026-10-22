@@ -1691,9 +1691,19 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     fun answerQuestion(id: String, values: List<String>) {
         // Where Skye's two readers disagreed (roadmap M4): his answer is a label on that line.
         if (id.startsWith(com.jarvis.app.ai.HeadAsks.PREFIX)) {
-            val (outcome, correct) = com.jarvis.app.ai.HeadAsks.answered(container.appContext, id, values.firstOrNull().orEmpty(), ZonedDateTime.now()) ?: (null to null)
-            _state.value = _state.value.copy(question = null, toast = "Thanks — both readers learn from that.")
-            if (outcome != null) viewModelScope.launch { runCatching { container.labels.answer(id.removePrefix(com.jarvis.app.ai.HeadAsks.PREFIX), outcome, correct) }; readAndRender(ZonedDateTime.now()) }
+            val a = com.jarvis.app.ai.HeadAsks.answered(container.appContext, id, values.firstOrNull().orEmpty(), ZonedDateTime.now())
+            val toast =
+                when {
+                    a?.again == true -> "Which was it? Every kind is there now."
+                    a?.outcome != null -> "Thanks — both readers learn from that."
+                    else -> "Left unanswered — nothing learned from it."
+                }
+            _state.value = _state.value.copy(question = null, toast = toast)
+            val outcome = a?.outcome
+            viewModelScope.launch {
+                if (outcome != null) runCatching { container.labels.answer(id.removePrefix(com.jarvis.app.ai.HeadAsks.PREFIX), outcome, a.correct) }
+                readAndRender(ZonedDateTime.now())
+            }
             return
         }
         com.jarvis.app.brain.Questions.answer(container.appContext, id, values)
