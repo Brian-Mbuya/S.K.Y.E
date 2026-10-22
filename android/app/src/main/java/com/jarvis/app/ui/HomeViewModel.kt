@@ -706,7 +706,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 moneyRunwayLine = ctx.money?.runway?.let { com.jarvis.app.sensors.Money.runwayLine(it, now.toLocalDate()) } ?: "",
                 messages = messages,
                 heard = heardLines(now),
-                waiting = runCatching { waitingPeople(now) }.getOrDefault(emptyList()),
+                waiting = runCatching { waitingPeople(now, com.jarvis.app.brain.StudyPlan.unitsOf(ctx.slots)) }.getOrDefault(emptyList()),
                 weekClasses = runCatching { weekClasses(ctx) }.getOrDefault(emptyList()),
                 thenAt = runCatching { thenOf(ctx, commitments)?.first }.getOrNull().orEmpty(),
                 thenLeave = runCatching { thenOf(ctx, commitments)?.second }.getOrNull().orEmpty(),
@@ -1021,17 +1021,26 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     /** What Jarvis read, newest first — only what needed or said something. */
     /**
      * INBOX (the redesign, 2026-10-14): the people with an ask waiting on him, since he last marked them done — one card
-     * each, a group's asks by the person who asked.
+     * each, a group's asks by the person who asked. Only those [com.jarvis.app.brain.PeopleWaiting] says need him: a
+     * chat he is in, or a question he answered there, is not a card (2026-10-22, Brian: "not every message should be
+     * plastered there").
      */
-    private fun waitingPeople(now: ZonedDateTime): List<Person> {
+    private fun waitingPeople(now: ZonedDateTime, units: Collection<String> = emptyList()): List<Person> {
         val prefs = container.appContext.getSharedPreferences(INBOX_PREFS, android.content.Context.MODE_PRIVATE)
         val clock = DateTimeFormatter.ofPattern("HH:mm")
         fun keyOf(h: com.jarvis.app.data.local.HeardMessage) = if (h.group) "${h.convo}|${h.sender.orEmpty().lowercase()}" else h.convo
-        val asks = heardRows.filter { it.kind == "ASK" }.groupBy(::keyOf)
+        val asks = heardRows.filter { it.kind == "ASK" && !com.jarvis.app.brain.PeopleWaiting.mine(it) }.groupBy(::keyOf)
+        val nowMs = now.toInstant().toEpochMilli()
         return asks.mapNotNull { (key, list) ->
             val since = prefs.getLong(key, 0L)
             val open = list.filter { it.at > since }.sortedBy { it.at }
             val last = open.lastOrNull() ?: return@mapNotNull null
+            val convo = heardRows.filter { it.convo == last.convo }
+            // Answered in the chat while no card was opened: a miss for this person's urgency, counted once per ask.
+            if (com.jarvis.app.brain.PeopleWaiting.answeredInChat(convo, last.at) && prefs.getLong("answered:$key", 0L) < last.at) {
+                prefs.edit().putLong("answered:$key", last.at).putInt("inchat:$key", prefs.getInt("inchat:$key", 0) + 1).apply()
+            }
+            if (!com.jarvis.app.brain.PeopleWaiting.needsHim(open, convo, seenOf(key), nowMs, units)) return@mapNotNull null
             val all = heardRows.filter { keyOf(it) == key && it.at > since }
             val at = java.time.Instant.ofEpochMilli(last.at).atZone(now.zone)
             val yesterday = at.toLocalDate().isBefore(now.toLocalDate())
@@ -1070,13 +1079,27 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    /** A person waiting on him, opened where they wrote (redesign v2: "easier to just open" the app). */
+    /** What he has done with this person's cards: what [com.jarvis.app.brain.PeopleWaiting.urgency] learns from. */
+    private fun seenOf(key: String): com.jarvis.app.brain.PeopleWaiting.Seen {
+        val p = container.appContext.getSharedPreferences(INBOX_PREFS, android.content.Context.MODE_PRIVATE)
+        return com.jarvis.app.brain.PeopleWaiting.Seen(p.getInt("opens:$key", 0), p.getInt("dones:$key", 0), p.getInt("inchat:$key", 0))
+    }
+
+    private fun countFor(key: String, what: String) {
+        val p = container.appContext.getSharedPreferences(INBOX_PREFS, android.content.Context.MODE_PRIVATE)
+        p.edit().putInt("$what:$key", p.getInt("$what:$key", 0) + 1).apply()
+    }
+
+    /** A person waiting on him, opened where they wrote (redesign v2: "easier to just open" the app). Opening is a hit. */
     fun openChat(person: Person) {
+        countFor(person.key, "opens")
         if (!com.jarvis.app.control.OpenChat.open(container.appContext, person.pkg, person.chat)) _state.value = _state.value.copy(toast = "Couldn't open ${person.name}'s chat.")
     }
 
     /** INBOX: done with someone — their asks so far leave the list; a new one brings them back. */
-    fun inboxDone(person: Person) {
+    fun inboxDone(person: Person, sent: Boolean = false) {
+        // "Done" without opening is a miss; a reply sent from Skye is a hit.
+        countFor(person.key, if (sent) "opens" else "dones")
         container.appContext.getSharedPreferences(INBOX_PREFS, android.content.Context.MODE_PRIVATE).edit().putLong(person.key, person.lastAt).apply()
         _state.value = _state.value.copy(waiting = _state.value.waiting.filterNot { it.key == person.key }, toast = "Done — ${person.name}.")
     }
@@ -1090,7 +1113,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     val (chat, said) = com.jarvis.app.control.Replies.resolve(person.name, words) ?: com.jarvis.app.control.Replies.resolve(person.chat, words) ?: return@runCatching false
                     com.jarvis.app.control.Replies.send(container.appContext, chat, said)
                 }.getOrDefault(false)
-            if (sent) inboxDone(person) else _state.value = _state.value.copy(toast = "That chat's reply box has gone — open ${person.chat} to answer.")
+            if (sent) inboxDone(person, sent = true) else _state.value = _state.value.copy(toast = "That chat's reply box has gone — open ${person.chat} to answer.")
             if (sent) _state.value = _state.value.copy(toast = "Sent to ${person.name}.")
         }
     }

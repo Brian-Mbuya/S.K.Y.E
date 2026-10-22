@@ -374,6 +374,7 @@ private fun needEntries(
                     }
                 },
                 extra = if (few) null else { close -> QuestionOptions(q, onAnswer = { close(); onAnswerQuestion(q.id, it) }) },
+                opens = "answer",
             )
     }
     state.waiting.forEach { p ->
@@ -411,7 +412,7 @@ private fun needEntries(
 
 /**
  * Skye's question's answers (Questions, Learner), in the sheet: the options as chips — the P4's guess first when it made
- * one. One answer for a single choice; for several, pick and "Done". "Doesn't apply" is a durable answer.
+ * one. One answer for a single choice; for several, pick, then the Answer button. "Doesn't apply" is a durable answer.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -419,22 +420,21 @@ private fun QuestionOptions(q: com.jarvis.app.brain.Questions.Question, onAnswer
     var picked by remember(q.id) { mutableStateOf(listOf<String>()) }
     val body = androidx.compose.ui.text.TextStyle(fontFamily = com.jarvis.app.ui.theme.JarvisType.Words, fontSize = 15.sp, color = Hud.Text)
     val many = q.kind == com.jarvis.app.brain.Questions.Kind.MANY
-    val options = (if (many) q.options + "Done" else q.options) + "Doesn't apply"
+    // Several to pick: the chips pick, the Answer button under them sends (a "Done" chip read as one more option).
+    val options = q.options + "Doesn't apply"
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { option ->
             val on = option in picked
-            val done = many && option == "Done"
             val none = option == "Doesn't apply"
             Box(
                 Modifier
                     .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .then(if (on) Modifier.background(Hud.Orange) else if (done) Modifier.background(Hud.Text.copy(alpha = if (picked.isEmpty()) 0.35f else 0.9f)) else Modifier.background(Hud.Tile).border(1.dp, Hud.Line2, RoundedCornerShape(4.dp)))
+                    .then(if (on) Modifier.background(Hud.Orange) else Modifier.background(Hud.Tile).border(1.dp, Hud.Line2, RoundedCornerShape(4.dp)))
                     .clickable {
                         when {
                             none -> onAnswer(listOf(com.jarvis.app.brain.Questions.NONE))
                             !many -> onAnswer(listOf(option))
-                            done -> if (picked.isNotEmpty()) onAnswer(picked)
                             option == com.jarvis.app.brain.Questions.NONE -> picked = listOf(option)
                             on -> picked = picked - option
                             else -> picked = (picked - com.jarvis.app.brain.Questions.NONE + option).takeLast(q.max)
@@ -443,8 +443,22 @@ private fun QuestionOptions(q: com.jarvis.app.brain.Questions.Question, onAnswer
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(option, style = body.copy(color = if (on || done) Hud.Ground else if (none) Hud.Muted else Hud.Text))
+                Text(option, style = body.copy(color = if (on) Hud.Ground else if (none) Hud.Muted else Hud.Text))
             }
+        }
+    }
+    if (many) {
+        val ready = picked.isNotEmpty()
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (ready) Hud.Orange else Hud.Tile)
+                .clickable(enabled = ready) { onAnswer(picked) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(if (ready) "Answer · ${picked.size}" else "Pick up to ${q.max}", style = body.copy(color = if (ready) Hud.Ground else Hud.Muted, fontWeight = FontWeight.SemiBold))
         }
     }
 }
