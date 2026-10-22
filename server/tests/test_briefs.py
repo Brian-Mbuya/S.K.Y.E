@@ -84,3 +84,8 @@ async def test_no_model_no_brief(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(briefs, "unavailable_reason", lambda *_a: "no model configured")
     got = await briefs.write(None, get_settings(), briefs.BriefIn(day="2026-10-23"))  # type: ignore[arg-type]
     assert got == {"text": None, "by": None, "why": "no model configured"}
+
+
+def test_the_rules_are_never_said_back() -> None:
+    said = "COSC 428 at 9:00. You can take it or leave it, as you like. No need to say sir."
+    assert briefs.tidy(said, "morning") == "COSC 428 at 9:00."
