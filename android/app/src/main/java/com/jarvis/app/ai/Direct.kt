@@ -26,10 +26,15 @@ object Direct {
         // The time, the date, the day: the phone's clock, before any branch that could reach the web.
         Clock.answer(q, ctx.now)?.let { return it }
         val low = q.lowercase()
+        // His manners first: thanks, how are you, good night (the JARVIS bench, 2026-10-22).
+        val next = Manner.nextLine(ctx, com.jarvis.app.watch.WatchLine.whatsNext(ctx))
+        Manner.kind(q)?.let { return Manner.reply(it, ctx, next) }
+        // "Status": where things stand, said to him, not notes about him (the bench).
+        if (Regex("""^(?:status|sitrep|status report|where (?:do )?things stand|how'?s my day|what'?s up)[\s?!.]*$""").matches(low)) return Manner.status(ctx, next)
         // A greeting, answered with the day (2026-10-12: with the Dell out of reach "hello" got the help line).
         if (HELLO.containsMatchIn(low) && low.split(Regex("""\s+""")).size <= 4) {
             val part = when (ctx.now.hour) { in 4..11 -> "morning"; in 12..16 -> "afternoon"; else -> "evening" }
-            return "Good $part, sir. " + com.jarvis.app.watch.WatchLine.whatsNext(ctx)
+            return "Good $part, sir. " + next
         }
         val notes =runCatching { app.container.notebook.notes().map { it.text } }.getOrDefault(emptyList())
         // "Why is revision at 6?": the reason it was given when it was placed, first.
@@ -53,7 +58,9 @@ object Direct {
         }
         Advisor.choose(ctx, q)?.let { ranked ->
             val best = ranked.first()
-            return "${best.what.replaceFirstChar { it.uppercase() }} — ${best.why}." + ranked.drop(1).firstOrNull()?.let { "\nOver ${it.what}: ${it.why}." }.orEmpty()
+            val other = ranked.drop(1).firstOrNull()
+            // The other's reason only when it says something new (the bench: "Over revise: you have 213 min free now", twice).
+            return "${best.what.replaceFirstChar { it.uppercase() }} — ${best.why}." + (other?.let { if (it.why == best.why) " ${it.what.replaceFirstChar { c -> c.uppercase() }} can come after." else "\nOver ${it.what}: ${it.why}." }.orEmpty())
         }
         if (Regex("""what (?:should|shall|do) i do|what now|what next|plan my|optimi[sz]e my|what'?s best|how should i spend""").containsMatchIn(low)) {
             val opts = Advisor.options(ctx)
