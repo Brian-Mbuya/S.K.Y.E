@@ -111,9 +111,7 @@ def render(body: BriefIn, strict: bool) -> list[dict[str, str]]:
     ]
 
 
-META = re.compile(
-    r"(?i)\b(say sir|take it or leave it|take or leave|these (rules|instructions))\b"
-)
+META = re.compile(r"(?i)\b(say sir|take it or leave it|take or leave|these (rules|instructions))\b")
 
 
 def tidy(text: str, kind: str) -> str:
