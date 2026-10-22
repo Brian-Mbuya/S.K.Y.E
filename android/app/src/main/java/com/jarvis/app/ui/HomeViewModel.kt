@@ -688,7 +688,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                             container.appContext, com.jarvis.app.brain.StudyPlan.unitsOf(ctx.slots), now,
                             awake = ctx.state != com.jarvis.app.brain.RoutineState.SLEEP_WINDOW || ctx.upNow, inClass = ctx.state == com.jarvis.app.brain.RoutineState.IN_CLASS,
                             placeChanges = eventsToday,
-                        )
+                        ) ?: com.jarvis.app.ai.HeadAsks.next(container.appContext, now)
                     }.getOrNull(),
                 suggestions = ctx.suggestions.map { s -> Row(id = "suggest:${s.id}", time = s.start.format(DateTimeFormatter.ofPattern("HH:mm")), title = s.title, meta = listOfNotNull(s.place?.lowercase()?.replace('_', ' '), s.why).joinToString(" · "), pill = "suggested", fixed = true, at = s.start, tentative = true) },
                 freeLine = runCatching { com.jarvis.app.brain.DayOptimizer.freeLine(com.jarvis.app.ai.Advisor.freeWindows(ctx), now)?.takeIf { ctx.state != com.jarvis.app.brain.RoutineState.SLEEP_WINDOW } }.getOrNull().orEmpty(),
@@ -1666,6 +1666,13 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     /** His answer to what Skye asked: kept, and the day re-read with it. */
     fun answerQuestion(id: String, values: List<String>) {
+        // Where Skye's two readers disagreed (roadmap M4): his answer is a label on that line.
+        if (id.startsWith(com.jarvis.app.ai.HeadAsks.PREFIX)) {
+            val (outcome, correct) = com.jarvis.app.ai.HeadAsks.answered(container.appContext, id, values.firstOrNull().orEmpty(), ZonedDateTime.now()) ?: (null to null)
+            _state.value = _state.value.copy(question = null, toast = "Thanks — both readers learn from that.")
+            if (outcome != null) viewModelScope.launch { runCatching { container.labels.answer(id.removePrefix(com.jarvis.app.ai.HeadAsks.PREFIX), outcome, correct) }; readAndRender(ZonedDateTime.now()) }
+            return
+        }
         com.jarvis.app.brain.Questions.answer(container.appContext, id, values)
         _state.value = _state.value.copy(question = null, toast = "Got it — Skye plans with that.")
         viewModelScope.launch {

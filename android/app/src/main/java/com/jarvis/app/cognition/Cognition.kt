@@ -62,7 +62,11 @@ object Cognition {
                     listOf(Job.of(Job.BRIEF_WRITE, "$day:${facts.hashCode()}", nowMs, expiresAt = day.atTime(12, 0).atZone(ctx.now.zone).toInstant().toEpochMilli(), needsModel = true, maxTries = 1))
                 } else emptyList()
             }.getOrDefault(emptyList())
-        val jobs = c.jobs.change { Queue.prune(Queue.expire(Queue.add(it, reviews + brief + lines), nowMs), nowMs) }
+        // The student head, trained once a night (00:00–05:00) on his answers (roadmap M4); no model needed.
+        val head =
+            if (ctx.now.hour in 0..4) listOf(Job.of(Job.HEAD_TRAIN, ctx.now.toLocalDate().toString(), nowMs, expiresAt = ctx.now.toLocalDate().atTime(6, 0).atZone(ctx.now.zone).toInstant().toEpochMilli(), needsModel = false, maxTries = 1))
+            else emptyList()
+        val jobs = c.jobs.change { Queue.prune(Queue.expire(Queue.add(it, reviews + brief + head + lines), nowMs), nowMs) }
 
         // 2. What may run now.
         val gate = conditions(app, ctx, nowMs)
@@ -78,6 +82,10 @@ object Cognition {
                             val f = PredictionReview.review(ledger, kind, since)
                             EventLog.record(db, EventType.PREDICTION_REVIEWED, kind, PredictionReview.logged(f), outcome = "probation", at = nowMs)
                             true to "$kind on probation: ${f.text}"
+                        }
+                        Job.HEAD_TRAIN -> {
+                            val m = com.jarvis.app.ai.StudentHead.nightly(app, c.labels.labels(), nowMs)
+                            true to (m?.let { "head: ${it.labels} answers, held out ${it.heldOutRight}/${it.heldOut}" } ?: "no new head")
                         }
                         Job.BRIEF_WRITE ->
                             if (com.jarvis.app.ai.BriefWriter.write(app, ctx)) true to "written" else true to "template: ${com.jarvis.app.ai.BriefWriter.lastNote(app)}"
