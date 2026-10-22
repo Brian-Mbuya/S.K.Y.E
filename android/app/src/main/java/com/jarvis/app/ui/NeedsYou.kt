@@ -111,9 +111,17 @@ data class NeedAction(val id: String, val label: String, val primary: Boolean = 
 
 /**
  * An item ready to show: what it says, what each answer does, and anything the sheet draws beyond the words (a
- * question's options). [open] opens it in the sheet instead of answering in place.
+ * question's options). The action [opens] names opens the sheet instead of answering in place: a question's "Answer"
+ * on the card is a way to its options, which the sheet draws in [extra] — there it is not shown again (2026-10-22,
+ * Brian: "the card has to be clicked to pop up but answer still does nothing").
  */
-class NeedEntry(val item: NeedsYouItem, val onAction: (String) -> Unit, val extra: (@Composable (close: () -> Unit) -> Unit)? = null)
+class NeedEntry(val item: NeedsYouItem, val onAction: (String) -> Unit, val extra: (@Composable (close: () -> Unit) -> Unit)? = null, val opens: String? = null) {
+    /** What a tap on [a] does outside the sheet: open it, or answer. */
+    fun tap(a: NeedAction, onOpen: () -> Unit) = if (a.id == opens) onOpen() else onAction(a.id)
+
+    /** The answers the sheet pins: all but the one that only opens it. */
+    val sheetActions: List<NeedAction> get() = item.actions.filter { it.id != opens }
+}
 
 /** The top item, in full: the source, the title, the detail, the chips, and its first two answers. A tap opens the sheet. */
 @Composable
@@ -132,7 +140,7 @@ fun NeedsYouCard(e: NeedEntry, onOpen: () -> Unit) {
         val shown = i.actions.take(2)
         if (shown.isNotEmpty()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                shown.forEach { a -> NeedButton(a, Modifier.weight(1f)) { e.onAction(a.id) } }
+                shown.forEach { a -> NeedButton(a, Modifier.weight(1f)) { e.tap(a, onOpen) } }
             }
         }
     }
@@ -151,7 +159,7 @@ fun NeedsYouRow(e: NeedEntry, onOpen: () -> Unit) {
             if (i.detail.isNotBlank()) Text(i.detail, style = Hud.words(12.sp, Hud.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
-        i.actions.firstOrNull { it.primary }?.let { a -> NeedButton(a, Modifier) { e.onAction(a.id) } } ?: Text("›", style = Hud.words(20.sp, Hud.Muted))
+        i.actions.firstOrNull { it.primary }?.let { a -> NeedButton(a, Modifier) { e.tap(a, onOpen) } } ?: Text("›", style = Hud.words(20.sp, Hud.Muted))
     }
 }
 
@@ -200,11 +208,11 @@ fun NeedsYouSheetContent(e: NeedEntry, onClose: () -> Unit) {
                     i.suggested.forEach { Text(it, style = Hud.words(15.sp, Hud.Text).copy(lineHeight = 22.sp)) }
                 }
             }
-            val pinned = i.actions.take(2)
-            i.actions.drop(2).forEach { a -> NeedButton(a, Modifier.fillMaxWidth()) { onClose(); e.onAction(a.id) } }
+            val pinned = e.sheetActions.take(2)
+            e.sheetActions.drop(2).forEach { a -> NeedButton(a, Modifier.fillMaxWidth()) { onClose(); e.onAction(a.id) } }
             if (pinned.isEmpty()) Spacer(Modifier.height(4.dp))
         }
-        val pinned = i.actions.take(2)
+        val pinned = e.sheetActions.take(2)
         if (pinned.isNotEmpty()) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF2A1F17)))
             Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 28.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
