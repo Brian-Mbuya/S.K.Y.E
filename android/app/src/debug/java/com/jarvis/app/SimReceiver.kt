@@ -108,6 +108,31 @@ class SimReceiver : BroadcastReceiver() {
                         val on = com.jarvis.app.brain.ScheduleEngine.today(com.jarvis.app.brain.ClassChanges.apply(ctx.slots, ctx.now.toLocalDate(), ctx.changes), ctx.now)
                         Log.i(TAG, "day → " + on.joinToString(" · ") { "${it.code} ${it.start.toLocalTime()}" }.ifBlank { "no classes" })
                     }
+                    "brief" -> {
+                        // The morning brief as the template has it and as the phone's model rewrites it (roadmap M6). Silent.
+                        app.container.scope.launch {
+                            val ctx = app.container.context.build()
+                            val facts = com.jarvis.app.brain.Briefing.morningBody(ctx)
+                            val t0 = System.currentTimeMillis()
+                            val ok = runCatching { com.jarvis.app.ai.BriefWriter.write(app, ctx) }.getOrDefault(false)
+                            Log.i(TAG, "brief facts: $facts")
+                            Log.i(TAG, "brief model wrote: ${com.jarvis.app.ai.BriefWriter.lastText(app)}")
+                            Log.i(TAG, "brief ${if (ok) "written" else "refused"} in ${System.currentTimeMillis() - t0} ms: ${com.jarvis.app.ai.BriefWriter.lastNote(app)}")
+                            Log.i(TAG, "brief said: " + com.jarvis.app.brain.Briefing.assemble(ctx, com.jarvis.app.ai.BriefWriter.written(app, ctx.now.toLocalDate(), facts) ?: facts))
+                        }
+                    }
+                    "voices" -> {
+                        // Every voice the phone's speech engine has, for picking the least robotic one. Silent: lists only.
+                        var t: android.speech.tts.TextToSpeech? = null
+                        t = android.speech.tts.TextToSpeech(app) { status ->
+                            val e = t ?: return@TextToSpeech
+                            Log.i(TAG, "voices: engine ${e.defaultEngine} status $status default ${e.defaultVoice?.name}")
+                            runCatching { e.voices }.getOrNull().orEmpty().filter { it.locale.language == "en" }.sortedBy { it.name }.forEach { v ->
+                                Log.i(TAG, "voice ${v.name} ${v.locale} q=${v.quality} lat=${v.latency} net=${v.isNetworkConnectionRequired} feat=${v.features}")
+                            }
+                            e.shutdown()
+                        }
+                    }
                     "mpesa" -> {
                         // An M-Pesa message through the listener's own path: parse, merge by code.
                         val text = intent.getStringExtra("text") ?: return@launch

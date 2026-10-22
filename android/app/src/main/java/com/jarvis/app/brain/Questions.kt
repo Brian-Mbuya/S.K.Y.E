@@ -40,6 +40,13 @@ object Questions {
     const val GAMING = "life.gaming"
     const val EXAMS = "study.exams_start"
 
+    /** "What did you revise at the library?": one per stay, keyed by the day and when he arrived. */
+    const val REVISED = "study.revised"
+    const val NOTHING_MUCH = "Nothing much"
+
+    /** A stay at a study place long enough to ask about: 30 minutes. */
+    const val STUDY_STAY_MINUTES = 30L
+
     /** "It depends on the day": sessions are worked out from the day itself. */
     const val DEPENDS = "It depends on the day"
     const val NONE = "None"
@@ -55,6 +62,11 @@ object Questions {
     fun answer(context: Context, id: String, values: List<String>, nowMs: Long = System.currentTimeMillis()) {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         p.edit().putString(KEY, json.encodeToString(ser, answers(context) + (id to Answer(values, nowMs)))).putLong("asked:${LocalDate.now()}", p.getLong("asked:${LocalDate.now()}", 0) + 1).commit()
+        // What he revised is a sitting the plan counts (2026-10-22, Brian: "ask me what I revised … I am not static").
+        if (id.startsWith("$REVISED:")) {
+            val day = id.split(':').getOrNull(1)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
+            values.filter { it != NOTHING_MUCH && it != NONE }.forEach { StudyPlan.record(context, it, day) }
+        }
         // What he said is what Skye knows from now on (Learner).
         Learner.forget()
     }
@@ -84,12 +96,45 @@ object Questions {
         return out.filter { it.id !in answered }
     }
 
+    /**
+     * After a stay at a study place (the library, Hillside or one Skye learned), what he revised there (2026-10-22, Brian:
+     * "ask me what I revised, coz like I said, am not static"): his units to pick, at most three, or nothing much. Asked
+     * once he has left, the same day, for a stay of [STUDY_STAY_MINUTES] or more; the answer is a sitting the plan counts.
+     */
+    fun revisedAsk(placeChanges: List<com.jarvis.app.data.local.EventRow>, units: List<String>, now: ZonedDateTime): Question? {
+        if (units.isEmpty()) return null
+        val changes = placeChanges.filter { it.type == EventType.PLACE_CHANGED && it.refId != null }.sortedBy { it.at }
+        val nowMs = now.toInstant().toEpochMilli()
+        val today = now.toLocalDate()
+        val stay =
+            changes.indices.reversed().firstNotNullOfOrNull { i ->
+                val e = changes[i]
+                val left = changes.getOrNull(i + 1)?.at ?: return@firstNotNullOfOrNull null
+                val at = java.time.Instant.ofEpochMilli(e.at).atZone(now.zone)
+                val ok = StudyPlaces.isStudy(e.refId) && at.toLocalDate() == today && left - e.at >= STUDY_STAY_MINUTES * 60_000L && nowMs - left in 0..8 * 60 * 60_000L
+                if (ok) Triple(e.refId!!, e.at, left) else null
+            } ?: return null
+        val (place, arrived, left) = stay
+        val minutes = (left - arrived) / 60_000L
+        val long = if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m" else "$minutes min"
+        return Question(
+            "$REVISED:$today:$arrived",
+            "What did you revise at ${StudyPlaces.said(place)}?",
+            "You were there $long. Your plan counts it, so the next sitting goes to what's gone stale.",
+            Kind.MANY,
+            units + NOTHING_MUCH,
+            max = 3,
+        )
+    }
+
     /** The one question for now, or null: awake, out of class and the night, at most two a day. */
-    fun next(context: Context, units: List<String>, now: ZonedDateTime, awake: Boolean, inClass: Boolean): Question? {
-        if (!awake || inClass || now.hour !in 8..21) return null
+    fun next(context: Context, units: List<String>, now: ZonedDateTime, awake: Boolean, inClass: Boolean, placeChanges: List<com.jarvis.app.data.local.EventRow> = emptyList()): Question? {
+        if (!awake || inClass || now.hour !in 8..22) return null
         val day = now.toLocalDate()
-        if (askedToday(context, day) >= 2) return null
         val answered = answers(context).keys
+        // What he just revised is asked first and is not held by the daily limit: it is about today, and only he knows.
+        revisedAsk(placeChanges, units, now)?.takeIf { it.id !in answered && laterUntil(context, it.id) == null }?.let { return it }
+        if (askedToday(context, day) >= 2 || now.hour > 21) return null
         // What his own data leaves unexplained comes first (Learner, 2026-10-13); then the bank.
         return (Learner.questions(context) + bank(units, day, answered)).filter { it.id !in answered }
             .firstOrNull { q -> laterUntil(context, q.id)?.let { !day.isBefore(it) } ?: true }

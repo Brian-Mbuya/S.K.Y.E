@@ -42,6 +42,9 @@ data class Job(
         /** A kind of prediction wrong three times running ([com.jarvis.app.brain.PredictionReview]). */
         const val PREDICTION_REVIEW = "prediction_review"
 
+        /** The morning brief in J.A.R.V.I.S.'s words, written before he wakes ([com.jarvis.app.ai.BriefWriter], roadmap M6). */
+        const val BRIEF_WRITE = "brief_write"
+
         fun of(type: String, key: String, now: Long, notBefore: Long = now, expiresAt: Long, needsModel: Boolean, maxTries: Int = 2) =
             Job("$type:$key", type, key, now, notBefore, expiresAt, needsModel, maxTries = maxTries)
     }

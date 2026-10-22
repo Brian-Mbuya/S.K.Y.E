@@ -62,6 +62,8 @@ class MilestoneGapsTest {
         assertEquals(listOf(home), Geofences.wanted(spots, listOf("LEAVE:HOME")))
         assertEquals(listOf(library), Geofences.wanted(spots, listOf("library")))
         assertTrue(Geofences.wanted(spots, listOf(null)).isEmpty())
+        // Every place he has is fenced too (2026-10-22: arrivals were noticed a tick or two late), errands' places first.
+        assertEquals(listOf(home, market, library), Geofences.wanted(spots, listOf("LEAVE:HOME"), everyPlace = true))
         // A 60 m spot is fenced at 100 m: smaller fences miss indoors.
         assertTrue(Geofences.signature(listOf(market)).endsWith(":100"))
         assertEquals(Geofences.signature(listOf(market, library)), Geofences.signature(listOf(library, market)))

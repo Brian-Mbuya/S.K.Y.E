@@ -59,7 +59,14 @@ object MorningBrief {
         if (tries >= TRIES) return
         p.edit().putInt("tries:$day", tries + 1).apply()
         CoroutineScope(Dispatchers.IO).launch {
-            val brief = runCatching { com.jarvis.app.brain.Briefing.morning(app.container.context.build()) }.getOrNull()?.takeIf { it.isNotBlank() } ?: FALLBACK
+            // The greeting and the time from code; the rest in J.A.R.V.I.S.'s words when the phone's model wrote them for
+            // exactly today's facts and the check passed them (roadmap M6), else the template.
+            val brief =
+                runCatching {
+                    val ctx = app.container.context.build()
+                    val facts = com.jarvis.app.brain.Briefing.morningBody(ctx)
+                    com.jarvis.app.brain.Briefing.assemble(ctx, com.jarvis.app.ai.BriefWriter.written(app, ctx.now.toLocalDate(), facts) ?: facts)
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: FALLBACK
             // The news that could change his day (2026-10-20), after his own day.
             val text = listOfNotNull(brief, com.jarvis.app.ai.WorldNow.briefLine(com.jarvis.app.ai.WorldNow.news(app))).joinToString(" ")
             if (runCatching { com.jarvis.app.notifications.ClassMode.quietNow(app) }.getOrDefault(false)) {

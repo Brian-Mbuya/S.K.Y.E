@@ -138,7 +138,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // Fences round the places an errand waits on, so a short stop there still wakes the brain.
         runCatching {
             val errands = container.database.errandDao().open().filter { it.doneAt == null }
-            com.jarvis.app.places.Geofences.sync(applicationContext, container.sensors.spots.first() + container.sensors.learnedPlaces(), errands.map { it.place })
+            com.jarvis.app.places.Geofences.sync(applicationContext, container.sensors.spots.first() + container.sensors.learnedPlaces(), errands.map { it.place }, everyPlace = true)
         }
         // The silent brain (dual brain M2, 2026-10-09): message lines for the phone's model, reviews of predictions
         // that keep failing — queued once, run when the phone can afford it (cognition/Cognition).
@@ -959,6 +959,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         private const val PERIODIC = "jarvis-sensors"
         private const val ONE_SHOT = "jarvis-sensors-now"
         private const val ONE_SHOT_AGAIN = "jarvis-sensors-again"
+        const val ONE_SHOT_DWELL = "sensor-worker-dwell"
 
         /** One tick at a time: the periodic and a one-shot used to interleave their reads and writes. */
         private val TICK = kotlinx.coroutines.sync.Mutex()
@@ -1040,6 +1041,19 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             // interpreter, 00:23). A request that arrives mid-tick is kept by [requestedAt] instead:
             // the running tick sees it at the end and runs once more.
             WorkManager.getInstance(context).enqueueUniqueWork(ONE_SHOT, ExistingWorkPolicy.KEEP, request)
+        }
+
+        /**
+         * One run after [delayMs] (2026-10-22, Brian: "takes quite a while to notice location"): a fence crossed asks
+         * for a tick now, which sees the new place and starts its five-minute hold, and one when the hold is up, which
+         * makes it an arrival — instead of waiting for the next 15-minute tick, often two.
+         */
+        fun enqueueAfter(context: Context, delayMs: Long) {
+            val request =
+                OneTimeWorkRequestBuilder<SensorWorker>()
+                    .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                    .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(ONE_SHOT_DWELL, ExistingWorkPolicy.KEEP, request)
         }
 
         /** When a fresh tick was last asked for; a tick that started before it runs again once it ends. */
