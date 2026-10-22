@@ -27,7 +27,7 @@ from app.db import get_session
 from app.learning.live import live_request
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/briefs", tags=["briefs"])
+router = APIRouter(prefix="/learning", tags=["briefs"])
 
 ROLE = "default"
 MAX_WORDS = {"morning": 110, "weekly": 150}
@@ -147,7 +147,7 @@ async def write(session: AsyncSession, settings: Settings, body: BriefIn) -> dic
     return {"text": None, "by": None, "why": why}
 
 
-@router.post("/write")
+@router.post("/brief")
 async def write_brief(
     body: BriefIn,
     user_id: Annotated[str, Depends(get_current_user_id)],

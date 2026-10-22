@@ -74,7 +74,8 @@ def client(sessions: async_sessionmaker[AsyncSession]) -> Iterator[TestClient]:
 async def test_refresh_keeps_what_matters_and_the_phone_reads_it(
     client: TestClient, sessions: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    now = datetime(2026, 10, 20, 9, 0, tzinfo=UTC)
+    # The phone's read keeps 48 h by the real clock, so the news is dated by it.
+    now = datetime.now(UTC).replace(microsecond=0)
     old = now - timedelta(days=3)
 
     async def fake_fetch(_client: object) -> list[tuple[str, str | None, datetime | None]]:

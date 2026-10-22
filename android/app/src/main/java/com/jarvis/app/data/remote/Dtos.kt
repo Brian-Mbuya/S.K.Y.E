@@ -505,7 +505,7 @@ data class PhoneReadingIn(
     val kind: String,
 )
 
-/** A brief for the P4 to write (2026-10-22, POST /briefs/write): the day's facts and what Skye recommends. */
+/** A brief for the P4 to write (2026-10-22, POST /learning/brief): the day's facts and what Skye recommends. */
 @Serializable
 data class BriefIn(val kind: String, val day: String, val facts: List<String>, val advice: List<String> = emptyList())
 
