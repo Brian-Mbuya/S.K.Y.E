@@ -10,12 +10,18 @@ the phone's, the line becomes a lesson. The phone fetches lessons (``GET /learni
 and shows the nearest ones to its model as examples, so the next similar line is read right. The
 phone model's weights are never retrained (training on the P4 isn't realistic); a lesson is an
 example, and anything about him stays a question until he answers.
+
+The P4 reads each line as the phone did (22 Oct, the review Brian brought: "the P4 can teach the
+phone a bad lesson"): with the chat's earlier lines, his units and his timetable, and with "now" at
+the moment the message was sent, so "tomorrow" in a line checked a day late is still the day after
+it was said. A class reading with no units or no timetable to check it against is no lesson: the
+P4 would only be guessing, and checked() turns an unplaceable class change into fyi.
 """
 
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
@@ -26,8 +32,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.jwt import get_current_user_id
 from app.config import Settings
 from app.db import get_session
-from app.messages.understand import UnderstandIn, understand
-from app.models import PhoneReading
+from app.messages.understand import Line, Slot, UnderstandIn, understand
+from app.models import ContextEvent, Course, PhoneReading, TimetableEvent
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/learning", tags=["learning"])
@@ -45,6 +51,12 @@ def tier(confidence: float | None) -> str:
 
 
 MAX_ATTEMPTS = 2
+
+# Kinds about one of his classes: only a lesson when the P4 could check them against his week.
+CLASS_KINDS = frozenset({"confirm", "cancel", "move", "venue"})
+# The chat's earlier lines the P4 reads with a line: how many, and from how far back.
+HISTORY_LINES = 4
+HISTORY_HOURS = 6
 
 
 class PhoneReadingIn(BaseModel):
@@ -99,9 +111,99 @@ async def put_readings(
     return {"stored": stored}
 
 
-def lesson(phone_kind: str, teacher_kind: str, confidence: float) -> bool:
-    """A correction worth teaching: the Dell's backed reading names another kind."""
+def lesson(
+    phone_kind: str, teacher_kind: str, confidence: float, *, knows_his_week: bool = True
+) -> bool:
+    """A correction worth teaching: the Dell's backed reading names another kind.
+
+    Not when either reading is about a class and the P4 had no units or timetable to check it by.
+    """
+    if not knows_his_week and CLASS_KINDS & {phone_kind.lower(), teacher_kind.lower()}:
+        return False
     return confidence >= TEACH_AT and teacher_kind.lower() != phone_kind.lower()
+
+
+def said_at(raw: str) -> datetime | None:
+    """When the message was sent, as the phone gave it; None when it can't be read."""
+    try:
+        at = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=UTC)
+
+
+async def week_of(session: AsyncSession, user_id: str) -> tuple[list[str], list[Slot]]:
+    """His units and his weekly classes, as the phone's own reader is given them."""
+    courses = (
+        (
+            await session.execute(
+                select(Course).where(Course.user_id == user_id, Course.deleted_at.is_(None))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    codes = {c.id: c.code for c in courses}
+    events = (
+        (
+            await session.execute(
+                select(TimetableEvent).where(
+                    TimetableEvent.user_id == user_id, TimetableEvent.deleted_at.is_(None)
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    slots = [
+        Slot(
+            code=codes[e.course_id],
+            weekday=e.weekday,
+            start=e.start_time.strftime("%H:%M"),
+            end=e.end_time.strftime("%H:%M"),
+            venue=e.venue,
+        )
+        for e in events
+        if e.course_id in codes
+    ]
+    return sorted(set(codes.values()))[:30], slots[:40]
+
+
+async def history_of(
+    session: AsyncSession, user_id: str, conversation: str, text: str, at: datetime | None
+) -> list[Line]:
+    """The chat's lines before this one (the notifications the phone forwarded), oldest first."""
+    if at is None or not conversation.strip():
+        return []
+    rows = (
+        (
+            await session.execute(
+                select(ContextEvent)
+                .where(
+                    ContextEvent.user_id == user_id,
+                    ContextEvent.source == "notifications",
+                    ContextEvent.occurred_at >= at - timedelta(hours=HISTORY_HOURS),
+                    ContextEvent.occurred_at < at,
+                )
+                .order_by(ContextEvent.occurred_at.desc())
+                .limit(200)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    chat = conversation.casefold()
+    out: list[Line] = []
+    for row in rows:
+        f = row.features or {}
+        said = str(f.get("text") or "").strip()
+        if chat not in str(f.get("title") or "").casefold() or not said or said == text.strip():
+            continue
+        when = row.occurred_at if row.occurred_at.tzinfo else row.occurred_at.replace(tzinfo=UTC)
+        out.append(Line(text=said[:1000], at=when.isoformat()))
+        if len(out) >= HISTORY_LINES:
+            break
+    return list(reversed(out))
 
 
 async def teach(session: AsyncSession, settings: Settings, user_id: str, *, limit: int = 20) -> int:
@@ -123,10 +225,13 @@ async def teach(session: AsyncSession, settings: Settings, user_id: str, *, limi
         .all()
     )
     done = 0
+    units, slots = await week_of(session, user_id)
     for r in rows:
         r.attempts += 1
         await session.commit()
-        now = datetime.now(UTC).isoformat()
+        # "Now" is when the line was said, not when the P4 got round to it.
+        at = said_at(r.said_at)
+        now = (at or datetime.now(UTC)).isoformat()
         out = await understand(
             session,
             settings,
@@ -138,6 +243,9 @@ async def teach(session: AsyncSession, settings: Settings, user_id: str, *, limi
                 text=r.text,
                 at=r.said_at,
                 now=now,
+                history=await history_of(session, user_id, r.conversation, r.text, at),
+                timetable=slots,
+                units=units,
             ),
         )
         if out.get("skipped"):
@@ -147,7 +255,7 @@ async def teach(session: AsyncSession, settings: Settings, user_id: str, *, limi
         conf = float(out.get("confidence") or 0.0)
         r.teacher_kind = kind
         r.teacher_confidence = conf
-        r.lesson = lesson(r.phone_kind, kind, conf)
+        r.lesson = lesson(r.phone_kind, kind, conf, knows_his_week=bool(units and slots))
         r.checked_at = datetime.now(UTC)
         await session.commit()
         done += 1
