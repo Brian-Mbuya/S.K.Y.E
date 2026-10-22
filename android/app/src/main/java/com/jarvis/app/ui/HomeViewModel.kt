@@ -687,6 +687,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                         com.jarvis.app.brain.Questions.next(
                             container.appContext, com.jarvis.app.brain.StudyPlan.unitsOf(ctx.slots), now,
                             awake = ctx.state != com.jarvis.app.brain.RoutineState.SLEEP_WINDOW || ctx.upNow, inClass = ctx.state == com.jarvis.app.brain.RoutineState.IN_CLASS,
+                            placeChanges = eventsToday,
                         )
                     }.getOrNull(),
                 suggestions = ctx.suggestions.map { s -> Row(id = "suggest:${s.id}", time = s.start.format(DateTimeFormatter.ofPattern("HH:mm")), title = s.title, meta = listOfNotNull(s.place?.lowercase()?.replace('_', ' '), s.why).joinToString(" · "), pill = "suggested", fixed = true, at = s.start, tentative = true) },

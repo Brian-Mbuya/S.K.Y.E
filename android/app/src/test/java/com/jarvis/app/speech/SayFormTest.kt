@@ -14,11 +14,11 @@ class SayFormTest {
 
     @Test
     fun `a line for the screen is said with no symbol read out`() {
-        assertEquals("C O S C 4 2 8, 8 am to 10 am, S R P 1 0 1", SayForm.of("COSC 428 · 08:00–10:00 · SRP 101"))
+        assertEquals("C O S C 4 28, 8 am to 10 am, S R P 1 oh 1", SayForm.of("COSC 428 · 08:00–10:00 · SRP 101"))
         assertEquals("Battery 6 percent, charge before 9 pm", SayForm.of("Battery 6% — charge before 21:00"))
         assertEquals("24 degrees, rain 96 percent in 3 h", SayForm.of("24° · rain 96% in 3 h"))
         assertEquals("1,810 shillings of 1,500 shillings, over by 310 shillings", SayForm.of("KSh 1,810 of KSh 1,500 · over by KSh 310"))
-        assertEquals("Leave 6:41 pm, then Weekly Fellowship at B S R 3 0 2", SayForm.of("Leave 18:41 → Weekly Fellowship at BSR 302"))
+        assertEquals("Leave 6:41 pm, then Weekly Fellowship at B S R 3 oh 2", SayForm.of("Leave 18:41 → Weekly Fellowship at BSR 302"))
         assertEquals("Good morning. Prep and the GDG sessions", SayForm.of("Good morning 🌅. Prep & the GDG sessions"))
         assertEquals("Isaac Kahura, its captain", SayForm.of("Isaac Kahura (its_captain)").replace("_", " "))
     }

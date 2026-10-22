@@ -53,7 +53,16 @@ object Cognition {
                 listOf(EventType.PREDICTION_CONFIRMED, EventType.PREDICTION_WRONG, EventType.PREDICTION_REVIEWED).flatMap { db.eventDao().ofType(it, since) }
             }.getOrDefault(emptyList())
         val reviews = PredictionReview.due(ledger).map { (kind, since) -> Job.of(Job.PREDICTION_REVIEW, "$kind:$since", nowMs, expiresAt = nowMs + REVIEW_TTL_MS, needsModel = false, maxTries = 1) }
-        val jobs = c.jobs.change { Queue.prune(Queue.expire(Queue.add(it, reviews + lines), nowMs), nowMs) }
+        // The morning brief in its own words, once a morning before noon, for the facts as they stand (roadmap M6).
+        val brief =
+            runCatching {
+                val day = ctx.now.toLocalDate()
+                val facts = com.jarvis.app.brain.Briefing.morningBody(ctx)
+                if (c.brainModel.present && ctx.now.hour in 3..10 && !com.jarvis.app.ai.BriefWriter.tried(app, day, facts)) {
+                    listOf(Job.of(Job.BRIEF_WRITE, "$day:${facts.hashCode()}", nowMs, expiresAt = day.atTime(12, 0).atZone(ctx.now.zone).toInstant().toEpochMilli(), needsModel = true, maxTries = 1))
+                } else emptyList()
+            }.getOrDefault(emptyList())
+        val jobs = c.jobs.change { Queue.prune(Queue.expire(Queue.add(it, reviews + brief + lines), nowMs), nowMs) }
 
         // 2. What may run now.
         val gate = conditions(app, ctx, nowMs)
@@ -70,6 +79,8 @@ object Cognition {
                             EventLog.record(db, EventType.PREDICTION_REVIEWED, kind, PredictionReview.logged(f), outcome = "probation", at = nowMs)
                             true to "$kind on probation: ${f.text}"
                         }
+                        Job.BRIEF_WRITE ->
+                            if (com.jarvis.app.ai.BriefWriter.write(app, ctx)) true to "written" else true to "template: ${com.jarvis.app.ai.BriefWriter.lastNote(app)}"
                         Job.MESSAGE_READ ->
                             when (MessageMind.readLine(app, job.key, nowMs)) {
                                 true -> true to "read"

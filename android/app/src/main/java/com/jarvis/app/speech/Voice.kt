@@ -171,8 +171,8 @@ object Voice {
     private const val GOOGLE_TTS = "com.google.android.tts"
 
     /**
-     * British English, as the films have it. With Google's engine: its British male voices first and the pitch a touch
-     * low. With any other engine (a neural one he chose, Brief v2: "test the sherpa-onnx engine with a Piper voice"): its
+     * British English, as the films have it. With Google's engine: its British male voices first (rjs is on his phone), at its
+     * own pitch and a shade slower. With any other engine (a neural one he chose, Brief v2: "test the sherpa-onnx engine with a Piper voice"): its
      * own default voice, pitch untouched, since the Google tuning makes a neural voice worse.
      */
     private fun configure(t: TextToSpeech) {
@@ -185,8 +185,10 @@ object Voice {
                 ?.maxWithOrNull(compareBy({ v -> listOf("rjs", "gbd", "gbb").indexOfFirst { v.name.contains(it) }.let { if (it < 0) -1 else 3 - it } }, { it.quality }))
                 ?.let { t.voice = it }
         }
-        t.setPitch(if (google) 0.92f else 1.0f)
-        t.setSpeechRate(1.0f)
+        // The voice's own pitch, a shade slower (2026-10-22, Brian: "the voice is too robotic"): the lowered pitch was most
+        // of the machine in it.
+        t.setPitch(1.0f)
+        t.setSpeechRate(if (google) 0.96f else 1.0f)
         t.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
     }
 
