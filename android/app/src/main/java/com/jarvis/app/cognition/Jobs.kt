@@ -45,6 +45,12 @@ data class Job(
         /** The morning brief in J.A.R.V.I.S.'s words, written before he wakes ([com.jarvis.app.ai.BriefWriter], roadmap M6). */
         const val BRIEF_WRITE = "brief_write"
 
+        /** The morning brief written by the P4, with the day's suggestions ([com.jarvis.app.ai.BriefWriter.writeOnDell]). */
+        const val BRIEF_DELL = "brief_dell"
+
+        /** Saturday evening's weekly brief, written by the P4 ([com.jarvis.app.ai.WeeklyBrief]). */
+        const val BRIEF_WEEK = "brief_week"
+
         /** Tonight's student head from his answers ([com.jarvis.app.ai.StudentHead], roadmap M4). */
         const val HEAD_TRAIN = "head_train"
 

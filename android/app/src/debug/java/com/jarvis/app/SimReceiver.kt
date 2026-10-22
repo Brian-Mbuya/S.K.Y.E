@@ -121,6 +121,21 @@ class SimReceiver : BroadcastReceiver() {
                             Log.i(TAG, "brief said: " + com.jarvis.app.brain.Briefing.assemble(ctx, com.jarvis.app.ai.BriefWriter.written(app, ctx.now.toLocalDate(), facts) ?: facts))
                         }
                     }
+                    "brief_show" -> {
+                        // The morning brief's sheet on HOME at any hour, fresh: not read, not popped (2026-10-22's robot).
+                        app.getSharedPreferences("skye_brief_card", android.content.Context.MODE_PRIVATE).edit().clear().putBoolean("force", intent.getBooleanExtra("on", true)).commit()
+                        Log.i(TAG, "brief_show → ${intent.getBooleanExtra("on", true)}")
+                    }
+                    "brief_p4" -> {
+                        // The morning brief written by the P4, with the day's suggestions (needs a token for the Dell).
+                        app.container.scope.launch {
+                            val ctx = app.container.context.build()
+                            val t0 = System.currentTimeMillis()
+                            val ok = runCatching { com.jarvis.app.ai.BriefWriter.writeOnDell(app, ctx) }.getOrDefault(false)
+                            Log.i(TAG, "brief_p4 advice: ${com.jarvis.app.ai.BriefWriter.advice(ctx)}")
+                            Log.i(TAG, "brief_p4 ${if (ok) "written" else "not written"} in ${System.currentTimeMillis() - t0} ms: ${com.jarvis.app.ai.BriefWriter.lastNote(app)} · ${com.jarvis.app.ai.BriefWriter.lastText(app)}")
+                        }
+                    }
                     "ask_direct" -> {
                         // A line answered as the bar answers a question (Direct, with its manners), timed; works locked.
                         val text = intent.getStringExtra("text") ?: return@launch

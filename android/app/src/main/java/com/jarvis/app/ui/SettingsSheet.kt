@@ -308,9 +308,12 @@ fun SettingsSheet(onDismiss: () -> Unit) {
             }
 
             // --- the voice (2026-10-19, Brian's pack, brief 02) -----------------------------------
-            var speaks by remember { mutableStateOf(com.jarvis.app.speech.Voice.enabled(context)) }
-            Group("VOICE", if (speaks) "on · the morning brief" else "off", open = open["VOICE"] == true, onToggle = { open["VOICE"] = open["VOICE"] != true }) {
-                VoiceSettings(app, speaks) { speaks = it }
+            // Stripped for now (2026-10-22): no switch to show; the briefs are a sheet on HOME.
+            if (!com.jarvis.app.speech.Voice.STRIPPED) {
+                var speaks by remember { mutableStateOf(com.jarvis.app.speech.Voice.enabled(context)) }
+                Group("VOICE", if (speaks) "on · the morning brief" else "off", open = open["VOICE"] == true, onToggle = { open["VOICE"] = open["VOICE"] != true }) {
+                    VoiceSettings(app, speaks) { speaks = it }
+                }
             }
 
             // --- places ----------------------------------------------------------------

@@ -58,15 +58,34 @@ object Cognition {
             runCatching {
                 val day = ctx.now.toLocalDate()
                 val facts = com.jarvis.app.brain.Briefing.morningBody(ctx)
-                if (c.brainModel.present && ctx.now.hour in 3..10 && !com.jarvis.app.ai.BriefWriter.tried(app, day, facts)) {
-                    listOf(Job.of(Job.BRIEF_WRITE, "$day:${facts.hashCode()}", nowMs, expiresAt = day.atTime(12, 0).atZone(ctx.now.zone).toInstant().toEpochMilli(), needsModel = true, maxTries = 1))
+                val noon = day.atTime(12, 0).atZone(ctx.now.zone).toInstant().toEpochMilli()
+                // The P4 first (2026-10-22: "make the p4 create the briefs"): no phone model needed, a few tries as the
+                // Dell comes and goes; Gemma only for a morning the P4 has not written.
+                val dell =
+                    if (ctx.now.hour in 3..10 && !com.jarvis.app.ai.BriefWriter.askedDell(app, day, facts)) {
+                        listOf(Job.of(Job.BRIEF_DELL, "$day:${facts.hashCode()}", nowMs, expiresAt = noon, needsModel = false, maxTries = 3))
+                    } else emptyList()
+                val gemma =
+                    if (c.brainModel.present && ctx.now.hour in 3..10 && !com.jarvis.app.ai.BriefWriter.tried(app, day, facts) && com.jarvis.app.ai.BriefWriter.by(app, day, facts) != com.jarvis.app.ai.BriefWriter.BY_P4) {
+                        listOf(Job.of(Job.BRIEF_WRITE, "$day:${facts.hashCode()}", nowMs, expiresAt = noon, needsModel = true, maxTries = 1))
+                    } else emptyList()
+                dell + gemma
+            }.getOrDefault(emptyList())
+        // Saturday evening's weekly brief, by the P4 (2026-10-22).
+        val week =
+            runCatching {
+                val facts = com.jarvis.app.ai.WeeklyBrief.facts(ctx)
+                val of = com.jarvis.app.ai.WeeklyBrief.weekOf(ctx.now)
+                if (com.jarvis.app.ai.WeeklyBrief.due(ctx.now) && facts.isNotEmpty() && !com.jarvis.app.ai.WeeklyBrief.asked(app, of, facts)) {
+                    val end = of.plusDays(7).atTime(23, 59).atZone(ctx.now.zone).toInstant().toEpochMilli()
+                    listOf(Job.of(Job.BRIEF_WEEK, "$of:${facts.hashCode()}", nowMs, expiresAt = end, needsModel = false, maxTries = 3))
                 } else emptyList()
             }.getOrDefault(emptyList())
         // The student head, trained once a night (00:00–05:00) on his answers (roadmap M4); no model needed.
         val head =
             if (ctx.now.hour in 0..4) listOf(Job.of(Job.HEAD_TRAIN, ctx.now.toLocalDate().toString(), nowMs, expiresAt = ctx.now.toLocalDate().atTime(6, 0).atZone(ctx.now.zone).toInstant().toEpochMilli(), needsModel = false, maxTries = 1))
             else emptyList()
-        val jobs = c.jobs.change { Queue.prune(Queue.expire(Queue.add(it, reviews + brief + head + lines), nowMs), nowMs) }
+        val jobs = c.jobs.change { Queue.prune(Queue.expire(Queue.add(it, reviews + brief + week + head + lines), nowMs), nowMs) }
 
         // 2. What may run now.
         val gate = conditions(app, ctx, nowMs)
@@ -87,6 +106,12 @@ object Cognition {
                             val m = com.jarvis.app.ai.StudentHead.nightly(app, c.labels.labels(), nowMs)
                             true to (m?.let { "head: ${it.labels} answers, held out head ${it.heldOutRight}/${it.heldOut}, model ${it.modelRight}/${it.heldOut}" } ?: "no new head")
                         }
+                        // A Dell that didn't answer is a try used; one that answered (written or refused) is done.
+                        Job.BRIEF_DELL ->
+                            if (com.jarvis.app.ai.BriefWriter.writeOnDell(app, ctx)) true to "written by the P4"
+                            else (com.jarvis.app.ai.BriefWriter.askedDell(app, ctx.now.toLocalDate(), com.jarvis.app.brain.Briefing.morningBody(ctx))) to "P4: ${com.jarvis.app.ai.BriefWriter.lastNote(app)}"
+                        Job.BRIEF_WEEK ->
+                            if (com.jarvis.app.ai.WeeklyBrief.write(app, ctx)) true to "weekly written by the P4" else true to "weekly: the lines are the brief"
                         Job.BRIEF_WRITE ->
                             if (com.jarvis.app.ai.BriefWriter.write(app, ctx)) true to "written" else true to "template: ${com.jarvis.app.ai.BriefWriter.lastNote(app)}"
                         Job.MESSAGE_READ ->

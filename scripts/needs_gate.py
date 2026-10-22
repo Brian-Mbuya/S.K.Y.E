@@ -107,6 +107,30 @@ def run(serial: str) -> int:
             if question in labels(p):
                 p.failures.append("the question is still on HOME after it was answered")
     p.crashed("needs you")
+
+    # The brief (2026-10-22): it opens by itself as a sheet, once; "Got it" takes it off HOME.
+    sim(p, "--es op brief_show", "--ez on true")
+    time.sleep(1)
+    p.shell(f"am force-stop {PKG}")
+    front(p)
+    time.sleep(2)
+    popped = labels(p)
+    print("  BRIEF    " + " · ".join(popped)[:300])
+    if not any(l.startswith("SKYE · BRIEF") for l in popped) or "Good morning" not in popped:
+        p.failures.append("the brief did not open by itself")
+    elif not p.tap_text(r"^Got it$"):
+        p.failures.append("the brief's sheet has no Got it")
+    else:
+        time.sleep(2)
+        if "Good morning" in labels(p):
+            p.failures.append("the brief is still on HOME after Got it")
+        p.shell(f"am force-stop {PKG}")
+        front(p)
+        time.sleep(2)
+        if "Good morning" in labels(p):
+            p.failures.append("the brief came back after Got it")
+    sim(p, "--es op brief_show", "--ez on false")
+    p.crashed("brief")
     print()
     if p.failures:
         print("FAILED:\n" + "\n".join(p.failures))

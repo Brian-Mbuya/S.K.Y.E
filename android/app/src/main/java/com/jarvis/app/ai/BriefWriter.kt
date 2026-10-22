@@ -9,6 +9,7 @@ import com.jarvis.app.JarvisApp
 import com.jarvis.app.brain.Briefing
 import com.jarvis.app.brain.JarvisContext
 import java.time.LocalDate
+import kotlinx.coroutines.flow.first
 
 /**
  * Gemma writes the words, code checks the facts (roadmap M6, 2026-10-22; Brian: "the voice is too robotic … closer to the
@@ -45,6 +46,8 @@ object BriefWriter {
     suspend fun write(app: JarvisApp, ctx: JarvisContext): Boolean {
         val day = ctx.now.toLocalDate()
         val facts = Briefing.morningBody(ctx)
+        // The P4 got there first: its words stand (they carry the day's suggestions too).
+        if (by(app, day, facts) == BY_P4) return true
         val p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         p.edit().putString("tried:$day", facts).apply()
         if (facts.isBlank()) return false
@@ -61,7 +64,55 @@ object BriefWriter {
         p.edit().putString("last_text", text).apply()
         val why = BriefCheck.refuse(facts, text)
         if (why != null) return note(app, why)
-        p.edit().putString("facts:$day", facts).putString("text:$day", text).putString("note", "written").apply()
+        p.edit().putString("facts:$day", facts).putString("text:$day", text).putString("by:$day", BY_GEMMA).putString("note", "written").apply()
+        return true
+    }
+
+    const val BY_P4 = "p4"
+    const val BY_GEMMA = "gemma"
+
+    /** Who wrote [day]'s brief for these [facts]: [BY_P4], [BY_GEMMA], or null (the template is said). */
+    fun by(context: Context, day: LocalDate, facts: String): String? {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (p.getString("facts:$day", null) != facts || p.getString("text:$day", null) == null) return null
+        return p.getString("by:$day", BY_GEMMA)
+    }
+
+    /** Whether the P4 has been asked for [day]'s brief on these [facts] (written or refused). */
+    fun askedDell(context: Context, day: LocalDate, facts: String): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("dell:$day", null) == facts
+
+    /**
+     * What Skye's own algorithms recommend for the day, as plain lines for the P4 (2026-10-22, Brian: "let it use our
+     * algorithm to offer recommendations for the day"): the planner's offers — placed by what he took and declined
+     * ([com.jarvis.app.brain.OfferLearning]) and replanned through the day — and the free time that is left.
+     */
+    fun advice(ctx: JarvisContext): List<String> {
+        val clock = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+        val offers = ctx.suggestions.take(3).map { s -> listOf("${s.start.format(clock)} ${s.title}", s.why).filter { it.isNotBlank() }.joinToString(": ") }
+        val free = runCatching { com.jarvis.app.brain.DayOptimizer.freeLine(Advisor.freeWindows(ctx), ctx.now) }.getOrNull()
+        return (offers + listOfNotNull(free)).map { it.take(200) }
+    }
+
+    /**
+     * The P4 writes the morning brief (2026-10-22, Brian: "make the p4 create the briefs each morning since it sounds
+     * more better"): the day's facts and [advice] go to the Dell, which writes them as J.A.R.V.I.S. and vouches for every
+     * number (`POST /briefs/write`). True when it did; false leaves the morning to Gemma, then the template.
+     */
+    suspend fun writeOnDell(app: JarvisApp, ctx: JarvisContext): Boolean {
+        val day = ctx.now.toLocalDate()
+        val facts = Briefing.morningBody(ctx)
+        if (facts.isBlank()) return false
+        val c = app.container
+        val token = c.settings.token.first().takeIf { it.isNotBlank() } ?: return note(app, "not signed in to the Dell")
+        val sentences = facts.split(Regex("""(?<=[.!?])\s+""")).filter { it.isNotBlank() }
+        val out =
+            runCatching { c.api(c.settings.baseUrl.first()).writeBrief("Bearer $token", com.jarvis.app.data.remote.BriefIn("morning", day.toString(), sentences, advice(ctx))) }
+                .getOrElse { return note(app, "the Dell didn't answer: ${it.javaClass.simpleName}") }
+        val p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        p.edit().putString("dell:$day", facts).apply()
+        val text = out.text?.let { BriefCheck.clean(it) }?.takeIf { it.isNotBlank() } ?: return note(app, "the P4: ${out.why ?: "no words"}")
+        p.edit().putString("facts:$day", facts).putString("text:$day", text).putString("by:$day", BY_P4).putString("last_text", text).putString("note", "written by the P4").apply()
         return true
     }
 

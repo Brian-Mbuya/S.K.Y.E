@@ -216,6 +216,13 @@ interface JarvisApi {
     @GET("world/news")
     suspend fun worldNews(@Header("Authorization") auth: String): WorldNewsOut
 
+    /** The P4's words for a morning or weekly brief, vouched for on the Dell (2026-10-22); null text when it won't. */
+    @POST("briefs/write")
+    suspend fun writeBrief(
+        @Header("Authorization") auth: String,
+        @Body body: BriefIn,
+    ): BriefOut
+
     /** The P4's corrections of the phone model checked since [since] (ISO), oldest first. */
     @GET("learning/lessons")
     suspend fun lessons(

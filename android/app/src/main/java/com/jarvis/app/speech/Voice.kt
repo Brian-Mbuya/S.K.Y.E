@@ -57,8 +57,14 @@ object Voice {
     /** How long a line may wait to be said before its moment has passed. */
     const val FRESH_MS = 2 * 60_000L
 
-    // Off unless he turns it on (2026-10-11, Brian: "the voice is robot … strip the voice stuff for now").
-    fun enabled(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("on2", false)
+    /**
+     * Stripped for now (2026-10-22, Brian: "lets strip out the voice for now, its annoying … find a way to show it like the
+     * need you pop up"): nothing speaks, whatever the old switch says; the briefs are a sheet on HOME instead. Off before
+     * that unless he turned it on (2026-10-11).
+     */
+    const val STRIPPED = true
+
+    fun enabled(context: Context): Boolean = !STRIPPED && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("on2", false)
 
     /**
      * Back on, once (2026-10-19, Brian's pack, brief 02: he wants the morning voice again). Set one time on an install that
