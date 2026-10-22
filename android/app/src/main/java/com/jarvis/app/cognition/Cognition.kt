@@ -85,7 +85,7 @@ object Cognition {
                         }
                         Job.HEAD_TRAIN -> {
                             val m = com.jarvis.app.ai.StudentHead.nightly(app, c.labels.labels(), nowMs)
-                            true to (m?.let { "head: ${it.labels} answers, held out ${it.heldOutRight}/${it.heldOut}" } ?: "no new head")
+                            true to (m?.let { "head: ${it.labels} answers, held out head ${it.heldOutRight}/${it.heldOut}, model ${it.modelRight}/${it.heldOut}" } ?: "no new head")
                         }
                         Job.BRIEF_WRITE ->
                             if (com.jarvis.app.ai.BriefWriter.write(app, ctx)) true to "written" else true to "template: ${com.jarvis.app.ai.BriefWriter.lastNote(app)}"

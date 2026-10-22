@@ -15,7 +15,10 @@ import kotlinx.serialization.json.Json
  *
  * It starts in shadow: it reads every line the phone's model reads, and only the agreement is kept. It changes nothing
  * until it has [LIVE_MIN_LABELS] answers behind it and beats the model on lines it never trained on — then it may be
- * switched live (a later step, his call). Each trained head keeps a manifest (taxonomy, data fingerprint, score); the
+ * switched live (a later step, his call). Agreement with the model is not accuracy (both can be wrong the same way), so
+ * the score that counts is [beatsModel]: the head and the model judged on the same held-out answers of his, kind by
+ * kind. Lines that read the same once spaces, case and punctuation are gone are one line: the same side of the split,
+ * kept once (2026-10-22 review: near-identical lines on both sides made the held-out score look better than it was). Each trained head keeps a manifest (taxonomy, data fingerprint, score); the
  * last [KEEP_HEADS] are kept, so a worse one can be rolled back.
  */
 object StudentHead {
@@ -37,10 +40,27 @@ object StudentHead {
     )
 
     @Serializable
-    data class Manifest(val taxonomy: String, val trainedAt: Long, val labels: Int, val fingerprint: String, val heldOut: Int, val heldOutRight: Int)
+    data class Manifest(
+        val taxonomy: String,
+        val trainedAt: Long,
+        val labels: Int,
+        val fingerprint: String,
+        val heldOut: Int,
+        val heldOutRight: Int,
+        /** On the same held-out lines: how many the phone's model had right (his "right" on its reading). */
+        val modelRight: Int = 0,
+        /** Per kind he gave, held out: [lines, head right, model right]. */
+        val perKind: Map<String, List<Int>> = emptyMap(),
+    )
 
-    /** One labelled line: its words, whether it came in a group, and the kind he said it was. */
-    data class Example(val id: String, val text: String, val group: Boolean, val kind: String)
+    /** One labelled line: its words, whether it came in a group, the kind he said it was, and whether the model had it. */
+    data class Example(val id: String, val text: String, val group: Boolean, val kind: String, val modelRight: Boolean = false)
+
+    /** At least this many held-out answers before a head can be said to beat the model. */
+    const val BEAT_MIN_HELD_OUT = 30
+
+    /** How many lines the head may lose to the model on any one kind and still beat it. */
+    const val KIND_SLACK = 1
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val WORD = Regex("""[\p{L}\p{N}]+""")
@@ -81,7 +101,10 @@ object StudentHead {
     /** The kind and how sure, or null with no head yet. */
     fun predict(head: Head?, text: String, group: Boolean): Pair<String, Double>? = head?.let { scores(it, text, group).maxByOrNull { e -> e.value }?.toPair() }
 
-    /** His answers as examples: a reading he called right is its kind; one he corrected is the kind he gave. */
+    /**
+     * His answers as examples: a reading he called right is its kind; one he corrected is the kind he gave. A line that
+     * reads the same as an earlier one ([sameLine]) is kept once, his newest answer on it.
+     */
     fun examples(labels: List<LabelBook.Label>): List<Example> =
         labels.mapNotNull { l ->
             val kind =
@@ -90,11 +113,21 @@ object StudentHead {
                     LabelBook.WRONG -> l.correct
                     else -> null
                 }?.takeIf { it in LabelBook.KINDS } ?: return@mapNotNull null
-            Example(l.messageId, l.text, l.group, kind)
-        }
+            l.at to Example(l.messageId, l.text, l.group, kind, modelRight = l.verdict == LabelBook.RIGHT)
+        }.sortedBy { it.first }.associateBy { sameLine(it.second.text) }.values.map { it.second }.sortedBy { it.id }
 
-    /** Held out from training, by the line's id: about one in five, the same lines every night. */
-    fun heldOut(id: String): Boolean = Math.floorMod(id.hashCode(), 5) == 0
+    /** A line with case, spaces, punctuation and emoji gone: "Uko wapi bro??" and "uko wapi bro" are one line. */
+    fun sameLine(text: String): String = WORD.findAll(text.lowercase(Locale.ROOT)).joinToString(" ") { it.value }
+
+    /** Held out from training, by what the line says (never its id): about one in five, the same lines every night. */
+    fun heldOut(text: String): Boolean = Math.floorMod(sameLine(text).hashCode(), 5) == 0
+
+    /**
+     * The head beats the model when, on the same held-out answers of his (at least [BEAT_MIN_HELD_OUT]), it has more
+     * right and loses no kind by more than [KIND_SLACK] lines. Only then may it be offered to him to switch live.
+     */
+    fun beatsModel(m: Manifest): Boolean =
+        m.heldOut >= BEAT_MIN_HELD_OUT && m.heldOutRight > m.modelRight && m.perKind.values.none { (_, head, model) -> model - head > KIND_SLACK }
 
     /**
      * A head trained on [examples] (softmax regression by gradient descent, a fixed order, so the same answers give the
@@ -104,8 +137,8 @@ object StudentHead {
         if (examples.size < MIN_LABELS) return null
         val kinds = examples.map { it.kind }.distinct().sorted()
         if (kinds.size < 2) return null
-        val train = examples.filterNot { heldOut(it.id) }.ifEmpty { examples }
-        val test = examples.filter { heldOut(it.id) }
+        val train = examples.filterNot { heldOut(it.text) }.ifEmpty { examples }
+        val test = examples.filter { heldOut(it.text) }
         val w = Array(kinds.size) { DoubleArray(DIM + 1) }
         val data = train.sortedBy { it.id }.map { features(it.text, it.group) to kinds.indexOf(it.kind) }
         repeat(EPOCHS) { epoch ->
@@ -123,8 +156,9 @@ object StudentHead {
             }
         }
         val head = Head(kinds, w.map { it.toList() }, Manifest(TAXONOMY, nowMs, examples.size, fingerprint(examples), 0, 0))
-        val right = test.count { predict(head, it.text, it.group)?.first == it.kind }
-        return head.copy(manifest = head.manifest.copy(heldOut = test.size, heldOutRight = right))
+        val hits = test.map { it to (predict(head, it.text, it.group)?.first == it.kind) }
+        val perKind = hits.groupBy { it.first.kind }.mapValues { (_, l) -> listOf(l.size, l.count { it.second }, l.count { it.first.modelRight }) }
+        return head.copy(manifest = head.manifest.copy(heldOut = test.size, heldOutRight = hits.count { it.second }, modelRight = test.count { it.modelRight }, perKind = perKind))
     }
 
     /** The data a head was trained on, as one short string: two heads with the same fingerprint saw the same answers. */
@@ -191,7 +225,14 @@ object HeadAsks {
         )
 
     @Serializable
-    data class Disagreement(val messageId: String, val text: String, val model: String, val head: String, val at: Long)
+    data class Disagreement(val messageId: String, val text: String, val model: String, val head: String, val at: Long, val full: Boolean = false)
+
+    /**
+     * What his answer comes to: a label ([outcome], with the [correct] kind when it was wrong), or no label yet —
+     * [again] when he said "Something else" and is asked once more with every kind (2026-10-22: "Something else" had
+     * saved "wrong" with nothing right, while the screen said both readers learn from it).
+     */
+    data class Answered(val outcome: String?, val correct: String?, val again: Boolean = false)
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -213,22 +254,29 @@ object HeadAsks {
             "“${d.text.replace('\n', ' ').take(90)}” — what was it?",
             "Skye's two readers disagree on it. Your answer teaches both.",
             com.jarvis.app.brain.Questions.Kind.ONE,
-            listOfNotNull(WORDS[d.model], WORDS[d.head]).distinct() + ELSE,
+            if (d.full) WORDS.values.toList() else listOfNotNull(WORDS[d.model], WORDS[d.head]).distinct() + ELSE,
         )
     }
 
-    /** His answer: which reading was right, as a label; the question is closed. Returns (outcome, correct kind). */
-    fun answered(context: Context, id: String, value: String, now: java.time.ZonedDateTime): Pair<String, String?>? {
+    /**
+     * His answer: which reading was right, as a label, and the question closed. "Something else" asks again with every
+     * kind; "Doesn't apply" closes it with no label (an unresolved line teaches nothing). Null when no such question.
+     */
+    fun answered(context: Context, id: String, value: String, now: java.time.ZonedDateTime): Answered? {
         val messageId = id.removePrefix(PREFIX)
         val d = list(context).firstOrNull { it.messageId == messageId } ?: return null
+        if (value == ELSE && !d.full) {
+            save(context, list(context).map { if (it.messageId == messageId) it.copy(full = true) else it })
+            return Answered(null, null, again = true)
+        }
         save(context, list(context).filterNot { it.messageId == messageId })
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         p.edit().putInt("asked:${now.toLocalDate()}", p.getInt("asked:${now.toLocalDate()}", 0) + 1).apply()
         val kind = WORDS.entries.firstOrNull { it.value == value }?.key
         return when {
-            kind == d.model -> LabelBook.RIGHT to null
-            kind != null -> LabelBook.WRONG to kind
-            else -> LabelBook.WRONG to null
+            kind == d.model -> Answered(LabelBook.RIGHT, null)
+            kind != null -> Answered(LabelBook.WRONG, kind)
+            else -> Answered(null, null)
         }
     }
 }
