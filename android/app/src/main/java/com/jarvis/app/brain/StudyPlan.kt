@@ -68,6 +68,13 @@ object StudyPlan {
         return count.coerceIn(0, 2) to minutes
     }
 
+    /**
+     * The units weighted up in his December plan (the master roadmap's M8, which he approved: "464 and 428 weighted up"),
+     * a third heavier — until he answers "which units worry you most?", whose answer replaces this.
+     */
+    val HEAVY = setOf("COSC 464", "COSC 428")
+    const val HEAVY_WEIGHT = 1.3
+
     /** When the finals begin, and the run-up in which two sessions a day are planned. */
     val FINALS: LocalDate = ExamSeason.FINALS_FROM
     const val TWO_A_DAY_DAYS = 21L
@@ -120,7 +127,7 @@ object StudyPlan {
             val exam = exams[unit] ?: FINALS
             val toExam = ChronoUnit.DAYS.between(day, exam).coerceAtLeast(0)
             val near = if (toExam <= 21) (21 - toExam) / (if (exam.isBefore(FINALS)) 1.5 else 3.0) else 0.0
-            val worry = if (unit in settings.worries) 1.5 else 1.0
+            val worry = if (unit in settings.worries) 1.5 else if (settings.worries.isEmpty() && unit in HEAVY) HEAVY_WEIGHT else 1.0
             return (since.coerceAtMost(14.0) + near) * worry
         }
         return revise.map { it to score(it) }.filter { it.second >= 0 }.sortedByDescending { it.second }.take(count).map { it.first }
