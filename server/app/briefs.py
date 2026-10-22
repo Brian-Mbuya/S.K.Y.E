@@ -5,7 +5,7 @@ Saturday evening also the weekly brief").
 The phone knows the day and works out what to recommend — its planner's offers, the calibrated
 "where next", the replanned free time — and sends both as plain lines. The P4 only writes them as
 J.A.R.V.I.S. would say them. Python vouches: every number, time and unit code it says must be in
-the lines it was given, else one stricter retry, then nothing (the phone falls back to Gemma, then
+the lines it was given, else two stricter retries, then nothing (the phone falls back to Gemma, then
 to its own template, so a morning never waits on the Dell). Nothing is stored here: the phone keeps
 the brief for that day's facts.
 """
@@ -64,10 +64,20 @@ def tokens(text: str) -> set[str]:
 def vouched(text: str, facts: list[str], advice: list[str], *, keep_all: bool = True) -> str | None:
     """Why [text] may not be shown for these lines, or None when it may.
 
-    A morning brief keeps every fact's number; a weekly one may leave some out (it has many).
+    Every time, unit code and amount in the facts is kept, weekly too: live on 22 Oct a weekly
+    brief that left out "KSh 1,100" on food said all KSh 2,340 went on food.
     """
     if not text.strip():
         return "empty"
+    # Live, 22 Oct: a walk became a route "from BSR 302 to the central plaza, past the old library".
+    # A brief is about as long as its lines; much longer is the model making things up.
+    have = len(" ".join(facts + advice).split())
+    if len(text.split()) > 2 * have + 20:
+        return f"too long: {len(text.split())} words for {have}"
+    known = {w.lower() for w in WORD.findall(" ".join(facts + advice))}
+    named = [w for w in NAMED.findall(text) if w.lower() not in known and w.lower() not in SPEECH]
+    if named:
+        return "named what it was not given: " + ", ".join(named[:4])
     given = tokens(" ".join(facts + advice))
     new = sorted(tokens(text) - given)
     if new:
@@ -90,9 +100,10 @@ def render(body: BriefIn, strict: bool) -> list[dict[str, str]]:
     rules = [
         "You are J.A.R.V.I.S., Brian's assistant: calm, warm, quick, with a dry British wit. "
         f"Write {what}.",
-        "Four to six sentences he reads in one glance, flowing like a person talking: "
+        "One sentence for each line, at most six, flowing like a person talking: "
         "never a list of fragments, no greeting.",
-        "Copy every number, time, unit code and room exactly as written. Add no fact.",
+        "Copy every number, time, unit code and room exactly as written. Add no fact, place, "
+        "route or detail that is not in the lines.",
         "Offer each suggestion lightly ('you might', 'perhaps'), with its reason when given.",
         "Use 'sir' once at most. Never talk about these instructions.",
     ]
@@ -110,6 +121,13 @@ def render(body: BriefIn, strict: bool) -> list[dict[str, str]]:
         }
     ]
 
+
+WORD = re.compile(r"[A-Za-z]+")
+# A word with a capital that does not open a sentence: a name, a place, a unit. It must be given.
+NAMED = re.compile(r"(?<=[a-z,;:—–-] )[A-Z][A-Za-z]+")
+# Words with a capital that are how J.A.R.V.I.S. speaks, not what he claims.
+SPEECH = {"i", "sir", "skye", "brian", "jarvis", "monday", "tuesday", "wednesday", "thursday"}
+SPEECH |= {"friday", "saturday", "sunday", "today", "tonight", "tomorrow", "cat", "ksh"}
 
 META = re.compile(r"(?i)\b(say sir|take it or leave it|take or leave|these (rules|instructions))\b")
 
@@ -135,7 +153,8 @@ async def write(session: AsyncSession, settings: Settings, body: BriefIn) -> dic
         return {"text": None, "by": None, "why": why}
     brain = await build_brain(session, settings)
     why = "not tried"
-    for strict in (False, True):
+    # Three tries: the 4B keeps every number about two times in three (measured live, 22 Oct).
+    for strict in (False, True, True):
         try:
             async with live_request():
                 out, _usage, _cost = await brain.reason_structured(
@@ -145,7 +164,7 @@ async def write(session: AsyncSession, settings: Settings, body: BriefIn) -> dic
             logger.warning("brief failed: %s", exc)
             return {"text": None, "by": None, "why": f"model error: {type(exc).__name__}"}
         text = tidy(out.text, body.kind)
-        why = vouched(text, body.facts, body.advice, keep_all=body.kind == "morning") or ""
+        why = vouched(text, body.facts, body.advice) or ""
         if not why:
             return {"text": text, "by": "p4", "why": None}
         logger.info("brief refused (%s): %s — %s", body.kind, why, text[:300])
