@@ -521,6 +521,8 @@ data class LessonOut(
     @SerialName("phone_kind") val phoneKind: String,
     val kind: String,
     @SerialName("checked_at") val checkedAt: String,
+    /** Teacher v2 (roadmap M5): "candidate" (backed by the code's checks) or "silver" (only worth asking him). */
+    val tier: String = "candidate",
 )
 
 /** His answer to Skye's question on [key], for the Dell's records. */

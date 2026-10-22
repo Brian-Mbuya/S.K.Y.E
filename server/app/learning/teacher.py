@@ -34,6 +34,16 @@ router = APIRouter(prefix="/learning", tags=["learning"])
 
 # A Dell reading is a correction only when checked() backed it (an unbacked kind stays at 0.3).
 TEACH_AT = 0.4
+# Teacher v2 (roadmap M5): his own answer is gold (kept on the phone); a reading the code's checks
+# back this firmly is a candidate the phone may learn from; below it, silver: only worth asking him.
+CANDIDATE_AT = 0.6
+
+
+def tier(confidence: float | None) -> str:
+    """How far the P4 may be trusted on a line: candidate, or silver (only worth asking)."""
+    return "candidate" if (confidence or 0.0) >= CANDIDATE_AT else "silver"
+
+
 MAX_ATTEMPTS = 2
 
 
@@ -180,6 +190,7 @@ async def lessons(
                 "phone_kind": r.phone_kind,
                 "kind": r.teacher_kind,
                 "checked_at": (at if at.tzinfo else at.replace(tzinfo=UTC)).isoformat(),
+                "tier": tier(r.teacher_confidence),
             }
         )
     return out
