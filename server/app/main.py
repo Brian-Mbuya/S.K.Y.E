@@ -29,6 +29,7 @@ from app.academics.api import router as academics_router
 from app.academics.setup import router as academics_setup_router
 from app.app_updates import router as app_updates_router
 from app.auth.jwt import get_current_user_id
+from app.briefs import router as briefs_router
 from app.config import Settings, get_settings
 from app.console import router as console_router
 from app.context.api import router as context_router
@@ -87,6 +88,7 @@ app.include_router(teacher_router)
 app.include_router(overview_router)
 app.include_router(world_router)
 app.include_router(trial_router)
+app.include_router(briefs_router)
 
 
 @app.get("/healthz")
