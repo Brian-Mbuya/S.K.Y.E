@@ -52,7 +52,7 @@ class _Brain:
 
 
 @pytest.mark.asyncio
-async def test_one_stricter_retry_then_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_stricter_retries_then_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     good = "2 classes: COSC 428 at 9:00 in BSR 302, then COSC 434 at 14:00. KSh 159 left."
     bad = good.replace("9:00", "8:00")
     brain = _Brain([bad, good])
@@ -70,7 +70,7 @@ async def test_one_stricter_retry_then_nothing(monkeypatch: pytest.MonkeyPatch) 
     got = await briefs.write(None, get_settings(), body)  # type: ignore[arg-type]
     assert got == {"text": good, "by": "p4", "why": None}
     assert brain.calls == 2
-    brain.texts = [bad, bad]
+    brain.texts = [bad, bad, bad]
     got = await briefs.write(None, get_settings(), body)  # type: ignore[arg-type]
     assert got["text"] is None and "8:00" in got["why"]
 
@@ -89,3 +89,14 @@ async def test_no_model_no_brief(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_the_rules_are_never_said_back() -> None:
     said = "COSC 428 at 9:00. You can take it or leave it, as you like. No need to say sir."
     assert briefs.tidy(said, "morning") == "COSC 428 at 9:00."
+
+
+def test_a_brief_names_nothing_it_was_not_given_and_stays_short() -> None:
+    facts = ["2 classes today: COSC 428 at 9:00 in BSR 302, then COSC 434 at 14:00."]
+    advice = ["15:30 Walk 30 min: a free hour after class"]
+    ok = "COSC 428 at 9:00 in BSR 302, then COSC 434 at 14:00. Perhaps a 30 min walk at 15:30."
+    assert briefs.vouched(ok, facts, advice) is None
+    named = ok + " It passes the old library near Gate B."
+    assert "named what it was not given: Gate" in (briefs.vouched(named, facts, advice) or "")
+    long = ok + " That gives you time to stretch and clear your mind before dinner." * 5
+    assert "too long" in (briefs.vouched(long, facts, advice) or "")
