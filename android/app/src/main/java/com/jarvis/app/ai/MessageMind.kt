@@ -104,7 +104,8 @@ object MessageMind {
             return true
         }
         val slots = runCatching { c.database.academicDao().slots() }.getOrDefault(emptyList())
-        val lessons = runCatching { c.lessons.all() }.getOrDefault(emptyList())
+        // The P4's lessons and his own corrections (roadmap M3), his first where they disagree.
+        val lessons = runCatching { c.lessons.all() + LessonBook.fromLabels(c.labels.labels()) }.getOrDefault(emptyList())
         // The try is counted before the model runs: a crash or a kill mid-read still uses one up.
         c.messages.update(m.id) { ReadState.phoneTrying(it) }
         val before = c.messages.conversation(m.convo, m.at - 12 * 60 * 60_000L).lastOrNull { it.at < m.at }
