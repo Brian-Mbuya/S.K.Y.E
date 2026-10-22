@@ -8,8 +8,9 @@ Brian, 2026-10-13: "so that's the only thing the TESLA P4, the data center machi
 message notification is embedded by embeddinggemma on the P4 (a 10-minute job), so Skye recalls
 what was said weeks back. A row belongs to its context event and goes with it.
 
-Kept in the chain because the Dell's database was upgraded to it on 2026-10-14 before the recall work
-was stopped (Brian: "stop"); nothing writes or reads the table. The code is set aside, not shipped.
+Kept in the chain because the Dell's database was upgraded to it on 2026-10-14 before the recall
+work was stopped (Brian: "stop"); nothing writes or reads the table. The code is set aside, not
+shipped.
 """
 
 from __future__ import annotations
