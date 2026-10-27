@@ -215,7 +215,10 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
     LaunchedEffect(owner) {
         owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             while (true) {
-                delay(30_000)
+                // On the minute, so the clock on the pages turns with the status bar's (device audit D19: it trailed by up
+                // to a minute), and once in between.
+                val ms = System.currentTimeMillis()
+                delay(30_000 - ms % 30_000 + 50)
                 homeVm.tick(ZonedDateTime.now())
             }
         }

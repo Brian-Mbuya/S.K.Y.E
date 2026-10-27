@@ -33,7 +33,8 @@ object Suggestions {
 
     /** About two opens near this time lately; one is a coincidence. */
     const val MIN_SCORE = 1.2
-    const val SIZE = 5
+    /** FOR NOW holds four (his brief, audit 2 N19: five crowded the row). */
+    const val SIZE = 4
 
     /** In the front-of-screen stream: the screen went off, so what comes back after it is a new open. */
     const val SCREEN_OFF = ""

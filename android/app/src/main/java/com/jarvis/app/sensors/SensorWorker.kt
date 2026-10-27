@@ -816,6 +816,9 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 container.outbox.drain(api, auth)
                 syncDecisions(container, api, auth)
                 uploadBrain(container, api, auth, ctx, nowMs, episodes)
+                // What the phone learned, kept on the Dell daily, so a reinstall picks up where this one is (2026-10-27).
+                runCatching { com.jarvis.app.data.sync.PhoneMemory.restoreIfFresh(container, applicationContext) }
+                runCatching { com.jarvis.app.data.sync.PhoneMemory.backupIfDue(container, applicationContext, nowMs) }.onFailure { Log.i(TAG, "memory not kept: ${it.message}") }
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e

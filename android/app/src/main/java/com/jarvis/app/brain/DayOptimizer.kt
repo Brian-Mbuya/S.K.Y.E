@@ -333,6 +333,30 @@ object DayOptimizer {
         e.putString(day.toString(), json.encodeToString(ser, list)).apply()
     }
 
+    /** The plan key a pick shows under ([asItems]). */
+    fun keyOf(p: Pick): String = "pick:${p.kind}:${p.title.lowercase().replace(' ', '_')}"
+
+    /** Pure: [p] starting at [startMs], the same length. */
+    fun shifted(p: Pick, startMs: Long): Pick = p.copy(startMs = startMs, endMs = startMs + (p.endMs - p.startMs))
+
+    /**
+     * A taken offer he moved (2026-10-27, device audit D1/D2): the pick itself takes the new time, so its end, the day's
+     * plan and a rebuild after a restart all agree. Until now a move was only an overlay on the plan, and the pick and its
+     * reminder kept the old time: Gym showed at 16:00 and 17:00, and a restart re-armed 17:00. Returns (before, after),
+     * or null when no pick has that key on [day].
+     */
+    fun movePick(context: Context, day: LocalDate, key: String, startMs: Long): Pair<Pick, Pick>? {
+        val list = picks(context, day)
+        val old = list.firstOrNull { keyOf(it) == key } ?: return null
+        val moved = shifted(old, startMs)
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        p.edit().putString(day.toString(), json.encodeToString(ser, list.map { if (it === old) moved else it })).apply()
+        return old to moved
+    }
+
+    /** The pick a reminder was made for (its words, within a minute of its start), if any. */
+    fun pickFor(picks: List<Pick>, r: com.jarvis.app.data.local.ReminderEventEntity): Pick? = picks.firstOrNull { madeFor(r, it.title, it.startMs) }
+
     fun decline(context: Context, id: String, day: LocalDate) {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         p.edit().putStringSet("no:$day", p.getStringSet("no:$day", emptySet()).orEmpty() + id).apply()
@@ -364,7 +388,7 @@ object DayOptimizer {
     fun asItems(picks: List<Pick>, zone: java.time.ZoneId): List<RoutineItem> =
         picks.map { p ->
             RoutineItem(
-                key = "pick:${p.kind}:${p.title.lowercase().replace(' ', '_')}",
+                key = keyOf(p),
                 title = p.title,
                 start = java.time.Instant.ofEpochMilli(p.startMs).atZone(zone),
                 end = java.time.Instant.ofEpochMilli(p.endMs).atZone(zone),

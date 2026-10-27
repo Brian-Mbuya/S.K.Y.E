@@ -60,6 +60,9 @@ class ReminderEvent:
     source_type: str
     source_id: str
     deep_link: str
+    # The phone's own event id for a reminder it typed: how it swaps its local row for this one
+    # (device audit D2: matching by words let two alarms ring for one reminder).
+    client_event_id: str | None = None
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -73,6 +76,7 @@ class ReminderEvent:
             "exact": self.exact,
             "source": {"type": self.source_type, "id": self.source_id},
             "deep_link": self.deep_link,
+            "client_event_id": self.client_event_id,
         }
 
 
@@ -97,6 +101,7 @@ def _event(
     source_type: str,
     source_id: str,
     deep_link: str,
+    client_event_id: str | None = None,
 ) -> ReminderEvent:
     fire_utc = fire_at.astimezone(UTC)
     # Second precision: the id must not change because of a microsecond.
@@ -113,6 +118,7 @@ def _event(
         source_type=source_type,
         source_id=source_id,
         deep_link=deep_link,
+        client_event_id=client_event_id,
     )
 
 
@@ -288,6 +294,7 @@ async def _reminder_events(
                     source_type="reminder",
                     source_id=reminder.id,
                     deep_link="jarvis://today",
+                    client_event_id=reminder.client_event_id,
                 )
             )
     return events

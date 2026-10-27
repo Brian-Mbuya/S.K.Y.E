@@ -31,6 +31,9 @@ interface TaskDao {
     @Query("SELECT * FROM cached_tasks WHERE status = 'pending' ORDER BY seenAt DESC, title")
     suspend fun pending(): List<CachedTask>
 
+    @Query("SELECT * FROM cached_tasks")
+    suspend fun all(): List<CachedTask>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(rows: List<CachedTask>)
 
     @Query("UPDATE cached_tasks SET status = :status WHERE id = :id")

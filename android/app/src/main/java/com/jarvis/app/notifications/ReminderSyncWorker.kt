@@ -102,7 +102,7 @@ class ReminderSyncWorker(context: Context, params: WorkerParameters) :
                 )
 
             val dao = container.database.reminderDao()
-            val removed = dao.replaceWindow(rows)
+            val removed = dao.replaceWindow(rows, window.events.mapNotNull { it.clientEventId }.toSet())
             NotificationChannels.ensure(applicationContext)
             val armed = ReminderScheduler(applicationContext).rebuild(dao, cancelled = removed)
             Log.i(ReminderScheduler.TAG, "sync: ${rows.size} cached, $armed armed")

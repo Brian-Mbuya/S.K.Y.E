@@ -45,6 +45,7 @@ from app.learning.teacher import router as teacher_router
 from app.learning.trial import router as trial_router
 from app.messages.api import router as messages_router
 from app.notifications.api import router as reminders_router
+from app.phone_memory import router as phone_memory_router
 from app.scheduling.scheduler import start_scheduler, stop_scheduler
 from app.self_knowledge.api import router as self_router
 from app.self_knowledge.health import readiness
@@ -89,6 +90,7 @@ app.include_router(overview_router)
 app.include_router(world_router)
 app.include_router(trial_router)
 app.include_router(briefs_router)
+app.include_router(phone_memory_router)
 
 
 @app.get("/healthz")

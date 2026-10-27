@@ -960,7 +960,12 @@ private fun Group(title: String, summary: String, open: Boolean, onToggle: () ->
     val view = LocalSettingsView.current
     if (view != null) {
         when (view.selected) {
-            null -> view.tiles += title to summary
+            // The newest summary replaces the old one (device audit D9: a recomposition added a second entry and the tile
+            // kept showing the first, "0 classes a week" beside six classes).
+            null -> {
+                view.tiles.removeAll { it.first == title }
+                view.tiles += title to summary
+            }
             title -> content()
             else -> Unit
         }

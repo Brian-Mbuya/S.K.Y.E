@@ -30,5 +30,11 @@ class JarvisApp : Application() {
         container.wrist.start(container.scope)
         // The watch he wears is linked without a tap once Bluetooth is granted (2026-09-23).
         container.scope.launch { runCatching { container.watch.autoLink() } }
+        // A fresh install runs by itself (2026-10-27): every signal on unless he turned it off, and what the old Skye
+        // learned taken back from the Dell once.
+        container.scope.launch {
+            runCatching { container.sensors.signalsOnByDefault() }
+            runCatching { com.jarvis.app.data.sync.PhoneMemory.restoreIfFresh(container, this@JarvisApp) }
+        }
     }
 }

@@ -34,6 +34,13 @@ class PhoneMind(private val app: JarvisApp) : ReasoningProvider {
             runCatching { c.notebook.log(Exchange(started, request.utterance, text.take(600), "news", System.currentTimeMillis() - started)) }
             return Decisions.toJson(Decision.Respond(text.take(Decisions.MAX_TEXT)))
         }
+        // A fact the phone holds exactly is said at once, never sent to the P4 to be checked and refused (device audit D5).
+        runCatching { Direct.exact(app, ctx, request.utterance) }.getOrNull()?.let { text ->
+            val ms = System.currentTimeMillis() - started
+            runCatching { c.notebook.log(Exchange(started, request.utterance, text.take(600), "direct", ms)) }
+            Log.i(TAG, "turn answered exactly in $ms ms")
+            return Decisions.toJson(Decision.Respond(text.take(Decisions.MAX_TEXT)))
+        }
         // Jarvis himself, on the P4 (2026-10-10, Brian: "make jarvis like the real fictional jarvis … that's what the p4
         // is for"): his words with the day's briefing; a decision in the closed contract back, which the executor still
         // checks and asks his tap for. Unvouched, unreachable or slow: the phone's own straight answer, as before.

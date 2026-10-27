@@ -216,6 +216,18 @@ interface JarvisApi {
     @GET("world/news")
     suspend fun worldNews(@Header("Authorization") auth: String): WorldNewsOut
 
+    /** One part of what the phone learned, kept on the Dell for a reinstall (2026-10-27). */
+    @retrofit2.http.PUT("phone-memory/{name}")
+    suspend fun keepMemory(
+        @Header("Authorization") auth: String,
+        @retrofit2.http.Path("name") name: String,
+        @Body body: kotlinx.serialization.json.JsonElement,
+    ): kotlinx.serialization.json.JsonObject
+
+    /** Every part the Dell keeps, by name: {saved_at, data}. */
+    @GET("phone-memory")
+    suspend fun phoneMemory(@Header("Authorization") auth: String): kotlinx.serialization.json.JsonObject
+
     /** The P4's words for a morning or weekly brief, vouched for on the Dell (2026-10-22); null text when it won't. */
     @POST("learning/brief")
     suspend fun writeBrief(

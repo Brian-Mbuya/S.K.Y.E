@@ -256,6 +256,8 @@ data class HomeUiState(
     val question: com.jarvis.app.brain.Questions.Question? = null,
     /** The morning or weekly brief, shown as a sheet that opens by itself once (2026-10-22: "show it like the need you pop up"). */
     val brief: BriefCard? = null,
+    /** Today's brief, opened on TODAY at any hour (null while folded). */
+    val briefToday: BriefCard? = null,
     /** "Free till 17:40", while he is in a free stretch. */
     val freeLine: String = "",
     /** The BODY page: the watch and the phone, as numbers. */
@@ -384,13 +386,28 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private suspend fun api() = container.api(container.settings.baseUrl.first())
 
     /** Render from what is on the phone, then go and refresh it. */
+    /** When the last return home looked over the machinery and synced, and whether one is running (audit 2 N20). */
+    @Volatile private var loadedAt = 0L
+
+    @Volatile private var loading = false
+
     fun load(now: ZonedDateTime = ZonedDateTime.now()) {
         viewModelScope.launch {
             readAndRender(now)
-            // Opening the app is a moment to look over the machinery too (§20).
-            com.jarvis.app.sensors.SelfHealing.run(container.appContext, container, com.jarvis.app.sensors.SelfHealing.FROM_APP)
-            refresh(now)
-            healthWhileSeen(now)
+            // Every press of Home used to start a full sync with 30 s timeouts, stacked (audit 2 N20): one at a time now,
+            // and at most once a minute; the screen above is drawn from Room either way.
+            val nowMs = now.toInstant().toEpochMilli()
+            if (loading || nowMs - loadedAt < LOAD_EVERY_MS) return@launch
+            loading = true
+            try {
+                // Opening the app is a moment to look over the machinery too (§20).
+                com.jarvis.app.sensors.SelfHealing.run(container.appContext, container, com.jarvis.app.sensors.SelfHealing.FROM_APP)
+                refresh(now)
+                healthWhileSeen(now)
+                loadedAt = System.currentTimeMillis()
+            } finally {
+                loading = false
+            }
         }
     }
 
@@ -429,7 +446,35 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.ticks.collect { at -> if (at > 0) readAndRender(ZonedDateTime.now()) } }
     }
 
+    /** One render at a time; a call while one runs asks for exactly one more after it (audit 2 N22). */
+    private val rendering = kotlinx.coroutines.sync.Mutex()
+
+    @Volatile private var renderAgain = false
+
+    /**
+     * Read the day and draw it, off the main thread (2026-10-27, audit 2 N22 / device audit D12): four triggers (the
+     * half-minute tick, the worker, a resume, every action) each started a full build and render on Main, overlapping, so an
+     * older build could overwrite a newer one and the pages ran at ~70 Hz. Now they fold into one run plus one more.
+     */
     private suspend fun readAndRender(now: ZonedDateTime) {
+        if (!rendering.tryLock()) {
+            renderAgain = true
+            return
+        }
+        try {
+            var at = now
+            while (true) {
+                renderAgain = false
+                withContext(Dispatchers.Default) { readAndRenderOnce(at) }
+                if (!renderAgain) break
+                at = ZonedDateTime.now()
+            }
+        } finally {
+            rendering.unlock()
+        }
+    }
+
+    private suspend fun readAndRenderOnce(now: ZonedDateTime) {
         val db = container.database
         val nowMs = now.toInstant().toEpochMilli()
         val built = container.context.build(now)
@@ -498,7 +543,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 sync.recordFailure(SyncDomain.TASKS, at, "the Dell has no tasks; kept the phone's")
                 return
             }
-            container.database.taskDao().replaceAll(rows)
+            // His unsent work stays as he left it (audit 2 N4): a queued create, tick or delete is not undone by the Dell's copy.
+            val dao = container.database.taskDao()
+            val queued = runCatching { container.outbox.queued() }.getOrDefault(emptyList())
+            dao.replaceAll(com.jarvis.app.data.sync.TaskMerge.merge(rows, dao.all(), queued))
             sync.recordSuccess(SyncDomain.TASKS, at)
         } catch (e: CancellationException) {
             throw e
@@ -636,7 +684,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val id = row.id.removePrefix("suggest:")
         _state.value = _state.value.copy(suggestions = _state.value.suggestions.filterNot { it.id == row.id }, toast = "Added — ${row.title} at ${row.time}.")
         viewModelScope.launch {
-            runCatching { InterventionReceiver.respond(container.appContext as com.jarvis.app.JarvisApp, "suggest:$id", InterventionAction.ACCEPT.response) }
+            val snapshot = ctx?.suggestions?.firstOrNull { it.id == id }
+            runCatching { InterventionReceiver.respond(container.appContext as com.jarvis.app.JarvisApp, "suggest:$id", InterventionAction.ACCEPT.response, snapshot) }
             readAndRender(ZonedDateTime.now())
         }
     }
@@ -1681,6 +1730,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             runCatching {
                 LocalReminders.remove(container, container.appContext, entity)
                 LocalReminders.add(container, container.appContext, words, at)
+                com.jarvis.app.brain.TakenMoves.followReminder(container.appContext, entity.title, entity.fireAt, at)
                 container.provenance.of(entity.title, entity.fireAt)?.sources?.forEach { container.provenance.add(words, at.toInstant().toEpochMilli(), it) }
             }
             drainOutbox()
@@ -1695,8 +1745,13 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val day = row.at?.toLocalDate() ?: java.time.LocalDate.now()
         _state.value = _state.value.copy(toast = "${row.title} → %02d:%02d".format(time.hour, time.minute))
         viewModelScope.launch {
-            com.jarvis.app.brain.PlanMoves.move(container.appContext, day, key, time)
-            EventLog.record(container.database, EventType.RHYTHM_ADJUST, "move:$key", mapOf("to" to time.toString(), "via" to "edit sheet"), outcome = "moved")
+            // A taken offer moves with its reminder (device audit D1/D2); a routine block keeps the overlay.
+            val at = day.atTime(time).atZone(java.time.ZoneId.systemDefault())
+            val taken = key.startsWith("pick:") && com.jarvis.app.brain.TakenMoves.move(container, container.appContext, day, key, at)
+            if (!taken) {
+                com.jarvis.app.brain.PlanMoves.move(container.appContext, day, key, time)
+                EventLog.record(container.database, EventType.RHYTHM_ADJUST, "move:$key", mapOf("to" to time.toString(), "via" to "edit sheet"), outcome = "moved")
+            }
             readAndRender(ZonedDateTime.now())
         }
     }
@@ -1756,12 +1811,27 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val day = now.toLocalDate()
         val id = "morning:$day"
         if (briefPrefs.getBoolean("read:$id", false)) return null
-        val facts = com.jarvis.app.brain.Briefing.morningBody(ctx)
-        val by = com.jarvis.app.ai.BriefWriter.by(container.appContext, day, facts)
-        val body = com.jarvis.app.ai.BriefWriter.written(container.appContext, day, facts) ?: facts
-        // The night, the weather and the time change by the minute: said by the code around the written words.
-        val text = com.jarvis.app.brain.Briefing.assemble(ctx, body).removePrefix(com.jarvis.app.brain.Briefing.opening(ctx)).trim()
-        return BriefCard(id, "Good morning", text, by ?: "skye", briefPrefs.getBoolean("popped:$id", false))
+        val b = com.jarvis.app.ai.TodayBrief.morning(container.appContext, ctx)
+        return BriefCard(id, "Good morning", b.text, b.by, briefPrefs.getBoolean("popped:$id", false))
+    }
+
+    /** Today's brief at any hour, read or not, for TODAY's "Today's brief" line (Brian, 2026-10-27); worked out on open. */
+    fun todayBrief(open: Boolean) {
+        if (!open) {
+            _state.value = _state.value.copy(briefToday = null)
+            return
+        }
+        viewModelScope.launch {
+            val card =
+                withContext(Dispatchers.Default) {
+                    runCatching {
+                        val ctx = this@HomeViewModel.ctx ?: container.context.build()
+                        val b = com.jarvis.app.ai.TodayBrief.morning(container.appContext, ctx)
+                        BriefCard("today:${ctx.now.toLocalDate()}", b.title, b.text, b.by, popped = true)
+                    }.getOrNull()
+                }
+            _state.value = _state.value.copy(briefToday = card ?: BriefCard("today", "Today's brief", "No brief could be made just now.", "skye", popped = true))
+        }
     }
 
     /** The brief opened by itself: once is enough. */
@@ -2015,6 +2085,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private fun words(n: Int): String = when (n) { 1 -> "One"; 2 -> "Two"; else -> n.toString() }
 
     private companion object {
+        /** A return home syncs at most this often (audit 2 N20). */
+        const val LOAD_EVERY_MS = 60_000L
+
         /** The most AHEAD rows shown at once; the rest are a quiet "+N more". */
         const val AHEAD_SHOWN = 4
         const val DISMISSALS_TO_STOP = 3

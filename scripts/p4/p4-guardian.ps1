@@ -54,6 +54,11 @@ if (-not $smi) { $smi = Join-Path $env:ProgramFiles "NVIDIA Corporation\NVSMI\nv
 if (-not (Test-Path $smi)) { $smi = Join-Path $env:SystemRoot "System32\nvidia-smi.exe" }
 $hotStreak = 0
 $downStreak = 0
+# The Dell's half of Skye, every ten minutes: containers up, backups off the B: disk (dell-heal.ps1, 2026-10-27).
+. (Join-Path $PSScriptRoot "dell-heal.ps1")
+$healEvery = [Math]::Max(1, [int](600 / $IntervalS))
+$tick = 0
+$lastHeal = ""
 
 function Unload-All {
     try {
@@ -107,6 +112,11 @@ while ($true) {
         # next restart, else a guardian kills an Ollama that was about to answer.
         $downStreak = -10
     }
+    if (($tick++ % $healEvery) -eq 0) {
+        $heal = try { Invoke-DellHeal } catch { @{ did = @("heal failed: $($_.Exception.Message)") } }
+        if ($heal.did) { $lastHeal = (Get-Date).ToString("s") + " " + ($heal.did -join "; ") }
+        $script:Dell = $heal
+    }
     $row = & $smi --query-gpu=temperature.gpu,power.draw,power.limit,utilization.gpu,memory.used,clocks_throttle_reasons.active --format=csv,noheader,nounits 2>$null | Select-Object -First 1
     $now = Get-Date
     if ($row) {
@@ -123,7 +133,7 @@ while ($true) {
         }
         $line = "{0},{1},{2},{3},{4},{5},{6},{7}" -f $now.ToString("s"), $t, $draw, $limit, $util, $memUsed, $throttle, $action
         Add-Content -Path (Join-Path $Dir ("telemetry-" + $now.ToString("yyyy-MM-dd") + ".csv")) -Value $line
-        @{ at = $now.ToString("o"); temperature_c = [int]$t; power_w = [double]$draw; power_limit_w = [double]$limit; utilization_pct = [int]$util; memory_used_mib = [int]$memUsed; throttle = $throttle; last_action = $action; ollama_up = ($downStreak -le 0) } |
+        @{ at = $now.ToString("o"); temperature_c = [int]$t; power_w = [double]$draw; power_limit_w = [double]$limit; utilization_pct = [int]$util; memory_used_mib = [int]$memUsed; throttle = $throttle; last_action = $action; ollama_up = ($downStreak -le 0); dell_server = $script:Dell.server; dell_docker = $script:Dell.docker; last_heal = $lastHeal } |
             ConvertTo-Json | Set-Content -Path (Join-Path $Dir "status.json") -Encoding utf8
     } else {
         @{ at = $now.ToString("o"); error = "nvidia-smi returned nothing"; last_action = $restart } | ConvertTo-Json | Set-Content -Path (Join-Path $Dir "status.json") -Encoding utf8

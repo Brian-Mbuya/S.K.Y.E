@@ -106,7 +106,22 @@ internal fun HudToday(state: HomeUiState, actions: HomeActions) {
         HudLabel("TO DO · ${todo.size}", modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
         todo.forEachIndexed { i, row -> TodoRow(row, last = i == todo.lastIndex, onTick = { actions.tick(row.taskId ?: row.id) }, onOpen = { actions.hold(row) }, onConfirm = { d -> actions.confirmDue(row, d) }) }
     }
+    TodayBriefLine(state.briefToday, actions)
     SkyeRead(state.heard.filter { it.readAs.isNotBlank() }, actions)
+}
+
+/** Today's brief at any hour (Brian, 2026-10-27): folded to one line under the day, its words in full when opened. */
+@Composable
+private fun TodayBriefLine(brief: BriefCard?, actions: HomeActions) {
+    Text(
+        if (brief != null) "Hide today's brief" else "Today's brief ›",
+        style = Hud.words(13.sp, Hud.Faint),
+        modifier = Modifier.padding(top = 18.dp, start = 4.dp).clickable { actions.brief(brief == null) },
+    )
+    if (brief != null) {
+        Text(brief.text, style = Hud.words(14.sp, Hud.Text), modifier = Modifier.padding(top = 6.dp, start = 4.dp))
+        Text(com.jarvis.app.ai.TodayBrief.byLine(brief.by).uppercase(), style = Hud.label(10.sp, Hud.Faint), modifier = Modifier.padding(top = 6.dp, start = 4.dp))
+    }
 }
 
 /** A reading's kind on its tag. */

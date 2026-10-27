@@ -141,7 +141,8 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
         // the night with the screen off — the top CPU user on his phone.
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                delay(30_000)
+                // On the minute and the half (device audit D19: the HUD's clock trailed the status bar by up to a minute).
+                delay(30_000 - System.currentTimeMillis() % 30_000 + 50)
                 vm.tick(ZonedDateTime.now())
             }
         }
@@ -369,6 +370,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 label = { h, outcome, correct -> vm.label(h, outcome, correct) },
                 undo = { id, title -> vm.undoChange(id, title) },
                 confirmDue = { row, date -> vm.setCourseworkDue(row, date) },
+                brief = { open -> vm.todayBrief(open) },
             ),
         page = page,
     )
@@ -408,6 +410,8 @@ class HomeActions(
     val undo: (Long, String) -> Unit = { _, _ -> },
     /** Confirm on coursework's worked-out date (roadmap M2): that date becomes its due date. */
     val confirmDue: (Row, java.time.LocalDate) -> Unit = { _, _ -> },
+    /** TODAY's "Today's brief" line: open it (true) or fold it (false). */
+    val brief: (Boolean) -> Unit = {},
 )
 
 /** The home screen as a picture of [state]: no view model, no services — the same UI the launcher shows. */

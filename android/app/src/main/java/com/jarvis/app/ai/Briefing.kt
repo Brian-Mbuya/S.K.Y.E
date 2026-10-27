@@ -132,7 +132,12 @@ object Briefing {
     }
 
     private fun next(ctx: JarvisContext): String? {
-        val c = ctx.nextClass ?: return null
+        // None left today: the next class day's first, as HOME lists it with its changes (device audit D7: "when is my next
+        // class" on a Tuesday afternoon said "no more classes today" and not Wednesday's 10:00).
+        val c =
+            ctx.nextClass ?: return runCatching {
+                com.jarvis.app.ui.Headlines.upcoming(ctx).firstOrNull { it.kind == com.jarvis.app.ui.Commitment.Kind.CLASS && it.start.isAfter(ctx.now) }
+            }.getOrNull()?.let { n -> "Next class: ${n.title} ${n.start.format(DAY)} at ${n.start.format(HM)}${n.venue?.let { " in $it" }.orEmpty()}." }
         val leave = c.start.minusMinutes((c.travel.minutes + c.marginMinutes).toLong())
         val venue = c.venue?.let { " in $it" }.orEmpty()
         val day = if (c.start.toLocalDate() == ctx.now.toLocalDate()) "today" else c.start.format(DAY)
