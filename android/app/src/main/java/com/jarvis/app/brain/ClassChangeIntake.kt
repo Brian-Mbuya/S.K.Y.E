@@ -51,7 +51,15 @@ object ClassChangeIntake {
 
     suspend fun handle(app: JarvisApp, title: String, text: String, today: LocalDate = LocalDate.now(), nowMs: Long = System.currentTimeMillis()): Proposed? {
         val db = app.container.database
-        val timetable = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+        // No timetable yet (a new term, a reset Dell): the units he takes still name his classes, so a message about one is
+        // still read (2026-10-27, ChatGPT's review: an empty timetable made this return before detecting anything). Their
+        // usual days are unknown, so only what the message itself dates is placed.
+        val timetable =
+            runCatching { db.academicDao().slots() }.getOrDefault(emptyList()).ifEmpty {
+                runCatching { db.academicDao().courses() }.getOrDefault(emptyList()).map { c ->
+                    com.jarvis.app.data.local.CachedSlot("unit:${c.code}", c.id, c.code, c.title, -1, "00:00", "00:00", null, java.time.ZoneId.systemDefault().id)
+                }
+            }
         if (timetable.isEmpty()) return null
         val accepted = runCatching { db.scheduleChangeDao().accepted(today.toString()) }.getOrDefault(emptyList())
         val slots = ClassChanges.withExtras(timetable, accepted, today)

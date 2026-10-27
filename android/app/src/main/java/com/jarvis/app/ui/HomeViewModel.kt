@@ -97,7 +97,7 @@ data class Row(
 /** WEEK's classes (the redesign, 2026-10-14): a day of them, and each class with how often he made that unit. */
 data class WeekClassDay(val label: String, val today: Boolean, val classes: List<WeekClass>, val note: String = "")
 
-data class WeekClass(val time: String, val unit: String, val venue: String, val went: Int, val of: Int, val clash: Boolean = false, val status: String = "")
+data class WeekClass(val time: String, val unit: String, val venue: String, val went: Int, val of: Int, val clash: Boolean = false, val status: String = "", /** A personal or club event from a chat, not a class: listed under EVENTS (2026-10-27). */ val event: Boolean = false)
 
 /**
  * One message Jarvis read, as the HEARD section shows it. HEARD is the log, not a second
@@ -936,7 +936,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 (
                     planned.map { s ->
                         val (went, of) = ctx.attendanceByUnit[s.code] ?: (0 to 0)
-                        WeekClass(s.start.format(clock), s.code, s.venue.orEmpty(), went, of, clash = planned.any { o -> o !== s && o.start.isBefore(s.end) && s.start.isBefore(o.end) }, status = weekStatus(ctx, s, next))
+                        WeekClass(s.start.format(clock), s.code, s.venue.orEmpty(), went, of, clash = planned.any { o -> o !== s && o.start.isBefore(s.end) && s.start.isBefore(o.end) }, status = weekStatus(ctx, s, next), event = s.optional)
                     } + off
                 ).sortedBy { it.time }
             val label =
@@ -954,12 +954,16 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
      */
     private fun weekStatus(ctx: JarvisContext, s: com.jarvis.app.brain.ScheduleEngine.Slot, next: com.jarvis.app.brain.ScheduleEngine.Slot?): String {
         val id = "class:${s.code}:${s.start.toLocalDate()}"
-        val outcomes = eventsToday.filter { it.type == EventType.CLASS_STATE && it.refId == id }.mapNotNull { it.outcome }.toSet()
+        val rows = eventsToday.filter { it.type == EventType.CLASS_STATE && it.refId == id }
+        val outcomes = rows.mapNotNull { it.outcome }.toSet()
+        // MISSED only on evidence (2026-10-27, ChatGPT's review: "If it only knows the timetable time passed, it should
+        // say Attendance not confirmed"): the phone placed him somewhere else while it ran. No place known is no evidence.
+        val elsewhere = rows.any { it.outcome == "missed" && com.jarvis.app.brain.EventFields.string(it, "place").let { p -> p != null && p != "CAMPUS" && p != "LECTURE_HALL" } }
         return when {
             s.optional -> ""
             "in_class" in outcomes || "completed" in outcomes -> "WENT"
             "skipped" in outcomes -> "SKIPPED"
-            "missed" in outcomes -> "MISSED"
+            "missed" in outcomes -> if (elsewhere) "MISSED" else "NOT CONFIRMED"
             next != null && s.code == next.code && s.start == next.start -> "NEXT"
             !s.start.isAfter(ctx.now) && s.end.isAfter(ctx.now) -> "NOW"
             s.start.toLocalTime().isBefore(java.time.LocalTime.of(8, 0)) -> "EARLY"

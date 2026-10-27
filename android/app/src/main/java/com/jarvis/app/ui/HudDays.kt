@@ -397,9 +397,10 @@ internal fun HudWeek(state: HomeUiState) {
     Column(Modifier.padding(top = 16.dp)) {
         HudLabel("CLASSES", Hud.Violet)
         state.weekClasses.forEach { day ->
+            val classes = day.classes.filterNot { it.event }
             Text(day.label, style = Hud.label(11.sp, if (day.today) Hud.Text else Hud.Faint), modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
-            if (day.classes.isEmpty()) Text(day.note.ifBlank { "No classes" }, style = Hud.words(15.sp, Hud.Faint), modifier = Modifier.padding(start = 56.dp, top = 6.dp, bottom = 6.dp))
-            day.classes.forEach { c ->
+            if (classes.isEmpty()) Text("No classes", style = Hud.words(15.sp, Hud.Faint), modifier = Modifier.padding(start = 56.dp, top = 6.dp, bottom = 6.dp))
+            classes.forEach { c ->
                 val off = c.status == "CANCELLED"
                 Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(c.time, style = Hud.mono(12.sp, if (off) Hud.Disabled else if (c.status == "EARLY" || c.status == "NEXT") Hud.Orange else Hud.Muted), modifier = Modifier.width(46.dp))
@@ -409,6 +410,21 @@ internal fun HudWeek(state: HomeUiState) {
                         if (c.venue.isNotBlank()) Text(c.venue, style = Hud.words(12.sp, if (off) Hud.Disabled else Hud.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (c.clash) HudTag("CLASH", Hud.Red) else if (c.status.isNotBlank()) Text(c.status, style = Hud.label(10.sp, statusTint(c.status)))
+                }
+            }
+        }
+        // Events from his chats (a club's session, a fellowship) are not classes (2026-10-27, ChatGPT's review: "There is a
+        // boy/girl" sat under CLASSES): their own list, by day.
+        val events = state.weekClasses.flatMap { day -> day.classes.filter { it.event }.map { day.label to it } }
+        if (events.isNotEmpty()) {
+            HudLabel("EVENTS", Hud.Violet, Modifier.padding(top = 20.dp))
+            events.forEach { (label, c) ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(label.substringAfter("TODAY · ").take(6), style = Hud.mono(12.sp, Hud.Muted), modifier = Modifier.width(56.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(c.unit, style = Hud.words(15.sp, Hud.Text), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(listOf(c.time, c.venue).filter { it.isNotBlank() }.joinToString(" · "), style = Hud.words(12.sp, Hud.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }

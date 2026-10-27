@@ -132,6 +132,12 @@ class AuditFixScenariosTest {
     }
 
     @Test
+    fun `an order to himself is saved at once, a line about himself waits for the model`() {
+        listOf("buy bread tomorrow", "call mum at 7pm", "finish the 435 assignment by friday", "laundry").forEach { assertFalse(it, com.jarvis.app.ai.BarMind.aboutHimself(it)) }
+        listOf("I won't be going to any class until Sunday", "I'm tired today", "no classes for me this week", "my locker number is 214", "nimechoka leo").forEach { assertTrue(it, com.jarvis.app.ai.BarMind.aboutHimself(it)) }
+    }
+
+    @Test
     fun `a unit CAT still becomes a deadline titled without the word`() {
         val c = CaptureParser.parse("COSC 435 CAT on friday", tuesday, setOf("COSC 435"), at(13, 36).toLocalDateTime())!!
         assertEquals(CaptureKind.DEADLINE, c.kind)
