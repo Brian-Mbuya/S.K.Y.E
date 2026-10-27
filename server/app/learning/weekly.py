@@ -255,8 +255,8 @@ async def run_week(
         )
         week = [Digest.model_validate(d.payload) for d in days]
         ids = [d.digest_id for d in days]
-        # No days at all is a Dell that has not heard yet (a reset one, 2026-10-27: the week of 10-19
-        # was marked read with 0 days and never looked at again): wait for the phone to send them.
+        # No days at all is a Dell that has not heard yet (a reset one, 2026-10-27: the week of
+        # 10-19 was marked read with 0 days, never looked at again): wait for the phone.
         if not week:
             return None
         if row is None:

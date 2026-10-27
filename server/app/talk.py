@@ -48,7 +48,7 @@ router = APIRouter(prefix="/jarvis", tags=["jarvis"])
 
 ROLE = "default"
 MAX_SAY = 600
-# Wikipedia refuses a bare agent ("Jarvis/1" got 403 from the container, 2026-10-27): it wants a contact.
+# Wikipedia refused a bare agent ("Jarvis/1": 403 from the container, 2026-10-27); it wants contact.
 USER_AGENT = "Skye/1 (https://github.com/Brian-Mbuya/jarvis)"
 
 PERSONA = (

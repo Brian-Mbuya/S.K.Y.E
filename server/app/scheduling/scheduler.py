@@ -227,7 +227,7 @@ async def _brief_tick(settings: Settings) -> None:
 
 
 async def _warm_tick(settings: Settings) -> None:
-    """The talking model kept loaded on the P4, so his first question is not the one that loads it."""
+    """The talking model kept loaded on the P4: his first question is not the one that loads it."""
     from app.brain.warm import warm
 
     try:

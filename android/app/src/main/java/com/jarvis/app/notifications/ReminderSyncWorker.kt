@@ -66,7 +66,7 @@ class ReminderSyncWorker(context: Context, params: WorkerParameters) :
             // An empty or reset Dell is not news that his week is empty (2026-10-27: the reinstalled Dell came back with
             // no database, and the next sync would have wiped the phone's timetable, CATs and class alarms). A full
             // cache is never replaced by an empty answer; the Dell is seeded instead.
-            if (EmptyDell.keepLocal(courses.size, academic.courses().size + academic.slots().size)) {
+            if (com.jarvis.app.data.sync.EmptyDell.keepLocal(courses.size, academic.courses().size + academic.slots().size)) {
                 Log.w(ReminderScheduler.TAG, "the Dell has no courses but the phone does; keeping the phone's copy")
                 return Result.success()
             }
