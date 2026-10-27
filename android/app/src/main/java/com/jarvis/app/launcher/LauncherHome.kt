@@ -208,6 +208,9 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
     LaunchedEffect(resumes) { systems = missingSystems(context) }
     val focus = remember { HomeFocus() }
     val told by capture.state.collectAsState()
+    // Whether anything is typed, as its own state: only a change between empty and not redraws what reads it.
+    val typing by remember { derivedStateOf { capture.state.value.text.isNotEmpty() } }
+    val savedLine by remember { derivedStateOf { capture.state.value.saved } }
 
     // The launcher drives the one view model all its pages read: on coming back, then every 30 s while seen.
     val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
@@ -290,8 +293,8 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
     }
 
     // Told Jarvis something from the search: the line says what it did, then the drawer goes.
-    LaunchedEffect(told.saved) {
-        if (told.saved != null) {
+    LaunchedEffect(savedLine) {
+        if (savedLine != null) {
             delay(1600)
             if (drawer.value > 0f) closeDrawer()
             capture.onTextChange("")
@@ -402,7 +405,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
     val drawerDrag =
         Modifier.draggable(
             orientation = Orientation.Vertical,
-            enabled = told.text.isEmpty() && !showHidden,
+            enabled = !typing && !showHidden,
             state = rememberDraggableState { delta -> scope.launch { drawer.snapTo((drawer.value - delta / travel).coerceIn(0f, 1f)) } },
             onDragStopped = { velocity -> if (drawer.value < CLOSE_BELOW || velocity > FLICK_PX_PER_S) closeDrawer() else drawer.animateTo(1f, OPEN_SPRING) },
         )
@@ -487,8 +490,10 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
             )
         }
 
-        if (drawerReady || drawerShown) {
-            val matched = remember(told.text, drawerApps) { found(drawerApps, told.text).isNotEmpty() }
+        if (drawerReady || drawerShown) OwnScope {
+            val matched by androidx.compose.runtime.produceState(false, told.text, drawerApps) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { found(drawerApps, told.text).isNotEmpty() }
+            }
             // What Enter will do, read off the main thread and only when the line changes (2026-10-12: read in every
             // recomposition on the main thread, the readers held a keystroke past the 5 s input limit on the emulator).
             val tell by androidx.compose.runtime.produceState<TellLine?>(null, told.text, told.parse, matched) {
@@ -710,4 +715,13 @@ private fun WatchPackages(onChange: () -> Unit) {
         runCatching { launcher?.registerCallback(callback, Handler(Looper.getMainLooper())) }
         onDispose { runCatching { launcher?.unregisterCallback(callback) } }
     }
+}
+
+/**
+ * Its own recomposition scope (2026-10-27, device audit D3): the drawer reads the bar's text, and read in the launcher's
+ * body each letter typed redrew every page under it. Inside this, a letter redraws only the drawer.
+ */
+@Composable
+private fun OwnScope(content: @Composable () -> Unit) {
+    content()
 }
