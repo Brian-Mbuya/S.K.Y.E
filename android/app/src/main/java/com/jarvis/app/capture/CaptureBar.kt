@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -53,6 +54,7 @@ import kotlinx.coroutines.delay
 fun CaptureBar(vm: CaptureViewModel) {
     val state by vm.state.collectAsState()
     val context = LocalContext.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
 
     LaunchedEffect(state.saved) {
         if (state.saved != null) {
@@ -68,7 +70,7 @@ fun CaptureBar(vm: CaptureViewModel) {
             .imePadding()
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
-        if (state.asked != null) AnswerCard(state, onYes = vm::confirm, onClose = vm::dismissAnswer)
+        if (state.asked != null) AnswerCard(state, onYes = vm::confirm, onClose = { keyboard?.hide(); vm.dismissAnswer() })
         Row(
             Modifier.fillMaxWidth().height(20.dp).padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -122,7 +124,9 @@ fun CaptureBar(vm: CaptureViewModel) {
                     cursorBrush = SolidColor(JarvisColors.Accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { vm.commit(context) }),
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    // The keyboard goes when the field loses focus (device audit D8: closing an answer left the keyboard
+                    // up and typing into nothing).
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).onFocusChanged { if (!it.isFocused) keyboard?.hide() },
                 )
             }
             Spacer(Modifier.width(8.dp))

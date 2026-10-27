@@ -19,8 +19,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 object BarMind {
     private const val TAG = "JarvisBar"
 
-    /** How long the bar waits for the model before the rules decide. */
-    const val WAIT_MS = 20_000L
+    /** How long the bar waits for the model (its load included) before the rules decide. */
+    const val WAIT_MS = 12_000L
 
     val LABELS = listOf("task", "reminder", "event", "statement", "skip_classes", "question", "note")
 

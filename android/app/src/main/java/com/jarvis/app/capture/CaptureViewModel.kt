@@ -69,8 +69,8 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     private fun dayRef() = com.jarvis.app.brain.DayReference.now(container.appContext, zone)
 
     fun onTextChange(value: String) {
-        // The model wakes while he types, so his line is read when he presses Enter (2026-10-20).
-        if (value.length == 1) viewModelScope.launch(Dispatchers.IO) { com.jarvis.app.ai.BarMind.warm(container.brainModel) }
+        // The model is no longer woken by the first letter (2026-10-27, device audit D3: loading 2.6 GB while he typed made
+        // 95% of the bar's frames late). It loads on Enter, only for a line the rules and the question check can't place.
         _state.value = _state.value.copy(text = value, saved = null)
         // Read once he pauses, off the main thread (2026-10-12): a parse per keystroke on the main
         // thread made the field drop letters while he typed.
@@ -127,6 +127,18 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             _state.value = CaptureUiState()
             return
         }
+        // "brief", "today's brief": the day's brief at any hour (Brian, 2026-10-27).
+        if (com.jarvis.app.ai.TodayBrief.ASK.matches(text)) {
+            val said =
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val b = com.jarvis.app.ai.TodayBrief.morning(container.appContext, container.context.build(ZonedDateTime.now(zone)))
+                        b.text + "\n— " + com.jarvis.app.ai.TodayBrief.byLine(b.by)
+                    }.getOrElse { "No brief could be made just now (${it.javaClass.simpleName})." }
+                }
+            _state.value = CaptureUiState(asked = text, answer = said)
+            return
+        }
         // A social line — thanks, how are you, I'm tired, good night — answered at once in J.A.R.V.I.S.'s manner, from his own
         // day (2026-10-22, the JARVIS bench: "thanks" had been saved as a note, "I'm tired" as a statement).
         com.jarvis.app.ai.Manner.kind(text)?.let { k ->
@@ -165,13 +177,20 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
         if (rules != null && rules.status != com.jarvis.app.reasoning.ToolResult.Status.NOT_A_TOOL) {
-            _state.value = CaptureUiState(saved = rules.message)
+            // A question the commands answer ("what's next") stays to be read, not a 1.6 s confirmation (device audit D6).
+            val asked = com.jarvis.app.ai.Ask.isForBrain(text, null) || NEXT_ASK.containsMatchIn(text)
+            _state.value = if (asked) CaptureUiState(asked = text, answer = rules.message) else CaptureUiState(saved = rules.message)
             return
         }
         // "Delete that task", "move that reminder to 6", "not today": done, not saved (repair notes M, N, S).
         Edits.parse(text, com.jarvis.app.brain.DayReference.baseFor(text, ref))?.let { e ->
             val said = withContext(Dispatchers.IO) { runCatching { edit(e, context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
             _state.value = CaptureUiState(saved = said)
+            return
+        }
+        // A plain question is answered at once (device audit D4: Gemma took 7–11 s on the phone's CPU to say "question").
+        if (com.jarvis.app.ai.Ask.isForBrain(text, capture) && com.jarvis.app.ai.Ask.remember(text) == null) {
+            ask(text)
             return
         }
         // What the line is, read by the phone's model (2026-10-20, Brian: "I thought the model had real world knowledge to
@@ -240,7 +259,15 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             }
             is Bar.Intent.Repeat -> {
                 // A repeating wake alarm is the Clock app's, on its days (2026-10-15).
-                if (intent.wake && com.jarvis.app.control.ClockAlarms.set(context, intent.at, intent.days)) {
+                // "Every day" is all seven days to the Clock app: with no days it sets a one-time alarm (audit 2 N1).
+                val clockDays = intent.days.ifEmpty { java.time.DayOfWeek.entries.toSet() }
+                if (intent.wake && com.jarvis.app.control.ClockAlarms.set(context, intent.at, clockDays)) {
+                    // Its next ring is kept here as the Clock app's, so "no alarm tomorrow", the night planner and the check
+                    // that the Clock app really holds it (else Skye rings it) all see it.
+                    val next = generateSequence(now.toLocalDate()) { it.plusDays(1) }.take(8)
+                        .map { it.atTime(intent.at).atZone(zone) }
+                        .firstOrNull { it.isAfter(now) && it.dayOfWeek in clockDays }
+                    if (next != null) runCatching { LocalReminders.add(container, context, "Wake up", next, kind = LocalReminders.CLOCK) }
                     return "Alarm set in your Clock app — ${com.jarvis.app.capture.Bar.days(intent.days)} at %02d:%02d.".format(intent.at.hour, intent.at.minute)
                 }
                 val r = com.jarvis.app.notifications.RepeatBook.add(context, intent.title, intent.days, intent.at)
@@ -400,6 +427,8 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 if (e.date == null && !at.isAfter(now)) at = at.plusDays(1)
                 LocalReminders.remove(container, context, row)
                 LocalReminders.add(container, context, row.title, at)
+                // A taken offer's block moves with its reminder (device audit D1).
+                runCatching { com.jarvis.app.brain.TakenMoves.followReminder(context, row.title, row.fireAt, at) }
                 // Where it came from moves with it.
                 runCatching { container.provenance.of(row.title, row.fireAt)?.sources?.forEach { container.provenance.add(row.title, at.toInstant().toEpochMilli(), it) } }
                 drain()
@@ -681,6 +710,9 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
 
     companion object {
         private val WAKE_WORDS = Regex("""\b(?:wake|alarm)\b""", RegexOption.IGNORE_CASE)
+
+        /** "what's next", "next", "status": a command that is really a question. */
+        private val NEXT_ASK = Regex("""^\s*(?:what'?s|whats)\s+(?:next|on|up)\b|^\s*(?:next|status|today|tomorrow)\s*\??\s*$""", RegexOption.IGNORE_CASE)
         private val STOP_LEAD = Regex("""^(?:reminding me to|reminding me about|reminding me|reminders? (?:to|for|about)|the|my)\s+""")
 
         /** "all", "every", "everything": a sweep, which no single edit carries out. */

@@ -21,6 +21,11 @@ object PlanMoves {
         e.putString("$day|$key", start.toString()).apply()
     }
 
+    /** Drop the overlay for [key] on [day]: the block's own record now holds its time. */
+    fun forget(context: Context, day: LocalDate, key: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("$day|$key").apply()
+    }
+
     fun moves(context: Context, day: LocalDate): Map<String, LocalTime> =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all.entries
             .filter { it.key.startsWith("$day|") }

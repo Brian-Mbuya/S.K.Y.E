@@ -158,6 +158,8 @@ data class ReminderEventDto(
     val body: String,
     val exact: Boolean,
     @SerialName("deep_link") val deepLink: String,
+    /** The phone's event id when the phone typed it: its local row gives way to this one (device audit D2). */
+    @SerialName("client_event_id") val clientEventId: String? = null,
 )
 
 @Serializable

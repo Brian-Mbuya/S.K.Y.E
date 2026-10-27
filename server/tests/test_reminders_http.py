@@ -75,6 +75,9 @@ def test_a_capture_becomes_a_reminder_the_phone_will_fire(
 
     window = client.get("/reminders/window", headers=headers).json()
     assert any(e["source"]["id"] == body["id"] for e in window["events"])
+    # The phone swaps its local alarm for this one by event id, never by words (device audit D2).
+    mine = next(e for e in window["events"] if e["source"]["id"] == body["id"])
+    assert mine["client_event_id"] == "cap-000001"
 
 
 def test_a_retried_capture_is_one_reminder(client: TestClient, headers: dict[str, str]) -> None:

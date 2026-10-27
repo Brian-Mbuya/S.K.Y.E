@@ -21,6 +21,21 @@ object Direct {
     /** A plain fact for the web: "tell me about Kenya", "who is the president of Kenya" — never "what's my next class". */
     fun isLookup(q: String): Boolean = KNOWLEDGE.containsMatchIn(q.trim().lowercase()) && !PhoneMind.PERSONAL.containsMatchIn(PhoneMind.webQuery(q.trim()).lowercase())
 
+    /**
+     * The questions whose answer is a fact the phone holds exactly: the time, next class, today, tomorrow, money, tasks,
+     * deadlines, why a block is where it is. Answered here before the Dell is asked (2026-10-27, device audit D5: "how much
+     * did I spend this week" waited 13 s on the P4, which the checker refused twice, and then got this same answer).
+     * Null for anything else, which may go to the Dell.
+     */
+    suspend fun exact(app: JarvisApp, ctx: JarvisContext, text: String): String? {
+        val q = text.trim()
+        Clock.answer(q, ctx.now)?.let { return it }
+        Why.answer(ctx, q)?.let { return it }
+        Advisor.direct(ctx, q)?.let { return it }
+        val notes = runCatching { app.container.notebook.notes().map { it.text } }.getOrDefault(emptyList())
+        return Answers.direct(q, Briefing.sections(ctx, notes))
+    }
+
     suspend fun answer(app: JarvisApp, ctx: JarvisContext, text: String): String {
         val q = text.trim()
         // The time, the date, the day: the phone's clock, before any branch that could reach the web.

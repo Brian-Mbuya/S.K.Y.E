@@ -112,7 +112,7 @@ class InterventionReceiver : BroadcastReceiver() {
         const val EXTRA_RESPONSE = "response"
 
         /** The one place an answer is written, from the notification or the screen. */
-        suspend fun respond(app: JarvisApp, id: String, response: String) {
+        suspend fun respond(app: JarvisApp, id: String, response: String, snapshot: com.jarvis.app.brain.DayOptimizer.Suggestion? = null) {
             val db = app.container.database
             val now = System.currentTimeMillis()
             // A timetable change: Accept bends the timetable for that day; Ignore forgets it.
@@ -175,7 +175,14 @@ class InterventionReceiver : BroadcastReceiver() {
             if (id.startsWith("suggest:")) {
                 val sid = id.removePrefix("suggest:")
                 val ctx = runCatching { app.container.context.build() }.getOrNull()
-                val s = ctx?.suggestions?.firstOrNull { it.id == sid }
+                // The offer as he saw it when a fresh build no longer has it (audit 2 N11: the slot passed or the day was
+                // replanned, and his Take was recorded as a decline, teaching Skye to stop offering it).
+                val s = ctx?.suggestions?.firstOrNull { it.id == sid } ?: snapshot?.takeIf { it.id == sid }
+                if (s == null && response == InterventionAction.ACCEPT.response) {
+                    runCatching { db.interventionDao().respond(id, response, now) }
+                    InterventionNotifier.cancel(app, id)
+                    return
+                }
                 val day = s?.start?.toLocalDate() ?: java.time.LocalDate.now()
                 // Every answer is evidence for next time (M3): the kind, the hour band, the kind of day.
                 val kind = s?.kind ?: sid.substringBefore(':')

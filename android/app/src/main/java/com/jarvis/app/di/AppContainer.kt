@@ -64,6 +64,11 @@ class AppContainer(context: Context) {
                 com.jarvis.app.brain.EventLog.record(database, com.jarvis.app.brain.EventType.OUTBOX_DROPPED, type, mapOf("why" to why))
             },
             onNumbered = { localId, serverId -> database.taskDao().renumber(localId, serverId) },
+            // Every task queued is on his list at once, from the bar or a message alike (audit 2 N6: a task read from a
+            // chat was only queued, so with the Dell off it never showed on the phone).
+            onQueuedTask = { localId, title, detail ->
+                database.taskDao().put(listOf(com.jarvis.app.data.local.CachedTask(localId, title, detail, "pending", System.currentTimeMillis())))
+            },
         )
 
     /** Tops up what the phone must still know once the server is gone. */
