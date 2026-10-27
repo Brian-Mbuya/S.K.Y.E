@@ -89,7 +89,14 @@ fun AppDrawer(
     onEditRow: (com.jarvis.app.ui.Row) -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
-    val matches = remember(query, apps) { found(apps, query) }
+    // The grid follows the words once he pauses, not every letter (2026-10-27, device audit D3: 60% of the search's frames
+    // were late while the whole grid was refiltered and redrawn per keystroke). The field itself stays live; the first
+    // letter and a cleared field answer at once.
+    val settled by androidx.compose.runtime.produceState(query, query) {
+        if (query.length > 1) kotlinx.coroutines.delay(SEARCH_SETTLE_MS)
+        value = query
+    }
+    val matches = remember(settled, apps) { found(apps, settled) }
     val searching = query.isNotBlank()
     fun go() {
         val first = matches.firstOrNull()
@@ -251,6 +258,9 @@ private fun Results(query: String, matches: List<AppEntry>, tell: TellLine?, act
 
 /** Search results never need more than this many rows; the best are at the bottom anyway. */
 private const val RESULT_ROWS = 3
+
+/** How long the search waits for a pause before refiltering the grid. */
+const val SEARCH_SETTLE_MS = 120L
 
 @Composable
 private fun TellRow(tell: TellLine, enterTells: Boolean, onTell: () -> Unit) {
