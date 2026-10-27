@@ -187,7 +187,8 @@ fun HudTitle(title: String, tint: Color, line: Color, right: String = "") {
             // The title is never the one that gives way: the note at the edge shrinks and ends in "…" instead.
             Text(title, style = Hud.display(22.sp, Hud.Text, 1.5.sp), maxLines = 1, softWrap = false)
             Spacer(Modifier.width(12.dp))
-            Text(right, style = Hud.label(11.sp, tint), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f))
+            // Two short lines rather than a clipped one (2026-10-27: "WATCH LINKED · …" hid when it last synced).
+            Text(right, style = Hud.label(11.sp, tint), maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f))
         }
         Box(Modifier.fillMaxWidth().padding(top = 14.dp).height(1.dp).background(line))
     }

@@ -57,6 +57,16 @@ object BarMind {
             LABELS.joinToString(" ") { "$it = ${MEANING[it]}." } + "\nExamples:\n" +
             EXAMPLES.joinToString("\n") { (t, l) -> "\"$t\" -> $l" }
 
+    /**
+     * Whether [text] may be about himself, where the words alone mislead the rules ("I won't be going to any class until
+     * Sunday" held "by Sun" and became an errand): first person, a "not going", a feeling. Only these wait for the model;
+     * "buy bread tomorrow" is saved at once (2026-10-27).
+     */
+    fun aboutHimself(text: String): Boolean = ABOUT_HIM.containsMatchIn(text.trim().lowercase(Locale.ROOT))
+
+    private val ABOUT_HIM =
+        Regex("""^(?:i|i'm|im|i've|i'll|ill|i'd|we|we're|my|me|nita|nime|sita|niko|naenda|tuko)\b|\b(?:won't|wont|not going|can't|cant|no class|no classes|skip|skipping|tired|sick|nimechoka|sitaenda)\b""")
+
     /** The first label word in [raw]; null when it wrote none. */
     fun label(raw: String): String? = Regex("""\b(${LABELS.joinToString("|")})\b""").find(raw.lowercase(Locale.ROOT))?.value
 

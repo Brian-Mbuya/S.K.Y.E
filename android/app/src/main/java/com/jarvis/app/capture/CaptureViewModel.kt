@@ -196,8 +196,12 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         // What the line is, read by the phone's model (2026-10-20, Brian: "I thought the model had real world knowledge to
         // distinguish what from what"): a statement about himself is never saved as a task or an errand. The rules then
         // fill only the exact fields. No model, too slow or no label: the rules decide as before.
-        if (container.brainModel.present) _state.value = CaptureUiState(asked = text, thinking = true)
-        val read = withContext(Dispatchers.IO) { com.jarvis.app.ai.BarMind.read(container.brainModel, text) }
+        // Only a line that may be about himself waits for the model (2026-10-27, Brian: "tried adding a task after I woke up
+        // then nothing happened" — "buy bread tomorrow" sat on "Thinking…" for 12 s while Gemma loaded on the CPU, and 20 s
+        // on the build he had). An order to himself is saved at once; "I won't go to class till Sunday" still gets read.
+        val needsModel = com.jarvis.app.ai.BarMind.aboutHimself(text)
+        if (needsModel && container.brainModel.present) _state.value = CaptureUiState(asked = text, thinking = true)
+        val read = if (!needsModel) null else withContext(Dispatchers.IO) { com.jarvis.app.ai.BarMind.read(container.brainModel, text) }
         if (read == null && container.brainModel.present) _state.value = CaptureUiState()
         when (read) {
             "skip_classes" -> {

@@ -79,7 +79,9 @@ object SelfHealing {
         val pending = runCatching { db.outboxDao().pending() }.getOrDefault(emptyList())
         val syncOk = runCatching { db.syncStateDao().get(SyncDomain.OUTBOX)?.lastSuccessAt?.takeIf { it > 0 } }.getOrNull()
         val scheduler = ReminderScheduler(context)
-        val upcoming = runCatching { db.reminderDao().upcoming(now).filter { it.fireAt < now + 48L * 60 * 60_000L } }.getOrDefault(emptyList())
+        // The Clock app rings his wake alarm, not Skye: it is checked by checkClock (and backed up when unconfirmed), never
+        // counted as an alarm Skye failed to arm (2026-10-27: "1 of 5 upcoming reminders have no alarm" was the 05:40 wake).
+        val upcoming = runCatching { db.reminderDao().upcoming(now).filter { it.fireAt < now + 48L * 60 * 60_000L && it.kind != com.jarvis.app.notifications.LocalReminders.CLOCK } }.getOrDefault(emptyList())
         val store = container.sensors
         val isHome = runCatching { isDefaultHome(context) }.getOrNull()
         val homeSeenAt = runCatching { store.homeSeenAt() }.getOrNull()

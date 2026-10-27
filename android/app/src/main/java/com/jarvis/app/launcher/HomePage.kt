@@ -251,11 +251,11 @@ private fun NowRing(state: HomeUiState) {
 private fun Cancelled(state: HomeUiState, onUndo: (Long, String) -> Unit) {
     state.cancelledToday.take(2).forEach { c ->
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            Text(c.title, style = Hud.words(14.sp, Hud.Muted).copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough), maxLines = 1)
+            Text(c.title, style = Hud.words(14.sp, Hud.Muted).copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Text(" cancelled · free", style = Hud.words(14.sp, Hud.Muted), maxLines = 1)
             Spacer(Modifier.width(10.dp))
             Box(Modifier.heightIn(min = 44.dp).clickable { onUndo(c.changeId, c.title) }, contentAlignment = Alignment.Center) {
-                Text("Undo", style = Hud.words(13.sp, Color(0xFFD9D1C7)), modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.6f)).border(1.dp, Color(0xFF3A2A1E), RoundedCornerShape(4.dp)).padding(horizontal = 12.dp, vertical = 7.dp))
+                Text("Undo", style = Hud.words(13.sp, Color(0xFFD9D1C7)), maxLines = 1, softWrap = false, modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.6f)).border(1.dp, Color(0xFF3A2A1E), RoundedCornerShape(4.dp)).padding(horizontal = 12.dp, vertical = 7.dp))
             }
         }
     }

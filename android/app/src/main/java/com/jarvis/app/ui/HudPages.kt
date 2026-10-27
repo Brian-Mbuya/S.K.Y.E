@@ -248,7 +248,7 @@ internal fun HudBody(state: HomeUiState, actions: HomeActions) {
         ) {
             WeatherGlyph(b.skyKind, rain = b.rainToday != null)
             Text(" ", style = Hud.words(14.sp, Hud.Text))
-            Text(listOf(b.temp, b.sky.substringBefore(" · rain"), b.place).filter { it.isNotBlank() }.joinToString(" · "), style = Hud.words(14.sp, Hud.Text), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOf(b.temp, b.sky.substringBefore(" · rain"), b.place).filter { it.isNotBlank() }.joinToString(" · "), style = Hud.words(14.sp, Hud.Text), modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
             b.sky.substringAfter(" · rain", "").takeIf { it.isNotBlank() }?.let { Text("rain$it", style = Hud.words(13.sp, Hud.Blue)) }
         }
     }
