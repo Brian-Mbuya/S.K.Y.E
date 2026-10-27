@@ -240,7 +240,7 @@ class InterventionReceiver : BroadcastReceiver() {
                         runCatching {
                             db.taskDao().pending().firstOrNull { it.title == title }?.let { t ->
                                 db.taskDao().setStatus(t.id, "done")
-                                if (!t.id.startsWith("local:")) app.container.outbox.queueTaskComplete(t.id)
+                                app.container.outbox.queueTaskComplete(t.id)
                             }
                         }
                         com.jarvis.app.brain.CheckIns.clearDue(app, title)

@@ -591,6 +591,9 @@ data class RoutineItem(
 )
 
 object RoutinePlanner {
+    /** An assessment with a date and no time: due by the end of the day, never a sitting to plan around (2026-10-27). */
+    val UNTIMED: LocalTime = LocalTime.of(23, 59)
+
     private data class Busy(
         val start: LocalTime,
         val end: LocalTime,
@@ -1043,6 +1046,16 @@ object RoutinePlanner {
                     breakfast = maxOf(first.minusMinutes(30), wake.plusMinutes(15))
                 }
             }
+            // Not inside the gym block (2026-10-27: breakfast at 06:30 sat in the 06:00–07:00 gym): after it, with 15 minutes
+            // to change, unless that runs into the first class — then before it, if there is room after waking.
+            gym?.let { (gs, ge) ->
+                if (breakfast.plusMinutes(20) > gs && breakfast < ge) {
+                    val after = ge.plusMinutes(15)
+                    val before = gs.minusMinutes(30)
+                    val first = busy.firstOrNull()?.start
+                    breakfast = if (first == null || after.plusMinutes(20) <= first) after else if (before >= wake.plusMinutes(15)) before else after
+                }
+            }
             items += RoutineItem(
                 key = "breakfast",
                 title = "Breakfast",
@@ -1073,7 +1086,7 @@ object RoutinePlanner {
         // The assessment itself is busy (two hours from its start), and so is any
         // timed thing that is not a class — an online class, a form closing.
         val sitting =
-            assessments.filter { it.first.toLocalDate() == day }.map { it.first.toLocalTime() to minOf(it.first.toLocalTime().plusHours(2), LocalTime.of(23, 59)) }
+            assessments.filter { it.first.toLocalDate() == day && it.first.toLocalTime() != UNTIMED }.map { it.first.toLocalTime() to minOf(it.first.toLocalTime().plusHours(2), LocalTime.of(23, 59)) }
         val taken =
             listOfNotNull(
                 gym,
@@ -1086,7 +1099,7 @@ object RoutinePlanner {
         // Free time is a plan too (repair notes M2): revision only when there is something to revise for —
         // an assessment in the next three weeks, open coursework, or his own habit of revising.
         val reason = focus != null || revisionAt != null || assessments.any { !it.first.toLocalDate().isBefore(day) && it.first.toLocalDate().isBefore(day.plusDays(22)) }
-        val testToday = assessments.filter { it.first.toLocalDate() == day }.minOfOrNull { it.first.toLocalTime() }
+        val testToday = assessments.filter { it.first.toLocalDate() == day && it.first.toLocalTime() != UNTIMED }.minOfOrNull { it.first.toLocalTime() }
         val revision = if (reason) revisionWindow(routine, slots, day, zone, taken, revisionAt, before = testToday) else null
         revision?.let {
             // What this block is for: the nearest assessment still ahead of it,

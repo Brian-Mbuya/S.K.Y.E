@@ -43,6 +43,12 @@ param(
 
 $ErrorActionPreference = "Continue"
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+
+# One guardian only (2026-10-27: a double-click and a "run as admin" started four, and two of them kept restarting
+# Ollama under each other). A named mutex is per machine session; a second copy finds it held and leaves at once.
+$created = $false
+$script:Single = New-Object System.Threading.Mutex($true, "Global\JarvisP4Guardian", [ref]$created)
+if (-not $created) { exit 0 }
 $smi = (Get-Command nvidia-smi -ErrorAction SilentlyContinue).Source
 if (-not $smi) { $smi = Join-Path $env:ProgramFiles "NVIDIA Corporation\NVSMI\nvidia-smi.exe" }
 if (-not (Test-Path $smi)) { $smi = Join-Path $env:SystemRoot "System32\nvidia-smi.exe" }
@@ -89,15 +95,17 @@ function Restart-Ollama {
 
 # A short wait after logon, then serve at once if nothing is serving.
 Start-Sleep -Seconds $BootWaitS
-if (-not (Ollama-Up)) { Restart-Ollama | Out-Null }
+if (-not (Ollama-Up)) { Restart-Ollama | Out-Null; $downStreak = -10 }
 
 while ($true) {
     if (Ollama-Up) { $downStreak = 0 } else { $downStreak++ }
     $restart = ""
     if ($downStreak -ge $DownTicks) {
         $restart = Restart-Ollama
-        # Room to start: Vulkan discovery takes ~20 s and the first model load from the HDD ~70 s.
-        $downStreak = -4
+        # Room to start: on driver 551.78 the CUDA probe times out first, so discovery takes ~3.5 min before the API
+        # answers (2026-10-27), and the first model load from the HDD ~70 s more. Ten quiet checks (~5 min) before the
+        # next restart, else a guardian kills an Ollama that was about to answer.
+        $downStreak = -10
     }
     $row = & $smi --query-gpu=temperature.gpu,power.draw,power.limit,utilization.gpu,memory.used,clocks_throttle_reasons.active --format=csv,noheader,nounits 2>$null | Select-Object -First 1
     $now = Get-Date

@@ -48,6 +48,8 @@ router = APIRouter(prefix="/jarvis", tags=["jarvis"])
 
 ROLE = "default"
 MAX_SAY = 600
+# Wikipedia refuses a bare agent ("Jarvis/1" got 403 from the container, 2026-10-27): it wants a contact.
+USER_AGENT = "Skye/1 (https://github.com/Brian-Mbuya/jarvis)"
 
 PERSONA = (
     "You are Skye, the personal assistant of Brian, a 4th-year Computer Science "
@@ -370,7 +372,7 @@ async def web(query: str) -> str | None:
     )
     q = q.strip().rstrip("?.!")
     try:
-        async with httpx.AsyncClient(timeout=8.0, headers={"User-Agent": "Jarvis/1"}) as client:
+        async with httpx.AsyncClient(timeout=8.0, headers={"User-Agent": USER_AGENT}) as client:
             r = await client.get(
                 "https://api.duckduckgo.com/", params={"q": q, "format": "json", "no_html": 1}
             )

@@ -36,6 +36,8 @@ class Outbox(
     private val dao: OutboxDao,
     /** Where a write the Dell refused for good is recorded (the event log): its type and why. */
     private val onDrop: suspend (type: String, why: String) -> Unit = { _, _ -> },
+    /** A task made here was numbered by the Dell: the phone's row takes the Dell's id (2026-10-27). */
+    private val onNumbered: suspend (localId: String, serverId: String) -> Unit = { _, _ -> },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
 
@@ -101,15 +103,47 @@ class Outbox(
         )
     }
 
-    suspend fun queueTask(title: String, detail: String? = null, dueAt: String? = null) {
+    /**
+     * Queue a task. Returns its event id: the phone's own row for it is [localId] of that id, so a tick, skip, edit or
+     * delete made before the Dell numbers it finds the Dell's task once the create lands (2026-10-27; it used to go by
+     * the title, or not at all).
+     */
+    suspend fun queueTask(title: String, detail: String? = null, dueAt: String? = null, eventId: String = UUID.randomUUID().toString()): String {
         dao.enqueue(
             OutboxEvent(
-                eventId = UUID.randomUUID().toString(),
+                eventId = eventId,
                 type = TYPE_TASK_CREATE,
-                payload = json.encodeToString(TaskCreate.serializer(), TaskCreate(title, detail, dueAt)),
+                payload = json.encodeToString(TaskCreate.serializer(), TaskCreate(title, detail, dueAt, eventId)),
                 createdAt = System.currentTimeMillis(),
             )
         )
+        return eventId
+    }
+
+    /** What the Dell numbered each task made here, by its local id, as the creates land. */
+    private val numbered = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** The Dell's id for [id]: itself when it is the Dell's already, else what its create was given, else null. */
+    private fun serverId(id: String): String? = if (id.startsWith("local:")) numbered[id] else id
+
+    /**
+     * The create for [localId] landed as [serverId]: every write queued behind it about that task now names the Dell's
+     * task, so it survives a restart between the two (the queue is ordered, so the create always goes first).
+     */
+    private suspend fun renumber(localId: String, serverId: String) {
+        numbered[localId] = serverId
+        for (e in dao.pending()) {
+            val payload =
+                when (e.type) {
+                    TYPE_TASK_COMPLETE, TYPE_TASK_SKIP, TYPE_TASK_DELETE -> if (e.payload == localId) serverId else null
+                    TYPE_TASK_EDIT ->
+                        runCatching { json.decodeFromString(TaskEditOp.serializer(), e.payload) }.getOrNull()
+                            ?.takeIf { it.id == localId }?.let { json.encodeToString(TaskEditOp.serializer(), it.copy(id = serverId)) }
+                    else -> null
+                } ?: continue
+            dao.delete(e.eventId)
+            dao.enqueue(e.copy(payload = payload))
+        }
     }
 
     /** The titles of tasks queued and not yet on the Dell: a task on its way is already his. */
@@ -129,7 +163,8 @@ class Outbox(
 
     /** A task skipped: it stays skipped on the Dell, so the next sync cannot bring it back (repair notes Y). */
     suspend fun queueTaskSkip(taskId: String) {
-        if (taskId.startsWith("local:")) return
+        // One made here goes too (2026-10-27: it was dropped, and the create made it on the Dell, pending for good).
+        if (taskId.startsWith("local:") && dropUnsentCreate(taskId)) return
         dao.enqueue(OutboxEvent(eventId = UUID.randomUUID().toString(), type = TYPE_TASK_SKIP, payload = taskId, createdAt = System.currentTimeMillis()))
     }
 
@@ -193,6 +228,14 @@ class Outbox(
      */
     suspend fun queueTaskDelete(taskId: String, title: String? = null) {
         if (taskId.startsWith("local:")) {
+            // By its own id first (2026-10-27): its create still queued is withdrawn; already sent, the delete names it and
+            // is renumbered to the Dell's id when the create's answer comes, or is sent with it.
+            if (dropUnsentCreate(taskId)) return
+            numbered[taskId]?.let { id ->
+                dao.enqueue(OutboxEvent(eventId = UUID.randomUUID().toString(), type = TYPE_TASK_DELETE, payload = id, createdAt = System.currentTimeMillis()))
+                return
+            }
+            // Made before tasks had ids of their own: by the title, as before.
             title ?: return
             val unsent = dao.pending().filter { it.type == TYPE_TASK_CREATE && runCatching { json.decodeFromString(TaskCreate.serializer(), it.payload).title }.getOrNull() == title }
             if (unsent.isNotEmpty()) {
@@ -205,16 +248,29 @@ class Outbox(
         dao.enqueue(OutboxEvent(eventId = UUID.randomUUID().toString(), type = TYPE_TASK_DELETE, payload = taskId, createdAt = System.currentTimeMillis()))
     }
 
-    /** A task ticked off. Completing twice is the same completion server-side. */
+    /**
+     * A task ticked off. Completing twice is the same completion server-side. One made here and not yet numbered by the
+     * Dell keeps its local id until its create lands ([renumber]); it used to be sent as "local:…", refused, and dropped,
+     * so the task came back open (2026-10-27).
+     */
     suspend fun queueTaskComplete(taskId: String) {
         dao.enqueue(
             OutboxEvent(
                 eventId = UUID.randomUUID().toString(),
                 type = TYPE_TASK_COMPLETE,
-                payload = taskId,
+                payload = serverId(taskId) ?: taskId,
                 createdAt = System.currentTimeMillis(),
             )
         )
+    }
+
+    /** Its create still waiting here: withdrawn, and nothing reaches the Dell. True when there was one. */
+    private suspend fun dropUnsentCreate(localId: String): Boolean {
+        val create = dao.pending().firstOrNull { it.type == TYPE_TASK_CREATE && localId(it.eventId) == localId } ?: return false
+        dao.delete(create.eventId)
+        // What was queued behind it about the same task goes too: it has nothing to act on.
+        dao.pending().filter { it.type in setOf(TYPE_TASK_COMPLETE, TYPE_TASK_SKIP, TYPE_TASK_DELETE) && it.payload == localId }.forEach { dao.delete(it.eventId) }
+        return true
     }
 
     /** Queue one observation for the context bus. Idempotent on its event id server-side. */
@@ -347,7 +403,12 @@ class Outbox(
             }
             TYPE_TASK_CREATE -> {
                 val body = json.decodeFromString(TaskCreate.serializer(), event.payload)
-                api.createTask(auth, body)
+                val made = api.createTask(auth, body)
+                // Older creates carry no event id and no local id to renumber.
+                if (body.eventId != null) {
+                    renumber(localId(event.eventId), made.id)
+                    runCatching { onNumbered(localId(event.eventId), made.id) }
+                }
                 Delivery.ACCEPTED
             }
             TYPE_ASSESSMENT_CREATE -> {
@@ -356,14 +417,9 @@ class Outbox(
                 Delivery.ACCEPTED
             }
             // Readings never come through here: drain sends them in runs (deliverContext).
-            TYPE_TASK_COMPLETE -> {
-                api.completeTask(auth, event.payload)
-                Delivery.ACCEPTED
-            }
-            TYPE_TASK_SKIP -> {
-                api.skipTask(auth, event.payload)
-                Delivery.ACCEPTED
-            }
+            // A local id still here means its create never reached the Dell (sent before ids, or refused): nothing to act on.
+            TYPE_TASK_COMPLETE -> serverId(event.payload)?.let { api.completeTask(auth, it); Delivery.ACCEPTED } ?: Delivery.REJECTED
+            TYPE_TASK_SKIP -> serverId(event.payload)?.let { api.skipTask(auth, it); Delivery.ACCEPTED } ?: Delivery.REJECTED
             TYPE_DIGEST -> {
                 api.putDigest(auth, json.decodeFromString(DigestIn.serializer(), event.payload))
                 Delivery.ACCEPTED
@@ -379,7 +435,7 @@ class Outbox(
             TYPE_TASK_EDIT -> {
                 val op = json.decodeFromString(TaskEditOp.serializer(), event.payload)
                 // Made on this phone and not numbered yet: the create went first, so find it by its old title.
-                val id = if (op.id.startsWith("local:")) api.listTasks(auth).firstOrNull { it.title == op.matchTitle }?.id else op.id
+                val id = serverId(op.id) ?: api.listTasks(auth).firstOrNull { it.title == op.matchTitle }?.id
                 if (id != null) api.editTask(auth, id, op.edit)
                 Delivery.ACCEPTED
             }
@@ -419,6 +475,9 @@ class Outbox(
         private const val TYPE_DIGEST = "digest"
         private const val TYPE_RECORD_ANSWER = "record_answer"
         private const val TYPE_PHONE_READING = "phone_reading"
+        /** The phone's row for a task queued under [eventId] (queueTask). */
+        fun localId(eventId: String): String = "local:$eventId"
+
         /** A task delete by title, for one made on the phone (queueTaskDelete). */
         private const val TITLE = "title:"
         private const val CONTEXT_BATCH = 50

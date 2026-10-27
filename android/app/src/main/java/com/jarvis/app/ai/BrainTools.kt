@@ -39,8 +39,8 @@ object BrainTools {
             "add_task" -> {
                 val title = arg("title")
                 // On the phone's list now (the Dell's copy replaces it on the next sync).
-                c.database.taskDao().put(listOf(CachedTask("local:" + java.util.UUID.randomUUID(), title, "added by Skye", "pending", System.currentTimeMillis())))
-                c.outbox.queueTask(title)
+                val queued = c.outbox.queueTask(title)
+                c.database.taskDao().put(listOf(CachedTask(com.jarvis.app.data.sync.Outbox.localId(queued), title, "added by Skye", "pending", System.currentTimeMillis())))
                 EventLog.record(c.database, EventType.TASK_CREATED, "brain", mapOf("chars" to title.length))
                 ToolResult(ToolResult.Status.DONE, "Task added: $title.")
             }
@@ -48,7 +48,7 @@ object BrainTools {
                 val open = c.database.taskDao().pending()
                 val hit = bestMatch(arg("title"), open) ?: return ToolResult(ToolResult.Status.NO_OP, "No open task matches “${arg("title")}”.")
                 c.database.taskDao().setStatus(hit.id, "done")
-                if (!hit.id.startsWith("local:")) c.outbox.queueTaskComplete(hit.id)
+                c.outbox.queueTaskComplete(hit.id)
                 EventLog.record(c.database, EventType.TASK_COMPLETED, hit.id, mapOf("via" to "brain"), outcome = "completed")
                 ToolResult(ToolResult.Status.DONE, "Ticked off: ${hit.title}.")
             }

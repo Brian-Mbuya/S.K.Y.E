@@ -127,6 +127,14 @@ object MessageIntel {
             out += Notice(kind, action, c.unit, c.headline.removeSuffix("?"), c.excerpt, c.time?.let { LocalDateTime.of(c.date, it) }, c.venue, source.take(60), c.confidence)
         }
 
+        // 1b) Every class in a span ("no classes this week"): one card per class, as a listing's are (2026-10-27).
+        if (out.isEmpty()) {
+            for (c in ClassChanges.blanket(text, slots, today, source)) {
+                out += Notice(Kind.CANCELLED, Action.SCHEDULE_CHANGE, c.unit, c.headline.removeSuffix("?"), c.excerpt, null, null, source.take(60), c.confidence, change = c)
+            }
+            if (out.isNotEmpty()) return out
+        }
+
         // 2) Online class — a class that meets somewhere other than a room: named
         //    ("COSC 472 online class at 9"), or a meeting link with a start time
         //    (the link, then "we start at exactly 11am"). It rings before, not at,

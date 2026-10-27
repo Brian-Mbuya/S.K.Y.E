@@ -95,6 +95,10 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         runCatching { PhoneSteps.sample(applicationContext, nowMs) }
         housekeeping(container, now, nowMs)
 
+        // The forecast first, so this tick's plan reads this hour's forecast, not last hour's (2026-10-27). Fetched only when
+        // the cached one is over an hour old; offline, the old one stays and the engine treats it as unknown once stale.
+        runCatching { Sensors.lastLocation(applicationContext)?.let { com.jarvis.app.ai.WeatherBook.fresh(applicationContext, it.lat, it.lon) } }
+
         // --- decide, here, from the one context ------------------------------------
         val zoned = ZonedDateTime.now()
         val ctx = container.context.build(zoned, FreshSignals(battery = reading, drainPctPerHour = drain, place = sensed.place, screenOn = screenOn, screenOnMinutes = screenOnMinutes))
@@ -122,8 +126,6 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         container.ticks.value = nowMs
         Log.i(TAG, "tick done: ${decision.action} · ${ctx.state} · ${ctx.interventions.joinToString { "${it.type}:${it.status}" }.ifBlank { "no interventions" }}")
         tellDell(container, ctx, nowMs, policy.episodes)
-        // The forecast for his town, refreshed hourly when online (the screen and the planner read it).
-        runCatching { com.jarvis.app.ai.WeatherBook.fresh(applicationContext, ctx.fix?.lat, ctx.fix?.lon) }
         // The news on the lecturers' strike, every two hours when online: a class heads-up says it (NewsBook).
         runCatching { com.jarvis.app.ai.NewsBook.refreshStrike(applicationContext, nowMs) }
         // Three weeks of where he went and what he did there, read again every six hours: what Skye learns, and the
@@ -368,9 +370,15 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val store = container.sensors
         runCatching {
             val zoned = ZonedDateTime.now()
-            val slots = container.database.academicDao().slots()
+            // The day as it really is (2026-10-27): a cancelled or moved class, read off the raw timetable, taught a room
+            // from wherever he was instead. Accepted changes bend it here as they do on every screen.
+            val accepted = container.database.scheduleChangeDao().accepted(zoned.toLocalDate().toString())
+            val slots = com.jarvis.app.brain.ClassChanges.apply(container.database.academicDao().slots(), zoned.toLocalDate(), accepted)
             val running = ScheduleEngine.today(slots, zoned).firstOrNull { it.venue != null && !zoned.isBefore(it.start.plusMinutes(10)) && zoned.isBefore(it.end.minusMinutes(10)) }
-            val onCampus = place == null || com.jarvis.app.brain.PlaceAreas.onCampus(place)
+            // A class he said he is skipping is not where he is either.
+            val skipped = running?.let { r -> container.database.eventDao().ofType(EventType.INTERVENTION_RESPONSE, nowMs - 36L * 60 * 60_000L).any { it.refId?.startsWith("class:${r.code}") == true && it.outcome?.contains("skip", ignoreCase = true) == true } } == true
+            // Somewhere unknown is not campus: only a place the phone named as campus may teach a room.
+            val onCampus = place != null && com.jarvis.app.brain.PlaceAreas.onCampus(place) && !skipped
             if (running != null && onCampus && com.jarvis.app.brain.VenueBook.learnable(fix, nowMs, running = true, spots = store.spots.first())) {
                 store.learnVenueFix(com.jarvis.app.brain.VenueBook.key(running.venue!!), "${running.code}:${running.start.toLocalDate()}", fix.lat, fix.lon)
             }

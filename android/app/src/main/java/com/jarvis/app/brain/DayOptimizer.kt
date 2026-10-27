@@ -92,7 +92,9 @@ object DayOptimizer {
         // Home most of the day (2026-10-09, Brian: "house too much … no library, no gym … or just going out").
         val homeHours = extra.homeSince?.let { (now.toInstant().toEpochMilli() - it) / 3_600_000L }
         val housebound = homeHours != null && homeHours >= 5 && now.hour in 10..18
-        val dry = (extra.rainNext3h ?: 0) < 50
+        // Dry only when a fresh forecast says so (2026-10-27): no forecast, or an old one, is not "no rain", so nothing
+        // outdoors is offered on it. The engine passes rain only from a forecast under three hours old.
+        val dry = extra.rainNext3h?.let { it < 50 } == true
 
         // 1. Study: the coursework soonest due, where he really studies, for as long as he really sits. A
         // revision already planned at home is offered again at the library when he has not been out all day:

@@ -297,6 +297,21 @@ _ROOM = re.compile(
     r"\b([A-Z]{2,4}\s?-?\s?[A-Z]?\d{1,3}[A-Z]?|lab|hall|room|venue|online|zoom|meet|teams)\b",
     re.IGNORECASE,
 )
+_VENUE_CUE = re.compile(
+    r"\b(venue|room|will be (?:held )?in|shifted to|moved to|now in)\b", re.IGNORECASE
+)
+
+
+def _room_in(text: str, unit: str) -> str | None:
+    """The room a line names for [unit]: a code with a number that is not the unit's own."""
+    number = unit.split(" ")[-1]
+    for m in _ROOM.finditer(text):
+        token = m.group(0).strip()
+        if any(c.isdigit() for c in token) and number not in token:
+            return token.upper()[:40]
+    return None
+
+
 _ON = re.compile(r"\b(iko|ipo|on|as usual|usual time|confirmed|happening|tuko)\b", re.IGNORECASE)
 _HIM = re.compile(r"\b(brian|mbuya)\b", re.IGNORECASE)
 
@@ -374,6 +389,13 @@ def checked(
             kind = "fyi"
     if kind in ("move", "event") and when is None:
         kind = "fyi"
+    venue = None if (place := (reading.venue or "").strip()[:40]).lower() in _JUNK else place
+    # A room change the line plainly states, read by the model as nothing (live, 2026-10-27: "Venue
+    # for COSC 451 tomorrow is LAB 4" came back as noise). The rules back it as the phone's do.
+    if kind in ("fyi", "noise") and text and unit and _VENUE_CUE.search(text):
+        if (room := _room_in(text, unit)) is not None:
+            kind, venue = "venue", room
+            reading = reading.model_copy(update={"confidence": max(float(reading.confidence), 0.5)})
     return {
         "kind": kind,
         "summary": reading.summary,
@@ -381,7 +403,7 @@ def checked(
         "title": (reading.title or "").strip()[:40] or None,
         "date": day,
         "time": when,
-        "venue": None if (place := (reading.venue or "").strip()[:40]).lower() in _JUNK else place,
+        "venue": venue,
         "needs_reply": bool(reading.needs_reply) and kind == "ask",
         "confidence": round(
             float(reading.confidence)
