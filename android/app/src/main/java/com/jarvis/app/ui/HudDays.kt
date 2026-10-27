@@ -386,13 +386,13 @@ private fun SmallButton(text: String, strong: Boolean, onClick: () -> Unit) {
  * spending against its budget, today's; then his classes day by day with how often he made each unit.
  */
 @Composable
-internal fun HudWeek(state: HomeUiState) {
+internal fun HudWeek(state: HomeUiState, withMoney: Boolean = true) {
     val today = LocalDate.now()
     val sunday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
     val saturday = sunday.plusDays(6)
     fun d(x: LocalDate) = x.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH).uppercase() + " " + x.dayOfMonth
     HudTitle("WEEK", Hud.Violet, Hud.VioletLine, right = "${d(sunday)} – ${d(saturday)}")
-    state.money?.let { m -> Money(m, state.moneyRunwayLine) }
+    if (withMoney) state.money?.let { m -> Money(m, state.moneyRunwayLine) }
     HudRule(modifier = Modifier.padding(top = 18.dp))
     Column(Modifier.padding(top = 16.dp)) {
         HudLabel("CLASSES", Hud.Violet)
@@ -445,10 +445,10 @@ internal fun HudWeek(state: HomeUiState) {
  * ((budget − spent) ÷ days left, never below nothing). No separate "today" line.
  */
 @Composable
-private fun Money(m: com.jarvis.app.sensors.MoneySummary, runwayLine: String) {
+private fun Money(m: com.jarvis.app.sensors.MoneySummary, runwayLine: String, label: String = "MONEY") {
     fun kes(x: Double) = "%,d".format(x.toLong())
     Column(Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HudLabel("MONEY", Hud.Violet)
+        HudLabel(label, Hud.Violet)
         Row(verticalAlignment = Alignment.Bottom) {
             Text(m.position.balanceKes?.let { "KSh ${kes(it)}" } ?: "KSh —", style = Hud.display(28.sp, Hud.Text))
             Text("  M-Pesa", style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(bottom = 3.dp))
@@ -496,3 +496,39 @@ private fun statusTint(status: String): Color =
         "MISSED" -> Hud.RedText
         else -> Hud.Faint
     }
+
+/**
+ * TASKS (Brian's four-tab spec, step 2, 2026-10-27): TODAY and WEEK as two views of one tab, a 36dp switch on top. The
+ * two pages are moved in as they were; WEEK's money card now lives on MONEY.
+ */
+@Composable
+internal fun HudTasks(state: HomeUiState, actions: HomeActions) {
+    var week by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    Segmented(listOf("TODAY", "WEEK"), if (week) 1 else 0, Hud.Orange, Modifier.padding(top = 4.dp)) { week = it == 1 }
+    if (week) HudWeek(state, withMoney = false) else HudToday(state, actions)
+}
+
+/** MONEY (step 2): WEEK's money card, moved as it was; its own views come in step 5. */
+@Composable
+internal fun HudMoney(state: HomeUiState) {
+    HudTitle("MONEY", Hud.Violet, Hud.VioletLine)
+    val m = state.money
+    if (m != null) Money(m, state.moneyRunwayLine, label = "THIS WEEK")
+    else Text("No M-Pesa messages read yet. Skye reads them as they arrive.", style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(top = 16.dp))
+}
+
+/** A 36dp two-or-three-way switch inside a tab, the active part underlined in the tab's accent. */
+@Composable
+internal fun Segmented(labels: List<String>, selected: Int, accent: Color, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
+    Row(modifier.fillMaxWidth().height(36.dp).border(1.dp, Hud.Line, RoundedCornerShape(4.dp))) {
+        labels.forEachIndexed { i, label ->
+            val on = i == selected
+            Box(
+                Modifier.weight(1f).fillMaxHeight().background(if (on) accent.copy(alpha = 0.12f) else Color.Transparent).clickable { onSelect(i) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, style = Hud.mono(10.sp, if (on) accent else Hud.Faint, 2.sp))
+            }
+        }
+    }
+}

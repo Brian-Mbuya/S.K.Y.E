@@ -1561,7 +1561,7 @@ private fun HeardRow(h: Heard, onAnswer: (Heard) -> Unit) {
  *  - WEEK (two right): money, the week ahead, what Jarvis predicts and what habits cost.
  * [ALL] is the single long page the app (not the launcher) still shows.
  */
-enum class JarvisPage { ALL, INBOX, BODY, TODAY, WEEK }
+enum class JarvisPage { ALL, INBOX, BODY, TODAY, WEEK, TASKS, MONEY }
 
 /** Each page's colour: sky for what came in, the watch's teal for the body, Jarvis orange for the day, violet for the week. */
 object PageTint {
@@ -1584,6 +1584,8 @@ private fun LauncherPage(state: HomeUiState, systems: List<SystemItem>, actions:
                 JarvisPage.BODY -> HudBody(state, actions)
                 JarvisPage.TODAY -> HudToday(state, actions)
                 JarvisPage.WEEK -> HudWeek(state)
+                JarvisPage.TASKS -> HudTasks(state, actions)
+                JarvisPage.MONEY -> HudMoney(state)
                 JarvisPage.ALL -> Unit
             }
             Spacer(Modifier.height(28.dp))
