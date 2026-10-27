@@ -57,3 +57,18 @@ The ranked plan is in the project's doc "Skye message reading: research and plan
   synthetic lines, scores the 148 held-out lines. Checked here only with `--fake` (hashed n-grams, 117/148)
   because Ollama's registry is blocked from the sandbox; the real run is on the Dell (not done yet).
 - The Accessibility change is handed to the "Dell setup" thread, which owns the phone code. Not built or phone-tested.
+
+## Update 20:08: EmbeddingGemma measured on the Dell (run by the "Dell setup" thread, msg-reading at 4ebcc21)
+
+| Head on held-out (148) | kind right | junk tasks | missed class changes |
+|---|---|---|---|
+| EmbeddingGemma, 768 dims | 121 | 1 | 7 |
+| EmbeddingGemma, 256 dims | 117 | 0 | 8 |
+| char n-gram head (head_proto.py) | **126** | 4 | **1** |
+
+The embedding head loses to the char n-gram head, mainly on class changes (7–8 missed against 1): a
+sentence embedding blurs "434 moved to 3pm" and "434 today in R201" together, while n-grams keep the
+words that tell them apart. Decision: EmbeddingGemma is not brought to the phone for reading (plan step 6
+closed). A frozen embedding + linear head is the cheapest form of it; SetFit-style fine-tuning could
+change this, but is not worth its cost while the n-gram head wins for free. The model can stay on the
+Dell for memory search (`EMBEDDING_PROVIDER=ollama`), where it was already the opt-in embedder.
