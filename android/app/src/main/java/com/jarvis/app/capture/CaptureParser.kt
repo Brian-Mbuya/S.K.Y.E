@@ -386,9 +386,8 @@ object CaptureParser {
                     "quiz" -> "Quiz"
                     else -> "Deadline"
                 }
-            // The word becomes the deadline's kind; what is left is its title. Without a unit it is saved as a task, and
-            // the word stays in its title (device audit D10: "audit test task by friday" was saved as "audit task").
-            if (unit != null) strip += m.range
+            // The word becomes the deadline's kind; what is left is its title.
+            strip += m.range
         }
         val wake = WAKE.containsMatchIn(low)
         val kind =
