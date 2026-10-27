@@ -1,0 +1,132 @@
+# kind|group(1/0)|text
+move|1|COSC 428 has been pushed from 10 to 12 today
+move|1|Wasee 451 practical imesogezwa to 10am Friday
+move|1|The 435 lecture tomorrow will now start at 4pm
+move|1|464 class moved to 6pm leo, same room
+move|1|Lec ya 472 itaanza saa nne instead of saa moja
+move|1|Change: 434 now begins 3:30 not 1pm
+move|1|Kesho 428 itakuwa saa sita badala ya saa nne
+move|1|Mwalimu wa 435 amesema tutaanza saa kumi leo
+move|1|451 is now on Thursday 2pm, not Friday
+move|1|Our 464 session has been rescheduled to Saturday 9am
+move|1|472 leo imeshift to 11
+move|1|Guys 434 tumehamia 4pm today
+move|1|Heads up, COSC 435 starts an hour later today
+move|1|The 428 practical is brought forward to 8am tomorrow
+move|1|464 imerudishwa nyuma hadi saa kumi na mbili
+cancel|1|No 428 class today guys, lecturer ako kwa meeting
+cancel|1|Lec ya 472 kesho haiko
+cancel|1|451 practical cancelled this week
+cancel|1|Hakuna class ya 464 leo jioni
+cancel|1|Sorry guys, 435 won't happen tomorrow
+cancel|1|COSC 434 imecancelliwa today
+cancel|1|Tusiende 428 leo, mwalimu amesema hakuna
+cancel|1|472 is off today, the lecturer is sick
+cancel|1|Today's 464 has been called off
+cancel|1|435 haitafanyika Jumatano hii
+cancel|1|Lecturer wa 451 hatakuja leo, so no class
+cancel|1|The Wednesday 428 lecture will not take place
+venue|1|428 today is in LT 3 not B01C
+venue|1|435 itakuwa BSR 210 leo
+venue|1|Tomorrow's 472 has moved to the computer lab
+venue|1|464 venue changed to SGT 4
+venue|1|451 practical tutakuwa lab 2 badala ya BSR401
+venue|1|COSC 434 room ni SRP R110 from today
+venue|1|We are now in LT 1 for 428, the other room is taken
+venue|1|435 class tumehamia ile hall mpya
+venue|1|Room change for 464: BSL 102
+confirm|1|434 iko as usual leo
+confirm|1|Yes 428 is happening today at 10
+confirm|1|472 kesho iko, lecturer confirmed
+confirm|1|The 451 practical is still on for Friday
+confirm|1|Lec ya 435 iko normal
+event|1|Rotaract fellowship this Thursday 6pm at the chapel
+event|1|Hackathon kickoff Saturday 9am in the ICT lab
+event|1|Football match vs KMTC Sunday 3pm, come support
+event|1|Class meeting kesho 5pm SRP R201 kuongea about trip
+event|1|Career talk Friday 2pm in the main hall
+event|1|Group 4 tukutane Jumamosi saa nne library
+event|1|CU rally tonight 7pm at the field
+event|1|Project presentation dry run Monday 10am lab 3
+event|1|Mock interview session Wednesday 4pm, all welcome
+event|1|Kesho ni sports day, games start 8am
+event|1|Devs meetup this Saturday 2pm at the innovation hub
+event|1|Seminar on cybersecurity next Tuesday 11am LT 2
+event|0|Let's meet at the canteen at 1 tomorrow
+event|0|Tuonane stage saa kumi jioni
+event|0|Birthday party ya Kevo ni Saturday 7pm kwake
+event|1|Swahili poetry night Friday 6pm amphitheatre
+task|1|Brian please upload our group slides before Thursday
+task|0|Kindly send me the 464 notes when you get a chance
+task|0|Brian tafadhali nitumie ile document ya project
+task|1|Mbuya submit the attendance list to the class rep today
+task|0|Remember to bring my flash disk tomorrow
+task|0|Please print the 435 assignment for me
+task|0|Nisaidie kuweka hiyo code kwa GitHub leo
+task|1|Brian you are presenting our part, prepare the slides by Monday
+task|0|Pick up my parcel from the stage when you pass
+task|0|Ukipita duka niletee unga
+task|0|Call the landlord about the water issue please
+task|1|Brian ongeza names zetu kwa ile form before 5
+task|0|Please check if the portal has opened and tell me
+task|0|Don't forget to return my calculator
+ask|0|Uko free kesho jioni?
+ask|0|What time are you coming?
+ask|0|Utakuja lini?
+ask|0|Have you eaten?
+ask|0|Brian did you see my message?
+ask|0|Unaeza nikopesha 300 hadi Monday?
+ask|0|Can you lend me 2k, nitakurudishia end month
+ask|0|Niaje, una 200 ya kunisaidia?
+ask|0|Could you buy me airtime ya 50, nitakulipa
+ask|0|Nikuombe charger yako for a few hours?
+ask|0|Can I crash at your place this weekend?
+ask|0|Nisaidie na fare ya matatu tafadhali
+ask|0|Mind lending me your earphones for the trip?
+ask|0|Bro kuna any way unaweza nisort na 500?
+ask|0|Can I use your laptop for my CAT revision tonight?
+ask|0|Uko na notes za 428?
+ask|0|Are you going for the 451 practical?
+ask|0|Nipigie ukiwa free
+ask|0|Where should we meet?
+ask|1|Brian umeelewa hiyo assignment ya 434?
+ask|0|Unadai pesa yako lini?
+ask|0|Would you help me move my stuff on Saturday?
+ask|0|Lend me your hoodie for tonight?
+ask|0|Utanitumia data bundles kidogo?
+fyi|0|I've sent the notes to your email
+fyi|1|The 434 marks are out on the portal
+fyi|0|Nimefika home salama
+fyi|0|Mum says she'll call you later
+fyi|1|Fee statements are ready at the finance office
+fyi|0|Nimeshalipa ile pesa ya rent
+fyi|1|The library will close early this week for stocktaking
+fyi|0|Kevin said he'll bring the projector
+fyi|1|Exam timetable draft imetoka, check the notice board
+fyi|0|I'll be a bit late, traffic ni mob
+fyi|0|Nitakutumia pesa kesho asubuhi
+fyi|1|Lecturer has uploaded the 472 slides
+fyi|0|The plumber came and fixed the tap
+fyi|1|Results za CAT ya 464 zimetoka
+noise|0|😂😂😂
+noise|0|Sawa
+noise|0|Okay bro
+noise|0|Asante sana 🙏
+noise|0|Haha si ulisema
+noise|0|Good night
+noise|0|Poa
+noise|1|Thanks guys
+noise|0|❤️
+noise|0|Lol true
+noise|1|Win a free phone! Dial *456# now
+noise|1|Mega sale at Quickmart: 30% off cooking oil this weekend
+noise|0|Safaricom: Get 1GB for Ksh 20 today only, dial *544#
+noise|1|Congratulations! You have been selected for a Ksh 5,000 bonus, click the link
+noise|0|Aki wewe 😂
+noise|0|Mambo
+noise|0|Niko poa, wewe?
+noise|1|🔥🔥
+noise|1|Odds za leo: bet now and win big
+noise|0|Okay nimeona
+noise|0|Fiti
+noise|1|Discount ya 50% on all shoes at Tuskys
