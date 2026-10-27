@@ -49,3 +49,11 @@ Tests: `uv run pytest -q tests/test_convo_eval.py` → 3 passed. `uv run ruff ch
   copying them into the repo.
 
 The ranked plan is in the project's doc "Skye message reading: research and plan".
+
+## Update 19:55: Brian said yes to both (Accessibility capture of his WhatsApp lines, EmbeddingGemma on the Dell)
+
+- Added `docs/research/message-reading/embed_head.py`: numpy + httpx only (already in the server venv), calls
+  Ollama's `/api/embed` with EmbeddingGemma's classification prompt, trains a balanced softmax head on dev +
+  synthetic lines, scores the 148 held-out lines. Checked here only with `--fake` (hashed n-grams, 117/148)
+  because Ollama's registry is blocked from the sandbox; the real run is on the Dell (not done yet).
+- The Accessibility change is handed to the "Dell setup" thread, which owns the phone code. Not built or phone-tested.
