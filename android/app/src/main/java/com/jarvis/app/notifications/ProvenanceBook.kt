@@ -22,7 +22,7 @@ data class Provenance(val title: String, val fireAt: Long, val sources: List<Sou
  * source on them), so the source is kept beside the reminder, found again by its words and
  * minute. One event posted in three groups is one reminder with three sources.
  */
-class ProvenanceBook(private val file: File) {
+class ProvenanceBook(private val file: File, private val keepMs: Long = KEEP_MS) {
     private val lock = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
     private val ser = ListSerializer(Provenance.serializer())
@@ -37,11 +37,14 @@ class ProvenanceBook(private val file: File) {
             } else {
                 all += Provenance(title, fireAt, listOf(source))
             }
-            write(all.filter { it.fireAt > nowMs - KEEP_MS }.takeLast(MAX))
+            write(all.filter { it.fireAt > nowMs - keepMs }.takeLast(MAX))
         }
 
     /** The sources of the reminder with these words, ringing within a few minutes of [fireAt]. */
     suspend fun of(title: String, fireAt: Long): Provenance? = lock.withLock { read().firstOrNull { match(it, title, fireAt) } }
+
+    /** The newest source kept under these words, at any time: a task has no time of its own (2026-10-27). */
+    suspend fun latest(title: String): Provenance? = lock.withLock { read().lastOrNull { LocalReminders.displayTitle(it.title).equals(LocalReminders.displayTitle(title), ignoreCase = true) } }
 
     /** "From Isaac Kahura in GDG Core Team 26/27: “…”" (+ "· also in 2 other groups"). */
     fun line(p: Provenance): String {
@@ -74,4 +77,12 @@ class ProvenanceBook(private val file: File) {
         const val MAX = 300
         const val MAX_SOURCES = 6
     }
+}
+
+/**
+ * The message a task is being made from, carried with the work (2026-10-27): whatever queues a task while this is in the
+ * coroutine's context records it as the task's source, so a tap on the task says the chat, who, when and the words.
+ */
+class TaskOrigin(val source: Source) : kotlin.coroutines.AbstractCoroutineContextElement(TaskOrigin) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<TaskOrigin>
 }

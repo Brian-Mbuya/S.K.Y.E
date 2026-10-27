@@ -90,6 +90,8 @@ data class Row(
     val end: ZonedDateTime? = null,
     /** Coursework with no date but a day named in it ("Monday"): that day worked out in code, and the word, to confirm (roadmap M2). */
     val inferred: Pair<java.time.LocalDate, String>? = null,
+    /** A task read off a message: the chat, who, when, and the words — shown when he taps it (2026-10-27). */
+    val origin: String? = null,
 )
 
 /** WEEK's classes (the redesign, 2026-10-14): a day of them, and each class with how often he made that unit. */
@@ -741,7 +743,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 alerts = buildAlerts(ctx),
                 newPlace = candidate?.let { NewPlace(it.ssid, (it.lastSeenAt - it.firstSeenAt) / 60_000L, it.lat != null) },
                 today = withSources(todayRows(ctx, commitments)),
-                coursework = courseworkRows(ctx),
+                coursework = withSources(courseworkRows(ctx)),
                 courseworkLine = com.jarvis.app.brain.CourseworkBook.homeLine(ctx.coursework, now.toLocalDateTime()).orEmpty(),
                 hereLabel = if (ctx.place == null) com.jarvis.app.places.PlaceNamer.lastHere(container.appContext).orEmpty() else "",
                 question =
@@ -970,8 +972,20 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
      * A reminder read off a message says where it came from on the list too (repair notes P,
      * 2026-10-08): "from Isaac Kahura · GDG Core Team 26/27", and how many other groups said it.
      */
+    /** "Peggy in WhatsApp · Tue 21:22\n“Nice, then I'll pass by at around 9am for breakfast”". */
+    private fun originLine(s: com.jarvis.app.notifications.Source): String {
+        val at = java.time.Instant.ofEpochMilli(s.at).atZone(java.time.ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE HH:mm", java.util.Locale.ENGLISH))
+        val who = s.sender?.takeIf { !it.equals(s.chat, ignoreCase = true) }?.let { "$it in ${s.chat}" } ?: s.chat
+        return "$who · $at\n“${s.excerpt.take(300)}”"
+    }
+
     private suspend fun withSources(rows: List<Row>): List<Row> =
         rows.map { r ->
+            // A task read off a message: where it came from, for the sheet a tap opens (2026-10-27).
+            if (r.taskId != null) {
+                val p = runCatching { container.taskSources.latest(r.title) }.getOrNull() ?: return@map r
+                return@map r.copy(origin = originLine(p.sources.first()))
+            }
             val at = r.at
             if (r.reminderId == null || at == null) return@map r
             val p = runCatching { container.provenance.of(r.title, at.toInstant().toEpochMilli()) }.getOrNull() ?: return@map r

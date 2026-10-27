@@ -126,7 +126,9 @@ class JarvisNotificationListener : NotificationListenerService() {
                 style.messages.takeLast(6).mapNotNull { m ->
                     val body = m.text?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                     @Suppress("DEPRECATION")
-                    val who = m.person?.name?.toString() ?: m.sender?.toString() ?: return@mapNotNull null
+                    // No person is his own line (a reply he sent from the notification): kept as his now (2026-10-27),
+                    // so a plan he made is read with the chat — it used to be dropped here.
+                    val who = m.person?.name?.toString() ?: m.sender?.toString() ?: com.jarvis.app.brain.MessageIntake.MINE
                     StyledLine(who, body, m.timestamp)
                 }
             Styled(style.conversationTitle?.toString(), if (style.conversationTitle != null) style.isGroupConversation else null, lines)
@@ -178,6 +180,11 @@ class JarvisNotificationListener : NotificationListenerService() {
         val lines = conversation(sbn)
         if (lines != null && lines.messages.isNotEmpty()) {
             for (m in lines.messages) {
+                // His own: kept for the chat's plan, never read as something asked of him.
+                if (m.sender == com.jarvis.app.brain.MessageIntake.MINE) {
+                    if (lines.group != true) com.jarvis.app.brain.MessageIntake.heardMine(app, lines.title ?: title, m.text, m.at, sbn.packageName)
+                    continue
+                }
                 com.jarvis.app.brain.MessageIntake.handleSafely(app, title, m.text, conversationTitle = lines.title, isGroup = lines.group, sender = m.sender, stamp = m.at, pkg = sbn.packageName)
             }
         } else {

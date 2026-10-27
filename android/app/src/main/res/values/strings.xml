@@ -5,5 +5,5 @@
     <string name="shortcut_next">"What's next"</string>
     <string name="shortcut_tell">Tell Skye</string>
     <string name="tile_label">Skye</string>
-    <string name="hands_description">Lets Skye press, type, scroll and read the screen when you ask (“go back”, “tap send”, “read the screen”). Skye does nothing on its own, and nothing on the screen is kept or sent anywhere.</string>
+    <string name="hands_description">Lets Skye press, type, scroll and read the screen when you ask (“go back”, “tap send”, “read the screen”). In WhatsApp only, Skye also keeps the messages you send, on this phone, so plans you make are read with the chat. Nothing else on the screen is kept, and nothing is sent anywhere.</string>
 </resources>

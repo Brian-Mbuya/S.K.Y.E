@@ -194,6 +194,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 else if (Build.VERSION.SDK_INT >= 29) background.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
             "messages" -> runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             "calendar" -> calendars.launch(Manifest.permission.READ_CALENDAR)
+            "steps" -> calendars.launch(Manifest.permission.ACTIVITY_RECOGNITION)
             "battery" ->
                 runCatching {
                     context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -711,6 +712,7 @@ internal fun healthTitle(check: String): String =
         "HEALTH_SYNC" -> "Watch health data"
         "UPDATES" -> "Updates"
         "TAILSCALE" -> "Tailscale is off"
+        "STEPS" -> "Step counting"
         else -> check.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
 
@@ -733,6 +735,10 @@ fun missingSystems(context: Context): List<SystemItem> {
     }
     if (!has(context, Manifest.permission.READ_CALENDAR)) {
         out += SystemItem("calendar", "Your calendars", "So your Google Calendar events count as commitments — read on the phone, never sent.")
+    }
+    // Steps on the phone (2026-10-27: a reinstall dropped the grant and the phone stopped counting, unsaid).
+    if (android.os.Build.VERSION.SDK_INT >= 29 && !has(context, Manifest.permission.ACTIVITY_RECOGNITION)) {
+        out += SystemItem("steps", "Count your steps", "Physical activity, so the phone counts steps when the watch is off.")
     }
     // The Dell stopped taking this phone's token (2026-10-07): the queue waits, nothing is dropped.
     if (app?.container?.outbox?.signInRefusedAt != null) {

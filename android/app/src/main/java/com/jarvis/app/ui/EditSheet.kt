@@ -167,6 +167,12 @@ fun EditSheet(row: Row, kind: EditKind, actions: EditActions, onClose: () -> Uni
                         Row { SheetChip("Not today") { actions.notToday(row); onClose() } }
                     }
                     EditKind.TASK -> {
+                        // Where it came from, when Skye made it from a message (2026-10-27, Brian: "show me where it came
+                        // from when I click the task"): the chat, who, when, and their words.
+                        row.origin?.let { o ->
+                            Text("FROM A MESSAGE", fontSize = 10.sp, letterSpacing = 1.5.sp, fontFamily = JarvisType.Data, color = JarvisColors.TextFaint)
+                            Text(o, fontSize = 13.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+                        }
                         // Edited however he wants (2026-10-13, Brian: "why can't i just tap on the task and modify or edit
                         // however i want"): its name, its day and time or none, its notes; Save keeps them.
                         BasicTextField(

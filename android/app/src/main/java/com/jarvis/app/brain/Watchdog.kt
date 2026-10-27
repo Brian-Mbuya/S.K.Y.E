@@ -3,7 +3,7 @@ package com.jarvis.app.brain
 import com.jarvis.app.data.local.EventRow
 
 /** A part of Jarvis the watchdog keeps an eye on. */
-enum class HealthCheck { WORKER, WATCH_LINK, SYNC, REMINDER_ALARMS, NOTIFICATIONS, EXACT_ALARMS, LOCATION, USAGE_ACCESS, HOME, STORAGE, DATABASE, HEALTH_SYNC, UPDATES, TAILSCALE }
+enum class HealthCheck { WORKER, WATCH_LINK, SYNC, REMINDER_ALARMS, NOTIFICATIONS, EXACT_ALARMS, LOCATION, USAGE_ACCESS, HOME, STORAGE, DATABASE, HEALTH_SYNC, UPDATES, TAILSCALE, STEPS }
 
 /** What the watchdog can do about a problem on its own. NONE means only he can fix it. */
 enum class RecoveryAction { RESCHEDULE_WORKER, RELINK_WATCH, DRAIN_OUTBOX, REARM_REMINDERS, FREE_CACHE, RECHECK_UPDATES, NONE }
@@ -36,6 +36,8 @@ data class HealthFacts(
     /** Screen reading is on — and whether usage access is granted. */
     val usageWanted: Boolean = false,
     val usageAccess: Boolean? = true,
+    /** Physical activity is granted: the phone counts steps (2026-10-27: lost on the reinstall, nothing said). */
+    val stepsAllowed: Boolean? = true,
     /** Jarvis is the default home app now, and when it last was. */
     val isHome: Boolean? = true,
     val homeSeenAt: Long? = null,
@@ -177,6 +179,10 @@ object Watchdog {
         }
         if (f.usageWanted && f.usageAccess == false) {
             out += Finding(HealthCheck.USAGE_ACCESS, "usage access is off — study time and the app in front cannot be seen", RecoveryAction.NONE)
+        }
+        // Steps (2026-10-27, Brian: "does the phone steps not count any more"): the reinstall dropped the grant and nothing said so.
+        if (f.stepsAllowed == false) {
+            out += Finding(HealthCheck.STEPS, "physical activity is off — the phone can't count your steps", RecoveryAction.NONE)
         }
         // The launcher: lost lately (an update, another launcher's prompt), said once; long gone is his choice.
         if (f.isHome == false && f.homeSeenAt != null && f.nowMs - f.homeSeenAt < HOME_LOST_MS) {

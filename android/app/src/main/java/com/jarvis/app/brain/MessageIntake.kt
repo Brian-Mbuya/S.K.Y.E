@@ -21,6 +21,7 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Turning a message into the right thing (2026-09-22, hardened 2026-09-23 twice):
@@ -78,6 +79,25 @@ object MessageIntake {
         pasted: Boolean = false,
         /** The app the line came from, kept so a tap opens its chat. */
         pkg: String? = null,
+    ): Result =
+        // Every task this line makes knows where it came from (2026-10-27, Brian: "show me where it came from when I click
+        // the task"): the chat, who said it, when, the words.
+        kotlinx.coroutines.withContext(com.jarvis.app.notifications.TaskOrigin(com.jarvis.app.notifications.Source(conversationTitle ?: title, sender, stamp ?: nowMs, text.take(400)))) {
+            handleLine(app, title, text, today, nowMs, conversationTitle, isGroup, sender, stamp, pasted, pkg)
+        }
+
+    private suspend fun handleLine(
+        app: JarvisApp,
+        title: String,
+        text: String,
+        today: LocalDate,
+        nowMs: Long,
+        conversationTitle: String?,
+        isGroup: Boolean?,
+        sender: String?,
+        stamp: Long?,
+        pasted: Boolean,
+        pkg: String?,
     ): Result {
         val container = app.container
         val db = container.database
@@ -282,6 +302,37 @@ object MessageIntake {
      * Intake with an outcome every time (15 Oct brief: "every eligible incoming message must reach a durable, traceable
      * outcome"): read, or kept as FAILED with the stage and error class, logged without its words. Never throws.
      */
+    /** Read the chat of the line [id] for a plan, in the background; one reading per chat at a time. */
+    private fun planLater(app: JarvisApp, id: String) {
+        app.container.scope.launch {
+            planning.withLock {
+                val heard = runCatching { app.container.messages.byId(id) }.getOrNull() ?: return@withLock
+                runCatching { com.jarvis.app.ai.ChatPlans.onLine(app, heard) }.onFailure { Log.w(TAG, "plan reading failed: ${it.javaClass.simpleName}") }
+            }
+        }
+    }
+
+    private val planning = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * A line he sent himself, as the chat app showed it (his reply from the notification, or from the chat — 2026-10-27,
+     * Brian: yes to keeping what he sends in WhatsApp). Kept as his ("You") so a plan he made is read with the chat; it is
+     * never a task or a question for him on its own.
+     */
+    suspend fun heardMine(app: JarvisApp, chat: String, text: String, at: Long, pkg: String?) {
+        if (text.isBlank()) return
+        val line = MessageReader.line(chat, text, at, chat, false, MINE)
+        val id = MessageMemory.idOf(line.convo, MINE, line.text, at)
+        if (app.container.messages.byId(id) != null) return
+        // The same line seen twice (the send tap, and the notification's copy of his reply) is one line.
+        if (app.container.messages.conversation(line.convo, at - 5 * 60_000L).any { it.sender == MINE && it.text.trim() == line.text.trim() }) return
+        app.container.messages.add(heard(id, line, MessageReader.Kind.FYI, "You: ${text.take(100)}").copy(pkg = pkg, via = "you"))
+        planLater(app, id)
+    }
+
+    /** How his own lines are named in a chat. */
+    const val MINE = "You"
+
     suspend fun handleSafely(
         app: JarvisApp,
         title: String,
@@ -297,6 +348,9 @@ object MessageIntake {
         val id = MessageMemory.idOf(line.convo, line.sender, line.text, stamp)
         return try {
             handle(app, title, text, nowMs = nowMs, conversationTitle = conversationTitle, isGroup = isGroup, sender = sender, stamp = stamp, pkg = pkg)
+            // A one-to-one chat is read whole for a plan, after the line is in (2026-10-27): off the intake's path, since the
+            // Dell's P4 may take minutes and Gemma tens of seconds.
+            if (line.group != true) planLater(app, id)
             true
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -727,7 +781,12 @@ object MessageIntake {
     val MODEL_KINDS = setOf("confirm", "cancel", "move", "venue", "event", "task", "ask", "fyi", "noise")
 
     /** The model's reading, through the same doors the rules use. */
-    suspend fun applyModel(app: JarvisApp, heard: HeardMessage, out: UnderstandOut, by: String = "the Dell", readBy: String = READ_BY_DELL) {
+    suspend fun applyModel(app: JarvisApp, heard: HeardMessage, out: UnderstandOut, by: String = "the Dell", readBy: String = READ_BY_DELL) =
+        kotlinx.coroutines.withContext(com.jarvis.app.notifications.TaskOrigin(com.jarvis.app.notifications.Source(heard.convoTitle, heard.sender, heard.at, heard.text.take(400)))) {
+            applyReading(app, heard, out, by, readBy)
+        }
+
+    private suspend fun applyReading(app: JarvisApp, heard: HeardMessage, out: UnderstandOut, by: String, readBy: String) {
         val db = app.container.database
         val today = LocalDate.now()
         val date = out.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }

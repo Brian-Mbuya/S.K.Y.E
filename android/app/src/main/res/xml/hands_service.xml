@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Jarvis's hands (2026-10-11): reads the screen and presses only when he asks. No events are kept. -->
+<!-- Jarvis's hands (2026-10-11): reads the screen and presses only when he asks. Since 2026-10-27, at his yes, it also
+     keeps on the phone what he sends in WhatsApp (the message box's text when he taps send), so plans he makes are read. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeViewClicked|typeViewTextChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows"
+    android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows|flagReportViewIds"
     android:canRetrieveWindowContent="true"
     android:description="@string/hands_description"
     android:notificationTimeout="250" />
