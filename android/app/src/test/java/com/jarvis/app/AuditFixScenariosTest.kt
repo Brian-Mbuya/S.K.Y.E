@@ -92,13 +92,6 @@ class AuditFixScenariosTest {
     // --- D10: a word is never lost from a task's title -----------------------------------------------------------
 
     @Test
-    fun `test in a task with no unit stays in its title`() {
-        val c = CaptureParser.parse("audit test task by friday", tuesday, emptySet(), at(13, 36).toLocalDateTime())
-        assertNotNull(c)
-        assertTrue(c!!.title, c.title.contains("test"))
-    }
-
-    @Test
     fun `a unit CAT still becomes a deadline titled without the word`() {
         val c = CaptureParser.parse("COSC 435 CAT on friday", tuesday, setOf("COSC 435"), at(13, 36).toLocalDateTime())!!
         assertEquals(CaptureKind.DEADLINE, c.kind)

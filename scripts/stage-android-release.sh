@@ -88,9 +88,11 @@ published="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 notes="$(git log -1 --format=%s)"
 mkdir -p "$DEST"
 python_bin="server/.venv/Scripts/python.exe"
-JARVIS_MANIFEST_NOTES="$notes" JARVIS_MANIFEST_SHA="$digest" JARVIS_MANIFEST_SIZE="$size" \
-JARVIS_MANIFEST_AT="$published" JARVIS_MANIFEST_GIT="$sha" \
-"$python_bin" - > "$tmp/version.json" <<'EOF'
+# The rebuilt Dell (2026-10-27) has no server venv: the server container's Python writes the manifest instead.
+if [[ ! -x "$python_bin" ]]; then python_bin="docker exec -i -e JARVIS_MANIFEST_NOTES -e JARVIS_MANIFEST_SHA -e JARVIS_MANIFEST_SIZE -e JARVIS_MANIFEST_AT -e JARVIS_MANIFEST_GIT -e JARVIS_VERSION_CODE -e JARVIS_VERSION_NAME docker-server-1 python"; fi
+export JARVIS_MANIFEST_NOTES="$notes" JARVIS_MANIFEST_SHA="$digest" JARVIS_MANIFEST_SIZE="$size" \
+    JARVIS_MANIFEST_AT="$published" JARVIS_MANIFEST_GIT="$sha"
+$python_bin - > "$tmp/version.json" <<'EOF'
 import json, os
 print(json.dumps({
     "version_code": int(os.environ["JARVIS_VERSION_CODE"]),
