@@ -26,15 +26,19 @@ def ollama_name(model_string: str) -> str:
     return model_string.split("/", 1)[1] if "/" in model_string else model_string
 
 
-async def warm(session: AsyncSession, settings: Settings, timeout: float = 300.0) -> str:
+LOAD_SECONDS = 300.0
+
+
+async def warm(session: AsyncSession, settings: Settings) -> str:
     """Load the default role's local model if Ollama does not have it loaded. Says what it did."""
     spec = resolve(await load_models(session, settings), ROLE)
     base = str(spec.params.get("api_base") or "")
     if not base:
         return "hosted: nothing to load"
     name = ollama_name(spec.model_string)
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        loaded = (await client.get(base.rstrip("/") + "/api/ps", timeout=5.0)).json().get("models", [])
+    async with httpx.AsyncClient(timeout=LOAD_SECONDS) as client:
+        ps = await client.get(base.rstrip("/") + "/api/ps", timeout=5.0)
+        loaded = ps.json().get("models", [])
         if any(m.get("name") == name or m.get("model") == name for m in loaded):
             return f"{name} already loaded"
         # An empty prompt loads the model and answers nothing; it stays for the server's keep-alive.
