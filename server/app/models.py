@@ -227,6 +227,7 @@ class Memory(Base):
 
 class Task(Base):
     __tablename__ = "tasks"
+    __table_args__ = (UniqueConstraint("user_id", "client_event_id", name="uq_tasks_client_event"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(String(255), index=True)
@@ -236,6 +237,8 @@ class Task(Base):
     status: Mapped[str] = mapped_column(String(32), default="pending")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The phone's outbox event id: a retried create is the same task (2026-10-27).
+    client_event_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
 
 
 class Reminder(Base):

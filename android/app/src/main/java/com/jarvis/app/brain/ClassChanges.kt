@@ -117,6 +117,39 @@ object ClassChanges {
     private val EXTRA = Regex("""\b(make[- ]?up|extra (?:class|lecture|session)|additional (?:class|lecture)|double (?:class|lecture)|recovery (?:class|lecture))\b""")
     private val ASSESS = Regex("""\b(cat\s?\d?|test|quiz|exam|assignment)\b""")
 
+    /** "No classes this week", "all lectures are off tomorrow", "hakuna masomo kesho": every class, not one. */
+    private val BLANKET =
+        Regex(
+            """\b(no (?:more )?(?:class(?:es)?|lectures?|lessons?)|all (?:the |our )?(?:class(?:es)?|lectures?|lessons?) (?:are |have been |will be )?(?:cancel\w*|off|postponed|suspended)|hakuna (?:class|lecture|masomo)|lecturers? (?:are |is )?(?:on strike|not coming))\b""",
+        )
+
+    /**
+     * A cancellation of every class in a span (2026-10-27, the feature check #8): "no classes this week" named no unit, so
+     * [detect] dropped it, or pinned it on a unit from the chat's earlier talk. Now each class in the span it names gets its
+     * own proposal card — never applied by itself: one tap per class, or all at once from the cards. A line that names a
+     * unit is [detect]'s; one taken back ("jk") is nothing.
+     */
+    fun blanket(raw: String, slots: List<CachedSlot>, today: LocalDate, source: String, changes: List<ScheduleChangeRow> = emptyList()): List<ScheduleChange> {
+        val text = MessageText.normalize(raw)
+        val low = text.lowercase(Locale.ROOT)
+        if (!BLANKET.containsMatchIn(low)) return emptyList()
+        if (Regex("""\b(just kidding|jk|kidding|utani tu|natania)\b""").containsMatchIn(low)) return emptyList()
+        val units = slots.map { it.courseCode.uppercase(Locale.ROOT) }.toSet()
+        if (unitIn(low, units) != null) return emptyList()
+        // "Next week" starts on Monday; otherwise the span starts today (NotGoing reads "this week", "tomorrow", "until Friday").
+        val nextWeek = Regex("""\bnext\s+week\b|\bwiki ijayo\b""").containsMatchIn(low)
+        val tomorrowOnly = Regex("""\btomorrow\b|\bkesho\b""").containsMatchIn(low) && !Regex("""\b(today|leo)\b""").containsMatchIn(low)
+        val days =
+            when {
+                nextWeek -> today.with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY)).let { it..it.plusDays(6) }
+                tomorrowOnly -> today.plusDays(1)..today.plusDays(1)
+                else -> NotGoing.days(text, today)
+            }
+        return NotGoing.classes(days, slots, changes).map { (_, unit, date) ->
+            ScheduleChange(ScheduleChange.Kind.CANCELLED, unit, date, null, null, source.take(60), text.take(160), 0.6)
+        }
+    }
+
     /** The proposal a message carries, or null when it says nothing the timetable cares about. */
     fun detect(
         title: String,

@@ -102,6 +102,17 @@ class WatchdogTest {
     }
 
     @Test
+    fun `a check that cannot be read is unknown - no finding, and no fix verified by it`() {
+        // 2026-10-27: asking the phone threw and the answer defaulted to "fine".
+        val blind = facts(upcoming = 3).copy(armedReminders = null, notificationsAllowed = null, locationWanted = true, locationOn = null)
+        assertTrue(Watchdog.examine(blind).isEmpty())
+        assertEquals(setOf(HealthCheck.REMINDER_ALARMS, HealthCheck.NOTIFICATIONS, HealthCheck.LOCATION), blind.unknown)
+        val log = listOf(attempted(RecoveryAction.REARM_REMINDERS, HealthCheck.REMINDER_ALARMS, 15))
+        assertTrue("not judged while unknown", Watchdog.verify(log, emptyList(), now, blind.unknown).isEmpty())
+        assertEquals(true, Watchdog.verify(log, emptyList(), now).single().fixed)
+    }
+
+    @Test
     fun `an attempt is verified by its problem being gone on the next run`() {
         val log = listOf(attempted(RecoveryAction.RELINK_WATCH, HealthCheck.WATCH_LINK, 15), attempted(RecoveryAction.REARM_REMINDERS, HealthCheck.REMINDER_ALARMS, 15))
         val stillDown = listOf(watchDown)

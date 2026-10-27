@@ -161,3 +161,20 @@ def test_the_same_task_twice_in_a_week_is_one_task(
     assert other != first
     titles = [t["title"] for t in client.get("/tasks", headers=headers).json()]
     assert len(titles) == 2
+
+
+def test_a_phone_create_retried_is_one_task_and_two_real_ones_stay_two(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    """2026-10-27: a create the outbox retries after a timeout the Dell had committed is the same
+    task (its event id), and two tasks he typed with the same words are two tasks."""
+    body = {"title": "Buy milk", "event_id": "ev-1"}
+    first = client.post("/tasks", json=body, headers=headers).json()["id"]
+    retried = client.post("/tasks", json=body, headers=headers).json()["id"]
+    second = client.post(
+        "/tasks", json={"title": "Buy milk", "event_id": "ev-2"}, headers=headers
+    ).json()["id"]
+    assert retried == first
+    assert second != first
+    titles = [t["title"] for t in client.get("/tasks", headers=headers).json()]
+    assert titles.count("Buy milk") == 2

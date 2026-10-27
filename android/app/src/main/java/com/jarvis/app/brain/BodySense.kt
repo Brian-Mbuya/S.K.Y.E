@@ -252,7 +252,12 @@ object BodySense {
             val hours = (nowMs - since) / HOUR
             if (r.awake && hours >= 8 && r.now.hour in 12..19) {
                 val home = Instant.ofEpochMilli(since).atZone(r.now.zone)
-                val out1 = if ((r.rainNext3h ?: 0) >= 60) "Rain's coming, so maybe later — or the library." else "A walk, the library, or out for a bit?"
+                // A walk only on a forecast that says dry; no forecast is not a dry one (2026-10-27).
+                val out1 = when {
+                    (r.rainNext3h ?: 0) >= 60 -> "Rain's coming, so maybe later — or the library."
+                    r.rainNext3h == null -> "The library, or out for a bit?"
+                    else -> "A walk, the library, or out for a bit?"
+                }
                 out += Notice("home-long:$today", "Home since ${clock(home)}", "$hours h in. $out1", "at home ${hours} h")
             }
         }

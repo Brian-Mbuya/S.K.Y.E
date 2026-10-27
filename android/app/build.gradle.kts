@@ -21,6 +21,8 @@ android {
         targetSdk = 35
         versionCode = providers.environmentVariable("JARVIS_VERSION_CODE").orNull?.toIntOrNull() ?: 1
         versionName = providers.environmentVariable("JARVIS_VERSION_NAME").orNull ?: "0.1.0"
+        // Which commit this build is, so "is the installed app the one tested" has an answer (2026-10-27).
+        buildConfigField("String", "GIT_SHA", "\"" + (providers.environmentVariable("JARVIS_GIT_SHA").orNull ?: "unknown") + "\"")
         // The device checks (src/androidTest): run on the phone with `connectedDebugAndroidTest`,
         // against the debug app (com.jarvis.app.debug), never his installed Jarvis.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

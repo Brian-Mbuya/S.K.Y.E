@@ -277,3 +277,87 @@ M4 baseline: today's 4B, golden 70 + pack 10
 - m080 [dev] '472 iko ama?': confirm (0.50) want ['ask', 'fyi']
 
 </details>
+
+### ollama_chat/qwen3:4b-instruct-2507-q4_K_M (extraction) — 2026-10-26 23:18
+
+| split | n | kind | fields | abstain | wrong_confident | p50_s | p95_s |
+|---|---|---|---|---|---|---|---|
+| dev | 30 | 25/30 | 48/52 | 1/30 | 1/30 | 1.54 | 11.93 |
+| heldout | 40 | 34/40 | 67/75 | 10/40 | 1/40 | 1.66 | 2.73 |
+| all | 70 | 59/70 | 115/127 | 11/70 | 2/70 | 1.64 | 2.75 |
+
+bake-off 2026-10-27, same params
+
+<details><summary>misses</summary>
+
+- m001 [dev] 'Guys the 434 lecturer says we meet at 2 instead ': fyi (0.50) want ['move']
+- m003 [dev] 'COSC 428 will be held in SRP 101 today': confirm (0.30) want ['venue']
+- m013 [dev] "Tomorrow's 435 class will be in the new lab": noise (0.50) want ['venue']
+- m014 [dev] 'Prayer meeting tonight at 7 in the chapel': fyi (0.50) want ['event']
+- m019 [dev] 'The 1pm 434 class is now at 3pm': fyi (0.50) want ['move']
+- m032 [heldout] '428 lec imesongezwa hadi saa nane': cancel (0.30) want ['move']
+- m037 [heldout] 'Meeting ya group 7 kesho 11am library': fyi (0.50) want ['event']
+- m042 [heldout] '451 practical starts at 8 today not 7': confirm (0.30) want ['move']
+- m050 [heldout] 'The 464 lecturer will come at 5 instead of 4': fyi (0.50) want ['move']
+- m053 [heldout] 'Hey Brian, lend me 200 till Friday?': task (0.50) want ['ask']
+- m070 [heldout] 'Lecturer says 428 starts 11 today': confirm (0.30) want ['move']
+
+</details>
+
+### ollama_chat/qwen3.5:4b (extraction) — 2026-10-26 23:26
+
+| split | n | kind | fields | abstain | wrong_confident | p50_s | p95_s |
+|---|---|---|---|---|---|---|---|
+| dev | 30 | 23/30 | 48/52 | 1/30 | 2/30 | 2.98 | 4.05 |
+| heldout | 40 | 30/40 | 67/75 | 7/40 | 3/40 | 2.87 | 3.4 |
+| all | 70 | 53/70 | 115/127 | 8/70 | 5/70 | 2.9 | 3.63 |
+
+bake-off 2026-10-27, same params
+
+<details><summary>misses</summary>
+
+- m001 [dev] 'Guys the 434 lecturer says we meet at 2 instead ': fyi (0.50) want ['move']
+- m011 [dev] 'No 464 lecture this week, he is at a conference': fyi (0.50) want ['cancel']
+- m013 [dev] "Tomorrow's 435 class will be in the new lab": fyi (0.50) want ['venue']
+- m014 [dev] 'Prayer meeting tonight at 7 in the chapel': fyi (0.50) want ['event']
+- m016 [dev] 'Fees deadline is next Monday': noise (0.50) want ['fyi', 'task']
+- m019 [dev] 'The 1pm 434 class is now at 3pm': fyi (0.50) want ['move']
+- m025 [dev] 'Brian umekula? Nipigie ukipata time': task (0.50) want ['ask']
+- m032 [heldout] '428 lec imesongezwa hadi saa nane': cancel (0.30) want ['move']
+- m033 [heldout] '435 tutakuwa SGT 2 leo badala ya BSL303': fyi (0.50) want ['venue']
+- m037 [heldout] 'Meeting ya group 7 kesho 11am library': fyi (0.50) want ['event']
+- m042 [heldout] '451 practical starts at 8 today not 7': fyi (0.50) want ['move']
+- m047 [heldout] 'Brian are you coming for practice later?': task (0.50) want ['ask']
+- m050 [heldout] 'The 464 lecturer will come at 5 instead of 4': cancel (0.30) want ['move']
+- m053 [heldout] 'Hey Brian, lend me 200 till Friday?': task (0.50) want ['ask']
+- m060 [heldout] 'Brian nimekutumia pesa ya fare': noise (0.50) want ['fyi', 'ask']
+- m061 [heldout] 'Tumekutana leo 2pm library for the project': task (0.30) want ['event']
+- m070 [heldout] 'Lecturer says 428 starts 11 today': confirm (0.30) want ['move']
+
+</details>
+
+### ollama_chat/qwen3:4b (extraction) — 2026-10-26 23:30
+
+| split | n | kind | fields | abstain | wrong_confident | p50_s | p95_s |
+|---|---|---|---|---|---|---|---|
+| dev | 30 | 27/30 | 45/52 | 2/30 | 0/30 | 2.18 | 3.65 |
+| heldout | 40 | 32/40 | 66/75 | 9/40 | 2/40 | 2.65 | 3.97 |
+| all | 70 | 59/70 | 111/127 | 11/70 | 2/70 | 2.43 | 3.91 |
+
+bake-off 2026-10-27, same params
+
+<details><summary>misses</summary>
+
+- m002 [dev] '472 imeahirishwa hadi wiki ijayo': fyi (0.50) want ['cancel']
+- m003 [dev] 'COSC 428 will be held in SRP 101 today': confirm (0.30) want ['venue']
+- m019 [dev] 'The 1pm 434 class is now at 3pm': fyi (0.50) want ['move']
+- m032 [heldout] '428 lec imesongezwa hadi saa nane': cancel (0.30) want ['move']
+- m033 [heldout] '435 tutakuwa SGT 2 leo badala ya BSL303': fyi (0.50) want ['venue']
+- m042 [heldout] '451 practical starts at 8 today not 7': confirm (0.30) want ['move']
+- m044 [heldout] '472 tomorrow will be in BSR 302': fyi (0.50) want ['venue']
+- m053 [heldout] 'Hey Brian, lend me 200 till Friday?': task (0.50) want ['ask']
+- m060 [heldout] 'Brian nimekutumia pesa ya fare': task (0.50) want ['fyi', 'ask']
+- m062 [heldout] 'The 472 class has been pushed to 9am': fyi (0.50) want ['move']
+- m070 [heldout] 'Lecturer says 428 starts 11 today': confirm (0.30) want ['move']
+
+</details>

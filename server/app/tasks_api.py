@@ -42,6 +42,8 @@ class TaskCreate(BaseModel):
     title: str
     detail: str | None = None
     due_at: datetime | None = None
+    # The phone's outbox event id (2026-10-27): a retry of the same create is the same task.
+    event_id: str | None = None
 
 
 def same_words(a: str, b: str) -> bool:
@@ -94,8 +96,19 @@ async def create_task(
     title = body.title.strip()
     if not title:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Title required.")
+    # A create the phone retried (its event id seen before) is the task already made.
+    if body.event_id:
+        seen = (
+            await session.execute(
+                select(Task).where(Task.user_id == user_id, Task.client_event_id == body.event_id)
+            )
+        ).scalar_one_or_none()
+        if seen is not None:
+            return _out(seen)
     # The same task again within a week is the task already there (2026-10-20: one event
     # poster heard nine times became nine tasks). Compared by its words, not its spacing.
+    # Only for creates with no event id: a phone create carries one, and two real tasks
+    # with the same words ("Buy milk" twice) are two tasks (2026-10-27).
     since = datetime.now(UTC) - timedelta(days=7)
     open_rows = (
         (
@@ -109,13 +122,14 @@ async def create_task(
         .all()
     )
     for existing in open_rows:
-        if same_words(existing.title, title):
+        if not body.event_id and same_words(existing.title, title):
             return _out(existing)
     task = Task(
         user_id=user_id,
         title=title,
         detail=(body.detail or "").strip() or None,
         due_at=body.due_at,
+        client_event_id=body.event_id,
     )
     session.add(task)
     await session.commit()

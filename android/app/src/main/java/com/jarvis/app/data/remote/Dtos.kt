@@ -44,8 +44,9 @@ data class TaskDto(
     @SerialName("due_at") val dueAt: String? = null,
 )
 
+/** [eventId]: the outbox event id; a retried create is the same task on the Dell (2026-10-27). */
 @Serializable
-data class TaskCreate(val title: String, val detail: String? = null, @SerialName("due_at") val dueAt: String? = null)
+data class TaskCreate(val title: String, val detail: String? = null, @SerialName("due_at") val dueAt: String? = null, @SerialName("event_id") val eventId: String? = null)
 
 /** What he changed on the task sheet (PATCH /tasks/{id}, 2026-10-13); null is left alone, [clearDue] takes the date off. */
 @Serializable

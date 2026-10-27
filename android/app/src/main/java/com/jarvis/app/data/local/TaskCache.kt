@@ -38,6 +38,10 @@ interface TaskDao {
 
     @Query("DELETE FROM cached_tasks") suspend fun clear()
 
+    /** A task made here, numbered by the Dell: the row takes the Dell's id, so the next tick or skip names it (2026-10-27). */
+    @Query("UPDATE cached_tasks SET id = :serverId WHERE id = :localId")
+    suspend fun renumber(localId: String, serverId: String)
+
     /** Whole-table replace: a task completed elsewhere must vanish here too. */
     @Transaction
     suspend fun replaceAll(rows: List<CachedTask>) {

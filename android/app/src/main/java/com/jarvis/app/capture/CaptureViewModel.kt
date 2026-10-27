@@ -586,12 +586,12 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                     // What the world adds (2026-10-20): a holiday on its day, or a weekend for an office.
                     val dueLabel = listOfNotNull(due?.let { "due " + whenLabel(it, ZonedDateTime.now(zone)) }, com.jarvis.app.ai.WorldNow.taskNote(capture.text, LocalDate.now(zone)))
                         .joinToString(" · ").ifBlank { null }
-                    outbox.queueTask(title, dueLabel, due?.toOffsetDateTime()?.toString())
+                    val queued = outbox.queueTask(title, dueLabel, due?.toOffsetDateTime()?.toString())
                     // Asked about once it is due: "Done: <title>?" (2026-10-08).
                     due?.let { com.jarvis.app.brain.CheckIns.setDue(context.applicationContext, title, it.toInstant().toEpochMilli()) }
                     // On his list at once, with its date, before the Dell has it.
                     runCatching {
-                        container.database.taskDao().put(listOf(com.jarvis.app.data.local.CachedTask("local:" + java.util.UUID.randomUUID(), title, dueLabel, "pending", System.currentTimeMillis())))
+                        container.database.taskDao().put(listOf(com.jarvis.app.data.local.CachedTask(com.jarvis.app.data.sync.Outbox.localId(queued), title, dueLabel, "pending", System.currentTimeMillis())))
                     }
                     com.jarvis.app.brain.EventLog.record(container.database, com.jarvis.app.brain.EventType.TASK_CREATED, null, mapOf("title" to title, "due" to due?.toString()))
                     (if (dueLabel != null) "Task saved — $dueLabel" else "Task saved") + (list?.let { " · ${it.second.size} items to tick" } ?: "")

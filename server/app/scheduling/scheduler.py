@@ -226,6 +226,19 @@ async def _brief_tick(settings: Settings) -> None:
         logger.warning("brief tick failed: %s", exc)
 
 
+async def _warm_tick(settings: Settings) -> None:
+    """The talking model kept loaded on the P4, so his first question is not the one that loads it."""
+    from app.brain.warm import warm
+
+    try:
+        async with SessionLocal() as session:
+            did = await warm(session, settings)
+        if did.startswith("loaded"):
+            logger.info("warm: %s", did)
+    except Exception as exc:  # Ollama down or starting: the next tick tries again
+        logger.info("warm tick: %s", type(exc).__name__)
+
+
 def nudge_reflection(delay_s: int = 120) -> None:
     """A day just arrived: read the backlog in two minutes rather than at the next six-hourly run.
 
@@ -331,6 +344,15 @@ async def start_scheduler(settings: Settings) -> None:
         replace_existing=True,
         max_instances=1,
         next_run_time=datetime.now(UTC) + timedelta(seconds=240),
+    )
+    scheduler.add_job(
+        _warm_tick,
+        IntervalTrigger(minutes=10),
+        args=[settings],
+        id="warm_tick",
+        replace_existing=True,
+        max_instances=1,
+        next_run_time=datetime.now(UTC) + timedelta(seconds=30),
     )
     # The morning brief is not scheduled (v5): it was a model writing prose
     # over study data no screen shows any more, and the 1.7B once invented

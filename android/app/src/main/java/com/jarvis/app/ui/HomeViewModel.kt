@@ -493,6 +493,11 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val at = System.currentTimeMillis()
         try {
             val rows = api().listTasks(auth()).map { CachedTask(id = it.id, title = it.title, detail = it.detail, status = it.status, seenAt = at) }
+            // A reset Dell answers with no tasks at all: his list stays (EmptyDell).
+            if (com.jarvis.app.data.sync.EmptyDell.keepLocal(rows.size, container.database.taskDao().pending().size)) {
+                sync.recordFailure(SyncDomain.TASKS, at, "the Dell has no tasks; kept the phone's")
+                return
+            }
             container.database.taskDao().replaceAll(rows)
             sync.recordSuccess(SyncDomain.TASKS, at)
         } catch (e: CancellationException) {

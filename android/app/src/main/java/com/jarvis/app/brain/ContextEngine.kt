@@ -433,7 +433,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
     private fun assessmentsAhead(deadlines: List<CachedAssessment>, today: LocalDate): List<Pair<java.time.LocalDateTime, String>> =
         deadlines.mapNotNull { d ->
             val date = runCatching { LocalDate.parse(d.assessmentDate) }.getOrNull() ?: return@mapNotNull null
-            val time = d.dueTime?.let { runCatching { LocalTime.parse(it.take(5)) }.getOrNull() } ?: LocalTime.of(9, 0)
+            // A date with no time is a deadline by the end of that day, not a 09:00 sitting (2026-10-27: a date-only CAT
+            // blocked 09:00–11:00 and revision was planned "before the 09:00 test"). RoutinePlanner treats 23:59 as untimed.
+            val time = d.dueTime?.let { runCatching { LocalTime.parse(it.take(5)) }.getOrNull() } ?: com.jarvis.app.sensors.RoutinePlanner.UNTIMED
             val kind = if (d.kind.equals("cat", ignoreCase = true)) "CAT" else d.kind.replaceFirstChar { it.uppercase() }
             date.atTime(time) to "${d.courseCode} $kind"
         }.filter { !it.first.toLocalDate().isBefore(today) }
@@ -985,7 +987,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             BodySense.anomalies(
                 BodySense.Reading(
                     now, awake, ctx.watch.heartRate?.let { bpm -> ctx.watch.heartRateAt?.let { it to bpm } }, resting, usualResting,
-                    steps?.hourly?.getOrNull(now.hour), stepsToday, nights.lastOrNull(), usualSleep, homeSince, weather?.rainNext3h,
+                    steps?.hourly?.getOrNull(now.hour), stepsToday, nights.lastOrNull(), usualSleep, homeSince, weather?.takeIf { nowMs - it.at in 0..WEATHER_FRESH_MS }?.rainNext3h,
                     exerting = ctx.gymLive || World.kind(ctx.place)?.exertion == true,
                 ),
             ).toMutableList()
@@ -1091,7 +1093,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 DayOptimizer.suggest(
                     ctx,
                     extra = DayOptimizer.Inputs(
-                        steps = ctx.watch.stepsToday, rainNext3h = weather?.rainNext3h, errands = errands, decided = decided, homeSince = ctx.homeSince, lastGym = lastGym, learned = learned,
+                        steps = ctx.watch.stepsToday, rainNext3h = weather?.takeIf { now.toInstant().toEpochMilli() - it.at in 0..WEATHER_FRESH_MS }?.rainNext3h, errands = errands, decided = decided, homeSince = ctx.homeSince, lastGym = lastGym, learned = learned,
                         homeWhy = runCatching { HomeWhy.today(HomeWhy.answers(appContext), now.toLocalDate()) }.getOrNull(),
                         studyUnits = plan?.first.orEmpty(),
                         studyMinutes = plan?.second,
@@ -1247,5 +1249,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
 
         /** On the phone this recently counts as awake, for the night's plan. */
         const val AWAKE_RECENT_MS = 15 * 60_000L
+
+        /** A forecast older than this says nothing a decision may lean on (2026-10-27): it is unknown, not dry. */
+        const val WEATHER_FRESH_MS = 3 * 60 * 60_000L
     }
 }

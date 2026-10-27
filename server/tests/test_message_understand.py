@@ -291,3 +291,28 @@ def test_a_reading_its_line_does_not_back_is_marked_unsure() -> None:
         MessageReading(kind="ask", summary="x"), UNITS, text="Get 50% off pizza today!", group=True
     )
     assert promo["confidence"] == 0.3
+
+
+def test_a_room_change_the_line_states_is_a_venue_even_when_the_model_says_noise() -> None:
+    # Live on the P4, 2026-10-27: "Venue for COSC 451 tomorrow is LAB 4" came back as noise.
+    from datetime import datetime
+
+    now = datetime.fromisoformat("2026-10-29T21:00:00+03:00")  # a Thursday; tomorrow Friday
+    table = [Slot(code="COSC 451", weekday=4, start="07:00", end="10:00", venue="SRP B01A")]
+    text = "Venue for COSC 451 tomorrow is LAB 4"
+    out = checked(
+        MessageReading(kind="noise", summary="x", unit="COSC 451"),
+        UNITS,
+        table,
+        now,
+        text=text,
+        group=True,
+    )
+    assert out["kind"] == "venue"
+    assert out["venue"] == "LAB 4"
+    assert out["confidence"] >= 0.5
+    # A line with no room in it stays what the model said.
+    plain = checked(
+        MessageReading(kind="noise", summary="x"), UNITS, table, now, text="venue?", group=True
+    )
+    assert plain["kind"] == "noise"

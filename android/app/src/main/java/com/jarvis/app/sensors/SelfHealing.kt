@@ -44,7 +44,7 @@ object SelfHealing {
             val facts = gather(context, container, now)
             val findings = Watchdog.examine(facts)
             val log = LOG_TYPES.flatMap { db.eventDao().ofType(it, now - 24L * 60 * 60_000L) }
-            for (v in Watchdog.verify(log, findings, now)) {
+            for (v in Watchdog.verify(log, findings, now, facts.unknown)) {
                 EventLog.record(db, if (v.fixed) EventType.RECOVERY_VERIFIED else EventType.RECOVERY_FAILED, v.action.name, mapOf("check" to v.check.name, "attemptAt" to v.attemptAt, "trigger" to trigger), at = now)
             }
             for (check in Watchdog.cleared(log, findings, now)) {
@@ -81,10 +81,10 @@ object SelfHealing {
         val scheduler = ReminderScheduler(context)
         val upcoming = runCatching { db.reminderDao().upcoming(now).filter { it.fireAt < now + 48L * 60 * 60_000L } }.getOrDefault(emptyList())
         val store = container.sensors
-        val isHome = runCatching { isDefaultHome(context) }.getOrDefault(true)
+        val isHome = runCatching { isDefaultHome(context) }.getOrNull()
         val homeSeenAt = runCatching { store.homeSeenAt() }.getOrNull()
         // Refreshed at most every half hour: this runs every tick, and the check only needs "lately".
-        if (isHome && (homeSeenAt == null || now - homeSeenAt > 30 * 60_000L)) runCatching { store.setHomeSeenAt(now) }
+        if (isHome == true && (homeSeenAt == null || now - homeSeenAt > 30 * 60_000L)) runCatching { store.setHomeSeenAt(now) }
         return HealthFacts(
             nowMs = now,
             lastTickAt = lastTick,
@@ -97,15 +97,15 @@ object SelfHealing {
             outboxOldestAt = pending.minOfOrNull { it.createdAt },
             lastSyncSuccessAt = syncOk,
             upcomingReminders = upcoming.size,
-            armedReminders = upcoming.count { runCatching { scheduler.isArmed(it) }.getOrDefault(true) },
-            notificationsAllowed = runCatching { NotificationManagerCompat.from(context).areNotificationsEnabled() }.getOrDefault(true),
+            armedReminders = runCatching { upcoming.count { scheduler.isArmed(it) } }.getOrNull(),
+            notificationsAllowed = runCatching { NotificationManagerCompat.from(context).areNotificationsEnabled() }.getOrNull(),
             exactAlarmsAllowed = scheduler.canScheduleExact(),
             locationWanted = runCatching { store.isEnabled(Sensor.PLACE) || store.isEnabled(Sensor.LOCATION) }.getOrDefault(false),
-            locationOn = runCatching { locationOn(context) }.getOrDefault(true),
+            locationOn = runCatching { locationOn(context) }.getOrNull(),
             usageWanted = runCatching { store.isEnabled(Sensor.SCREEN) }.getOrDefault(false),
-            usageAccess = runCatching { Sensors.usageAccessGranted(context) }.getOrDefault(true),
+            usageAccess = runCatching { Sensors.usageAccessGranted(context) }.getOrNull(),
             isHome = isHome,
-            homeSeenAt = if (isHome) now else homeSeenAt,
+            homeSeenAt = if (isHome == true) now else homeSeenAt,
             freeBytes = runCatching { context.filesDir.usableSpace }.getOrNull(),
             dbWriteFailures = EventLog.refusedSince(now - 60 * 60_000L),
             dbCheck = dbCheck(container, now),

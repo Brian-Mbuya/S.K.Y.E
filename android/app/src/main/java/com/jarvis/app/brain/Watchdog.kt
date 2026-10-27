@@ -25,18 +25,19 @@ data class HealthFacts(
     val lastSyncSuccessAt: Long?,
     /** Reminders due in the next two days, and how many of them have an alarm armed. */
     val upcomingReminders: Int,
-    val armedReminders: Int,
-    val notificationsAllowed: Boolean,
+    /** Null when asking the phone threw: unknown, never "all armed" (2026-10-27). */
+    val armedReminders: Int?,
+    val notificationsAllowed: Boolean?,
     val exactAlarmsAllowed: Boolean,
     // --- the senses and the ground they stand on (2026-09-24) ---------------------------
     /** Place or location reading is on — and whether the phone's location services are. */
     val locationWanted: Boolean = false,
-    val locationOn: Boolean = true,
+    val locationOn: Boolean? = true,
     /** Screen reading is on — and whether usage access is granted. */
     val usageWanted: Boolean = false,
-    val usageAccess: Boolean = true,
+    val usageAccess: Boolean? = true,
     /** Jarvis is the default home app now, and when it last was. */
-    val isHome: Boolean = true,
+    val isHome: Boolean? = true,
     val homeSeenAt: Long? = null,
     /** Free space where the database lives. */
     val freeBytes: Long? = null,
@@ -55,7 +56,21 @@ data class HealthFacts(
     val overTailnet: Boolean = false,
     val internetUp: Boolean? = null,
     val vpnUp: Boolean? = null,
-)
+) {
+    /**
+     * The checks that could not be read this run (2026-10-27: a check that threw used to read as healthy, and a recovery
+     * was "verified" by it). Unknown is neither a finding nor a fix.
+     */
+    val unknown: Set<HealthCheck>
+        get() =
+            buildSet {
+                if (armedReminders == null) add(HealthCheck.REMINDER_ALARMS)
+                if (notificationsAllowed == null) add(HealthCheck.NOTIFICATIONS)
+                if (locationOn == null) add(HealthCheck.LOCATION)
+                if (usageAccess == null) add(HealthCheck.USAGE_ACCESS)
+                if (isHome == null) add(HealthCheck.HOME)
+            }
+}
 
 /** One problem found now, and what would fix it. */
 data class Finding(val check: HealthCheck, val problem: String, val action: RecoveryAction)
@@ -151,20 +166,20 @@ object Watchdog {
             val dell = f.lastSyncSuccessAt?.let { "the Dell last answered ${minutes(f.nowMs - it)} ago" } ?: "the Dell has not answered yet"
             out += Finding(HealthCheck.SYNC, "${f.outboxPending} writes queued for ${minutes(f.nowMs - f.outboxOldestAt)} — $dell", RecoveryAction.DRAIN_OUTBOX)
         }
-        if (f.upcomingReminders > f.armedReminders) {
+        if (f.armedReminders != null && f.upcomingReminders > f.armedReminders) {
             out += Finding(HealthCheck.REMINDER_ALARMS, "${f.upcomingReminders - f.armedReminders} of ${f.upcomingReminders} upcoming reminders have no alarm", RecoveryAction.REARM_REMINDERS)
         }
-        if (!f.notificationsAllowed) out += Finding(HealthCheck.NOTIFICATIONS, "notifications are blocked — nothing Skye says can reach you", RecoveryAction.NONE)
+        if (f.notificationsAllowed == false) out += Finding(HealthCheck.NOTIFICATIONS, "notifications are blocked — nothing Skye says can reach you", RecoveryAction.NONE)
         if (!f.exactAlarmsAllowed) out += Finding(HealthCheck.EXACT_ALARMS, "exact alarms are off — reminders may ring late", RecoveryAction.NONE)
         // The senses: a sensor that is on but blind is worse than one that is off.
-        if (f.locationWanted && !f.locationOn) {
+        if (f.locationWanted && f.locationOn == false) {
             out += Finding(HealthCheck.LOCATION, "location is off — the phone cannot tell where you are, and Wi-Fi names need it too", RecoveryAction.NONE)
         }
-        if (f.usageWanted && !f.usageAccess) {
+        if (f.usageWanted && f.usageAccess == false) {
             out += Finding(HealthCheck.USAGE_ACCESS, "usage access is off — study time and the app in front cannot be seen", RecoveryAction.NONE)
         }
         // The launcher: lost lately (an update, another launcher's prompt), said once; long gone is his choice.
-        if (!f.isHome && f.homeSeenAt != null && f.nowMs - f.homeSeenAt < HOME_LOST_MS) {
+        if (f.isHome == false && f.homeSeenAt != null && f.nowMs - f.homeSeenAt < HOME_LOST_MS) {
             out += Finding(HealthCheck.HOME, "Skye stopped being the home screen", RecoveryAction.NONE)
         }
         // The ground: space to write, and a database that takes the writes.
@@ -219,7 +234,7 @@ object Watchdog {
      * Judge the attempts not yet judged: fixed when their check has no finding
      * now. Only attempts made before this run are judged (a fresh one waits).
      */
-    fun verify(log: List<EventRow>, findings: List<Finding>, nowMs: Long): List<RecoveryVerdict> {
+    fun verify(log: List<EventRow>, findings: List<Finding>, nowMs: Long, unknown: Set<HealthCheck> = emptySet()): List<RecoveryVerdict> {
         // Keyed by action and time: several recoveries run in one pass share a timestamp.
         val judged =
             log.filter { it.type == EventType.RECOVERY_VERIFIED || it.type == EventType.RECOVERY_FAILED }
@@ -230,6 +245,8 @@ object Watchdog {
             .mapNotNull { a ->
                 val c = check(a) ?: return@mapNotNull null
                 val act = action(a) ?: return@mapNotNull null
+                // Could not be looked at this run: judged on a later one, never "fixed" by not knowing.
+                if (c in unknown) return@mapNotNull null
                 RecoveryVerdict(act, c, fixed = c !in failing, attemptAt = a.at)
             }
     }

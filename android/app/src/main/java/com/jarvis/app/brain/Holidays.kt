@@ -24,7 +24,15 @@ object Holidays {
 
     /** The holiday on [day]: his holidays calendar first (it carries one-off gazetted days), else Kenya's table. */
     fun on(day: LocalDate, calendar: List<CalendarEvent>): String? =
-        calendar.firstOrNull { isHoliday(it) && it.start.toLocalDate() == day }?.title ?: KenyaHolidays.on(day)?.let { it.name + if (it.expected) " (expected)" else "" }
+        KenyaHolidays.on(day)?.let { it.name + if (it.expected) " (expected)" else "" }
+            ?: calendar.firstOrNull { isHoliday(it) && it.start.toLocalDate() == day && declared(it.title) }?.title
+
+    /**
+     * A day off the government declared, as Google's holiday calendar names one ("Public holiday", "Bank holiday",
+     * "(declared)"). Not every all-day event there is one: the calendar carries observances too (2026-10-27, the feature
+     * check), and an observance is not a day the classes are off.
+     */
+    private fun declared(title: String): Boolean = Regex("""(?i)\b(public|bank)\s+holiday\b|\bdeclared\b|\bgazett""").containsMatchIn(title)
 
     /**
      * The day before a holiday, said once in the evening (2026-10-19, Brian: "tomorrow is a holiday which i never knew
