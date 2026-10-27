@@ -234,7 +234,11 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             ask(text)
             return
         }
-        val c = capture ?: return
+        // Read as a task, with no unit to be a deadline of: saved as a task with every word kept (device audit D10).
+        val c =
+            (if (read == "task" && capture?.kind == com.jarvis.app.capture.CaptureKind.DEADLINE && capture.unitCode == null) {
+                CaptureParser.parse(text, com.jarvis.app.brain.DayReference.baseFor(text, ref), units.keys, asTask = true)
+            } else capture) ?: return
         val label = withContext(Dispatchers.IO) { save(c, context) }
         _state.value = CaptureUiState(saved = label)
     }

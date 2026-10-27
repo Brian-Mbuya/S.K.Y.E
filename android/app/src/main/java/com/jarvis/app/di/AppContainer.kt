@@ -69,6 +69,12 @@ class AppContainer(context: Context) {
             onQueuedTask = { localId, title, detail ->
                 database.taskDao().put(listOf(com.jarvis.app.data.local.CachedTask(localId, title, detail, "pending", System.currentTimeMillis())))
             },
+            onQueuedAssessment = { localId, body ->
+                val academic = database.academicDao()
+                academic.courses().firstOrNull { it.id == body.courseId }?.code?.let { code ->
+                    academic.putAssessments(listOf(com.jarvis.app.data.local.CachedAssessment(localId, code, body.kind, body.title, body.assessmentDate, body.dueTime, body.weight)))
+                }
+            },
         )
 
     /** Tops up what the phone must still know once the server is gone. */

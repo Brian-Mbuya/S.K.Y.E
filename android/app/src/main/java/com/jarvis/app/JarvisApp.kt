@@ -32,9 +32,10 @@ class JarvisApp : Application() {
         container.scope.launch { runCatching { container.watch.autoLink() } }
         // A fresh install runs by itself (2026-10-27): every signal on unless he turned it off, and what the old Skye
         // learned taken back from the Dell once.
+        // His saved choices come back first; the defaults fill only what he never chose (an "off" he set survives).
         container.scope.launch {
-            runCatching { container.sensors.signalsOnByDefault() }
             runCatching { com.jarvis.app.data.sync.PhoneMemory.restoreIfFresh(container, this@JarvisApp) }
+            if (com.jarvis.app.data.sync.PhoneMemory.settled(this@JarvisApp)) runCatching { container.sensors.signalsOnByDefault() }
         }
     }
 }

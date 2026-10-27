@@ -86,7 +86,9 @@ class ReminderSyncWorker(context: Context, params: WorkerParameters) :
                                 venue = it.venue,
                                 tz = it.tz,
                             )
-                        },
+                        }.let { dell -> if (com.jarvis.app.data.sync.EmptyDell.keepLocal(dell.size, academic.slots().size)) academic.slots() else dell },
+                    // Each kind on its own (audit 2 N12; the assessment's "a failed sync doesn't discard the user's data"): a
+                    // Dell re-seeded with the timetable but not yet the CATs keeps the phone's CATs.
                     assessments =
                         api.assessments("Bearer $token").map {
                             CachedAssessment(
@@ -98,11 +100,19 @@ class ReminderSyncWorker(context: Context, params: WorkerParameters) :
                                 dueTime = it.dueTime,
                                 weight = it.weight,
                             )
+                        }.let { dell ->
+                            if (com.jarvis.app.data.sync.EmptyDell.keepLocal(dell.size, academic.assessments().size)) return@let academic.assessments()
+                            // The phone's own copies of CATs still on their way to the Dell stay (audit 2 N6).
+                            val queued = runCatching { container.outbox.queuedAssessmentIds() }.getOrDefault(emptySet())
+                            dell + academic.assessments().filter { it.id in queued }
                         },
                 )
 
             val dao = container.database.reminderDao()
-            val removed = dao.replaceWindow(rows, window.events.mapNotNull { it.clientEventId }.toSet())
+            // A Dell that has lost its reminders (a reset) does not cancel the alarms it had made: they stay until it has some.
+            val dellMade = dao.all().filter { it.kind == "reminder" && !it.id.startsWith(com.jarvis.app.data.local.ReminderDao.LOCAL_PREFIX) }
+            val kept = if (com.jarvis.app.data.sync.EmptyDell.keepLocal(rows.count { it.kind == "reminder" }, dellMade.size)) rows + dellMade.filter { d -> rows.none { it.id == d.id } } else rows
+            val removed = dao.replaceWindow(kept, window.events.mapNotNull { it.clientEventId }.toSet())
             NotificationChannels.ensure(applicationContext)
             val armed = ReminderScheduler(applicationContext).rebuild(dao, cancelled = removed)
             Log.i(ReminderScheduler.TAG, "sync: ${rows.size} cached, $armed armed")

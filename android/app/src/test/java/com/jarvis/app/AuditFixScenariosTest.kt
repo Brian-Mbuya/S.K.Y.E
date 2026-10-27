@@ -92,6 +92,46 @@ class AuditFixScenariosTest {
     // --- D10: a word is never lost from a task's title -----------------------------------------------------------
 
     @Test
+    fun `a line read as a task keeps every word, its date still read`() {
+        val c = CaptureParser.parse("audit test task by friday", tuesday, emptySet(), at(13, 36).toLocalDateTime(), asTask = true)!!
+        assertEquals(CaptureKind.TASK, c.kind)
+        assertTrue(c.title, c.title.contains("test"))
+        assertEquals(LocalDate.of(2026, 10, 30), c.date)
+    }
+
+    // --- Travel time from the map's walking route ------------------------------------------------------------------
+
+    @Test
+    fun `the map's route is the default walk, the straight line only until it is asked`() {
+        val home = com.jarvis.app.sensors.NamedSpot("home", -0.3223, 37.6531, 150, "HOME")
+        val campus = com.jarvis.app.sensors.NamedSpot("chuka uni", -0.3195, 37.6568, 300, "CAMPUS")
+        val straight = com.jarvis.app.brain.PlaceAreas.priors(listOf(home, campus))
+        val routed = com.jarvis.app.brain.PlaceAreas.priors(listOf(home, campus)) { _, _ -> 12 }
+        assertEquals(12, routed["HOME" to "CAMPUS"])
+        assertNotNull(straight["HOME" to "CAMPUS"])
+        val r = com.jarvis.app.places.RouteBook.parse("""{"code":"Ok","routes":[{"duration":576.5,"distance":720.8}]}""")!!
+        assertEquals(10 + com.jarvis.app.places.RouteBook.DOOR_MINUTES, r.minutes)
+        assertEquals(720, r.metres)
+        assertNull(com.jarvis.app.places.RouteBook.parse("""{"code":"NoRoute"}"""))
+    }
+
+    // --- Skipping an event takes it off the day -------------------------------------------------------------------
+
+    @Test
+    fun `an event he is not going to is crossed off, and back on with Undo`() {
+        val event = com.jarvis.app.data.local.ScheduleChangeRow(
+            id = 3, unit = "SQL Basics Session", kind = com.jarvis.app.brain.ScheduleChange.Kind.EVENT.name, date = tuesday.toString(), time = "20:30", venue = "Online",
+            source = "GDG Chuka Data Science · Oliver", excerpt = "", confidence = 0.8, status = com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED, createdAt = 1, decidedAt = 1,
+        )
+        val skip = event.copy(id = 5, kind = com.jarvis.app.brain.ScheduleChange.Kind.CANCELLED.name, time = null, venue = null, source = "You", excerpt = "You're not going.", confidence = 1.0, createdAt = 2, decidedAt = 2)
+        val on = com.jarvis.app.brain.ClassChanges.resolveDay(emptyList(), tuesday, listOf(event)).single()
+        assertFalse(on.cancelled)
+        val off = com.jarvis.app.brain.ClassChanges.resolveDay(emptyList(), tuesday, listOf(event, skip)).single()
+        assertTrue(off.cancelled)
+        assertEquals(5L, off.changeId)
+    }
+
+    @Test
     fun `a unit CAT still becomes a deadline titled without the word`() {
         val c = CaptureParser.parse("COSC 435 CAT on friday", tuesday, setOf("COSC 435"), at(13, 36).toLocalDateTime())!!
         assertEquals(CaptureKind.DEADLINE, c.kind)

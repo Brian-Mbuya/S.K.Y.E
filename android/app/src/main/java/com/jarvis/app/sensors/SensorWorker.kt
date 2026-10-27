@@ -333,6 +333,11 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             runCatching { com.jarvis.app.places.PlaceNamer.onTick(applicationContext, container, fix, placed = place != null, nowMs) }
                 .getOrNull()?.let { Log.i(TAG, "places: $it") }
         }
+        // The map's walking routes between his places, a few a tick, kept 60 days: the default travel time (2026-10-27).
+        runCatching {
+            val spots = store.spots.first() + store.learnedPlaces()
+            com.jarvis.app.places.RouteBook.fetchMissing(applicationContext, com.jarvis.app.brain.PlaceAreas.nearestPairs(spots).values.toList())
+        }
         if (place != null && resolved.basis != "history") {
             store.rememberPlace(place, nowMs)
             val features = JsonObject(mapOf("place" to JsonPrimitive(place)))
@@ -818,6 +823,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 uploadBrain(container, api, auth, ctx, nowMs, episodes)
                 // What the phone learned, kept on the Dell daily, so a reinstall picks up where this one is (2026-10-27).
                 runCatching { com.jarvis.app.data.sync.PhoneMemory.restoreIfFresh(container, applicationContext) }
+                if (com.jarvis.app.data.sync.PhoneMemory.settled(applicationContext)) runCatching { container.sensors.signalsOnByDefault() }
                 runCatching { com.jarvis.app.data.sync.PhoneMemory.backupIfDue(container, applicationContext, nowMs) }.onFailure { Log.i(TAG, "memory not kept: ${it.message}") }
             }
         } catch (e: Exception) {

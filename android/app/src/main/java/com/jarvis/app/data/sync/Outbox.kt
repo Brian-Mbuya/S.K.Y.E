@@ -41,6 +41,8 @@ class Outbox(
     private val clock: () -> Long = System::currentTimeMillis,
     /** A task was queued: the phone's own row, under its local id, so it is on his list before the Dell has it. */
     private val onQueuedTask: suspend (localId: String, title: String, detail: String?) -> Unit = { _, _, _ -> },
+    /** A CAT or assignment was queued: the phone's own copy, so the plan sees it with the Dell off (audit 2 N6). */
+    private val onQueuedAssessment: suspend (localId: String, body: AssessmentCreate) -> Unit = { _, _ -> },
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -154,15 +156,20 @@ class Outbox(
         dao.pending().filter { it.type == TYPE_TASK_CREATE }.mapNotNull { runCatching { json.decodeFromString(TaskCreate.serializer(), it.payload).title }.getOrNull() }
 
     suspend fun queueAssessment(body: AssessmentCreate) {
+        val eventId = UUID.randomUUID().toString()
         dao.enqueue(
             OutboxEvent(
-                eventId = UUID.randomUUID().toString(),
+                eventId = eventId,
                 type = TYPE_ASSESSMENT_CREATE,
                 payload = json.encodeToString(AssessmentCreate.serializer(), body),
                 createdAt = System.currentTimeMillis(),
             )
         )
+        runCatching { onQueuedAssessment(localId(eventId), body) }
     }
+
+    /** The phone's own copies of CATs still queued for the Dell: kept through a sync until the Dell has them (N6). */
+    suspend fun queuedAssessmentIds(): Set<String> = dao.pending().filter { it.type == TYPE_ASSESSMENT_CREATE }.map { localId(it.eventId) }.toSet()
 
     /** A task skipped: it stays skipped on the Dell, so the next sync cannot bring it back (repair notes Y). */
     suspend fun queueTaskSkip(taskId: String) {

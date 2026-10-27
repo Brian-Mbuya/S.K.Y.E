@@ -69,6 +69,12 @@ object LocalReminders {
     /** A wake alarm the Clock app rings ([com.jarvis.app.control.ClockAlarms]); Skye only keeps its time. */
     const val CLOCK = "clock"
 
+    /** Skye's own ring for a Clock alarm it cannot confirm yet, this long after it. */
+    const val BACKUP_AFTER_MS = 2 * 60_000L
+
+    /** The back-up's row id: local to the phone, never sent to the Dell. */
+    fun backupId(clockRowId: String): String = ReminderDao.LOCAL_PREFIX + "backup:" + clockRowId.removePrefix(ReminderDao.LOCAL_PREFIX)
+
     /**
      * One authority for each wake-up (15 Oct brief): each upcoming "clock" row is checked against the phone's next
      * alarm clock. Confirmed, it stays the Clock app's. Missing (the Clock app never stored it, or it was turned off
@@ -94,8 +100,21 @@ object LocalReminders {
                 com.jarvis.app.control.ClockAlarms.Verdict.VERIFIED -> {
                     AlarmTrail.note(context, row.id, AlarmTrail.CLOCK_CONFIRMED, title = row.title, due = row.fireAt)
                     Log.i(TAG, "wake ${row.id}: confirmed in the Clock app")
+                    // Confirmed: Skye's back-up goes, so only the Clock app rings.
+                    dao.byId(backupId(row.id))?.let { b -> ReminderScheduler(context).cancel(b); dao.delete(b.id) }
                 }
-                com.jarvis.app.control.ClockAlarms.Verdict.UNKNOWN -> Log.i(TAG, "wake ${row.id}: behind an earlier alarm, checked again later")
+                com.jarvis.app.control.ClockAlarms.Verdict.UNKNOWN -> {
+                    // Hidden behind an earlier alarm, so not yet confirmed (audit 2 N23; the assessment: "an alarm reported as
+                    // set is actually registered or has a verified fallback"): Skye arms its own two minutes after, on this
+                    // phone only, and takes it away once the Clock app's is confirmed.
+                    if (dao.byId(backupId(row.id)) == null) {
+                        val backup = row.copy(id = backupId(row.id), alarmId = backupId(row.id).hashCode(), kind = "reminder", fireAt = row.fireAt + BACKUP_AFTER_MS, title = row.title.take(70) + " (back-up)")
+                        dao.upsert(listOf(backup))
+                        ReminderScheduler(context).schedule(backup, nowMs)
+                        AlarmTrail.note(context, backup.id, AlarmTrail.ASKED, "Skye's back-up for an unconfirmed Clock alarm", title = backup.title, due = backup.fireAt)
+                    }
+                    Log.i(TAG, "wake ${row.id}: behind an earlier alarm; Skye's back-up armed, checked again later")
+                }
             }
             // Only the soonest can be seen; a later one waits for its turn.
             if (v != com.jarvis.app.control.ClockAlarms.Verdict.MISSING) break

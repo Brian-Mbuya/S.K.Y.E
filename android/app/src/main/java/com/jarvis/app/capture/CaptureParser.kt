@@ -156,6 +156,8 @@ object CaptureParser {
         knownUnits: Set<String> = emptySet(),
         /** Now, for "in 30 minutes"; the phone's clock when not given (tests give it). */
         clock: java.time.LocalDateTime? = null,
+        /** The line is a task, whatever words it holds (device audit D10: "audit test task by friday" lost "test"). */
+        asTask: Boolean = false,
     ): Capture? {
         val text = raw.trim()
         if (text.isEmpty()) return null
@@ -377,7 +379,7 @@ object CaptureParser {
         }
 
         var deadlineKind: String? = null
-        DEADLINE_WORDS.find(low)?.let { m ->
+        DEADLINE_WORDS.find(low)?.takeIf { !asTask }?.let { m ->
             deadlineKind =
                 when (m.groupValues[1]) {
                     "cat" -> "CAT"
