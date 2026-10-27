@@ -319,6 +319,21 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
      * His wake alarm, set in the phone's Clock app (2026-10-15: Skye's own did not wake him) and kept as a "clock" row so
      * his night is planned to it; Skye's own alarm only when the phone has no Clock app that takes it. True when in Clock.
      */
+    /**
+     * "Delete buy milk" with no reminder of that name: the open task it names, gone here and on the Dell (2026-10-27, on
+     * his phone: "delete buy milk" answered "No reminder says buy milk" and left the task). Null when no task matches.
+     */
+    private suspend fun deleteTaskNamed(needle: String): String? {
+        val db = container.database
+        val open = runCatching { db.taskDao().pending() }.getOrDefault(emptyList())
+        val target = com.jarvis.app.ai.BrainTools.bestMatch(needle, open) ?: return null
+        db.taskDao().setStatus(target.id, "deleted")
+        container.outbox.queueTaskDelete(target.id, target.title)
+        com.jarvis.app.brain.EventLog.record(db, com.jarvis.app.brain.EventType.TASK_SKIPPED, target.id, mapOf("why" to "deleted"), outcome = "deleted")
+        drain()
+        return "Deleted — ${target.title}"
+    }
+
     private suspend fun wakeAlarm(context: Context, title: String, at: ZonedDateTime): Boolean {
         val inClock = com.jarvis.app.control.ClockAlarms.set(context, at.toLocalTime())
         LocalReminders.add(container, context, title, at, kind = if (inClock) LocalReminders.CLOCK else "reminder")
@@ -411,7 +426,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 val row =
                     db.reminderDao().upcoming(now.toInstant().toEpochMilli()).filter { it.kind == "reminder" }.sortedBy { it.fireAt }
                         .firstOrNull { r -> words.isNotEmpty() && words.all { LocalReminders.displayTitle(r.title).lowercase(Locale.ROOT).contains(it) } }
-                        ?: return "No reminder says “${e.needle}”."
+                        ?: return deleteTaskNamed(e.needle) ?: "No reminder or task says “${e.needle}”."
                 LocalReminders.remove(container, context, row)
                 drain()
                 ReminderSyncWorker.enqueue(context.applicationContext)
@@ -706,7 +721,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 ?: return when {
                     capture.time == null && needle.isEmpty() -> "Say which — a time, or its words."
                     capture.time != null -> "Nothing set for ${String.format(Locale.ROOT, "%02d:%02d", capture.time.hour, capture.time.minute)}."
-                    else -> "No reminder says “${capture.title}”."
+                    else -> deleteTaskNamed(capture.title) ?: "No reminder or task says “${capture.title}”."
                 }
         LocalReminders.remove(container, context, match)
         runCatching {
