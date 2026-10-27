@@ -543,3 +543,14 @@ data class RecordAnswer(val key: String, val value: String)
 @Serializable
 data class ReflectProposal(val key: String, val value: String, val because: String = "")
 
+
+/** A one-to-one chat's last lines, for the Dell's plan reader (2026-10-27, `POST /messages/plan`). */
+@Serializable
+data class PlanLine(val who: String, val text: String, val at: String)
+
+@Serializable
+data class PlanIn(val chat: String, val lines: List<PlanLine>, val now: String)
+
+/** The model's reading (`read`) and, when Python vouched for it, the plan; the phone checks again either way. */
+@Serializable
+data class PlanResult(val plan: kotlinx.serialization.json.JsonObject? = null, val read: kotlinx.serialization.json.JsonObject? = null, val why: String? = null)

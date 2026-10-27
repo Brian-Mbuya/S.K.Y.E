@@ -43,6 +43,8 @@ class Outbox(
     private val onQueuedTask: suspend (localId: String, title: String, detail: String?) -> Unit = { _, _, _ -> },
     /** A CAT or assignment was queued: the phone's own copy, so the plan sees it with the Dell off (audit 2 N6). */
     private val onQueuedAssessment: suspend (localId: String, body: AssessmentCreate) -> Unit = { _, _ -> },
+    /** A task was queued while a message was being read: that message, kept as the task's source. */
+    private val onTaskOrigin: suspend (title: String, source: com.jarvis.app.notifications.Source) -> Unit = { _, _ -> },
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -122,6 +124,8 @@ class Outbox(
             )
         )
         runCatching { onQueuedTask(localId(eventId), title, detail) }
+        // Made while reading a message: where it came from is kept with it (2026-10-27).
+        kotlin.coroutines.coroutineContext[com.jarvis.app.notifications.TaskOrigin]?.let { o -> runCatching { onTaskOrigin(title, o.source) } }
         return eventId
     }
 

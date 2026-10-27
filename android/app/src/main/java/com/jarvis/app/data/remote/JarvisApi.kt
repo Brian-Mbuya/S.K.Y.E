@@ -224,6 +224,10 @@ interface JarvisApi {
         @Body body: kotlinx.serialization.json.JsonElement,
     ): kotlinx.serialization.json.JsonObject
 
+    /** A one-to-one chat read for a plan he agreed, by the P4 (2026-10-27). */
+    @retrofit2.http.POST("messages/plan")
+    suspend fun planInChat(@Header("Authorization") auth: String, @Body body: PlanIn): PlanResult
+
     /** Every part the Dell keeps, by name: {saved_at, data}. */
     @GET("phone-memory")
     suspend fun phoneMemory(@Header("Authorization") auth: String): kotlinx.serialization.json.JsonObject

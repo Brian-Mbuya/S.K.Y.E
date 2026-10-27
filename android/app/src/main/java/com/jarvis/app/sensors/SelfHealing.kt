@@ -104,6 +104,7 @@ object SelfHealing {
             locationOn = runCatching { locationOn(context) }.getOrNull(),
             usageWanted = runCatching { store.isEnabled(Sensor.SCREEN) }.getOrDefault(false),
             usageAccess = runCatching { Sensors.usageAccessGranted(context) }.getOrNull(),
+            stepsAllowed = runCatching { androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACTIVITY_RECOGNITION) == android.content.pm.PackageManager.PERMISSION_GRANTED }.getOrNull(),
             isHome = isHome,
             homeSeenAt = if (isHome == true) now else homeSeenAt,
             freeBytes = runCatching { context.filesDir.usableSpace }.getOrNull(),

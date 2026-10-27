@@ -179,6 +179,55 @@ class BrainProvider:
         )
         return parsed, usage, cost_usd
 
+    async def reason_schema(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        response_model: type[T],
+        role: str = "default",
+        max_tokens: int = 256,
+    ) -> T:
+        """Structured output held to the model's JSON schema by the server itself (2026-10-27).
+
+        Through Instructor the local 4B wrote its reasoning into the first string field and never
+        reached the rest; Ollama's own ``format`` (the schema) keeps every token inside the shape,
+        and a short ``max_tokens`` keeps a reply from wandering. Other providers get the same
+        schema as ``response_format``. The reply is still validated by [response_model].
+        """
+        spec = self._resolve(role)
+        params, _mode = _split_instructor_mode(spec.params)
+        schema = response_model.model_json_schema()
+        # Every field required: with optional fields Ollama let the 4B write any of them first, and
+        # it wrote its reasoning into the title (2026-10-27).
+        schema["required"] = list(schema.get("properties", {}))
+        shape: dict[str, Any] = (
+            {"format": schema}
+            if spec.model_string.startswith("ollama")
+            else {
+                "response_format": {
+                    "type": "json_schema",
+                    "json_schema": {"name": response_model.__name__, "schema": schema},
+                }
+            }
+        )
+        start = perf_counter()
+        completion = await litellm.acompletion(
+            model=spec.model_string,
+            messages=messages,
+            api_key=self._api_key,
+            max_tokens=max_tokens,
+            **shape,
+            **params,
+        )
+        text = completion.choices[0].message.content or "{}"
+        logger.info(
+            "brain role=%s model=%s latency_ms=%.0f (schema)",
+            role,
+            spec.model_string,
+            (perf_counter() - start) * 1000.0,
+        )
+        return response_model.model_validate_json(text)
+
     async def _plain(
         self,
         messages: list[dict[str, Any]],

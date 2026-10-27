@@ -9,6 +9,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import java.lang.ref.WeakReference
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 /**
  * Jarvis's hands on the phone (2026-10-11; Brian approved the Accessibility service on 10-10, reversing
@@ -22,7 +23,46 @@ class HandsService : AccessibilityService() {
         instance = WeakReference(this)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    // --- what he sends in WhatsApp (2026-10-27, Brian: "Yes to both") ------------------------------------------------
+    // Skye heard only what others sent (notifications), so a plan he made himself ("I'll pass by at 9am for breakfast")
+    // never reached it. In WhatsApp only, the text in the message box is remembered while he types, and when he taps
+    // send it is kept on the phone as his line in that chat, for the plan reader. Nothing else is kept; nothing leaves.
+
+    private var draft: String = ""
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val e = event ?: return
+        if (e.packageName?.toString() != WHATSAPP) return
+        when (e.eventType) {
+            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> if (e.className?.toString()?.contains("EditText") == true) draft = e.text.joinToString("").trim()
+            AccessibilityEvent.TYPE_VIEW_CLICKED -> {
+                val sent = draft
+                if (sent.isBlank() || !isSend(e)) return
+                draft = ""
+                val chat = chatTitle() ?: return
+                val app = applicationContext as? com.jarvis.app.JarvisApp ?: return
+                app.container.scope.launch { runCatching { com.jarvis.app.brain.MessageIntake.heardMine(app, chat, sent, System.currentTimeMillis(), WHATSAPP) } }
+            }
+        }
+    }
+
+    /** The send button, by what it is (its words), with WhatsApp's id only as a hint. */
+    private fun isSend(e: AccessibilityEvent): Boolean {
+        val desc = (e.contentDescription ?: e.text.joinToString(" ")).toString().lowercase(Locale.ROOT)
+        val id = runCatching { e.source?.viewIdResourceName }.getOrNull().orEmpty()
+        val hit = desc == "send" || desc.startsWith("send") || id.endsWith(":id/send")
+        if (!hit && id.contains("send")) android.util.Log.w("jarvis.hands", "a send-like button did not match: $id / $desc")
+        return hit
+    }
+
+    /** The open chat's name, from the conversation header. */
+    private fun chatTitle(): String? {
+        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return null
+        val byId = root.findAccessibilityNodeInfosByViewId("$WHATSAPP:id/conversation_contact_name").firstOrNull()?.text?.toString()
+        if (!byId.isNullOrBlank()) return byId
+        android.util.Log.w("jarvis.hands", "WhatsApp's chat header did not match by id")
+        return null
+    }
 
     override fun onInterrupt() = Unit
 
@@ -84,6 +124,8 @@ class HandsService : AccessibilityService() {
     }
 
     companion object {
+        const val WHATSAPP = "com.whatsapp"
+
         @Volatile private var instance: WeakReference<HandsService>? = null
 
         /** The service, when he has turned it on and Android has it running. */

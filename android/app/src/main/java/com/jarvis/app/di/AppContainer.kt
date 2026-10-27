@@ -69,6 +69,7 @@ class AppContainer(context: Context) {
             onQueuedTask = { localId, title, detail ->
                 database.taskDao().put(listOf(com.jarvis.app.data.local.CachedTask(localId, title, detail, "pending", System.currentTimeMillis())))
             },
+            onTaskOrigin = { title, source -> taskSources.add(title, System.currentTimeMillis(), source) },
             onQueuedAssessment = { localId, body ->
                 val academic = database.academicDao()
                 academic.courses().firstOrNull { it.id == body.courseId }?.code?.let { code ->
@@ -138,6 +139,9 @@ class AppContainer(context: Context) {
 
     /** Where each reminder read off a message came from: chat, sender, words (2026-10-07). */
     val provenance = com.jarvis.app.notifications.ProvenanceBook(java.io.File(context.applicationContext.filesDir, "provenance.json"))
+
+    /** Where each task read off a message came from (2026-10-27), kept 60 days. */
+    val taskSources by lazy { com.jarvis.app.notifications.ProvenanceBook(java.io.File(context.applicationContext.filesDir, "task_sources.json"), keepMs = 60L * 24 * 60 * 60_000L) }
 
     /** What the on-phone brain keeps: the facts he told it, and the last exchanges (2026-10-07). */
     val notebook = com.jarvis.app.ai.Notebook(java.io.File(context.applicationContext.filesDir, "brain"))
