@@ -1618,7 +1618,26 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             val db = container.database
             val nowMs = System.currentTimeMillis()
             when (word) {
-                ClassWord.SKIP -> runCatching { InterventionReceiver.respond(app, id, InterventionAction.SKIP.response) }
+                // His skip is kept as a skip (attendance learns from it) and takes the class or event off his day: crossed
+                // off on TODAY with Undo, gone from HOME's NEXT, no "leave by" (2026-10-27, Brian: "skipping … should cancel
+                // it and show it's crossed off, coz am not going, why is my home screen still showing it").
+                ClassWord.SKIP -> {
+                    runCatching { InterventionReceiver.respond(app, id, InterventionAction.SKIP.response) }
+                    val unit = row.classUnit
+                    val date = row.classDate
+                    if (unit != null && date != null) {
+                        val rowId =
+                            db.scheduleChangeDao().put(
+                                com.jarvis.app.data.local.ScheduleChangeRow(
+                                    unit = unit, kind = com.jarvis.app.brain.ScheduleChange.Kind.CANCELLED.name, date = date, time = null, venue = null,
+                                    source = "You", excerpt = "You're not going.", confidence = 1.0, status = com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED,
+                                    createdAt = nowMs, decidedAt = nowMs,
+                                ),
+                            )
+                        com.jarvis.app.brain.ClassChangeIntake.settle(db, rowId, nowMs)
+                        EventLog.record(db, EventType.SCHEDULE_CHANGE, "change:$rowId", mapOf("unit" to unit, "kind" to "CANCELLED", "date" to date, "via" to "him", "why" to "skipping"), outcome = "accepted", at = nowMs)
+                    }
+                }
                 ClassWord.HERE -> {
                     EventLog.record(db, EventType.CLASS_STATE, id, mapOf("state" to com.jarvis.app.brain.ClassState.ARRIVED.name, "via" to "him"), at = nowMs)
                     container.sensors.setManualPlace("LECTURE_HALL", nowMs)

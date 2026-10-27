@@ -41,7 +41,13 @@ object PhoneMemory {
         listOf(
             "skye_learner", "skye_questions", "jarvis_study_plan", "jarvis_learned", "holiday_answers", "skye_task_where",
             "jarvis_checkins", "teacher_doubts", "jarvis_student_head", "jarvis_auto_applied",
+            // His choices (2026-10-27, the assessment he pasted: "a recovered installation retains both learned knowledge
+            // and the user's privacy choices"): what the Dell may read, class mode, the morning voice.
+            "jarvis_privacy", "jarvis_class_mode", "jarvis_voice",
         )
+
+    /** Whether a fresh install has had its chance to take its memory back (or was not fresh): defaults may apply now. */
+    fun settled(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("restored", false)
 
     /** Files under the app's own folder: lessons, labels, his notes, his repeats. */
     val FILES = listOf("lessons.json", "labels.json", "brain/notes.json", "repeats.json")

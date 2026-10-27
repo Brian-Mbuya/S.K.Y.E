@@ -259,6 +259,8 @@ class SensorStore(private val context: Context) {
             p[placesKey]?.let { put("places", it) }
             p[dailyBudgetKey]?.let { put("budget_daily", it.toString()) }
             p[weeklyBudgetKey]?.let { put("budget_weekly", it.toString()) }
+            // Which signals he turned on or off: a reinstall keeps his privacy choices (2026-10-27).
+            Sensor.entries.forEach { s -> p[enabledKey(s)]?.let { put("signal:${s.key}", it.toString()) } }
         }
     }
 
@@ -270,6 +272,7 @@ class SensorStore(private val context: Context) {
             saved["places"]?.let { if (p[placesKey] == null) p[placesKey] = it }
             saved["budget_daily"]?.toDoubleOrNull()?.let { if (p[dailyBudgetKey] == null) p[dailyBudgetKey] = it }
             saved["budget_weekly"]?.toDoubleOrNull()?.let { if (p[weeklyBudgetKey] == null) p[weeklyBudgetKey] = it }
+            Sensor.entries.forEach { s -> saved["signal:${s.key}"]?.toBooleanStrictOrNull()?.let { if (p[enabledKey(s)] == null) p[enabledKey(s)] = it } }
         }
     }
 

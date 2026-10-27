@@ -1,5 +1,6 @@
 package com.jarvis.app.brain
 
+import com.jarvis.app.places.RouteBook
 import com.jarvis.app.ai.NewsBrief
 import com.jarvis.app.ai.WeatherBook
 import com.jarvis.app.capture.NotToday
@@ -505,7 +506,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         // Walking minutes between his named spots, off the map — the ceiling a
         // learned "trip" may not exceed (home→campus once learned 47 min).
         val spots = runCatching { store.spots.first() }.getOrDefault(emptyList())
-        val priors = runCatching { PlaceAreas.priors(spots + store.learnedPlaces()) }.getOrDefault(emptyMap())
+        val priors = runCatching { PlaceAreas.priors(spots + store.learnedPlaces()) { a, b -> RouteBook.cached(appContext, a, b)?.minutes } }.getOrDefault(emptyMap())
         val placeLog = placeLog(db, nowMs)
         // What he said about each class: on its card, or from its row before it had one (2026-09-28:
         // a skip for a class not yet under way was written to a card that did not exist, and lost).

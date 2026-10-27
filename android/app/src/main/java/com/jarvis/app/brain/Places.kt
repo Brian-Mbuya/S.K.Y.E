@@ -91,13 +91,24 @@ object PlaceAreas {
      * A map prior for every pair of areas both of which have a named spot: the
      * shortest spot-to-spot distance between them, as walking minutes.
      */
-    fun priors(spots: List<NamedSpot>): Map<Pair<String, String>, Int> {
-        val byArea = spots.groupBy { area(it.place) ?: it.place }
+    fun priors(spots: List<NamedSpot>, routed: (NamedSpot, NamedSpot) -> Int? = { _, _ -> null }): Map<Pair<String, String>, Int> {
         val out = mutableMapOf<Pair<String, String>, Int>()
+        for ((pair, spotPair) in nearestPairs(spots)) {
+            val (x, y) = spotPair
+            // The map's walking route when it has been asked (2026-10-27, Brian: "stop trying to approximate something
+            // that's already in the map"); the straight line until then.
+            out[pair] = routed(x, y) ?: walkMinutes(Geo.distanceM(x.lat, x.lon, y.lat, y.lon))
+        }
+        return out
+    }
+
+    /** For each pair of areas with named spots, the two spots nearest each other: the trip the map is asked to route. */
+    fun nearestPairs(spots: List<NamedSpot>): Map<Pair<String, String>, Pair<NamedSpot, NamedSpot>> {
+        val byArea = spots.groupBy { area(it.place) ?: it.place }
+        val out = mutableMapOf<Pair<String, String>, Pair<NamedSpot, NamedSpot>>()
         for ((a, sa) in byArea) for ((b, sb) in byArea) {
             if (a == b) continue
-            val d = sa.flatMap { x -> sb.map { y -> Geo.distanceM(x.lat, x.lon, y.lat, y.lon) } }.minOrNull() ?: continue
-            out[a to b] = walkMinutes(d)
+            out[a to b] = sa.flatMap { x -> sb.map { y -> x to y } }.minByOrNull { (x, y) -> Geo.distanceM(x.lat, x.lon, y.lat, y.lon) } ?: continue
         }
         return out
     }
