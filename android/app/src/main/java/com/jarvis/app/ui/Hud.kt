@@ -117,7 +117,12 @@ object Hud {
  * the dock and the search bar, which sit below the pages already.
  */
 object SafeArea {
-    val Top = 64.dp
+    /** Content starts here (Brian's spec, 2026-10-27): under the tab strip, 12dp clear of its underline. Was 64dp. */
+    val Top = 116.dp
+
+    /** The tab strip's top edge and height. */
+    val Strip = 60.dp
+    val StripHeight = 44.dp
     val Side = 48.dp
 
     /** The black over the frame image, so its orange stays dimmer than any live signal. */

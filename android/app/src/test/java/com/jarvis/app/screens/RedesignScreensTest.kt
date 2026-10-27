@@ -147,7 +147,10 @@ class RedesignScreensTest {
             androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.jarvis.app.R.drawable.skye_frame), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
             androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = com.jarvis.app.ui.SafeArea.FRAME_DIM)))
         Column(Modifier.fillMaxSize()) {
-            Column(Modifier.weight(1f).safeTop(own = 18.dp)) { content() }
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+                Column(Modifier.fillMaxSize().safeTop(own = 18.dp)) { content() }
+                com.jarvis.app.launcher.TabStrip(com.jarvis.app.launcher.TABS, androidx.compose.foundation.pager.rememberPagerState(initialPage = page) { 4 }, onTap = {})
+            }
             HomeBottom(dock = dock, actions = actions, onSearch = {})
         }
         }
@@ -248,11 +251,19 @@ class RedesignScreensTest {
     fun `today`() = render("redesign-today") { Chrome(2) { HomeContent(week, emptyList(), HomeActions(), translucent = true, page = JarvisPage.TODAY) } }
 
     @Test
-    fun `week`() = render("redesign-week") { Chrome(3) { HomeContent(week, emptyList(), HomeActions(), translucent = true, page = JarvisPage.WEEK) } }
+    fun `week`() = render("redesign-week") { Chrome(2) { HomeContent(week, emptyList(), HomeActions(), translucent = true, page = JarvisPage.WEEK) } }
 
     @Test
     fun `today large text`() = render("redesign-today-115") { Large { Chrome(2) { HomeContent(week, emptyList(), HomeActions(), translucent = true, page = JarvisPage.TODAY) } } }
 
     @Test
-    fun `week large text`() = render("redesign-week-115") { Large { Chrome(3) { HomeContent(week, emptyList(), HomeActions(), translucent = true, page = JarvisPage.WEEK) } } }
+    fun `week large text`() = render("redesign-week-115") { Large { Chrome(2) { HomeContent(week, emptyList(), HomeActions(), translucent = true, page = JarvisPage.WEEK) } } }
+
+    /** TASKS (spec step 2): the TODAY | WEEK switch over today's page, the strip lit orange. */
+    @Test
+    fun `tasks`() = render("redesign-tasks") { Chrome(2) { HomeContent(week, emptyList(), HomeActions(), translucent = true, page = JarvisPage.TASKS) } }
+
+    /** MONEY (spec step 2): WEEK's money card on its own tab, the strip lit violet. */
+    @Test
+    fun `money`() = render("redesign-money") { Chrome(3) { HomeContent(week, emptyList(), HomeActions(), translucent = true, page = JarvisPage.MONEY) } }
 }

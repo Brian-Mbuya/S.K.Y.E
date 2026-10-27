@@ -86,11 +86,21 @@ import kotlinx.coroutines.launch
 /** Home pressed: how many times so far, and whether he was already home (then it goes back to HOME). */
 data class HomePress(val count: Int = 0, val alreadyHome: Boolean = false)
 
-// Five pages (2026-10-08): INBOX ‹‹ BODY ‹ HOME › TODAY ›› WEEK.
+// Four tabs (Brian's spec, step 2, 2026-10-27): BODY ‹ HOME › TASKS (Today | Week) ›› MONEY, a tab strip on top.
+// Before: INBOX ‹‹ BODY ‹ HOME › TODAY ›› WEEK (2026-10-08).
 // No INBOX page (2026-10-14, Brian: "ignore the inbox tab since its easier to just open tabs"): people waiting are
 // cards in HOME's NEEDS YOU stack that open the chat.
-private val PAGES = listOf(com.jarvis.app.ui.JarvisPage.BODY, null, com.jarvis.app.ui.JarvisPage.TODAY, com.jarvis.app.ui.JarvisPage.WEEK)
+private val PAGES = listOf(com.jarvis.app.ui.JarvisPage.BODY, null, com.jarvis.app.ui.JarvisPage.TASKS, com.jarvis.app.ui.JarvisPage.MONEY)
 private const val HOME_PAGE = 1
+
+// The strip's labels and colours, page for page: Home and Tasks orange, Money violet, Body teal.
+internal val TABS =
+    listOf(
+        Tab("BODY", com.jarvis.app.ui.Hud.Teal),
+        Tab("HOME", com.jarvis.app.ui.Hud.Orange),
+        Tab("TASKS", com.jarvis.app.ui.Hud.Orange),
+        Tab("MONEY", com.jarvis.app.ui.Hud.Violet),
+    )
 private const val JARVIS_PAGE = 2
 private val HOME_PAGES = PAGES.size
 
@@ -425,7 +435,8 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                 scaleY = 1f - 0.05f * p
             },
         ) {
-            HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { page ->
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+            HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
                 val side = PAGES[page]
                 if (side != null) {
                     Box(Modifier.fillMaxSize().safeTop(own = 18.dp).nestedScroll(drawerScroll)) {
@@ -479,6 +490,8 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                                 },
                     )
                 }
+            }
+            TabStrip(TABS, pager, onTap = { scope.launch { pager.animateScrollToPage(it) } })
             }
             HomeBottom(
                 dockApps, actions, onSearch = { openDrawer(search = true) }, modifier = homeDrag,
