@@ -226,13 +226,18 @@ object Headlines {
             // Today as the context replanned it: a block moved by an overrun or a passed
             // window shows where it went and why (until 2026-09-24 every surface planned
             // today afresh here, and the moves reached none of them).
+            val daySlots = ClassChanges.apply(slots, date, changes)
             val items =
                 if (offset == 0L && today != null) today
                 else RoutinePlanner.day(
-                    routine, ClassChanges.apply(slots, date, changes), date, now.zone, plan.focusOn?.invoke(date) ?: plan.focus, plan.choreDoneOn, plan.gymDoneDates, now.toLocalDate(),
+                    routine, daySlots, date, now.zone, plan.focusOn?.invoke(date) ?: plan.focus, plan.choreDoneOn, plan.gymDoneDates, now.toLocalDate(),
                     assessments = plan.assessments, busyExtra = plan.busy[date].orEmpty(), revisionAt = plan.revisionAt,
                     alarms = plan.alarms, usualWake = plan.usualWake, lateWake = plan.lateWake,
-                )
+                ).let { planned ->
+                    // A day ahead with no class holds the gym and revision as offers, as today does (ContextEngine, 2026-10-28).
+                    val classDay = daySlots.any { it.weekday == date.dayOfWeek.value - 1 && !it.id.startsWith("event:") && !it.id.startsWith("weekly:") }
+                    if (classDay) planned else planned.filterNot { it.key == "gym" || it.key == "revision" }
+                }
             // Yesterday counts only for its night: after midnight the sleep he is in (or about to be
             // in) is yesterday's, and without it the screen skipped straight to the morning (2026-10-01).
             // Up inside last night: the night starts now (2026-10-09), as today's does in the context.
