@@ -357,7 +357,12 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                     }.getOrDefault(emptyList())
                 // A sitting he took at the library is that day's revision, not a second one.
                 val sitting = picks.any { it.key.startsWith("pick:study:") }
-                val kept = (if (off.isEmpty()) items else items.filterNot { it.key in off }).filterNot { sitting && it.key == Recurring.KEY_REVISION }
+                // A day with no class (none on the timetable, or all off) holds no gym or revision block: they are offers he
+                // takes with a tap (2026-10-28, Brian: "after i said no classes the day should be rescheduled without any
+                // classes only recommendations and stuff i need to approve"). What he took is a pick, and stays.
+                val freeDay = com.todaySlots.none { it.weekday == today.dayOfWeek.value - 1 && !it.id.startsWith("event:") && !it.id.startsWith("weekly:") }
+                val offered = if (freeDay) setOf("gym", Recurring.KEY_REVISION) else emptySet()
+                val kept = (if (off.isEmpty()) items else items.filterNot { it.key in off }).filterNot { (sitting && it.key == Recurring.KEY_REVISION) || it.key in offered }
                 // "Not today" on an offer he took drops it too (2026-10-13, Brian: "not today doesn't work" — only the
                 // routine's own blocks were filtered, so a taken walk or library sitting stayed, and its reminder rang).
                 val keptPicks = picks.filterNot { it.key in off }
