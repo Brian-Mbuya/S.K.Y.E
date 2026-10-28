@@ -56,3 +56,19 @@ classes; "See Peggy" sat at the bottom of TODAY's To do; MONEY was bare; and the
 - The 05:40 alarm already in his Clock app is his to switch off; Skye cannot remove a Clock app alarm.
 - A day with no classes still plans revision as a block rather than an offer; not changed here.
 - The "no classes" task from last night is still on his list.
+
+## Follow-up, driven on his phone (0.2.local.521/522, 13:20–13:40)
+
+- The Dell had restarted at 12:16 and Docker Desktop stayed off; started it, the server came back healthy.
+- HOME: no tab strip; "See Peggy" showed under NEEDS YOU as FROM A MESSAGE with Not a task / Keep.
+- "no classes today" answered at once, but the classes were only skipped, not crossed off: the bar's Skip went
+  through `InterventionReceiver` only. Fixed: both Skip paths now write his CANCELLED through one `crossOff` helper.
+  On 0.2.local.522 COSC 428 and 435 show struck through with Undo on HOME.
+- "delete no classes" went to the message reader and came back as two "Unconfirmed: … no class?" cards. Any
+  "delete/remove X" is now an edit (reminder by name, else the task); it answered "Deleted — no classes".
+- MONEY on his ledger: the week bar, last 7 days (Tuesday over budget in red), when he spends (evening 58%, peak
+  17:00), where it goes and fees. His usual-day range is hidden: the ledger holds two days since the reinstall.
+- The dump says `usual wake null`: too few mornings since the reinstall, so tonight still plans up at 06:30 (the
+  seeded target) until a few mornings are recorded.
+- Still open: with no classes the day was replanned as fixed blocks (gym 13:39, revision after it). Brian wants a
+  no-class day to hold offers he approves; not built yet.
