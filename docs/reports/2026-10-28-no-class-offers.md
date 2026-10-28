@@ -26,3 +26,13 @@ revision after it. Now both would be offers under the day, there to take or igno
   classes, a gym or revision block is in the day; with all three crossed off, neither is.
 - Build 0.2.local.528 staged on the Dell. The phone is out with him and installs it on its next charge with the screen
   off. Owed on his phone: a no-class day shows the gym and revision only as offers.
+
+## On his phone (0.2.local.528, 20:37)
+
+- TASKS → TODAY: COSC 428, 435 and 464 struck through with Undo; no gym or revision block in the day, only Rotaract,
+  supper, wind-down and sleep. Thursday has no classes, so tomorrow's gym and revision are offers only.
+- The health record shows the 20:37 run ok and one finding: Tailscale off on the phone, the Dell unheard for 2 h 10 min.
+  Brian was told to turn it on.
+- Found and fixed: a "Done: no classes?" check-in for the task he had deleted. Check-ins kept every dated task's due in
+  their own file, so a deleted or done task was still asked about. Now only a task still open is asked
+  (`ContextEngine`, the CheckIns call). 971 tests, 0 failures.

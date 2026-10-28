@@ -654,7 +654,10 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                                 com.coursework.filter { it.taskId != null && it.due?.isBefore(now.toLocalDateTime()) == true }
                                     .mapNotNull { cw -> com.tasks.firstOrNull { it.id == cw.taskId }?.let { t -> t.title to cw.due!!.atZone(now.zone).toInstant().toEpochMilli() } }
                                     .toMap()
-                            CheckIns.cards(now, day.routineToday, CheckIns.dueTasks(appContext), CheckIns.answered(appContext), overdue)
+                            // Only a task still open is asked about: a deleted or done one keeps its due in the file (2026-10-28:
+                            // "Done: no classes?" after he deleted it).
+                            val open = com.tasks.map { it.title }.toSet()
+                            CheckIns.cards(now, day.routineToday, CheckIns.dueTasks(appContext).filterKeys { it in open }, CheckIns.answered(appContext), overdue)
                         }.getOrDefault(emptyList())
                 }, gymItem, gymStarted, gymFinished,
             )
