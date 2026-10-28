@@ -92,6 +92,10 @@ data class Row(
     val inferred: Pair<java.time.LocalDate, String>? = null,
     /** A task read off a message: the chat, who, when, and the words — shown when he taps it (2026-10-27). */
     val origin: String? = null,
+    /** Its id in [com.jarvis.app.ui.Resolve] ("class:COSC 428:2026-10-28", "reminder:<row>", "routine:gym:2026-10-29"). */
+    val rid: String? = null,
+    /** Where it stands (step 4, Brian's spec §5): confirmed, predicted, unconfirmed, done, cancelled. */
+    val status: com.jarvis.app.ui.CommitStatus? = null,
 )
 
 /** WEEK's classes (the redesign, 2026-10-14): a day of them, and each class with how often he made that unit. */
@@ -272,6 +276,8 @@ data class HomeUiState(
     val waiting: List<Person> = emptyList(),
     /** WEEK: today to Saturday, class by class. */
     val weekClasses: List<WeekClassDay> = emptyList(),
+    /** DUE THIS WEEK on WEEK (step 4): open tasks and coursework due by Saturday, as (day, title, source). */
+    val weekDue: List<Triple<String, String, String>> = emptyList(),
     /** HOME under the ring: "13:00 COSC 435" and its leave time, the thing after what is now. */
     val thenAt: String = "",
     val thenLeave: String = "",
@@ -727,6 +733,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private suspend fun render(ctx: JarvisContext) {
         val now = ctx.now
         val commitments = Headlines.upcoming(ctx)
+        // One status per thing on TODAY and tomorrow, from the resolver WEEK and every surface read (step 4, spec §5).
+        val statuses = runCatching { com.jarvis.app.ui.Resolve.range(ctx, now.toLocalDate(), now.toLocalDate().plusDays(1), eventsToday).associate { it.id to it.status } }.getOrDefault(emptyMap())
         val statusRows = runCatching { container.database.syncStateDao().all() }.getOrDefault(emptyList())
         val pending = runCatching { container.outbox.pendingCount() }.getOrDefault(0)
         val wake = RoutinePlanner.wakeTime(ctx.routine, ctx.slots, now.toLocalDate().plusDays(1), now.zone)
@@ -747,7 +755,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 nextUp = hero(ctx, commitments),
                 alerts = buildAlerts(ctx),
                 newPlace = candidate?.let { NewPlace(it.ssid, (it.lastSeenAt - it.firstSeenAt) / 60_000L, it.lat != null) },
-                today = withSources(todayRows(ctx, commitments)),
+                today = withStatus(withSources(todayRows(ctx, commitments)), statuses),
+
                 keptTasks = com.jarvis.app.notifications.KeptTasks.ids(container.appContext),
                 coursework = withSources(courseworkRows(ctx)),
                 courseworkLine = com.jarvis.app.brain.CourseworkBook.homeLine(ctx.coursework, now.toLocalDateTime()).orEmpty(),
@@ -765,7 +774,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 freeLine = runCatching { com.jarvis.app.brain.DayOptimizer.freeLine(com.jarvis.app.ai.Advisor.freeWindows(ctx), now)?.takeIf { ctx.state != com.jarvis.app.brain.RoutineState.SLEEP_WINDOW } }.getOrNull().orEmpty(),
                 body = body(ctx, weather),
                 todayNote = ctx.classIntervention?.takeIf { it.outcome == "missed" || it.outcome == "skipped" }?.let { "${it.title} — ${it.body.replaceFirstChar { c -> c.lowercase() }}" } ?: "",
-                tomorrow = Headlines.tomorrow(commitments, now).map { row(ctx, it) },
+                tomorrow = withStatus(Headlines.tomorrow(commitments, now).map { row(ctx, it) }, statuses),
                 tomorrowNote = wake?.let { "up at ${it.format(DateTimeFormatter.ofPattern("HH:mm"))}" } ?: "",
                 ahead = Headlines.ahead(commitments, now).take(AHEAD_SHOWN).map { row(ctx, it, dated = true) },
                 aheadMore = (Headlines.ahead(commitments, now).size - AHEAD_SHOWN).coerceAtLeast(0),
@@ -780,6 +789,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 heard = heardLines(now),
                 waiting = runCatching { waitingPeople(now, com.jarvis.app.brain.StudyPlan.unitsOf(ctx.slots)) }.getOrDefault(emptyList()),
                 weekClasses = runCatching { weekClasses(ctx) }.getOrDefault(emptyList()),
+                weekDue = runCatching { weekDue(ctx) }.getOrDefault(emptyList()),
                 thenAt = runCatching { thenOf(ctx, commitments)?.first }.getOrNull().orEmpty(),
                 thenLeave = runCatching { thenOf(ctx, commitments)?.second }.getOrNull().orEmpty(),
                 watch =
@@ -915,6 +925,13 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             classUnit = if (c.kind == Commitment.Kind.CLASS) c.title else null,
             classDate = if (c.kind == Commitment.Kind.CLASS) local.toLocalDate().toString() else null,
             end = c.end,
+            rid =
+                when (c.kind) {
+                    Commitment.Kind.CLASS -> "class:${c.title}:${local.toLocalDate()}"
+                    Commitment.Kind.REMINDER -> c.key?.let { "reminder:$it" }
+                    Commitment.Kind.ROUTINE -> c.key?.let { "routine:$it:${local.toLocalDate()}" }
+                    else -> null
+                },
         )
     }
 
@@ -922,6 +939,25 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
      * WEEK's classes, structured (the redesign): today to Saturday, each class with the times he made that unit
      * ([JarvisContext.attendanceByUnit]); a day with none says so.
      */
+    /** Open tasks and coursework due between now and Saturday night, soonest first (spec §5, WEEK's "DUE THIS WEEK"). */
+    private suspend fun weekDue(ctx: JarvisContext): List<Triple<String, String, String>> {
+        val today = ctx.now.toLocalDate()
+        val saturday = today.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SATURDAY))
+        fun day(d: java.time.LocalDate) = if (d == today) "TODAY" else d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).uppercase()
+        val open = ctx.tasks.map { it.title }.toSet()
+        val tasks =
+            com.jarvis.app.brain.CheckIns.dueTasks(container.appContext).filterKeys { it in open }.mapNotNull { (title, ms) ->
+                val d = java.time.Instant.ofEpochMilli(ms).atZone(ctx.now.zone).toLocalDate()
+                if (d.isAfter(saturday)) null else Triple(d, title, if (container.taskSources.latest(title) != null) "MESSAGE" else "YOU")
+            }
+        val work =
+            ctx.coursework.mapNotNull { cw ->
+                val d = cw.due?.toLocalDate() ?: return@mapNotNull null
+                if (d.isAfter(saturday) || d.isBefore(today)) null else Triple(d, "${cw.unit} — ${cw.label}", "SCHOOL")
+            }
+        return (tasks + work).sortedBy { it.first }.map { (d, t, s) -> Triple(day(d), t, s) }
+    }
+
     private fun weekClasses(ctx: JarvisContext): List<WeekClassDay> {
         val today = ctx.now.toLocalDate()
         val saturday = today.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SATURDAY))
@@ -1007,6 +1043,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
 
     /** What is left of today, in order — the gym row with its workout — then every pending task. */
+    /** [rows] with each one's status from the resolver, matched by its id. */
+    private fun withStatus(rows: List<Row>, statuses: Map<String, com.jarvis.app.ui.CommitStatus>): List<Row> =
+        rows.map { r -> r.rid?.let { statuses[it] }?.let { r.copy(status = it) } ?: r }
+
     private fun todayRows(ctx: JarvisContext, commitments: List<Commitment>): List<Row> {
         val day = Headlines.today(commitments, ctx.now)
         val clashes = Headlines.clashes(day)

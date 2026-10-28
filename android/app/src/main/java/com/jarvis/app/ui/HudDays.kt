@@ -46,6 +46,8 @@ import java.time.ZonedDateTime
 import java.time.format.TextStyle
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 private val TodayLine = Color(0xFF3A2614)
 private val NowFill = Color(0xFF2A1A0E)
@@ -75,7 +77,17 @@ private fun hm(t: ZonedDateTime?) = t?.let { "%02d:%02d".format(it.hour, it.minu
 internal fun HudToday(state: HomeUiState, actions: HomeActions) {
     val now = ZonedDateTime.now()
     val timed = state.today.filter { it.at != null && !it.tentative && it.at.toLocalDate() == now.toLocalDate() }.sortedBy { it.at }
-    HudTitle("TODAY", Hud.Orange, TodayLine, right = state.kicker.substringBefore(" · ").uppercase())
+    // The day rolls over (spec §5): once the last thing has ended and it is 20:00, or at 22:00 at the latest, TODAY shows
+    // tomorrow, with "Back to today" until midnight. Before that the header says when.
+    val lastEnd = timed.mapNotNull { (it.end ?: it.at)?.toLocalTime() }.maxOrNull()
+    val rollAt = minOf(maxOf(lastEnd ?: java.time.LocalTime.of(20, 0), java.time.LocalTime.of(20, 0)), java.time.LocalTime.of(22, 0))
+    var backToToday by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (!now.toLocalTime().isBefore(rollAt) && !backToToday && state.tomorrow.isNotEmpty()) {
+        HudTomorrow(state, now, onBack = { backToToday = true })
+        return
+    }
+    val tomorrowWord = if (now.hour >= 17 && state.tomorrow.isNotEmpty()) "TOMORROW AFTER ${hm(now.with(rollAt))}" else state.kicker.substringBefore(" · ").uppercase()
+    HudTitle("TODAY", Hud.Orange, TodayLine, right = tomorrowWord)
     DayStrip(timed, now, state.cancelledToday)
     val pairs = clashes(timed.filter { it.routine || it.classId != null || it.reminderId == null })
     val inPair = pairs.flatMap { listOf(it.first, it.second) }.toSet()
@@ -108,6 +120,20 @@ internal fun HudToday(state: HomeUiState, actions: HomeActions) {
     }
     TodayBriefLine(state.briefToday, actions)
     SkyeRead(state.heard.filter { it.readAs.isNotBlank() }, actions)
+}
+
+/** TODAY after the rollover: tomorrow's schedule, its date in the header, and a chip back to today. */
+@Composable
+private fun HudTomorrow(state: HomeUiState, now: ZonedDateTime, onBack: () -> Unit) {
+    val day = now.toLocalDate().plusDays(1)
+    HudTitle("TOMORROW", Hud.Orange, TodayLine, right = day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH).uppercase() + " " + day.dayOfMonth)
+    Box(
+        Modifier.padding(top = 10.dp).heightIn(min = 36.dp).border(1.dp, Hud.Line, RoundedCornerShape(18.dp)).clickable { onBack() }.padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text("Back to today", style = Hud.words(13.sp, Hud.Muted)) }
+    Column(Modifier.padding(top = 10.dp)) {
+        state.tomorrow.filter { r -> r.rid?.let { it.startsWith("routine:sleep") || it.startsWith("routine:wind_down") } != true }.sortedBy { it.at }.forEach { row -> ScheduleRow(row, "", next = false, now = now, onOpen = {}) }
+    }
 }
 
 /** Today's brief at any hour (Brian, 2026-10-27): folded to one line under the day, its words in full when opened. */
@@ -247,7 +273,7 @@ private fun ScheduleRow(row: Row, place: String, next: Boolean, now: ZonedDateTi
             Text(if (row.live) "NOW" else row.time, style = Hud.mono(13.sp, if (row.live) Hud.Orange else if (next) Hud.Text else Hud.Muted))
             if (next) Text("NEXT", style = Hud.label(10.sp, Hud.Orange).copy(shadow = androidx.compose.ui.graphics.Shadow(Hud.Orange.copy(alpha = 0.6f), blurRadius = 16f)))
         }
-        Spacer(Modifier.width(12.dp))
+        StatusMark(row.status, Modifier.padding(start = 2.dp, end = 10.dp))
         val code = row.classId != null
         Column(Modifier.weight(1f)) {
             Text(row.title, style = if (code) Hud.display(15.sp, Hud.Text) else Hud.words(17.sp, Hud.Text, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -429,6 +455,17 @@ internal fun HudWeek(state: HomeUiState, withMoney: Boolean = true) {
             }
         }
     }
+    // What is due by Saturday (spec §5): his tasks and coursework, each with where it came from.
+    if (state.weekDue.isNotEmpty()) {
+        HudLabel("DUE THIS WEEK", Hud.Violet, Modifier.padding(top = 20.dp))
+        state.weekDue.forEach { (day, title, source) ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(day, style = Hud.mono(12.sp, if (day == "TODAY") Hud.Orange else Hud.Muted), modifier = Modifier.width(56.dp))
+                Text(title, style = Hud.words(15.sp, Hud.Text), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(source, style = Hud.label(10.sp, Hud.Faint))
+            }
+        }
+    }
     // Sunday evening: the week gone, in one line and a few after it (WeeklyReview).
     state.week?.let { w ->
         HudRule(modifier = Modifier.padding(top = 16.dp))
@@ -601,6 +638,46 @@ internal fun Segmented(labels: List<String>, selected: Int, accent: Color, modif
             ) {
                 Text(label, style = Hud.mono(10.sp, if (on) accent else Hud.Faint, 2.sp))
             }
+        }
+    }
+}
+
+/**
+ * Where a thing stands, as a 10dp mark before it (spec §5): CONFIRMED a filled dot, PREDICTED a dashed ring, UNCONFIRMED
+ * a thin ring (its time passed and nothing says what happened, never "missed"), COMPLETED a tick. CANCELLED rows are
+ * struck through on their own; nothing known draws nothing.
+ */
+@Composable
+internal fun StatusMark(status: com.jarvis.app.ui.CommitStatus?, modifier: Modifier = Modifier) {
+    val label =
+        when (status) {
+            com.jarvis.app.ui.CommitStatus.CONFIRMED -> "confirmed"
+            com.jarvis.app.ui.CommitStatus.PREDICTED -> "predicted"
+            com.jarvis.app.ui.CommitStatus.UNCONFIRMED -> "not confirmed"
+            com.jarvis.app.ui.CommitStatus.COMPLETED -> "done"
+            com.jarvis.app.ui.CommitStatus.CANCELLED -> "cancelled"
+            null -> null
+        }
+    Canvas(modifier.size(10.dp).then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)) {
+        val r = size.minDimension / 2f
+        val c = Offset(size.width / 2f, size.height / 2f)
+        when (status) {
+            com.jarvis.app.ui.CommitStatus.CONFIRMED -> drawCircle(Hud.Orange, r * 0.8f, c)
+            com.jarvis.app.ui.CommitStatus.PREDICTED -> drawCircle(Hud.Muted, r * 0.8f, c, style = Stroke(1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 3f))))
+            com.jarvis.app.ui.CommitStatus.UNCONFIRMED -> drawCircle(Hud.Faint, r * 0.8f, c, style = Stroke(1f))
+            com.jarvis.app.ui.CommitStatus.COMPLETED -> {
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(size.width * 0.12f, size.height * 0.55f)
+                    lineTo(size.width * 0.42f, size.height * 0.85f)
+                    lineTo(size.width * 0.9f, size.height * 0.2f)
+                }
+                drawPath(p, Hud.Teal, style = Stroke(1.8f))
+            }
+            com.jarvis.app.ui.CommitStatus.CANCELLED -> {
+                drawLine(Hud.Disabled, Offset(0f, 0f), Offset(size.width, size.height), 1.5f)
+                drawLine(Hud.Disabled, Offset(size.width, 0f), Offset(0f, size.height), 1.5f)
+            }
+            null -> Unit
         }
     }
 }
