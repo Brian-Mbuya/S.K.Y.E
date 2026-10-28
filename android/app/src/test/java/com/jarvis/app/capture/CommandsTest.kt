@@ -80,4 +80,21 @@ class CommandsTest {
         assertEquals("Gmail", Commands.bestMatch("gmial", apps))
         assertNull(Commands.bestMatch("spotify", apps))
     }
+
+    /** 2026-10-28: the phone's settings, on his word only, typed, in range, through JSON unchanged. */
+    @Test
+    fun `brightness, screen timeout and do not disturb`() {
+        assertEquals(Command.Setting("brightness", 30), p("brightness 30%"))
+        assertEquals(Command.Setting("brightness", 80), p("Skye, set the brightness to 80"))
+        assertEquals(Command.Setting("timeout", 120), p("screen timeout 2 minutes"))
+        assertEquals(Command.Setting("timeout", 30), p("set screen timeout to 30 seconds"))
+        assertEquals(Command.Setting("dnd", 1), p("do not disturb on"))
+        assertEquals(Command.Setting("dnd", 0), p("turn off dnd"))
+        // Out of range or unclear is not a setting: it falls through, untouched.
+        assertEquals(Command.Capture("brightness 300"), p("brightness 300"))
+        assertEquals(Command.Capture("screen timeout 5 seconds"), p("screen timeout 5 seconds"))
+        assertEquals(Command.Capture("make it brighter"), p("make it brighter"))
+        for (c in listOf(Command.Setting("brightness", 30), Command.Setting("timeout", 600), Command.Setting("dnd", 1))) assertEquals(c, Commands.fromJson(Commands.toJson(c)))
+        assertNull(Commands.fromJson(Commands.toJson(Command.Setting("brightness", 101))))
+    }
 }

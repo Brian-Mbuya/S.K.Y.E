@@ -124,6 +124,21 @@ object CommandRunner {
                 val hands = hands() ?: return off()
                 if (hands.global(command.key)) done("Done.") else ToolResult(ToolResult.Status.FAILED, "The phone wouldn't do that.")
             }
+            is Command.Setting -> {
+                val what = com.jarvis.app.control.PhoneSettings.label(command.key, command.value)
+                when (val o = com.jarvis.app.control.PhoneSettings.apply(app, command.key, command.value)) {
+                    is com.jarvis.app.control.PhoneSettings.Outcome.Set -> {
+                        EventLog.record(container.database, EventType.SETTING_CHANGED, command.key, mapOf("before" to o.before, "after" to o.after, "via" to "him"), outcome = "set")
+                        done("Done — $what.")
+                    }
+                    is com.jarvis.app.control.PhoneSettings.Outcome.NeedsGrant ->
+                        ToolResult(ToolResult.Status.FAILED, "Skye needs “${o.what}” for that. Its page is open: turn it on for Skye, then say it again.")
+                    is com.jarvis.app.control.PhoneSettings.Outcome.DidNotTake -> {
+                        EventLog.record(container.database, EventType.SETTING_CHANGED, command.key, mapOf("asked" to o.asked, "read" to o.read, "via" to "him"), outcome = "did_not_take")
+                        ToolResult(ToolResult.Status.FAILED, "The phone didn't keep $what (it reads ${o.read ?: "nothing"}).")
+                    }
+                }
+            }
             is Command.Tap -> {
                 val hands = hands() ?: return off()
                 hands.tap(command.label)?.let { done("Pressed “$it”.") } ?: nothing("Nothing on the screen says “${command.label}”.")

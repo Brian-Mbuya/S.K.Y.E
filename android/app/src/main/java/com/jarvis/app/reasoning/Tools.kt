@@ -195,6 +195,13 @@ object JarvisTools : ToolRegistry {
                 listOf(ArgSpec("query", ArgType.TEXT, "what to look up", maxLength = 80)),
                 Tier.READ, confirm = false, audit = AUDIT,
             ),
+            // His phone's settings, on his word only (2026-10-28): brightness, screen timeout, Do Not Disturb. Each needs
+            // its Android grant (Modify system settings; Do Not Disturb access); without it the setting's page opens.
+            ToolSpec(
+                "setting", "Set one of the phone's settings he named: brightness (percent), timeout (seconds), dnd (1 on, 0 off).",
+                listOf(ArgSpec("key", ArgType.CHOICE, "which", choices = com.jarvis.app.capture.Commands.SETTING_KEYS), ArgSpec("value", ArgType.INT, "the value", range = 0..30 * 60)),
+                Tier.DEVICE, confirm = false, audit = AUDIT, idempotentOn = listOf("key", "value"), dedupeMs = 1_000L,
+            ),
             // His hands on the phone (2026-10-11, the Accessibility service he approved on 10-10).
             ToolSpec(
                 "phone", "Press one of the phone's own buttons: back, home, recents, notifications, quick settings, lock, screenshot.",
@@ -247,6 +254,7 @@ object JarvisTools : ToolRegistry {
             is Command.Navigate -> ToolCall("navigate", mapOf("place" to command.place))
             is Command.Media -> ToolCall("media", mapOf("key" to command.key))
             is Command.Phone -> ToolCall("phone", mapOf("key" to command.key))
+            is Command.Setting -> ToolCall("setting", mapOf("key" to command.key, "value" to command.value.toString()))
             is Command.Tap -> ToolCall("tap", mapOf("label" to command.label))
             is Command.Type -> ToolCall("type_text", mapOf("text" to command.text))
             is Command.Scroll -> ToolCall("scroll", mapOf("direction" to if (command.down) "down" else "up"))
@@ -270,6 +278,7 @@ object JarvisTools : ToolRegistry {
             "navigate" -> call.args["place"]?.let { Command.Navigate(it) }
             "media" -> call.args["key"]?.let { Command.Media(it) }
             "phone" -> call.args["key"]?.let { Command.Phone(it) }
+            "setting" -> call.args["key"]?.let { k -> call.args["value"]?.toIntOrNull()?.takeIf { com.jarvis.app.capture.Commands.settingValid(k, it) }?.let { Command.Setting(k, it) } }
             "tap" -> call.args["label"]?.let { Command.Tap(it) }
             "type_text" -> call.args["text"]?.let { Command.Type(it) }
             "scroll" -> call.args["direction"]?.let { Command.Scroll(it != "up") }
