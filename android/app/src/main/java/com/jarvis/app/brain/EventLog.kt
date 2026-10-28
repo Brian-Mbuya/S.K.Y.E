@@ -113,6 +113,8 @@ object EventType {
     const val BLOCK_JUDGED = "BlockJudged"
     /** One of the phone's settings, set on his word, with what it was and what it is now (PhoneSettings, 2026-10-28). */
     const val SETTING_CHANGED = "SettingChanged"
+    /** His answer to a recommendation on a Comms Line: snoozed or not useful (spec §8, rec_feedback). */
+    const val REC_FEEDBACK = "RecFeedback"
 }
 
 /**

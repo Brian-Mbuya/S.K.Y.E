@@ -222,6 +222,8 @@ data class HomeUiState(
     val money: MoneySummary? = null,
     /** MONEY's four weeks: his usual day, when and where it goes, and tips with their numbers (2026-10-28). */
     val moneyInsight: com.jarvis.app.sensors.MoneyInsight? = null,
+    /** Skye's recommendations, placed (spec §8): the critical ones for HOME, the rest per tab for its Comms Line. */
+    val recs: com.jarvis.app.brain.Recommendations.Placed? = null,
     /** The band line under each budget bar — the same words the notification used. */
     val moneyDayLine: String = "",
     val moneyWeekLine: String = "",
@@ -733,6 +735,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private suspend fun render(ctx: JarvisContext) {
         val now = ctx.now
         val commitments = Headlines.upcoming(ctx)
+        val insight = if (ctx.money == null) null else runCatching { com.jarvis.app.sensors.MoneyInsights.of(container.database.ledgerDao().since(now.toInstant().toEpochMilli() - com.jarvis.app.sensors.MoneyInsights.LOOKBACK_DAYS * 86_400_000L), now, ctx.budgets) }.getOrNull()
         // One status per thing on TODAY and tomorrow, from the resolver WEEK and every surface read (step 4, spec §5).
         val statuses = runCatching { com.jarvis.app.ui.Resolve.range(ctx, now.toLocalDate(), now.toLocalDate().plusDays(1), eventsToday).associate { it.id to it.status } }.getOrDefault(emptyMap())
         val statusRows = runCatching { container.database.syncStateDao().all() }.getOrDefault(emptyList())
@@ -781,7 +784,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 jarvisLine = Guidance.dayLine(ctx, eventsToday, decisions),
                 readLine = readLine(ctx),
                 money = ctx.money,
-                moneyInsight = if (ctx.money == null) null else runCatching { com.jarvis.app.sensors.MoneyInsights.of(container.database.ledgerDao().since(now.toInstant().toEpochMilli() - com.jarvis.app.sensors.MoneyInsights.LOOKBACK_DAYS * 86_400_000L), now, ctx.budgets) }.getOrNull(),
+                moneyInsight = insight,
+                recs = runCatching { com.jarvis.app.brain.Recommendations.place(com.jarvis.app.brain.Recommendations.of(ctx.interventions, insight, now.toInstant().toEpochMilli()), com.jarvis.app.brain.RecFeedback.hidden(container.appContext, now.toInstant().toEpochMilli()), now.toInstant().toEpochMilli()) }.getOrNull(),
                 moneyDayLine = ctx.money?.let { InterventionEngine.budgetLine("day", it.today) } ?: "",
                 moneyWeekLine = ctx.money?.let { InterventionEngine.budgetLine("week", it.week) } ?: "",
                 moneyRunwayLine = ctx.money?.runway?.let { com.jarvis.app.sensors.Money.runwayLine(it, now.toLocalDate()) } ?: "",
@@ -2044,6 +2048,25 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             )
             EventLog.record(container.database, EventType.TASK_CREATED, id, mapOf("edited" to true, "title" to name, "due" to due?.toString()))
             drainOutbox()
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /** A recommendation's answer (spec §8): its intervention's own action, then it leaves the line. */
+    fun recAct(rec: com.jarvis.app.brain.Recommendation, action: com.jarvis.app.brain.InterventionAction) {
+        val id = rec.interventionId ?: return
+        viewModelScope.launch {
+            runCatching { InterventionReceiver.respond(container.appContext as com.jarvis.app.JarvisApp, id, action.response) }
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /** Snooze (3 h) or "Not useful" (7 days, logged) on a recommendation. */
+    fun recHide(rec: com.jarvis.app.brain.Recommendation, notUseful: Boolean) {
+        val nowMs = System.currentTimeMillis()
+        if (notUseful) com.jarvis.app.brain.RecFeedback.notUseful(container.appContext, rec.id, nowMs) else com.jarvis.app.brain.RecFeedback.snooze(container.appContext, rec.id, nowMs)
+        viewModelScope.launch {
+            EventLog.record(container.database, EventType.REC_FEEDBACK, rec.id, mapOf("scope" to rec.scope.name, "action" to if (notUseful) "not_useful" else "snooze", "certainty" to rec.certainty.name), outcome = if (notUseful) "not_useful" else "snoozed", at = nowMs)
             readAndRender(ZonedDateTime.now())
         }
     }

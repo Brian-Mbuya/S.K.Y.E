@@ -100,6 +100,9 @@ fun HomePage(
     /** A task read off a message: kept as his, or not a task (2026-10-28). */
     onKeepTask: (com.jarvis.app.ui.Row) -> Unit = {},
     onNotTask: (com.jarvis.app.ui.Row) -> Unit = {},
+    /** A critical recommendation on HOME (spec §8): its action, or snooze / not useful. */
+    onRecAct: (com.jarvis.app.brain.Recommendation, InterventionAction) -> Unit = { _, _ -> },
+    onRecHide: (com.jarvis.app.brain.Recommendation, Boolean) -> Unit = { _, _ -> },
     /** Undo on a class that is off today (roadmap M2): its change id and its name. */
     onUndo: (Long, String) -> Unit = { _, _ -> },
     /** The brief's sheet: opened by itself (false), or "Got it" (true). */
@@ -134,7 +137,7 @@ fun HomePage(
                     }
                 }
             }
-            NeedsYou(state, waiting, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onBrief, onKeepTask, onNotTask)
+            NeedsYou(state, waiting, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onBrief, onKeepTask, onNotTask, onRecAct, onRecHide)
             Spacer(Modifier.weight(1f))
         }
         ForNow(suggestions, actions)
@@ -298,9 +301,11 @@ private fun NeedsYou(
     onBrief: (String, Boolean) -> Unit,
     onKeepTask: (com.jarvis.app.ui.Row) -> Unit,
     onNotTask: (com.jarvis.app.ui.Row) -> Unit,
+    onRecAct: (com.jarvis.app.brain.Recommendation, InterventionAction) -> Unit,
+    onRecHide: (com.jarvis.app.brain.Recommendation, Boolean) -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val entries = briefEntry(state, onBrief) + needEntries(state, waiting, context, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onKeepTask, onNotTask)
+    val entries = recEntries(state, onRecAct, onRecHide) + briefEntry(state, onBrief) + needEntries(state, waiting, context, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onKeepTask, onNotTask)
     var open by remember { mutableStateOf<String?>(null) }
     var all by remember { mutableStateOf(false) }
     // The brief pops up by itself, once (2026-10-22: "find a way to show it like the need you pop up").
@@ -345,6 +350,30 @@ private fun NeedsYou(
         com.jarvis.app.ui.NeedsYouSheet(list) { all = false }
     }
 }
+
+/**
+ * Critical recommendations from the tabs (spec §8): at most two, on HOME's NEEDS YOU, each saying FROM TASKS / MONEY /
+ * BODY and how sure. An item here has left its tab's Comms Line.
+ */
+private fun recEntries(
+    state: HomeUiState,
+    onRecAct: (com.jarvis.app.brain.Recommendation, InterventionAction) -> Unit,
+    onRecHide: (com.jarvis.app.brain.Recommendation, Boolean) -> Unit,
+): List<com.jarvis.app.ui.NeedEntry> =
+    // An intervention already on HOME as an alert is not said twice.
+    state.recs?.home.orEmpty().filter { r -> state.alerts.none { it.id == r.interventionId } }.map { r ->
+        val answers = r.actions.map { com.jarvis.app.ui.NeedAction(it.name, it.label, primary = it == r.actions.last()) } + com.jarvis.app.ui.NeedAction("snooze", "Snooze") + com.jarvis.app.ui.NeedAction("not", "Not useful")
+        com.jarvis.app.ui.NeedEntry(
+            com.jarvis.app.ui.NeedsYouItem.of(r.id, com.jarvis.app.ui.NeedsYouItem.Kind.ALERT, r.title, r.why, body = r.evidence.joinToString(" · "), actions = answers, priority = 3, source = "FROM ${r.scope.name} · ${r.certainty.name}"),
+            onAction = { id ->
+                when (id) {
+                    "snooze" -> onRecHide(r, false)
+                    "not" -> onRecHide(r, true)
+                    else -> runCatching { InterventionAction.valueOf(id) }.getOrNull()?.let { onRecAct(r, it) }
+                }
+            },
+        )
+    }
 
 /** The morning or weekly brief as NEEDS YOU's first item: its words in full in the sheet, and "Got it". */
 private fun briefEntry(state: HomeUiState, onBrief: (String, Boolean) -> Unit): List<com.jarvis.app.ui.NeedEntry> {
