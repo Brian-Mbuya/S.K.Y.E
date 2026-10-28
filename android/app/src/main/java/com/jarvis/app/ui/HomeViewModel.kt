@@ -1650,16 +1650,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     val unit = row.classUnit
                     val date = row.classDate
                     if (unit != null && date != null) {
-                        val rowId =
-                            db.scheduleChangeDao().put(
-                                com.jarvis.app.data.local.ScheduleChangeRow(
-                                    unit = unit, kind = com.jarvis.app.brain.ScheduleChange.Kind.CANCELLED.name, date = date, time = null, venue = null,
-                                    source = "You", excerpt = "You're not going.", confidence = 1.0, status = com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED,
-                                    createdAt = nowMs, decidedAt = nowMs,
-                                ),
-                            )
-                        com.jarvis.app.brain.ClassChangeIntake.settle(db, rowId, nowMs)
-                        EventLog.record(db, EventType.SCHEDULE_CHANGE, "change:$rowId", mapOf("unit" to unit, "kind" to "CANCELLED", "date" to date, "via" to "him", "why" to "skipping"), outcome = "accepted", at = nowMs)
+                        com.jarvis.app.brain.crossOff(db, unit, date, nowMs)
                     }
                 }
                 ClassWord.HERE -> {
