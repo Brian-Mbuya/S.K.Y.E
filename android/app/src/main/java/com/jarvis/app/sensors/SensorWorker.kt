@@ -126,17 +126,24 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         container.ticks.value = nowMs
         Log.i(TAG, "tick done: ${decision.action} · ${ctx.state} · ${ctx.interventions.joinToString { "${it.type}:${it.status}" }.ifBlank { "no interventions" }}")
         tellDell(container, ctx, nowMs, policy.episodes)
-        // The news on the lecturers' strike, every two hours when online: a class heads-up says it (NewsBook).
-        runCatching { com.jarvis.app.ai.NewsBook.refreshStrike(applicationContext, nowMs) }
-        // Three weeks of where he went and what he did there, read again every six hours: what Skye learns, and the
-        // gaps it asks him about (Learner).
-        runCatching { com.jarvis.app.brain.Learner.refresh(applicationContext, container.database, ctx.slots, zoned) }
-        // Message lines the Dell missed while it was off, read now it is back (the Dell reads messages first).
-        runCatching { com.jarvis.app.brain.MessageIntake.dellCatchUp(app, nowMs).takeIf { it > 0 }?.let { Log.i(TAG, "dell catch-up: $it line(s)") } }
-        // Each finished day queued for the P4 in the outbox, and what it has read fetched into Room (Nightly, Brief v2 M1).
-        runCatching { com.jarvis.app.ai.Nightly.run(app, zoned, ctx.slots) }
-        // The morning's news, picked by what his chats talk about: once a morning, kept for the day (NewsBrief).
-        runCatching { com.jarvis.app.ai.NewsBrief.refresh(applicationContext, container.messages, zoned) }
+        // Skye's own workload for the phone's state (PerfMode, 2026-10-28): hot, low on battery or in his hands, the
+        // optional work below waits for a later tick. Alarms, reminders, his writes and the self-check above never wait.
+        val mode = perfMode(ctx)
+        if (mode.allows(com.jarvis.app.brain.PerfMode.Work.DEFERRABLE)) {
+            // The news on the lecturers' strike, every two hours when online: a class heads-up says it (NewsBook).
+            runCatching { com.jarvis.app.ai.NewsBook.refreshStrike(applicationContext, nowMs) }
+            // Three weeks of where he went and what he did there, read again every six hours: what Skye learns, and the
+            // gaps it asks him about (Learner).
+            runCatching { com.jarvis.app.brain.Learner.refresh(applicationContext, container.database, ctx.slots, zoned) }
+            // Message lines the Dell missed while it was off, read now it is back (the Dell reads messages first).
+            runCatching { com.jarvis.app.brain.MessageIntake.dellCatchUp(app, nowMs).takeIf { it > 0 }?.let { Log.i(TAG, "dell catch-up: $it line(s)") } }
+            // Each finished day queued for the P4 in the outbox, and what it has read fetched into Room (Nightly, Brief v2 M1).
+            runCatching { com.jarvis.app.ai.Nightly.run(app, zoned, ctx.slots) }
+            // The morning's news, picked by what his chats talk about: once a morning, kept for the day (NewsBrief).
+            runCatching { com.jarvis.app.ai.NewsBrief.refresh(applicationContext, container.messages, zoned) }
+        } else {
+            Log.i(TAG, "optional work waits: $mode")
+        }
         // Fences round the places an errand waits on, so a short stop there still wakes the brain.
         runCatching {
             val errands = container.database.errandDao().open().filter { it.doneAt == null }
@@ -162,6 +169,12 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             )
         }
         return Result.success()
+    }
+
+    /** This tick's [com.jarvis.app.brain.PerfMode], from the context and the phone's thermal status. */
+    private fun perfMode(ctx: com.jarvis.app.brain.JarvisContext): com.jarvis.app.brain.PerfMode {
+        val thermal = if (android.os.Build.VERSION.SDK_INT >= 29) runCatching { (applicationContext.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).currentThermalStatus }.getOrNull() else null
+        return com.jarvis.app.brain.PerfMode.of(ctx.battery?.pct, ctx.battery?.charging == true, thermal, ctx.screenOn == true, ctx.attention.value)
     }
 
     /** What he told Jarvis about his week (2026-09-28), added once to the routine he keeps. */

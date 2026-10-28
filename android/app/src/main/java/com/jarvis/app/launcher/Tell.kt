@@ -96,6 +96,7 @@ data class TellLine(val kind: String, val detail: String) {
                 is Command.Navigate -> TellLine("DIRECTIONS", c.place)
                 is Command.Media -> TellLine("MUSIC", c.key)
                 is Command.Phone -> TellLine("PHONE", c.key.replace('_', ' '))
+                is Command.Setting -> TellLine("SETTING", com.jarvis.app.control.PhoneSettings.label(c.key, c.value))
                 is Command.Tap -> TellLine("TAP", "“${c.label}”")
                 is Command.Type -> TellLine("TYPE", "“${c.text}”")
                 is Command.Scroll -> TellLine("SCROLL", if (c.down) "down" else "up")

@@ -111,6 +111,8 @@ object EventType {
     const val OUTBOX_DROPPED = "OutboxDropped"
     /** A recurring block judged against what was observed, once, when its day was done (§5.5). */
     const val BLOCK_JUDGED = "BlockJudged"
+    /** One of the phone's settings, set on his word, with what it was and what it is now (PhoneSettings, 2026-10-28). */
+    const val SETTING_CHANGED = "SettingChanged"
 }
 
 /**
