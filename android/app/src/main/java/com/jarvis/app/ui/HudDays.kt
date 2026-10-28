@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -558,28 +559,73 @@ internal fun HudMoney(state: HomeUiState) {
         Text("No M-Pesa messages read yet. Skye reads them as they arrive.", style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(top = 16.dp))
         return
     }
-    Money(m, state.moneyRunwayLine, label = "THIS WEEK")
-    val i = state.moneyInsight ?: return
-    fun kes(x: Double) = com.jarvis.app.sensors.MoneyInsights.kes(x)
+    // Two views of one tab (spec §6): what he is spending now, and what Skye has learned and he could keep.
+    var habits by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    Segmented(listOf("SPENDING", "HABITS + SAVING"), if (habits) 1 else 0, Hud.Violet, Modifier.padding(top = 12.dp)) { habits = it == 1 }
+    if (habits) MoneyHabits(state) else MoneySpending(state, m)
+}
 
-    // The last seven days, one bar each; a day over his daily budget in red.
+/** SPENDING: the balance, its source and age; the week against its budget and where it ends; the last seven days. */
+@Composable
+private fun MoneySpending(state: HomeUiState, m: com.jarvis.app.sensors.MoneySummary) {
+    fun kes(x: Double) = com.jarvis.app.sensors.MoneyInsights.kes(x)
+    Money(m, state.moneyRunwayLine, label = "THIS WEEK")
+    m.position.balanceAt?.let { at ->
+        val t = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
+        Text("Balance from M-Pesa's message · " + t.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH) + " " + hm(t), style = Hud.mono(11.sp, Hud.Faint), modifier = Modifier.padding(top = 6.dp))
+    }
+    // Where the week ends at this pace, once a quarter of it has gone by.
+    if (m.week.budgetKes > 0 && m.week.elapsed >= 0.25) {
+        val end = m.week.projectedKes
+        Text(
+            "At this pace the week ends near KSh ${kes(end)}" + if (end > m.week.budgetKes) ", ${kes(end - m.week.budgetKes)} over." else ", within budget.",
+            style = Hud.words(14.sp, if (end > m.week.budgetKes) Hud.RedText else Hud.Muted),
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
+    val i = state.moneyInsight ?: return
+    // The last seven days, one bar each, a dashed line at his daily budget; a day over it in red.
     Column(Modifier.padding(top = 22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HudLabel("LAST 7 DAYS", Hud.Violet)
-        val most = i.days.maxOf { it.kes }.coerceAtLeast(1.0)
-        Row(Modifier.fillMaxWidth().height(72.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
-            i.days.forEach { d ->
-                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
-                    val over = d.kes > m.today.budgetKes && m.today.budgetKes > 0
-                    Box(Modifier.fillMaxWidth().height((56 * (d.kes / most)).coerceAtLeast(2.0).dp).clip(RoundedCornerShape(2.dp)).background(if (over) Hud.Red else if (d.today) Hud.Violet else Hud.Violet.copy(alpha = 0.45f)))
-                    Text(d.label.uppercase(), style = Hud.mono(10.sp, if (d.today) Hud.Text else Hud.Faint), modifier = Modifier.padding(top = 4.dp))
+        val budget = m.today.budgetKes
+        val most = maxOf(i.days.maxOf { it.kes }, budget).coerceAtLeast(1.0)
+        Box(Modifier.fillMaxWidth().height(72.dp)) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                i.days.forEach { d ->
+                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
+                        val over = d.kes > budget && budget > 0
+                        Box(Modifier.fillMaxWidth().height((56 * (d.kes / most)).coerceAtLeast(2.0).dp).clip(RoundedCornerShape(2.dp)).background(if (over) Hud.Red else if (d.today) Hud.Violet else Hud.Violet.copy(alpha = 0.45f)))
+                        Text(d.label.uppercase(), style = Hud.mono(10.sp, if (d.today) Hud.Text else Hud.Faint), modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+            }
+            if (budget > 0) {
+                Canvas(Modifier.fillMaxWidth().height(56.dp)) {
+                    val y = size.height * (1f - (budget / most).toFloat())
+                    drawLine(Hud.Muted, Offset(0f, y), Offset(size.width, y), 1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
                 }
             }
         }
-        if (i.sampleDays >= 5) {
-            Text("Your usual day: KSh ${kes(i.low)}–${kes(i.high)} · middle ${kes(i.median)}", style = Hud.words(14.sp, Hud.Muted))
-        }
+        if (budget > 0) Text("Dashed line: your daily budget, KSh ${kes(budget)}", style = Hud.mono(10.sp, Hud.Faint))
+        if (i.sampleDays >= 5) Text("Your usual day: KSh ${kes(i.low)}–${kes(i.high)} · middle ${kes(i.median)}", style = Hud.words(14.sp, Hud.Muted))
     }
+}
 
+/**
+ * HABITS + SAVING: when and where it goes (four weeks), what Skye noticed with how sure it is, and a first saving buffer.
+ * Each block stays hidden until there is enough data (spec §6). Nothing here is invented: every number is his ledger's.
+ */
+@Composable
+private fun MoneyHabits(state: HomeUiState) {
+    fun kes(x: Double) = com.jarvis.app.sensors.MoneyInsights.kes(x)
+    val i = state.moneyInsight
+    if (i == null) {
+        Text("Not enough M-Pesa messages yet to see your habits.", style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(top = 16.dp))
+        return
+    }
+    // How sure Skye is: two weeks of days is a habit; less is still learning.
+    val sure = i.sampleDays >= 14
+    Text(if (sure) "From ${i.sampleDays} days of your M-Pesa messages." else "Still learning: ${i.sampleDays} days of M-Pesa messages so far.", style = Hud.mono(11.sp, Hud.Faint), modifier = Modifier.padding(top = 14.dp))
     // When it goes: four parts of the day, each with its share of four weeks.
     Column(Modifier.padding(top = 22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth()) {
@@ -622,6 +668,14 @@ internal fun HudMoney(state: HomeUiState) {
                     Text(t, style = Hud.words(14.sp, Hud.Text), modifier = Modifier.padding(start = 10.dp))
                 }
             }
+        }
+    }
+    // Saving (spec §6): no goal of his yet, so a first buffer is suggested, from his own usual week, never invented.
+    if (i.sampleDays >= 7 && i.median > 0) {
+        Column(Modifier.padding(top = 22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            HudLabel("SAVING", Hud.Violet)
+            Text("No saving goal yet. A first buffer: one usual week, about KSh ${kes(i.median * 7)}.", style = Hud.words(14.sp, Hud.Text))
+            Text("Your middle day is KSh ${kes(i.median)}; a week of it covers a bad week without Fuliza.", style = Hud.words(13.sp, Hud.Muted))
         }
     }
 }
