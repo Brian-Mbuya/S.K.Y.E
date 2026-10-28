@@ -218,9 +218,19 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         // Only a line that may be about himself waits for the model (2026-10-27, Brian: "tried adding a task after I woke up
         // then nothing happened" — "buy bread tomorrow" sat on "Thinking…" for 12 s while Gemma loaded on the CPU, and 20 s
         // on the build he had). An order to himself is saved at once; "I won't go to class till Sunday" still gets read.
-        val needsModel = com.jarvis.app.ai.BarMind.aboutHimself(text)
+        // Since 2026-10-28 (Brian: "make the input bar the gemma model"), Gemma reads every line the rules can't take at a
+        // glance into what he asked for (ai/BarPlan): several alarms, a reminder and a task in one line, a note, a question.
+        // Each act is checked against his words before it is done; anything unbacked goes to the rules as before.
+        val needsModel = !com.jarvis.app.ai.BarPlan.simple(text)
         if (needsModel && container.brainModel.present) _state.value = CaptureUiState(asked = text, thinking = true)
-        val read = if (!needsModel) null else withContext(Dispatchers.IO) { com.jarvis.app.ai.BarMind.read(container.brainModel, text) }
+        val plan = if (!needsModel) null else withContext(Dispatchers.IO) { com.jarvis.app.ai.BarPlan.read(container.brainModel, text)?.let { com.jarvis.app.ai.BarPlan.vouch(text, it) } }
+        val single = plan?.singleOrNull()?.kind
+        val read = if (single in setOf("skip_classes", "note", "question")) (if (single == "note") "note" else single) else null
+        if (plan != null && read == null && plan.none { it.kind in setOf("skip_classes", "question") }) {
+            val said = withContext(Dispatchers.IO) { runCatching { acts(plan, text, context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
+            _state.value = CaptureUiState(saved = said)
+            return
+        }
         if (read == null && container.brainModel.present) _state.value = CaptureUiState()
         when (read) {
             "skip_classes" -> {
@@ -351,6 +361,43 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         com.jarvis.app.brain.EventLog.record(db, com.jarvis.app.brain.EventType.TASK_SKIPPED, target.id, mapOf("why" to "deleted"), outcome = "deleted")
         drain()
         return "Deleted — ${target.title}"
+    }
+
+    /**
+     * What Gemma read from a line, done ([com.jarvis.app.ai.BarPlan], 2026-10-28): each alarm in the Clock app, each reminder
+     * and event armed on the phone, each task on his list, each note kept. Its day is the one his words name, else the next
+     * time that clock comes round. Said back as one line, so he sees every act.
+     */
+    private suspend fun acts(plan: List<com.jarvis.app.ai.BarPlan.Checked>, text: String, context: Context): String {
+        val now = ZonedDateTime.now(zone)
+        val base = com.jarvis.app.brain.DayReference.baseFor(text, dayRef())
+        val done = mutableListOf<String>()
+        for (a in plan) {
+            val date = com.jarvis.app.ai.dateOf(a.day, base)
+            when (a.kind) {
+                "alarm" -> {
+                    val at = com.jarvis.app.ai.BarPlan.at(a.time!!, date, now)
+                    val inClock = wakeAlarm(context, "Wake up", at)
+                    done += "alarm ${whenLabel(at, now)}" + if (inClock) "" else " (Skye rings it)"
+                }
+                "reminder", "event" -> {
+                    val at = com.jarvis.app.ai.BarPlan.at(a.time!!, date, now)
+                    LocalReminders.add(container, context, a.title, at)
+                    done += "${a.title} ${whenLabel(at, now)}"
+                }
+                "task" -> {
+                    val c = Capture(CaptureKind.TASK, a.title, a.title, null, null, date, a.time, null)
+                    save(c, context)
+                    done += "task ${a.title}" + (date?.let { " · " + whenLabel(it.atTime(a.time ?: LocalTime.of(9, 0)).atZone(zone), now) } ?: "")
+                }
+                "note" -> {
+                    container.notebook.remember(a.title)
+                    done += "noted ${a.title}"
+                }
+            }
+        }
+        if (plan.any { it.kind == "reminder" || it.kind == "event" }) ReminderSyncWorker.enqueue(context.applicationContext)
+        return "Done — " + done.joinToString(" · ")
     }
 
     private suspend fun wakeAlarm(context: Context, title: String, at: ZonedDateTime): Boolean {
