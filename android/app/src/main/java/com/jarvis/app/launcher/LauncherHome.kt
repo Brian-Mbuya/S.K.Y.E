@@ -86,21 +86,13 @@ import kotlinx.coroutines.launch
 /** Home pressed: how many times so far, and whether he was already home (then it goes back to HOME). */
 data class HomePress(val count: Int = 0, val alreadyHome: Boolean = false)
 
-// Four tabs (Brian's spec, step 2, 2026-10-27): BODY ‹ HOME › TASKS (Today | Week) ›› MONEY, a tab strip on top.
+// Four pages (Brian's spec, 2026-10-27): BODY ‹ HOME › TASKS (Today | Week) ›› MONEY. No tab strip (2026-10-28, Brian:
+// "remove the nav tab up there, i know what goes where").
 // Before: INBOX ‹‹ BODY ‹ HOME › TODAY ›› WEEK (2026-10-08).
 // No INBOX page (2026-10-14, Brian: "ignore the inbox tab since its easier to just open tabs"): people waiting are
 // cards in HOME's NEEDS YOU stack that open the chat.
 private val PAGES = listOf(com.jarvis.app.ui.JarvisPage.BODY, null, com.jarvis.app.ui.JarvisPage.TASKS, com.jarvis.app.ui.JarvisPage.MONEY)
 private const val HOME_PAGE = 1
-
-// The strip's labels and colours, page for page: Home and Tasks orange, Money violet, Body teal.
-internal val TABS =
-    listOf(
-        Tab("BODY", com.jarvis.app.ui.Hud.Teal),
-        Tab("HOME", com.jarvis.app.ui.Hud.Orange),
-        Tab("TASKS", com.jarvis.app.ui.Hud.Orange),
-        Tab("MONEY", com.jarvis.app.ui.Hud.Violet),
-    )
 private const val JARVIS_PAGE = 2
 private val HOME_PAGES = PAGES.size
 
@@ -435,8 +427,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                 scaleY = 1f - 0.05f * p
             },
         ) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-            HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+            HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { page ->
                 val side = PAGES[page]
                 if (side != null) {
                     Box(Modifier.fillMaxSize().safeTop(own = 18.dp).nestedScroll(drawerScroll)) {
@@ -469,6 +460,8 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                         onEditRow = { focus.editing = it },
                         onOpenPerson = { homeVm.openChat(it) },
                         onPersonDone = { homeVm.inboxDone(it) },
+                        onKeepTask = { homeVm.keepTask(it) },
+                        onNotTask = { homeVm.notATask(it) },
                         onUndo = { id, title -> homeVm.undoChange(id, title) },
                         onBrief = { id, read -> if (read) homeVm.briefRead(id) else homeVm.briefPopped(id) },
                         onOpenSettings = onOpenSettings,
@@ -490,8 +483,6 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                                 },
                     )
                 }
-            }
-            TabStrip(TABS, pager, onTap = { scope.launch { pager.animateScrollToPage(it) } })
             }
             HomeBottom(
                 dockApps, actions, onSearch = { openDrawer(search = true) }, modifier = homeDrag,

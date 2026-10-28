@@ -15,23 +15,44 @@ object NotGoing {
     private val WEEKDAYS = DayOfWeek.entries.associateBy { it.name.lowercase(Locale.ROOT) } + DayOfWeek.entries.associateBy { it.name.lowercase(Locale.ROOT).take(3) }
 
     /**
-     * The days a line the model read as "I won't attend class" covers, today first: an exact field, read by rules ("until
-     * Sunday", "this week", "tomorrow"); today alone when it names none.
+     * The days a "no classes" line covers: an exact field, read by rules. "until Sunday", "by Sun", "this week" run from
+     * today; "tomorrow" is tomorrow alone and "on Friday" Friday alone (2026-10-28, Brian: "told skye no classes tomorrow
+     * yet they aren't crossed off" — tomorrow had also taken today's classes with it); today when it names none.
      */
     fun days(text: String, today: LocalDate): ClosedRange<LocalDate> {
         val rest = text.lowercase(Locale.ROOT)
-        val end =
+        val span = Regex("""\b(?:until|till|til|by|through|before)\b""").containsMatchIn(rest)
+        Regex("""\b(?:this|the)\s+week\b|\bwiki hii\b""").find(rest)?.let { return today..today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)) }
+        val day =
             when {
                 Regex("""\btomorrow\b|\bkesho\b""").containsMatchIn(rest) -> today.plusDays(1)
-                Regex("""\b(?:this|the)\s+week\b|\bwiki hii\b""").containsMatchIn(rest) -> today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
                 else ->
-                    Regex("""\b(?:until|till|til|by|through|to|before)?\s*(?:next\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun)\b""").find(rest)?.let { d ->
+                    Regex("""\b(?:next\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun)\b""").find(rest)?.let { d ->
                         val day = today.with(TemporalAdjusters.nextOrSame(WEEKDAYS.getValue(d.groupValues[1])))
                         if (Regex("""\b(?:until|till|til|before)\b""").containsMatchIn(rest) && day.dayOfWeek == DayOfWeek.MONDAY && day != today) day.minusDays(1) else day
-                    } ?: today
+                    } ?: return today..today
             }
-        return today..maxOf(today, end)
+        return if (span) today..maxOf(today, day) else day..day
     }
+
+    /**
+     * A line that plainly says his classes are off, read without the model (2026-10-28: Gemma gave no label in time and
+     * "no classes tomorrow" was saved as a task). Only the unmistakable shapes; a unit named is a class change, not this.
+     */
+    fun plainly(text: String): Boolean {
+        val t = text.trim().lowercase(Locale.ROOT)
+        if (t.endsWith("?") || Regex("""\b[a-z]{3,4}\s?\d{3}\b|\b\d{3}\b""").containsMatchIn(t)) return false
+        return PLAIN.containsMatchIn(t)
+    }
+
+    private val PLAIN =
+        Regex(
+            """^(?:i have |i've got |there(?:'s| is| are) )?no (?:more )?(?:class|classes|lectures?|lecs?)\b""" +
+                """|^(?:skip|cancel|drop) (?:all )?(?:my |the )?(?:class|classes|lectures?)\b""" +
+                """|^(?:i'?m |i am )?not (?:going|attending) (?:to )?(?:any )?(?:class|classes|lectures?)\b""" +
+                """|^i (?:won'?t|will not) (?:go to|attend|be in|be going to) (?:any )?(?:class|classes|lectures?)\b""" +
+                """|^hakuna (?:masomo|class|lec)""",
+        )
 
     /** His classes in [days], as (class id, unit, date): the timetable with the changes he has, events left out. */
     fun classes(days: ClosedRange<LocalDate>, slots: List<com.jarvis.app.data.local.CachedSlot>, changes: List<com.jarvis.app.data.local.ScheduleChangeRow>): List<Triple<String, String, LocalDate>> {

@@ -97,6 +97,9 @@ fun HomePage(
     /** Someone waiting on him: open their chat, or done with them (redesign v2: no INBOX page). */
     onOpenPerson: (com.jarvis.app.ui.Person) -> Unit = {},
     onPersonDone: (com.jarvis.app.ui.Person) -> Unit = {},
+    /** A task read off a message: kept as his, or not a task (2026-10-28). */
+    onKeepTask: (com.jarvis.app.ui.Row) -> Unit = {},
+    onNotTask: (com.jarvis.app.ui.Row) -> Unit = {},
     /** Undo on a class that is off today (roadmap M2): its change id and its name. */
     onUndo: (Long, String) -> Unit = { _, _ -> },
     /** The brief's sheet: opened by itself (false), or "Got it" (true). */
@@ -131,7 +134,7 @@ fun HomePage(
                     }
                 }
             }
-            NeedsYou(state, waiting, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onBrief)
+            NeedsYou(state, waiting, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onBrief, onKeepTask, onNotTask)
             Spacer(Modifier.weight(1f))
         }
         ForNow(suggestions, actions)
@@ -293,9 +296,11 @@ private fun NeedsYou(
     onOpenPerson: (com.jarvis.app.ui.Person) -> Unit,
     onPersonDone: (com.jarvis.app.ui.Person) -> Unit,
     onBrief: (String, Boolean) -> Unit,
+    onKeepTask: (com.jarvis.app.ui.Row) -> Unit,
+    onNotTask: (com.jarvis.app.ui.Row) -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val entries = briefEntry(state, onBrief) + needEntries(state, waiting, context, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone)
+    val entries = briefEntry(state, onBrief) + needEntries(state, waiting, context, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onKeepTask, onNotTask)
     var open by remember { mutableStateOf<String?>(null) }
     var all by remember { mutableStateOf(false) }
     // The brief pops up by itself, once (2026-10-22: "find a way to show it like the need you pop up").
@@ -374,6 +379,8 @@ private fun needEntries(
     onJarvis: (Boolean) -> Unit,
     onOpenPerson: (com.jarvis.app.ui.Person) -> Unit,
     onPersonDone: (com.jarvis.app.ui.Person) -> Unit,
+    onKeepTask: (com.jarvis.app.ui.Row) -> Unit,
+    onNotTask: (com.jarvis.app.ui.Row) -> Unit,
 ): List<com.jarvis.app.ui.NeedEntry> {
     val items = com.jarvis.app.ui.NeedsYouItem
     val out = mutableListOf<com.jarvis.app.ui.NeedEntry>()
@@ -387,6 +394,17 @@ private fun needEntries(
             com.jarvis.app.ui.NeedEntry(
                 items.of("alert:${a.id}", com.jarvis.app.ui.NeedsYouItem.Kind.ALERT, a.title, a.detail, body = a.why.takeIf { it.isNotEmpty() }?.let { "Why: " + it.joinToString("; ") }, actions = answers, priority = if (a.pressing) 3 else 2, source = if (a.warn || a.pressing) "SKYE · NOW" else "SKYE"),
                 onAction = { id -> if (id == "OK") onDismissAlert(a) else runCatching { InterventionAction.valueOf(id) }.getOrNull()?.let { onAlert(a, it) } },
+            )
+    }
+    // Tasks Skye read off a message, until he keeps them (2026-10-28, Brian: "stuff that REALLY need my input should be
+    // displayed on the screen and not somewhere hidden" — "See Peggy" sat at the bottom of TODAY's To do).
+    state.today.filter { it.taskId != null && it.origin != null && (it.taskId ?: it.id) !in state.keptTasks }.forEach { r ->
+        val who = r.origin.orEmpty().substringBefore('\n')
+        val due = listOf(r.time, r.pill).filter { it.isNotBlank() }.joinToString(" · ")
+        out +=
+            com.jarvis.app.ui.NeedEntry(
+                items.of("task:${r.taskId}", com.jarvis.app.ui.NeedsYouItem.Kind.QUESTION, r.title, listOf(due, who).filter { it.isNotBlank() }.joinToString(" · "), body = r.origin, actions = listOf(com.jarvis.app.ui.NeedAction("not", "Not a task"), com.jarvis.app.ui.NeedAction("keep", "Keep", primary = true)), priority = 2, source = "FROM A MESSAGE"),
+                onAction = { id -> if (id == "keep") onKeepTask(r) else onNotTask(r) },
             )
     }
     state.question?.let { q ->
