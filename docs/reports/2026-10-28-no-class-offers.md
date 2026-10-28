@@ -24,5 +24,5 @@ revision after it. Now both would be offers under the day, there to take or igno
 
 - 971 JVM tests, 0 failures. New `NoClassDayTest` (Robolectric, his Wednesday with the default routine): with the
   classes, a gym or revision block is in the day; with all three crossed off, neither is.
-- Build 0.2.local.527 staged on the Dell. The phone is out with him and installs it on its next charge with the screen
+- Build 0.2.local.528 staged on the Dell. The phone is out with him and installs it on its next charge with the screen
   off. Owed on his phone: a no-class day shows the gym and revision only as offers.
