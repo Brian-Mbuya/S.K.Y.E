@@ -67,3 +67,21 @@ object NotGoing {
         return out
     }
 }
+
+/**
+ * His "not going" written as the class being off that day: an accepted CANCELLED change from him, settled, so it is
+ * crossed off on TODAY with Undo, gone from HOME's NEXT, and no "leave by" (2026-10-27). One place for a Skip from a
+ * class's card and from "no classes tomorrow" in the bar (2026-10-28: the bar's Skip was a skip only, not crossed off).
+ */
+suspend fun crossOff(db: com.jarvis.app.data.local.JarvisDatabase, unit: String, date: String, nowMs: Long) {
+    val rowId =
+        db.scheduleChangeDao().put(
+            com.jarvis.app.data.local.ScheduleChangeRow(
+                unit = unit, kind = ScheduleChange.Kind.CANCELLED.name, date = date, time = null, venue = null,
+                source = "You", excerpt = "You're not going.", confidence = 1.0, status = com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED,
+                createdAt = nowMs, decidedAt = nowMs,
+            ),
+        )
+    ClassChangeIntake.settle(db, rowId, nowMs)
+    EventLog.record(db, EventType.SCHEDULE_CHANGE, "change:$rowId", mapOf("unit" to unit, "kind" to "CANCELLED", "date" to date, "via" to "him", "why" to "skipping"), outcome = "accepted", at = nowMs)
+}

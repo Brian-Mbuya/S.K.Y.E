@@ -22,4 +22,11 @@ class DeleteReminderTest {
         assertNull(Edits.parse("delete all my reminders", today))
         assertEquals(false, Edits.parse("cancel my 6am alarm", today) is Edits.Edit.DeleteReminder)
     }
+
+    /** 2026-10-28: "delete no classes" went to the message reader and came back as two class cancellations. */
+    @Test
+    fun `delete with any name is an edit, never read as a message`() {
+        assertEquals(Edits.Edit.DeleteReminder("no classes"), Edits.parse("delete no classes", today))
+        assertEquals(Edits.Edit.DeleteReminder("buy milk"), Edits.parse("remove buy milk", today))
+    }
 }

@@ -423,7 +423,12 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 val until = spanLabel(e.from, e.to, now.toLocalDate())
                 if (classes.isEmpty()) return "No classes $until — nothing to skip."
                 val app = context.applicationContext as com.jarvis.app.JarvisApp
-                classes.forEach { (id, _, _) -> com.jarvis.app.notifications.InterventionReceiver.respond(app, id, com.jarvis.app.brain.InterventionAction.SKIP.response) }
+                val nowMs = System.currentTimeMillis()
+                classes.forEach { (id, unit, d) ->
+                    com.jarvis.app.notifications.InterventionReceiver.respond(app, id, com.jarvis.app.brain.InterventionAction.SKIP.response)
+                    com.jarvis.app.brain.crossOff(db, unit, d.toString(), nowMs)
+                }
+                com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
                 "Skipping ${classes.size} class${if (classes.size == 1) "" else "es"} $until: " + classes.joinToString(", ") { (_, unit, d) -> "$unit ${d.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }}" } + ". Skye won't send you to them."
             }
             is Edits.Edit.ClassOn -> {

@@ -129,6 +129,7 @@ object Edits {
     private val DELETE_REMINDER = Regex("""^\s*(?:delete|remove|drop|cancel|clear)\s+(?:that|the|this|my)?\s*(.+?)\s+reminder\s*[.!]?$""")
     private val DELETE_REMINDER_LEAD = Regex("""^\s*(?:delete|remove|drop|cancel|clear)\s+(?:that|the|this|my)?\s*reminder\s+(?:for\s+|about\s+|called\s+)?(.+?)\s*[.!]?$""")
     private val DELETE_TASK_TAIL = Regex("""^\s*(?:delete|remove|drop)\s+(.+?)\s+(?:task|from my tasks|off my list)\s*$""")
+    private val DELETE_ANY = Regex("""^\s*(?:delete|remove)\s+(?:that|the|this|my)?\s*(.+?)\s*[.!]?$""")
     private val MOVE = Regex("""^\s*(?:move|push|shift|change|reschedule|postpone)\s+(.+?)\s+to\s+(.+?)\s*$""")
     private val NOISE = Regex("""\b(that|the|this|my|reminder|reminders|alarm|alarms|one)\b""")
     // "not today gym", as the command menu shows it (2026-10-13: it was saved as a task called "not walk").
@@ -154,6 +155,9 @@ object Edits {
         DELETE_TASK.find(low)?.let { return Edit.DeleteTask(it.groupValues[1].trim()) }
         (DELETE_REMINDER.find(low) ?: DELETE_REMINDER_LEAD.find(low))?.let { return Edit.DeleteReminder(it.groupValues[1].trim()) }
         DELETE_TASK_TAIL.find(low)?.let { return Edit.DeleteTask(NOISE.replace(it.groupValues[1], " ").trim()) }
+        // "delete no classes", "remove buy milk": a reminder of that name, else the task (2026-10-28: "delete no classes"
+        // went to the message reader and came back as two class cancellations).
+        DELETE_ANY.find(low)?.let { return Edit.DeleteReminder(it.groupValues[1].trim()) }
         NOT_TODAY.find(low)?.let { m ->
             val word = (1..5).map { m.groupValues[it] }.firstOrNull { it.isNotBlank() }
             if (word == null) return Edit.NotToday(null)
