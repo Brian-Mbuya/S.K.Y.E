@@ -462,6 +462,8 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                         onPersonDone = { homeVm.inboxDone(it) },
                         onKeepTask = { homeVm.keepTask(it) },
                         onNotTask = { homeVm.notATask(it) },
+                        onRecAct = { r, a -> homeVm.recAct(r, a) },
+                        onRecHide = { r, notUseful -> homeVm.recHide(r, notUseful) },
                         onUndo = { id, title -> homeVm.undoChange(id, title) },
                         onBrief = { id, read -> if (read) homeVm.briefRead(id) else homeVm.briefPopped(id) },
                         onOpenSettings = onOpenSettings,

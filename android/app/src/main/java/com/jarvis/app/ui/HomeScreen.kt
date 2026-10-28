@@ -372,6 +372,8 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 undo = { id, title -> vm.undoChange(id, title) },
                 confirmDue = { row, date -> vm.setCourseworkDue(row, date) },
                 brief = { open -> vm.todayBrief(open) },
+                recAct = { r, a -> vm.recAct(r, a) },
+                recHide = { r, notUseful -> vm.recHide(r, notUseful) },
             ),
         page = page,
     )
@@ -413,6 +415,9 @@ class HomeActions(
     val confirmDue: (Row, java.time.LocalDate) -> Unit = { _, _ -> },
     /** TODAY's "Today's brief" line: open it (true) or fold it (false). */
     val brief: (Boolean) -> Unit = {},
+    /** A recommendation answered with its own action, or snoozed / "Not useful" (spec §8). */
+    val recAct: (com.jarvis.app.brain.Recommendation, InterventionAction) -> Unit = { _, _ -> },
+    val recHide: (com.jarvis.app.brain.Recommendation, Boolean) -> Unit = { _, _ -> },
 )
 
 /** The home screen as a picture of [state]: no view model, no services — the same UI the launcher shows. */
@@ -1578,6 +1583,10 @@ private fun LauncherPage(state: HomeUiState, systems: List<SystemItem>, actions:
     // The redesign's pages: in the launcher they stand in his frame (redesign v2), so nothing is painted under them;
     // in the app, on the canvas's own dark ground.
     val hud = page != JarvisPage.ALL
+    // The tab's Comms Line (spec §8): its recommendations by score, those on HOME counted as "1↑".
+    val scope = when (page) { JarvisPage.BODY -> com.jarvis.app.brain.RecScope.BODY; JarvisPage.MONEY -> com.jarvis.app.brain.RecScope.MONEY; JarvisPage.TASKS, JarvisPage.TODAY, JarvisPage.WEEK -> com.jarvis.app.brain.RecScope.TASKS; else -> null }
+    val line = scope?.let { state.recs?.tabs?.get(it) }.orEmpty()
+    val up = scope?.let { state.recs?.promoted?.get(it) } ?: 0
     Box(Modifier.fillMaxSize().background(if (translucent) Color.Transparent else if (hud) Hud.Ground else JarvisColors.Background)) {
         // In the frame (roadmap M2): clear of its side rails, fading out where the page scrolls under the dock.
         Column(Modifier.fillMaxSize().then(if (hud) Modifier.fadeBottom() else Modifier).verticalScroll(rememberScrollState()).padding(horizontal = if (hud) SafeArea.Side else 18.dp)) {
@@ -1590,8 +1599,10 @@ private fun LauncherPage(state: HomeUiState, systems: List<SystemItem>, actions:
                 JarvisPage.MONEY -> HudMoney(state)
                 JarvisPage.ALL -> Unit
             }
-            Spacer(Modifier.height(28.dp))
+            // Room above the Comms Line, so it never covers the page (spec §8).
+            Spacer(Modifier.height(if (line.isNotEmpty()) 28.dp + 44.dp else 28.dp))
         }
+        if (line.isNotEmpty() && scope != null) CommsLine(line, up, scope, actions, Modifier.align(Alignment.BottomCenter).padding(horizontal = SafeArea.Side))
         // In the launcher the one shared toast shows over the dock (redesign v2); a page draws none of its own.
         if (!translucent) state.toast?.let { message ->
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) {
