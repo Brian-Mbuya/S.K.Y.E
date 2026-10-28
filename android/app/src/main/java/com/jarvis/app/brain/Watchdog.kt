@@ -3,7 +3,7 @@ package com.jarvis.app.brain
 import com.jarvis.app.data.local.EventRow
 
 /** A part of Jarvis the watchdog keeps an eye on. */
-enum class HealthCheck { WORKER, WATCH_LINK, SYNC, REMINDER_ALARMS, NOTIFICATIONS, EXACT_ALARMS, LOCATION, USAGE_ACCESS, HOME, STORAGE, DATABASE, HEALTH_SYNC, UPDATES, TAILSCALE, STEPS }
+enum class HealthCheck { WORKER, WATCH_LINK, SYNC, REMINDER_ALARMS, NOTIFICATIONS, EXACT_ALARMS, LOCATION, USAGE_ACCESS, HOME, STORAGE, DATABASE, HEALTH_SYNC, UPDATES, TAILSCALE, STEPS, BACKGROUND }
 
 /** What the watchdog can do about a problem on its own. NONE means only he can fix it. */
 enum class RecoveryAction { RESCHEDULE_WORKER, RELINK_WATCH, DRAIN_OUTBOX, REARM_REMINDERS, FREE_CACHE, RECHECK_UPDATES, NONE }
@@ -58,6 +58,17 @@ data class HealthFacts(
     val overTailnet: Boolean = false,
     val internetUp: Boolean? = null,
     val vpnUp: Boolean? = null,
+    /**
+     * Probes that threw this run, named by the gatherer (2026-10-28, ChatGPT's review): a failed read of the heartbeat,
+     * the outbox, free space, the database check or the watch's state used to fall back to a value that looked fine.
+     */
+    val unreadable: Set<HealthCheck> = emptySet(),
+    /** How many runs in a row each check has been unknown, from [com.jarvis.app.sensors.HealthRecord], this run left out. */
+    val unknownStreak: Map<HealthCheck, Int> = emptyMap(),
+    /** Skye is exempt from battery optimisation (null: could not be read). */
+    val batteryExempt: Boolean? = null,
+    /** Android's standby bucket for Skye ([android.app.usage.UsageStatsManager] STANDBY_BUCKET_*), null when unread. */
+    val standbyBucket: Int? = null,
 ) {
     /**
      * The checks that could not be read this run (2026-10-27: a check that threw used to read as healthy, and a recovery
@@ -71,6 +82,8 @@ data class HealthFacts(
                 if (locationOn == null) add(HealthCheck.LOCATION)
                 if (usageAccess == null) add(HealthCheck.USAGE_ACCESS)
                 if (isHome == null) add(HealthCheck.HOME)
+                if (stepsAllowed == null) add(HealthCheck.STEPS)
+                addAll(unreadable)
             }
 }
 
@@ -149,22 +162,57 @@ object Watchdog {
     /** Checks whose failure after every try is as likely absence as a fault: never escalated. */
     val QUIET_WHEN_EXHAUSTED = setOf(HealthCheck.WATCH_LINK)
 
+    /** Unknown this many runs in a row, and not being able to look is itself a finding. */
+    const val UNKNOWN_RUNS = 3
+
+    /** Android's restricted and rare standby buckets ([android.app.usage.UsageStatsManager]). */
+    private const val BUCKET_RARE = 40
+    private const val BUCKET_RESTRICTED = 45
+
+    /**
+     * Why the worker stops, as far as the phone can tell (2026-10-28): rescheduling a worker that Android or HiOS keeps
+     * stopping fixes the symptom, so the cause goes with the finding. A vendor power manager has no public API on HiOS:
+     * that cause is only ever "likely", never claimed.
+     */
+    fun workerCause(f: HealthFacts): String =
+        when {
+            f.batteryExempt == false -> "battery optimisation is on for Skye"
+            f.standbyBucket == BUCKET_RESTRICTED -> "Android has put Skye in its restricted group"
+            f.standbyBucket == BUCKET_RARE -> "Android runs Skye rarely (its rare group)"
+            f.batteryExempt == true -> "Skye is exempt from battery optimisation, so the phone's own power manager is the likely cause (unconfirmed)"
+            else -> "cause unconfirmed"
+        }
+
     fun examine(f: HealthFacts): List<Finding> {
         val out = mutableListOf<Finding>()
-        f.lastTickAt?.let { last ->
+        val unknown = f.unknown
+        if (HealthCheck.WORKER !in unknown) f.lastTickAt?.let { last ->
             val gap = f.nowMs - last
-            if (gap > WORKER_LATE_MS) out += Finding(HealthCheck.WORKER, "no background tick for ${minutes(gap)}", RecoveryAction.RESCHEDULE_WORKER)
+            if (gap > WORKER_LATE_MS) {
+                out += Finding(HealthCheck.WORKER, "no background tick for ${minutes(gap)} — ${workerCause(f)}", RecoveryAction.RESCHEDULE_WORKER)
+                // The cause he can fix, said as its own item: rescheduling alone would only meet it again.
+                if (f.batteryExempt == false) out += Finding(HealthCheck.BACKGROUND, "battery optimisation is on for Skye — set Skye's battery use to Unrestricted so its checks keep running", RecoveryAction.NONE)
+            }
         }
+        // A check that could not be read for several runs: not being able to look is the problem (never "healthy").
+        for ((check, runs) in f.unknownStreak) {
+            if (check in unknown && runs + 1 >= UNKNOWN_RUNS) out += Finding(check, "Skye couldn't check this the last ${runs + 1} times", RecoveryAction.NONE)
+        }
+        return out + examineKnown(f, unknown)
+    }
+
+    private fun examineKnown(f: HealthFacts, unknown: Set<HealthCheck>): List<Finding> {
+        val out = mutableListOf<Finding>()
         // A dial in the last few minutes is a link being made (2026-09-29: at every start the watchdog
         // "relinked" 0.2 s after the first dial, tearing it down, and the phone held three GATT links).
         val dialling = f.watchDialledAt != null && f.nowMs - f.watchDialledAt in 0 until WATCH_DOWN_MS
-        if (f.watchChosen && f.bluetoothOn && !f.watchLinked && !dialling) {
+        if (HealthCheck.WATCH_LINK !in unknown && f.watchChosen && f.bluetoothOn && !f.watchLinked && !dialling) {
             val since = f.watchLinkLostAt ?: f.watchLastSeenAt
             if (since == null || f.nowMs - since > WATCH_DOWN_MS) {
                 out += Finding(HealthCheck.WATCH_LINK, since?.let { "watch link down for ${minutes(f.nowMs - it)}" } ?: "watch never linked", RecoveryAction.RELINK_WATCH)
             }
         }
-        if (f.outboxPending > 0 && f.outboxOldestAt != null && f.nowMs - f.outboxOldestAt > OUTBOX_STUCK_MS) {
+        if (HealthCheck.SYNC !in unknown && f.outboxPending > 0 && f.outboxOldestAt != null && f.nowMs - f.outboxOldestAt > OUTBOX_STUCK_MS) {
             val dell = f.lastSyncSuccessAt?.let { "the Dell last answered ${minutes(f.nowMs - it)} ago" } ?: "the Dell has not answered yet"
             out += Finding(HealthCheck.SYNC, "${f.outboxPending} writes queued for ${minutes(f.nowMs - f.outboxOldestAt)} — $dell", RecoveryAction.DRAIN_OUTBOX)
         }
@@ -189,11 +237,11 @@ object Watchdog {
             out += Finding(HealthCheck.HOME, "Skye stopped being the home screen", RecoveryAction.NONE)
         }
         // The ground: space to write, and a database that takes the writes.
-        if (f.freeBytes != null && f.freeBytes < LOW_STORAGE_BYTES) {
+        if (HealthCheck.STORAGE !in unknown && f.freeBytes != null && f.freeBytes < LOW_STORAGE_BYTES) {
             out += Finding(HealthCheck.STORAGE, "storage nearly full: ${f.freeBytes / (1024 * 1024)} MB free — records may stop saving", RecoveryAction.FREE_CACHE)
         }
         val damaged = f.dbCheck?.takeIf { it != "ok" }
-        if (damaged != null || f.dbWriteFailures >= DB_FAILURES) {
+        if (HealthCheck.DATABASE !in unknown && (damaged != null || f.dbWriteFailures >= DB_FAILURES)) {
             out +=
                 Finding(
                     HealthCheck.DATABASE,
