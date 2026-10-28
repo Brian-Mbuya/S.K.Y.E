@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -140,7 +141,14 @@ internal fun HudBody(state: HomeUiState, actions: HomeActions) {
     HudTitle("BODY", Hud.Teal, Hud.TealLine, right = if (b.watchLinked) listOfNotNull("WATCH LINKED", synced?.let { "SYNCED $it" }).joinToString(" · ") else "WATCH NOT LINKED")
     // Last night.
     Column(Modifier.padding(top = 18.dp)) {
-        HudLabel("LAST NIGHT", Hud.Teal)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            HudLabel("LAST NIGHT", Hud.Teal, modifier = Modifier.weight(1f))
+            when {
+                b.sleepFrom == null -> DataTag(Known.MISSING)
+                b.sleepSource == "phone" -> DataTag(Known.ESTIMATED, "PHONE")
+                else -> DataTag(Known.MEASURED, "WATCH")
+            }
+        }
         if (b.sleepFrom != null && b.sleepTo != null) {
             Text(b.sleepVerdict.ifBlank { "Last night" }, style = Hud.words(24.sp, Hud.Text, FontWeight.SemiBold), modifier = Modifier.padding(top = 6.dp))
             Row(Modifier.padding(top = 4.dp)) {
@@ -166,7 +174,7 @@ internal fun HudBody(state: HomeUiState, actions: HomeActions) {
     Column(Modifier.padding(top = 16.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             HudLabel("PULSE", Hud.Teal, modifier = Modifier.weight(1f))
-            if (b.heartAge.isNotBlank()) Text("WATCH · ${b.heartAge.uppercase()}", style = Hud.mono(11.sp))
+            if (b.heartRate == null) DataTag(Known.MISSING) else DataTag(Known.MEASURED, listOf("WATCH", b.heartAge.uppercase()).filter { it.isNotBlank() }.joinToString(" · "))
         }
         if (b.heartRate == null) {
             // No reading today: said so, with the last there was (the UI brief §4b), never an old number as "now".
@@ -205,7 +213,10 @@ internal fun HudBody(state: HomeUiState, actions: HomeActions) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            HudLabel("STEPS")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HudLabel("STEPS", modifier = Modifier.padding(end = 8.dp))
+                if (b.steps != null && b.steps > 0) DataTag(Known.MEASURED, if ((b.watchSteps ?: 0) == 0) "PHONE" else "WATCH + PHONE") else DataTag(Known.MISSING)
+            }
             if (b.steps != null && b.steps > 0) {
                 Text("%,d".format(b.steps), style = Hud.display(22.sp, Hud.Text), modifier = Modifier.padding(top = 2.dp))
                 // The watch counted nothing today: the number is the phone's alone, and says so (the canvas).
@@ -269,12 +280,40 @@ private fun Meter(f: Float, tint: androidx.compose.ui.graphics.Color) {
  */
 internal fun pulseWords(now: Int?, sitting: Int?, minutes: Long? = 0): String {
     if (now == null) return "no reading yet"
-    val whenSaid = when { minutes == null || minutes < 10 -> "now"; minutes < 60 -> "${minutes}m ago"; else -> "${minutes / 60}h ago" }
+    // "now" only within 10 minutes (spec §7); an age it cannot tell is not "now".
+    val whenSaid = when { minutes == null -> "last reading"; minutes < 10 -> "now"; minutes < 60 -> "${minutes}m ago"; else -> "${minutes / 60}h ago" }
     return when {
         sitting == null -> whenSaid
         now >= sitting + 30 -> "$whenSaid · well above sitting"
         now >= sitting + 12 -> "$whenSaid · above sitting"
         now <= sitting - 12 -> "$whenSaid · below sitting"
         else -> "$whenSaid · normal for sitting"
+    }
+}
+
+/** How a BODY value is known (spec §7): measured by a sensor, estimated from something else, or missing. */
+internal enum class Known { MEASURED, ESTIMATED, MISSING }
+
+/**
+ * The tag beside a BODY value: MEASURED solid, ESTIMATED dashed, MISSING an outline, with where it came from and how old
+ * ([detail], "WATCH · 2 MIN AGO"). Small, in the tab's teal, so the screen keeps its look.
+ */
+@Composable
+internal fun DataTag(known: Known, detail: String = "") {
+    val tint = if (known == Known.MISSING) Hud.Faint else Hud.Teal
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.height(18.dp).then(
+                when (known) {
+                    Known.MEASURED -> Modifier.background(Hud.Teal.copy(alpha = 0.18f), RoundedCornerShape(3.dp)).border(1.dp, Hud.Teal, RoundedCornerShape(3.dp))
+                    Known.ESTIMATED -> Modifier.drawBehind {
+                        drawRoundRect(Hud.Teal, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5f, 4f))), cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+                    }
+                    Known.MISSING -> Modifier.border(1.dp, Hud.Line, RoundedCornerShape(3.dp))
+                },
+            ).padding(horizontal = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text(known.name, style = Hud.mono(9.sp, tint, 1.sp)) }
+        if (detail.isNotBlank()) Text("  $detail", style = Hud.mono(10.sp, Hud.Faint))
     }
 }
