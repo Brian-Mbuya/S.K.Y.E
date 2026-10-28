@@ -199,6 +199,8 @@ data class HomeUiState(
     val newPlace: NewPlace? = null,
     /** What is left of today, in order, then every pending task. */
     val today: List<Row> = emptyList(),
+    /** Tasks read off a message he has kept: no longer asked about on HOME (2026-10-28). */
+    val keptTasks: Set<String> = emptySet(),
     /** "Missed COSC 434 — it started at 13:00." The outcome, once there is one. */
     val todayNote: String = "",
     /** Tomorrow's classes, reminders, deadlines, gym and revision. */
@@ -214,6 +216,8 @@ data class HomeUiState(
     val readLine: String = "",
     /** The position and the pace, from the ledger on the phone. */
     val money: MoneySummary? = null,
+    /** MONEY's four weeks: his usual day, when and where it goes, and tips with their numbers (2026-10-28). */
+    val moneyInsight: com.jarvis.app.sensors.MoneyInsight? = null,
     /** The band line under each budget bar — the same words the notification used. */
     val moneyDayLine: String = "",
     val moneyWeekLine: String = "",
@@ -743,6 +747,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 alerts = buildAlerts(ctx),
                 newPlace = candidate?.let { NewPlace(it.ssid, (it.lastSeenAt - it.firstSeenAt) / 60_000L, it.lat != null) },
                 today = withSources(todayRows(ctx, commitments)),
+                keptTasks = com.jarvis.app.notifications.KeptTasks.ids(container.appContext),
                 coursework = withSources(courseworkRows(ctx)),
                 courseworkLine = com.jarvis.app.brain.CourseworkBook.homeLine(ctx.coursework, now.toLocalDateTime()).orEmpty(),
                 hereLabel = if (ctx.place == null) com.jarvis.app.places.PlaceNamer.lastHere(container.appContext).orEmpty() else "",
@@ -766,6 +771,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 jarvisLine = Guidance.dayLine(ctx, eventsToday, decisions),
                 readLine = readLine(ctx),
                 money = ctx.money,
+                moneyInsight = if (ctx.money == null) null else runCatching { com.jarvis.app.sensors.MoneyInsights.of(container.database.ledgerDao().since(now.toInstant().toEpochMilli() - com.jarvis.app.sensors.MoneyInsights.LOOKBACK_DAYS * 86_400_000L), now, ctx.budgets) }.getOrNull(),
                 moneyDayLine = ctx.money?.let { InterventionEngine.budgetLine("day", it.today) } ?: "",
                 moneyWeekLine = ctx.money?.let { InterventionEngine.budgetLine("week", it.week) } ?: "",
                 moneyRunwayLine = ctx.money?.runway?.let { com.jarvis.app.sensors.Money.runwayLine(it, now.toLocalDate()) } ?: "",
@@ -2008,6 +2014,13 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             drainOutbox()
             readAndRender(ZonedDateTime.now())
         }
+    }
+
+    /** A task a message made, kept as his (2026-10-28): it leaves NEEDS YOU and stays on his list. */
+    fun keepTask(row: Row) {
+        val id = row.taskId ?: row.id
+        com.jarvis.app.notifications.KeptTasks.keep(container.appContext, id)
+        _state.value = _state.value.copy(keptTasks = _state.value.keptTasks + id, toast = "Kept — ${row.title}.")
     }
 
     /** A task gone for good, here and on the Dell. */

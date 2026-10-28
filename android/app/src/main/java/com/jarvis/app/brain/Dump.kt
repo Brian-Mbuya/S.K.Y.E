@@ -29,7 +29,7 @@ object Dump {
         val ctx = runCatching { c.context.build(now) }.getOrElse { out.println("context failed: $it"); return }
 
         section("NOW")
-        out.println("  state ${ctx.state} · place ${ctx.place} since ${ctx.placeAt?.let { t(it) }} · up ${ctx.upNow} · wake ${ctx.wake} · bed ${ctx.bedtime}")
+        out.println("  state ${ctx.state} · place ${ctx.place} since ${ctx.placeAt?.let { t(it) }} · up ${ctx.upNow} · wake ${ctx.wake} · bed ${ctx.bedtime} · usual wake ${ctx.plan.usualWake} (late ${ctx.plan.lateWake})")
         out.println("  assessment sleep=${ctx.assessment.sleep.value} movement=${ctx.assessment.movement.value} activity=${ctx.assessment.activity.value} attention=${ctx.attention.value}")
         out.println("  fix ${ctx.fix?.let { "±${it.accuracyM} m ${it.provider} ${(nowMs - it.atMillis) / 60_000L} min old" }} · wifi ${ctx.wifi} · battery ${ctx.battery?.pct}% charging ${ctx.battery?.charging}")
         ctx.situation?.let { out.println("  situation occupiedBy=${it.occupiedBy} commitment=${it.commitment?.name} still=${it.stillThere}") }

@@ -508,13 +508,85 @@ internal fun HudTasks(state: HomeUiState, actions: HomeActions) {
     if (week) HudWeek(state, withMoney = false) else HudToday(state, actions)
 }
 
-/** MONEY (step 2): WEEK's money card, moved as it was; its own views come in step 5. */
+/**
+ * MONEY (2026-10-28, Brian: "where are the spending range, time, hour, tips for better spending"): what is on M-Pesa and
+ * the week against its budget, then his last seven days, his usual day, when and where it goes, and tips that each name
+ * their number ([com.jarvis.app.sensors.MoneyInsights]). Red only for over.
+ */
 @Composable
 internal fun HudMoney(state: HomeUiState) {
     HudTitle("MONEY", Hud.Violet, Hud.VioletLine)
     val m = state.money
-    if (m != null) Money(m, state.moneyRunwayLine, label = "THIS WEEK")
-    else Text("No M-Pesa messages read yet. Skye reads them as they arrive.", style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(top = 16.dp))
+    if (m == null) {
+        Text("No M-Pesa messages read yet. Skye reads them as they arrive.", style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(top = 16.dp))
+        return
+    }
+    Money(m, state.moneyRunwayLine, label = "THIS WEEK")
+    val i = state.moneyInsight ?: return
+    fun kes(x: Double) = com.jarvis.app.sensors.MoneyInsights.kes(x)
+
+    // The last seven days, one bar each; a day over his daily budget in red.
+    Column(Modifier.padding(top = 22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        HudLabel("LAST 7 DAYS", Hud.Violet)
+        val most = i.days.maxOf { it.kes }.coerceAtLeast(1.0)
+        Row(Modifier.fillMaxWidth().height(72.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+            i.days.forEach { d ->
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
+                    val over = d.kes > m.today.budgetKes && m.today.budgetKes > 0
+                    Box(Modifier.fillMaxWidth().height((56 * (d.kes / most)).coerceAtLeast(2.0).dp).clip(RoundedCornerShape(2.dp)).background(if (over) Hud.Red else if (d.today) Hud.Violet else Hud.Violet.copy(alpha = 0.45f)))
+                    Text(d.label.uppercase(), style = Hud.mono(10.sp, if (d.today) Hud.Text else Hud.Faint), modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+        if (i.sampleDays >= 5) {
+            Text("Your usual day: KSh ${kes(i.low)}–${kes(i.high)} · middle ${kes(i.median)}", style = Hud.words(14.sp, Hud.Muted))
+        }
+    }
+
+    // When it goes: four parts of the day, each with its share of four weeks.
+    Column(Modifier.padding(top = 22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth()) {
+            HudLabel("WHEN YOU SPEND", Hud.Violet)
+            Spacer(Modifier.weight(1f))
+            i.peakHour?.let { Text("PEAK %02d:00".format(it), style = Hud.mono(11.sp, Hud.Muted)) }
+        }
+        i.bands.forEach { b ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(b.name, style = Hud.words(14.sp, Hud.Text), modifier = Modifier.width(92.dp))
+                Box(Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF1E1813))) {
+                    if (b.share > 0) Box(Modifier.fillMaxWidth(b.share.toFloat().coerceIn(0.02f, 1f)).fillMaxHeight().background(Hud.Violet))
+                }
+                Text("${(b.share * 100).toInt()}%", style = Hud.mono(12.sp, Hud.Muted), modifier = Modifier.width(44.dp).padding(start = 8.dp))
+            }
+        }
+    }
+
+    // Where it goes.
+    if (i.top.isNotEmpty()) {
+        Column(Modifier.padding(top = 22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            HudLabel("WHERE IT GOES · 4 WEEKS", Hud.Violet)
+            i.top.forEach { (who, v) ->
+                Row(Modifier.fillMaxWidth()) {
+                    Text(who, style = Hud.words(14.sp, Hud.Text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text("KSh ${kes(v)}", style = Hud.mono(12.sp, Hud.Muted))
+                }
+            }
+            if (i.feesKes > 0) Text("Fees KSh ${kes(i.feesKes)}", style = Hud.words(13.sp, Hud.Faint))
+        }
+    }
+
+    // Tips, each with its number.
+    if (i.tips.isNotEmpty()) {
+        Column(Modifier.padding(top = 22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            HudLabel("TIPS", Hud.Violet)
+            i.tips.forEach { t ->
+                Row {
+                    Box(Modifier.padding(top = 7.dp).size(5.dp).background(Hud.Violet))
+                    Text(t, style = Hud.words(14.sp, Hud.Text), modifier = Modifier.padding(start = 10.dp))
+                }
+            }
+        }
+    }
 }
 
 /** A 36dp two-or-three-way switch inside a tab, the active part underlined in the tab's accent. */

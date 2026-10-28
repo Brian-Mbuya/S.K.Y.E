@@ -147,10 +147,7 @@ class RedesignScreensTest {
             androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.jarvis.app.R.drawable.skye_frame), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
             androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = com.jarvis.app.ui.SafeArea.FRAME_DIM)))
         Column(Modifier.fillMaxSize()) {
-            androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
-                Column(Modifier.fillMaxSize().safeTop(own = 18.dp)) { content() }
-                com.jarvis.app.launcher.TabStrip(com.jarvis.app.launcher.TABS, androidx.compose.foundation.pager.rememberPagerState(initialPage = page) { 4 }, onTap = {})
-            }
+            Column(Modifier.weight(1f).safeTop(own = 18.dp)) { content() }
             HomeBottom(dock = dock, actions = actions, onSearch = {})
         }
         }

@@ -112,6 +112,17 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     /** Days the model read as "I won't attend class" and he has not said yes to yet (2026-10-20). */
     private var pendingSkip: ClosedRange<java.time.LocalDate>? = null
 
+    /** "today", "tomorrow", "on Fri 30 Oct", or "until Sun 1 Nov" for a run of days. */
+    private fun spanLabel(from: java.time.LocalDate, to: java.time.LocalDate, today: java.time.LocalDate): String {
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
+        return when {
+            from != to -> "until " + to.format(fmt)
+            to == today -> "today"
+            to == today.plusDays(1) -> "tomorrow"
+            else -> "on " + to.format(fmt)
+        }
+    }
+
     private suspend fun commitLine(context: Context, text: String, capture: com.jarvis.app.capture.Capture?) {
         // His yes to "Skip your classes until …?": each class gets his Skip, as from its card.
         pendingSkip?.let { days ->
@@ -155,6 +166,14 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         // What he means, read before anything is saved (2026-10-11, Bar): a greeting, a look-up for
         // Jarvis, where he is, a repeat, his alarm clock — never a task called "hello".
         val ref = dayRef()
+        // "No classes tomorrow", "skip my classes this week": his word, done at once with no model (2026-10-28: Gemma gave
+        // no label in time and the line was saved as a task). Each class gets his Skip, so it is crossed off with Undo.
+        if (com.jarvis.app.brain.NotGoing.plainly(text)) {
+            val days = com.jarvis.app.brain.NotGoing.days(text, com.jarvis.app.brain.DayReference.baseFor(text, ref))
+            val said = withContext(Dispatchers.IO) { runCatching { edit(Edits.Edit.SkipClasses(days.start, days.endInclusive), context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
+            _state.value = CaptureUiState(saved = said)
+            return
+        }
         Bar.read(text, com.jarvis.app.brain.DayReference.baseFor(text, ref))?.let { intent ->
             when (intent) {
                 is Bar.Intent.Hello -> ask(text)
@@ -206,9 +225,9 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         when (read) {
             "skip_classes" -> {
                 val today = ZonedDateTime.now(zone).toLocalDate()
-                val days = com.jarvis.app.brain.NotGoing.days(text, today)
+                val days = com.jarvis.app.brain.NotGoing.days(text, com.jarvis.app.brain.DayReference.baseFor(text, ref))
                 val classes = withContext(Dispatchers.IO) { container.context.build(ZonedDateTime.now(zone)).let { com.jarvis.app.brain.NotGoing.classes(days, it.slots, it.changes) } }
-                val until = if (days.endInclusive == today) "today" else "until " + days.endInclusive.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH))
+                val until = spanLabel(days.start, days.endInclusive, today)
                 if (classes.isEmpty()) {
                     _state.value = CaptureUiState(asked = text, answer = "You have no classes $until, so there's nothing to skip.")
                 } else {
@@ -401,7 +420,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             is Edits.Edit.SkipClasses -> {
                 val ctx = container.context.build(now)
                 val classes = com.jarvis.app.brain.NotGoing.classes(e.from..e.to, ctx.slots, ctx.changes)
-                val until = if (e.to == e.from) "today" else "until " + e.to.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH))
+                val until = spanLabel(e.from, e.to, now.toLocalDate())
                 if (classes.isEmpty()) return "No classes $until — nothing to skip."
                 val app = context.applicationContext as com.jarvis.app.JarvisApp
                 classes.forEach { (id, _, _) -> com.jarvis.app.notifications.InterventionReceiver.respond(app, id, com.jarvis.app.brain.InterventionAction.SKIP.response) }
