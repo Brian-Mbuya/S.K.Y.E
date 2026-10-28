@@ -6,6 +6,7 @@ import androidx.core.app.NotificationManagerCompat
 import com.jarvis.app.brain.EventLog
 import com.jarvis.app.brain.EventType
 import com.jarvis.app.brain.HealStep
+import com.jarvis.app.brain.HealthCheck
 import com.jarvis.app.brain.HealthFacts
 import com.jarvis.app.brain.RecoveryAction
 import com.jarvis.app.brain.Watchdog
@@ -38,22 +39,30 @@ object SelfHealing {
     }
 
     private suspend fun runOnce(context: Context, container: AppContainer, trigger: String) {
+        val previous = HealthRecord.read(context)
+        val attempts = mutableMapOf<String, String>()
         runCatching {
             val db = container.database
             val now = System.currentTimeMillis()
-            val facts = gather(context, container, now)
+            val facts = gather(context, container, now).copy(unknownStreak = previous?.streak().orEmpty())
             val findings = Watchdog.examine(facts)
+            val unknown = facts.unknown
+            // Written before the event log is touched: a database that throws below still leaves this run on record.
+            HealthRecord.write(context, HealthRecord(now, trigger, ok = true, findings = findings.associate { it.check.name to it.problem }, unknownStreak = HealthRecord.nextStreak(facts.unknownStreak, unknown)))
             val log = LOG_TYPES.flatMap { db.eventDao().ofType(it, now - 24L * 60 * 60_000L) }
-            for (v in Watchdog.verify(log, findings, now, facts.unknown)) {
+            for (v in Watchdog.verify(log, findings, now, unknown)) {
                 EventLog.record(db, if (v.fixed) EventType.RECOVERY_VERIFIED else EventType.RECOVERY_FAILED, v.action.name, mapOf("check" to v.check.name, "attemptAt" to v.attemptAt, "trigger" to trigger), at = now)
             }
             for (check in Watchdog.cleared(log, findings, now)) {
+                // Cleared only when it was looked at: an unreadable check is not a problem gone.
+                if (check in unknown) continue
                 EventLog.record(db, EventType.RECOVERY_CLEARED, check.name, mapOf("check" to check.name, "trigger" to trigger), at = now)
             }
             for (step in Watchdog.plan(findings, log, now)) {
                 when (step) {
                     is HealStep.Attempt -> {
                         val done = runCatching { execute(step.finding.action, context, container, trigger) }
+                        attempts[step.finding.action.name] = if (done.isSuccess) "done" else done.exceptionOrNull()?.message ?: "failed"
                         Log.i(TAG, "${step.finding.action} (try ${step.attempt}): ${step.finding.problem} → ${if (done.isSuccess) "done" else done.exceptionOrNull()?.message}")
                         EventLog.record(
                             db, EventType.RECOVERY_ATTEMPTED, step.finding.action.name,
@@ -68,20 +77,41 @@ object SelfHealing {
                     is HealStep.Hold -> Unit
                 }
             }
-        }.onFailure { Log.w(TAG, "watchdog run failed", it) }
+            if (attempts.isNotEmpty()) HealthRecord.read(context)?.let { HealthRecord.write(context, it.copy(attempts = attempts)) }
+        }.onFailure {
+            Log.w(TAG, "watchdog run failed", it)
+            // The failure itself is on record, outside the database that may be what failed.
+            val now = System.currentTimeMillis()
+            HealthRecord.write(
+                context,
+                (previous ?: HealthRecord()).copy(at = now, trigger = trigger, ok = false, error = "${it.javaClass.simpleName}: ${it.message}", failedRuns = (previous?.failedRuns ?: 0) + 1, attempts = attempts),
+            )
+        }
     }
 
     private suspend fun gather(context: Context, container: AppContainer, now: Long): HealthFacts {
         val db = container.database
+        // Every probe that throws is named unknown (2026-10-28, ChatGPT's review): never an empty queue, a missing heartbeat
+        // or "no reminders" standing in for a read that failed.
+        val unreadable = mutableSetOf<HealthCheck>()
+        suspend fun <T> probe(check: HealthCheck, read: suspend () -> T): T? =
+            try {
+                read()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                unreadable += check
+                null
+            }
         // The worker writes an "extra" reading every tick: its newest one is the heartbeat.
-        val lastTick = runCatching { db.readingDao().since("extra", now - 3L * 24 * 60 * 60_000L).maxOfOrNull { it.at } }.getOrNull()
-        val watch = runCatching { container.watch.state() }.getOrNull()
-        val pending = runCatching { db.outboxDao().pending() }.getOrDefault(emptyList())
-        val syncOk = runCatching { db.syncStateDao().get(SyncDomain.OUTBOX)?.lastSuccessAt?.takeIf { it > 0 } }.getOrNull()
+        val lastTick = probe(HealthCheck.WORKER) { db.readingDao().since("extra", now - 3L * 24 * 60 * 60_000L).maxOfOrNull { it.at } }
+        val watch = probe(HealthCheck.WATCH_LINK) { container.watch.state() }
+        val pending = probe(HealthCheck.SYNC) { db.outboxDao().pending() }.orEmpty()
+        val syncOk = probe(HealthCheck.SYNC) { db.syncStateDao().get(SyncDomain.OUTBOX)?.lastSuccessAt?.takeIf { it > 0 } }
         val scheduler = ReminderScheduler(context)
         // The Clock app rings his wake alarm, not Skye: it is checked by checkClock (and backed up when unconfirmed), never
         // counted as an alarm Skye failed to arm (2026-10-27: "1 of 5 upcoming reminders have no alarm" was the 05:40 wake).
-        val upcoming = runCatching { db.reminderDao().upcoming(now).filter { it.fireAt < now + 48L * 60 * 60_000L && it.kind != com.jarvis.app.notifications.LocalReminders.CLOCK } }.getOrDefault(emptyList())
+        val upcoming = probe(HealthCheck.REMINDER_ALARMS) { db.reminderDao().upcoming(now).filter { it.fireAt < now + 48L * 60 * 60_000L && it.kind != com.jarvis.app.notifications.LocalReminders.CLOCK } }
         val store = container.sensors
         val isHome = runCatching { isDefaultHome(context) }.getOrNull()
         val homeSeenAt = runCatching { store.homeSeenAt() }.getOrNull()
@@ -98,8 +128,8 @@ object SelfHealing {
             outboxPending = pending.size,
             outboxOldestAt = pending.minOfOrNull { it.createdAt },
             lastSyncSuccessAt = syncOk,
-            upcomingReminders = upcoming.size,
-            armedReminders = runCatching { upcoming.count { scheduler.isArmed(it) } }.getOrNull(),
+            upcomingReminders = upcoming?.size ?: 0,
+            armedReminders = upcoming?.let { u -> runCatching { u.count { scheduler.isArmed(it) } }.getOrNull() },
             notificationsAllowed = runCatching { NotificationManagerCompat.from(context).areNotificationsEnabled() }.getOrNull(),
             exactAlarmsAllowed = scheduler.canScheduleExact(),
             locationWanted = runCatching { store.isEnabled(Sensor.PLACE) || store.isEnabled(Sensor.LOCATION) }.getOrDefault(false),
@@ -109,9 +139,9 @@ object SelfHealing {
             stepsAllowed = runCatching { androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACTIVITY_RECOGNITION) == android.content.pm.PackageManager.PERMISSION_GRANTED }.getOrNull(),
             isHome = isHome,
             homeSeenAt = if (isHome == true) now else homeSeenAt,
-            freeBytes = runCatching { context.filesDir.usableSpace }.getOrNull(),
+            freeBytes = probe(HealthCheck.STORAGE) { context.filesDir.usableSpace },
             dbWriteFailures = EventLog.refusedSince(now - 60 * 60_000L),
-            dbCheck = dbCheck(container, now),
+            dbCheck = dbCheck(container, now).also { if (it == null) unreadable += HealthCheck.DATABASE },
             newestNight = runCatching { store.healthSnapshot.first()?.nights?.maxOfOrNull { it.date } }.getOrNull(),
             today = java.time.LocalDate.now(),
             updateOutcome = runCatching { container.updates.state.value.report?.outcome?.name }.getOrNull(),
@@ -120,6 +150,9 @@ object SelfHealing {
             overTailnet = runCatching { tailnet(container.settings.baseUrl.first()) }.getOrDefault(false),
             internetUp = network(context)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED),
             vpnUp = network(context)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN),
+            unreadable = unreadable,
+            batteryExempt = runCatching { context.getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) }.getOrNull(),
+            standbyBucket = runCatching { context.getSystemService(android.app.usage.UsageStatsManager::class.java)?.appStandbyBucket }.getOrNull(),
         )
     }
 
@@ -162,6 +195,27 @@ object SelfHealing {
         return result
     }
 
+    /**
+     * What may be cleared when storage runs low (2026-10-28, ChatGPT's review: the old sweep took everything in the cache
+     * older than ten minutes, which held a staged update in `updates/` and the model's compiled cache). An allowlist: only
+     * what Skye makes again by itself — the watch face picture and stray temp files — and nothing touched in ten minutes.
+     * Returns the bytes freed.
+     */
+    internal fun freeCache(cacheDir: java.io.File, nowMs: Long = System.currentTimeMillis()): Long {
+        val disposable = (cacheDir.listFiles().orEmpty().filter { it.name in DISPOSABLE_DIRS }.flatMap { it.walkBottomUp().filter { f -> f.isFile }.toList() }) +
+            cacheDir.listFiles().orEmpty().filter { it.isFile && (it.name.endsWith(".tmp") || it.name.startsWith("tmp")) }
+        var freed = 0L
+        for (f in disposable) {
+            if (nowMs - f.lastModified() <= 10 * 60_000L) continue
+            val size = f.length()
+            if (f.delete()) freed += size
+        }
+        return freed
+    }
+
+    /** Cache folders Skye remakes on demand. Never `updates/` (a staged APK) or the model engine's files. */
+    private val DISPOSABLE_DIRS = setOf("watch")
+
     private suspend fun execute(action: RecoveryAction, context: Context, container: AppContainer, trigger: String) {
         when (action) {
             RecoveryAction.RESCHEDULE_WORKER -> {
@@ -179,8 +233,7 @@ object SelfHealing {
             RecoveryAction.REARM_REMINDERS -> ReminderScheduler(context).rebuild(container.database.reminderDao())
             // Only Jarvis's own cache, and nothing touched in the last ten minutes (an update
             // being installed, the face being written). All of it is made again on demand.
-            RecoveryAction.FREE_CACHE ->
-                context.cacheDir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 10 * 60_000L }?.forEach { it.deleteRecursively() }
+            RecoveryAction.FREE_CACHE -> freeCache(context.cacheDir)
             // Ask again; the next run reads the new verdict, and only a real answer clears it.
             RecoveryAction.RECHECK_UPDATES -> container.updates.check()
             RecoveryAction.NONE -> Unit

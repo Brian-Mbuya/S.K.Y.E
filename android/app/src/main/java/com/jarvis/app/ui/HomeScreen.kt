@@ -713,6 +713,8 @@ internal fun healthTitle(check: String): String =
         "UPDATES" -> "Updates"
         "TAILSCALE" -> "Tailscale is off"
         "STEPS" -> "Step counting"
+        "BACKGROUND" -> "Running in the background"
+        "SELF_CHECK" -> "Skye's self-check"
         else -> check.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
 

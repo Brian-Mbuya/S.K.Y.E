@@ -509,7 +509,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             listOf(EventType.RECOVERY_ESCALATED, EventType.RECOVERY_VERIFIED, EventType.RECOVERY_CLEARED).flatMap { t ->
                 runCatching { db.eventDao().ofType(t, nowMs - 24L * 60 * 60_000L) }.getOrDefault(emptyList())
             }
-        health = com.jarvis.app.brain.Watchdog.open(recoveryLog, nowMs).map { it.check.name to it.problem }
+        // The watchdog's own file too: a self-check that failed or stopped is said even when the event log can't be read.
+        health = com.jarvis.app.brain.Watchdog.open(recoveryLog, nowMs).map { it.check.name to it.problem } + com.jarvis.app.sensors.HealthRecord.problems(com.jarvis.app.sensors.HealthRecord.read(container.appContext), nowMs)
         render(built)
     }
 
