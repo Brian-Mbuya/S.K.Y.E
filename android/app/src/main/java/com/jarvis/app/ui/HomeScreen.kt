@@ -374,6 +374,10 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 brief = { open -> vm.todayBrief(open) },
                 recAct = { r, a -> vm.recAct(r, a) },
                 recHide = { r, notUseful -> vm.recHide(r, notUseful) },
+                step = { r, i -> vm.tickItem(r, i) },
+                addStep = { r, text -> vm.addItem(r, text) },
+                later = { r -> vm.editTask(r, r.title, java.time.LocalDate.now().plusDays(1), null, vm.taskNotes(r)) },
+                skip = { r -> vm.skipTask(r.taskId ?: r.id, "skipped from Tasks") },
             ),
         page = page,
     )
@@ -418,6 +422,11 @@ class HomeActions(
     /** A recommendation answered with its own action, or snoozed / "Not useful" (spec §8). */
     val recAct: (com.jarvis.app.brain.Recommendation, InterventionAction) -> Unit = { _, _ -> },
     val recHide: (com.jarvis.app.brain.Recommendation, Boolean) -> Unit = { _, _ -> },
+    /** A task card (Tasks redesign): tick step i, add a step, move it to tomorrow, skip it today. */
+    val step: (Row, Int) -> Unit = { _, _ -> },
+    val addStep: (Row, String) -> Unit = { _, _ -> },
+    val later: (Row) -> Unit = {},
+    val skip: (Row) -> Unit = {},
 )
 
 /** The home screen as a picture of [state]: no view model, no services — the same UI the launcher shows. */

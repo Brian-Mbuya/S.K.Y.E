@@ -108,7 +108,19 @@ internal fun HudToday(state: HomeUiState, actions: HomeActions) {
             when {
                 pair != null -> ClashCard(pair.first, pair.second, onKeep = { keep -> actions.drop(if (keep == pair.first) pair.second else pair.first) })
                 row in inPair -> Unit
-                row.exercises.isNotEmpty() -> TimelineRow(row, last = false, onTick = actions.tick, gym = actions.gym, onHold = actions.hold, onMaybe = actions.maybe)
+                // The workout is the first structured task: its exercises are the card's steps (Tasks redesign).
+                row.exercises.isNotEmpty() -> TaskCard(
+                    title = row.title,
+                    meta = listOf(hm(row.at), row.meta).filter { it.isNotBlank() }.joinToString(" · "),
+                    steps = workoutSteps(row.exercises),
+                    actions = TaskCardActions(
+                        onDone = { actions.hold(row) },
+                        onOpen = { actions.hold(row) },
+                        onStep = { s -> if (s.done) actions.gym.onUndo(s.index) else actions.gym.onDone(s.index) },
+                        onSkipStep = { s -> actions.gym.onSkip(s.index) },
+                    ),
+                    startOpen = row.live,
+                )
                 else -> ScheduleRow(row, state.body.place, next = row == next, now = now, onOpen = { actions.hold(row) })
             }
         }
@@ -117,7 +129,29 @@ internal fun HudToday(state: HomeUiState, actions: HomeActions) {
     val todo = state.today.filter { it.at == null && !it.fixed } + state.coursework
     if (todo.isNotEmpty()) {
         HudLabel("TO DO · ${todo.size}", modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
-        todo.forEachIndexed { i, row -> TodoRow(row, last = i == todo.lastIndex, onTick = { actions.tick(row.taskId ?: row.id) }, onOpen = { actions.hold(row) }, onConfirm = { d -> actions.confirmDue(row, d) }) }
+        todo.forEachIndexed { i, row ->
+            // Coursework with a worked-out day keeps its Confirm / Change row; everything else is a card.
+            if (row.inferred != null) {
+                TodoRow(row, last = i == todo.lastIndex, onTick = { actions.tick(row.taskId ?: row.id) }, onOpen = { actions.hold(row) }, onConfirm = { d -> actions.confirmDue(row, d) })
+                return@forEachIndexed
+            }
+            val real = row.taskId != null && !row.coursework
+            TaskCard(
+                title = row.title,
+                meta = row.meta.ifBlank { if (row.coursework) "no date yet" else "" },
+                steps = checklistSteps(row.steps),
+                actions = TaskCardActions(
+                    onDone = { actions.tick(row.taskId ?: row.id) },
+                    onOpen = { actions.hold(row) },
+                    onStep = { s -> actions.step(row, s.index) },
+                    onAddStep = if (real) ({ text -> actions.addStep(row, text) }) else null,
+                    onTomorrow = if (real) ({ actions.later(row) }) else null,
+                    onSkip = if (real) ({ actions.skip(row) }) else null,
+                ),
+                tag = if (row.coursework) KIND.find(row.title)?.value?.uppercase().orEmpty() else "",
+                where = row.where,
+            )
+        }
     }
     TodayBriefLine(state.briefToday, actions)
     SkyeRead(state.heard.filter { it.readAs.isNotBlank() }, actions)
