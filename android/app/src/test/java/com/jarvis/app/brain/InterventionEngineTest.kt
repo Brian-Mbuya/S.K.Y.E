@@ -27,7 +27,7 @@ class InterventionEngineTest {
         ScheduleEngine.current(monday, now, place, now.toInstant().toEpochMilli(), emptyList(), responses, departurePlaceOf = { "HOME" })!!
 
     private fun ledger(vararg rows: Pair<ZonedDateTime, Double>): List<LedgerRow> =
-        rows.mapIndexed { i, (at, amount) -> LedgerRow("T$i", at.toInstant().toEpochMilli(), "send", "out", amount, null, null, null, null, null) }
+        rows.mapIndexed { i, (at, amount) -> LedgerRow("T$i", at.toInstant().toEpochMilli(), "buygoods", "out", amount, null, null, null, null, null) }
 
     @Test
     fun `the class intervention escalates through the levels with one text each`() {

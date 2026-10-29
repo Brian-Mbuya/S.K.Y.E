@@ -26,6 +26,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Events he asks Skye to add go into his own calendar (2026-10-29, Brian: "actually read and write access to the calendar"). -->
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <!-- His wake alarms go into the phone's own Clock app (2026-10-15). -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- No SMS permission (2026-10-14, Brian: remove MpesaBackfill; ADR 0007 rejects READ_SMS): M-Pesa is read from its

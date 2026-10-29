@@ -380,10 +380,17 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                     val inClock = wakeAlarm(context, "Wake up", at)
                     done += "alarm ${whenLabel(at, now)}" + if (inClock) "" else " (Skye rings it)"
                 }
-                "reminder", "event" -> {
+                "reminder" -> {
                     val at = com.jarvis.app.ai.BarPlan.at(a.time!!, date, now)
                     LocalReminders.add(container, context, a.title, at)
                     done += "${a.title} ${whenLabel(at, now)}"
+                }
+                // An event goes into his own calendar too, an hour long unless he said otherwise (2026-10-29), and still rings.
+                "event" -> {
+                    val at = com.jarvis.app.ai.BarPlan.at(a.time!!, date, now)
+                    LocalReminders.add(container, context, a.title, at)
+                    val inCalendar = com.jarvis.app.control.CalendarWriter.add(context, a.title, at, at.plusHours(1)) != null
+                    done += "${a.title} ${whenLabel(at, now)}" + if (inCalendar) " · in your calendar" else ""
                 }
                 "task" -> {
                     val c = Capture(CaptureKind.TASK, a.title, a.title, null, null, date, a.time, null)

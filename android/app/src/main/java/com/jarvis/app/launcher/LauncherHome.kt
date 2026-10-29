@@ -208,6 +208,21 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
     val home by homeVm.state.collectAsState()
     var systems by remember { mutableStateOf(missingSystems(context)) }
     LaunchedEffect(resumes) { systems = missingSystems(context) }
+    // Setup items granted from HOME with Android's own prompt (2026-10-29: Fix only ever opened settings).
+    val grant =
+        androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) {
+            systems = missingSystems(context)
+            homeVm.load()
+        }
+    fun fixSetup(key: String) {
+        when (key) {
+            "calendar" -> grant.launch(arrayOf(android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR))
+            "steps" -> if (android.os.Build.VERSION.SDK_INT >= 29) grant.launch(arrayOf(android.Manifest.permission.ACTIVITY_RECOGNITION))
+            "location" -> grant.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+            "messages" -> runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            "battery" -> runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + context.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+    }
     val focus = remember { HomeFocus() }
     val told by capture.state.collectAsState()
     // Whether anything is typed, as its own state: only a change between empty and not redraws what reads it.
@@ -464,6 +479,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                         onNotTask = { homeVm.notATask(it) },
                         onRecAct = { r, a -> homeVm.recAct(r, a) },
                         onRecHide = { r, notUseful -> homeVm.recHide(r, notUseful) },
+                        onFix = { item -> if (item.key == "health:SYNC" || item.key == "health:TAILSCALE") homeVm.fixDell() else if (item.key.startsWith("health:")) homeVm.heal() else fixSetup(item.key) },
                         onUndo = { id, title -> homeVm.undoChange(id, title) },
                         onBrief = { id, read -> if (read) homeVm.briefRead(id) else homeVm.briefPopped(id) },
                         onOpenSettings = onOpenSettings,

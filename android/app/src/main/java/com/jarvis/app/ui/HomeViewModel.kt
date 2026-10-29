@@ -224,6 +224,8 @@ data class HomeUiState(
     val moneyInsight: com.jarvis.app.sensors.MoneyInsight? = null,
     /** Skye's recommendations, placed (spec §8): the critical ones for HOME, the rest per tab for its Comms Line. */
     val recs: com.jarvis.app.brain.Recommendations.Placed? = null,
+    /** The morning's headlines, for HOME's news line (2026-10-29). */
+    val news: List<com.jarvis.app.ai.NewsBrief.Line> = emptyList(),
     /** The band line under each budget bar — the same words the notification used. */
     val moneyDayLine: String = "",
     val moneyWeekLine: String = "",
@@ -442,6 +444,17 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /** A tap on a SYSTEMS line the watchdog raised: look again, and try what can be tried. */
+    /** Fix on "The Dell" (2026-10-29): find out why it is unreachable, do what can be done, say the rest plainly. */
+    fun fixDell() {
+        viewModelScope.launch {
+            val v = com.jarvis.app.sensors.DellReach.diagnose(container.appContext, container)
+            if (v.opensTailscale) com.jarvis.app.sensors.DellReach.openTailscale(container.appContext)
+            _state.value = _state.value.copy(toast = v.say)
+            com.jarvis.app.sensors.SelfHealing.run(container.appContext, container, com.jarvis.app.sensors.SelfHealing.FROM_APP)
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
     fun heal() {
         viewModelScope.launch {
             com.jarvis.app.sensors.SelfHealing.run(container.appContext, container, com.jarvis.app.sensors.SelfHealing.FROM_APP)
@@ -785,6 +798,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 readLine = readLine(ctx),
                 money = ctx.money,
                 moneyInsight = insight,
+                news = runCatching { com.jarvis.app.ai.NewsBrief.today(container.appContext, now.toLocalDate())?.lines.orEmpty() }.getOrDefault(emptyList()),
                 recs = runCatching { com.jarvis.app.brain.Recommendations.place(com.jarvis.app.brain.Recommendations.of(ctx.interventions, insight, now.toInstant().toEpochMilli()), com.jarvis.app.brain.RecFeedback.hidden(container.appContext, now.toInstant().toEpochMilli()), now.toInstant().toEpochMilli()) }.getOrNull(),
                 moneyDayLine = ctx.money?.let { InterventionEngine.budgetLine("day", it.today) } ?: "",
                 moneyWeekLine = ctx.money?.let { InterventionEngine.budgetLine("week", it.week) } ?: "",

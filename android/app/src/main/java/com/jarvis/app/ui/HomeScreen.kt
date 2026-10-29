@@ -193,7 +193,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 if (!has(context, Manifest.permission.ACCESS_FINE_LOCATION)) location.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                 else if (Build.VERSION.SDK_INT >= 29) background.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
             "messages" -> runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            "calendar" -> calendars.launch(Manifest.permission.READ_CALENDAR)
+            "calendar" -> calendars.launch(Manifest.permission.WRITE_CALENDAR)
             "steps" -> calendars.launch(Manifest.permission.ACTIVITY_RECOGNITION)
             "battery" ->
                 runCatching {
@@ -740,8 +740,8 @@ fun missingSystems(context: Context): List<SystemItem> {
     if (!NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)) {
         out += SystemItem("messages", "Read the groups", "Notification access, so class groups are read for you.")
     }
-    if (!has(context, Manifest.permission.READ_CALENDAR)) {
-        out += SystemItem("calendar", "Your calendars", "So your Google Calendar events count as commitments — read on the phone, never sent.")
+    if (!has(context, Manifest.permission.READ_CALENDAR) || !has(context, Manifest.permission.WRITE_CALENDAR)) {
+        out += SystemItem("calendar", "Your calendars", "Read and add: your Google Calendar events count as commitments, and events you tell Skye go into it. On the phone, never sent.")
     }
     // Steps on the phone (2026-10-27: a reinstall dropped the grant and the phone stopped counting, unsaid).
     if (android.os.Build.VERSION.SDK_INT >= 29 && !has(context, Manifest.permission.ACTIVITY_RECOGNITION)) {
