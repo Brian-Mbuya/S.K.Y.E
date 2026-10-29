@@ -443,6 +443,15 @@ private fun needEntries(
                 onAction = { id -> if (id == "keep") onKeepTask(r) else onNotTask(r) },
             )
     }
+    // An hour somewhere none of his places is (2026-10-29): one question, the map's name as the answer to save.
+    if (state.askWhere) {
+        val here = state.hereLabel
+        out +=
+            com.jarvis.app.ui.NeedEntry(
+                items.of("where", com.jarvis.app.ui.NeedsYouItem.Kind.QUESTION, if (here.isNotBlank()) "Are you at $here?" else "Where are you?", "You've been here over an hour. Saved once, Skye knows it next time.", actions = listOfNotNull(com.jarvis.app.ui.NeedAction("later", "Not now"), com.jarvis.app.ui.NeedAction("save", "Yes, save it", primary = true).takeIf { here.isNotBlank() }), priority = 2, source = "SKYE ASKS"),
+                onAction = { id -> onFix(com.jarvis.app.ui.SystemItem(if (id == "save") "where:save" else "where:later", "", "")) },
+            )
+    }
     state.question?.let { q ->
         val few = q.kind == com.jarvis.app.brain.Questions.Kind.ONE && q.options.size <= 3 && q.options.all { it.length <= items.LABEL_MAX }
         val actions = if (few) q.options.map { com.jarvis.app.ui.NeedAction("opt:$it", it) } + com.jarvis.app.ui.NeedAction("later", "Later") else listOf(com.jarvis.app.ui.NeedAction("later", "Later"), com.jarvis.app.ui.NeedAction("answer", "Answer", primary = true))
@@ -575,9 +584,15 @@ private fun NewsLine(news: List<com.jarvis.app.ai.NewsBrief.Line>) {
         if (news.size > 1) Text("  +${news.size - 1} ›", style = Hud.mono(11.sp, Hud.Faint))
     }
     if (open) {
+        // Opening the news is his reaction to its topics (Interests): what he follows rises, and what he stops opening goes quiet.
+        val context = androidx.compose.ui.platform.LocalContext.current
+        androidx.compose.runtime.LaunchedEffect(Unit) { com.jarvis.app.ai.Interests.reacted(context, news.mapNotNull { it.topic }.distinct()) }
+        val follows = remember { com.jarvis.app.ai.Interests.rank(emptyMap(), com.jarvis.app.ai.Interests.read(context), System.currentTimeMillis()) }
+        val following = follows.filterNot { it.quiet }.joinToString(", ") { it.name }
+        val quiet = follows.filter { it.quiet }.joinToString(", ") { it.name }
         val e =
             com.jarvis.app.ui.NeedEntry(
-                com.jarvis.app.ui.NeedsYouItem.of("news", com.jarvis.app.ui.NeedsYouItem.Kind.SYSTEM, "Today's news", "${news.size} headlines", body = news.joinToString("\n\n") { l -> l.title + listOfNotNull(l.source.takeIf { it.isNotBlank() }, l.topic?.let { "your chats talk about $it" }).joinToString(" · ", prefix = "\n") }, actions = listOf(com.jarvis.app.ui.NeedAction("ok", "Got it", primary = true)), source = "SKYE · NEWS"),
+                com.jarvis.app.ui.NeedsYouItem.of("news", com.jarvis.app.ui.NeedsYouItem.Kind.SYSTEM, "Today's news", "${news.size} headlines", body = news.joinToString("\n\n") { l -> l.title + listOfNotNull(l.source.takeIf { it.isNotBlank() }, l.topic?.let { "your chats talk about $it" }).joinToString(" · ", prefix = "\n") }.let { b -> listOfNotNull(b, following.takeIf { it.isNotBlank() }?.let { "Following: $it" }, quiet.takeIf { it.isNotBlank() }?.let { "Quiet (you stopped opening these; open one to bring it back): $it" }).joinToString("\n\n") }, actions = listOf(com.jarvis.app.ui.NeedAction("ok", "Got it", primary = true)), source = "SKYE · NEWS"),
                 onAction = { open = false },
             )
         com.jarvis.app.ui.NeedsYouSheet(e) { open = false }

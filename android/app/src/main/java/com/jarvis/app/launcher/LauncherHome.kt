@@ -479,7 +479,15 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                         onNotTask = { homeVm.notATask(it) },
                         onRecAct = { r, a -> homeVm.recAct(r, a) },
                         onRecHide = { r, notUseful -> homeVm.recHide(r, notUseful) },
-                        onFix = { item -> if (item.key == "health:SYNC" || item.key == "health:TAILSCALE") homeVm.fixDell() else if (item.key.startsWith("health:")) homeVm.heal() else fixSetup(item.key) },
+                        onFix = { item ->
+                            when {
+                                item.key == "where:save" -> homeVm.saveHere()
+                                item.key == "where:later" -> homeVm.laterWhere()
+                                item.key == "health:SYNC" || item.key == "health:TAILSCALE" -> homeVm.fixDell()
+                                item.key.startsWith("health:") -> homeVm.heal()
+                                else -> fixSetup(item.key)
+                            }
+                        },
                         onUndo = { id, title -> homeVm.undoChange(id, title) },
                         onBrief = { id, read -> if (read) homeVm.briefRead(id) else homeVm.briefPopped(id) },
                         onOpenSettings = onOpenSettings,
