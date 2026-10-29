@@ -51,3 +51,11 @@ it; anything unreadable is named in `JarvisContext.unreadable`, and the briefing
 don't say there are none" instead of answering "no classes". The other ~25 `getOrDefault(emptyList())` reads in
 ContextEngine (history, logs) are unchanged: their failure only makes learning poorer, not an answer false. Stale is
 wired as a type but no read is marked stale yet (the tables carry no sync time). Test: `ReadTest`.
+
+## 6. OTA: signed in CI when the key is in secrets
+
+`android-ota.yml` built only an unsigned APK, which the Dell signed (`sync-android-release.ps1`). With the Dell off,
+nothing on GitHub could be installed. Now, if the repo has `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS` (and optionally `ANDROID_KEY_PASSWORD`) secrets, the build is signed through the existing
+`ANDROID_KEYSTORE_*` env in `build.gradle.kts` and `skye.apk` is added to the `android-latest` release. Without the
+secrets nothing changes. Brian has to add the secrets from the Dell (the 10-27 key on B: / C:\SkyeBackup).
