@@ -22,9 +22,19 @@ $script:SkyeCopy = "C:\SkyeBackup"
 function Invoke-DellHeal {
     $did = @()
     $docker = (Get-Command docker -ErrorAction SilentlyContinue).Source
-    if (-not $docker) { return @{ docker = "not installed"; did = $did } }
+    # Docker Desktop's own CLI when it is not on this shell's PATH (the guardian starts before the user's PATH is complete).
+    if (-not $docker) { $docker = Join-Path $env:LOCALAPPDATA "Programs\DockerDesktop\resources\bin\docker.exe"; if (-not (Test-Path $docker)) { return @{ docker = "not installed"; did = $did } } }
     & $docker info --format "{{.ServerVersion}}" 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) { return @{ docker = "engine not answering"; did = $did } }
+    if ($LASTEXITCODE -ne 0) {
+        # 2026-10-28 and -29: after a restart Docker Desktop did not start at sign-in, and Skye's server stayed off for hours
+        # (143 writes queued). The engine not answering is started here, then the next run (ten minutes on) heals the containers.
+        $desktop = Join-Path $env:LOCALAPPDATA "Programs\DockerDesktop\Docker Desktop.exe"
+        if (-not (Get-Process "Docker Desktop" -ErrorAction SilentlyContinue) -and (Test-Path $desktop)) {
+            Start-Process $desktop
+            $did += "started Docker Desktop"
+        }
+        return @{ docker = "engine not answering"; did = $did }
+    }
     $states = @{}
     foreach ($line in (& $docker ps -a --format "{{.Names}}|{{.Status}}" 2>$null)) {
         $name, $status = $line.Split("|", 2)
