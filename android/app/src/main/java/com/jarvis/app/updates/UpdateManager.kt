@@ -234,7 +234,7 @@ class UpdateManager(
                 _state.value =
                     _state.value.copy(
                         downloading = false,
-                        message = "Allow Jarvis to install updates, then tap Update again.",
+                        message = "Allow Skye to install updates, then tap Update again.",
                     )
                 context.startActivity(
                     Intent(
@@ -251,7 +251,7 @@ class UpdateManager(
             if (auto) remember(update.versionCode)
             val session = runCatching { SessionInstaller.install(context, destination, auto, update.versionName) }
             if (session.isSuccess) {
-                _state.value = _state.value.copy(downloading = false, message = "Installing ${update.versionName}… Jarvis restarts when it is done.")
+                _state.value = _state.value.copy(downloading = false, message = "Installing ${update.versionName}… Skye restarts when it is done.")
                 return
             }
             if (auto) {

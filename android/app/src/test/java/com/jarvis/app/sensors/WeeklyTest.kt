@@ -76,6 +76,19 @@ class WeeklyTest {
     }
 
     @Test
+    fun `the club's post of this week's rotaract is rotaract, not a clash with it`() {
+        // 2026-10-14 on his phone: TODAY offered "Fellowship or Rotaract" — one evening, two names.
+        val fellowship = CachedSlot("event:118", "", "Weekly Fellowship", "The ROTARACT club of Chuka University · Mel", 2, "19:00", "21:00", "BSR 302", "Africa/Nairobi")
+        val day = RoutinePlanner.day(routine, slots + fellowship, wednesday, zone)
+        assertTrue(day.toString(), day.none { it.key == "weekly:Rotaract" })
+        // Another club's evening at the same hour is still his choice to make.
+        val other = fellowship.copy(id = "event:119", courseCode = "Movie night", courseTitle = "Gamenights that are Kool · edd.")
+        assertEquals(1, RoutinePlanner.day(routine, slots + other, wednesday, zone).count { it.key == "weekly:Rotaract" })
+        // A Rotaract post for another day leaves Wednesday's block alone.
+        assertEquals(1, RoutinePlanner.day(routine, slots + fellowship.copy(weekday = 3), wednesday, zone).count { it.key == "weekly:Rotaract" })
+    }
+
+    @Test
     fun `what he said is added once, only where missing, and only to a routine he keeps`() {
         assertNull(RoutineSeeds.stated(Routine()))
         val mine = Routine(enabled = true, weekly = listOf(WeeklyBlock("Church", DayOfWeek.SUNDAY, LocalTime.of(8, 0), LocalTime.of(10, 0))))

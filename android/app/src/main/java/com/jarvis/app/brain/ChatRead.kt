@@ -41,6 +41,7 @@ object ChatRead {
      */
     fun clock(text: String, sentAt: LocalDateTime): LocalTime? {
         val low = text.lowercase(Locale.ROOT)
+        SwahiliTime.time(low)?.let { return it }
         AMPM.find(low)?.let { m ->
             var h = m.groupValues[1].toInt()
             val min = m.groupValues[2].ifEmpty { "0" }.toInt()
@@ -140,6 +141,30 @@ object ChatRead {
         return Agreed(if (online) "$name (online)" else name, at, online, link, "agreed in ${line.convoTitle.take(40)}")
     }
 
+    // --- a plan in a direct chat -------------------------------------------------------------------
+
+    /** A plan someone made with him one-to-one: who, and when. */
+    data class Plan(val who: String, val at: LocalDateTime)
+
+    /**
+     * A time said to him in a direct chat (2026-10-10: Michelle, "Its from 4:00pm" — he had made plans, and the
+     * reader filed it as nothing; [meeting] reads group chats only). Only the other side is heard — his own words
+     * never reach the phone — so this is a card he answers with one tap, never an act. Not a class (a unit named),
+     * an explicit time only ("4pm", "16:00", "at 4"), never one already gone or more than a week off.
+     */
+    fun plan(line: MessageReader.Line, units: Set<String>, now: ZonedDateTime): Plan? {
+        if (line.group || MessageText.service(line.convoTitle)) return null
+        val low = line.text.lowercase(Locale.ROOT)
+        if (MessageReader.unitIn(low, units) != null) return null
+        if (!(AMPM.containsMatchIn(low) || Regex("""\b\d{1,2}:\d{2}\b""").containsMatchIn(low) || BARE.containsMatchIn(low))) return null
+        val sent = sentAt(line, now)
+        val t = clock(line.text, sent) ?: return null
+        val at = dayOf(listOf(line.text), sent.toLocalDate()).atTime(t)
+        if (!at.isAfter(now.toLocalDateTime()) || at.isAfter(now.toLocalDateTime().plusDays(7))) return null
+        val who = MessageReader.shortName(line.convoTitle).ifBlank { line.sender ?: line.convoTitle }.trim()
+        return Plan(who, at)
+    }
+
     /** The day the thread means: the first day word in it, else the day the proposal was made. */
     private fun dayOf(texts: List<String>, base: LocalDate): LocalDate {
         for (t in texts) {
@@ -159,6 +184,11 @@ object ChatRead {
     private val ASKING = Regex("""\b(kindly|please|pls|plz|help|can you|could you|would you|will you|unaeza|naomba|saidia|tusaidie|tuguide)\b""")
     /** …or an order straight after his name: "@Brian set up the repo", "Brian, add us". */
     private val ORDER = Regex("""^(set ?up|add|send|share|create|make|fix|check|review|push|upload|guide|post|finish|update|merge|deploy|install|look)\b""")
+    /** A deed someone can ask of him in a one-to-one chat. */
+    // Asked, in so many words, as the line's opening: "can you call me", "please send", "naomba unitumie". A bank's
+    // "please check your balance" or "I went to help my friend" is not (the replay of his 3,901 notifications).
+    private val DEED =
+        Regex("""^(?:hi|hey|hello|sasa|niaje|babe|bro|sis)?[\s,!.]*(?:(?:can|could|would|will) you (?:please |pls |kindly )?|(?:please|pls|plz|kindly) (?:can you )?)(call|ring|send|bring|pick|buy|come|meet|pay|text|share|forward|lend|remind|book|print)\b|^(?:naomba|tafadhali)?\s*(nipigie|niletee|nitumie|unipigie|uniletee|unitumie)\b""")
     private const val LONG_POST = 240
     private val THANKS =Regex("""^\s*(thanks|thank you|thx|asante)\b""")
     /** WhatsApp wraps a mention in isolate marks: "@⁨Brian⁩". */
@@ -174,12 +204,17 @@ object ChatRead {
      */
     fun requestForHim(line: MessageReader.Line, names: Set<String>): String? {
         val text = line.text.replace(ISOLATES, "").replaceFirst(SENDER_PREFIX, "")
-        if (!MessageReader.addressesHim(text, names)) return null
         val low = text.lowercase(Locale.ROOT)
+        // In a chat with one person, a request is to him whether or not it names him: "Can you call me at 7:50
+        // please" (2026-10-12, his corpus: it was only "asked"). It must ask, and ask for a deed.
+        val direct = !line.group && DEED.containsMatchIn(low) && !line.convoTitle.equals("You", true) && !line.sender.equals("You", true)
+        if (!direct && !MessageReader.addressesHim(text, names)) return null
         if (THANKS.containsMatchIn(low)) return null
+        // A bank's notice names him in full and says "please contact customer care": a receipt, not a request (KCB, 09-25).
+        if (Regex("""\b(kes|ksh|m-?pesa|transaction|account|customer care|balance)\b""").containsMatchIn(low) && Regex("""\d""").containsMatchIn(low)) return null
         val afterName =
             names.firstNotNullOfOrNull { n -> Regex("""@?\b${Regex.escape(n)}\b[\s,:!.-]*""").find(low)?.let { low.substring(it.range.last + 1) } }.orEmpty()
-        if (!ASKING.containsMatchIn(low) && !ORDER.containsMatchIn(afterName)) return null
+        if (!direct && !ASKING.containsMatchIn(low) && !ORDER.containsMatchIn(afterName)) return null
         // In a long post, the ask is the line that names him, not the whole post (2026-10-08: the GDG
         // "TEAM ALERTS" schedule named him in one line, "…team up with @Brian to support backend/frontend").
         val about =
@@ -191,13 +226,23 @@ object ChatRead {
                 .replace(Regex("""@\S+"""), " ")
                 .replace(Regex("""(?i)\b(${names.joinToString("|") { Regex.escape(it) }})\b,?"""), " ")
                 .replace(Regex("""(?i)\b(kindly|please|pls|plz)\b"""), " ")
-                .replace(Regex("""[^\p{L}\p{N}\s.,'&/-]"""), " ")
+                .replace(Regex("""[^\p{L}\p{N}\s.,:'&/-]"""), " ")
                 .replace(Regex("""\s+"""), " ")
                 .trim()
                 .trimEnd('.', ',', '!', '?')
         if (ask.length < 6) return null
         val who = line.sender?.trim()?.takeIf { it.isNotBlank() } ?: line.convoTitle
-        return "${ask.replaceFirstChar { it.uppercase() }} — $who".take(110)
+        // "Can you call me at 7:50" from Michelle is "Call Michelle at 7:50".
+        val first = who.split(Regex("""\s+""")).firstOrNull()?.trim('~', '@', ' ').orEmpty()
+        val said =
+            if (direct && first.length >= 2) ask.replace(Regex("""(?i)^(?:can|could|would|will) you\s+"""), "").replace(Regex("""(?i)\bme\b"""), first) else ask
+        // The ask itself, not the whole message: the sentence that asks, cut at a word, and who asked always kept
+        // (2026-10-13, his list: "Hi ... I'm finding out that we are supposed to run a set up file and there's also
+        // something about node.js Can" — the ask and the asker were both cut off by the length limit).
+        val sentences = said.split(Regex("""(?<=[.?!])\s+|\s*\.\.\.+\s*|\n+""")).map { it.trim() }.filter { it.length >= 4 }
+        val asking = sentences.lastOrNull { ASKING.containsMatchIn(it.lowercase(Locale.ROOT)) || DEED.containsMatchIn(it.lowercase(Locale.ROOT)) } ?: said
+        val short = if (asking.length <= 100) asking else asking.take(100).substringBeforeLast(' ') + "…"
+        return "${short.trimEnd('.', ',', ' ').replaceFirstChar { it.uppercase() }} — ${who.take(28)}"
     }
 
     // --- when coursework is due ---------------------------------------------------------------------

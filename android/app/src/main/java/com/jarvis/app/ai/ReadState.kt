@@ -36,6 +36,17 @@ object ReadState {
             else -> h.copy(dellOutcome = READ, modelAsked = h.modelAsked || applied)
         }
 
+    /**
+     * The Dell reads it again now it is back (2026-10-13): it failed or never answered (asked over a quarter hour
+     * ago), the line said something worth a read, and nothing has acted on it yet — the phone's model left it as
+     * news, or never read it.
+     */
+    fun dellRetry(h: HeardMessage, nowMs: Long): Boolean {
+        val missed = h.dellOutcome == FAILED || (h.dellOutcome == ASKED && nowMs - (h.dellAt ?: 0L) > 15 * 60_000L)
+        val open = h.phoneOutcome != READ || h.kind in setOf("FYI", "NOISE")
+        return missed && open && nowMs - h.at in 0..MAX_AGE_MS
+    }
+
     /** Before the phone's model reads it: one more try. */
     fun phoneTrying(h: HeardMessage): HeardMessage = h.copy(phoneTries = h.phoneTries + 1)
 
@@ -53,8 +64,8 @@ object ReadState {
             SKIPPED, FAILED -> true
             // Asked and never answered: the Dell's time is up.
             ASKED -> h.dellAt?.let { nowMs - it >= MessageMind.DELL_FIRST_MS } ?: (age >= MessageMind.DELL_FIRST_MS)
-            // Never sent (kept on the phone, no sign-in) — or about to be: the same window from the line's own time.
-            else -> age >= MessageMind.DELL_FIRST_MS
+            // Never sent to the Dell: the phone's model reads it now (2026-10-20: Gemma first, the P4 teaches after).
+            else -> true
         }
     }
 }

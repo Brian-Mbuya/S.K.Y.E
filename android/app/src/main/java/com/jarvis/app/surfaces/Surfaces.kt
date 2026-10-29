@@ -77,8 +77,8 @@ object Surfaces {
     fun last(context: Context): Snapshot {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return Snapshot(
-            title = p.getString("title", null) ?: "Jarvis",
-            text = p.getString("text", null) ?: "Open Jarvis once to wake it.",
+            title = p.getString("title", null) ?: "Skye",
+            text = p.getString("text", null) ?: "Open Skye once to wake it.",
             label = p.getString("label", null) ?: "NEXT",
             lines = p.getString("lines", null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty(),
         )
@@ -125,7 +125,7 @@ class NowTile : TileService() {
         super.onStartListening()
         val s = Surfaces.last(this)
         qsTile?.apply {
-            label = if (Build.VERSION.SDK_INT >= 29) "Jarvis" else s.title.take(24)
+            label = if (Build.VERSION.SDK_INT >= 29) "Skye" else s.title.take(24)
             if (Build.VERSION.SDK_INT >= 29) subtitle = s.title.take(40)
             contentDescription = "${s.title}. ${s.text}"
             icon = Icon.createWithResource(this@NowTile, R.drawable.ic_stat_jarvis)

@@ -35,15 +35,22 @@ object CommandMenu {
 
     val ITEMS =
         listOf(
-            Item("Remind me", "remind me to ", "remind me to call mum at 6pm"),
+            Item("Remind me", "remind me to ", "remind me to call mum at 6pm · kesho saa nane"),
+            Item("Repeat a reminder", "remind me to ", "remind me to take vitamins every day at 8am"),
+            Item("Wake me", "wake me at ", "wake me at 6:30 · every weekday · move my alarm to 7 · no alarm tomorrow · my alarms"),
+            Item("Deadline", "COSC ", "COSC 451 assignment due Friday 5pm · CAT 434 on 3 Nov 9am"),
+            Item("Look it up", "look up ", "look up Chuka University · search for cheap flights"),
+            Item("Stop something repeating", "stop ", "stop take vitamins · stop wake up"),
             Item("Move something", "move", "pick it, then set the time"),
             Item("Not today", "not today ", "not today gym"),
+            Item("Task with a checklist", "pack for the trip: ", "pack for Nairobi: charger, ID, two shirts"),
+            Item("Tick something off", "done with ", "done with the 451 assignment · laundry is done"),
             Item("Delete a task", "delete task ", "delete task buy rice"),
             Item("A habit", "read for 20 min every night at 21:00", "read for 20 min every night at 21:00"),
             Item("Stop a habit", "stop ", "stop reading every night"),
             Item("Timer", "timer ", "timer 25"),
             Item("What's next", "what's next", "the next thing, and when to leave"),
-            Item("Status", "status", "the day, said out loud"),
+            Item("Status", "status", "where the day stands"),
             Item("Why …?", "why ", "why is revision at 15:00?"),
             Item("Will it rain?", "will it rain?", "the next three hours"),
             Item("Remember", "remember that ", "remember that the lab is S 207"),
@@ -51,6 +58,8 @@ object CommandMenu {
             Item("Gym", "start gym", "start gym · finish gym"),
             Item("Directions", "directions to ", "directions to the library"),
             Item("Open an app", "open ", "open whatsapp"),
+            Item("Reply to a chat", "reply to ", "reply to Kevin: on my way · asked before sending"),
+            Item("Control the phone", "read the screen", "go back · tap send · type … · scroll down · read the screen"),
         )
 
     /** "move" (or "edit") with nothing after it: show what can be moved. */
@@ -64,7 +73,7 @@ object CommandMenu {
 @Composable
 internal fun CommandList(onPick: (String) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 6.dp)) {
-        Text("TELL JARVIS", fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Accent)
+        Text("TELL SKYE", fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Accent)
         Spacer(Modifier.height(8.dp))
         CommandMenu.ITEMS.forEach { item ->
             Row(

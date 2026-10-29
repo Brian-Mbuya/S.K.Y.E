@@ -64,7 +64,7 @@ object Boundary {
             Field("watch.steps", Exposure.SENSITIVE, "health: steps today"),
             Field("assessment", Exposure.SAFE, "the fused read, each with confidence and provenance"),
             Field("predicted", Exposure.SAFE, "forecasts, each with confidence and samples"),
-            Field("memory", Exposure.ON_NEED, "what Jarvis believes about him, by kind"),
+            Field("memory", Exposure.ON_NEED, "what Skye believes about him, by kind"),
             Field("sessions", Exposure.SAFE, "the day as stretches: kinds, times, place categories"),
         )
 

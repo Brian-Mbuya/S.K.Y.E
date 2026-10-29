@@ -61,7 +61,7 @@ class AppToolEffects(private val app: JarvisApp) : ToolEffects {
             }
             "add_task", "complete_task", "remember", "forget", "search_messages", "web_lookup" ->
                 com.jarvis.app.ai.BrainTools.perform(app, call)
-            else -> ToolResult(ToolResult.Status.REFUSED, "Jarvis cannot do “${call.tool}” on this phone.")
+            else -> ToolResult(ToolResult.Status.REFUSED, "Skye cannot do “${call.tool}” on this phone.")
         }
     }
 }

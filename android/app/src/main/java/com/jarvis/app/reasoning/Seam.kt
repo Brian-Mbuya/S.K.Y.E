@@ -71,6 +71,11 @@ class Reasoning(
     private val registry: ToolRegistry,
     private val executor: ActionExecutor,
     private val provider: ReasoningProvider? = null,
+    /**
+     * How an always-asked call is put to him: the call made exact (the chat his "Kevin" means) and the
+     * question ("Send “on my way” to Kevin on WhatsApp?"), or null and why it cannot be asked.
+     */
+    private val asking: suspend (ToolCall) -> Pair<ToolCall?, String> = { it to "" },
 ) {
     val enabled: Boolean
         get() = provider != null
@@ -78,6 +83,8 @@ class Reasoning(
     suspend fun turn(utterance: String, untrusted: Boolean = false, grant: Set<Exposure> = setOf(Exposure.SAFE)): TurnResult {
         // 1) The closed command list: no model, same words, same act.
         JarvisTools.of(Commands.parse(utterance))?.let { call ->
+            // A message he dictates is read back and sent on his yes: a misheard word is a sent word.
+            if (call.tool in JarvisTools.ALWAYS_ASK) return TurnResult("rules", Decision.Propose("", listOf(call)), listOf(ask(call, Origin(Actor.USER, untrusted))))
             return TurnResult("rules", Decision.Act(call), listOf(executor.execute(call, Origin(Actor.USER, untrusted))))
         }
         // 2) No provider: Jarvis is whole without one.
@@ -85,7 +92,7 @@ class Reasoning(
         // 3) A provider reads what the boundary lets it, and answers in the contract.
         val ctx = context.context(grant) ?: return TurnResult(p.name, Decision.Refuse("The context was refused at the boundary."))
         val raw = runCatching { p.decide(ReasoningRequest(utterance, ctx, registry.tools(), untrusted)) }.getOrNull()
-        val decision = raw?.let { Decisions.fromJson(it, registry) } ?: Decision.Refuse("No answer Jarvis could read.")
+        val decision = raw?.let { Decisions.fromJson(it, registry) } ?: Decision.Refuse("No answer Skye could read.")
         val origin = Origin(Actor.MODEL, untrusted)
         val results =
             when (decision) {
@@ -95,5 +102,12 @@ class Reasoning(
                 else -> emptyList()
             }
         return TurnResult(p.name, decision, results)
+    }
+
+    private suspend fun ask(call: ToolCall, origin: Origin): ToolResult {
+        val (ready, question) = asking(call)
+        ready ?: return ToolResult(ToolResult.Status.NO_OP, question)
+        val r = executor.propose(ready, origin)
+        return if (r.status == ToolResult.Status.NEEDS_CONFIRMATION && question.isNotBlank()) r.copy(message = question) else r
     }
 }

@@ -68,7 +68,7 @@ class WatchBridge(private val app: JarvisApp) {
                 // The one place an answer is written — the same as a tap on the notification.
                 com.jarvis.app.notifications.InterventionReceiver.respond(app, command.interventionId, command.response)
                 EventLog.record(db, EventType.WATCH_ACTION, command.interventionId, mapOf("button" to button, "did" to command.response))
-                watch.tell("Jarvis", if (command.response == "snoozed") "Not now — noted." else "Got it.")
+                watch.tell("Skye", if (command.response == "snoozed") "Not now — noted." else "Got it.")
             }
             WatchCommand.WhatsNext -> answer(button ?: "next")
             WatchCommand.RingPhone -> {
@@ -108,7 +108,7 @@ class WatchBridge(private val app: JarvisApp) {
     private suspend fun answer(button: String) {
         val ctx = runCatching { app.container.context.build() }.getOrNull() ?: lastContext ?: return
         lastContext = ctx
-        watch.tell("Jarvis", WatchLine.whatsNext(ctx))
+        watch.tell("Skye", WatchLine.whatsNext(ctx))
         EventLog.record(app.container.database, EventType.WATCH_ACTION, button, mapOf("button" to button, "did" to "whats_next"))
     }
 
@@ -143,7 +143,7 @@ class WatchBridge(private val app: JarvisApp) {
     /** A reminder is ringing on the phone: the wrist buzzes and says which. */
     fun onAlarmRinging(title: String, body: String) {
         if (!watch.configured()) return
-        watch.tell("Jarvis", listOf(title, body.takeIf { it.isNotBlank() && it != "Reminder" }).filterNotNull().joinToString(" — "))
+        watch.tell("Skye", listOf(title, body.takeIf { it.isNotBlank() && it != "Reminder" }).filterNotNull().joinToString(" — "))
         watch.buzz()
     }
 

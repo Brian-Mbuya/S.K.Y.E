@@ -135,7 +135,7 @@ class LauncherScreensTest {
             app("Contacts", "com.android.contacts", 0xFF3949AB),
             app("oraimo health", "com.oraimo.health", 0xFF00BFA5, 12),
             app("Truecaller", "com.truecaller", 0xFF0087FF),
-            app("Jarvis", "com.jarvis.app", 0xFFFF7A1A, 200),
+            app("Skye", "com.jarvis.app", 0xFFFF7A1A, 200),
             app("Carlcare", "com.transsion.carlcare", 0xFF1976D2),
             app("Canva", "com.canva.editor", 0xFF00C4CC),
             app("Meet", "com.google.android.apps.tachyon", 0xFF00897B),
@@ -214,7 +214,7 @@ class LauncherScreensTest {
         Wallpaper {
             Column(Modifier.fillMaxSize().drawBehind { homeScrim(jarvis = 0f) }) {
                 HomePage(state, systems, suggestions, actions, onAnswer = {}, onJarvis = {}, onOpenSettings = {}, modifier = Modifier.weight(1f).statusBarsPadding())
-                HomeBottom(pages = 2, page = 1, dock = dock, actions = actions, onDrawer = {}, onSearch = {})
+                HomeBottom(dock = dock, actions = actions, onSearch = {})
             }
         }
     }

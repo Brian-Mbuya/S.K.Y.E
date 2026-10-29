@@ -79,15 +79,22 @@ object CourseworkBook {
                 val time = d.dueTime?.let { runCatching { LocalTime.parse(it.take(5)) }.getOrNull() }
                 d to date.atTime(time ?: LocalTime.of(23, 59))
             }
+        // A task's own due date is known however long ago it was (2026-10-10: the COSC 434 group CAT, due 5 Oct, fell
+        // out of the three-day window, read "no due date yet", and drove a daily "Revision — COSC 434 CAT" for days).
+        val everDated =
+            deadlines.mapNotNull { d ->
+                val date = runCatching { LocalDate.parse(d.assessmentDate) }.getOrNull() ?: return@mapNotNull null
+                val time = d.dueTime?.let { runCatching { LocalTime.parse(it.take(5)) }.getOrNull() }
+                d to date.atTime(time ?: LocalTime.of(23, 59))
+            }
         val used = mutableSetOf<String>()
         val fromTasks =
             tasks.filter { it.status != "done" }.mapNotNull { t ->
                 val (unit, label) = parse(t.title) ?: return@mapNotNull null
                 val text = "${t.title} ${t.detail.orEmpty()}".lowercase(Locale.ROOT)
                 val match =
-                    dated
-                        .filter { (d, _) -> d.id !in used && d.courseCode.equals(unit, ignoreCase = true) && sameWork(label, d) }
-                        .minByOrNull { it.second }
+                    (dated.filter { (d, _) -> d.id !in used && d.courseCode.equals(unit, ignoreCase = true) && sameWork(label, d) }.minByOrNull { it.second }
+                        ?: everDated.filter { (d, _) -> d.id !in used && d.courseCode.equals(unit, ignoreCase = true) && sameWork(label, d) }.maxByOrNull { it.second })
                 match?.let { used += it.first.id }
                 Coursework(
                     unit = unit,
@@ -132,6 +139,20 @@ object CourseworkBook {
         return (aCat && bCat) || (d.title != null && d.title.lowercase(Locale.ROOT).contains(a.substringBefore(" (")))
     }
 
+    /** A day its own words name ("COSC 435 CAT/test Monday"): said back as a question, never taken as the date (2026-10-20). */
+    private val WEEKDAY_SAID = Regex("""\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""")
+
+    /**
+     * A day named in undated coursework ("COSC 435 CAT/test Monday"), worked out in code (the UI brief §4e): the next such
+     * day from [today] (today when it is that day), and the word it came from. Only ever shown to confirm, never assumed.
+     */
+    fun inferredDay(c: Coursework, today: LocalDate): Pair<LocalDate, String>? {
+        if (c.due != null) return null
+        val said = WEEKDAY_SAID.find("${c.title} ${c.brief}".lowercase(Locale.ROOT))?.value ?: return null
+        val dow = java.time.DayOfWeek.valueOf(said.uppercase(Locale.ROOT))
+        return today.with(java.time.temporal.TemporalAdjusters.nextOrSame(dow)) to said.replaceFirstChar { it.uppercase() }
+    }
+
     /** "30 marks · no due date yet" / "due Fri 2 Oct · in 3 days" / "due today 17:00" / "was due Mon". */
     fun meta(c: Coursework, now: LocalDateTime): String {
         val parts = mutableListOf<String>()
@@ -142,7 +163,7 @@ object CourseworkBook {
     }
 
     fun dueText(c: Coursework, now: LocalDateTime): String {
-        val due = c.due ?: return "no due date yet"
+        val due = c.due ?: return if (WEEKDAY_SAID.containsMatchIn("${c.title} ${c.brief}".lowercase(Locale.ROOT))) "" else "no due date yet"
         val days = ChronoUnit.DAYS.between(now.toLocalDate(), due.toLocalDate())
         val clock = if (due.toLocalTime() == LocalTime.of(23, 59)) "" else " " + "%02d:%02d".format(due.hour, due.minute)
         val day = due.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)

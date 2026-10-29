@@ -44,7 +44,7 @@ class TellLineTest {
         assertEquals(TellLine("ASK", "what's next"), tell("what's next", matched = false))
         assertEquals(TellLine("DIRECTIONS", "home"), tell("take me home", matched = false))
         // "status" is said out loud (2026-09-25); the closed list round-trips it like any other.
-        assertEquals(TellLine("STATUS", "said out loud"), tell("status report", matched = false))
+        assertEquals(TellLine("STATUS", "where the day stands"), tell("status report", matched = false))
         assertEquals(com.jarvis.app.capture.Command.Status, com.jarvis.app.capture.Commands.fromJson(com.jarvis.app.capture.Commands.toJson(com.jarvis.app.capture.Command.Status)))
     }
 }

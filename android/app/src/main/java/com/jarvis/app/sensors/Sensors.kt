@@ -451,6 +451,13 @@ object Sensors {
         return marks
     }
 
+    /** The front-of-screen changes between [from] and [to], for [com.jarvis.app.brain.Learner]; null without usage access. */
+    fun usageMarksBetween(context: Context, from: Long, to: Long): List<UsageMark>? {
+        if (!usageAccessGranted(context)) return null
+        val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
+        return usageMarks(manager, from, to)
+    }
+
     /** The package that last came to the front in the last ten minutes; null without usage access. */
     /**
      * The app in front now: the one in front during the last minute, however

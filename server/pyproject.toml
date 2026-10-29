@@ -30,6 +30,10 @@ dependencies = [
     # Online/incremental learning for next-action prediction. Pure Python, no
     # service, and degrades to a prior when absent (app/learning/predictor.py).
     "river>=0.21",
+    # The one-week trial's daily shadow scoring (2026-10-20): tensor networks and quantum walks need
+    # matrix maths (numpy) and a matrix exponential (scipy).
+    "numpy>=2.0",
+    "scipy>=1.13",
 ]
 
 # PEP 735 dependency group; `uv sync --dev` installs these.

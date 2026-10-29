@@ -21,6 +21,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -49,11 +52,23 @@ data class CaptureUiState(
  */
 class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(CaptureUiState())
+
+    /** How long a confirmation line stays above the bar. */
+    private val SAVED_SHOWN_MS = 6_000L
     val state: StateFlow<CaptureUiState> = _state
     private var units: Map<String, String> = emptyMap() // code -> course id
     private val zone: ZoneId = ZoneId.systemDefault()
 
     init {
+        // "Noted — you're at the gym" and every other confirmation goes after a few seconds (2026-10-29, Brian: "that
+        // notification never goes away"); a newer line restarts the wait, typing clears it at once.
+        viewModelScope.launch {
+            _state.map { it.saved }.distinctUntilChanged().collectLatest { said ->
+                if (said == null) return@collectLatest
+                kotlinx.coroutines.delay(SAVED_SHOWN_MS)
+                if (_state.value.saved == said) _state.value = _state.value.copy(saved = null)
+            }
+        }
         viewModelScope.launch {
             units =
                 runCatching { container.database.academicDao().courses() }
@@ -63,15 +78,29 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    private var parsing: kotlinx.coroutines.Job? = null
+
+    /** Which day his "tomorrow" means right now: still up after midnight, the same awake stretch (2026-10-19). */
+    private fun dayRef() = com.jarvis.app.brain.DayReference.now(container.appContext, zone)
+
     fun onTextChange(value: String) {
+        // The model is no longer woken by the first letter (2026-10-27, device audit D3: loading 2.6 GB while he typed made
+        // 95% of the bar's frames late). It loads on Enter, only for a line the rules and the question check can't place.
         _state.value = _state.value.copy(text = value, saved = null)
-        reparse()
+        // Read once he pauses, off the main thread (2026-10-12): a parse per keystroke on the main
+        // thread made the field drop letters while he typed.
+        parsing?.cancel()
+        parsing =
+            viewModelScope.launch {
+                kotlinx.coroutines.delay(90)
+                reparse()
+            }
     }
 
-    private fun reparse() {
+    private suspend fun reparse() {
         val text = _state.value.text
-        _state.value =
-            _state.value.copy(parse = CaptureParser.parse(text, LocalDate.now(zone), units.keys))
+        val parsed = withContext(Dispatchers.Default) { com.jarvis.app.brain.DayReference.parse(text, dayRef(), units.keys) }
+        if (_state.value.text == text) _state.value = _state.value.copy(parse = parsed)
     }
 
     /** One line is one save, however many times Enter arrives (2026-10-09: six copies in 0.3 s). */
@@ -81,7 +110,9 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         val text = _state.value.text.trim()
         if (text.isEmpty() || _state.value.thinking || committing == text) return
         committing = text
-        val capture = _state.value.parse
+        // The reading of exactly these words, never a stale one from a keystroke ago.
+        val ref = dayRef()
+        val capture = com.jarvis.app.brain.DayReference.parse(text, ref, units.keys)
         viewModelScope.launch {
             try {
                 commitLine(context, text, capture)
@@ -93,20 +124,152 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /** Days the model read as "I won't attend class" and he has not said yes to yet (2026-10-20). */
+    private var pendingSkip: ClosedRange<java.time.LocalDate>? = null
+
+    /** "today", "tomorrow", "on Fri 30 Oct", or "until Sun 1 Nov" for a run of days. */
+    private fun spanLabel(from: java.time.LocalDate, to: java.time.LocalDate, today: java.time.LocalDate): String {
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
+        return when {
+            from != to -> "until " + to.format(fmt)
+            to == today -> "today"
+            to == today.plusDays(1) -> "tomorrow"
+            else -> "on " + to.format(fmt)
+        }
+    }
+
     private suspend fun commitLine(context: Context, text: String, capture: com.jarvis.app.capture.Capture?) {
+        // His yes to "Skip your classes until …?": each class gets his Skip, as from its card.
+        pendingSkip?.let { days ->
+            pendingSkip = null
+            if (Regex("""^\s*(yes|yeah|yep|ok|okay|sure|skip them|do it|ndio)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+                val said = withContext(Dispatchers.IO) { runCatching { edit(Edits.Edit.SkipClasses(days.start, days.endInclusive), context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
+                _state.value = CaptureUiState(saved = said)
+                return
+            }
+        }
+        // "/" opens the command list; a line with no word in it is never a task (2026-10-12: "/" was saved as one).
+        if (text.none { it.isLetterOrDigit() }) {
+            _state.value = CaptureUiState()
+            return
+        }
+        // "brief", "today's brief": the day's brief at any hour (Brian, 2026-10-27).
+        if (com.jarvis.app.ai.TodayBrief.ASK.matches(text)) {
+            val said =
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val b = com.jarvis.app.ai.TodayBrief.morning(container.appContext, container.context.build(ZonedDateTime.now(zone)))
+                        b.text + "\n— " + com.jarvis.app.ai.TodayBrief.byLine(b.by)
+                    }.getOrElse { "No brief could be made just now (${it.javaClass.simpleName})." }
+                }
+            _state.value = CaptureUiState(asked = text, answer = said)
+            return
+        }
+        // A social line — thanks, how are you, I'm tired, good night — answered at once in J.A.R.V.I.S.'s manner, from his own
+        // day (2026-10-22, the JARVIS bench: "thanks" had been saved as a note, "I'm tired" as a statement).
+        com.jarvis.app.ai.Manner.kind(text)?.let { k ->
+            val said =
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val ctx = container.context.build(ZonedDateTime.now(zone))
+                        com.jarvis.app.ai.Manner.reply(k, ctx, com.jarvis.app.ai.Manner.nextLine(ctx, com.jarvis.app.watch.WatchLine.whatsNext(ctx)))
+                    }.getOrElse { "At your service, sir." }
+                }
+            _state.value = CaptureUiState(asked = text, answer = said)
+            return
+        }
+        // What he means, read before anything is saved (2026-10-11, Bar): a greeting, a look-up for
+        // Jarvis, where he is, a repeat, his alarm clock — never a task called "hello".
+        val ref = dayRef()
+        // "No classes tomorrow", "skip my classes this week": his word, done at once with no model (2026-10-28: Gemma gave
+        // no label in time and the line was saved as a task). Each class gets his Skip, so it is crossed off with Undo.
+        if (com.jarvis.app.brain.NotGoing.plainly(text)) {
+            val days = com.jarvis.app.brain.NotGoing.days(text, com.jarvis.app.brain.DayReference.baseFor(text, ref))
+            val said = withContext(Dispatchers.IO) { runCatching { edit(Edits.Edit.SkipClasses(days.start, days.endInclusive), context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
+            _state.value = CaptureUiState(saved = said)
+            return
+        }
+        Bar.read(text, com.jarvis.app.brain.DayReference.baseFor(text, ref))?.let { intent ->
+            when (intent) {
+                is Bar.Intent.Hello -> ask(text)
+                is Bar.Intent.Lookup -> ask("tell me about ${intent.query}", shown = text)
+                else -> {
+                    val said = withContext(Dispatchers.IO) { runCatching { bar(intent, context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
+                    // "My alarms" is a question: its answer stays to be read, not a 1.6 s confirmation (2026-10-12, seen on the emulator).
+                    _state.value = if (intent == Bar.Intent.Alarms) CaptureUiState(asked = text, answer = said) else CaptureUiState(saved = said)
+                }
+            }
+            return
+        }
         // A command ("open whatsapp", "timer 20", "what's next") is done, not saved —
         // through the seam: the rules, then the executor, no model.
         val rules =
             withContext(Dispatchers.IO) { runCatching { container.reasoning.turn(text) }.getOrNull()?.result }
+        if (rules != null && rules.status == com.jarvis.app.reasoning.ToolResult.Status.NEEDS_CONFIRMATION) {
+            // Asked back before it is done (a reply he dictated): the same yes as the brain's proposals.
+            _state.value = CaptureUiState(asked = text, answer = rules.message, confirmToken = rules.token)
+            return
+        }
         if (rules != null && rules.status != com.jarvis.app.reasoning.ToolResult.Status.NOT_A_TOOL) {
-            _state.value = CaptureUiState(saved = rules.message)
+            // A question the commands answer ("what's next") stays to be read, not a 1.6 s confirmation (device audit D6).
+            val asked = com.jarvis.app.ai.Ask.isForBrain(text, null) || NEXT_ASK.containsMatchIn(text)
+            _state.value = if (asked) CaptureUiState(asked = text, answer = rules.message) else CaptureUiState(saved = rules.message)
             return
         }
         // "Delete that task", "move that reminder to 6", "not today": done, not saved (repair notes M, N, S).
-        Edits.parse(text, LocalDate.now(zone))?.let { e ->
+        Edits.parse(text, com.jarvis.app.brain.DayReference.baseFor(text, ref))?.let { e ->
             val said = withContext(Dispatchers.IO) { runCatching { edit(e, context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
             _state.value = CaptureUiState(saved = said)
             return
+        }
+        // A plain question is answered at once (device audit D4: Gemma took 7–11 s on the phone's CPU to say "question").
+        if (com.jarvis.app.ai.Ask.isForBrain(text, capture) && com.jarvis.app.ai.Ask.remember(text) == null) {
+            ask(text)
+            return
+        }
+        // What the line is, read by the phone's model (2026-10-20, Brian: "I thought the model had real world knowledge to
+        // distinguish what from what"): a statement about himself is never saved as a task or an errand. The rules then
+        // fill only the exact fields. No model, too slow or no label: the rules decide as before.
+        // Only a line that may be about himself waits for the model (2026-10-27, Brian: "tried adding a task after I woke up
+        // then nothing happened" — "buy bread tomorrow" sat on "Thinking…" for 12 s while Gemma loaded on the CPU, and 20 s
+        // on the build he had). An order to himself is saved at once; "I won't go to class till Sunday" still gets read.
+        // Since 2026-10-28 (Brian: "make the input bar the gemma model"), Gemma reads every line the rules can't take at a
+        // glance into what he asked for (ai/BarPlan): several alarms, a reminder and a task in one line, a note, a question.
+        // Each act is checked against his words before it is done; anything unbacked goes to the rules as before.
+        val needsModel = !com.jarvis.app.ai.BarPlan.simple(text)
+        if (needsModel && container.brainModel.present) _state.value = CaptureUiState(asked = text, thinking = true)
+        val plan = if (!needsModel) null else withContext(Dispatchers.IO) { com.jarvis.app.ai.BarPlan.read(container.brainModel, text)?.let { com.jarvis.app.ai.BarPlan.vouch(text, it) } }
+        val single = plan?.singleOrNull()?.kind
+        val read = if (single in setOf("skip_classes", "note", "question")) (if (single == "note") "note" else single) else null
+        if (plan != null && read == null && plan.none { it.kind in setOf("skip_classes", "question") }) {
+            val said = withContext(Dispatchers.IO) { runCatching { acts(plan, text, context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
+            _state.value = CaptureUiState(saved = said)
+            return
+        }
+        if (read == null && container.brainModel.present) _state.value = CaptureUiState()
+        when (read) {
+            "skip_classes" -> {
+                val today = ZonedDateTime.now(zone).toLocalDate()
+                val days = com.jarvis.app.brain.NotGoing.days(text, com.jarvis.app.brain.DayReference.baseFor(text, ref))
+                val classes = withContext(Dispatchers.IO) { container.context.build(ZonedDateTime.now(zone)).let { com.jarvis.app.brain.NotGoing.classes(days, it.slots, it.changes) } }
+                val until = spanLabel(days.start, days.endInclusive, today)
+                if (classes.isEmpty()) {
+                    _state.value = CaptureUiState(asked = text, answer = "You have no classes $until, so there's nothing to skip.")
+                } else {
+                    pendingSkip = days
+                    _state.value = CaptureUiState(asked = text, answer = "Skip your ${classes.size} class${if (classes.size == 1) "" else "es"} $until (" + classes.joinToString(", ") { (_, u, d) -> "$u ${d.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }}" } + ")? Type yes to skip them.")
+                }
+                return
+            }
+            "statement", "note" -> {
+                val n = withContext(Dispatchers.IO) { container.notebook.remember(text) }
+                _state.value = CaptureUiState(saved = "Noted — ${n.text}. Not a task.")
+                return
+            }
+            "question" -> {
+                ask(text)
+                return
+            }
         }
         // "Remember that …" is kept as said: no model needed to write a note down.
         com.jarvis.app.ai.Ask.remember(text)?.let { fact ->
@@ -119,9 +282,154 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             ask(text)
             return
         }
-        val c = capture ?: return
+        // Read as a task, with no unit to be a deadline of: saved as a task with every word kept (device audit D10).
+        val c =
+            (if (read == "task" && capture?.kind == com.jarvis.app.capture.CaptureKind.DEADLINE && capture.unitCode == null) {
+                CaptureParser.parse(text, com.jarvis.app.brain.DayReference.baseFor(text, ref), units.keys, asTask = true)
+            } else capture) ?: return
         val label = withContext(Dispatchers.IO) { save(c, context) }
         _state.value = CaptureUiState(saved = label)
+    }
+
+    /** His alarm clock, his repeats, where he is: done, and said back (Bar). */
+    private suspend fun bar(intent: Bar.Intent, context: Context): String {
+        val now = ZonedDateTime.now(zone)
+        val nowMs = now.toInstant().toEpochMilli()
+        suspend fun wakes() = container.database.reminderDao().upcoming(nowMs).filter { (it.kind == "reminder" || it.kind == LocalReminders.CLOCK) && (it.title == "Wake up" || WAKE_WORDS.containsMatchIn(it.title)) }.sortedBy { it.fireAt }
+        fun at(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(zone)
+        return when (intent) {
+            is Bar.Intent.SaysPlace -> {
+                val label = com.jarvis.app.brain.World.kind(intent.place)?.at?.replaceFirstChar { it.lowercase() } ?: "at ${intent.place.lowercase().replace('_', ' ')}"
+                if (intent.going) {
+                    "On your way — Skye will know you're there when you arrive."
+                } else {
+                    container.sensors.setManualPlace(intent.place, nowMs)
+                    com.jarvis.app.brain.EventLog.record(container.database, com.jarvis.app.brain.EventType.PLACE_CHANGED, intent.place, mapOf("via" to "him"), at = nowMs)
+                    com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
+                    "Noted — you're $label. Skye goes by that."
+                }
+            }
+            is Bar.Intent.Repeat -> {
+                // A repeating wake alarm is the Clock app's, on its days (2026-10-15).
+                // "Every day" is all seven days to the Clock app: with no days it sets a one-time alarm (audit 2 N1).
+                val clockDays = intent.days.ifEmpty { java.time.DayOfWeek.entries.toSet() }
+                if (intent.wake && com.jarvis.app.control.ClockAlarms.set(context, intent.at, clockDays)) {
+                    // Its next ring is kept here as the Clock app's, so "no alarm tomorrow", the night planner and the check
+                    // that the Clock app really holds it (else Skye rings it) all see it.
+                    val next = generateSequence(now.toLocalDate()) { it.plusDays(1) }.take(8)
+                        .map { it.atTime(intent.at).atZone(zone) }
+                        .firstOrNull { it.isAfter(now) && it.dayOfWeek in clockDays }
+                    if (next != null) runCatching { LocalReminders.add(container, context, "Wake up", next, kind = LocalReminders.CLOCK) }
+                    return "Alarm set in your Clock app — ${com.jarvis.app.capture.Bar.days(intent.days)} at %02d:%02d.".format(intent.at.hour, intent.at.minute)
+                }
+                val r = com.jarvis.app.notifications.RepeatBook.add(context, intent.title, intent.days, intent.at)
+                com.jarvis.app.notifications.RepeatBook.arm(container, context, now)
+                com.jarvis.app.notifications.RepeatBook.said(r) + ". Say “stop ${intent.title.lowercase()}” to end it."
+            }
+            is Bar.Intent.AlarmMove -> {
+                val old = wakes().firstOrNull { intent.date == null || at(it.fireAt).toLocalDate() == intent.date }
+                val day = intent.date ?: old?.let { at(it.fireAt).toLocalDate() } ?: now.toLocalDate()
+                var target = day.atTime(intent.at).atZone(zone)
+                if (!target.isAfter(now)) target = target.plusDays(1)
+                old?.let {
+                    com.jarvis.app.notifications.RepeatBook.skip(context, it.title, at(it.fireAt).toLocalDate())
+                    LocalReminders.remove(container, context, it)
+                }
+                wakeAlarm(context, old?.title ?: "Wake up", target)
+                (if (old != null) "Alarm moved to " else "Alarm set for ") + whenLabel(target, now) + " in your Clock app."
+            }
+            is Bar.Intent.AlarmOff -> {
+                val hit = wakes().filter { r -> (intent.date == null || at(r.fireAt).toLocalDate() == intent.date) && (intent.at == null || at(r.fireAt).toLocalTime().withSecond(0).withNano(0) == intent.at) }
+                val gone = if (intent.date == null && intent.at == null) hit.take(1) else hit
+                if (gone.isEmpty()) return "No alarm set " + (intent.date?.let { if (it == now.toLocalDate().plusDays(1)) "for tomorrow" else "for ${it.dayOfWeek.name.lowercase().replaceFirstChar { c -> c.uppercase() }}" } ?: "ahead") + "."
+                gone.forEach {
+                    com.jarvis.app.notifications.RepeatBook.skip(context, it.title, at(it.fireAt).toLocalDate())
+                    LocalReminders.remove(container, context, it)
+                }
+                "Off — " + gone.joinToString { whenLabel(at(it.fireAt), now) } + ". A repeating alarm comes back the day after."
+            }
+            Bar.Intent.Alarms -> {
+                val list = wakes().take(5).map { "${whenLabel(at(it.fireAt), now)} — ${LocalReminders.displayTitle(it.title)}" }
+                val repeats = com.jarvis.app.notifications.RepeatBook.all(context).map { com.jarvis.app.notifications.RepeatBook.said(it) }
+                com.jarvis.app.control.ClockAlarms.show(context)
+                if (list.isEmpty() && repeats.isEmpty()) "Your Clock app's alarms are open. Say “wake me at 6:30” or “wake me at 6:30 every weekday”."
+                else (listOf("Alarms:") + list + (if (repeats.isNotEmpty()) listOf("Repeating:") + repeats else emptyList())).joinToString("\n")
+            }
+            else -> ""
+        }
+    }
+
+    /**
+     * His wake alarm, set in the phone's Clock app (2026-10-15: Skye's own did not wake him) and kept as a "clock" row so
+     * his night is planned to it; Skye's own alarm only when the phone has no Clock app that takes it. True when in Clock.
+     */
+    /**
+     * "Delete buy milk" with no reminder of that name: the open task it names, gone here and on the Dell (2026-10-27, on
+     * his phone: "delete buy milk" answered "No reminder says buy milk" and left the task). Null when no task matches.
+     */
+    private suspend fun deleteTaskNamed(needle: String): String? {
+        val db = container.database
+        val open = runCatching { db.taskDao().pending() }.getOrDefault(emptyList())
+        val target = com.jarvis.app.ai.BrainTools.bestMatch(needle, open) ?: return null
+        db.taskDao().setStatus(target.id, "deleted")
+        container.outbox.queueTaskDelete(target.id, target.title)
+        com.jarvis.app.brain.EventLog.record(db, com.jarvis.app.brain.EventType.TASK_SKIPPED, target.id, mapOf("why" to "deleted"), outcome = "deleted")
+        drain()
+        return "Deleted — ${target.title}"
+    }
+
+    /**
+     * What Gemma read from a line, done ([com.jarvis.app.ai.BarPlan], 2026-10-28): each alarm in the Clock app, each reminder
+     * and event armed on the phone, each task on his list, each note kept. Its day is the one his words name, else the next
+     * time that clock comes round. Said back as one line, so he sees every act.
+     */
+    private suspend fun acts(plan: List<com.jarvis.app.ai.BarPlan.Checked>, text: String, context: Context): String {
+        val now = ZonedDateTime.now(zone)
+        val base = com.jarvis.app.brain.DayReference.baseFor(text, dayRef())
+        val done = mutableListOf<String>()
+        for (a in plan) {
+            val date = com.jarvis.app.ai.dateOf(a.day, base)
+            when (a.kind) {
+                "alarm" -> {
+                    val at = com.jarvis.app.ai.BarPlan.at(a.time!!, date, now)
+                    val inClock = wakeAlarm(context, "Wake up", at)
+                    done += "alarm ${whenLabel(at, now)}" + if (inClock) "" else " (Skye rings it)"
+                }
+                "reminder" -> {
+                    val at = com.jarvis.app.ai.BarPlan.at(a.time!!, date, now)
+                    LocalReminders.add(container, context, a.title, at)
+                    done += "${a.title} ${whenLabel(at, now)}"
+                }
+                // An event goes into his own calendar too, an hour long unless he said otherwise (2026-10-29), and still rings.
+                "event" -> {
+                    val at = com.jarvis.app.ai.BarPlan.at(a.time!!, date, now)
+                    LocalReminders.add(container, context, a.title, at)
+                    val inCalendar = com.jarvis.app.control.CalendarWriter.add(context, a.title, at, at.plusHours(1)) != null
+                    done += "${a.title} ${whenLabel(at, now)}" + if (inCalendar) " · in your calendar" else ""
+                }
+                "task" -> {
+                    val c = Capture(CaptureKind.TASK, a.title, a.title, null, null, date, a.time, null)
+                    save(c, context)
+                    done += "task ${a.title}" + (date?.let { " · " + whenLabel(it.atTime(a.time ?: LocalTime.of(9, 0)).atZone(zone), now) } ?: "")
+                }
+                "note" -> {
+                    container.notebook.remember(a.title)
+                    done += "noted ${a.title}"
+                }
+            }
+        }
+        if (plan.any { it.kind == "reminder" || it.kind == "event" }) ReminderSyncWorker.enqueue(context.applicationContext)
+        return "Done — " + done.joinToString(" · ")
+    }
+
+    private suspend fun wakeAlarm(context: Context, title: String, at: ZonedDateTime): Boolean {
+        val inClock = com.jarvis.app.control.ClockAlarms.set(context, at.toLocalTime())
+        LocalReminders.add(container, context, title, at, kind = if (inClock) LocalReminders.CLOCK else "reminder")
+        if (!inClock) return false
+        // Asked is not set: a few seconds on, Skye checks the Clock app holds it, and rings it itself if not.
+        kotlinx.coroutines.delay(4_000)
+        val v = LocalReminders.checkClock(container, context).values.firstOrNull()
+        return v != com.jarvis.app.control.ClockAlarms.Verdict.MISSING
     }
 
     /** Do an edit he said in words, and say what was done. */
@@ -141,10 +449,81 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                         com.jarvis.app.ai.BrainTools.bestMatch(e.needle, open)
                     } ?: return if (open.isEmpty()) "No open tasks." else "No open task matches “${e.needle}”."
                 db.taskDao().setStatus(target.id, "deleted")
-                container.outbox.queueTaskDelete(target.id)
+                container.outbox.queueTaskDelete(target.id, target.title)
                 com.jarvis.app.brain.EventLog.record(db, com.jarvis.app.brain.EventType.TASK_SKIPPED, target.id, mapOf("why" to "deleted"), outcome = "deleted")
                 drain()
                 "Deleted — ${target.title}"
+            }
+            is Edits.Edit.DoneTask -> {
+                // A task or coursework first, then an errand (2026-10-12: "done with the 451 assignment" was saved as a deadline).
+                val open = db.taskDao().pending()
+                val task = com.jarvis.app.ai.BrainTools.bestMatch(e.needle, open)
+                if (task != null) {
+                    db.taskDao().setStatus(task.id, "done")
+                    com.jarvis.app.brain.EventLog.record(db, com.jarvis.app.brain.EventType.TASK_COMPLETED, task.id, mapOf("via" to "bar"), outcome = "completed")
+                    container.outbox.queueTaskComplete(task.id)
+                    drain()
+                    return "Done — ${task.title}. Ticked off."
+                }
+                val words = e.needle.lowercase(Locale.ROOT).split(Regex("""\W+""")).filter { it.length > 2 }
+                val errand = db.errandDao().open().firstOrNull { r -> words.any { r.title.lowercase(Locale.ROOT).contains(it) } }
+                if (errand != null) {
+                    db.errandDao().done(errand.id, now.toInstant().toEpochMilli())
+                    com.jarvis.app.brain.EventLog.record(db, com.jarvis.app.brain.EventType.TASK_COMPLETED, "errand:${errand.id}", mapOf("via" to "bar"), outcome = "completed")
+                    return "Done — ${errand.title}."
+                }
+                if (open.isEmpty()) "No open tasks to tick." else "No open task matches “${e.needle}”."
+            }
+            is Edits.Edit.SkipClass -> {
+                // As the class card's Skip: the answer on that class id, so nothing sends him to it (2026-10-12).
+                val ctx = container.context.build(now)
+                val digits = e.unit.takeLast(3)
+                val units = ctx.slots.filter { s -> (s.courseCode.equals(e.unit, ignoreCase = true) || s.courseCode.endsWith(" $digits")) }
+                val slot = units.firstOrNull { it.weekday == e.date.dayOfWeek.value - 1 }
+                val day = if (e.date == now.toLocalDate()) "today" else e.date.dayOfWeek.name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() }
+                if (slot == null) return if (units.isEmpty()) "No class ${e.unit} on your timetable." else "${units.first().courseCode} isn't on $day."
+                val app = context.applicationContext as com.jarvis.app.JarvisApp
+                com.jarvis.app.notifications.InterventionReceiver.respond(app, "class:${slot.courseCode}:${e.date}", com.jarvis.app.brain.InterventionAction.SKIP.response)
+                "Skipping ${slot.courseCode} $day. Skye won't send you to it."
+            }
+            is Edits.Edit.SkipClasses -> {
+                val ctx = container.context.build(now)
+                val classes = com.jarvis.app.brain.NotGoing.classes(e.from..e.to, ctx.slots, ctx.changes)
+                val until = spanLabel(e.from, e.to, now.toLocalDate())
+                if (classes.isEmpty()) return "No classes $until — nothing to skip."
+                val app = context.applicationContext as com.jarvis.app.JarvisApp
+                val nowMs = System.currentTimeMillis()
+                classes.forEach { (id, unit, d) ->
+                    com.jarvis.app.notifications.InterventionReceiver.respond(app, id, com.jarvis.app.brain.InterventionAction.SKIP.response)
+                    com.jarvis.app.brain.crossOff(db, unit, d.toString(), nowMs)
+                }
+                com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
+                "Skipping ${classes.size} class${if (classes.size == 1) "" else "es"} $until: " + classes.joinToString(", ") { (_, unit, d) -> "$unit ${d.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }}" } + ". Skye won't send you to them."
+            }
+            is Edits.Edit.ClassOn -> {
+                // His own "off" for that class and day, taken back: the class, its wake and its trip return.
+                val units = db.academicDao().slots().map { it.courseCode }.distinct()
+                val unit = units.firstOrNull { it.equals(e.unit, ignoreCase = true) } ?: units.firstOrNull { it.endsWith(e.unit.takeLast(3)) } ?: return "No class ${e.unit} on your timetable."
+                val mine = db.scheduleChangeDao().about(unit, e.date.toString()).filter { it.kind == com.jarvis.app.brain.ScheduleChange.Kind.CANCELLED.name && it.status == com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED }
+                if (mine.isEmpty()) return "$unit on ${whenLabel(e.date.atStartOfDay(zone), now)} is already on."
+                val nowMs = System.currentTimeMillis()
+                mine.forEach { db.scheduleChangeDao().decide(it.id, com.jarvis.app.data.local.ScheduleChangeRow.IGNORED, nowMs) }
+                com.jarvis.app.brain.Holidays.forget(context, "holiday:$unit:${e.date}")
+                com.jarvis.app.brain.EventLog.record(db, com.jarvis.app.brain.EventType.SCHEDULE_CHANGE, "class:$unit:${e.date}", mapOf("unit" to unit, "kind" to "ON", "date" to e.date.toString(), "via" to "him"), outcome = "accepted", at = nowMs)
+                com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
+                "$unit is back on your day — your wake and the trip return with it."
+            }
+            is Edits.Edit.DeleteReminder -> {
+                // By its words, never a sweep: one upcoming reminder, the soonest that matches, gone here and on the Dell.
+                val words = e.needle.split(Regex("""\s+""")).filter { it.length > 2 && it !in setOf("the", "my", "that", "this") }
+                val row =
+                    db.reminderDao().upcoming(now.toInstant().toEpochMilli()).filter { it.kind == "reminder" }.sortedBy { it.fireAt }
+                        .firstOrNull { r -> words.isNotEmpty() && words.all { LocalReminders.displayTitle(r.title).lowercase(Locale.ROOT).contains(it) } }
+                        ?: return deleteTaskNamed(e.needle) ?: "No reminder or task says “${e.needle}”."
+                LocalReminders.remove(container, context, row)
+                drain()
+                ReminderSyncWorker.enqueue(context.applicationContext)
+                "Deleted the reminder “${LocalReminders.displayTitle(row.title)}” (${whenLabel(java.time.Instant.ofEpochMilli(row.fireAt).atZone(zone), now)})."
             }
             is Edits.Edit.MoveReminder -> {
                 val rows =
@@ -164,6 +543,8 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 if (e.date == null && !at.isAfter(now)) at = at.plusDays(1)
                 LocalReminders.remove(container, context, row)
                 LocalReminders.add(container, context, row.title, at)
+                // A taken offer's block moves with its reminder (device audit D1).
+                runCatching { com.jarvis.app.brain.TakenMoves.followReminder(context, row.title, row.fireAt, at) }
                 // Where it came from moves with it.
                 runCatching { container.provenance.of(row.title, row.fireAt)?.sources?.forEach { container.provenance.add(row.title, at.toInstant().toEpochMilli(), it) } }
                 drain()
@@ -180,6 +561,13 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 "Habit added — ${h.name}, $days around ${"%02d:%02d".format(e.at.hour, e.at.minute)}; it moves when that time is taken."
             }
             is Edits.Edit.StopHabit -> {
+                // A repeating reminder or alarm first (2026-10-11): "stop reminding me to drink water".
+                val needle = e.needle.replace(STOP_LEAD, "").replace(Regex("""\s+reminders?$"""), "").trim()
+                val repeats = com.jarvis.app.notifications.RepeatBook.remove(context, needle)
+                if (repeats.isNotEmpty()) {
+                    container.database.reminderDao().upcoming(System.currentTimeMillis()).filter { r -> repeats.any { it.title == r.title } }.forEach { LocalReminders.remove(container, context, it) }
+                    return "Stopped — " + repeats.joinToString { com.jarvis.app.notifications.RepeatBook.said(it) } + ". It won't ring again."
+                }
                 // Whatever repeats under that name: a habit, a chore, a weekly block, a meal, revision (RoutineStop).
                 val routine = container.sensors.routine.first()
                 val (kept, gone) = com.jarvis.app.sensors.RoutineStop.stop(routine, e.needle)
@@ -190,19 +578,30 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             }
             is Edits.Edit.NotToday -> {
                 val today = container.context.build().routineToday
+                // What can be dropped: the routine's blocks, his habits and chores, and the offers he took (2026-10-13:
+                // "not today doesn't work" — a taken walk or library sitting was never one of them).
+                fun droppable(key: String) = key == "revision" || key == "gym" || key.startsWith("chore:") || key.startsWith("habit:") || key.startsWith("pick:")
+                fun named(w: String) =
+                    today.firstOrNull { droppable(it.key) && (it.key == w || it.title.lowercase(Locale.ROOT).contains(w) || it.key.contains(w)) && (it.end ?: it.start).isAfter(now) }?.key
                 val key =
                     when {
-                        // "no movie today": a habit by its words.
+                        // "no movie today", "not today walk": by its words.
                         e.what?.startsWith("word:") == true -> {
                             val w = e.what.removePrefix("word:")
-                            today.firstOrNull { it.key.startsWith("habit:") && it.title.lowercase(Locale.ROOT).contains(w) }?.key ?: return "Nothing called “$w” on today's plan."
+                            named(w) ?: return "Nothing called “$w” on today's plan."
                         }
-                        e.what != null -> e.what
-                        else ->
-                            today.firstOrNull { (it.key == "revision" || it.key == "gym" || it.key.startsWith("chore:") || it.key.startsWith("habit:")) && (it.end ?: it.start).isAfter(now) }?.key
-                                ?: return "Nothing on today's plan to drop."
+                        // "skip gym today": the routine's gym, else a gym habit or a gym he took.
+                        e.what != null -> named(e.what) ?: e.what
+                        else -> today.firstOrNull { droppable(it.key) && (it.end ?: it.start).isAfter(now) }?.key ?: return "Nothing on today's plan to drop."
                     }
                 NotToday.add(context.applicationContext, now.toLocalDate(), key)
+                // A taken offer's ring goes with it.
+                if (key.startsWith("pick:")) {
+                    val picks = com.jarvis.app.brain.DayOptimizer.picks(context.applicationContext, now.toLocalDate()).filter { "pick:${it.kind}:${it.title.lowercase().replace(' ', '_')}" == key }
+                    db.reminderDao().upcoming(now.toInstant().toEpochMilli())
+                        .filter { r -> picks.any { p -> com.jarvis.app.brain.DayOptimizer.madeFor(r, p.title, p.startMs) } }
+                        .forEach { LocalReminders.remove(container, context, it) }
+                }
                 com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
                 "Not today — ${today.firstOrNull { it.key == key }?.title ?: key.removePrefix("chore:")} is off today's plan; tomorrow is as usual."
             }
@@ -217,8 +616,8 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /** Hand [text] to the on-phone brain and keep its answer on screen. */
-    private suspend fun ask(text: String) {
-        _state.value = CaptureUiState(asked = text, thinking = true)
+    private suspend fun ask(text: String, shown: String = text) {
+        _state.value = CaptureUiState(asked = shown, thinking = true)
         val turn = withContext(Dispatchers.IO) { runCatching { container.mind.turn(text) } }
         val out = turn.getOrNull()
         val answer =
@@ -273,7 +672,8 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         // A pasted message Jarvis could not place is not a reminder either: a
         // reminder is one thing at one time, and a paragraph with three times in
         // it is none. Say so, and keep nothing.
-        if (looksPasted(capture.text)) return "Read it — nothing in that message changes your timetable."
+        // A checklist typed one item a line is his list, not a pasted message.
+        if (Checklists.parse(capture.text) == null && looksPasted(capture.text)) return "Read it — nothing in that message changes your timetable."
 
         // A task for a place or a window ("when in town: buy bread", "renew the ID this week") is an
         // errand: it waits on the phone for where or when it can be done (2026-09-28).
@@ -310,26 +710,36 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                     val routine = container.sensors.routine.first()
                     val slots = runCatching { container.database.academicDao().slots() }.getOrDefault(emptyList())
                     val fireAt = fireAt(capture, now, routine, slots)
-                    // Armed on the phone first: the alarm clock does not wait for the Dell.
-                    LocalReminders.add(container, context, capture.title, fireAt)
-                    (if (capture.title == "Wake up") "Alarm set — " else "Reminder set — ") + whenLabel(fireAt, now)
+                    // Armed on the phone first: the alarm clock does not wait for the Dell. A wake alarm is the Clock app's.
+                    if (capture.title == "Wake up") {
+                        val inClock = wakeAlarm(context, capture.title, fireAt)
+                        "Alarm set — " + whenLabel(fireAt, now) + if (inClock) " in your Clock app" else " (Skye rings it)"
+                    } else {
+                        LocalReminders.add(container, context, capture.title, fireAt)
+                        "Reminder set — " + whenLabel(fireAt, now)
+                    }
                 }
                 capture.kind == CaptureKind.REMOVE -> return remove(capture, context)
                 else -> {
                     // A deadline with no unit or no date is still worth keeping — and the date he gave is
                     // kept with it (repair notes M3, 2026-10-07: "COSC 464 CAT/test Tuesday" lost its Tuesday).
-                    val title = capture.title.ifBlank { capture.text }
+                    // "pack for Nairobi: charger, ID, shirts": one task, its items a checklist (Checklists, 2026-10-13).
+                    val list = Checklists.parse(capture.text)
+                    val title = list?.first ?: capture.title.ifBlank { capture.text }
+                    list?.let { (t, items) -> Checklists.put(context.applicationContext, t, items) }
                     val due = capture.date?.let { d -> d.atTime(capture.time ?: LocalTime.of(9, 0)).atZone(zone) }
-                    val dueLabel = due?.let { "due " + whenLabel(it, ZonedDateTime.now(zone)) }
-                    outbox.queueTask(title, dueLabel, due?.toOffsetDateTime()?.toString())
+                    // What the world adds (2026-10-20): a holiday on its day, or a weekend for an office.
+                    val dueLabel = listOfNotNull(due?.let { "due " + whenLabel(it, ZonedDateTime.now(zone)) }, com.jarvis.app.ai.WorldNow.taskNote(capture.text, LocalDate.now(zone)))
+                        .joinToString(" · ").ifBlank { null }
+                    val queued = outbox.queueTask(title, dueLabel, due?.toOffsetDateTime()?.toString())
                     // Asked about once it is due: "Done: <title>?" (2026-10-08).
                     due?.let { com.jarvis.app.brain.CheckIns.setDue(context.applicationContext, title, it.toInstant().toEpochMilli()) }
                     // On his list at once, with its date, before the Dell has it.
                     runCatching {
-                        container.database.taskDao().put(listOf(com.jarvis.app.data.local.CachedTask("local:" + java.util.UUID.randomUUID(), title, dueLabel, "pending", System.currentTimeMillis())))
+                        container.database.taskDao().put(listOf(com.jarvis.app.data.local.CachedTask(com.jarvis.app.data.sync.Outbox.localId(queued), title, dueLabel, "pending", System.currentTimeMillis())))
                     }
                     com.jarvis.app.brain.EventLog.record(container.database, com.jarvis.app.brain.EventType.TASK_CREATED, null, mapOf("title" to title, "due" to due?.toString()))
-                    if (dueLabel != null) "Task saved — $dueLabel" else "Task saved"
+                    (if (dueLabel != null) "Task saved — $dueLabel" else "Task saved") + (list?.let { " · ${it.second.size} items to tick" } ?: "")
                 }
             }
         runCatching {
@@ -389,18 +799,22 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         val rows =
             container.database.reminderDao().upcoming(now.toInstant().toEpochMilli()).filter { it.kind == "reminder" }
         val needle = capture.title.trim().lowercase(Locale.ROOT)
+        // "Delete all my reminders" is a sweep, not a reminder called "all" — which matched "Call mum"
+        // (the teacher's exam, 2026-10-11). And words match as words, never inside other words.
+        if (SWEEP.containsMatchIn(needle)) return "I won't remove everything at once, sir — say which one."
+        val words = needle.takeIf { it.isNotEmpty() }?.let { Regex("""\b${Regex.escape(it)}\b""") }
         val match =
             rows.firstOrNull { row ->
                 val at = java.time.Instant.ofEpochMilli(row.fireAt).atZone(zone)
                 val timeOk = capture.time == null || at.toLocalTime().withSecond(0).withNano(0) == capture.time
                 val dateOk = capture.date == null || at.toLocalDate() == capture.date
-                val wordsOk = needle.isEmpty() || row.title.lowercase(Locale.ROOT).contains(needle)
+                val wordsOk = words == null || words.containsMatchIn(row.title.lowercase(Locale.ROOT))
                 timeOk && dateOk && wordsOk && (capture.time != null || needle.isNotEmpty())
             }
                 ?: return when {
                     capture.time == null && needle.isEmpty() -> "Say which — a time, or its words."
                     capture.time != null -> "Nothing set for ${String.format(Locale.ROOT, "%02d:%02d", capture.time.hour, capture.time.minute)}."
-                    else -> "No reminder says “${capture.title}”."
+                    else -> deleteTaskNamed(capture.title) ?: "No reminder or task says “${capture.title}”."
                 }
         LocalReminders.remove(container, context, match)
         runCatching {
@@ -411,6 +825,15 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     companion object {
+        private val WAKE_WORDS = Regex("""\b(?:wake|alarm)\b""", RegexOption.IGNORE_CASE)
+
+        /** "what's next", "next", "status": a command that is really a question. */
+        private val NEXT_ASK = Regex("""^\s*(?:what'?s|whats)\s+(?:next|on|up)\b|^\s*(?:next|status|today|tomorrow)\s*\??\s*$""", RegexOption.IGNORE_CASE)
+        private val STOP_LEAD = Regex("""^(?:reminding me to|reminding me about|reminding me|reminders? (?:to|for|about)|the|my)\s+""")
+
+        /** "all", "every", "everything": a sweep, which no single edit carries out. */
+        val SWEEP = Regex("""\b(?:all|every|everything)\b""")
+
         /**
          * A message pasted from a group rather than a line typed for Jarvis:
          * several lines, several clock times, or several unit codes. What he

@@ -126,6 +126,11 @@ class CorpusFixesTest {
         assertEquals("RYLA", MessageText.headline("📷 𝗥𝗬𝗟𝗔 𝗶𝘀 𝗰𝗼𝗺𝗶𝗻𝗴 𝘁𝗼 𝗠𝘁. 𝗞𝗲𝗻𝘆𝗮! ⛰️🔥"))
         // Hype, a venue line and a question are never the name.
         assertNull(MessageText.headline("Mid-week plot sorted! 🥳\n📍 BSR 302\nWho's coming?"))
+        // 2026-10-12, his groups: a label line, reassurance, a dangling "is" and "Day 1 of" were the name.
+        assertEquals("Adopt A Tree", MessageText.headline("📷 Kupanda miti kind of day - 10/10... at 10am!\nThis Mazingira Day our initiative is ADOPT A TREE 🌴\n\nMeeting point: Gate F\nTime: 10 am\nDestination: Mungoni Primary"))
+        assertEquals("Career masterclass", MessageText.headline("📷 You build the projects but wonder how to land an internship! 💭\n\nWorry not!\n\nThis Saturday , join Wecncode on a career masterclass with our student developers.\n\nRSVP: Sat, 10th, Oct, 9PM EAT"))
+        assertEquals("Backend Track Kickoff", MessageText.headline("📷 🚨 UPDATE: Backend Track Kickoff is TONIGHT!  Hi team! Just a quick reminder"))
+        assertEquals("Build with Google AI", MessageText.headline("🎥 Day 1 of the Build with Google AI: Study Sprint Edition kicks off today! 🚀"))
     }
 
     @Test
@@ -166,5 +171,14 @@ class CorpusFixesTest {
         assertNotNull(ask)
         assertTrue(ask!!, ask.contains("support the backend and frontend tracks"))
         assertFalse(ask, ask.contains("TECH TRACKS"))
+    }
+
+    @Test
+    fun `a room typed in small letters is still the room`() {
+        // 2026-10-12, his class chat: "Tomorrow 7am COSC 428 s306 4pm. COSC 464 SRP B01A" lost s306.
+        val e = ClassListing.entries("Tomorrow  7am   COSC 428    s306 4pm.  COSC 464 SRP B01A")
+        assertEquals(listOf("COSC 428", "COSC 464"), e.map { it.unit })
+        assertEquals(listOf(LocalTime.of(7, 0), LocalTime.of(16, 0)), e.map { it.time })
+        assertEquals(listOf("S306", "SRP B01A"), e.map { it.venue })
     }
 }

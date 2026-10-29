@@ -227,6 +227,7 @@ class Memory(Base):
 
 class Task(Base):
     __tablename__ = "tasks"
+    __table_args__ = (UniqueConstraint("user_id", "client_event_id", name="uq_tasks_client_event"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(String(255), index=True)
@@ -236,6 +237,8 @@ class Task(Base):
     status: Mapped[str] = mapped_column(String(32), default="pending")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The phone's outbox event id: a retried create is the same task (2026-10-27).
+    client_event_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
 
 
 class Reminder(Base):
@@ -1387,6 +1390,120 @@ class ContextEvent(Base):
     expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, index=True
     )
+
+
+class DayDigest(Base):
+    """One of his days as the phone's sensors summed it, waiting for the P4 (Brief v2, milestone 1).
+
+    The phone queues each finished day through the outbox, idempotent on ``digest_id``
+    (``digest:YYYY-MM-DD``); the Dell stores it without calling a model, and the reflection job
+    works through the backlog oldest first whenever the Dell is on. A day counts as read only
+    once its ``result`` is stored, so a run cut off by heat or a switch-off is simply run again.
+    Kept 12 weeks (his answer, 14 Oct 2026).
+    """
+
+    __tablename__ = "day_digests"
+    __table_args__ = (UniqueConstraint("user_id", "digest_id", name="uq_day_digest_user_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    digest_id: Mapped[str] = mapped_column(String(40))
+    day: Mapped[date] = mapped_column(Date, index=True)
+    payload: Mapped[Any] = mapped_column(JSON, default=dict)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    processed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    result: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    model: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
+class KnowledgeRecord(Base):
+    """Something the P4 thinks Skye could learn about him: a hypothesis until he answers (Brief v2,
+    milestone 3, 2026-10-14).
+
+    Not a Phase 7C ``Claim``: claims are facts recall answers from, and a guess stored as one would
+    be said back as true. A record names one of the phone's open keys ("band:classday|LATE",
+    "place:KINGS") and a value from its closed list, with the lines of the day it rests on. Only his
+    answer moves it from ``proposed`` to ``confirmed`` or ``rejected``. Past ``review_at`` it steers
+    nothing. ``source`` is the reading it came from (``digest:YYYY-MM-DD``, ``week:YYYY-MM-DD``):
+    reading that day or week again replaces its proposed records.
+    """
+
+    __tablename__ = "knowledge_records"
+    __table_args__ = (
+        UniqueConstraint("user_id", "source", "key", name="uq_knowledge_record_source_key"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    source: Mapped[str] = mapped_column(String(40), index=True)
+    key: Mapped[str] = mapped_column(String(80), index=True)
+    # routine (a week's pattern) | preference (a day's guess) | change | question
+    kind: Mapped[str] = mapped_column(String(16), default="preference")
+    claim: Mapped[str] = mapped_column(String(300))
+    value: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    evidence: Mapped[Any] = mapped_column(JSON, default=list)
+    digest_ids: Mapped[Any] = mapped_column(JSON, default=list)
+    # proposed | confirmed | rejected
+    status: Mapped[str] = mapped_column(String(16), default="proposed", index=True)
+    model: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    review_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PhoneReading(Base):
+    """A line the phone's small model labelled, sent for the P4 to check (15 Oct, Brian: "the p4
+    becomes the teacher for the local model"). The P4 reads it again with the Dell's own checked
+    reader; where the two disagree and the Dell's reading is backed by the line, it is a lesson the
+    phone fetches and uses as an example. The phone model's weights are never retrained."""
+
+    __tablename__ = "phone_readings"
+    __table_args__ = (UniqueConstraint("user_id", "line_id", name="uq_phone_reading_line"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    line_id: Mapped[str] = mapped_column(String(40))
+    conversation: Mapped[str] = mapped_column(String(120))
+    is_group: Mapped[bool] = mapped_column(Boolean, default=True)
+    sender: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    text: Mapped[str] = mapped_column(String(1200))
+    said_at: Mapped[str] = mapped_column(String(40))
+    phone_kind: Mapped[str] = mapped_column(String(16))
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    teacher_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    teacher_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    lesson: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class WeekReflection(Base):
+    """A week of his days read together on Sunday evening (Brief v2, milestone 3): one row per week
+    so a Dell that was off on Sunday catches it up once, and a week with nothing to ask is still
+    done."""
+
+    __tablename__ = "week_reflections"
+    __table_args__ = (UniqueConstraint("user_id", "week_start", name="uq_week_reflection_user"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    week_start: Mapped[date] = mapped_column(Date, index=True)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    result: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    model: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
 
 class ContextSnapshot(Base):

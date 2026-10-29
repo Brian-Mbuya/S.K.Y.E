@@ -31,12 +31,19 @@ interface TaskDao {
     @Query("SELECT * FROM cached_tasks WHERE status = 'pending' ORDER BY seenAt DESC, title")
     suspend fun pending(): List<CachedTask>
 
+    @Query("SELECT * FROM cached_tasks")
+    suspend fun all(): List<CachedTask>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(rows: List<CachedTask>)
 
     @Query("UPDATE cached_tasks SET status = :status WHERE id = :id")
     suspend fun setStatus(id: String, status: String)
 
     @Query("DELETE FROM cached_tasks") suspend fun clear()
+
+    /** A task made here, numbered by the Dell: the row takes the Dell's id, so the next tick or skip names it (2026-10-27). */
+    @Query("UPDATE cached_tasks SET id = :serverId WHERE id = :localId")
+    suspend fun renumber(localId: String, serverId: String)
 
     /** Whole-table replace: a task completed elsewhere must vanish here too. */
     @Transaction

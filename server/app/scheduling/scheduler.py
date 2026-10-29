@@ -14,9 +14,12 @@ firing.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from datetime import UTC, datetime, timedelta
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
 from app.brain.model_config import brain_unavailable, build_brain
@@ -25,7 +28,7 @@ from app.config import Settings
 from app.context.service import purge_expired
 from app.db import SessionLocal
 from app.execution.runner import run_once as run_jobs_once
-from app.learning import mobility
+from app.learning import mobility, reflect, teacher, weekly
 from app.learning.policy import PolicyConfig
 from app.learning.tick import run_once
 from app.notifications.fcm import get_fcm_sender
@@ -128,6 +131,82 @@ async def _mobility_tick(settings: Settings) -> None:
         logger.warning("mobility tick failed: %s", exc)
 
 
+# One reading at a time: the six-hourly tick and Sunday evening's run the same job.
+_reflect_lock = asyncio.Lock()
+
+
+async def _world_tick(settings: Settings) -> None:
+    """The news that could change his day, every three hours (2026-10-20). Its own job: a feed or a
+    model that is down never holds up anything else."""
+    from app import world_news
+
+    try:
+        async with SessionLocal() as session:
+            items = await world_news.refresh(session, settings, settings.jarvis_user_id)
+            await session.commit()
+        logger.info("world news: kept %d headline(s)", len(items))
+    except Exception as exc:
+        logger.warning("world news tick failed: %s", exc)
+
+
+async def _trial_tick(settings: Settings) -> None:
+    """The one-week trial (2026-10-21): yesterday scored with every model, old, new and shadow.
+    Heavy maths, so it runs in a thread and never holds up anything else."""
+    from app.learning import trial
+
+    try:
+        async with SessionLocal() as session:
+            done = await trial.run(session, settings.jarvis_user_id)
+            await session.commit()
+        if done:
+            logger.info("trial: scored %s", ", ".join(done))
+    except Exception as exc:
+        logger.warning("trial tick failed: %s", exc)
+
+
+async def _reflect_tick(settings: Settings) -> None:
+    """His queued days, read by the P4 (Brief v2, milestone 1): on start and every six hours.
+
+    Its own job: a P4 that is hot, off or slow must never hold up a reminder.
+    """
+    if _reflect_lock.locked():
+        return
+    async with _reflect_lock:
+        await _reflect_run(settings)
+
+
+async def _reflect_run(settings: Settings) -> None:
+    try:
+        done = await reflect.run_backlog(
+            SessionLocal,
+            settings,
+            settings.jarvis_user_id,
+            status=lambda: reflect.read_status(settings.p4_status_path),
+        )
+        if done:
+            logger.info("reflection: read %d day(s): %s", len(done), ", ".join(done))
+        # Then the week, once it is Sunday evening (milestone 3): its days are read first.
+        week = await weekly.run_week(
+            SessionLocal,
+            settings,
+            settings.jarvis_user_id,
+            status=lambda: reflect.read_status(settings.p4_status_path),
+        )
+        if week:
+            logger.info("reflection: week %s read", week)
+        # Then the teacher (15 Oct): the phone model's readings checked while the card is cool.
+        ok, why = reflect.heat_ok(
+            reflect.read_status(settings.p4_status_path), datetime.now(UTC), limit=reflect.RUN_MAX_C
+        )
+        if ok:
+            async with SessionLocal() as session:
+                await teacher.teach(session, settings, settings.jarvis_user_id)
+        else:
+            logger.info("teacher waits: %s", why)
+    except Exception as exc:  # a failed run leaves its days for the next one
+        logger.warning("reflection tick failed: %s", exc)
+
+
 async def _brief_tick(settings: Settings) -> None:
     """Write today's brief once it is past five and it has not been written.
 
@@ -145,6 +224,33 @@ async def _brief_tick(settings: Settings) -> None:
             logger.info("brief: wrote %s (%s)", row.brief_date, row.model)
     except Exception as exc:  # the morning must not depend on this
         logger.warning("brief tick failed: %s", exc)
+
+
+async def _warm_tick(settings: Settings) -> None:
+    """The talking model kept loaded on the P4: his first question is not the one that loads it."""
+    from app.brain.warm import warm
+
+    try:
+        async with SessionLocal() as session:
+            did = await warm(session, settings)
+        if did.startswith("loaded"):
+            logger.info("warm: %s", did)
+    except Exception as exc:  # Ollama down or starting: the next tick tries again
+        logger.info("warm tick: %s", type(exc).__name__)
+
+
+def nudge_reflection(delay_s: int = 120) -> None:
+    """A day just arrived: read the backlog in two minutes rather than at the next six-hourly run.
+
+    The Dell is on only some of the time; a day the phone delivers just after start would
+    otherwise wait six hours. Several deliveries in a row move the run once.
+    """
+    job = _scheduler.get_job("reflect_tick") if _scheduler is not None else None
+    if job is None:
+        return
+    at = datetime.now(UTC) + timedelta(seconds=delay_s)
+    if job.next_run_time is None or job.next_run_time > at:
+        job.modify(next_run_time=at)
 
 
 async def start_scheduler(settings: Settings) -> None:
@@ -199,6 +305,54 @@ async def start_scheduler(settings: Settings) -> None:
         id="mobility_tick",
         replace_existing=True,
         max_instances=1,
+    )
+    # His queued days for the P4: a minute after start (the guardian brings Ollama up first),
+    # then every six hours while the Dell is on (Brief v2, settled decision 1).
+    scheduler.add_job(
+        _reflect_tick,
+        IntervalTrigger(hours=settings.reflect_interval_hours),
+        args=[settings],
+        id="reflect_tick",
+        replace_existing=True,
+        max_instances=1,
+        next_run_time=datetime.now(UTC) + timedelta(seconds=60),
+    )
+    # And Sunday evening, his time, for the week (his answer, 14 Oct): the same tick, so the
+    # week's days are read first and the heat check holds.
+    scheduler.add_job(
+        _reflect_tick,
+        CronTrigger(day_of_week="sun", hour=19, minute=5, timezone="Africa/Nairobi"),
+        args=[settings],
+        id="reflect_week",
+        replace_existing=True,
+        max_instances=1,
+    )
+    scheduler.add_job(
+        _world_tick,
+        IntervalTrigger(hours=3),
+        args=[settings],
+        id="world_tick",
+        replace_existing=True,
+        max_instances=1,
+        next_run_time=datetime.now(UTC) + timedelta(seconds=150),
+    )
+    scheduler.add_job(
+        _trial_tick,
+        CronTrigger(hour=3, minute=30, timezone="Africa/Nairobi"),
+        args=[settings],
+        id="trial_tick",
+        replace_existing=True,
+        max_instances=1,
+        next_run_time=datetime.now(UTC) + timedelta(seconds=240),
+    )
+    scheduler.add_job(
+        _warm_tick,
+        IntervalTrigger(minutes=10),
+        args=[settings],
+        id="warm_tick",
+        replace_existing=True,
+        max_instances=1,
+        next_run_time=datetime.now(UTC) + timedelta(seconds=30),
     )
     # The morning brief is not scheduled (v5): it was a model writing prose
     # over study data no screen shows any more, and the 1.7B once invented

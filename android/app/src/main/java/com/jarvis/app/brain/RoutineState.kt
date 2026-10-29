@@ -36,7 +36,13 @@ object RoutineEngine {
                 else -> Unit
             }
         }
-        if ((place == "GYM" || (ctx.gymLive && ctx.gymTicks.isNotEmpty())) && !ctx.gymFinished) return RoutineState.AT_GYM
+        // At the gym is the place and the pulse together (2026-10-13): walking past the spot at 101 is not the gym. His
+        // tick or a started session says it whatever the pulse.
+        val tapped = ctx.gymTicks.isNotEmpty() || ctx.gymSession?.startedAt != null
+        if (((place == "GYM" && (ctx.gymPulse != false || tapped)) || (ctx.gymLive && ctx.gymTicks.isNotEmpty())) && !ctx.gymFinished) return RoutineState.AT_GYM
+        // At the library or Hillside he is studying, whatever the plan said (2026-10-13: 16:53 at Hillside read FREE
+        // because the planned revision was 10:00–12:00).
+        if (StudyPlaces.isStudy(place)) return RoutineState.STUDYING
         val bedtime = ctx.bedtime
         val wake = ctx.wake
         // Up in the morning before the planned wake: he is up, and the day starts now (2026-10-09).
@@ -45,7 +51,7 @@ object RoutineEngine {
         // Wind-down runs from its time until bedtime — never "all afternoon" because it falls after midnight.
         val windDown = com.jarvis.app.sensors.RoutinePlanner.windDown(ctx.routine, bedtime)
         if (windDown != null && (bedtime?.let { inNight(t, windDown, it) } ?: (t >= windDown))) return RoutineState.WINDING_DOWN
-        if (ctx.revisionLive && (place == "LIBRARY" || place == null || place in ScheduleEngine.ON_CAMPUS)) return RoutineState.STUDYING
+        if (ctx.revisionLive && (place == null || place in ScheduleEngine.ON_CAMPUS)) return RoutineState.STUDYING
         if (place != null && place in ScheduleEngine.ON_CAMPUS) return RoutineState.AT_CAMPUS
         if (place == "HOME" || place == "HOSTEL") {
             ctx.routine.supperPrep?.let { if (ctx.routine.enabled && t >= it) return RoutineState.RESTING }

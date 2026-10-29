@@ -11,7 +11,8 @@ import java.time.temporal.ChronoUnit
  */
 object ExamSeason {
     val CATS_FROM: LocalDate = LocalDate.of(2026, 11, 1)
-    val FINALS_FROM: LocalDate = LocalDate.of(2026, 12, 1)
+    // "exams usually start on the 9th of December" (Brian, 2026-10-13).
+    val FINALS_FROM: LocalDate = LocalDate.of(2026, 12, 9)
     val FINALS_UNTIL: LocalDate = LocalDate.of(2026, 12, 23)
 
     /** The run-up starts four weeks before the CATs. */
@@ -29,6 +30,21 @@ object ExamSeason {
             toFinals > 0 -> "CATs this month · finals in ${days(toFinals)}"
             else -> "finals on"
         }
+    }
+
+    /**
+     * What revision is for when nothing dated is near, in the run-up (2026-10-10, Brian: "i gave you my semester
+     * dates … you haven't acted on them"): the unit of his next class, so each day readies the next lecture and the
+     * whole timetable is gone over before the CATs. Null out of season.
+     */
+    fun revisionFocus(day: LocalDate, slots: List<com.jarvis.app.data.local.CachedSlot>): String? {
+        val season = line(day) ?: return null
+        val next =
+            (1..7).asSequence().map { day.plusDays(it.toLong()) }.firstNotNullOfOrNull { d ->
+                slots.filter { it.weekday == d.dayOfWeek.value - 1 && !it.id.startsWith("event:") && !it.id.startsWith("weekly:") }
+                    .minByOrNull { it.startTime }?.let { d to it.courseCode }
+            }
+        return next?.let { (d, unit) -> "$unit for ${d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)} · $season" } ?: season
     }
 
     /** What a class means now: said in its heads-up, so a skip has a cost he can see. */

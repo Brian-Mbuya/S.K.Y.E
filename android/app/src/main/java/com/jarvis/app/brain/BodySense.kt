@@ -159,11 +159,19 @@ object BodySense {
     }
 
     /** One night per morning: the watch's when it staged one, else Health Connect's, else the phone's. */
+    /**
+     * His nights, one a date. The phone first (2026-10-12, Brian: "the phone is a better measure of sleep
+     * than the watch"): on his phone the watch had given the same 22:10–00:01, 111 minutes, three nights
+     * running while he was up past 03:00. The watch fills only a date the phone has no night for, and
+     * never with a night it already gave for another date (a stale record replayed), nor one under two
+     * hours (a nap or a glitch, not a night).
+     */
     fun nights(watch: List<SleepNight>, health: List<SleepNight>, phone: List<SleepNight>): List<SleepNight> {
         val byDate = LinkedHashMap<LocalDate, SleepNight>()
-        for (n in phone) byDate[n.date] = n
+        val replayed = watch.groupBy { it.bed to it.wake }.filterValues { it.size > 1 }.keys
+        for (n in watch) if (n.minutes >= 120 && (n.bed to n.wake) !in replayed) byDate[n.date] = n
         for (n in health) byDate[n.date] = n
-        for (n in watch) byDate[n.date] = n
+        for (n in phone) byDate[n.date] = n
         return byDate.values.sortedBy { it.date }
     }
 
@@ -197,6 +205,8 @@ object BodySense {
         /** When he got home, while he is home. */
         val homeSince: Long? = null,
         val rainNext3h: Int? = null,
+        /** Where a racing pulse is the point (the gym, a pitch: World.exertion) or a session is on. */
+        val exerting: Boolean = false,
     )
 
     /** Something worth one notification: [key] makes it once (per day, per hour block, per departure). */
@@ -214,7 +224,9 @@ object BodySense {
         r.pulse?.takeIf { (at, _) -> nowMs - at in 0..20 * 60_000L }?.let { (_, bpm) ->
             val base = r.resting ?: r.usualResting ?: 75
             val sitting = (r.stepsThisHour ?: 0) < 300
-            if (r.awake && sitting && bpm >= maxOf(100, base + 25)) {
+            // On a bench between sets the steps are few and the pulse is high: that is the gym working,
+            // not a worry (2026-10-11, World) — no "pulse high while sitting" at the gym or a pitch.
+            if (r.awake && sitting && !r.exerting && bpm >= maxOf(100, base + 25)) {
                 out += Notice("pulse-high:$today:${r.now.hour / 3}", "Pulse $bpm while sitting", "About $base is your sitting pulse. If you feel off: sit, breathe slowly, drink water.", "pulse $bpm, sitting pulse $base, ${r.stepsThisHour ?: 0} steps this hour")
             }
             if (r.awake && bpm <= 40) {
@@ -240,7 +252,12 @@ object BodySense {
             val hours = (nowMs - since) / HOUR
             if (r.awake && hours >= 8 && r.now.hour in 12..19) {
                 val home = Instant.ofEpochMilli(since).atZone(r.now.zone)
-                val out1 = if ((r.rainNext3h ?: 0) >= 60) "Rain's coming, so maybe later — or the library." else "A walk, the library, or out for a bit?"
+                // A walk only on a forecast that says dry; no forecast is not a dry one (2026-10-27).
+                val out1 = when {
+                    (r.rainNext3h ?: 0) >= 60 -> "Rain's coming, so maybe later — or the library."
+                    r.rainNext3h == null -> "The library, or out for a bit?"
+                    else -> "A walk, the library, or out for a bit?"
+                }
                 out += Notice("home-long:$today", "Home since ${clock(home)}", "$hours h in. $out1", "at home ${hours} h")
             }
         }
@@ -252,6 +269,24 @@ object BodySense {
      * I'm leaving in 9 mins"): from 45 minutes before a leave-by to 5 after, when it is raining now or
      * 60%+ likely within three hours. Not for an online thing.
      */
+    /**
+     * Rain coming, whether or not he is about to leave (2026-10-19, Brian: "alarm for rain"): a forecast of 60% or more
+     * in the next three hours, while he is up, from 06:00 to 21:00, once a morning, an afternoon and an evening.
+     */
+    fun rainAhead(now: ZonedDateTime, awake: Boolean, weatherNow: String?, rainNext3h: Int?, rainWhen: String? = null): Notice? {
+        if (!awake || now.hour !in 6..20 || (rainNext3h ?: 0) < 60) return null
+        val band = when (now.hour) { in 6..11 -> "morning"; in 12..16 -> "afternoon"; else -> "evening" }
+        val raining = weatherNow?.lowercase()?.contains(Regex("rain|drizzle|shower|thunder|storm")) == true
+        return Notice(
+            "rain-ahead:${now.toLocalDate()}:$band",
+            if (raining) "Raining, and more to come" else "Rain coming in the next 3 hours",
+            // When, from the hourly forecast (2026-10-29): "rain likely 15:00–17:00, peak 92% at 16:00".
+            (rainWhen?.replaceFirstChar { it.uppercase() } ?: "$rainNext3h% chance in the next 3 h") + (weatherNow?.let { " · $it now" } ?: "") + " — take an umbrella if you go out",
+            "forecast $rainNext3h% rain in the next 3 h",
+            pressing = true,
+        )
+    }
+
     fun rain(now: ZonedDateTime, leaveAt: ZonedDateTime?, what: String?, online: Boolean, weatherNow: String?, rainNext3h: Int?): Notice? {
         if (leaveAt == null || online) return null
         val minutes = Duration.between(now, leaveAt).toMinutes()
@@ -283,6 +318,24 @@ object BodySense {
             "screen $todayMin min today, usual $usual over ${earlierDays.size} days",
             pressing = true,
         )
+    }
+
+    /**
+     * The gym, noticed (2026-10-10, Brian: "i was at the gym, yet it didn't register it … heart rate increased a lot
+     * yet nothing happened"): once a stay there counts as a session, said once — how long, and his pulse at its
+     * highest when the watch logged it. The day's gym offer and any gym he took are done with it.
+     */
+    fun gymLogged(now: ZonedDateTime, arrived: Long, left: Long?, pulse: List<Pair<Int, Int>>): Notice {
+        val zone = now.zone
+        val start = Instant.ofEpochMilli(arrived).atZone(zone)
+        val end = left?.let { Instant.ofEpochMilli(it).atZone(zone) }
+        val minutes = Duration.between(start, end ?: now).toMinutes()
+        val from = start.hour * 60 + start.minute
+        val until = end?.let { it.hour * 60 + it.minute } ?: (now.hour * 60 + now.minute)
+        val peak = pulse.filter { (m, _) -> m in from..until }.maxOfOrNull { it.second }
+        val title = if (end == null) "At the gym — ${minutes} min in" else "Gym done — $minutes min"
+        val body = listOfNotNull("${clock(start)}–${end?.let { clock(it) } ?: "now"}", peak?.let { "pulse up to $it" }, "counted for today").joinToString(" · ") + "."
+        return Notice("gym-logged:${now.toLocalDate()}", title, body, "at the gym ${minutes} min${peak?.let { ", peak pulse $it" } ?: ""}")
     }
 
     /** The watch has not been with the phone for two hours while he is up (2026-10-09: "notify me"). */

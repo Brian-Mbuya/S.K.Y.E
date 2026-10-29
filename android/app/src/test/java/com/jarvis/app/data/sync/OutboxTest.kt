@@ -95,5 +95,54 @@ class OutboxTest {
         assertEquals(Outbox.Delivery.REJECTED, Outbox.of(409))
         assertEquals(Outbox.Delivery.UNREACHABLE, Outbox.of(429))
         assertEquals(Outbox.Delivery.UNREACHABLE, Outbox.of(502))
+        assertEquals(Outbox.Delivery.FAILING, Outbox.of(500))
+    }
+
+    @Test
+    fun `a payload the Dell keeps failing on is set aside, then dropped after a day`() {
+        assertEquals(Outbox.Failing.STOP, Outbox.onFailing(1, 0))
+        assertEquals(Outbox.Failing.STOP, Outbox.onFailing(2, Outbox.GIVE_UP_MS))
+        assertEquals(Outbox.Failing.PARK, Outbox.onFailing(3, 60_000))
+        assertEquals(Outbox.Failing.DROP, Outbox.onFailing(3, Outbox.GIVE_UP_MS))
+    }
+
+    @Test
+    fun `a Dell failing on every write stops the queue at first, then goes round it, and keeps it`() = runBlocking {
+        val dao = FakeDao()
+        val drops = mutableListOf<Pair<String, String>>()
+        val outbox = Outbox(dao, onDrop = { t, why -> drops += t to why }, clock = { 1_000L })
+        outbox.queueTask("chocolate for Tess")
+        outbox.queueReminder("call Michelle", "2026-10-07T19:50:00+03:00", "Africa/Nairobi")
+        val dell = dellAnswering(500)
+        // Two failures: the head is retried first, nothing behind it moves, nothing is lost.
+        repeat(2) { assertEquals(0, outbox.drain(dell, "Bearer t")) }
+        assertEquals(2, dao.rows.size)
+        // The third: each is set aside for the run, and still kept (fresh, not a day old).
+        assertEquals(0, outbox.drain(dell, "Bearer t"))
+        assertEquals(2, dao.rows.size)
+        assertEquals(emptyList<Pair<String, String>>(), drops)
+    }
+
+    @Test
+    fun `a task made offline and deleted before it was sent never reaches the Dell`() = runBlocking {
+        val dao = FakeDao()
+        val outbox = Outbox(dao)
+        outbox.queueTask("Buy airtime")
+        outbox.queueTask("Laundry")
+        outbox.queueTaskDelete("local:abc", "Buy airtime")
+        // Only the other create is left: nothing for the next sync to bring back.
+        assertEquals(listOf("task_create"), dao.pending().map { it.type })
+        assertEquals(true, dao.pending().single().payload.contains("Laundry"))
+    }
+
+    @Test
+    fun `a task made offline whose create already went is deleted on the Dell by its title`() = runBlocking {
+        val dao = FakeDao()
+        Outbox(dao).queueTaskDelete("local:abc", "Buy airtime")
+        assertEquals(listOf("task_delete" to "title:Buy airtime"), dao.pending().map { it.type to it.payload })
+        // Without a title there is nothing to find it by, so nothing is queued.
+        val empty = FakeDao()
+        Outbox(empty).queueTaskDelete("local:abc")
+        assertEquals(0, empty.pending().size)
     }
 }

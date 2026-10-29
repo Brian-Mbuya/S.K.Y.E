@@ -88,9 +88,11 @@ published="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 notes="$(git log -1 --format=%s)"
 mkdir -p "$DEST"
 python_bin="server/.venv/Scripts/python.exe"
-JARVIS_MANIFEST_NOTES="$notes" JARVIS_MANIFEST_SHA="$digest" JARVIS_MANIFEST_SIZE="$size" \
-JARVIS_MANIFEST_AT="$published" JARVIS_MANIFEST_GIT="$sha" \
-"$python_bin" - > "$tmp/version.json" <<'EOF'
+# The rebuilt Dell (2026-10-27) has no server venv: the server container's Python writes the manifest instead.
+if [[ ! -x "$python_bin" ]]; then python_bin="docker exec -i -e JARVIS_MANIFEST_NOTES -e JARVIS_MANIFEST_SHA -e JARVIS_MANIFEST_SIZE -e JARVIS_MANIFEST_AT -e JARVIS_MANIFEST_GIT -e JARVIS_VERSION_CODE -e JARVIS_VERSION_NAME docker-server-1 python"; fi
+export JARVIS_MANIFEST_NOTES="$notes" JARVIS_MANIFEST_SHA="$digest" JARVIS_MANIFEST_SIZE="$size" \
+    JARVIS_MANIFEST_AT="$published" JARVIS_MANIFEST_GIT="$sha"
+$python_bin - > "$tmp/version.json" <<'EOF'
 import json, os
 print(json.dumps({
     "version_code": int(os.environ["JARVIS_VERSION_CODE"]),
@@ -108,5 +110,9 @@ cp "$tmp/jarvis-latest.apk" "$DEST/jarvis-latest.apk.new"
 cp "$tmp/version.json" "$DEST/version.json.new"
 mv -f "$DEST/jarvis-latest.apk.new" "$DEST/jarvis-latest.apk"
 mv -f "$DEST/version.json.new" "$DEST/version.json"
+# Every release kept beside the latest (2026-10-14, Brian: "send as an apk along with previous releases" — only the
+# newest had survived). Outside the image: docker/updates/ is gitignored and only latest.apk is served.
+mkdir -p "$DEST/releases"
+cp "$tmp/jarvis-latest.apk" "$DEST/releases/skye-${JARVIS_VERSION_NAME}.apk"
 echo "==> Staged ${JARVIS_VERSION_NAME} in $DEST ($((size / 1024 / 1024)) MB, sha256 ${digest:0:12}…)"
 echo "    Phone: https://<dell>.<tailnet>.ts.net/app/update/latest.apk (first install), then over the air."

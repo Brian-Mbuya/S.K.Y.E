@@ -1,0 +1,450 @@
+{
+ "nudges_delivered": 551,
+ "n": {
+  "CHARGE_NOW": {
+   "what_a_nudge_changed": {
+    "moments": 991,
+    "nudged": 296,
+    "goal_rate_nudged": 0.476,
+    "goal_rate_quiet": 0.235,
+    "difference_within_situations": 0.05,
+    "by_situation": {
+     "10 or less / day / screen off": {
+      "moments_nudged": 13,
+      "moments_quiet": 5,
+      "goal_rate_nudged": 0.462,
+      "goal_rate_quiet": 0.6,
+      "dismissed_rate": 0.154
+     },
+     "10 or less / day / screen on": {
+      "moments_nudged": 18,
+      "moments_quiet": 18,
+      "goal_rate_nudged": 0.444,
+      "goal_rate_quiet": 0.667,
+      "dismissed_rate": 0.056
+     },
+     "10 or less / evening / screen off": {
+      "moments_nudged": 41,
+      "moments_quiet": 24,
+      "goal_rate_nudged": 0.537,
+      "goal_rate_quiet": 0.5,
+      "dismissed_rate": 0.171
+     },
+     "10 or less / evening / screen on": {
+      "moments_nudged": 62,
+      "moments_quiet": 49,
+      "goal_rate_nudged": 0.774,
+      "goal_rate_quiet": 0.796,
+      "dismissed_rate": 0.177
+     },
+     "10 or less / night / screen off": {
+      "moments_nudged": 4,
+      "moments_quiet": 11,
+      "goal_rate_nudged": 0.5,
+      "goal_rate_quiet": 0.636,
+      "dismissed_rate": 0.25
+     },
+     "10 or less / night / screen on": {
+      "moments_nudged": 13,
+      "moments_quiet": 12,
+      "goal_rate_nudged": 0.692,
+      "goal_rate_quiet": 0.917,
+      "dismissed_rate": 0.231
+     },
+     "11-20 / day / screen off": {
+      "moments_nudged": 20,
+      "moments_quiet": 49,
+      "goal_rate_nudged": 0.25,
+      "goal_rate_quiet": 0.163,
+      "dismissed_rate": 0.9
+     },
+     "11-20 / day / screen on": {
+      "moments_nudged": 18,
+      "moments_quiet": 20,
+      "goal_rate_nudged": 0.556,
+      "goal_rate_quiet": 0.35,
+      "dismissed_rate": 0.667
+     },
+     "11-20 / evening / screen off": {
+      "moments_nudged": 37,
+      "moments_quiet": 71,
+      "goal_rate_nudged": 0.243,
+      "goal_rate_quiet": 0.183,
+      "dismissed_rate": 0.811
+     },
+     "11-20 / evening / screen on": {
+      "moments_nudged": 33,
+      "moments_quiet": 71,
+      "goal_rate_nudged": 0.364,
+      "goal_rate_quiet": 0.169,
+      "dismissed_rate": 0.818
+     },
+     "11-20 / night / screen off": {
+      "moments_nudged": 3,
+      "moments_quiet": 9,
+      "goal_rate_nudged": 0.667,
+      "goal_rate_quiet": 0.222,
+      "dismissed_rate": 1.0
+     },
+     "11-20 / night / screen on": {
+      "moments_nudged": 9,
+      "moments_quiet": 19,
+      "goal_rate_nudged": 0.556,
+      "goal_rate_quiet": 0.474,
+      "dismissed_rate": 0.889
+     },
+     "21-30 / day / screen off": {
+      "moments_nudged": 3,
+      "moments_quiet": 72,
+      "goal_rate_nudged": 0.333,
+      "goal_rate_quiet": 0.111,
+      "dismissed_rate": 1.0
+     },
+     "21-30 / day / screen on": {
+      "moments_nudged": 7,
+      "moments_quiet": 47,
+      "goal_rate_nudged": 0.143,
+      "goal_rate_quiet": 0.085,
+      "dismissed_rate": 0.571
+     },
+     "21-30 / evening / screen off": {
+      "moments_nudged": 3,
+      "moments_quiet": 66,
+      "goal_rate_nudged": 0.0,
+      "goal_rate_quiet": 0.121,
+      "dismissed_rate": 1.0
+     },
+     "21-30 / evening / screen on": {
+      "moments_nudged": 9,
+      "moments_quiet": 72,
+      "goal_rate_nudged": 0.0,
+      "goal_rate_quiet": 0.056,
+      "dismissed_rate": 0.889
+     },
+     "21-30 / night / screen off": {
+      "moments_nudged": 1,
+      "moments_quiet": 49,
+      "goal_rate_nudged": 0.0,
+      "goal_rate_quiet": 0.041,
+      "dismissed_rate": 1.0
+     },
+     "21-30 / night / screen on": {
+      "moments_nudged": 2,
+      "moments_quiet": 31,
+      "goal_rate_nudged": 0.5,
+      "goal_rate_quiet": 0.065,
+      "dismissed_rate": 1.0
+     }
+    }
+   },
+   "replay": {
+    "never": {
+     "value_per_moment": 0.3037,
+     "nudges_per_month": 0.0,
+     "swiped_away": 0.0,
+     "share_of_the_oracle_gain_pct": 0.0
+    },
+    "always": {
+     "value_per_moment": 0.1707,
+     "nudges_per_month": 991.0,
+     "swiped_away": 607.5,
+     "share_of_the_oracle_gain_pct": -1511.4
+    },
+    "what Skye did": {
+     "value_per_moment": 0.2569,
+     "nudges_per_month": 296.0,
+     "swiped_away": 141.3,
+     "share_of_the_oracle_gain_pct": -531.8
+    },
+    "best guess (greedy Bayes)": {
+     "value_per_moment": 0.2982,
+     "nudges_per_month": 126.2,
+     "swiped_away": 84.0,
+     "share_of_the_oracle_gain_pct": -62.5
+    },
+    "best guess, shared prior": {
+     "value_per_moment": 0.292,
+     "nudges_per_month": 148.6,
+     "swiped_away": 86.2,
+     "share_of_the_oracle_gain_pct": -133.0
+    },
+    "Thompson sampling": {
+     "value_per_moment": 0.2819,
+     "nudges_per_month": 264.0,
+     "swiped_away": 168.3,
+     "share_of_the_oracle_gain_pct": -247.7
+    },
+    "optimism (UCB)": {
+     "value_per_moment": 0.2594,
+     "nudges_per_month": 391.7,
+     "swiped_away": 243.7,
+     "share_of_the_oracle_gain_pct": -503.4
+    },
+    "active inference (expected free energy)": {
+     "value_per_moment": 0.2937,
+     "nudges_per_month": 188.2,
+     "swiped_away": 121.5,
+     "share_of_the_oracle_gain_pct": -113.6
+    },
+    "active inference, light curiosity": {
+     "value_per_moment": 0.2963,
+     "nudges_per_month": 136.5,
+     "swiped_away": 90.3,
+     "share_of_the_oracle_gain_pct": -84.1
+    },
+    "active inference, shared prior": {
+     "value_per_moment": 0.292,
+     "nudges_per_month": 148.6,
+     "swiped_away": 86.2,
+     "share_of_the_oracle_gain_pct": -133.0
+    },
+    "oracle (knows his response model)": {
+     "value_per_moment": 0.3125,
+     "nudges_per_month": 170.0,
+     "swiped_away": 127.5,
+     "share_of_the_oracle_gain_pct": 100.0
+    }
+   },
+   "cost_sensitivity": {
+    "interruption 0.0, swipe 0.0": {
+     "never": 0.3028,
+     "what Skye did": 0.3139,
+     "best guess (greedy Bayes)": 0.3888,
+     "active inference (expected free energy)": 0.3852,
+     "oracle (knows his response model)": 0.4144
+    },
+    "interruption 0.05, swipe 0.1": {
+     "never": 0.3028,
+     "what Skye did": 0.2849,
+     "best guess (greedy Bayes)": 0.3222,
+     "active inference (expected free energy)": 0.3227,
+     "oracle (knows his response model)": 0.3453
+    },
+    "interruption 0.2, swipe 0.4": {
+     "never": 0.3028,
+     "what Skye did": 0.1976,
+     "best guess (greedy Bayes)": 0.299,
+     "active inference (expected free energy)": 0.2978,
+     "oracle (knows his response model)": 0.3028
+    }
+   },
+   "oracle_nudges_in": [
+    "21-30 / day / screen off",
+    "21-30 / night / screen on",
+    "11-20 / night / screen off",
+    "21-30 / night / screen off"
+   ]
+  },
+  "SLEEP_NOW": {
+   "what_a_nudge_changed": {
+    "moments": 548,
+    "nudged": 137,
+    "goal_rate_nudged": 0.153,
+    "goal_rate_quiet": 0.161,
+    "difference_within_situations": -0.017,
+    "by_situation": {
+     "00-02 / Fri/Sat night": {
+      "moments_nudged": 10,
+      "moments_quiet": 45,
+      "goal_rate_nudged": 0.2,
+      "goal_rate_quiet": 0.356,
+      "dismissed_rate": 0.9
+     },
+     "00-02 / school night": {
+      "moments_nudged": 40,
+      "moments_quiet": 92,
+      "goal_rate_nudged": 0.15,
+      "goal_rate_quiet": 0.141,
+      "dismissed_rate": 0.825
+     },
+     "02-04 / Fri/Sat night": {
+      "moments_nudged": 3,
+      "moments_quiet": 10,
+      "goal_rate_nudged": 0.667,
+      "goal_rate_quiet": 0.6,
+      "dismissed_rate": 1.0
+     },
+     "02-04 / school night": {
+      "moments_nudged": 50,
+      "moments_quiet": 61,
+      "goal_rate_nudged": 0.18,
+      "goal_rate_quiet": 0.18,
+      "dismissed_rate": 0.72
+     },
+     "22-24 / Fri/Sat night": {
+      "moments_nudged": 4,
+      "moments_quiet": 52,
+      "goal_rate_nudged": 0.25,
+      "goal_rate_quiet": 0.173,
+      "dismissed_rate": 0.75
+     },
+     "22-24 / school night": {
+      "moments_nudged": 30,
+      "moments_quiet": 151,
+      "goal_rate_nudged": 0.033,
+      "goal_rate_quiet": 0.073,
+      "dismissed_rate": 0.567
+     }
+    }
+   },
+   "replay": {
+    "never": {
+     "value_per_moment": 0.1691,
+     "nudges_per_month": 0.0,
+     "swiped_away": 0.0,
+     "share_of_the_oracle_gain_pct": null
+    },
+    "always": {
+     "value_per_moment": -0.068,
+     "nudges_per_month": 548.0,
+     "swiped_away": 381.3,
+     "share_of_the_oracle_gain_pct": null
+    },
+    "what Skye did": {
+     "value_per_moment": 0.1072,
+     "nudges_per_month": 137.0,
+     "swiped_away": 99.3,
+     "share_of_the_oracle_gain_pct": null
+    },
+    "best guess (greedy Bayes)": {
+     "value_per_moment": 0.1615,
+     "nudges_per_month": 24.2,
+     "swiped_away": 16.6,
+     "share_of_the_oracle_gain_pct": null
+    },
+    "best guess, shared prior": {
+     "value_per_moment": 0.1639,
+     "nudges_per_month": 15.6,
+     "swiped_away": 11.0,
+     "share_of_the_oracle_gain_pct": null
+    },
+    "Thompson sampling": {
+     "value_per_moment": 0.1417,
+     "nudges_per_month": 70.9,
+     "swiped_away": 49.9,
+     "share_of_the_oracle_gain_pct": null
+    },
+    "optimism (UCB)": {
+     "value_per_moment": 0.1036,
+     "nudges_per_month": 156.3,
+     "swiped_away": 109.5,
+     "share_of_the_oracle_gain_pct": null
+    },
+    "active inference (expected free energy)": {
+     "value_per_moment": 0.159,
+     "nudges_per_month": 35.4,
+     "swiped_away": 24.6,
+     "share_of_the_oracle_gain_pct": null
+    },
+    "active inference, light curiosity": {
+     "value_per_moment": 0.16,
+     "nudges_per_month": 23.4,
+     "swiped_away": 15.9,
+     "share_of_the_oracle_gain_pct": null
+    },
+    "active inference, shared prior": {
+     "value_per_moment": 0.1639,
+     "nudges_per_month": 15.6,
+     "swiped_away": 11.0,
+     "share_of_the_oracle_gain_pct": null
+    },
+    "oracle (knows his response model)": {
+     "value_per_moment": 0.1691,
+     "nudges_per_month": 0.0,
+     "swiped_away": 0.0,
+     "share_of_the_oracle_gain_pct": null
+    }
+   },
+   "cost_sensitivity": {
+    "interruption 0.0, swipe 0.0": {
+     "never": 0.1682,
+     "what Skye did": 0.166,
+     "best guess (greedy Bayes)": 0.1776,
+     "active inference (expected free energy)": 0.1792,
+     "oracle (knows his response model)": 0.1869
+    },
+    "interruption 0.05, swipe 0.1": {
+     "never": 0.1682,
+     "what Skye did": 0.1356,
+     "best guess (greedy Bayes)": 0.1567,
+     "active inference (expected free energy)": 0.1485,
+     "oracle (knows his response model)": 0.171
+    },
+    "interruption 0.2, swipe 0.4": {
+     "never": 0.1682,
+     "what Skye did": 0.0445,
+     "best guess (greedy Bayes)": 0.1665,
+     "active inference (expected free energy)": 0.1609,
+     "oracle (knows his response model)": 0.1682
+    }
+   },
+   "oracle_nudges_in": []
+  }
+ },
+ "o": {
+  "did it": {
+   "CHARGE_NOW then SLEEP_NOW": {
+    "pairs": 21,
+    "first_yes": 0.714,
+    "second_yes": 0.143,
+    "one_yes_one_no": 0.571
+   },
+   "SLEEP_NOW then CHARGE_NOW": {
+    "pairs": 16,
+    "first_yes": 0.125,
+    "second_yes": 0.688,
+    "one_yes_one_no": 0.562
+   },
+   "same nudge, first vs second": {
+    "CHARGE_NOW": [
+     0.714,
+     0.688
+    ],
+    "SLEEP_NOW": [
+     0.125,
+     0.143
+    ]
+   },
+   "second_more_often_yes_p_value": 0.664,
+   "qq_gap": 0.009,
+   "qq_gap_95pct_range": [
+    -0.307,
+    0.336
+   ]
+  },
+  "swiped it away": {
+   "CHARGE_NOW then SLEEP_NOW": {
+    "pairs": 38,
+    "first_yes": 0.5,
+    "second_yes": 0.605,
+    "one_yes_one_no": 0.526
+   },
+   "SLEEP_NOW then CHARGE_NOW": {
+    "pairs": 32,
+    "first_yes": 0.5,
+    "second_yes": 0.594,
+    "one_yes_one_no": 0.531
+   },
+   "same nudge, first vs second": {
+    "CHARGE_NOW": [
+     0.5,
+     0.594
+    ],
+    "SLEEP_NOW": [
+     0.5,
+     0.605
+    ]
+   },
+   "second_more_often_yes_p_value": 0.324,
+   "qq_gap": -0.005,
+   "qq_gap_95pct_range": [
+    -0.23,
+    0.225
+   ]
+  },
+  "pairs_found": {
+   "CHARGE_NOW then SLEEP_NOW": 38,
+   "SLEEP_NOW then CHARGE_NOW": 32
+  }
+ }
+}

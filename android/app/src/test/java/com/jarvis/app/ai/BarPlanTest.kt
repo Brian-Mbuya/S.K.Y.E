@@ -1,0 +1,65 @@
+package com.jarvis.app.ai
+
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Brian, 2026-10-28: "i tried putting two alarms for tomorrow … is there even reasoning here?" Gemma reads, the line vouches. */
+class BarPlanTest {
+    private val line = "put two alarms for morning, at 7:30 and at 8am"
+
+    @Test
+    fun `his two-alarm line, read and vouched`() {
+        val acts = BarPlan.parse("""Sure: {"actions":[{"kind":"alarm","title":"Wake up","time":"07:30"},{"kind":"alarm","title":"Wake up","time":"08:00"}]}""")!!
+        val checked = BarPlan.vouch(line, acts)!!
+        assertEquals(listOf(LocalTime.of(7, 30), LocalTime.of(8, 0)), checked.map { it.time })
+        assertTrue(checked.all { it.kind == "alarm" && it.title == "Wake up" })
+    }
+
+    @Test
+    fun `a time he never wrote, a missing second alarm, or a kind outside the list is not trusted`() {
+        assertNull(BarPlan.vouch(line, listOf(BarPlan.Act("alarm", "Wake up", "07:30"), BarPlan.Act("alarm", "Wake up", "08:30"))))
+        assertNull(BarPlan.vouch(line, listOf(BarPlan.Act("alarm", "Wake up", "07:30"))))
+        assertNull(BarPlan.vouch(line, listOf(BarPlan.Act("call", "Wake up", "07:30"), BarPlan.Act("alarm", "Wake up", "08:00"))))
+        // A reminder needs its clock; a task's title comes from his words.
+        assertNull(BarPlan.vouch("remind me to call mum", listOf(BarPlan.Act("reminder", "Call mum"))))
+        assertNull(BarPlan.vouch("buy airtime tomorrow and milk", listOf(BarPlan.Act("task", "Pay rent"))))
+    }
+
+    @Test
+    fun `two things in one line keep their own times and days`() {
+        val text = "remind me to call mum at 7pm and buy airtime tomorrow"
+        val checked = BarPlan.vouch(text, listOf(BarPlan.Act("reminder", "Call mum", "19:00"), BarPlan.Act("task", "Buy airtime", day = "tomorrow")))!!
+        assertEquals(LocalTime.of(19, 0), checked[0].time)
+        assertNull(checked[0].day)
+        assertEquals("tomorrow", checked[1].day)
+        // A day the line does not say is dropped: the rules pick the next time that clock comes round.
+        assertNull(dayWord("friday", text))
+        val wed = LocalDate.of(2026, 10, 28)
+        assertEquals(wed.plusDays(1), dateOf("tomorrow", wed))
+        assertEquals(LocalDate.of(2026, 10, 30), dateOf("friday", wed))
+        val evening = wed.atTime(21, 17).atZone(ZoneId.of("Africa/Nairobi"))
+        assertEquals(wed.plusDays(1).atTime(7, 30), BarPlan.at(LocalTime.of(7, 30), null, evening).toLocalDateTime())
+    }
+
+    @Test
+    fun `clocks read from his words, each way they can be read`() {
+        assertEquals(setOf(LocalTime.of(7, 30), LocalTime.of(19, 30), LocalTime.of(8, 0)), BarPlan.timesIn(line))
+        assertTrue(LocalTime.of(14, 0) in BarPlan.timesIn("meeting at 2"))
+        assertTrue(LocalTime.of(14, 0) in BarPlan.timesIn("saa nane"))
+    }
+
+    @Test
+    fun `short single lines stay with the rules, at once`() {
+        assertTrue(BarPlan.simple("buy bread tomorrow"))
+        assertTrue(BarPlan.simple("call mum at 7pm"))
+        assertFalse(BarPlan.simple(line))
+        assertFalse(BarPlan.simple("call mum at 7 and dad at 8"))
+        assertFalse(BarPlan.simple("I won't go to class until monday"))
+    }
+}

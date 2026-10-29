@@ -17,6 +17,8 @@ data class SamplingFacts(
     /** …and something already says he is at it (a tick, the place, the pulse, the steps). */
     val gymConfirmed: Boolean,
     val screenOn: Boolean?,
+    /** At the gym now: his pulse is the session's record (2026-10-10). */
+    val atGym: Boolean = false,
 )
 
 /**
@@ -51,6 +53,9 @@ object WatchSampling {
         if (sinceAsked != null && sinceAsked in 0 until MIN_GAP_MS) return no("asked ${sinceAsked / 60_000L} min ago")
         if (f.heartRateAt != null && f.nowMs - f.heartRateAt in 0..FRESH_ENOUGH_MS) return no("a reading is already fresh")
         if (f.gymLive && !f.gymConfirmed) return SamplingPlan(true, "the gym block is running and nothing confirms it")
+        // At the gym: every ten minutes, so the session has its pulse (2026-10-10: "heart rate increased a lot yet
+        // nothing happened" — the phone kept no pulse of the hour he trained).
+        if (f.atGym) return SamplingPlan(true, "at the gym: the pulse is the session's record")
         val weak = f.assessment.activity.value == Activity.UNKNOWN || f.assessment.activity.confidence < 0.4
         if (weak && f.screenOn != true && (sinceAsked == null || sinceAsked >= UNCERTAIN_GAP_MS)) {
             return SamplingPlan(true, "what he is doing is unclear")

@@ -227,4 +227,17 @@ class PlacesAndTravelTest {
         val atLibrary = Sensors.Fix(-0.31952, 37.65661, 12, now - 60_000L, "gps")
         assertEquals("LIBRARY", PlaceResolver.resolve(now, null, emptyMap(), atLibrary, listOf(campus, library), null)!!.place)
     }
+
+    @Test
+    fun `home known by its network is not claimed off it, nor on a rough fix with nothing to check it against`() {
+        // 29 Oct 17:07: Skye said "home" while he was across town on mobile data.
+        val nets = mapOf("Brian" to "HOME")
+        val rough = Sensors.Fix(-0.40, 37.70, 2500, now - 60_000L, "fused")
+        assertNull(PlaceResolver.resolve(now, "Chuka_Guest", nets, null, emptyList(), "HOME" to now - 5 * 60_000L))
+        assertNull(PlaceResolver.resolve(now, null, nets, rough, emptyList(), "HOME" to now - 30 * 60_000L))
+        assertNull(PlaceResolver.resolve(now, null, nets, null, emptyList(), "HOME" to now - 30 * 60_000L))
+        assertEquals("HOME", PlaceResolver.resolve(now, null, nets, null, emptyList(), "HOME" to now - 5 * 60_000L)?.place)
+        // A place with no spot: a rough fix holds it only as long as history does, not three hours.
+        assertNull(PlaceResolver.resolve(now, null, emptyMap(), rough, emptyList(), "GYM" to now - 60 * 60_000L))
+    }
 }

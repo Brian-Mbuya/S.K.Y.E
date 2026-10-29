@@ -34,7 +34,8 @@ object Cognition {
     fun conditions(context: Context, ctx: JarvisContext, nowMs: Long): Conditions {
         val thermal =
             if (Build.VERSION.SDK_INT >= 29) runCatching { (context.getSystemService(Context.POWER_SERVICE) as PowerManager).currentThermalStatus }.getOrNull() else null
-        return Conditions(nowMs, ctx.battery?.pct, ctx.battery?.charging == true, thermal, ctx.attention.value)
+        val present = runCatching { (context.applicationContext as com.jarvis.app.JarvisApp).container.brainModel.present }.getOrDefault(true)
+        return Conditions(nowMs, ctx.battery?.pct, ctx.battery?.charging == true, thermal, ctx.attention.value, modelPresent = present)
     }
 
     /** One tick: queue what is new, run what may run. Returns how many jobs ended this tick. */
@@ -52,7 +53,39 @@ object Cognition {
                 listOf(EventType.PREDICTION_CONFIRMED, EventType.PREDICTION_WRONG, EventType.PREDICTION_REVIEWED).flatMap { db.eventDao().ofType(it, since) }
             }.getOrDefault(emptyList())
         val reviews = PredictionReview.due(ledger).map { (kind, since) -> Job.of(Job.PREDICTION_REVIEW, "$kind:$since", nowMs, expiresAt = nowMs + REVIEW_TTL_MS, needsModel = false, maxTries = 1) }
-        val jobs = c.jobs.change { Queue.prune(Queue.expire(Queue.add(it, reviews + lines), nowMs), nowMs) }
+        // The morning brief in its own words, once a morning before noon, for the facts as they stand (roadmap M6).
+        val brief =
+            runCatching {
+                val day = ctx.now.toLocalDate()
+                val facts = com.jarvis.app.brain.Briefing.morningBody(ctx)
+                val noon = day.atTime(12, 0).atZone(ctx.now.zone).toInstant().toEpochMilli()
+                // The P4 first (2026-10-22: "make the p4 create the briefs"): no phone model needed, a few tries as the
+                // Dell comes and goes; Gemma only for a morning the P4 has not written.
+                val dell =
+                    if (ctx.now.hour in 3..10 && !com.jarvis.app.ai.BriefWriter.askedDell(app, day, facts)) {
+                        listOf(Job.of(Job.BRIEF_DELL, "$day:${facts.hashCode()}", nowMs, expiresAt = noon, needsModel = false, maxTries = 3))
+                    } else emptyList()
+                val gemma =
+                    if (c.brainModel.present && ctx.now.hour in 3..10 && !com.jarvis.app.ai.BriefWriter.tried(app, day, facts) && com.jarvis.app.ai.BriefWriter.by(app, day, facts) != com.jarvis.app.ai.BriefWriter.BY_P4) {
+                        listOf(Job.of(Job.BRIEF_WRITE, "$day:${facts.hashCode()}", nowMs, expiresAt = noon, needsModel = true, maxTries = 1))
+                    } else emptyList()
+                dell + gemma
+            }.getOrDefault(emptyList())
+        // Saturday evening's weekly brief, by the P4 (2026-10-22).
+        val week =
+            runCatching {
+                val facts = com.jarvis.app.ai.WeeklyBrief.facts(ctx)
+                val of = com.jarvis.app.ai.WeeklyBrief.weekOf(ctx.now)
+                if (com.jarvis.app.ai.WeeklyBrief.due(ctx.now) && facts.isNotEmpty() && !com.jarvis.app.ai.WeeklyBrief.asked(app, of, facts)) {
+                    val end = of.plusDays(7).atTime(23, 59).atZone(ctx.now.zone).toInstant().toEpochMilli()
+                    listOf(Job.of(Job.BRIEF_WEEK, "$of:${facts.hashCode()}", nowMs, expiresAt = end, needsModel = false, maxTries = 3))
+                } else emptyList()
+            }.getOrDefault(emptyList())
+        // The student head, trained once a night (00:00–05:00) on his answers (roadmap M4); no model needed.
+        val head =
+            if (ctx.now.hour in 0..4) listOf(Job.of(Job.HEAD_TRAIN, ctx.now.toLocalDate().toString(), nowMs, expiresAt = ctx.now.toLocalDate().atTime(6, 0).atZone(ctx.now.zone).toInstant().toEpochMilli(), needsModel = false, maxTries = 1))
+            else emptyList()
+        val jobs = c.jobs.change { Queue.prune(Queue.expire(Queue.add(it, reviews + brief + week + head + lines), nowMs), nowMs) }
 
         // 2. What may run now.
         val gate = conditions(app, ctx, nowMs)
@@ -69,6 +102,18 @@ object Cognition {
                             EventLog.record(db, EventType.PREDICTION_REVIEWED, kind, PredictionReview.logged(f), outcome = "probation", at = nowMs)
                             true to "$kind on probation: ${f.text}"
                         }
+                        Job.HEAD_TRAIN -> {
+                            val m = com.jarvis.app.ai.StudentHead.nightly(app, c.labels.labels(), nowMs)
+                            true to (m?.let { "head: ${it.labels} answers, held out head ${it.heldOutRight}/${it.heldOut}, model ${it.modelRight}/${it.heldOut}" } ?: "no new head")
+                        }
+                        // A Dell that didn't answer is a try used; one that answered (written or refused) is done.
+                        Job.BRIEF_DELL ->
+                            if (com.jarvis.app.ai.BriefWriter.writeOnDell(app, ctx)) true to "written by the P4"
+                            else (com.jarvis.app.ai.BriefWriter.askedDell(app, ctx.now.toLocalDate(), com.jarvis.app.brain.Briefing.morningBody(ctx))) to "P4: ${com.jarvis.app.ai.BriefWriter.lastNote(app)}"
+                        Job.BRIEF_WEEK ->
+                            if (com.jarvis.app.ai.WeeklyBrief.write(app, ctx)) true to "weekly written by the P4" else true to "weekly: the lines are the brief"
+                        Job.BRIEF_WRITE ->
+                            if (com.jarvis.app.ai.BriefWriter.write(app, ctx)) true to "written" else true to "template: ${com.jarvis.app.ai.BriefWriter.lastNote(app)}"
                         Job.MESSAGE_READ ->
                             when (MessageMind.readLine(app, job.key, nowMs)) {
                                 true -> true to "read"

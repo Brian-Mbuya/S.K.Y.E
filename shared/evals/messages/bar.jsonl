@@ -1,0 +1,30 @@
+{"id": "b01", "text": "I won't be going to any class until Sunday", "want": ["skip_classes"], "notes": "Brian, 20 Oct: became an errand by the rules"}
+{"id": "b02", "text": "I'm not attending lectures this week, going home", "want": ["skip_classes"]}
+{"id": "b03", "text": "No class for me tomorrow, I'm sick", "want": ["skip_classes"]}
+{"id": "b04", "text": "won't make it to 428 on Wednesday", "want": ["skip_classes"]}
+{"id": "b05", "text": "I'm so tired today", "want": ["statement"]}
+{"id": "b06", "text": "I won't be going to the gym this week", "want": ["statement"]}
+{"id": "b07", "text": "I already ate lunch", "want": ["statement"]}
+{"id": "b08", "text": "I'm not feeling well", "want": ["statement"]}
+{"id": "b09", "text": "I can't afford the trip on Saturday", "want": ["statement"]}
+{"id": "b10", "text": "I finished the 434 assignment", "want": ["statement"]}
+{"id": "b11", "text": "Mum is visiting this weekend", "want": ["statement", "event", "note"]}
+{"id": "b12", "text": "buy airtime by Friday", "want": ["task"]}
+{"id": "b13", "text": "submit the 435 report this week", "want": ["task"]}
+{"id": "b14", "text": "clean my room", "want": ["task"]}
+{"id": "b15", "text": "get a haircut when I'm in town", "want": ["task"]}
+{"id": "b16", "text": "call Kevin at 6pm", "want": ["reminder"]}
+{"id": "b17", "text": "remind me to drink water at 3", "want": ["reminder"]}
+{"id": "b18", "text": "wake me up at 6:30 tomorrow", "want": ["reminder"]}
+{"id": "b19", "text": "group meeting Thursday 11am at the library", "want": ["event"]}
+{"id": "b20", "text": "Rotaract fellowship Wednesday 7pm BSR 302", "want": ["event"]}
+{"id": "b21", "text": "Chuka Fits pop-up Saturday 2pm at Pambo City", "want": ["event"]}
+{"id": "b22", "text": "what's my next class?", "want": ["question"]}
+{"id": "b23", "text": "how much have I spent this week", "want": ["question"]}
+{"id": "b24", "text": "will it rain today", "want": ["question"]}
+{"id": "b25", "text": "is 472 on tomorrow?", "want": ["question"]}
+{"id": "b26", "text": "my locker number is 214", "want": ["note"]}
+{"id": "b27", "text": "Kevin's number is 0712 345678", "want": ["note"]}
+{"id": "b28", "text": "the library closes at 10pm on weekdays", "want": ["note", "statement"]}
+{"id": "b29", "text": "sitaenda class kesho", "want": ["skip_classes"], "notes": "Swahili: I won't go to class tomorrow"}
+{"id": "b30", "text": "nimechoka sana leo", "want": ["statement"], "notes": "Swahili: I'm very tired today"}

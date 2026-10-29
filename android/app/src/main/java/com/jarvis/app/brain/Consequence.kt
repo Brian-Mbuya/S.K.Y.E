@@ -478,9 +478,22 @@ object Consequence {
 
     /** The event's name is only the group it was read in — the rule reader's stand-in when a poster names none. */
     fun namedForChat(row: ScheduleChangeRow): Boolean {
+        // A plan with someone is named for them on purpose ("With michelle.kobe", 2026-10-10): not a group's name to
+        // replace with its latest headline — that turned Michelle's 16:00 into "Yeah definitely".
+        if (row.unit.startsWith(PLAN_PREFIX)) return false
         fun tidy(s: String) = s.uppercase(Locale.ROOT).replace(Regex("""[^\p{L}\p{N}]+"""), "")
         val (name, chat) = tidy(row.unit) to tidy(chatOf(row.source))
         return name.isNotEmpty() && chat.isNotEmpty() && (chat.contains(name) || name.contains(chat))
+    }
+
+    /** How a plan from a one-to-one chat is named ([com.jarvis.app.brain.ChatRead.plan]). */
+    const val PLAN_PREFIX = "With "
+
+    /** A word from a one-to-one chat: its chat and its sender are the same person. */
+    fun fromDirectChat(row: ScheduleChangeRow): Boolean {
+        val chat = chatOf(row.source).trim()
+        val who = row.source.substringAfter(" · ", "").trim()
+        return chat.isNotEmpty() && chat.equals(who, ignoreCase = true)
     }
 
     /**

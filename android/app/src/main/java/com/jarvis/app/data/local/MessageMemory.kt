@@ -42,6 +42,8 @@ data class HeardMessage(
     val phoneTries: Int = 0,
     /** Which model read it, as data (dual brain M4): "dell" or "phone"; null while only the rules have. */
     val readBy: String? = null,
+    /** The app it came from ("com.whatsapp"), so a tap opens that chat (redesign v2); null on older rows. */
+    val pkg: String? = null,
 )
 
 /**
@@ -105,6 +107,13 @@ class MessageMemory(private val file: File) {
                 list[i] = change(list[i])
                 save(list)
             }
+        }
+
+    /** Take one line out, so a line that failed can be read again under its own id. */
+    suspend fun remove(id: String) =
+        lock.withLock {
+            val list = load()
+            if (list.removeAll { it.id == id }) save(list)
         }
 
     suspend fun byId(id: String): HeardMessage? = lock.withLock { load().firstOrNull { it.id == id } }

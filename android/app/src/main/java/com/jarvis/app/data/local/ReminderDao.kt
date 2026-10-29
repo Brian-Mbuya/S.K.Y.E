@@ -52,19 +52,15 @@ interface ReminderDao {
      * no longer exists.
      */
     @Transaction
-    suspend fun replaceWindow(events: List<ReminderEventEntity>): List<ReminderEventEntity> {
+    suspend fun replaceWindow(events: List<ReminderEventEntity>, clientEventIds: Set<String> = emptySet()): List<ReminderEventEntity> {
         val incoming = events.associateBy { it.id }
         val current = all()
         // A reminder typed on the phone is armed here first (v5: the alarm
         // clock cannot wait for the Dell). It stays until the window carries
-        // the server's copy of it — same words, same minute — and only then
-        // does the local row give way, so there is never a moment with no
-        // alarm and never two.
-        val kept =
-            current.filter { row ->
-                row.id.startsWith(LOCAL_PREFIX) &&
-                    events.none { it.kind == "reminder" && it.title == row.title.take(80) && kotlin.math.abs(it.fireAt - row.fireAt) < 60_000L }
-            }
+        // the server's copy of it — by its event id, or (an older Dell) the
+        // same words in the same minute — and only then does the local row
+        // give way, so there is never a moment with no alarm and never two.
+        val kept = current.filter { row -> row.id.startsWith(LOCAL_PREFIX) && !carried(row, events, clientEventIds) }
         val keepIds = events.map { it.id } + kept.map { it.id }
         val removed = current.filterNot { it.id in incoming || it in kept }
         if (keepIds.isEmpty()) clear() else deleteMissing(keepIds)
@@ -75,5 +71,10 @@ interface ReminderDao {
     companion object {
         /** The id prefix of a reminder armed on the phone before the Dell has it. */
         const val LOCAL_PREFIX = "local:"
+
+        /** Whether the Dell's window already holds the phone's [row] (device audit D2: words alone let two alarms ring). */
+        fun carried(row: ReminderEventEntity, events: List<ReminderEventEntity>, clientEventIds: Set<String>): Boolean =
+            row.id.removePrefix(LOCAL_PREFIX) in clientEventIds ||
+                events.any { it.kind == "reminder" && it.title == row.title.take(80) && kotlin.math.abs(it.fireAt - row.fireAt) < 60_000L }
     }
 }

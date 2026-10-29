@@ -7,7 +7,7 @@ def test_the_console_is_served_at_the_root(client: TestClient) -> None:
     response = client.get("/")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
-    assert "J.A.R.V.I.S." in response.text
+    assert "Skye" in response.text
 
 
 def test_the_console_has_a_named_route_too(client: TestClient) -> None:

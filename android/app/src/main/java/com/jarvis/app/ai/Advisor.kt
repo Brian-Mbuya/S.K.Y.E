@@ -45,6 +45,9 @@ object Advisor {
             busy += at to at.plusMinutes(com.jarvis.app.brain.MeetingLength.minutes(r.title, r.body))
         }
         ctx.situation?.commitment?.let { busy += it.start to it.end }
+        // At the library or Hillside he is studying: the next hour is his sitting, not free time (2026-10-13). Read
+        // again each tick, so it lasts as long as he stays.
+        if (com.jarvis.app.brain.StudyPlaces.isStudy(ctx.place)) busy += now to now.plusMinutes(60)
         val out = mutableListOf<Window>()
         var cursor = now
         for ((s, e) in busy.filter { it.second.isAfter(now) && it.first.isBefore(end) }.sortedBy { it.first }) {
@@ -126,7 +129,9 @@ object Advisor {
         val dated =
             ctx.deadlines.mapNotNull { d -> runCatching { LocalDate.parse(d.assessmentDate) }.getOrNull()?.let { "${d.courseCode} ${d.title ?: d.kind}" to ChronoUnit.DAYS.between(today, it) } }
                 .filter { it.second in -3..21 }
-        val work = ctx.coursework.map { it.title to (it.due?.toLocalDate()?.let { d -> ChronoUnit.DAYS.between(today, d) } ?: 30L) }
+        // Work more than three days overdue is asked about ("Done: …?", CheckIns), not revised for every day: on his
+        // phone a CAT due 5 Oct still sent him to "Revise COSC 434" daily on the 13th (2026-10-13).
+        val work = ctx.coursework.map { it.title to (it.due?.toLocalDate()?.let { d -> ChronoUnit.DAYS.between(today, d) } ?: 30L) }.filter { it.second >= -3 }
         return (dated + work).minByOrNull { it.second }
     }
 
@@ -197,18 +202,29 @@ object Advisor {
         }
         if (free != null && doing != Doing.REST) reasons += "you have ${free.minutes} min free now"
         if (free == null && doing != Doing.REST) { score -= 0.15; reasons += "your time is taken right now" }
-        return Option(side, reasons.ifEmpty { listOf("nothing for or against it in what Jarvis knows") }.joinToString("; "), score)
+        return Option(side, reasons.ifEmpty { listOf("nothing for or against it in what Skye knows") }.joinToString("; "), score)
     }
 
     // --- answers that need no model --------------------------------------------------------------
 
     private val FREE_Q = Regex("""(?i)\b(when am i free|am i free|free time|free today|when (?:can|could) i)\b""")
-    private val AFFORD = Regex("""(?i)\bcan i (?:afford|spend|buy)\b.*?(\d[\d,]*)""")
+    private val OTHER_DAY = Regex("""(?i)\b(tomorrow|kesho|keshokutwa|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next week|weekend)\b""")
+    private val AFFORD =Regex("""(?i)\bcan i (?:afford|spend|buy)\b.*?(\d[\d,]*)""")
 
     /** "when am I free" and "can I afford 800" answered exactly; null for anything else. */
     fun direct(ctx: JarvisContext, question: String): String? {
+        // "Am I free tomorrow at 2" is about tomorrow: the day's own answer reads it (2026-10-12: it got today's hours).
+        if (FREE_Q.containsMatchIn(question) && OTHER_DAY.containsMatchIn(question)) return null
         if (FREE_Q.containsMatchIn(question)) {
             val w = freeWindows(ctx)
+            // A time asked about: yes or no, from the same windows.
+            val at = com.jarvis.app.capture.CaptureParser.parse(question, ctx.now.toLocalDate())?.time
+            if (at != null) {
+                val t = ctx.now.toLocalDate().atTime(at).atZone(ctx.now.zone)
+                val hit = w.firstOrNull { !t.isBefore(it.start) && t.isBefore(it.end) }
+                return if (hit != null) "Yes — free at ${hm(t)} (${hm(hit.start)}–${hm(hit.end)})."
+                else "No — ${hm(t)} is taken." + (w.firstOrNull { it.start.isAfter(t) }?.let { " Next free: ${hm(it.start)}–${hm(it.end)}." } ?: "")
+            }
             return if (w.isEmpty()) "Nothing free before bed today." else "Free today: " + w.joinToString(", ") { "${hm(it.start)}–${hm(it.end)}" } + "."
         }
         AFFORD.find(question)?.let { m ->

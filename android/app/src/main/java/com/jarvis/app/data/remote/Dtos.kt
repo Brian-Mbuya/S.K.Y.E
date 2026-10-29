@@ -44,8 +44,22 @@ data class TaskDto(
     @SerialName("due_at") val dueAt: String? = null,
 )
 
+/** [eventId]: the outbox event id; a retried create is the same task on the Dell (2026-10-27). */
 @Serializable
-data class TaskCreate(val title: String, val detail: String? = null, @SerialName("due_at") val dueAt: String? = null)
+data class TaskCreate(val title: String, val detail: String? = null, @SerialName("due_at") val dueAt: String? = null, @SerialName("event_id") val eventId: String? = null)
+
+/** What he changed on the task sheet (PATCH /tasks/{id}, 2026-10-13); null is left alone, [clearDue] takes the date off. */
+@Serializable
+data class TaskEdit(
+    val title: String? = null,
+    val detail: String? = null,
+    @SerialName("due_at") val dueAt: String? = null,
+    @SerialName("clear_due") val clearDue: Boolean = false,
+)
+
+/** An edit waiting in the outbox: by id, or by its old title for a task the Dell has not numbered yet. */
+@Serializable
+data class TaskEditOp(val id: String, @SerialName("match_title") val matchTitle: String, val edit: TaskEdit)
 
 @Serializable
 data class ProfileDto(
@@ -144,6 +158,8 @@ data class ReminderEventDto(
     val body: String,
     val exact: Boolean,
     @SerialName("deep_link") val deepLink: String,
+    /** The phone's event id when the phone typed it: its local row gives way to this one (device audit D2). */
+    @SerialName("client_event_id") val clientEventId: String? = null,
 )
 
 @Serializable
@@ -363,6 +379,17 @@ data class UnderstandLine(val sender: String? = null, val text: String, val at: 
 @Serializable
 data class UnderstandSlot(val code: String, val weekday: Int, val start: String, val end: String, val venue: String? = null)
 
+/** One turn of the conversation, as the Dell's Jarvis reads it (POST /jarvis/talk). */
+@Serializable
+data class TalkTurn(val who: String, val text: String)
+
+@Serializable
+data class TalkIn(val text: String, val briefing: String, val history: List<TalkTurn> = emptyList(), val now: String, val next: String = "")
+
+/** Jarvis's answer: a decision in the phone's closed contract, and whether Python on the Dell could vouch for it. */
+@Serializable
+data class TalkOut(val decision: JsonObject? = null, val checked: Boolean = false, val web: Boolean = false, val why: String? = null)
+
 /** His answer to a card from the Dell's reading (POST /messages/labels): what it reads with next. */
 @Serializable
 data class LabelIn(
@@ -404,3 +431,126 @@ data class UnderstandOut(
     /** "understand/1" (shared/contracts/understand.v1.json); absent from an older Dell. */
     val contract: String? = null,
 )
+
+/** Yesterday as the phone's sensors saw it, for the P4 to read back and learn from (POST /learning/reflect, 2026-10-13). */
+@Serializable
+data class ReflectStay(
+    val place: String,
+    val start: String,
+    val end: String,
+    val minutes: Int,
+    val apps: Map<String, Int> = emptyMap(),
+    /** His pulse at its highest there (2026-10-14: a field at 168 is training, not hanging out). */
+    @SerialName("peak_pulse") val peakPulse: Int? = null,
+)
+
+@Serializable
+data class ReflectHome(val key: String, val minutes: Int, val apps: Map<String, Int> = emptyMap())
+
+@Serializable
+data class ReflectIn(
+    val day: String,
+    val stays: List<ReflectStay> = emptyList(),
+    val home: List<ReflectHome> = emptyList(),
+    val steps: Int? = null,
+    @SerialName("resting_pulse") val restingPulse: Int? = null,
+    @SerialName("usual_resting") val usualResting: Int? = null,
+    @SerialName("peak_pulse") val peakPulse: Int? = null,
+    @SerialName("sleep_minutes") val sleepMinutes: Int? = null,
+    val chats: Map<String, Int> = emptyMap(),
+    val known: Map<String, String> = emptyMap(),
+    val open: List<String> = emptyList(),
+    /** When the phone took no readings ("02:10–06:40"): what the day cannot say (Brief v2, tick gaps). */
+    val quiet: List<String> = emptyList(),
+)
+
+/** One finished day queued for the P4 through the outbox (POST /learning/digests, Brief v2 milestone 1). */
+@Serializable
+data class DigestIn(@SerialName("digest_id") val digestId: String, val digest: ReflectIn)
+
+/** What the P4 made of a day (GET /learning/reflections), for the phone to keep. */
+@Serializable
+data class ReflectionOut(
+    @SerialName("digest_id") val digestId: String,
+    val day: String,
+    val summary: String = "",
+    val proposals: List<ReflectProposal> = emptyList(),
+    @SerialName("processed_at") val processedAt: String,
+    val model: String = "",
+)
+
+/** What the P4 proposes Skye learns: for an unexplained place or stretch, its guess and the fact behind it. */
+/** One record the P4 proposes (Brief v2 milestone 3): a hypothesis until his answer. */
+@Serializable
+data class RecordOut(
+    val id: String,
+    val source: String,
+    val key: String,
+    val kind: String = "preference",
+    val claim: String = "",
+    val value: String? = null,
+    val evidence: List<String> = emptyList(),
+    val status: String = "proposed",
+    val model: String = "",
+    @SerialName("updated_at") val updatedAt: String,
+    @SerialName("review_at") val reviewAt: String,
+)
+
+/** A line the phone's model read, for the P4 to check (2026-10-15, the teacher). Idempotent on [lineId]. */
+@Serializable
+data class PhoneReadingIn(
+    @SerialName("line_id") val lineId: String,
+    val conversation: String,
+    val group: Boolean,
+    val sender: String? = null,
+    val text: String,
+    val at: String,
+    val kind: String,
+)
+
+/** A brief for the P4 to write (2026-10-22, POST /learning/brief): the day's facts and what Skye recommends. */
+@Serializable
+data class BriefIn(val kind: String, val day: String, val facts: List<String>, val advice: List<String> = emptyList())
+
+/** The P4's brief, or why there is none. */
+@Serializable
+data class BriefOut(val text: String? = null, val by: String? = null, val why: String? = null)
+
+/** A headline the Dell found could change his day (2026-10-20, GET /world/news). */
+@Serializable
+data class WorldNewsItem(val title: String, val kind: String, val link: String? = null, val at: String? = null)
+
+@Serializable
+data class WorldNewsOut(@SerialName("fetched_at") val fetchedAt: String? = null, val items: List<WorldNewsItem> = emptyList())
+
+/** A line the P4 read otherwise than the phone's model did: [kind] is the right one. */
+@Serializable
+data class LessonOut(
+    @SerialName("line_id") val lineId: String,
+    val conversation: String = "",
+    val text: String,
+    @SerialName("phone_kind") val phoneKind: String,
+    val kind: String,
+    @SerialName("checked_at") val checkedAt: String,
+    /** Teacher v2 (roadmap M5): "candidate" (backed by the code's checks) or "silver" (only worth asking him). */
+    val tier: String = "candidate",
+)
+
+/** His answer to Skye's question on [key], for the Dell's records. */
+@Serializable
+data class RecordAnswer(val key: String, val value: String)
+
+@Serializable
+data class ReflectProposal(val key: String, val value: String, val because: String = "")
+
+
+/** A one-to-one chat's last lines, for the Dell's plan reader (2026-10-27, `POST /messages/plan`). */
+@Serializable
+data class PlanLine(val who: String, val text: String, val at: String)
+
+@Serializable
+data class PlanIn(val chat: String, val lines: List<PlanLine>, val now: String)
+
+/** The model's reading (`read`) and, when Python vouched for it, the plan; the phone checks again either way. */
+@Serializable
+data class PlanResult(val plan: kotlinx.serialization.json.JsonObject? = null, val read: kotlinx.serialization.json.JsonObject? = null, val why: String? = null)

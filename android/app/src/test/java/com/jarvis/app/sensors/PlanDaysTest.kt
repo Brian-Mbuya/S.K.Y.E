@@ -41,6 +41,17 @@ class PlanDaysTest {
     }
 
     @Test
+    fun `D2 - an evening block never sets the morning - Rotaract at 19 00 was "up at 17 45", a 14 h 45 sleep`() {
+        val rotaract = WeeklyBlock("Rotaract", DayOfWeek.WEDNESDAY, LocalTime.of(19, 0), LocalTime.of(21, 0), null)
+        val wednesday = monday.plusDays(2)
+        val r = routine.copy(gymDays = emptySet(), weekly = listOf(church, rotaract))
+        assertNull(RoutinePlanner.wakeTime(r, emptyList(), wednesday, zone))
+        assertEquals(LocalTime.of(8, 0), RoutinePlanner.wakeTime(r, emptyList(), wednesday, zone, usual = LocalTime.of(8, 0)))
+        // A morning commitment still does.
+        assertEquals(LocalTime.of(8, 45), RoutinePlanner.wakeTime(r.copy(weekly = listOf(WeeklyBlock("Club", DayOfWeek.WEDNESDAY, LocalTime.of(10, 0), LocalTime.of(11, 0), null))), emptyList(), wednesday, zone))
+    }
+
+    @Test
     fun `E - Saturday is no 05 00 wake and no revision at night`() {
         assertEquals(LocalTime.of(7, 0), RoutinePlanner.wakeTime(routine.copy(gymDays = emptySet()), emptyList(), saturday, zone, usual = LocalTime.of(5, 0)))
         val w = RoutinePlanner.revisionWindow(routine, emptyList(), saturday, zone, taken = listOf(LocalTime.of(9, 0) to LocalTime.of(17, 0)))

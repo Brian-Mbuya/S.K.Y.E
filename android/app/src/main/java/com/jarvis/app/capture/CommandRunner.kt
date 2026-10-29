@@ -80,7 +80,7 @@ object CommandRunner {
                 val primary = live?.primary
                 if (live != null && primary != null) {
                     InterventionReceiver.respond(app, live.id, primary)
-                    done(if (primary == "going") "On your way — Jarvis will stop nagging." else "Done.")
+                    done(if (primary == "going") "On your way — Skye will stop nagging." else "Done.")
                 } else {
                     nothing("Nothing is waiting on an answer.")
                 }
@@ -96,14 +96,17 @@ object CommandRunner {
                 val label = Commands.bestMatch(command.query, apps.map { it.label })
                 val entry = apps.firstOrNull { it.label == label }
                 // No app by that name: the words go to the capture parser, as they always did.
-                if (entry == null) ToolResult(ToolResult.Status.NOT_A_TOOL, "No app called “${command.query}”.")
+                // An app's name (one word, "open whatsapp") that is not on the phone is said so, not saved as a task
+                // called "open whatsapp" (2026-10-12, the emulator's TODAY).
+                if (entry == null && !command.query.trim().contains(' ')) ToolResult(ToolResult.Status.FAILED, "No app called “${command.query}” on this phone.")
+                else if (entry == null) ToolResult(ToolResult.Status.NOT_A_TOOL, "No app called “${command.query}”.")
                 else if (runCatching { AppCatalog.launch(context, entry) }.isSuccess) done("Opening ${entry.label}.")
                 else ToolResult(ToolResult.Status.FAILED, "${entry.label} would not open.")
             }
             is Command.Navigate -> navigate(context, container, command.place)
             Command.FindWatch ->
                 if (container.watch.linked) { container.watch.buzz(); done("Buzzing the watch.") }
-                else ToolResult(ToolResult.Status.FAILED, "The watch is not linked right now — Jarvis is redialling it.")
+                else ToolResult(ToolResult.Status.FAILED, "The watch is not linked right now — Skye is redialling it.")
             is Command.Media -> {
                 val code =
                     when (command.key) {
@@ -117,8 +120,54 @@ object CommandRunner {
                 audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
                 done("Done.")
             }
+            is Command.Phone -> {
+                val hands = hands() ?: return off()
+                if (hands.global(command.key)) done("Done.") else ToolResult(ToolResult.Status.FAILED, "The phone wouldn't do that.")
+            }
+            is Command.Setting -> {
+                val what = com.jarvis.app.control.PhoneSettings.label(command.key, command.value)
+                when (val o = com.jarvis.app.control.PhoneSettings.apply(app, command.key, command.value)) {
+                    is com.jarvis.app.control.PhoneSettings.Outcome.Set -> {
+                        EventLog.record(container.database, EventType.SETTING_CHANGED, command.key, mapOf("before" to o.before, "after" to o.after, "via" to "him"), outcome = "set")
+                        done("Done — $what.")
+                    }
+                    is com.jarvis.app.control.PhoneSettings.Outcome.NeedsGrant ->
+                        ToolResult(ToolResult.Status.FAILED, "Skye needs “${o.what}” for that. Its page is open: turn it on for Skye, then say it again.")
+                    is com.jarvis.app.control.PhoneSettings.Outcome.DidNotTake -> {
+                        EventLog.record(container.database, EventType.SETTING_CHANGED, command.key, mapOf("asked" to o.asked, "read" to o.read, "via" to "him"), outcome = "did_not_take")
+                        ToolResult(ToolResult.Status.FAILED, "The phone didn't keep $what (it reads ${o.read ?: "nothing"}).")
+                    }
+                }
+            }
+            is Command.Tap -> {
+                val hands = hands() ?: return off()
+                hands.tap(command.label)?.let { done("Pressed “$it”.") } ?: nothing("Nothing on the screen says “${command.label}”.")
+            }
+            is Command.Type -> {
+                val hands = hands() ?: return off()
+                if (hands.type(command.text)) done("Typed.") else nothing("There's no box to type into on the screen.")
+            }
+            is Command.Scroll -> {
+                val hands = hands() ?: return off()
+                if (hands.scroll(command.down)) done("Scrolled.") else nothing("Nothing on the screen scrolls.")
+            }
+            Command.ReadScreen -> {
+                val hands = hands() ?: return off()
+                val (pkg, lines) = hands.read() ?: return nothing("I can't see the screen just now.")
+                val name = runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+                if (lines.isEmpty()) nothing("$name shows no words.") else done("On $name:\n" + lines.take(15).joinToString("\n"))
+            }
+            is Command.Reply -> {
+                // Only ever reached through his yes ([JarvisTools.ALWAYS_ASK]): the chat was made exact when asked.
+                val (chat, words) = com.jarvis.app.control.Replies.resolve(command.who, command.text) ?: return nothing("That chat's reply box has gone (the notification was cleared), sir.")
+                if (com.jarvis.app.control.Replies.send(context, chat, words)) done("Sent to ${chat.name}.") else ToolResult(ToolResult.Status.FAILED, "${com.jarvis.app.control.Replies.appName(chat.app)} wouldn't take the reply.")
+            }
         }
     }
+
+    private fun hands(): com.jarvis.app.control.HandsService? = com.jarvis.app.control.HandsService.live()
+
+    private fun off() = ToolResult(ToolResult.Status.FAILED, "My hands are off, sir: turn on Skye in the phone's Accessibility settings (Settings → App control).")
 
     /** Today's session, started or finished by word — the same row the gym card ticks. */
     private suspend fun gym(container: com.jarvis.app.di.AppContainer, start: Boolean): ToolResult {

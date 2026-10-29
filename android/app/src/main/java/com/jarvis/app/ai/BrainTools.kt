@@ -39,8 +39,8 @@ object BrainTools {
             "add_task" -> {
                 val title = arg("title")
                 // On the phone's list now (the Dell's copy replaces it on the next sync).
-                c.database.taskDao().put(listOf(CachedTask("local:" + java.util.UUID.randomUUID(), title, "added by Jarvis", "pending", System.currentTimeMillis())))
-                c.outbox.queueTask(title)
+                val queued = c.outbox.queueTask(title)
+                c.database.taskDao().put(listOf(CachedTask(com.jarvis.app.data.sync.Outbox.localId(queued), title, "added by Skye", "pending", System.currentTimeMillis())))
                 EventLog.record(c.database, EventType.TASK_CREATED, "brain", mapOf("chars" to title.length))
                 ToolResult(ToolResult.Status.DONE, "Task added: $title.")
             }
@@ -48,7 +48,7 @@ object BrainTools {
                 val open = c.database.taskDao().pending()
                 val hit = bestMatch(arg("title"), open) ?: return ToolResult(ToolResult.Status.NO_OP, "No open task matches “${arg("title")}”.")
                 c.database.taskDao().setStatus(hit.id, "done")
-                if (!hit.id.startsWith("local:")) c.outbox.queueTaskComplete(hit.id)
+                c.outbox.queueTaskComplete(hit.id)
                 EventLog.record(c.database, EventType.TASK_COMPLETED, hit.id, mapOf("via" to "brain"), outcome = "completed")
                 ToolResult(ToolResult.Status.DONE, "Ticked off: ${hit.title}.")
             }
@@ -120,6 +120,12 @@ object BrainTools {
     // His own details never go into a web query, whatever the model wrote.
     private val PRIVATE = Regex("""(?:\+?254|\b0)7\d{8}\b|\b[\w.+-]+@[\w-]+\.[\w.]+\b|-?\d{1,3}\.\d{4,}""")
 
+    /** An answer is about the question when it names one of its words: "about kenya" came back as KeePass (2026-10-12). */
+    fun about(answer: String, query: String): Boolean {
+        val words = query.lowercase().split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length > 3 }
+        return words.isEmpty() || words.any { answer.lowercase().contains(it) }
+    }
+
     suspend fun web(raw: String): ToolResult =
         withContext(Dispatchers.IO) {
             val q = raw.replace(PRIVATE, "").trim()
@@ -130,7 +136,7 @@ object BrainTools {
             val answer = ddg.getOrNull()?.let { body ->
                 val o = runCatching { Json.parseToJsonElement(body) as JsonObject }.getOrNull()
                 listOf("Answer", "AbstractText", "Definition").firstNotNullOfOrNull { k -> (o?.get(k) as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } }
-            }
+            }?.takeIf { about(it, q) }
             val wiki = answer ?: runCatching {
                 val search = Json.parseToJsonElement(get("https://en.wikipedia.org/w/api.php?action=opensearch&limit=1&namespace=0&format=json&search=$enc")) as JsonArray
                 val title = ((search.getOrNull(1) as? JsonArray)?.firstOrNull() as? JsonPrimitive)?.contentOrNull ?: return@runCatching null

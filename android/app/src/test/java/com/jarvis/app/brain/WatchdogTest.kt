@@ -2,6 +2,7 @@ package com.jarvis.app.brain
 
 import com.jarvis.app.data.local.EventRow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -101,6 +102,17 @@ class WatchdogTest {
     }
 
     @Test
+    fun `a check that cannot be read is unknown - no finding, and no fix verified by it`() {
+        // 2026-10-27: asking the phone threw and the answer defaulted to "fine".
+        val blind = facts(upcoming = 3).copy(armedReminders = null, notificationsAllowed = null, locationWanted = true, locationOn = null)
+        assertTrue(Watchdog.examine(blind).isEmpty())
+        assertEquals(setOf(HealthCheck.REMINDER_ALARMS, HealthCheck.NOTIFICATIONS, HealthCheck.LOCATION), blind.unknown)
+        val log = listOf(attempted(RecoveryAction.REARM_REMINDERS, HealthCheck.REMINDER_ALARMS, 15))
+        assertTrue("not judged while unknown", Watchdog.verify(log, emptyList(), now, blind.unknown).isEmpty())
+        assertEquals(true, Watchdog.verify(log, emptyList(), now).single().fixed)
+    }
+
+    @Test
     fun `an attempt is verified by its problem being gone on the next run`() {
         val log = listOf(attempted(RecoveryAction.RELINK_WATCH, HealthCheck.WATCH_LINK, 15), attempted(RecoveryAction.REARM_REMINDERS, HealthCheck.REMINDER_ALARMS, 15))
         val stillDown = listOf(watchDown)
@@ -178,5 +190,78 @@ class WatchdogTest {
         assertEquals(RecoveryAction.NONE, behind.action)
         assertTrue(Watchdog.examine(facts().copy(updateOutcome = "CURRENT")).isEmpty())
         assertTrue("never checked is not a fault", Watchdog.examine(facts().copy(updateOutcome = "NEVER_CHECKED")).isEmpty())
+    }
+
+    @Test
+    fun `tailscale off on the phone is said within the hour, not after six`() {
+        // 2026-10-14: off from 02:48 — the phone on his home Wi-Fi, the Dell reachable only over Tailscale, and
+        // nothing reached it or the P4 all day without a word.
+        val off = facts(success = ago(14 * 60)).copy(overTailnet = true, internetUp = true, vpnUp = false)
+        val found = Watchdog.examine(off).single()
+        assertEquals(HealthCheck.TAILSCALE, found.check)
+        assertEquals(RecoveryAction.NONE, found.action)
+        assertTrue(found.problem, found.problem.startsWith("Tailscale is off on this phone, so the Dell last heard from Skye 14 h"))
+        // Only he can switch it on: escalated at once, so it is on HOME.
+        assertTrue(Watchdog.plan(listOf(found), emptyList(), now).single() is HealStep.Escalate)
+        // Not yet an hour: a blip. No internet at all, a VPN up, or a Dell on the LAN: not this.
+        assertTrue(Watchdog.examine(off.copy(lastSyncSuccessAt = ago(30))).isEmpty())
+        assertTrue(Watchdog.examine(off.copy(internetUp = false)).isEmpty())
+        assertTrue(Watchdog.examine(off.copy(internetUp = null)).isEmpty())
+        assertTrue(Watchdog.examine(off.copy(vpnUp = true)).isEmpty())
+        assertTrue(Watchdog.examine(off.copy(overTailnet = false)).isEmpty())
+    }
+
+    @Test
+    fun `a tailscale address is told from a LAN one`() {
+        assertTrue(com.jarvis.app.sensors.SelfHealing.tailnet("https://desktop-9629o3k.tail126952.ts.net"))
+        assertTrue(com.jarvis.app.sensors.SelfHealing.tailnet("http://100.123.116.10:8000/"))
+        assertFalse(com.jarvis.app.sensors.SelfHealing.tailnet("http://192.168.100.23:8000"))
+        assertFalse(com.jarvis.app.sensors.SelfHealing.tailnet("http://100.200.1.1:8000"))
+        assertFalse(com.jarvis.app.sensors.SelfHealing.tailnet(""))
+    }
+
+    /** 2026-10-28, ChatGPT's review: a probe that threw must read as unknown, never as a healthy default. */
+    @Test
+    fun `a read that failed is unknown, never a healthy value`() {
+        // The outbox could not be read: no "queue stuck", and no "queue empty, all fine" either — SYNC is unknown.
+        val f = facts(pending = 0, linked = false, lostAt = null, seenAt = null).copy(unreadable = setOf(HealthCheck.SYNC, HealthCheck.WATCH_LINK, HealthCheck.WORKER))
+        assertTrue(Watchdog.examine(f).isEmpty())
+        assertEquals(setOf(HealthCheck.SYNC, HealthCheck.WATCH_LINK, HealthCheck.WORKER), f.unknown)
+        // An unreadable step grant is unknown too.
+        assertTrue(HealthCheck.STEPS in facts().copy(stepsAllowed = null).unknown)
+    }
+
+    @Test
+    fun `a check unknown three runs running is itself a finding`() {
+        val twice = facts().copy(unreadable = setOf(HealthCheck.DATABASE), unknownStreak = mapOf(HealthCheck.DATABASE to 1))
+        assertTrue(Watchdog.examine(twice).isEmpty())
+        val thrice = twice.copy(unknownStreak = mapOf(HealthCheck.DATABASE to 2))
+        val found = Watchdog.examine(thrice).single()
+        assertEquals(HealthCheck.DATABASE, found.check)
+        assertEquals(RecoveryAction.NONE, found.action)
+        assertTrue(found.problem.contains("couldn't check"))
+        // Read again this run: the old streak says nothing.
+        assertTrue(Watchdog.examine(facts().copy(unknownStreak = mapOf(HealthCheck.DATABASE to 5))).isEmpty())
+    }
+
+    @Test
+    fun `a late worker says why, and battery optimisation is its own item`() {
+        val late = facts(lastTick = ago(95)).copy(batteryExempt = false)
+        val found = Watchdog.examine(late)
+        assertTrue(found[0].problem, found[0].problem.contains("battery optimisation is on"))
+        assertEquals(listOf(HealthCheck.WORKER, HealthCheck.BACKGROUND), found.map { it.check })
+        // Exempt, yet stopped: the phone's own power manager, said as likely, never claimed.
+        val exempt = Watchdog.examine(facts(lastTick = ago(95)).copy(batteryExempt = true)).single()
+        assertTrue(exempt.problem.contains("likely cause (unconfirmed)"))
+        assertTrue(Watchdog.examine(facts(lastTick = ago(95)).copy(standbyBucket = 45)).single().problem.contains("restricted group"))
+        // Not late: battery optimisation alone is not nagged.
+        assertTrue(Watchdog.examine(facts().copy(batteryExempt = false)).isEmpty())
+    }
+
+    @Test
+    fun `an unknown check is not verified fixed by not being found`() {
+        val attempt = ev(EventType.RECOVERY_ATTEMPTED, RecoveryAction.DRAIN_OUTBOX.name, ago(30), mapOf("check" to "SYNC"))
+        assertTrue(Watchdog.verify(listOf(attempt), emptyList(), now, unknown = setOf(HealthCheck.SYNC)).isEmpty())
+        assertEquals(true, Watchdog.verify(listOf(attempt), emptyList(), now).single().fixed)
     }
 }

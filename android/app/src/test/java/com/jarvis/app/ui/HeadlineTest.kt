@@ -157,9 +157,9 @@ class HeadlineTest {
 
     @Test
     fun `an unreachable dell is said plainly`() {
-        assertEquals("Jarvis hasn't checked in yet.", Headlines.jarvisLine(null, sunday, null))
+        assertEquals("Skye hasn't checked in yet.", Headlines.jarvisLine(null, sunday, null))
         val heard = sunday.minusHours(1).toInstant().toEpochMilli()
-        assertEquals("Can't reach Jarvis — last heard at 09:26.", Headlines.jarvisLine(null, sunday, heard))
+        assertEquals("Can't reach Skye — last heard at 09:26.", Headlines.jarvisLine(null, sunday, heard))
     }
 
     // --- the card, and what each section shows --------------------------------------

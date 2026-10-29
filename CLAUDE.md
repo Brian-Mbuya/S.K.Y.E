@@ -379,6 +379,41 @@ re-litigate them:
   - a place offer needs a timed guess from a predictor that is not failing;
   - last night is read from his touches, because his screen never sleeps;
   - steps name both counters.
+- **Jarvis talks again, on the P4 (2026-10-10, superseding 2026-10-08's "do not put the model back in front
+  of him").** Brian: "make jarvis like the real fictional jarvis … that's what the p4 is for … full experimental
+  mode, keep me in the loop". A question goes to the Dell (`POST /jarvis/talk`, `server/app/talk.py`) with the
+  phone's own briefing and the last turns. The Dell's model (default role, qwen3 4B Instruct) answers as
+  J.A.R.V.I.S. and may propose one act (reminder, task, remember) in the phone's closed contract. The executor
+  still asks his tap and checks every argument. Python vouches for the answer: every time and number must come
+  from the facts, the web or his words, else one retry, and a second miss falls back to the phone's own `Direct`
+  answer. General-knowledge questions read the web on the Dell first. Android's Accessibility service for app
+  control was also approved (reverses ADR 0007's rejection): `control/HandsService` presses, types, scrolls and
+  reads the screen on his word; a reply goes through a chat's own notification reply box, always asked first.
+- **No voice for now (2026-10-11, superseding the wake word and spoken answers of 10-10).** Brian, after trying it:
+  "the voice is robot and turns on even when you don't say jarvis … it doesn't listen fullway … strip the voice
+  stuff". Removed: the Vosk wake word and its 68 MB model, the hands-free service, the microphone permission, the mic
+  buttons and the spoken answers. "Jarvis speaks" (the morning brief, status, earbud alerts) stays in Settings but is
+  off unless he turns it on. Revisit only with a voice he chooses to try again.
+- **Jarvis knows his world (2026-10-11).** Brian: "make sure … they know what real world stuff is, like church
+  and campus". `brain/World` is the one table of place kinds (adds HOSPITAL, EATERY, STAGE, FIELD) with what he is
+  likely doing there, what follows, whether money goes and whether a high pulse is expected; the planner, the namers,
+  the map and every briefing read it. **Quiet places**: church, the library, a hospital and a lecture hall do what
+  class mode does (vibrate, reminders to the wrist); the setting is "Quiet places". Swahili time ("saa nane" = 14:00)
+  is read by Python on both sides from one shared case file. On the Dell, `app/world.py`'s PRIMER goes to the talking
+  model only: a wider glossary in the message reader's prompt cost 3 held-out lines and was removed.
+- **No school mode; a bar that knows what he means (2026-10-11, evening).** Brian: "Remove school mode … our
+  models aren't smart enough to give me lesson stuff … I study in only two places, library and hillside … when I type
+  something in that bar it should be smart and know what I want". Quizzes and wrist cards are gone (phone and Dell).
+  `brain/StudyPlaces` = LIBRARY and HILLSIDE: revision is never placed or offered anywhere else, and the trip is a
+  daytime one. `capture/Bar` reads a line before anything is saved (greeting, look-up for Jarvis, where he is, a
+  repeat, his alarm clock); its tests are his own lines that had been saved as tasks. Repeats live on the phone
+  (`notifications/RepeatBook`), only the next one armed; "stop X" ends one.
+- **The teacher's exam keeps the talking model honest (2026-10-11).** `server/evals/teacher` (live, opt-in) and
+  `PhoneExamTest` (every push); `docs/JARVIS_EXAM.md` has the scores and what each sitting found. Rules now in
+  `app/talk_rules.py`, never the model's: what's next, money and delete-all are answered by Python; an act is proposed
+  only when he asked, in his words and with his time (else "When?"); a proposal is a question; a claimed or promised
+  deed with nothing proposed is dropped; today/tomorrow must match the facts; a deadline weeks away is mended onto its
+  day. An answer Python will not vouch for is not shown on the phone and does not pass the exam.
 - **The whole-system audit, read off his phone (2026-10-09/10).** Brian: "make it an ecosystem that
   works together as one". `adb shell dumpsys activity service com.jarvis.app/.watch.WatchLinkService`
   prints the day as the context sees it (`brain/Dump`). It runs over USB only and is never uploaded.
@@ -406,6 +441,30 @@ re-litigate them:
     needs his hand on the phone, not a lit screen.
   - **A failed release build stages nothing.** `stage-android-release.sh` had signed the previous
     APK under the new version name.
+- **The P4 teaches the phone's model (2026-10-15).** Brian: "the p4 becomes the teacher for the local model".
+  The phone's reading of a line (the line and its kind) goes to the Dell through the outbox
+  (`POST /learning/phone-readings`), only while Settings → Privacy lets the Dell read his messages. This
+  narrows M4's "a phone model's labels stay on the phone" for readings only; his Accept/Ignore on them still
+  stays. On the reflection tick, while the card is cool, `app/learning/teacher.py` reads each line again
+  with `understand()`; a backed reading (≥ 0.4) of another kind is a lesson. The phone keeps lessons in
+  `ai/LessonBook` (a JSON file): the same line again is read the teacher's way with no model, and the
+  nearest three are examples in `MessageMind.system`. No weights are retrained.
+- **Models after the M4 test (2026-10-20, Brian: "replace the models").** Phone: Gemma 4 E2B
+  (`gemma-4-E2B-it.litertlm`, LiteRT-LM 0.16.1, no toolchain change) won on his TECNO: held-out 39/40
+  vs the 0.6B's 36/40, 3 misses of 70 vs 7, p50 2.9 s vs 4.1 s a line. The 0.6B stays beside it as
+  `jarvis-brain-fallback.litertlm`, loaded if the brain will not. P4: qwen3.5:4b lost to the serving
+  qwen3:4b-instruct-2507 on messages (64 vs 65/80, wrong-and-sure 5 vs 3) and reflection (42/47 vs 63/63
+  kept, 3/10 vs 10/10 consistent), so the P4 is unchanged. Runtime 0.18.0 broke the 0.6B's template, and
+  0.17+ needs Kotlin 2.4; neither is needed. Check a model download's sha256 against the source.
+- **Every reading is a label he can answer (2026-10-22, roadmap M1; supersedes M4's "only cards").** `ai/LabelBook`
+  v2 keeps every model reading (phone or Dell, tasks, questions, fyi and noise too) waiting under its message, with
+  what the model saw: the line before, group or direct, the allowed choices, taxonomy and prompt version, the model
+  (file, size, backend) and the teacher's kind. Four outcomes: right; wrong, with the kind it really was or "not a
+  task"; not useful (an ignored card, never "wrong"); unanswered, which is no label and drops after a week. He answers
+  by holding a line under TODAY's "Skye read N lines today" (or HEARD on the long page), with "Not a task" on a task a
+  message made, or with a card's Accept/Ignore. Only right/not-useful verdicts on the Dell's own readings go back to
+  it, and none while Settings → Privacy says the Dell may not read his messages. `scripts/label_gate.py` drives it
+  on a phone through the debug copy (never the release).
 - **Message rules are tuned on his real notifications, replayed (2026-10-08).** Export the Dell's
   `context_events` (source notifications) to a file OUTSIDE the repo and run
   `JARVIS_CORPUS=<file> JARVIS_CORPUS_OUT=<tsv> ./gradlew testDebugUnitTest --tests '*CorpusReplayTest'`;

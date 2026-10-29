@@ -59,20 +59,26 @@ object JarvisColors {
 }
 
 /**
- * Type, v7: Chakra Petch for words — squared, technical, still readable at 13 sp
- * — and Share Tech Mono for anything measured (times, counts, telemetry). Both
- * are SIL Open Font License faces, bundled (licences under `assets/licenses`),
- * so the look does not depend on the phone's own font.
+ * Type, the canvas's three families (roadmap M2, 2026-10-22; was Chakra Petch + Share Tech Mono): Barlow for
+ * everything he reads, JetBrains Mono for times, labels and data (wide tracking for labels only, never sentences),
+ * Michroma for page titles, course codes and hero numbers. All SIL Open Font License faces, bundled (licences under
+ * `assets/licenses`), so the look holds offline and never depends on the phone's own font.
  */
 object JarvisType {
     val Words: FontFamily =
         FontFamily(
-            Font(R.font.chakra_petch_regular, FontWeight.Normal),
-            Font(R.font.chakra_petch_medium, FontWeight.Medium),
-            Font(R.font.chakra_petch_semibold, FontWeight.SemiBold),
-            Font(R.font.chakra_petch_bold, FontWeight.Bold),
+            Font(R.font.barlow_regular, FontWeight.Normal),
+            Font(R.font.barlow_medium, FontWeight.Medium),
+            Font(R.font.barlow_semibold, FontWeight.SemiBold),
+            Font(R.font.barlow_bold, FontWeight.Bold),
         )
-    val Data: FontFamily = FontFamily(Font(R.font.share_tech_mono_regular, FontWeight.Normal))
+    val Data: FontFamily =
+        FontFamily(
+            Font(R.font.jetbrains_mono_regular, FontWeight.Normal),
+            Font(R.font.jetbrains_mono_medium, FontWeight.Medium),
+            Font(R.font.jetbrains_mono_bold, FontWeight.Bold),
+        )
+    val Display: FontFamily = FontFamily(Font(R.font.michroma_regular, FontWeight.Normal))
 }
 
 

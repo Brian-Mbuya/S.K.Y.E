@@ -68,7 +68,7 @@ fun HomeOptions(
             Text("HOME", fontSize = 11.sp, fontFamily = JarvisType.Data, letterSpacing = 2.5.sp, color = JarvisColors.Accent)
             Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Tile("WALLPAPER", "▦", Modifier.weight(1f), onWallpaper)
-                Tile("JARVIS", "◎", Modifier.weight(1f), onJarvisSettings)
+                Tile("SKYE", "◎", Modifier.weight(1f), onJarvisSettings)
                 Tile("HOME APP", "⌂", Modifier.weight(1f), onHomeApp)
             }
             Choice("APP DRAWER", listOf("By use" to DrawerPages.Order.BY_USE, "A to Z" to DrawerPages.Order.A_TO_Z), order, onOrder)
@@ -131,9 +131,9 @@ fun Guide(onDone: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp)) {
-            Text("JARVIS HOME", fontSize = 12.sp, fontFamily = JarvisType.Data, letterSpacing = 3.sp, color = JarvisColors.Accent)
+            Text("SKYE HOME", fontSize = 12.sp, fontFamily = JarvisType.Data, letterSpacing = 3.sp, color = JarvisColors.Accent)
             Text(
-                "Your home screen works the way your phone's does now — with Jarvis in it.",
+                "Your home screen works the way your phone's does now — with Skye in it.",
                 fontSize = 20.sp,
                 lineHeight = 26.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -142,7 +142,7 @@ fun Guide(onDone: () -> Unit) {
             )
             GuideRow("↑", "Swipe up", "Every app, in pages. Search sits at the bottom; the keyboard waits for a tap.")
             GuideRow("↓", "Swipe down", "Your notifications.")
-            GuideRow("→", "Swipe right", "The whole day: Jarvis's page.")
+            GuideRow("→", "Swipe right", "The whole day: Skye's page.")
             GuideRow("◉", "Hold an app", "Its shortcuts. Pin it to the dock, or hide it.")
             GuideRow("▦", "Hold the wallpaper", "Wallpaper, drawer order, what swipe down does.")
             Box(

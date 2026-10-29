@@ -609,10 +609,32 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         }
     }
 
-    /** Read the watch's live step counter (FEE1): a read, nothing written; each worker tick while linked. */
-    fun refreshSteps() {
-        gatt?.let { if (connected && ready) readSteps(it) }
+    /** When the watch last answered its step counter, and when the link last became ready. */
+    @Volatile private var stepsAnsweredAt = 0L
+    @Volatile private var readyAt = 0L
+    @Volatile private var huskRelinkAt = 0L
+
+    /**
+     * Read the watch's live step counter (FEE1): a read, nothing written; each worker tick while linked. A link that says
+     * "connected" but has not answered the counter for [STEPS_STALE_MS] is a husk (2026-10-19: the watch read as linked
+     * all day, its pulse came in, and not one of its steps was counted until the app restarted and dialled again), so it
+     * is dialled again, at most once per [STEPS_STALE_MS]. The same for a link connected but never ready.
+     */
+    fun refreshSteps(now: Long = System.currentTimeMillis()) {
+        val g = gatt ?: return
+        if (!connected) return
+        if (now - huskRelinkAt > STEPS_STALE_MS && WatchHusk.stale(ready, readyAt, stepsAnsweredAt, attemptAt, now, STEPS_STALE_MS)) {
+            huskRelinkAt = now
+            note("the link has not answered the step counter since ${if (stepsAnsweredAt > 0) clockOf(stepsAnsweredAt) else "it was made"}: dialling again")
+            teardown()
+            attempts = 0
+            start()
+            return
+        }
+        if (ready) readSteps(g)
     }
+
+    private fun clockOf(ms: Long): String = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalTime().withSecond(0).withNano(0).toString()
 
     private fun noteSteps(raw: ByteArray) {
         val frame = Moyoung.stepsCandidate(raw)
@@ -620,6 +642,7 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         // watch's count for today, kept as a sample so the day's hours can be read from it.
         frame?.takeIf { it.steps in 0..150_000 && (it.distanceM == null || it.distanceM <= it.steps * 3) }?.let { f ->
             val now = System.currentTimeMillis()
+            stepsAnsweredAt = now
             watchSteps = maxOf(f.steps, watchSteps?.takeIf { sameDay(it.second) }?.first ?: 0) to now
             runCatching { com.jarvis.app.sensors.BodyLog.watchSample(appContext, now, f.steps.toLong()) }
         }
@@ -840,6 +863,7 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
                 }
                 readSteps(g)
                 ready = true
+                readyAt = System.currentTimeMillis()
                 flushWaiting()
                 syncHealth()
                 // Said once the queue has run through: proof the link carries traffic, not only "connected".
@@ -963,6 +987,7 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         if (bpm !in 30..230) return
         heartRate = bpm
         heartRateAt = System.currentTimeMillis()
+        runCatching { com.jarvis.app.sensors.BodyLog.pulseSample(appContext, heartRateAt!!, bpm) }
         mark()
     }
 
@@ -1026,6 +1051,9 @@ class BleWatchProvider(private val appContext: Context, private val store: com.j
         private const val REQUESTED_MTU = 247
         private const val MAX_WAITING = 8
         private const val OP_TIMEOUT_MS = 3_000L
+
+        /** A linked watch that has not answered its step counter this long is dialled again. */
+        const val STEPS_STALE_MS = 40 * 60_000L
         private const val RELINK_GRACE_MS = 60_000L
         private const val FILE_TIMEOUT_MS = 180_000L
 

@@ -18,10 +18,11 @@ import com.jarvis.app.sensors.NamedSpot
 import com.jarvis.app.sensors.SensorWorker
 
 /**
- * Wakes the brain on arrival and departure at the places an errand is waiting on (repair notes,
- * 2026-10-08). The tick runs every ~15 minutes, so a ten-minute stop at the market used to pass
- * between two ticks and "buy bread at the market" never fired. Play Services watches the fences
- * at no extra battery cost and the receiver only asks for a tick; the brain decides as always.
+ * Wakes the brain on arrival and departure (repair notes, 2026-10-08: errands; 2026-10-22, every place he has, Brian:
+ * "takes quite a while to notice location"). The tick runs every ~15 minutes and a place counts once held for five
+ * ([com.jarvis.app.brain.PlaceDwell]), so an arrival used to wait for two ticks — up to half an hour. Play Services
+ * watches the fences at no extra battery cost; a crossing asks for a tick now and one when the five minutes are up.
+ * The brain decides as always.
  */
 object Geofences {
     private const val TAG = "jarvis.geofence"
@@ -35,13 +36,11 @@ object Geofences {
     const val MIN_RADIUS_M = 100
 
     /** The spots an open errand can be done (or left) at: its kind, or the spot it names. */
-    fun wanted(spots: List<NamedSpot>, errandPlaces: List<String?>): List<NamedSpot> {
+    fun wanted(spots: List<NamedSpot>, errandPlaces: List<String?>, everyPlace: Boolean = false): List<NamedSpot> {
         val places = errandPlaces.mapNotNull { it?.removePrefix("LEAVE:")?.trim()?.takeIf(String::isNotEmpty) }.distinct()
-        if (places.isEmpty()) return emptyList()
-        return spots
-            .filter { s -> places.any { p -> p.equals(s.label, ignoreCase = true) || PlaceCapabilities.samePlace(s.place, p) } }
-            .distinctBy { it.label }
-            .take(MAX)
+        val errands = spots.filter { s -> places.any { p -> p.equals(s.label, ignoreCase = true) || PlaceCapabilities.samePlace(s.place, p) } }
+        // An errand's places first, so they are never the ones left out past the limit.
+        return (errands + if (everyPlace) spots else emptyList()).distinctBy { it.label }.take(MAX)
     }
 
     /** One stable string for the set, so the fences are re-registered only when it changes. */
@@ -65,9 +64,9 @@ object Geofences {
 
     /** Fences the spots [wanted] picks; a no-op when nothing changed or location is not granted. */
     @SuppressLint("MissingPermission")
-    fun sync(context: Context, spots: List<NamedSpot>, errandPlaces: List<String?>) {
+    fun sync(context: Context, spots: List<NamedSpot>, errandPlaces: List<String?>, everyPlace: Boolean = false) {
         if (!granted(context)) return
-        val want = wanted(spots, errandPlaces)
+        val want = wanted(spots, errandPlaces, everyPlace)
         val sig = signature(want)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (prefs.getString(KEY, null) == sig) return
@@ -112,10 +111,11 @@ object Geofences {
     const val ACTION = "com.jarvis.app.GEOFENCE"
 }
 
-/** An arrival or departure at an errand's place: run the brain now instead of at the next tick. */
+/** An arrival or departure at one of his places: run the brain now, and again when the place has held long enough to count. */
 class GeofenceReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Log.i("jarvis.geofence", "transition")
         SensorWorker.enqueue(context.applicationContext)
+        SensorWorker.enqueueAfter(context.applicationContext, com.jarvis.app.brain.PlaceDwell.DWELL_MS + 45_000L)
     }
 }

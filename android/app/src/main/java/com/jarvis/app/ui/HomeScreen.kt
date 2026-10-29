@@ -141,7 +141,8 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
         // the night with the screen off — the top CPU user on his phone.
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                delay(30_000)
+                // On the minute and the half (device audit D19: the HUD's clock trailed the status bar by up to a minute).
+                delay(30_000 - System.currentTimeMillis() % 30_000 + 50)
                 vm.tick(ZonedDateTime.now())
             }
         }
@@ -192,7 +193,8 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 if (!has(context, Manifest.permission.ACCESS_FINE_LOCATION)) location.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                 else if (Build.VERSION.SDK_INT >= 29) background.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
             "messages" -> runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            "calendar" -> calendars.launch(Manifest.permission.READ_CALENDAR)
+            "calendar" -> calendars.launch(Manifest.permission.WRITE_CALENDAR)
+            "steps" -> calendars.launch(Manifest.permission.ACTIVITY_RECOGNITION)
             "battery" ->
                 runCatching {
                     context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -234,7 +236,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
             title = { Text("When is ${row.title} due?", fontSize = 18.sp) },
             text = {
                 Column {
-                    Text("Jarvis reminds you the evening before and on the day, and aims revision at it.", fontSize = 13.sp, color = JarvisColors.TextMuted)
+                    Text("Skye reminds you the evening before and on the day, and aims revision at it.", fontSize = 13.sp, color = JarvisColors.TextMuted)
                     Spacer(Modifier.height(10.dp))
                     listOf("Tomorrow" to today.plusDays(1), "In 3 days" to today.plusDays(3), "In a week" to today.plusWeeks(1), "In 2 weeks" to today.plusWeeks(2))
                         .chunked(2)
@@ -273,7 +275,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
             title = { Text("${row.title} · ${row.time}", fontSize = 18.sp) },
             text = {
                 Column {
-                    Text(if (over) "Jarvis's record of it is wrong?" else "What's true about it?", fontSize = 13.sp, color = JarvisColors.TextMuted)
+                    Text(if (over) "Skye's record of it is wrong?" else "What's true about it?", fontSize = 13.sp, color = JarvisColors.TextMuted)
                     Spacer(Modifier.height(10.dp))
                     words.forEach { w -> Row(Modifier.padding(bottom = 6.dp)) { Chip(w.label) { vm.classWord(row, w); classing = null } } }
                 }
@@ -293,7 +295,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
             title = { Text("Where are you?", fontSize = 18.sp) },
             text = {
                 Column {
-                    Text("Jarvis goes by your word for the next hour and a half.", fontSize = 13.sp, color = JarvisColors.TextMuted)
+                    Text("Skye goes by your word for the next hour and a half.", fontSize = 13.sp, color = JarvisColors.TextMuted)
                     Spacer(Modifier.height(10.dp))
                     // The map's name for here, when none of his places covers it: one tap saves it (2026-09-29).
                     if (state.hereLabel.isNotBlank()) {
@@ -310,6 +312,17 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
             dismissButton = { TextButton(onClick = { where = false; onOpenSettings() }) { Text("Add a place", color = JarvisColors.Accent) } },
         )
     }
+    // A tap on a task is a question, not a tick (2026-10-10: "any accidental hit and it's marked as completed").
+    var confirming by remember { mutableStateOf<String?>(null) }
+    confirming?.let { id ->
+        val title = (state.today + state.coursework).firstOrNull { it.id == id }?.title ?: "this"
+        HudDialog(
+            title = "Done: $title?",
+            body = "Only if it's really done — a tap by mistake changes nothing.",
+            confirm = "Done" to { vm.completeTask(id); confirming = null },
+            dismiss = "Not yet" to { confirming = null },
+        )
+    }
     // A "maybe" (an event read off a group): add it, or not.
     var maybe by remember { mutableStateOf<Row?>(null) }
     maybe?.let { row ->
@@ -322,6 +335,14 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
     }
 
     val gym = GymActions(onDone = { vm.gymMark(it, done = true) }, onSkip = { vm.gymMark(it, done = false) }, onUndo = vm::gymUndo)
+    val hold: (Row) -> Unit = { r ->
+        when {
+            r.id.startsWith("suggest:") -> vm.declineSuggestion(r)
+            r.coursework && r.taskId != null -> dating = r
+            r.editKind() != null -> if (focus != null) focus.editing = r else editing = r
+            r.classId != null -> classing = r
+        }
+    }
     HomeContent(
         state = state,
         systems = systems,
@@ -337,20 +358,22 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 dismiss = { vm.dismiss(it) },
                 namePlace = { ssid, place -> vm.namePlace(ssid, place) },
                 declinePlace = { vm.declinePlace(it) },
-                tick = { vm.completeTask(it) },
-                hold = { r ->
-                    when {
-                        r.id.startsWith("suggest:") -> vm.declineSuggestion(r)
-                        r.coursework && r.taskId != null -> dating = r
-                        r.editKind() != null -> if (focus != null) focus.editing = r else editing = r
-                        r.classId != null -> classing = r
-                    }
-                },
+                tick = { confirming = it },
+                hold = hold,
                 maybe = { if (it.id.startsWith("suggest:")) vm.takeSuggestion(it) else maybe = it },
                 gym = gym,
                 where = { where = true },
                 findWatch = { vm.findWatch() },
                 pulse = { vm.pulse() },
+                inboxDone = { vm.inboxDone(it) },
+                reply = { p, text -> vm.reply(p, text) },
+                drop = { r -> vm.drop(r, hold) },
+                label = { h, outcome, correct -> vm.label(h, outcome, correct) },
+                undo = { id, title -> vm.undoChange(id, title) },
+                confirmDue = { row, date -> vm.setCourseworkDue(row, date) },
+                brief = { open -> vm.todayBrief(open) },
+                recAct = { r, a -> vm.recAct(r, a) },
+                recHide = { r, notUseful -> vm.recHide(r, notUseful) },
             ),
         page = page,
     )
@@ -379,6 +402,22 @@ class HomeActions(
     /** BODY: buzz the watch, take a pulse now. */
     val findWatch: () -> Unit = {},
     val pulse: () -> Unit = {},
+    /** INBOX: done with someone, or a reply to them. */
+    val inboxDone: (Person) -> Unit = {},
+    val reply: (Person, String) -> Unit = { _, _ -> },
+    /** TODAY's clash card: this one goes (the other is kept). */
+    val drop: (Row) -> Unit = {},
+    /** His answer on a line Skye read (roadmap M1): right / wrong / not useful, and the kind it really was. */
+    val label: (Heard, String, String?) -> Unit = { _, _, _ -> },
+    /** Undo on a class that is off (roadmap M2): its change id and its name. */
+    val undo: (Long, String) -> Unit = { _, _ -> },
+    /** Confirm on coursework's worked-out date (roadmap M2): that date becomes its due date. */
+    val confirmDue: (Row, java.time.LocalDate) -> Unit = { _, _ -> },
+    /** TODAY's "Today's brief" line: open it (true) or fold it (false). */
+    val brief: (Boolean) -> Unit = {},
+    /** A recommendation answered with its own action, or snoozed / "Not useful" (spec §8). */
+    val recAct: (com.jarvis.app.brain.Recommendation, InterventionAction) -> Unit = { _, _ -> },
+    val recHide: (com.jarvis.app.brain.Recommendation, Boolean) -> Unit = { _, _ -> },
 )
 
 /** The home screen as a picture of [state]: no view model, no services — the same UI the launcher shows. */
@@ -396,6 +435,8 @@ fun HomeContent(state: HomeUiState, systems: List<SystemItem>, actions: HomeActi
     var dayOpen by remember { mutableStateOf(false) }
     var aheadOpen by remember { mutableStateOf(false) }
     var heardOpen by remember { mutableStateOf(false) }
+    var answering by remember { mutableStateOf<Heard?>(null) }
+    answering?.let { h -> ReadingAnswer(h, onAnswer = { outcome, correct -> actions.label(h, outcome, correct) }) { answering = null } }
     var weekOpen by remember { mutableStateOf(false) }
     var costsOpen by remember { mutableStateOf(false) }
 
@@ -500,15 +541,15 @@ fun HomeContent(state: HomeUiState, systems: List<SystemItem>, actions: HomeActi
             // HEARD — what Jarvis read in the groups, folded to one line.
             if (state.heard.isNotEmpty()) {
                 MoreLine(listOf((if (heardOpen) "Hide what was heard" else "Heard ${state.heard.size} in the groups today ›") to { heardOpen = !heardOpen }))
-                if (heardOpen) state.heard.forEach { HeardRow(it) }
+                if (heardOpen) state.heard.forEach { HeardRow(it) { h -> answering = h } }
             }
 
             // JARVIS — one line, and the state of the link to the Dell.
             if (state.jarvisLine.isNotBlank() || state.needsToken || state.serverMissing.isNotEmpty() || state.status.pendingWrites > 0) {
-                Section("JARVIS")
+                Section("SKYE")
                 if (state.jarvisLine.isNotBlank()) Text(state.jarvisLine, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 6.dp))
                 when {
-                    state.needsToken -> Note("Not connected to the Dell yet — set its address and token behind the gear. Jarvis runs here on its own.", JarvisColors.Warn)
+                    state.needsToken -> Note("Not connected to the Dell yet — set its address and token behind the gear. Skye runs here on its own.", JarvisColors.Warn)
                     state.serverMissing.isNotEmpty() -> Note(ServerFeatures.describe(state.serverMissing), JarvisColors.Warn)
                     state.status.pendingWrites > 0 -> Note("${state.status.pendingWrites} waiting to reach the Dell — they will, when it is back.", JarvisColors.TextFaint)
                 }
@@ -564,11 +605,14 @@ internal data class Waiting(
     val summary: String,
 )
 
+/** Tailscale's Android app: its own switch is the fix for the Dell being out of reach. */
+internal const val TAILSCALE_APP = "com.tailscale.ipn"
+
 /** NEEDS YOU, worked out once for every surface that shows it: the JARVIS page and the launcher's HOME. */
 internal fun needs(state: HomeUiState, systems: List<SystemItem>): Waiting {
     val (pressing, rest) = state.alerts.partition { it.pressing }
-    val (decisions, hunches) = rest.partition { alert -> alert.actions.any { it == InterventionAction.ACCEPT || it == InterventionAction.ADJUST } }
-    val broken = state.health.map { (check, problem) -> SystemItem("health:$check", healthTitle(check), problem.replaceFirstChar { it.uppercase() } + ".") }
+    val (decisions, hunches) = rest.partition { alert -> alert.actions.any { it == InterventionAction.ACCEPT || it == InterventionAction.ADJUST } || alert.id.startsWith("doubt:") || alert.id.startsWith("holiday:") }
+    val broken = state.health.map { (check, problem) -> SystemItem("health:$check", healthTitle(check), problem.replaceFirstChar { it.uppercase() } + ".", opens = TAILSCALE_APP.takeIf { check == "TAILSCALE" }) }
     val count = systems.size + broken.size + decisions.size + (if (state.newPlace != null) 1 else 0)
     return Waiting(pressing, decisions, hunches, systems + broken, count, needsSummary(decisions.size, systems.size + broken.size, state.newPlace != null))
 }
@@ -654,7 +698,7 @@ private fun Readout(text: String, tint: Color) {
 
 // --- SYSTEMS ------------------------------------------------------------------------------
 
-data class SystemItem(val key: String, val title: String, val detail: String)
+data class SystemItem(val key: String, val title: String, val detail: String, /** An app its Fix opens instead of Settings. */ val opens: String? = null)
 
 /** The SYSTEMS title for something the watchdog raised. */
 internal fun healthTitle(check: String): String =
@@ -669,9 +713,13 @@ internal fun healthTitle(check: String): String =
         "USAGE_ACCESS" -> "Usage access"
         "HOME" -> "Home screen"
         "STORAGE" -> "Storage"
-        "DATABASE" -> "Jarvis's records"
+        "DATABASE" -> "Skye's records"
         "HEALTH_SYNC" -> "Watch health data"
         "UPDATES" -> "Updates"
+        "TAILSCALE" -> "Tailscale is off"
+        "STEPS" -> "Step counting"
+        "BACKGROUND" -> "Running in the background"
+        "SELF_CHECK" -> "Skye's self-check"
         else -> check.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
 
@@ -682,7 +730,7 @@ fun missingSystems(context: Context): List<SystemItem> {
     val out = mutableListOf<SystemItem>()
     val app = context.applicationContext as? JarvisApp
     if (Build.VERSION.SDK_INT >= 31 && !has(context, Manifest.permission.BLUETOOTH_CONNECT)) {
-        out += SystemItem("watch", "Watch link", "Bluetooth, so Jarvis reaches your wrist.")
+        out += SystemItem("watch", "Watch link", "Bluetooth, so Skye reaches your wrist.")
     } else if (app != null && !app.container.watch.configured()) {
         out += SystemItem("watch", "Watch link", "Pick the Oraimo once — then it stays linked.")
     }
@@ -692,12 +740,16 @@ fun missingSystems(context: Context): List<SystemItem> {
     if (!NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)) {
         out += SystemItem("messages", "Read the groups", "Notification access, so class groups are read for you.")
     }
-    if (!has(context, Manifest.permission.READ_CALENDAR)) {
-        out += SystemItem("calendar", "Your calendars", "So your Google Calendar events count as commitments — read on the phone, never sent.")
+    if (!has(context, Manifest.permission.READ_CALENDAR) || !has(context, Manifest.permission.WRITE_CALENDAR)) {
+        out += SystemItem("calendar", "Your calendars", "Read and add: your Google Calendar events count as commitments, and events you tell Skye go into it. On the phone, never sent.")
+    }
+    // Steps on the phone (2026-10-27: a reinstall dropped the grant and the phone stopped counting, unsaid).
+    if (android.os.Build.VERSION.SDK_INT >= 29 && !has(context, Manifest.permission.ACTIVITY_RECOGNITION)) {
+        out += SystemItem("steps", "Count your steps", "Physical activity, so the phone counts steps when the watch is off.")
     }
     // The Dell stopped taking this phone's token (2026-10-07): the queue waits, nothing is dropped.
     if (app?.container?.outbox?.signInRefusedAt != null) {
-        out += SystemItem("signin", "Sign in to the Dell again", "Jarvis can't reach the Dell with this token — your tasks and reminders are kept until you paste a new one in Settings.")
+        out += SystemItem("signin", "Sign in to the Dell again", "Skye can't reach the Dell with this token — your tasks and reminders are kept until you paste a new one in Settings.")
     }
     val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
     if (pm != null && !pm.isIgnoringBatteryOptimizations(context.packageName)) {
@@ -1092,9 +1144,24 @@ private fun Bar(label: String, pace: Pace, band: String) {
 
 // --- alerts and proposals -------------------------------------------------------------------
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun AlertRow(alert: Alert, onAnswer: (InterventionAction) -> Unit, onDismiss: () -> Unit) {
     val tint = if (alert.urgency == Urgency.URGENT) JarvisColors.Danger else if (alert.warn) JarvisColors.Warn else if (alert.intervention) JarvisColors.Accent else JarvisColors.Danger
+    // A tap pops the whole message out over a blurred screen (2026-10-19, Brian: "you can only see the edge of buttons").
+    var open by remember(alert.id) { mutableStateOf(false) }
+    if (open) {
+        PopOut(onDismiss = { open = false }) {
+            PopTitle(alert.title)
+            if (alert.detail.isNotBlank()) PopText(alert.detail)
+            alert.actions.forEachIndexed { i, action ->
+                val label = if (action == InterventionAction.ACCEPT && alert.title.startsWith("Add ")) "Add" else action.label
+                PopButton(label, tint, filled = i == 0) { open = false; onAnswer(action) }
+            }
+            PopButton("Not now", Hud.Muted) { open = false; onDismiss() }
+            PopButton("Close", Hud.Faint) { open = false }
+        }
+    }
     Column(
         Modifier.fillMaxWidth()
             .padding(top = 8.dp)
@@ -1102,6 +1169,7 @@ internal fun AlertRow(alert: Alert, onAnswer: (InterventionAction) -> Unit, onDi
             .background(JarvisColors.Surface)
             .border(1.dp, JarvisColors.HairlineSoft, RoundedCornerShape(3.dp))
             .drawBehind { drawRect(tint, size = Size(2.dp.toPx(), size.height)) }
+            .clickable { open = true }
             .padding(start = 14.dp, end = 10.dp, top = 11.dp, bottom = 11.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
@@ -1111,12 +1179,13 @@ internal fun AlertRow(alert: Alert, onAnswer: (InterventionAction) -> Unit, onDi
             }
             Text("✕", fontSize = 13.sp, color = JarvisColors.TextFaint, modifier = Modifier.clickable { onDismiss() }.padding(start = 12.dp))
         }
-        if (alert.actions.isNotEmpty()) {
-            Row(Modifier.padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                alert.actions.forEach { action ->
-                    val label = if (action == InterventionAction.ACCEPT && alert.title.startsWith("Add ")) "Add" else action.label
-                    HudButton(label, primary = action in setOf(InterventionAction.GOING, InterventionAction.ACCEPT, InterventionAction.ADJUST)) { onAnswer(action) }
-                }
+        // Wrapped, never cut (2026-10-19): a row of three long answers ran off the card's edge.
+        androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            alert.actions.forEachIndexed { i, action ->
+                val label = if (action == InterventionAction.ACCEPT && alert.title.startsWith("Add ")) "Add" else action.label
+                // The first of his reasons is Jarvis's guess: shown as the likely one.
+                val guess = alert.id.startsWith("home-why:") && i == 0
+                HudButton(label, primary = guess || action in setOf(InterventionAction.GOING, InterventionAction.ACCEPT, InterventionAction.ADJUST)) { onAnswer(action) }
             }
         }
     }
@@ -1130,7 +1199,7 @@ internal fun AlertRow(alert: Alert, onAnswer: (InterventionAction) -> Unit, onDi
 private fun NewPlaceCard(place: NewPlace, onName: (String) -> Unit, onDecline: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).background(JarvisColors.Surface).brackets(JarvisColors.Hairline, len = 8.dp).padding(horizontal = 13.dp, vertical = 11.dp)) {
         Text("NEW PLACE", fontSize = 9.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = JarvisColors.TextFaint)
-        Text("On “${place.ssid}” for ${place.minutes} min" + (if (place.hasFix) ", and Jarvis knows where." else ".") + " This is…", fontSize = 13.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 4.dp))
+        Text("On “${place.ssid}” for ${place.minutes} min" + (if (place.hasFix) ", and Skye knows where." else ".") + " This is…", fontSize = 13.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(top = 4.dp))
         PLACE_NAMES.chunked(4).forEach { rowNames ->
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 rowNames.forEach { name -> Chip(name.replace('_', ' ').lowercase()) { onName(name) } }
@@ -1140,7 +1209,7 @@ private fun NewPlaceCard(place: NewPlace, onName: (String) -> Unit, onDecline: (
     }
 }
 
-private val PLACE_NAMES = listOf("HOME", "HOSTEL", "CAMPUS", "LIBRARY", "GYM", "TOWN", "LECTURE_HALL", "MARKET", "CHURCH")
+private val PLACE_NAMES = com.jarvis.app.brain.World.PICKABLE
 
 // --- sections -------------------------------------------------------------------------------
 
@@ -1246,7 +1315,7 @@ private val TIME_COLUMN = 48.dp
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TimelineRow(row: Row, last: Boolean, onTick: (String) -> Unit, gym: GymActions, onHold: (Row) -> Unit, onMaybe: (Row) -> Unit) {
+internal fun TimelineRow(row: Row, last: Boolean, onTick: (String) -> Unit, gym: GymActions, onHold: (Row) -> Unit, onMaybe: (Row) -> Unit) {
     val hasChecklist = row.exercises.isNotEmpty()
     val allDone = hasChecklist && row.exercises.all { it.done || it.skipped }
     var expanded by remember(row.id) { mutableStateOf(row.live && hasChecklist && !allDone) }
@@ -1391,9 +1460,68 @@ private fun CompactRow(r: Row) {
 
 // --- HEARD ------------------------------------------------------------------------------------
 
-/** One message Jarvis read: a glyph for what it was, the one line he made of it, who and when. A tap shows the words. */
+/** The kinds he can say a line really was, in his words (roadmap M1; the keys are [com.jarvis.app.ai.LabelBook.KINDS]). */
+internal val KIND_WORDS =
+    linkedMapOf(
+        "task" to "A task for me",
+        "ask" to "A question to me",
+        "event" to "An event",
+        "move" to "Class moved",
+        "cancel" to "Class off",
+        "venue" to "Room change",
+        "confirm" to "Class is on",
+        "fyi" to "Just news",
+        "noise" to "Noise",
+    )
+
+/**
+ * His answer on a line Skye read (roadmap M1): Right, Not useful, or Wrong and then what it really was. Not answering is
+ * no answer: the dialog closes and the reading keeps waiting.
+ */
 @Composable
-private fun HeardRow(h: Heard) {
+internal fun ReadingAnswer(h: Heard, onAnswer: (String, String?) -> Unit, onClose: () -> Unit) {
+    var wrong by remember(h.id) { mutableStateOf(false) }
+    val readAs = KIND_WORDS[h.readAs] ?: h.readAs
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = JarvisColors.Surface2,
+        titleContentColor = JarvisColors.Text,
+        textContentColor = JarvisColors.TextMuted,
+        shape = RoundedCornerShape(4.dp),
+        title = { Text(if (wrong) "What was it really?" else "Skye read this as: ${readAs.lowercase()}", fontSize = 17.sp) },
+        text = {
+            Column {
+                Text("“${h.text.take(220)}”", fontSize = 13.sp, lineHeight = 18.sp, color = JarvisColors.TextMuted)
+                if (h.source.isNotBlank()) Text(h.source, fontSize = 10.5.sp, fontFamily = JarvisType.Data, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 3.dp))
+                if (h.answered.isNotBlank()) Text("You said: ${h.answered}", fontSize = 12.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 6.dp))
+                Spacer(Modifier.height(12.dp))
+                if (!wrong) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Chip("Right") { onAnswer(com.jarvis.app.ai.LabelBook.RIGHT, null); onClose() }
+                        Chip("Wrong") { wrong = true }
+                        Chip("Not useful") { onAnswer(com.jarvis.app.ai.LabelBook.NOT_USEFUL, null); onClose() }
+                    }
+                } else {
+                    KIND_WORDS.filterKeys { it != h.readAs }.entries.chunked(2).forEach { pair ->
+                        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            pair.forEach { (kind, words) -> Chip(words) { onAnswer(com.jarvis.app.ai.LabelBook.WRONG, kind); onClose() } }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onClose) { Text("NOT NOW", fontFamily = JarvisType.Data, color = JarvisColors.TextMuted) } },
+    )
+}
+
+/**
+ * One message Jarvis read: a glyph for what it was, the one line he made of it, who and when. A tap shows the words; a
+ * long press on a line a model read answers that reading (roadmap M1).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HeardRow(h: Heard, onAnswer: (Heard) -> Unit) {
     var open by remember(h.id) { mutableStateOf(false) }
     val (glyph, tint) =
         when (h.kind) {
@@ -1405,12 +1533,19 @@ private fun HeardRow(h: Heard) {
             "ASK" -> "?" to JarvisColors.Accent
             else -> "≡" to JarvisColors.TextMuted
         }
-    Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 7.dp).animateContentSize(), verticalAlignment = Alignment.Top) {
+    val press = if (h.readAs.isNotBlank()) Modifier.combinedClickable(onClick = { open = !open }, onLongClick = { onAnswer(h) }) else Modifier.clickable { open = !open }
+    Row(Modifier.fillMaxWidth().then(press).padding(vertical = 7.dp).animateContentSize(), verticalAlignment = Alignment.Top) {
         Text(glyph, fontSize = 14.sp, fontFamily = JarvisType.Data, color = tint, modifier = Modifier.width(22.dp))
         Column(Modifier.weight(1f)) {
             Text(h.summary, fontSize = 14.sp, lineHeight = 19.sp, color = JarvisColors.Text)
             Text(
-                listOfNotNull(h.source.takeIf { it.isNotBlank() }, h.time, "read by the Dell".takeIf { h.via == "model" }, h.outcome.takeIf { it.isNotBlank() }).joinToString(" · "),
+                listOfNotNull(
+                    h.source.takeIf { it.isNotBlank() },
+                    h.time,
+                    "read by Skye".takeIf { h.via == "model" },
+                    h.outcome.takeIf { it.isNotBlank() },
+                    h.answered.takeIf { it.isNotBlank() }?.let { "you said $it" },
+                ).joinToString(" · "),
                 fontSize = 10.5.sp,
                 fontFamily = JarvisType.Data,
                 color = JarvisColors.TextFaint,
@@ -1433,7 +1568,7 @@ private fun HeardRow(h: Heard) {
  *  - WEEK (two right): money, the week ahead, what Jarvis predicts and what habits cost.
  * [ALL] is the single long page the app (not the launcher) still shows.
  */
-enum class JarvisPage { ALL, INBOX, BODY, TODAY, WEEK }
+enum class JarvisPage { ALL, INBOX, BODY, TODAY, WEEK, TASKS, MONEY }
 
 /** Each page's colour: sky for what came in, the watch's teal for the body, Jarvis orange for the day, violet for the week. */
 object PageTint {
@@ -1445,23 +1580,38 @@ object PageTint {
 
 @Composable
 private fun LauncherPage(state: HomeUiState, systems: List<SystemItem>, actions: HomeActions, page: JarvisPage, translucent: Boolean) {
-    Box(Modifier.fillMaxSize().background(if (translucent) Color.Transparent else JarvisColors.Background)) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+    // The redesign's pages: in the launcher they stand in his frame (redesign v2), so nothing is painted under them;
+    // in the app, on the canvas's own dark ground.
+    val hud = page != JarvisPage.ALL
+    // The tab's Comms Line (spec §8): its recommendations by score, those on HOME counted as "1↑".
+    val scope = when (page) { JarvisPage.BODY -> com.jarvis.app.brain.RecScope.BODY; JarvisPage.MONEY -> com.jarvis.app.brain.RecScope.MONEY; JarvisPage.TASKS, JarvisPage.TODAY, JarvisPage.WEEK -> com.jarvis.app.brain.RecScope.TASKS; else -> null }
+    val line = scope?.let { state.recs?.tabs?.get(it) }.orEmpty()
+    val up = scope?.let { state.recs?.promoted?.get(it) } ?: 0
+    Box(Modifier.fillMaxSize().background(if (translucent) Color.Transparent else if (hud) Hud.Ground else JarvisColors.Background)) {
+        // In the frame (roadmap M2): clear of its side rails, fading out where the page scrolls under the dock.
+        Column(Modifier.fillMaxSize().then(if (hud) Modifier.fadeBottom() else Modifier).verticalScroll(rememberScrollState()).padding(horizontal = if (hud) SafeArea.Side else 18.dp)) {
             when (page) {
-                JarvisPage.INBOX -> InboxPage(state, systems, actions)
-                JarvisPage.BODY -> BodyPage(state, actions)
-                JarvisPage.TODAY -> TodayPage(state, systems, actions)
-                JarvisPage.WEEK -> WeekPage(state)
+                JarvisPage.INBOX -> HudInbox(state, actions)
+                JarvisPage.BODY -> HudBody(state, actions)
+                JarvisPage.TODAY -> HudToday(state, actions)
+                JarvisPage.WEEK -> HudWeek(state)
+                JarvisPage.TASKS -> HudTasks(state, actions)
+                JarvisPage.MONEY -> HudMoney(state)
                 JarvisPage.ALL -> Unit
             }
-            Spacer(Modifier.height(28.dp))
+            // Room above the Comms Line, so it never covers the page (spec §8).
+            Spacer(Modifier.height(if (line.isNotEmpty()) 28.dp + 44.dp else 28.dp))
         }
-        state.toast?.let { message ->
+        if (line.isNotEmpty() && scope != null) CommsLine(line, up, scope, actions, Modifier.align(Alignment.BottomCenter).padding(horizontal = SafeArea.Side))
+        // In the launcher the one shared toast shows over the dock (redesign v2); a page draws none of its own.
+        if (!translucent) state.toast?.let { message ->
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) {
                 Text(
                     message,
                     fontSize = 13.sp,
                     color = JarvisColors.Text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clip(RoundedCornerShape(3.dp)).background(JarvisColors.Surface3).border(1.dp, JarvisColors.Accent.copy(alpha = 0.45f), RoundedCornerShape(3.dp)).padding(horizontal = 14.dp, vertical = 9.dp),
                 )
             }
@@ -1511,140 +1661,6 @@ private fun FreeChip(text: String, tint: Color) {
     }
 }
 
-@Composable
-private fun TodayPage(state: HomeUiState, systems: List<SystemItem>, actions: HomeActions) {
-    val waiting = needs(state, systems)
-    val far = java.time.ZonedDateTime.now().plusYears(10)
-    // The day and the suggested uses of its free time, in time order; tasks with no time after.
-    val rows = (state.today + state.suggestions).sortedBy { it.at ?: far }
-    PageHead("TODAY", PageTint.Today, right = state.kicker.substringBefore(" · "), count = state.suggestions.size)
-    if (state.freeLine.isNotBlank()) FreeChip(state.freeLine, PageTint.Body)
-    waiting.pressing.forEach { alert -> AlertRow(alert, onAnswer = { actions.answer(alert, it) }) { actions.dismiss(alert) } }
-    Spacer(Modifier.height(8.dp))
-    if (rows.isEmpty()) Faint("Nothing left today — the evening is yours.")
-    rows.forEachIndexed { i, row -> TimelineRow(row, last = i == rows.lastIndex, onTick = actions.tick, gym = actions.gym, onHold = actions.hold, onMaybe = actions.maybe) }
-    if (state.coursework.isNotEmpty()) {
-        SubHead("COURSEWORK", PageTint.Week, right = "${state.coursework.size}")
-        state.coursework.forEachIndexed { i, row -> TimelineRow(row, last = i == state.coursework.lastIndex, onTick = actions.tick, gym = actions.gym, onHold = actions.hold, onMaybe = actions.maybe) }
-    }
-    val coming = state.tomorrow + state.ahead
-    if (coming.isNotEmpty()) {
-        SubHead("NEXT", PageTint.Today, right = state.tomorrowNote.uppercase())
-        coming.take(6).forEach { CompactRow(it) }
-    }
-}
-
-@Composable
-private fun InboxPage(state: HomeUiState, systems: List<SystemItem>, actions: HomeActions) {
-    val waiting = needs(state, systems)
-    val maybes = state.today.filter { it.tentative }
-    val asks = state.heard.filter { it.kind == "ASK" || it.kind == "TASK" }
-    PageHead("INBOX", PageTint.Inbox, right = "${state.heard.size} READ TODAY", count = waiting.decisions.size + maybes.size + asks.size)
-    if (waiting.decisions.isEmpty() && maybes.isEmpty() && waiting.hunches.isEmpty() && asks.isEmpty()) {
-        Spacer(Modifier.height(10.dp))
-        Faint("Nothing in the groups needs you.")
-    }
-    if (waiting.decisions.isNotEmpty()) {
-        SubHead("DECIDE", PageTint.Inbox)
-        waiting.decisions.forEach { alert -> AlertRow(alert, onAnswer = { actions.answer(alert, it) }) { actions.dismiss(alert) } }
-    }
-    if (maybes.isNotEmpty()) {
-        SubHead("EVENTS TO ADD", PageTint.Inbox)
-        maybes.forEachIndexed { i, row -> TimelineRow(row, last = i == maybes.lastIndex, onTick = actions.tick, gym = actions.gym, onHold = actions.hold, onMaybe = actions.maybe) }
-    }
-    if (asks.isNotEmpty()) {
-        SubHead("FOR YOU", PageTint.Inbox, right = "${asks.size}")
-        asks.forEach { HeardRow(it) }
-    }
-    if (waiting.hunches.isNotEmpty()) {
-        SubHead("NOTICED", PageTint.Inbox)
-        waiting.hunches.forEach { alert -> AlertRow(alert, onAnswer = { actions.answer(alert, it) }) { actions.dismiss(alert) } }
-    }
-    if (waiting.systems.isNotEmpty()) SystemsCard(waiting.systems, onFix = actions.fix)
-    val rest = state.heard.filterNot { it in asks }
-    if (rest.isNotEmpty()) {
-        SubHead("READ IN THE GROUPS", PageTint.Inbox, right = "${rest.size}")
-        rest.forEach { HeardRow(it) }
-    }
-}
-
-@Composable
-private fun BodyPage(state: HomeUiState, actions: HomeActions) {
-    val b = state.body
-    PageHead("BODY", PageTint.Body, right = if (b.watchLinked) "WATCH LINKED" else "WATCH NOT LINKED")
-    Spacer(Modifier.height(12.dp))
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        StatTile("STEPS", b.steps?.let { "%,d".format(it) } ?: "—", b.stepsSplit.ifBlank { "of %,d".format(b.stepsGoal) }, PageTint.Body, Modifier.weight(1f).fillMaxHeight(), progress = b.steps?.let { it.toFloat() / b.stepsGoal })
-        StatTile("PULSE", b.heartRate?.let { "♥ $it" } ?: "—", listOf(b.heartAge, b.heartDay, b.resting).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "tap to measure" }, Color(0xFFFF5C7A), Modifier.weight(1f).fillMaxHeight(), onClick = actions.pulse)
-    }
-    Spacer(Modifier.height(10.dp))
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        StatTile("SLEPT", b.slept.ifBlank { "—" }, b.sleptLine.ifBlank { b.tonight.takeIf { it.isNotBlank() }?.let { "tonight $it" } ?: "no night read yet" }, PageTint.Week, Modifier.weight(1f).fillMaxHeight())
-        StatTile(
-            "WATCH", b.watchBattery?.let { "$it%" } ?: if (b.watchLinked) "ON" else "OFF",
-            if (b.watchLinked) "linked · tap to buzz" else listOf(b.watchSeen, "tap to relink").filter { it.isNotBlank() }.joinToString(" · "),
-            PageTint.Inbox, Modifier.weight(1f).fillMaxHeight(), progress = b.watchBattery?.let { it / 100f }, onClick = actions.findWatch,
-        )
-    }
-    Spacer(Modifier.height(10.dp))
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        StatTile("PHONE", b.phoneBattery?.let { "$it%${if (b.charging) "+" else ""}" } ?: "—", b.screen.takeIf { it.isNotBlank() }?.let { "screen $it today" } ?: "", PageTint.Today, Modifier.weight(1f).fillMaxHeight(), progress = b.phoneBattery?.let { it / 100f })
-        StatTile("OUTSIDE", b.temp.ifBlank { "—" }, listOf(b.sky, b.place).filter { it.isNotBlank() }.joinToString(" · "), JarvisColors.Warn, Modifier.weight(1f).fillMaxHeight())
-    }
-    if (state.readings.isNotEmpty()) {
-        SubHead("READINGS", PageTint.Body)
-        state.readings.forEach { ReadingRow(it) }
-    }
-}
-
-/** One number, big, in its colour: what it is, the number, a line under it, and a bar when it has a goal. */
-@Composable
-private fun StatTile(label: String, value: String, sub: String, tint: Color, modifier: Modifier, progress: Float? = null, onClick: (() -> Unit)? = null) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(JarvisColors.Surface.copy(alpha = 0.92f))
-            .border(1.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-    ) {
-        Text(label, fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 2.sp, color = tint)
-        Text(value, fontSize = 28.sp, lineHeight = 34.sp, fontFamily = JarvisType.Data, color = JarvisColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-        if (progress != null) {
-            Box(Modifier.fillMaxWidth().padding(top = 6.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(JarvisColors.Surface3)) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(progress.coerceIn(0f, 1f)).background(tint))
-            }
-        }
-        if (sub.isNotBlank()) Text(sub, fontSize = 11.sp, color = JarvisColors.TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
-    }
-}
-
-@Composable
-private fun WeekPage(state: HomeUiState) {
-    PageHead("WEEK", PageTint.Week, right = "MONEY · CLASSES")
-    state.money?.let { m ->
-        SubHead("MONEY", PageTint.Week)
-        MoneyDetail(m, state.moneyDayLine, state.moneyWeekLine, state.moneyRunwayLine)
-    }
-    if (state.weekAhead.any { it.classes.isNotEmpty() }) {
-        SubHead("THIS WEEK", PageTint.Week, right = "EXPECTED")
-        state.weekAhead.filter { it.classes.isNotEmpty() }.forEach { WeekDayRow(it) }
-    }
-    if (state.predictions.isNotEmpty()) {
-        SubHead("PREDICTED", PageTint.Week)
-        state.predictions.forEach { ReadingRow(it) }
-    }
-    if (state.costs.isNotEmpty()) {
-        SubHead("WHAT IT IS COSTING", PageTint.Week)
-        CostsLine(state.costs, open = true) {}
-    }
-    state.week?.let { w ->
-        SubHead("LAST WEEK", PageTint.Week)
-        Text(w.headline, fontSize = 14.sp, color = JarvisColors.Text, modifier = Modifier.padding(top = 4.dp))
-        w.lines.take(4).forEach { Faint(it) }
-    }
-}
-
 /** The edit sheet's actions, on the one view model. */
 fun editActions(vm: HomeViewModel): EditActions =
     EditActions(
@@ -1656,4 +1672,14 @@ fun editActions(vm: HomeViewModel): EditActions =
         notDoing = { row, reason -> vm.skipTask(row.taskId ?: row.id, reason) },
         remindAt = { row, time -> vm.remindTask(row, time) },
         deleteTask = { vm.deleteTask(it) },
+        notATask = { vm.notATask(it) },
+        fromMessage = { vm.fromMessage(it) },
+        checklist = { vm.checklist(it) },
+        tickItem = { row, i -> vm.tickItem(row, i) },
+        addItem = { row, text -> vm.addItem(row, text) },
+        saveTask = { row, title, date, time, notes -> vm.editTask(row, title, date, time, notes) },
+        taskDue = { vm.taskDue(it) },
+        taskNotes = { vm.taskNotes(it) },
+        taskWhere = { vm.taskWhere(it) },
+        setTaskWhere = { r, w -> vm.setTaskWhere(r, w) },
     )

@@ -112,7 +112,7 @@ class InterventionReceiver : BroadcastReceiver() {
         const val EXTRA_RESPONSE = "response"
 
         /** The one place an answer is written, from the notification or the screen. */
-        suspend fun respond(app: JarvisApp, id: String, response: String) {
+        suspend fun respond(app: JarvisApp, id: String, response: String, snapshot: com.jarvis.app.brain.DayOptimizer.Suggestion? = null) {
             val db = app.container.database
             val now = System.currentTimeMillis()
             // A timetable change: Accept bends the timetable for that day; Ignore forgets it.
@@ -135,11 +135,54 @@ class InterventionReceiver : BroadcastReceiver() {
                 SensorWorker.enqueue(app)
                 return
             }
+            // Why he is home (HomeWhy): kept, so the day bends to it and the next guess learns from it.
+            if (id.startsWith("home-why:")) {
+                com.jarvis.app.brain.HomeWhy.Reason.of(response)?.let { reason ->
+                    val nowZ = java.time.ZonedDateTime.now()
+                    val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+                    com.jarvis.app.brain.HomeWhy.record(app, reason, nowZ, com.jarvis.app.brain.OfferLearning.dayType(nowZ.toLocalDate(), slots))
+                    EventLog.record(db, EventType.RHYTHM_ADJUST, id, mapOf("home_why" to reason.name), outcome = reason.action.response, at = now)
+                }
+                runCatching { db.interventionDao().respond(id, response, now) }
+                InterventionNotifier.cancel(app, id)
+                SensorWorker.enqueue(app)
+                return
+            }
+            // "Is COSC 428 on today?" answered No class (roadmap M2): his own cancellation of that day's class, from the
+            // card or the notification alike, which TODAY and HOME then show struck through with Undo.
+            if (id.startsWith("class:") && response == InterventionAction.CLASS_OFF.response) {
+                val parts = id.removePrefix("class:").split(':')
+                val unit = parts.getOrNull(0)
+                val date = parts.getOrNull(1)
+                if (unit != null && date != null) {
+                    val rowId =
+                        db.scheduleChangeDao().put(
+                            com.jarvis.app.data.local.ScheduleChangeRow(
+                                unit = unit, kind = com.jarvis.app.brain.ScheduleChange.Kind.CANCELLED.name, date = date, time = null, venue = null,
+                                source = "You", excerpt = "You said it is off.", confidence = 1.0, status = com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED,
+                                createdAt = now, decidedAt = now,
+                            ),
+                        )
+                    com.jarvis.app.brain.ClassChangeIntake.settle(db, rowId, now)
+                    EventLog.record(db, EventType.SCHEDULE_CHANGE, "change:$rowId", mapOf("unit" to unit, "kind" to "CANCELLED", "date" to date, "via" to "him", "why" to "asked"), outcome = "accepted", at = now)
+                }
+                runCatching { db.interventionDao().respond(id, response, now) }
+                InterventionNotifier.cancel(app, id)
+                SensorWorker.enqueue(app)
+                return
+            }
             // A use for the free time: Take it puts it in his day (with a ring at its start), Not now drops it for today.
             if (id.startsWith("suggest:")) {
                 val sid = id.removePrefix("suggest:")
                 val ctx = runCatching { app.container.context.build() }.getOrNull()
-                val s = ctx?.suggestions?.firstOrNull { it.id == sid }
+                // The offer as he saw it when a fresh build no longer has it (audit 2 N11: the slot passed or the day was
+                // replanned, and his Take was recorded as a decline, teaching Skye to stop offering it).
+                val s = ctx?.suggestions?.firstOrNull { it.id == sid } ?: snapshot?.takeIf { it.id == sid }
+                if (s == null && response == InterventionAction.ACCEPT.response) {
+                    runCatching { db.interventionDao().respond(id, response, now) }
+                    InterventionNotifier.cancel(app, id)
+                    return
+                }
                 val day = s?.start?.toLocalDate() ?: java.time.LocalDate.now()
                 // Every answer is evidence for next time (M3): the kind, the hour band, the kind of day.
                 val kind = s?.kind ?: sid.substringBefore(':')
@@ -204,7 +247,7 @@ class InterventionReceiver : BroadcastReceiver() {
                         runCatching {
                             db.taskDao().pending().firstOrNull { it.title == title }?.let { t ->
                                 db.taskDao().setStatus(t.id, "done")
-                                if (!t.id.startsWith("local:")) app.container.outbox.queueTaskComplete(t.id)
+                                app.container.outbox.queueTaskComplete(t.id)
                             }
                         }
                         com.jarvis.app.brain.CheckIns.clearDue(app, title)

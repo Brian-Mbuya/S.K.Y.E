@@ -264,6 +264,11 @@ def test_a_class_nobody_named_is_not_his_business() -> None:
     assert named["kind"] == "confirm"
     # "the 4pm one" is the class at 16:00 on his timetable.
     assert checked(reading, UNITS, table, text="the 4pm one iko")["kind"] == "confirm"
+    # In a direct chat a time is a plan, not a class (2026-10-10: "Its from 4:00pm" was 464).
+    friend = MessageReading(kind="fyi", summary="COSC 464 at 4pm today", unit="COSC 464")
+    plan = checked(friend, UNITS, table, text="Its from 4:00pm", group=False)
+    assert plan["unit"] is None
+    assert checked(reading, UNITS, table, text="the 4pm one iko", group=False)["kind"] == "fyi"
 
 
 def test_a_reading_its_line_does_not_back_is_marked_unsure() -> None:
@@ -286,3 +291,28 @@ def test_a_reading_its_line_does_not_back_is_marked_unsure() -> None:
         MessageReading(kind="ask", summary="x"), UNITS, text="Get 50% off pizza today!", group=True
     )
     assert promo["confidence"] == 0.3
+
+
+def test_a_room_change_the_line_states_is_a_venue_even_when_the_model_says_noise() -> None:
+    # Live on the P4, 2026-10-27: "Venue for COSC 451 tomorrow is LAB 4" came back as noise.
+    from datetime import datetime
+
+    now = datetime.fromisoformat("2026-10-29T21:00:00+03:00")  # a Thursday; tomorrow Friday
+    table = [Slot(code="COSC 451", weekday=4, start="07:00", end="10:00", venue="SRP B01A")]
+    text = "Venue for COSC 451 tomorrow is LAB 4"
+    out = checked(
+        MessageReading(kind="noise", summary="x", unit="COSC 451"),
+        UNITS,
+        table,
+        now,
+        text=text,
+        group=True,
+    )
+    assert out["kind"] == "venue"
+    assert out["venue"] == "LAB 4"
+    assert out["confidence"] >= 0.5
+    # A line with no room in it stays what the model said.
+    plain = checked(
+        MessageReading(kind="noise", summary="x"), UNITS, table, now, text="venue?", group=True
+    )
+    assert plain["kind"] == "noise"

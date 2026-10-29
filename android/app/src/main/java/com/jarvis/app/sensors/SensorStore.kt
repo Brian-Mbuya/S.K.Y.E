@@ -65,6 +65,7 @@ class SensorStore(private val context: Context) {
     // Future routine input is opt-in and must be written through setRoutineJson().
     private val routineKey = stringPreferencesKey("user_routine_json")
     private val nagsKey = booleanPreferencesKey("nags_enabled")
+    private val signalsDefaultedKey = booleanPreferencesKey("signals_defaulted_v1")
 
     private fun enabledKey(sensor: Sensor) = booleanPreferencesKey("${sensor.key}_enabled")
 
@@ -168,6 +169,18 @@ class SensorStore(private val context: Context) {
         rememberPlace(place, atMillis)
     }
 
+    /** "Not sure" (2026-10-29): forget where he was said or seen to be, so nothing claims a place on old evidence. */
+    suspend fun forgetPlace() {
+        context.sensorStore.edit { p ->
+            p.remove(saidPlaceKey)
+            p.remove(saidPlaceAtKey)
+            p.remove(lastPlaceKey)
+            p.remove(lastPlaceAtKey)
+            p.remove(pendingPlaceKey)
+            p.remove(pendingPlaceAtKey)
+        }
+    }
+
     private val pendingPlaceKey = stringPreferencesKey("pending_place")
     private val pendingPlaceAtKey = longPreferencesKey("pending_place_at")
 
@@ -247,6 +260,44 @@ class SensorStore(private val context: Context) {
 
     suspend fun setRoutineJson(json: String) {
         context.sensorStore.edit { it[routineKey] = json }
+    }
+
+    /** What he told Skye and named, as stored: his week, his places, his Wi-Fi names, his budgets (PhoneMemory). */
+    suspend fun memory(): Map<String, String> {
+        val p = context.sensorStore.data.first()
+        return buildMap {
+            p[routineKey]?.let { put("routine", it) }
+            p[spotsKey]?.let { put("spots", it) }
+            p[placesKey]?.let { put("places", it) }
+            p[dailyBudgetKey]?.let { put("budget_daily", it.toString()) }
+            p[weeklyBudgetKey]?.let { put("budget_weekly", it.toString()) }
+            // Which signals he turned on or off: a reinstall keeps his privacy choices (2026-10-27).
+            Sensor.entries.forEach { s -> p[enabledKey(s)]?.let { put("signal:${s.key}", it.toString()) } }
+        }
+    }
+
+    /** Put back what [memory] gave, for each key the phone has nothing for yet: a reinstall never overwrites what he set since. */
+    suspend fun restoreMemory(saved: Map<String, String>) {
+        context.sensorStore.edit { p ->
+            saved["routine"]?.let { if (p[routineKey] == null) p[routineKey] = it }
+            saved["spots"]?.let { if (p[spotsKey] == null) p[spotsKey] = it }
+            saved["places"]?.let { if (p[placesKey] == null) p[placesKey] = it }
+            saved["budget_daily"]?.toDoubleOrNull()?.let { if (p[dailyBudgetKey] == null) p[dailyBudgetKey] = it }
+            saved["budget_weekly"]?.toDoubleOrNull()?.let { if (p[weeklyBudgetKey] == null) p[weeklyBudgetKey] = it }
+            Sensor.entries.forEach { s -> saved["signal:${s.key}"]?.toBooleanStrictOrNull()?.let { if (p[enabledKey(s)] == null) p[enabledKey(s)] = it } }
+        }
+    }
+
+    /**
+     * A fresh install turns every signal on (2026-10-27, Brian: "when you just put it in the phone it can run
+     * autonomously"; ADR 0012, Full Context Mode). Only a signal never set is turned on, once: one he turned off stays off.
+     */
+    suspend fun signalsOnByDefault() {
+        context.sensorStore.edit { p ->
+            if (p[signalsDefaultedKey] == true) return@edit
+            Sensor.entries.forEach { s -> if (p[enabledKey(s)] == null) p[enabledKey(s)] = true }
+            p[signalsDefaultedKey] = true
+        }
     }
 
     /** When he last said "Keep" to a rhythm adjustment for a field, so it is not re-proposed at once. */

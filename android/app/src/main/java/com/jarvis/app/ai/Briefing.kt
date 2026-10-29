@@ -73,10 +73,32 @@ object Briefing {
         val reminders = ctx.reminders.filter { it.fireAt in dayStart until dayEnd }
         val events = ctx.calendar.filter { !it.start.withZoneSameInstant(zone).toLocalDate().isAfter(day) && it.end.withZoneSameInstant(zone).toLocalDate() >= day }
         val lines =
-            classes.map { "- ${it.start.format(HM)} ${it.code}${it.venue?.let { v -> " in $v" }.orEmpty()}" } +
+            classes.map { "- ${it.start.format(HM)}-${it.end.format(HM)} ${it.code}${it.venue?.let { v -> " in $v" }.orEmpty()}" } +
                 reminders.map { "- reminder ${Instant.ofEpochMilli(it.fireAt).atZone(zone).format(HM)}: ${it.title}" } +
                 events.map { "- ${if (it.allDay) "all day" else it.start.withZoneSameInstant(zone).format(HM)} ${it.title}" }
-        return if (lines.isEmpty()) "Tomorrow (${day.format(DAY)}): no classes, reminders or events." else "Tomorrow (${day.format(DAY)}):\n" + lines.joinToString("\n")
+        // When he is free, worked out here (2026-10-11): asked "tukutane saa ngapi kesho?", the 4B
+        // invented free hours; now it reads them.
+        val busy =
+            classes.map { it.start.toLocalTime() to it.end.toLocalTime() } +
+                events.filter { !it.allDay && it.busy }.map { it.start.withZoneSameInstant(zone).toLocalTime() to it.end.withZoneSameInstant(zone).toLocalTime() }
+        val freeLine = free(busy, java.time.LocalTime.of(8, 0), java.time.LocalTime.of(21, 0)).takeIf { it.isNotEmpty() }?.let { w ->
+            "\nFree: " + w.joinToString(", ") { (a, b) -> "${a.format(HM)}-${b.format(HM)}" }
+        }.orEmpty()
+        return if (lines.isEmpty()) "Tomorrow (${day.format(DAY)}): no classes, reminders or events.$freeLine" else "Tomorrow (${day.format(DAY)}):\n" + lines.joinToString("\n") + freeLine
+    }
+
+    /** The stretches of an hour or more between [from] and [to] that nothing in [busy] covers. */
+    fun free(busy: List<Pair<java.time.LocalTime, java.time.LocalTime>>, from: java.time.LocalTime, to: java.time.LocalTime, minMinutes: Long = 60): List<Pair<java.time.LocalTime, java.time.LocalTime>> {
+        val out = mutableListOf<Pair<java.time.LocalTime, java.time.LocalTime>>()
+        var at = from
+        for ((s, e) in busy.filter { it.second.isAfter(it.first) }.sortedBy { it.first }) {
+            if (!e.isAfter(at)) continue
+            if (s.isAfter(at) && java.time.Duration.between(at, minOf(s, to)).toMinutes() >= minMinutes) out += at to minOf(s, to)
+            if (e.isAfter(at)) at = e
+            if (!at.isBefore(to)) break
+        }
+        if (at.isBefore(to) && java.time.Duration.between(at, to).toMinutes() >= minMinutes) out += at to to
+        return out
     }
 
     private inline fun section(block: () -> String?): String? = runCatching(block).getOrNull()
@@ -94,18 +116,37 @@ object Briefing {
 
     private fun now(ctx: JarvisContext): String {
         val parts = mutableListOf("Now: ${ctx.now.format(DAY)}, ${ctx.now.format(HM)}.")
-        ctx.place?.let { parts += "He is at ${it.lowercase().replace('_', ' ')}." }
+        // Spoken to him, and never a place it cannot stand behind (2026-10-29, 17:07: "He is at home … reads him as
+        // travelling … no gym here" while he was across town). On the move, only a place confirmed in the last ten
+        // minutes is said; otherwise it says it is not sure.
         val a = ctx.assessment
-        parts += "Jarvis reads him as ${a.activity.value.name.lowercase().replace('_', ' ')}, ${a.availability.value.name.lowercase().replace('_', ' ')}."
+        val moving = a.activity.value == com.jarvis.app.brain.Activity.TRAVELLING
+        val fresh = ctx.placeAt?.let { ctx.now.toInstant().toEpochMilli() - it <= 10 * 60_000L } == true
+        val place = ctx.place?.takeIf { !moving || fresh }
+        parts += place?.let { "You're at ${it.lowercase().replace('_', ' ')}." } ?: if (moving) "Not sure where you are: you seem to be on the move." else "Not sure where you are right now."
+        parts += "Skye reads you as ${a.activity.value.name.lowercase().replace('_', ' ')}, ${a.availability.value.name.lowercase().replace('_', ' ')}."
         ctx.situation?.occupiedBy?.let { parts += "Right now: $it." }
-        ctx.situation?.placeKind?.let { k -> PlaceCapabilitiesLine.of(k)?.let { parts += it } }
+        // What being there means, as a person would put it (2026-10-11, World): "At church: most likely
+        // in the Sunday service; the phone keeps quiet; lunch usually follows."
+        if (place != null) {
+            ctx.situation?.let { s -> com.jarvis.app.brain.World.read(s)?.let { parts += it.line } }
+            ctx.situation?.placeKind?.let { k -> PlaceCapabilitiesLine.of(k)?.let { parts += it } }
+        }
+        if (ctx.unreadable.isNotEmpty()) parts += "Couldn't read your ${ctx.unreadable.joinToString(", ")} just now: don't say there are none."
         ctx.battery?.let { parts += "Phone battery ${it.pct}%${if (it.charging) ", charging" else ""}." }
         ctx.screenOnMinutes?.let { parts += "Screen on $it min today." }
+        // The world beyond his day, when it touches it (2026-10-12): "should I go to class tomorrow?" reads the strike.
+        NewsBook.strike?.let { parts += "In the news: \"${it.title}\" (${it.source}) — a lecturers' strike; a class may not run." }
         return parts.joinToString(" ")
     }
 
     private fun next(ctx: JarvisContext): String? {
-        val c = ctx.nextClass ?: return null
+        // None left today: the next class day's first, as HOME lists it with its changes (device audit D7: "when is my next
+        // class" on a Tuesday afternoon said "no more classes today" and not Wednesday's 10:00).
+        val c =
+            ctx.nextClass ?: return runCatching {
+                com.jarvis.app.ui.Headlines.upcoming(ctx).firstOrNull { it.kind == com.jarvis.app.ui.Commitment.Kind.CLASS && it.start.isAfter(ctx.now) }
+            }.getOrNull()?.let { n -> "Next class: ${n.title} ${n.start.format(DAY)} at ${n.start.format(HM)}${n.venue?.let { " in $it" }.orEmpty()}." }
         val leave = c.start.minusMinutes((c.travel.minutes + c.marginMinutes).toLong())
         val venue = c.venue?.let { " in $it" }.orEmpty()
         val day = if (c.start.toLocalDate() == ctx.now.toLocalDate()) "today" else c.start.format(DAY)
@@ -132,10 +173,19 @@ object Briefing {
             .sortedBy { it.first }
         val work = ctx.coursework.filter { it.due == null || !it.due.toLocalDate().isBefore(today) }
         if (soon.isEmpty() && work.isEmpty()) return null
-        val lines = soon.take(6).map { (date, d) -> "- ${d.courseCode} ${d.title ?: d.kind} due ${date.format(DAY)}${d.dueTime?.let { " $it" }.orEmpty()}" } +
-            work.take(4).map { "- ${it.title}${it.due?.let { d -> " due ${d.format(DAY)}" } ?: " (no due date)"}" }
+        // "(in 23 days)" said outright (2026-10-11): the 4B read "CAT due Tue 3 Nov" as tomorrow's.
+        val lines = soon.take(6).map { (date, d) -> "- ${d.courseCode} ${d.title ?: d.kind} due ${date.format(DAY)}${d.dueTime?.let { " $it" }.orEmpty()} (${away(date, today)})" } +
+            work.take(4).map { "- ${it.title}${it.due?.let { d -> " due ${d.format(DAY)} (${away(d.toLocalDate(), today)})" } ?: " (no due date)"}" }
         return "Deadlines and coursework:\n" + lines.distinct().joinToString("\n")
     }
+
+    /** How far a day is, in words a small model cannot misread. */
+    fun away(day: LocalDate, today: LocalDate): String =
+        when (val n = java.time.temporal.ChronoUnit.DAYS.between(today, day)) {
+            0L -> "today"
+            1L -> "tomorrow"
+            else -> if (n < 0) "${-n} days ago" else "in $n days"
+        }
 
     private fun tasks(ctx: JarvisContext): String? {
         val open = ctx.tasks.filter { it.status == "pending" }
@@ -178,7 +228,7 @@ object Briefing {
             .sortedByDescending { it.confidence }
             .take(8)
             .forEach { lines += "- ${it.statement}" }
-        return lines.takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "What Jarvis has learned about him:\n")
+        return lines.takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "What Skye has learned about him:\n")
     }
 
     private fun calendar(ctx: JarvisContext, zone: ZoneId): String? {

@@ -31,8 +31,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.brain.model_config import build_brain, load_models, resolve, unavailable_reason
 from app.config import Settings
+from app.learning.live import live_request
 from app.messages import learned
 from app.models import Preference
+from app.world import swahili_clock, swahili_day
 
 logger = logging.getLogger(__name__)
 
@@ -211,12 +213,16 @@ def _from_text(
     clocks = list(_CLOCK.finditer(text))
     sure = len(clocks) == 1 and bool(clocks[0].group(3) or clocks[0].group(2))
     when = _time(clocks[0].group(0), lenient=True) if sure else None
+    # "saa nane" is 14:00, never 08:00: Swahili hours are read here, not by the model (2026-10-11).
+    when = swahili_clock(text) or when
     day = None
     if now is not None:
         said = ("today", "tonight", "leo", "tomorrow", "kesho", *_FULL_DAYS)
         words = [w for w in said if re.search(rf"\b{w}\b", low)]
         if len(words) == 1:
             day = _date(words[0], now)
+        elif not words and (sw := swahili_day(text, now.date())) is not None:
+            day = sw.isoformat()
     return unit, day, when
 
 
@@ -291,6 +297,21 @@ _ROOM = re.compile(
     r"\b([A-Z]{2,4}\s?-?\s?[A-Z]?\d{1,3}[A-Z]?|lab|hall|room|venue|online|zoom|meet|teams)\b",
     re.IGNORECASE,
 )
+_VENUE_CUE = re.compile(
+    r"\b(venue|room|will be (?:held )?in|shifted to|moved to|now in)\b", re.IGNORECASE
+)
+
+
+def _room_in(text: str, unit: str) -> str | None:
+    """The room a line names for [unit]: a code with a number that is not the unit's own."""
+    number = unit.split(" ")[-1]
+    for m in _ROOM.finditer(text):
+        token = m.group(0).strip()
+        if any(c.isdigit() for c in token) and number not in token:
+            return token.upper()[:40]
+    return None
+
+
 _ON = re.compile(r"\b(iko|ipo|on|as usual|usual time|confirmed|happening|tuko)\b", re.IGNORECASE)
 _HIM = re.compile(r"\b(brian|mbuya)\b", re.IGNORECASE)
 
@@ -350,10 +371,16 @@ def checked(
         # mother as COSC 435 being on. Without his timetable there is nothing to check.
         number = (unit or "").split(" ")[-1]
         hours = {_time(m.group(0), lenient=True) for m in _CLOCK.finditer(text)}
-        its_hour = any(_unit(s.code, units) == unit and s.start in hours for s in timetable or [])
+        # "The 4pm one" names a class only where classes are talked about: in a direct chat a
+        # time is a plan, not a unit (2026-10-10: a friend's "Its from 4:00pm" became COSC 464).
+        its_hour = group is not False and any(
+            _unit(s.code, units) == unit and s.start in hours for s in timetable or []
+        )
         named = number in f"{text} {earlier}" or its_hour or not timetable
         if kind in ("confirm", "cancel", "move", "venue") and not named:
             kind = "fyi"
+        if not named:
+            unit = None
     if kind in ("confirm", "cancel", "move", "venue") and unit is None:
         kind = "fyi"
     if kind in ("confirm", "cancel", "move", "venue") and timetable and day is not None:
@@ -362,6 +389,13 @@ def checked(
             kind = "fyi"
     if kind in ("move", "event") and when is None:
         kind = "fyi"
+    venue = None if (place := (reading.venue or "").strip()[:40]).lower() in _JUNK else place
+    # A room change the line plainly states, read by the model as nothing (live, 2026-10-27: "Venue
+    # for COSC 451 tomorrow is LAB 4" came back as noise). The rules back it as the phone's do.
+    if kind in ("fyi", "noise") and text and unit and _VENUE_CUE.search(text):
+        if (room := _room_in(text, unit)) is not None:
+            kind, venue = "venue", room
+            reading = reading.model_copy(update={"confidence": max(float(reading.confidence), 0.5)})
     return {
         "kind": kind,
         "summary": reading.summary,
@@ -369,7 +403,7 @@ def checked(
         "title": (reading.title or "").strip()[:40] or None,
         "date": day,
         "time": when,
-        "venue": None if (place := (reading.venue or "").strip()[:40]).lower() in _JUNK else place,
+        "venue": venue,
         "needs_reply": bool(reading.needs_reply) and kind == "ask",
         "confidence": round(
             float(reading.confidence)
@@ -466,9 +500,10 @@ async def understand(
     taught = learned.render(learned.examples(await learned.load(session, user_id), body.text))
     messages = [{"role": "user", "content": _render(body, taught)}]
     try:
-        reading, usage, cost = await brain.reason_structured(
-            messages, response_model=MessageReading, role=ROLE
-        )
+        async with live_request():
+            reading, usage, cost = await brain.reason_structured(
+                messages, response_model=MessageReading, role=ROLE
+            )
     except Exception as exc:  # the phone never waits on this; a failure is just "not read"
         logger.warning("understand failed: %s", exc)
         spent["calls"] = int(spent.get("calls", 0)) + 1

@@ -15,6 +15,8 @@ class JarvisApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        // The morning voice, back on once at his word (2026-10-19); the switch stays his.
+        com.jarvis.app.speech.Voice.turnOnOnce(this)
         // Channels must exist before the first alarm fires, and the window
         // must be kept fresh even if the user never opens the app.
         NotificationChannels.ensure(this)
@@ -28,5 +30,12 @@ class JarvisApp : Application() {
         container.wrist.start(container.scope)
         // The watch he wears is linked without a tap once Bluetooth is granted (2026-09-23).
         container.scope.launch { runCatching { container.watch.autoLink() } }
+        // A fresh install runs by itself (2026-10-27): every signal on unless he turned it off, and what the old Skye
+        // learned taken back from the Dell once.
+        // His saved choices come back first; the defaults fill only what he never chose (an "off" he set survives).
+        container.scope.launch {
+            runCatching { com.jarvis.app.data.sync.PhoneMemory.restoreIfFresh(container, this@JarvisApp) }
+            if (com.jarvis.app.data.sync.PhoneMemory.settled(this@JarvisApp)) runCatching { container.sensors.signalsOnByDefault() }
+        }
     }
 }

@@ -56,6 +56,25 @@ object ClassMode {
     fun inClassNow(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean = ClassQuiet.inClass(windows(context), nowMs)
 
     /**
+     * Quiet because of where he is (2026-10-11, [com.jarvis.app.brain.World]): church, the library, a
+     * hospital. The worker holds it a little past each tick ([PLACE_HOLD_MS]) and lets it go when he
+     * leaves; kept here for the reminder alarms, which fire without a context.
+     */
+    fun holdQuiet(context: Context, untilMs: Long, why: String?) {
+        prefs(context).edit().putLong("placeUntil", untilMs).putString("placeWhy", why).apply()
+    }
+
+    /** In class, or somewhere quiet: nothing rings, the wrist says it. */
+    fun quietNow(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean = inClassNow(context, nowMs) || prefs(context).getLong("placeUntil", 0L) > nowMs
+
+    /** Why the phone is quiet, for the held reminder's line. */
+    fun quietWhy(context: Context, nowMs: Long = System.currentTimeMillis()): String =
+        if (inClassNow(context, nowMs)) "you're in class" else prefs(context).getString("placeWhy", null) ?: "you're in class"
+
+    /** A quiet place is held this long past each tick: the worker's next look renews or ends it. */
+    const val PLACE_HOLD_MS = 25 * 60_000L
+
+    /**
      * The ringer, each tick: to vibrate as a class starts (only from ring — a
      * phone he silenced stays silenced), back to ring when it ends, and only
      * then if Jarvis switched it and it is still where Jarvis left it.
@@ -89,7 +108,7 @@ object ClassMode {
             NotificationCompat.Builder(context, NotificationChannels.IN_CLASS)
                 .setSmallIcon(com.jarvis.app.R.drawable.ic_stat_jarvis)
                 .setContentTitle(words)
-                .setContentText(listOf(body.takeIf { it.isNotBlank() && it != "Reminder" }, "Held quiet — you're in class").filterNotNull().joinToString(" · "))
+                .setContentText(listOf(body.takeIf { it.isNotBlank() && it != "Reminder" }, "Held quiet — ${quietWhy(context)}").filterNotNull().joinToString(" · "))
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .build()

@@ -482,6 +482,17 @@ object RoutineSeeds {
 
     const val KEY_2026_10_07 = "stated_2026_10_07"
 
+    const val KEY_2026_10_10 = "stated_2026_10_10"
+
+    /**
+     * What he said on 2026-10-10: "I only revise at the library". Revision is planned there (a trip, said with
+     * its leave time), never as "revise" while he sits at home. Applied once; a place he sets himself stands.
+     */
+    fun stated20261010(routine: Routine): Routine? {
+        if (!routine.enabled || routine.places.containsKey("revision")) return null
+        return routine.copy(places = routine.places + ("revision" to "LIBRARY"))
+    }
+
     /** His days, as his repair notes put them (2026-10-07): Friday no gym and no early wake; Saturday and Sunday no 05:00 wake; no study on Saturday night. */
     val DAY_RULES =
         mapOf(
@@ -503,6 +514,14 @@ object RoutineSeeds {
      * bedtime and wind-down (Jarvis's own 2026-09-22 plan, never his) give way to his alarms, his
      * classes and his real mornings. Null when there is nothing to change.
      */
+    const val KEY_2026_10_19 = "stated_2026_10_19"
+
+    /** His sleep need from the guidance for his age, once (2026-10-19): 7.5 h, inside 7–9 h for 18–25. */
+    fun stated20261019(routine: Routine): Routine? {
+        if (!routine.enabled) return null
+        return routine.copy(sleepHours = 7.5).takeIf { it != routine }
+    }
+
     fun stated20261001(routine: Routine): Routine? {
         if (!routine.enabled) return null
         return routine.copy(gymDays = emptySet(), sleepHours = 6.0, wakeTarget = null, bedtimeLatest = null, windDown = null)
@@ -513,6 +532,11 @@ object RoutineSeeds {
 /** What the day's plan reads besides the routine: what revision is for, and when each chore was last done. */
 data class PlanInputs(
     val focus: String? = null,
+    /**
+     * What revision is for on another day, when [focus] is the exam season's "COSC 472 for Tue": worked out for
+     * that day (2026-10-12, his phone: Tuesday's block, after Tuesday's 472 class, said "COSC 472 for Tue").
+     */
+    val focusOn: ((LocalDate) -> String?)? = null,
     val choreDoneOn: Map<String, LocalDate> = emptyMap(),
     /** The dates a gym session was actually done, so a missed one carries forward. */
     val gymDoneDates: Set<LocalDate> = emptySet(),
@@ -567,6 +591,9 @@ data class RoutineItem(
 )
 
 object RoutinePlanner {
+    /** An assessment with a date and no time: due by the end of the day, never a sitting to plan around (2026-10-27). */
+    val UNTIMED: LocalTime = LocalTime.of(23, 59)
+
     private data class Busy(
         val start: LocalTime,
         val end: LocalTime,
@@ -612,12 +639,17 @@ object RoutinePlanner {
         if (!routine.enabled) return null
         if (alarm != null) return alarm to true
 
-        var wake: LocalTime? = routine.wakeTarget ?: usual
-        var firm = routine.wakeTarget != null
+        // His real mornings bound a stated time (2026-10-28, Brian: "i've never even woken up that early"): a wake target
+        // or a gym hour more than [EARLY_SLACK_MINUTES] before when he really gets up does not set the wake. Rhythm still
+        // offers to move the stated time; a class still sets the wake, being there is not optional.
+        var wake: LocalTime? = routine.wakeTarget?.takeIf { keeps(it, usual) } ?: usual ?: routine.wakeTarget
+        var firm = routine.wakeTarget != null && keeps(routine.wakeTarget, usual)
         // A protected morning: not before its earliest wake (a free Saturday is not a 05:00 start).
         val earliest = routine.dayRules[day.dayOfWeek]?.earliestWake
         if (earliest != null && wake != null && wake < earliest) wake = earliest
-        val firstClass = classes(routine.withWeekly(slots), day, zone).firstOrNull()?.start
+        // Only a morning commitment sets the wake (2026-10-14, the robot: Wednesday's 19:00 Rotaract, a weekly block,
+        // set "up at 17:45" — a 14 h 45 sleep plan on a day with no class).
+        val firstClass = classes(routine.withWeekly(slots), day, zone).firstOrNull()?.start?.takeIf { it < LATEST_SETTING_START }
         if (firstClass != null) {
             // A class wins over a protected morning: being there is not optional.
             val byClass = firstClass.minusMinutes(CLASS_PREP_MINUTES)
@@ -626,11 +658,15 @@ object RoutinePlanner {
             firm = true
         }
 
+        // The gym sets the wake only on a class day and only at an hour he really rises for; on a day with no class it is
+        // an offer, never a reason to be up early (2026-10-28: no classes, yet "up at 05:40 for the 06:00 gym").
         val gymStart = routine.gymStart
         if (
             gymStart != null &&
+            firstClass != null &&
             day.dayOfWeek in routine.gymDays &&
-            gymWindow(routine, slots, day, zone)?.first == gymStart
+            keeps(gymStart.minusMinutes(20), usual) &&
+            gymWindow(routine, slots, day, zone, usual)?.first == gymStart
         ) {
             val byGym = gymStart.minusMinutes(20)
             val w = wake
@@ -640,6 +676,15 @@ object RoutinePlanner {
 
         return wake?.let { maxOf(it, LocalTime.of(5, 0)) to firm }
     }
+
+    /** How far before his real mornings a stated time may still set the wake. */
+    const val EARLY_SLACK_MINUTES = 45L
+
+    /** Whether [time] is a wake he keeps: no real mornings yet, or no more than [EARLY_SLACK_MINUTES] before them. */
+    fun keeps(time: LocalTime, usual: LocalTime?): Boolean = usual == null || !time.isBefore(usual.minusMinutes(EARLY_SLACK_MINUTES))
+
+    /** A commitment starting this late does not set the morning's wake. */
+    private val LATEST_SETTING_START: LocalTime = LocalTime.of(13, 0)
 
     fun wakeTime(
         routine: Routine,
@@ -666,7 +711,7 @@ object RoutinePlanner {
         val wake = wakeTime(routine, slots, day, zone, alarm, usual) ?: return null
         if (alarm != null) return "your alarm"
         val gymStart = routine.gymStart
-        if (gymStart != null && day.dayOfWeek in routine.gymDays && gymWindow(routine, slots, day, zone)?.first == gymStart && wake == maxOf(gymStart.minusMinutes(20), LocalTime.of(5, 0))) {
+        if (gymStart != null && day.dayOfWeek in routine.gymDays && gymWindow(routine, slots, day, zone, usual)?.first == gymStart && wake == maxOf(gymStart.minusMinutes(20), LocalTime.of(5, 0))) {
             return "the %02d:%02d gym".format(gymStart.hour, gymStart.minute)
         }
         classes(routine.withWeekly(slots), day, zone).firstOrNull()?.let { c ->
@@ -693,7 +738,7 @@ object RoutinePlanner {
     /** His own wake alarms by day — the earliest morning one each day (a 14:00 "wake up" is a nap, not a morning). */
     fun wakeAlarms(reminders: List<ReminderEventEntity>, zone: ZoneId): Map<LocalDate, LocalTime> =
         reminders
-            .filter { it.kind == "reminder" && WAKE_WORDS.containsMatchIn(it.title) }
+            .filter { (it.kind == "reminder" || it.kind == "clock") && WAKE_WORDS.containsMatchIn(it.title) }
             .map { java.time.Instant.ofEpochMilli(it.fireAt).atZone(zone) }
             .filter { it.toLocalTime() in LocalTime.of(3, 0)..LocalTime.of(12, 0) }
             .groupBy({ it.toLocalDate() }, { it.toLocalTime() })
@@ -704,6 +749,8 @@ object RoutinePlanner {
         slots: List<CachedSlot>,
         day: LocalDate,
         zone: ZoneId,
+        /** When he really gets up: a stated gym hour he would have to rise well before it for moves after it. */
+        usual: LocalTime? = null,
     ): Pair<LocalTime, LocalTime>? {
         if (!routine.enabled || day.dayOfWeek !in routine.gymDays) return null
         if (routine.dayRules[day.dayOfWeek]?.noGym == true) return null
@@ -712,7 +759,10 @@ object RoutinePlanner {
         val open = routine.gymOpen[day.dayOfWeek]
         // A day with no class trains when he usually does; a class day keeps the plan around the class.
         val freeDay = classes(routine.withWeekly(slots), day, zone).isEmpty()
-        val wanted = if (freeDay) routine.gymLearned ?: routine.gymStart else routine.gymStart
+        val stated = if (freeDay) routine.gymLearned ?: routine.gymStart else routine.gymStart
+        // An hour he never rises for (2026-10-28: a 06:00 gym every weekday, a 05:40 alarm he has never kept): half an
+        // hour after his real morning instead.
+        val wanted = stated?.let { if (keeps(it.minusMinutes(20), usual) || usual == null) it else usual.plusMinutes(30) }
         val start = wanted?.let { s -> if (open != null && s < open.first) open.first else s } ?: return null
         val minutes = routine.gymMinutes ?: return null
         val early = start to start.plusMinutes(minutes.toLong())
@@ -829,8 +879,11 @@ object RoutinePlanner {
     /** The latest a night is planned to start when he has not set one: his rule is wake minus six hours (02:00 for an 08:00 alarm), but past 03:00 nobody is "going to bed". */
     val LATEST_BED: LocalTime = LocalTime.of(3, 0)
 
-    /** The minimum sleep to defend under any bedtime: six hours (Brian, 2026-09-30). */
-    const val MIN_SLEEP_MINUTES = 6 * 60L
+    /**
+     * The minimum sleep to defend under any bedtime: seven hours (2026-10-19, Brian: "am 21 is 6 hours a day enough …
+     * use healthy stuff"; the National Sleep Foundation's range for 18–25 is 7–9 h). Was six (2026-09-30).
+     */
+    const val MIN_SLEEP_MINUTES = 7 * 60L
 
     /**
      * Still up past bedtime: the morning moves (2026-10-08, Brian at 02:00: "we said minimal is 6 hours
@@ -928,6 +981,21 @@ object RoutinePlanner {
         java.time.Duration.between(bed, wake).toMinutes().let { if (it <= 0) it + 24 * 60 else it }
 
     /**
+     * His weekly block, posted in a chat as this week's event (2026-10-14: Rotaract, Wed 19–21, and the Rotaract
+     * club's "Weekly Fellowship", Wed 19:00 at BSR 302, showed on TODAY as a clash between two things — they are
+     * one). An event on [day] starting within an hour of the block, whose chat or title names the block, is the
+     * block: it carries the room, so the block steps aside.
+     */
+    internal fun postedAs(b: WeeklyBlock, slots: List<CachedSlot>, day: LocalDate): Boolean {
+        val name = Regex("""\b${Regex.escape(b.name)}\b""", RegexOption.IGNORE_CASE)
+        return slots.any { s ->
+            s.id.startsWith("event:") && s.weekday == day.dayOfWeek.value - 1 &&
+                runCatching { kotlin.math.abs(java.time.Duration.between(b.start, LocalTime.parse(s.startTime)).toMinutes()) <= 60 }.getOrDefault(false) &&
+                (name.containsMatchIn(s.courseTitle) || name.containsMatchIn(s.courseCode))
+        }
+    }
+
+    /**
      * The day, laid out around the classes. [focus] names what revision is
      * for ("COSC 451 — CAT 1 in 12 days"); [choreDoneOn] is when each chore
      * was last done, so one due every seven days and done on Thursday is
@@ -956,12 +1024,12 @@ object RoutinePlanner {
 
         val items = mutableListOf<RoutineItem>()
         val busy = classes(routine.withWeekly(slots), day, zone)
-        // His weekly commitments, on their day: fixed, like a class.
-        for (b in routine.weekly.filter { it.day == day.dayOfWeek }) {
+        // His weekly commitments, on their day: fixed, like a class — unless the club posted it as this week's event.
+        for (b in routine.weekly.filter { it.day == day.dayOfWeek && !postedAs(it, slots, day) }) {
             items += RoutineItem(key = "weekly:${b.name}", title = b.name, start = at(b.start), end = at(b.end), place = b.place, note = "every ${b.day.name.lowercase().replaceFirstChar { it.uppercase() }}")
         }
         val wake = wakeTime(routine, slots, day, zone, alarms[day], usualOn(day))
-        val gym = gymWindow(routine, slots, day, zone)
+        val gym = gymWindow(routine, slots, day, zone, usualOn(day))
         val picked = workoutOn(routine, day, gymDoneDates, today)
         val workout = picked?.first
         val carried = picked?.second == true
@@ -996,6 +1064,16 @@ object RoutinePlanner {
                     breakfast = maxOf(first.minusMinutes(30), wake.plusMinutes(15))
                 }
             }
+            // Not inside the gym block (2026-10-27: breakfast at 06:30 sat in the 06:00–07:00 gym): after it, with 15 minutes
+            // to change, unless that runs into the first class — then before it, if there is room after waking.
+            gym?.let { (gs, ge) ->
+                if (breakfast.plusMinutes(20) > gs && breakfast < ge) {
+                    val after = ge.plusMinutes(15)
+                    val before = gs.minusMinutes(30)
+                    val first = busy.firstOrNull()?.start
+                    breakfast = if (first == null || after.plusMinutes(20) <= first) after else if (before >= wake.plusMinutes(15)) before else after
+                }
+            }
             items += RoutineItem(
                 key = "breakfast",
                 title = "Breakfast",
@@ -1026,7 +1104,7 @@ object RoutinePlanner {
         // The assessment itself is busy (two hours from its start), and so is any
         // timed thing that is not a class — an online class, a form closing.
         val sitting =
-            assessments.filter { it.first.toLocalDate() == day }.map { it.first.toLocalTime() to minOf(it.first.toLocalTime().plusHours(2), LocalTime.of(23, 59)) }
+            assessments.filter { it.first.toLocalDate() == day && it.first.toLocalTime() != UNTIMED }.map { it.first.toLocalTime() to minOf(it.first.toLocalTime().plusHours(2), LocalTime.of(23, 59)) }
         val taken =
             listOfNotNull(
                 gym,
@@ -1039,7 +1117,7 @@ object RoutinePlanner {
         // Free time is a plan too (repair notes M2): revision only when there is something to revise for —
         // an assessment in the next three weeks, open coursework, or his own habit of revising.
         val reason = focus != null || revisionAt != null || assessments.any { !it.first.toLocalDate().isBefore(day) && it.first.toLocalDate().isBefore(day.plusDays(22)) }
-        val testToday = assessments.filter { it.first.toLocalDate() == day }.minOfOrNull { it.first.toLocalTime() }
+        val testToday = assessments.filter { it.first.toLocalDate() == day && it.first.toLocalTime() != UNTIMED }.minOfOrNull { it.first.toLocalTime() }
         val revision = if (reason) revisionWindow(routine, slots, day, zone, taken, revisionAt, before = testToday) else null
         revision?.let {
             // What this block is for: the nearest assessment still ahead of it,
