@@ -169,6 +169,18 @@ class SensorStore(private val context: Context) {
         rememberPlace(place, atMillis)
     }
 
+    /** "Not sure" (2026-10-29): forget where he was said or seen to be, so nothing claims a place on old evidence. */
+    suspend fun forgetPlace() {
+        context.sensorStore.edit { p ->
+            p.remove(saidPlaceKey)
+            p.remove(saidPlaceAtKey)
+            p.remove(lastPlaceKey)
+            p.remove(lastPlaceAtKey)
+            p.remove(pendingPlaceKey)
+            p.remove(pendingPlaceAtKey)
+        }
+    }
+
     private val pendingPlaceKey = stringPreferencesKey("pending_place")
     private val pendingPlaceAtKey = longPreferencesKey("pending_place_at")
 

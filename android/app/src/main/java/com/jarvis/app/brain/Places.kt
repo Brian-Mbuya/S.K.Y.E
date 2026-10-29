@@ -234,6 +234,9 @@ object PlaceResolver {
     /** How long his own word about where he is outranks the phone's guess (2026-09-28: "I arrive late sometimes"). */
     const val SAID_HOLD_MINUTES = 90L
 
+    /** How long home stands once its own network is gone and nothing sharper says where he is. */
+    const val OFF_NETWORK_MINUTES = 15L
+
     /** Networks that stay inside their walls: a home's. A campus or a café's reaches the places around it. */
     val PRIVATE_NETWORKS = setOf("HOME", "HOSTEL")
 
@@ -293,14 +296,20 @@ object PlaceResolver {
         val age = now - at
         // A sharp fix in none of his places: he has left the last one.
         if (sharp) return null
+        // Home known by its own network (2026-10-29, 17:07: Skye said "home" with him across town on mobile data):
+        // on another network he has left; off any network it is believed only briefly.
+        val ownNet = place.uppercase() in PRIVATE_NETWORKS && wifiPlaces.values.any { it.equals(place, ignoreCase = true) }
+        if (ownNet && wifi != null) return null
         if (fresh && fix!!.accuracyM > SPOT_ACCURACY_M) {
-            // A rough fix: keep the last place while its circle still covers it.
+            // A rough fix: keep the last place while its circle still covers it. With no spot to check it against,
+            // a rough fix says nothing, so the place lasts only as long as plain history.
             val anchor = spots.filter { it.place.equals(place, ignoreCase = true) }
             val covers = anchor.isEmpty() || anchor.any { Geo.distanceM(fix.lat, fix.lon, it.lat, it.lon) <= fix.accuracyM + it.radiusM }
             if (!covers) return null
-            return if (age <= ROUGH_HOLD_MINUTES * 60_000L) ResolvedPlace(place, "history", at) else null
+            val hold = when { ownNet -> OFF_NETWORK_MINUTES; anchor.isEmpty() -> HISTORY_MINUTES; else -> ROUGH_HOLD_MINUTES }
+            return if (age <= hold * 60_000L) ResolvedPlace(place, "history", at) else null
         }
-        if (age <= HISTORY_MINUTES * 60_000L) return ResolvedPlace(place, "history", at)
+        if (age <= (if (ownNet) OFF_NETWORK_MINUTES else HISTORY_MINUTES) * 60_000L) return ResolvedPlace(place, "history", at)
         return null
     }
 
