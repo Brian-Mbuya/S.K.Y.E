@@ -407,7 +407,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val studiedToday = studyToday.filter { it.kind == SessionKind.STUDY }.sumOf { (((it.end ?: nowMs) - it.start) / 60_000L).coerceAtLeast(0) }
         val revisionLength = plannedToday.firstOrNull { it.key == Recurring.KEY_REVISION }?.let { r -> r.end?.let { java.time.Duration.between(r.start, it).toMinutes() } } ?: 0L
         val studiedEnough = revisionLength > 0 && studiedToday >= minOf(revisionLength * 3 / 4, 90L)
-        val gymDone = setOfNotNull("gym".takeIf { today in inputs.gymDoneDates })
+        // A workout under way is not a gym done: one step ticked must not take the block (and its card) off the day (2026-10-30).
+        val gymOpen = inputs.session?.let { it.startedAt != null && it.endedAt == null } == true
+        val gymDone = setOfNotNull("gym".takeIf { today in inputs.gymDoneDates && !gymOpen })
         val doneKeys = choreDoneKeys + gymDone + setOfNotNull(Recurring.KEY_REVISION.takeIf { revision?.seen != null || studiedEnough })
         // Still up inside the night: the sleep block starts now and says what is left of it (2026-10-09).
         val routineToday = RoutinePlanner.sleepNow(AdaptivePlan.replan(plannedToday, classesToday, now, doneKeys, dayEnd, occupied).first, now, awake)
