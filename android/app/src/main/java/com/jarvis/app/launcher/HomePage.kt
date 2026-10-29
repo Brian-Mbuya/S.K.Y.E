@@ -103,6 +103,8 @@ fun HomePage(
     /** A critical recommendation on HOME (spec §8): its action, or snooze / not useful. */
     onRecAct: (com.jarvis.app.brain.Recommendation, InterventionAction) -> Unit = { _, _ -> },
     onRecHide: (com.jarvis.app.brain.Recommendation, Boolean) -> Unit = { _, _ -> },
+    /** Fix on a watchdog finding: heal it, or for the Dell's link, find out why and say so. */
+    onFix: (com.jarvis.app.ui.SystemItem) -> Unit = {},
     /** Undo on a class that is off today (roadmap M2): its change id and its name. */
     onUndo: (Long, String) -> Unit = { _, _ -> },
     /** The brief's sheet: opened by itself (false), or "Got it" (true). */
@@ -137,7 +139,8 @@ fun HomePage(
                     }
                 }
             }
-            NeedsYou(state, waiting, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onBrief, onKeepTask, onNotTask, onRecAct, onRecHide)
+            NeedsYou(state, waiting, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onBrief, onKeepTask, onNotTask, onRecAct, onRecHide, onFix)
+            NewsLine(state.news)
             Spacer(Modifier.weight(1f))
         }
         ForNow(suggestions, actions)
@@ -303,9 +306,10 @@ private fun NeedsYou(
     onNotTask: (com.jarvis.app.ui.Row) -> Unit,
     onRecAct: (com.jarvis.app.brain.Recommendation, InterventionAction) -> Unit,
     onRecHide: (com.jarvis.app.brain.Recommendation, Boolean) -> Unit,
+    onFix: (com.jarvis.app.ui.SystemItem) -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val entries = recEntries(state, onRecAct, onRecHide) + briefEntry(state, onBrief) + needEntries(state, waiting, context, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onKeepTask, onNotTask)
+    val entries = recEntries(state, onRecAct, onRecHide) + briefEntry(state, onBrief) + needEntries(state, waiting, context, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onKeepTask, onNotTask, onFix)
     var open by remember { mutableStateOf<String?>(null) }
     var all by remember { mutableStateOf(false) }
     // The brief pops up by itself, once (2026-10-22: "find a way to show it like the need you pop up").
@@ -410,6 +414,7 @@ private fun needEntries(
     onPersonDone: (com.jarvis.app.ui.Person) -> Unit,
     onKeepTask: (com.jarvis.app.ui.Row) -> Unit,
     onNotTask: (com.jarvis.app.ui.Row) -> Unit,
+    onFix: (com.jarvis.app.ui.SystemItem) -> Unit,
 ): List<com.jarvis.app.ui.NeedEntry> {
     val items = com.jarvis.app.ui.NeedsYouItem
     val out = mutableListOf<com.jarvis.app.ui.NeedEntry>()
@@ -465,7 +470,8 @@ private fun needEntries(
         out +=
             com.jarvis.app.ui.NeedEntry(
                 items.of("sys:${item.key}", com.jarvis.app.ui.NeedsYouItem.Kind.SYSTEM, item.title, item.detail, actions = listOf(com.jarvis.app.ui.NeedAction("fix", if (opens != null) "Open" else "Fix", primary = true)), source = "SKYE · SETUP"),
-                onAction = { if (opens != null) runCatching { context.startActivity(opens) } else onOpenSettings() },
+                // A watchdog finding is healed here, not sent to settings (2026-10-29): the Dell's link is diagnosed on the spot.
+                onAction = { if (item.key.startsWith("health:") || item.key in FIXED_HERE) onFix(item) else if (opens != null) runCatching { context.startActivity(opens) } else onOpenSettings() },
             )
     }
     state.suggestions.firstOrNull()?.let { s ->
@@ -551,3 +557,30 @@ private fun ForNow(apps: List<AppEntry>, actions: AppActions) {
         }
     }
 }
+
+/**
+ * The morning's news on HOME (2026-10-29, Brian: "am I supposed to remember to open notifications everyday to see the
+ * news"): one quiet line, the first headline and how many more; a tap opens all of them with their sources. The
+ * notification stays as it was.
+ */
+@Composable
+private fun NewsLine(news: List<com.jarvis.app.ai.NewsBrief.Line>) {
+    if (news.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 44.dp).clickable { open = true }, verticalAlignment = Alignment.CenterVertically) {
+        Text("NEWS", style = Hud.label(10.sp, Hud.Faint), modifier = Modifier.width(52.dp))
+        Text(news.first().title, style = Hud.words(14.sp, Hud.Text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (news.size > 1) Text("  +${news.size - 1} ›", style = Hud.mono(11.sp, Hud.Faint))
+    }
+    if (open) {
+        val e =
+            com.jarvis.app.ui.NeedEntry(
+                com.jarvis.app.ui.NeedsYouItem.of("news", com.jarvis.app.ui.NeedsYouItem.Kind.SYSTEM, "Today's news", "${news.size} headlines", body = news.joinToString("\n\n") { l -> l.title + listOfNotNull(l.source.takeIf { it.isNotBlank() }, l.topic?.let { "your chats talk about $it" }).joinToString(" · ", prefix = "\n") }, actions = listOf(com.jarvis.app.ui.NeedAction("ok", "Got it", primary = true)), source = "SKYE · NEWS"),
+                onAction = { open = false },
+            )
+        com.jarvis.app.ui.NeedsYouSheet(e) { open = false }
+    }
+}
+
+/** Setup items HOME grants on the spot (Android's own permission prompt) instead of sending him to settings. */
+internal val FIXED_HERE = setOf("calendar", "steps", "messages", "battery", "location")

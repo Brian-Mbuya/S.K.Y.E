@@ -308,11 +308,36 @@ object MessageIntake {
             planning.withLock {
                 val heard = runCatching { app.container.messages.byId(id) }.getOrNull() ?: return@withLock
                 runCatching { com.jarvis.app.ai.ChatPlans.onLine(app, heard) }.onFailure { Log.w(TAG, "plan reading failed: ${it.javaClass.simpleName}") }
+                runCatching { askToTask(app, heard) }.onFailure { Log.w(TAG, "ask reading failed: ${it.javaClass.simpleName}") }
             }
         }
     }
 
     private val planning = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * Something asked of him with a day ([ChatAsks], 2026-10-29: Angie's "be ready kukuwa na hio doh by kesho" made nothing):
+     * a task once, due that day at 09:00, keeping the line it came from. Direct chats only, never his own lines.
+     */
+    internal suspend fun askToTask(app: JarvisApp, heard: com.jarvis.app.data.local.HeardMessage) {
+        if (heard.group || heard.sender == MINE) return
+        val zone = java.time.ZoneId.systemDefault()
+        val said = java.time.Instant.ofEpochMilli(heard.at).atZone(zone).toLocalDate()
+        val who = MessageReader.shortName(heard.convoTitle).ifBlank { heard.sender ?: heard.convoTitle }
+        val ask = ChatAsks.read(heard.text, who, said) ?: return
+        val c = app.container
+        val pending = runCatching { c.database.taskDao().pending().map { it.title } }.getOrDefault(emptyList()) + runCatching { c.outbox.queuedTaskTitles() }.getOrDefault(emptyList())
+        if (pending.any { it.equals(ask.title, ignoreCase = true) }) return
+        val due = ask.due.atTime(9, 0).atZone(zone)
+        val label = "for $who · " + due.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH))
+        val queued =
+            kotlinx.coroutines.withContext(com.jarvis.app.notifications.TaskOrigin(com.jarvis.app.notifications.Source(heard.convoTitle, heard.sender, heard.at, heard.text.take(400)))) {
+                c.outbox.queueTask(ask.title, label, due.toOffsetDateTime().toString())
+            }
+        runCatching { c.database.taskDao().put(listOf(com.jarvis.app.data.local.CachedTask(com.jarvis.app.data.sync.Outbox.localId(queued), ask.title, label, "pending", System.currentTimeMillis()))) }
+        CheckIns.setDue(app, ask.title, due.toInstant().toEpochMilli())
+        EventLog.record(c.database, EventType.TASK_CREATED, null, mapOf("title" to ask.title, "from" to "chat ask", "with" to who, "due" to ask.due.toString()))
+    }
 
     /**
      * A line he sent himself, as the chat app showed it (his reply from the notification, or from the chat — 2026-10-27,

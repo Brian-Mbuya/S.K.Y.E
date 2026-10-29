@@ -48,7 +48,7 @@ object MoneyInsights {
         val reversed = Money.reversedCodes(rows)
         val oneOff = budgets.dailyKes * Money.ONE_OFF_MULTIPLE
         val recent = rows.filter { it.at >= from }
-        val spend = recent.filter { Money.isSpend(it) && it.code !in reversed && it.amountKes < oneOff }
+        val spend = recent.filter { Money.isSpend(it, rows) && it.code !in reversed && it.amountKes < oneOff }
         if (spend.isEmpty()) return null
         fun dateOf(r: LedgerRow): LocalDate = Instant.ofEpochMilli(r.at).atZone(zone).toLocalDate()
         fun hourOf(r: LedgerRow): Int = Instant.ofEpochMilli(r.at).atZone(zone).hour

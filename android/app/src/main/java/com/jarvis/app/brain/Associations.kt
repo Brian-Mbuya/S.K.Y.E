@@ -93,7 +93,7 @@ object Associations {
         fun day(row: LedgerRow) = Instant.ofEpochMilli(row.at).atZone(zone).toLocalDate()
         val reversed = Money.reversedCodes(ledger)
         val spent =
-            ledger.filter { Money.isSpend(it) && it.code !in reversed && (oneOffAbove == null || it.amountKes < oneOffAbove) }
+            ledger.filter { Money.isSpend(it, ledger) && it.code !in reversed && (oneOffAbove == null || it.amountKes < oneOffAbove) }
                 .groupBy { day(it) }
                 .mapValues { (_, rows) -> rows.sumOf { it.amountKes } }
         val measured = ledger.map { day(it) }.filter { it.isBefore(today) }.toSortedSet()

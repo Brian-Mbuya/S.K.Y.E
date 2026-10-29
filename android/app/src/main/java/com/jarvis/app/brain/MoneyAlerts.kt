@@ -31,7 +31,7 @@ object MoneyAlerts {
     fun bigSpend(ledger: List<LedgerRow>, now: ZonedDateTime, budgets: Budgets, today: MoneySummary?): Intervention? {
         val nowMs = now.toInstant().toEpochMilli()
         val reversed = Money.reversedCodes(ledger)
-        val spends = ledger.filter { Money.isSpend(it) && it.code !in reversed }
+        val spends = ledger.filter { Money.isSpend(it, ledger) && it.code !in reversed }
         val usual = spends.filter { it.at < nowMs - FRESH_MS && it.at >= nowMs - 30L * 86_400_000L }.map { it.amountKes }.sorted()
         val usualOne = usual.takeIf { it.size >= 10 }?.let { it[it.size / 2] }
         val bar = maxOf(budgets.dailyKes, (usualOne ?: 0.0) * OUTLIER)
