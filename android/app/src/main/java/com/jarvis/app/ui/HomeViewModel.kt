@@ -96,6 +96,8 @@ data class Row(
     val rid: String? = null,
     /** Where it stands (step 4, Brian's spec §5): confirmed, predicted, unconfirmed, done, cancelled. */
     val status: com.jarvis.app.ui.CommitStatus? = null,
+    /** A task's checklist (Checklists, by title): the steps its card ticks and adds to (Tasks redesign, 2026-10-29). */
+    val steps: List<com.jarvis.app.capture.Checklists.Item> = emptyList(),
 )
 
 /** WEEK's classes (the redesign, 2026-10-14): a day of them, and each class with how often he made that unit. */
@@ -1094,8 +1096,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         // Coursework has its own section; the rest of his tasks close the day.
         for (t in ctx.tasks.filterNot { com.jarvis.app.brain.CourseworkBook.isCoursework(it.title) }) {
             // "2/3" when it has a checklist.
-            val ticks = com.jarvis.app.capture.Checklists.progress(com.jarvis.app.capture.Checklists.of(container.appContext, t.title))
-            rows += Row(id = t.id, time = "", title = t.title, meta = listOfNotNull(t.detail?.takeIf { it.isNotBlank() }, ticks?.let { "$it ticked" }).joinToString(" · "), pill = "", fixed = false, at = null, taskId = t.id, where = com.jarvis.app.brain.TaskWhere.of(container.appContext, t.id, t.title, t.detail).tag)
+            val items = com.jarvis.app.capture.Checklists.of(container.appContext, t.title)
+            val ticks = com.jarvis.app.capture.Checklists.progress(items)
+            rows += Row(id = t.id, time = "", title = t.title, meta = listOfNotNull(t.detail?.takeIf { it.isNotBlank() }, ticks?.let { "$it ticked" }).joinToString(" · "), pill = "", fixed = false, at = null, taskId = t.id, where = com.jarvis.app.brain.TaskWhere.of(container.appContext, t.id, t.title, t.detail).tag, steps = items)
         }
         // Errands: open today, or waiting for a place — ticked like a task (2026-09-28).
         for (e in com.jarvis.app.brain.Errands.onToday(errands, ctx.now)) {
