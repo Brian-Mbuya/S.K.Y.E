@@ -15,6 +15,11 @@ structured tasks, the workout first. No new task system.
   itself while the gym is live. Done and Edit open the gym's own sheet (the gym row is a fixed block, not a task).
 - Colour tokens in `ui/Hud.kt` (bg #050505, orange #FF791A, text #F2EEE8, muted #96918B, lavender #B69AFF).
 
+## Found on the phone and fixed
+Ticking one gym step before the gym had started took the whole gym block (and its card) off the day: any ticked
+exercise counted the day's gym as done. `ContextEngine` now counts a session that has started but not ended as under way,
+not done. Checked on the phone (0.2.local.558): tick → the card stays at 1/5; untick → 0/5.
+
 ## Storage, offline, restarts
 Nothing new is stored. Steps are the existing Checklists file, keyed by title; tomorrow and skip are the existing task
 edit and skip. All of it is local.
