@@ -116,14 +116,22 @@ object Briefing {
 
     private fun now(ctx: JarvisContext): String {
         val parts = mutableListOf("Now: ${ctx.now.format(DAY)}, ${ctx.now.format(HM)}.")
-        ctx.place?.let { parts += "He is at ${it.lowercase().replace('_', ' ')}." }
+        // Spoken to him, and never a place it cannot stand behind (2026-10-29, 17:07: "He is at home … reads him as
+        // travelling … no gym here" while he was across town). On the move, only a place confirmed in the last ten
+        // minutes is said; otherwise it says it is not sure.
         val a = ctx.assessment
-        parts += "Skye reads him as ${a.activity.value.name.lowercase().replace('_', ' ')}, ${a.availability.value.name.lowercase().replace('_', ' ')}."
+        val moving = a.activity.value == com.jarvis.app.brain.Activity.TRAVELLING
+        val fresh = ctx.placeAt?.let { ctx.now.toInstant().toEpochMilli() - it <= 10 * 60_000L } == true
+        val place = ctx.place?.takeIf { !moving || fresh }
+        parts += place?.let { "You're at ${it.lowercase().replace('_', ' ')}." } ?: if (moving) "Not sure where you are: you seem to be on the move." else "Not sure where you are right now."
+        parts += "Skye reads you as ${a.activity.value.name.lowercase().replace('_', ' ')}, ${a.availability.value.name.lowercase().replace('_', ' ')}."
         ctx.situation?.occupiedBy?.let { parts += "Right now: $it." }
         // What being there means, as a person would put it (2026-10-11, World): "At church: most likely
         // in the Sunday service; the phone keeps quiet; lunch usually follows."
-        ctx.situation?.let { s -> com.jarvis.app.brain.World.read(s)?.let { parts += it.line } }
-        ctx.situation?.placeKind?.let { k -> PlaceCapabilitiesLine.of(k)?.let { parts += it } }
+        if (place != null) {
+            ctx.situation?.let { s -> com.jarvis.app.brain.World.read(s)?.let { parts += it.line } }
+            ctx.situation?.placeKind?.let { k -> PlaceCapabilitiesLine.of(k)?.let { parts += it } }
+        }
         ctx.battery?.let { parts += "Phone battery ${it.pct}%${if (it.charging) ", charging" else ""}." }
         ctx.screenOnMinutes?.let { parts += "Screen on $it min today." }
         // The world beyond his day, when it touches it (2026-10-12): "should I go to class tomorrow?" reads the strike.

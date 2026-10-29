@@ -1674,6 +1674,21 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         _state.value = _state.value.copy(askWhere = false)
     }
 
+    /**
+     * "Not sure" on HOME's place or on "Are you at …?" (2026-10-29): Skye drops the place it was going by, says so,
+     * and asks again later; a network or a sharp fix brings it back.
+     */
+    fun notSureWhere() {
+        com.jarvis.app.brain.RecFeedback.snooze(container.appContext, "ask-where", System.currentTimeMillis())
+        _state.value = _state.value.copy(askWhere = false, toast = "Okay. Skye won't assume where you are until it knows.")
+        viewModelScope.launch {
+            runCatching { container.sensors.forgetPlace() }
+            EventLog.record(container.database, EventType.PLACE_CHANGED, "UNKNOWN", mapOf("via" to "not sure"), at = System.currentTimeMillis())
+            SensorWorker.enqueue(container.appContext)
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
     fun saveHere() {
         viewModelScope.launch {
             val context = container.appContext

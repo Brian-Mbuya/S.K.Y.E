@@ -107,6 +107,7 @@ fun HomePage(
     onFix: (com.jarvis.app.ui.SystemItem) -> Unit = {},
     /** Undo on a class that is off today (roadmap M2): its change id and its name. */
     onUndo: (Long, String) -> Unit = { _, _ -> },
+    onNotSure: () -> Unit = {},
     /** The brief's sheet: opened by itself (false), or "Got it" (true). */
     onBrief: (id: String, read: Boolean) -> Unit = { _, _ -> },
 ) {
@@ -127,7 +128,7 @@ fun HomePage(
                     ),
                 contentAlignment = Alignment.Center,
             ) { NowRing(state) }
-            Answers(state, onAnswer)
+            Answers(state, onAnswer, onNotSure)
             Cancelled(state, onUndo)
             if (state.thenAt.isNotBlank()) {
                 Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -273,11 +274,18 @@ private fun Cancelled(state: HomeUiState, onUndo: (Long, String) -> Unit) {
 
 /** Under the ring: where he is when that matters, and the thing's answers (I'm going / Skip). */
 @Composable
-private fun Answers(state: HomeUiState, onAnswer: (InterventionAction) -> Unit) {
+private fun Answers(state: HomeUiState, onAnswer: (InterventionAction) -> Unit, onNotSure: () -> Unit) {
     val next = state.nextUp ?: return
     if (next.actions.isEmpty()) return
+    // "Not sure" (2026-10-29) sits with the place, on its own line, so three answers fit a phone's width: he can say the
+    // place is wrong or unknown, and Skye stops going by it.
+    if (state.body.place.isNotBlank()) {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+            Text("You're at ${state.body.place}", style = Hud.words(13.sp, Hud.Amber), maxLines = 1)
+            HudPill("Not sure", Hud.Muted) { onNotSure() }
+        }
+    }
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-        if (state.body.place.isNotBlank()) Text("You're at ${state.body.place}", style = Hud.words(13.sp, Hud.Amber), maxLines = 1)
         next.actions.take(2).forEach { a -> HudPill(a.label, Hud.Text.copy(alpha = 0.9f)) { onAnswer(a) } }
     }
 }
@@ -448,7 +456,7 @@ private fun needEntries(
         val here = state.hereLabel
         out +=
             com.jarvis.app.ui.NeedEntry(
-                items.of("where", com.jarvis.app.ui.NeedsYouItem.Kind.QUESTION, if (here.isNotBlank()) "Are you at $here?" else "Where are you?", "You've been here over an hour. Saved once, Skye knows it next time.", actions = listOfNotNull(com.jarvis.app.ui.NeedAction("later", "Not now"), com.jarvis.app.ui.NeedAction("save", "Yes, save it", primary = true).takeIf { here.isNotBlank() }), priority = 2, source = "SKYE ASKS"),
+                items.of("where", com.jarvis.app.ui.NeedsYouItem.Kind.QUESTION, if (here.isNotBlank()) "Are you at $here?" else "Where are you?", "You've been here over an hour. Saved once, Skye knows it next time.", actions = listOfNotNull(com.jarvis.app.ui.NeedAction("later", "Not now"), com.jarvis.app.ui.NeedAction("notsure", "Not sure"), com.jarvis.app.ui.NeedAction("save", "Yes, save it", primary = true).takeIf { here.isNotBlank() }), priority = 2, source = "SKYE ASKS"),
                 onAction = { id -> onFix(com.jarvis.app.ui.SystemItem(if (id == "save") "where:save" else "where:later", "", "")) },
             )
     }

@@ -483,12 +483,14 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                             when {
                                 item.key == "where:save" -> homeVm.saveHere()
                                 item.key == "where:later" -> homeVm.laterWhere()
+                                item.key == "where:notsure" -> homeVm.notSureWhere()
                                 item.key == "health:SYNC" || item.key == "health:TAILSCALE" -> homeVm.fixDell()
                                 item.key.startsWith("health:") -> homeVm.heal()
                                 else -> fixSetup(item.key)
                             }
                         },
                         onUndo = { id, title -> homeVm.undoChange(id, title) },
+                        onNotSure = { homeVm.notSureWhere() },
                         onBrief = { id, read -> if (read) homeVm.briefRead(id) else homeVm.briefPopped(id) },
                         onOpenSettings = onOpenSettings,
                         onSpeak = {
