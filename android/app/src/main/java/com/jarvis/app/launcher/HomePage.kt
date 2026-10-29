@@ -393,6 +393,7 @@ private fun briefEntry(state: HomeUiState, onBrief: (String, Boolean) -> Unit): 
         com.jarvis.app.ui.NeedEntry(
             com.jarvis.app.ui.NeedsYouItem.of("brief:${b.id}", com.jarvis.app.ui.NeedsYouItem.Kind.SYSTEM, b.title, first, body = b.text, actions = listOf(com.jarvis.app.ui.NeedAction("read", "Got it", primary = true)), priority = 3, source = "SKYE · BRIEF · $by"),
             onAction = { onBrief(b.id, true) },
+            extra = { _ -> FullBrief(state) },
         ),
     )
 }
@@ -584,3 +585,28 @@ private fun NewsLine(news: List<com.jarvis.app.ai.NewsBrief.Line>) {
 
 /** Setup items HOME grants on the spot (Android's own permission prompt) instead of sending him to settings. */
 internal val FIXED_HERE = setOf("calendar", "steps", "messages", "battery", "location")
+
+/**
+ * The full brief (Brian's spec §4, step 8): after the brief's own words, one thing Skye recommends (its why, evidence and how
+ * sure), then the news for him with its source. Empty sections are left out; a headline never changes a commitment.
+ */
+@Composable
+private fun FullBrief(state: HomeUiState) {
+    val rec = (state.recs?.home.orEmpty() + state.recs?.tabs?.values?.flatten().orEmpty()).maxByOrNull { it.score }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        rec?.let { r ->
+            Text("SKYE RECOMMENDS", style = Hud.label(10.sp, Hud.Orange), modifier = Modifier.padding(top = 10.dp))
+            Text(r.title, style = Hud.words(16.sp, Hud.Text, FontWeight.SemiBold))
+            if (r.why.isNotBlank()) Text(r.why, style = Hud.words(14.sp, Hud.Muted))
+            Text((r.evidence + r.certainty.name).joinToString(" · "), style = Hud.mono(10.sp, Hud.Faint))
+        }
+        if (state.news.isNotEmpty()) {
+            Text("FOR YOU · NEWS", style = Hud.label(10.sp, Hud.Orange), modifier = Modifier.padding(top = 10.dp))
+            state.news.take(5).forEach { l ->
+                Text(l.title, style = Hud.words(14.sp, Hud.Text))
+                val at = if (l.at > 0) java.time.Instant.ofEpochMilli(l.at).atZone(java.time.ZoneId.systemDefault()).let { "%02d:%02d".format(it.hour, it.minute) } else null
+                Text(listOfNotNull(l.source.takeIf { it.isNotBlank() }, at, l.topic?.let { "your chats talk about $it" }).joinToString(" · "), style = Hud.mono(10.sp, Hud.Faint))
+            }
+        }
+    }
+}
