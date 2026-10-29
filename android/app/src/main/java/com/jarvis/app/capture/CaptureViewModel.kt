@@ -21,6 +21,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -49,11 +52,23 @@ data class CaptureUiState(
  */
 class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(CaptureUiState())
+
+    /** How long a confirmation line stays above the bar. */
+    private val SAVED_SHOWN_MS = 6_000L
     val state: StateFlow<CaptureUiState> = _state
     private var units: Map<String, String> = emptyMap() // code -> course id
     private val zone: ZoneId = ZoneId.systemDefault()
 
     init {
+        // "Noted — you're at the gym" and every other confirmation goes after a few seconds (2026-10-29, Brian: "that
+        // notification never goes away"); a newer line restarts the wait, typing clears it at once.
+        viewModelScope.launch {
+            _state.map { it.saved }.distinctUntilChanged().collectLatest { said ->
+                if (said == null) return@collectLatest
+                kotlinx.coroutines.delay(SAVED_SHOWN_MS)
+                if (_state.value.saved == said) _state.value = _state.value.copy(saved = null)
+            }
+        }
         viewModelScope.launch {
             units =
                 runCatching { container.database.academicDao().courses() }

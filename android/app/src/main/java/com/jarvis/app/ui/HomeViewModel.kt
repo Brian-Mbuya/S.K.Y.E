@@ -659,7 +659,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             resting = ctx.restingPulse?.let { "sitting ~$it" }.orEmpty(),
             watchSeen = ctx.watch.lastSeenAt?.takeIf { !container.watch.linked }?.let { "seen " + java.time.Instant.ofEpochMilli(it).atZone(ctx.now.zone).format(clock) }.orEmpty(),
             temp = weather?.nowC?.let { "${it.toInt()}°" }.orEmpty(),
-            sky = listOfNotNull(weather?.now, weather?.rainNext3h?.takeIf { it >= 30 }?.let { "rain $it% · 3 h" }).joinToString(" · "),
+            // When, not just how likely (2026-10-29): "rain likely 15:00–17:00, peak 92% at 16:00"; the old 3-hour figure without hours.
+            sky = listOfNotNull(weather?.now, weather?.rainWhen(System.currentTimeMillis(), java.time.ZoneId.systemDefault()) ?: weather?.rainNext3h?.takeIf { it >= 30 }?.let { "rain $it% · 3 h" }).joinToString(" · "),
             skyKind = com.jarvis.app.ai.WeatherBook.kind(weather?.now),
             heartMinutes = hrAt?.let { (nowMs - it) / 60_000L },
             lastPulse = if (pulse == null) before?.let { (at, bpm) -> "Last $bpm bpm · ${ago(at)}" }.orEmpty() else "",
@@ -750,7 +751,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val commitments = Headlines.upcoming(ctx)
         val insight = if (ctx.money == null) null else runCatching { com.jarvis.app.sensors.MoneyInsights.of(container.database.ledgerDao().since(now.toInstant().toEpochMilli() - com.jarvis.app.sensors.MoneyInsights.LOOKBACK_DAYS * 86_400_000L), now, ctx.budgets) }.getOrNull()
         // One status per thing on TODAY and tomorrow, from the resolver WEEK and every surface read (step 4, spec §5).
-        val statuses = runCatching { com.jarvis.app.ui.Resolve.range(ctx, now.toLocalDate(), now.toLocalDate().plusDays(1), eventsToday).associate { it.id to it.status } }.getOrDefault(emptyMap())
+        val statuses = runCatching { com.jarvis.app.ui.Resolve.range(ctx, now.toLocalDate(), now.toLocalDate().plusDays(1), eventsToday).associateBy { it.id } }.getOrDefault(emptyMap())
         val statusRows = runCatching { container.database.syncStateDao().all() }.getOrDefault(emptyList())
         val pending = runCatching { container.outbox.pendingCount() }.getOrDefault(0)
         val wake = RoutinePlanner.wakeTime(ctx.routine, ctx.slots, now.toLocalDate().plusDays(1), now.zone)
@@ -910,7 +911,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                         listOfNotNull(c.venue, c.end?.let { "until ${Headlines.clock(it, now)}" }, c.note).joinToString(" · ")
                     else -> ""
                 }
-        val gym = today && c.key == "gym" && ctx.workout != null
+        // A gym he took from the offers is a gym session too (2026-10-29, at the gym: "where are the stuff am supposed to do").
+        val gym = today && (c.key == "gym" || c.key?.startsWith("pick:gym") == true) && ctx.workout != null
         val lines = if (gym) GymSession.lines(ctx.workout!!, ctx.gymTicks, ctx.gymSkips) else emptyList()
         return Row(
             id = "${c.kind}:${c.key ?: c.title}:${c.start.toEpochSecond()}",
@@ -1062,8 +1064,17 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     /** What is left of today, in order — the gym row with its workout — then every pending task. */
     /** [rows] with each one's status from the resolver, matched by its id. */
-    private fun withStatus(rows: List<Row>, statuses: Map<String, com.jarvis.app.ui.CommitStatus>): List<Row> =
-        rows.map { r -> r.rid?.let { statuses[it] }?.let { r.copy(status = it) } ?: r }
+    private fun withStatus(rows: List<Row>, statuses: Map<String, com.jarvis.app.ui.ResolvedCommitment>): List<Row> =
+        rows.map { r ->
+            val s = r.rid?.let { statuses[it] } ?: return@map r
+            // What the place says replaces "you took this" on a gym block (2026-10-29): "you are at the gym", "you went".
+            val placeSaid = s.why == "you are at the gym" || s.why == "you went"
+            val meta =
+                if (!placeSaid) r.meta
+                else if ("you took this" in r.meta) r.meta.replace("you took this", s.why)
+                else listOf(r.meta, s.why).filter { it.isNotBlank() }.joinToString(" · ")
+            r.copy(status = s.status, meta = meta)
+        }
 
     private fun todayRows(ctx: JarvisContext, commitments: List<Commitment>): List<Row> {
         val day = Headlines.today(commitments, ctx.now)

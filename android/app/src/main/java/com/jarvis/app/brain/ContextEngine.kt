@@ -1007,7 +1007,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val leavingRain = BodySense.rain(now, leaving, next?.code, Links.online(next?.venue.orEmpty()), fresh?.now, weather?.takeIf { nowMs - it.at in 0..3 * 60 * 60_000L }?.rainNext3h)
         leavingRain?.let { notices += it }
         // And rain coming at all, once a part of the day (2026-10-19: "alarm for rain"), unless the leaving one said it.
-        if (leavingRain == null) BodySense.rainAhead(now, awake, fresh?.now, fresh?.rainNext3h)?.let { notices += it }
+        if (leavingRain == null) BodySense.rainAhead(now, awake, fresh?.now, fresh?.rainNext3h, fresh?.rainWhen(nowMs, now.zone))?.let { notices += it }
         BodySense.watchOff(now, ctx.watch.connected, ctx.watch.lastSeenAt, ctx.watch.linkLostAt, awake)?.let { notices += it }
         // A public holiday tomorrow, said the evening before (2026-10-19).
         if (awake) Holidays.eve(now, ctx.calendar)?.let { notices += it }

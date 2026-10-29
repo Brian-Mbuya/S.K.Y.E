@@ -140,6 +140,7 @@ fun HomePage(
                 }
             }
             NeedsYou(state, waiting, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onBrief, onKeepTask, onNotTask, onRecAct, onRecHide, onFix)
+            TodoLine(state) { onJarvis(false) }
             NewsLine(state.news)
             Spacer(Modifier.weight(1f))
         }
@@ -608,5 +609,21 @@ private fun FullBrief(state: HomeUiState) {
                 Text(listOfNotNull(l.source.takeIf { it.isNotBlank() }, at, l.topic?.let { "your chats talk about $it" }).joinToString(" · "), style = Hud.mono(10.sp, Hud.Faint))
             }
         }
+    }
+}
+
+/**
+ * What he has to do, on HOME (2026-10-29, Brian at the gym: "where are the stuff am supposed to do"): one line, how many
+ * open tasks and the first; a tap goes to TASKS, where they all are. Tasks a message made and he has not kept are on
+ * NEEDS YOU already, so they are not counted twice.
+ */
+@Composable
+private fun TodoLine(state: HomeUiState, onOpen: () -> Unit) {
+    val todo = state.today.filter { it.at == null && !it.fixed && !(it.origin != null && (it.taskId ?: it.id) !in state.keptTasks) } + state.coursework
+    if (todo.isEmpty()) return
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 44.dp).clickable { onOpen() }, verticalAlignment = Alignment.CenterVertically) {
+        Text("TO DO", style = Hud.label(10.sp, Hud.Orange), modifier = Modifier.width(52.dp))
+        Text(todo.first().title, style = Hud.words(14.sp, Hud.Text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text("  ${todo.size} ›", style = Hud.mono(11.sp, Hud.Faint))
     }
 }
