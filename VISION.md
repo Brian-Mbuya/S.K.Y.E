@@ -51,23 +51,11 @@ Explore an existing Android base rather than building an OS from scratch:
 - Prototype and validate each integration behind the app's existing permission, policy, and audit boundaries.
 
 
-### AI performance — treat it as a system resource, not a process-priority trick
-
-An AI-focused Android system should make inference faster and more predictable, but assigning more CPU time to Skye cannot create compute, RAM, memory bandwidth, an NPU, or a better hardware driver. Sustained high priority can starve the UI and ordinary apps, drain the battery, and trigger thermal throttling.
-
-Build this in stages:
-
-1. **Measure the current phone first.** Benchmark each existing model and task on the TECNO using the fastest runtime and hardware delegate that the device actually supports. Do not infer GPU/NPU support from a library or manifest declaration alone. Record warm/cold latency, time to first token, throughput, peak RAM, energy per request, temperature/throttling and UI frame pacing.
-2. **Build a phone-side AI workload governor.** Route simple work to deterministic rules; choose models by task and device capability; share/cap model and context caches; coalesce duplicate requests; give interactive work a deadline; defer noncritical work when the phone is hot or low on battery; let reminders, user writes and core UI retain their reliability. The Dell remains optional for deeper background reasoning.
-3. **Only then investigate OS-level integration.** Compare the app-level governor with supported system scheduling, hardware acceleration, vendor drivers and (where actually available) NPU services on a compatible Android base. An app bundled into a system image does not automatically gain every system privilege or hardware capability.
-4. **Keep the OS decision evidence-led.** Compare the same task set before and after changes: p50/p95 latency, answer quality, RAM peak, energy per request and idle, repeated-run thermal stability, UI jank and ANRs. Require sustained benefits over long runs, not one fast benchmark. No ROM/driver work should risk the daily phone before the launcher passes its release and multi-device gates.
-
-The goal is not “give Skye all the CPU.” It is **give the right work the right hardware at the right time, without making the rest of the phone worse**.
 
 **This is research-only until the launcher passes its release gate and multi-device compatibility tests.** No ROM flash, device wipe, or OS build should interrupt the app's progress or risk Brian's daily phone. Whether KI7 is a viable target remains unproven; a device tree or community GSI report is not proof of a stable, fully working ROM.
 
 
-## AI performance strategy — prepare for an AI-focused Android system
+## 4. AI performance strategy — prepare for an AI-focused Android system
 
 The system-level ambition is to make inference fast and predictable, not simply to assign Skye all CPU time. Priority can reduce contention but cannot create compute, RAM, memory bandwidth, an NPU, or a usable driver; sustained high priority can starve Android, reminders, UI rendering and ordinary apps, drain battery, and increase thermal throttling.
 
