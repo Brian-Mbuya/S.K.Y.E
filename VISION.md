@@ -66,6 +66,20 @@ The goal is not “give Skye all the CPU.” It is **give the right work the rig
 
 **This is research-only until the launcher passes its release gate and multi-device compatibility tests.** No ROM flash, device wipe, or OS build should interrupt the app's progress or risk Brian's daily phone. Whether KI7 is a viable target remains unproven; a device tree or community GSI report is not proof of a stable, fully working ROM.
 
-## 4. Decision rule
+
+## AI performance strategy — prepare for an AI-focused Android system
+
+The system-level ambition is to make inference fast and predictable, not simply to assign Skye all CPU time. Priority can reduce contention but cannot create compute, RAM, memory bandwidth, an NPU, or a usable driver; sustained high priority can starve Android, reminders, UI rendering and ordinary apps, drain battery, and increase thermal throttling.
+
+1. **Measure on the existing phone first:** benchmark cold/warm model latency, time to first token, throughput, peak RAM, energy per request, temperature/throttling, UI frame pacing and answer quality. Select only runtimes and GPU/NPU delegates actually supported on that exact device.
+2. **Build an app-level AI workload governor:** route simple cases through deterministic rules, select models by task and device capabilities, cap and reuse model/context caches, deduplicate requests, prioritize deadline-bound interactive tasks, and defer nonessential work on low battery or high thermal load. Reminders, durable user writes and core UI must remain reliable.
+3. **Investigate system services only after evidence:** compare app-level scheduling/acceleration with the compatible Android base and supported device drivers. System-image inclusion does not by itself provide privileged access or hardware capabilities.
+4. **Require measured gains before OS work:** compare the same scenarios before/after using p50/p95 latency, output quality, peak RAM, energy/request and idle, repeated-run thermal stability, UI jank and ANRs. No custom-ROM changes before launcher release and multi-device gates pass.
+
+The goal: give the right work the right hardware at the right time, without making the rest of the phone worse.
+
+Scenario audit and final-week acceptance criteria: [docs/SKYE_FINAL_TOUCH_AUDIT_2026-10-29.md](docs/SKYE_FINAL_TOUCH_AUDIT_2026-10-29.md).
+
+## 5. Decision rule
 
 When choosing the next task, prefer work that improves trust, cross-feature consistency, latency, offline reliability, safety, or test coverage. Do not add more visible features while an existing feature can silently lose data, misread a commitment, fire the wrong reminder, or report a failed action as successful.
