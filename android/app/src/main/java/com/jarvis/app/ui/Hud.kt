@@ -48,9 +48,9 @@ import kotlin.math.sin
  * page, chamfered cards, mono labels, pill buttons. Signal orange only for now, next, needs action and early starts.
  */
 object Hud {
-    val Ground = Color(0xFF000000)
-    val Text = Color(0xFFF2EDE6)
-    val Muted = Color(0xFFA89F95)
+    val Ground = Color(0xFF050505)
+    val Text = Color(0xFFF2EEE8)
+    val Muted = Color(0xFF96918B)
     val Faint = Color(0xFF8F867C)
     val Disabled = Color(0xFF6E655C)
 
@@ -65,7 +65,7 @@ object Hud {
 
     /** The handle above the dock: the only hint that up opens every app (redesign v2). */
     val Handle = Color(0xFF4A3A2A)
-    val Orange = Color(0xFFFF7A1A)
+    val Orange = Color(0xFFFF791A)
     /** Bad news only: [Red] for bars, [RedText] for words. */
     val Red = Color(0xFFFF5A4A)
     val RedText = Color(0xFFFF7A6E)
@@ -77,7 +77,7 @@ object Hud {
     val Teal = Color(0xFF3FD6C6)
     val TealLine = Color(0xFF1E3B38)
     val TealFill = Color(0xFF2A8C82)
-    val Violet = Color(0xFFB49CFF)
+    val Violet = Color(0xFFB69AFF)
     val VioletLine = Color(0xFF33294A)
     val RedLine = Color(0xFF6A2A22)
     val RedCard = Color(0xFF170F0D)
