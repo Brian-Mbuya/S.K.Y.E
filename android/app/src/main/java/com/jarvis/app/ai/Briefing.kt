@@ -132,6 +132,7 @@ object Briefing {
             ctx.situation?.let { s -> com.jarvis.app.brain.World.read(s)?.let { parts += it.line } }
             ctx.situation?.placeKind?.let { k -> PlaceCapabilitiesLine.of(k)?.let { parts += it } }
         }
+        if (ctx.unreadable.isNotEmpty()) parts += "Couldn't read your ${ctx.unreadable.joinToString(", ")} just now: don't say there are none."
         ctx.battery?.let { parts += "Phone battery ${it.pct}%${if (it.charging) ", charging" else ""}." }
         ctx.screenOnMinutes?.let { parts += "Screen on $it min today." }
         // The world beyond his day, when it touches it (2026-10-12): "should I go to class tomorrow?" reads the strike.
