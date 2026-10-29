@@ -264,6 +264,9 @@ data class HomeUiState(
     val courseworkLine: String = "",
     /** What the map calls where he is, while none of his places does ([com.jarvis.app.places.PlaceNamer]): "where are you?"'s first answer. */
     val hereLabel: String = "",
+    /** An hour or more somewhere none of his places is (2026-10-29, Brian: "if it can't get the precise place ask … if you
+     *  are there for like an hour or more"): HOME asks once, naming what the map calls it. */
+    val askWhere: Boolean = false,
     /** What the free time could be used for ([com.jarvis.app.brain.DayOptimizer]), as TODAY rows: "suggested", tap to take. */
     val suggestions: List<Row> = emptyList(),
     /** What Skye asks him now, one at a time (Questions, 2026-10-13: "should be asked by Jarvis"). */
@@ -778,6 +781,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 coursework = withSources(courseworkRows(ctx)),
                 courseworkLine = com.jarvis.app.brain.CourseworkBook.homeLine(ctx.coursework, now.toLocalDateTime()).orEmpty(),
                 hereLabel = if (ctx.place == null) com.jarvis.app.places.PlaceNamer.lastHere(container.appContext).orEmpty() else "",
+                askWhere = ctx.place == null && ctx.fix?.let { it.accuracyM <= 150 } == true && ctx.state != com.jarvis.app.brain.RoutineState.SLEEP_WINDOW &&
+                    (ctx.placeAt?.let { now.toInstant().toEpochMilli() - it >= 60 * 60_000L } ?: false) && !com.jarvis.app.brain.RecFeedback.hidden(container.appContext, now.toInstant().toEpochMilli()).contains("ask-where"),
                 question =
                     runCatching {
                         com.jarvis.app.brain.Questions.next(
@@ -1663,6 +1668,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
      * "Where are you?" → the map's name for here (2026-09-29): saved as his place, under its kind
      * when the map says one, and Jarvis goes by it now — no Maps link, no typing.
      */
+    /** "Not now" on HOME's where-are-you: asked again in three hours. */
+    fun laterWhere() {
+        com.jarvis.app.brain.RecFeedback.snooze(container.appContext, "ask-where", System.currentTimeMillis())
+        _state.value = _state.value.copy(askWhere = false)
+    }
+
     fun saveHere() {
         viewModelScope.launch {
             val context = container.appContext

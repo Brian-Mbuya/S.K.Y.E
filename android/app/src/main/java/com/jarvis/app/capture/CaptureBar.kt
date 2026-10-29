@@ -183,7 +183,7 @@ fun AnswerCard(state: CaptureUiState, onYes: () -> Unit, onClose: () -> Unit) {
             Text("Thinking…", color = JarvisColors.Accent, fontSize = 14.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data)
         } else {
             Text(
-                state.answer.orEmpty(),
+                formatted(state.answer.orEmpty()),
                 color = JarvisColors.Text,
                 fontSize = 15.sp,
                 fontFamily = com.jarvis.app.ui.theme.JarvisType.Words,
@@ -218,4 +218,33 @@ private fun Chip(text: String) {
             Modifier.border(1.dp, JarvisColors.Hairline, RoundedCornerShape(2.dp))
                 .padding(horizontal = 8.dp, vertical = 1.dp),
     )
+}
+
+/**
+ * An answer laid out for a phone (2026-10-29, Brian: "format it output properly"): "- " and "• " lines as bullets, "1." lines
+ * kept, **bold** bold, a sentence run longer than two lines broken at its sentences. Nothing else is read as markup.
+ */
+internal fun formatted(text: String): androidx.compose.ui.text.AnnotatedString {
+    val lines =
+        text.trim().lines().flatMap { line ->
+            val t = line.trim()
+            // One long paragraph with no breaks of its own: a line per sentence or two.
+            if (text.lines().size == 1 && t.length > 140) Regex("""(?<=[.!?])\s+(?=[A-Z])""").split(t) else listOf(t)
+        }
+    return androidx.compose.ui.text.buildAnnotatedString {
+        lines.forEachIndexed { i, raw ->
+            if (i > 0) append('\n')
+            val bullet = Regex("""^[-•*]\s+""").find(raw)
+            val body = if (bullet != null) { append("•  "); raw.substring(bullet.range.last + 1) } else raw
+            var at = 0
+            for (m in Regex("""\*\*(.+?)\*\*""").findAll(body)) {
+                append(body.substring(at, m.range.first))
+                pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
+                append(m.groupValues[1])
+                pop()
+                at = m.range.last + 1
+            }
+            append(body.substring(at))
+        }
+    }
 }

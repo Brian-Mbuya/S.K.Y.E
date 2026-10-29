@@ -299,7 +299,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // flickered all afternoon on ±2.3 km cell guesses). Otherwise the OS's last
         // known one is enough and costs nothing. A nearly flat phone is spared.
         val known = if (store.isEnabled(Sensor.LOCATION) || store.isEnabled(Sensor.PLACE)) Sensors.lastLocation(applicationContext) else null
-        val poor = known == null || known.accuracyM > Sensors.SHARP_M || nowMs - known.atMillis > 20 * 60_000L
+        // Eight minutes, not twenty (2026-10-29, Brian: "location takes too long to update").
+        val poor = known == null || known.accuracyM > Sensors.SHARP_M || nowMs - known.atMillis > 8 * 60_000L
         val spare = reading?.let { it.pct >= 15 || it.charging } ?: true
         val wantFresh = store.isEnabled(Sensor.PLACE) && spare && (classNear(db, ZonedDateTime.now()) || poor)
         val fix =

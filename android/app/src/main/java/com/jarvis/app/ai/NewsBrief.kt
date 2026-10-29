@@ -112,10 +112,15 @@ object NewsBrief {
         val nowMs = now.toInstant().toEpochMilli()
         val texts = runCatching { messages.since(nowMs - 4L * 24 * 60 * 60_000L).map { it.text } }.getOrDefault(emptyList())
         val top = NewsBook.items(context, null, nowMs)?.takeIf { it.second >= nowMs - 3 * 60 * 60_000L }?.first ?: return
-        val byTopic = interests(texts).take(MAX_TOPICS).map { (t, n) -> Triple(t, n, NewsBook.items(context, t.query, nowMs)?.first.orEmpty()) }
+        // What he follows (Interests, 2026-10-29): his chats' topics and what he reacts to, a quiet topic left out (kept, not said).
+        val found = interests(texts)
+        val ranked = Interests.rank(found.associate { it.first.name to it.second }, Interests.read(context), nowMs).filterNot { it.quiet }.map { it.name }
+        val ordered = ranked.mapNotNull { n -> TOPICS.firstOrNull { it.name == n }?.let { t -> t to (found.firstOrNull { it.first.name == n }?.second ?: 0) } }
+        val byTopic = ordered.take(MAX_TOPICS).map { (t, n) -> Triple(t, n, NewsBook.items(context, t.query, nowMs)?.first.orEmpty()) }
         val brief = compose(top, byTopic, nowMs, now.toLocalDate())
         if (brief.lines.isEmpty()) return
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("brief", json.encodeToString(Brief.serializer(), brief)).apply()
+        Interests.shown(context, brief.lines.mapNotNull { it.topic }.distinct())
     }
 
     /** The morning card: once he is up, not in class, until the evening; a quiet push the first time it is said. */

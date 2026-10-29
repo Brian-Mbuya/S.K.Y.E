@@ -51,11 +51,51 @@ class PhoneMind(private val app: JarvisApp) : ReasoningProvider {
             Log.i(TAG, "turn answered by the Dell in $ms ms")
             return decision
         }
-        val text = runCatching { Direct.answer(app, ctx, request.utterance) }.getOrElse { "I couldn't work that out (${it.javaClass.simpleName})." }
+        val direct = runCatching { Direct.answer(app, ctx, request.utterance) }.getOrElse { "I couldn't work that out (${it.javaClass.simpleName})." }
+        // With the Dell away, Gemma on the phone answers in its words (2026-10-29, Brian: "let the input bar understand
+        // follow up questions"): the last turns, the day's facts and what the phone found (its own answer, the web's) go in,
+        // and every number it says must be one of those, else the phone's own answer stands.
+        val text = runCatching { gemma(ctx, request.utterance, direct) }.getOrNull() ?: direct
         val ms = System.currentTimeMillis() - started
         runCatching { c.notebook.log(Exchange(started, request.utterance, text.take(600), "direct", ms)) }
         Log.i(TAG, "turn answered directly in $ms ms")
         return Decisions.toJson(Decision.Respond(text.take(Decisions.MAX_TEXT)))
+    }
+
+    /**
+     * A turn on the phone's Gemma: his question with the last three turns (so "and tomorrow?" follows), the briefing, and
+     * [found] (the phone's own answer, which already holds any web look-up). Null when the model is absent, slow, or says a
+     * number none of those hold.
+     */
+    private suspend fun gemma(ctx: com.jarvis.app.brain.JarvisContext, utterance: String, found: String): String? {
+        val c = app.container
+        val model = c.brainModel
+        if (!model.present) return null
+        val history = runCatching { c.notebook.recent(limit = 3) }.getOrDefault(emptyList())
+        val facts = Briefing.of(ctx, emptyList(), maxChars = 2500)
+        val prompt =
+            buildString {
+                append("Facts about Brian's day:\n").append(facts).append("\n\nWhat Skye found for this question:\n").append(found.take(1200)).append("\n\n")
+                if (history.isNotEmpty()) {
+                    append("The conversation so far:\n")
+                    history.reversed().forEach { e -> append("Brian: ").append(e.asked.take(300)).append("\nSkye: ").append(e.said.take(400)).append('\n') }
+                    append('\n')
+                }
+                append("Brian: ").append(utterance.take(400)).append("\nSkye:")
+            }
+        val raw =
+            kotlinx.coroutines.withTimeoutOrNull(GEMMA_WAIT_MS) {
+                model.converse(
+                    com.google.ai.edge.litertlm.ConversationConfig(systemInstruction = com.google.ai.edge.litertlm.Contents.of(GEMMA_SYSTEM), samplerConfig = com.google.ai.edge.litertlm.SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0, seed = 1)),
+                ) { convo -> convo.sendMessage(prompt, mapOf<String, Any>("enable_thinking" to false)).contents.contents.filterIsInstance<com.google.ai.edge.litertlm.Content.Text>().joinToString("") { it.text } }
+            } ?: return null
+        val said = raw.trim().removePrefix("Skye:").trim()
+        if (said.isBlank()) return null
+        // Every number it says is one the facts, the found answer, the turns or his question hold.
+        val known = (facts + " " + found + " " + utterance + " " + history.joinToString(" ") { it.asked + " " + it.said })
+        val numbers = Regex("""\d+(?:[:.,]\d+)?""").findAll(said).map { it.value }.toList()
+        if (numbers.any { it !in known }) return null
+        return said.take(Decisions.MAX_TEXT)
     }
 
     private suspend fun dell(ctx: com.jarvis.app.brain.JarvisContext, utterance: String): JsonObject? =
@@ -93,6 +133,16 @@ class PhoneMind(private val app: JarvisApp) : ReasoningProvider {
 
         /** After a Dell turn that ran out of time, this long before the Dell is asked again. */
         const val DELL_REST_MS = 15 * 60_000L
+
+        /** How long a phone Gemma turn may take, the load included. */
+        const val GEMMA_WAIT_MS = 30_000L
+
+        /** Gemma's voice in the bar: short, his facts only, formatted for a phone screen. */
+        val GEMMA_SYSTEM =
+            "You are Skye, Brian's assistant on his phone. Answer his last line in a few short sentences, using only the facts and what Skye found. " +
+                "If they do not hold the answer, say you are not sure; never make up times, numbers, places or names. " +
+                "Follow on from the conversation (\"and tomorrow?\" means the same question for tomorrow). " +
+                "For a list use one line per item starting with \"- \"; use **bold** only for the one thing that matters most."
 
         @Volatile private var dellSlowUntil = 0L
 
