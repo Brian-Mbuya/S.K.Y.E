@@ -45,12 +45,12 @@ Test: `InterestsTest`.
 
 ## 5. ChatGPT review: found-empty vs unavailable vs stale
 
-New `brain/Read.kt`: `Read.Found` / `Read.Stale` / `Read.Unavailable`, `Read.of { }` (re-throws cancellation),
+New `brain/DataRead.kt` (not `Read`: ContextEngine has a private `Read`): `DataRead.Found` / `Stale` / `Unavailable`, `DataRead.of { }` (re-throws cancellation),
 `staleAfter`, `rows()`. `ContextEngine.commitments` reads classes, deadlines, reminders, tasks and class changes through
 it; anything unreadable is named in `JarvisContext.unreadable`, and the briefing says "Couldn't read your … just now:
 don't say there are none" instead of answering "no classes". The other ~25 `getOrDefault(emptyList())` reads in
 ContextEngine (history, logs) are unchanged: their failure only makes learning poorer, not an answer false. Stale is
-wired as a type but no read is marked stale yet (the tables carry no sync time). Test: `ReadTest`.
+wired as a type but no read is marked stale yet (the tables carry no sync time). Test: `DataReadTest`.
 
 ## 6. OTA: signed in CI when the key is in secrets
 
