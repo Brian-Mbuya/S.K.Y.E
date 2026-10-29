@@ -595,13 +595,14 @@ private fun NewsLine(news: List<com.jarvis.app.ai.NewsBrief.Line>) {
         // Opening the news is his reaction to its topics (Interests): what he follows rises, and what he stops opening goes quiet.
         val context = androidx.compose.ui.platform.LocalContext.current
         androidx.compose.runtime.LaunchedEffect(Unit) { com.jarvis.app.ai.Interests.reacted(context, news.mapNotNull { it.topic }.distinct()) }
-        val follows = remember { com.jarvis.app.ai.Interests.rank(emptyMap(), com.jarvis.app.ai.Interests.read(context), System.currentTimeMillis()) }
-        val following = follows.filterNot { it.quiet }.joinToString(", ") { it.name }
-        val quiet = follows.filter { it.quiet }.joinToString(", ") { it.name }
+        val follows = remember { com.jarvis.app.ai.Interests.rank(news.mapNotNull { it.topic }.associateWith { 1 }, com.jarvis.app.ai.Interests.read(context), System.currentTimeMillis()) }
+        // Each headline bold as a bullet, its source and why on a smaller muted line (2026-10-29: "proper formatting").
+        val body = news.joinToString("\n\n") { l -> "- **${l.title}**" + listOfNotNull(l.source.takeIf { it.isNotBlank() }, l.topic?.let { "your chats talk about $it" }).joinToString(" · ").let { if (it.isBlank()) "" else "\n^ $it" } }
         val e =
             com.jarvis.app.ui.NeedEntry(
-                com.jarvis.app.ui.NeedsYouItem.of("news", com.jarvis.app.ui.NeedsYouItem.Kind.SYSTEM, "Today's news", "${news.size} headlines", body = news.joinToString("\n\n") { l -> l.title + listOfNotNull(l.source.takeIf { it.isNotBlank() }, l.topic?.let { "your chats talk about $it" }).joinToString(" · ", prefix = "\n") }.let { b -> listOfNotNull(b, following.takeIf { it.isNotBlank() }?.let { "Following: $it" }, quiet.takeIf { it.isNotBlank() }?.let { "Quiet (you stopped opening these; open one to bring it back): $it" }).joinToString("\n\n") }, actions = listOf(com.jarvis.app.ui.NeedAction("ok", "Got it", primary = true)), source = "SKYE · NEWS"),
+                com.jarvis.app.ui.NeedsYouItem.of("news", com.jarvis.app.ui.NeedsYouItem.Kind.SYSTEM, "Today's news", "${news.size} headlines", body = body, actions = listOf(com.jarvis.app.ui.NeedAction("ok", "Got it", primary = true)), source = "SKYE · NEWS"),
                 onAction = { open = false },
+                extra = { _ -> InterestPicker(follows) },
             )
         com.jarvis.app.ui.NeedsYouSheet(e) { open = false }
     }
@@ -648,5 +649,33 @@ private fun TodoLine(state: HomeUiState, onOpen: () -> Unit) {
         Text("TO DO", style = Hud.label(10.sp, Hud.Orange), modifier = Modifier.width(52.dp))
         Text(todo.first().title, style = Hud.words(14.sp, Hud.Text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Text("  ${todo.size} ›", style = Hud.mono(11.sp, Hud.Faint))
+    }
+}
+
+/**
+ * His topics with High / Low (2026-10-29, Brian: "a way to add the high interest and low interest"). High always leads
+ * the brief; Low is kept and listed but never mentioned; tapping the lit one again hands it back to his reactions.
+ */
+@Composable
+private fun InterestPicker(follows: List<com.jarvis.app.ai.Interests.Ranked>) {
+    if (follows.isEmpty()) return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var levels by remember { mutableStateOf(com.jarvis.app.ai.Interests.read(context).mapValues { it.value.level }) }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("YOUR TOPICS", style = Hud.label(11.sp, Hud.Muted))
+        Text("High: always in your brief. Low: kept, never mentioned.", style = Hud.words(13.sp, Hud.Muted))
+        follows.forEach { t ->
+            val level = levels[t.name]
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(t.name + if (level == null && t.quiet) " · quiet" else "", style = Hud.words(15.sp, Hud.Text), modifier = Modifier.weight(1f))
+                listOf(com.jarvis.app.ai.Interests.HIGH to "High", com.jarvis.app.ai.Interests.LOW to "Low").forEach { (lv, label) ->
+                    HudPill(label, if (level == lv) Hud.Amber else Hud.Muted, filled = level == lv) {
+                        val next = if (level == lv) null else lv
+                        com.jarvis.app.ai.Interests.setLevel(context, t.name, next)
+                        levels = levels + (t.name to next)
+                    }
+                }
+            }
+        }
     }
 }

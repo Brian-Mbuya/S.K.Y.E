@@ -21,7 +21,11 @@ object Interests {
     private val json = Json { ignoreUnknownKeys = true }
 
     @Serializable
-    data class Topic(val name: String, val shown: Int = 0, val sinceReacted: Int = 0, val reactions: List<Long> = emptyList())
+    data class Topic(val name: String, val shown: Int = 0, val sinceReacted: Int = 0, val reactions: List<Long> = emptyList(), val level: String? = null)
+
+    /** His own word on a topic (2026-10-29): [HIGH] always leads the brief; [LOW] is kept but never mentioned; null leaves it to his reactions. */
+    const val HIGH = "HIGH"
+    const val LOW = "LOW"
 
     data class Ranked(val name: String, val score: Double, val quiet: Boolean)
 
@@ -30,6 +34,13 @@ object Interests {
 
     private fun write(context: Context, all: Map<String, Topic>) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, json.encodeToString(kotlinx.serialization.builtins.ListSerializer(Topic.serializer()), all.values.toList())).apply()
+    }
+
+    /** He marked [name] high or low interest, or cleared it (null). */
+    fun setLevel(context: Context, name: String, level: String?) {
+        val all = read(context).toMutableMap()
+        all[name] = (all[name] ?: Topic(name)).copy(level = level, sinceReacted = 0)
+        write(context, all)
     }
 
     /** [names] were in the brief he was shown. */
@@ -54,8 +65,9 @@ object Interests {
         return names.map { n ->
             val t = kept[n]
             val warm = (t?.reactions.orEmpty()).sumOf { Math.pow(0.5, (nowMs - it).toDouble() / HALF_LIFE_MS) }
-            val score = (mentions[n] ?: 0) * 0.2 + warm * 2.0
-            Ranked(n, score, quiet = (t?.sinceReacted ?: 0) >= QUIET_AFTER)
+            val score = (mentions[n] ?: 0) * 0.2 + warm * 2.0 + if (t?.level == HIGH) 100.0 else 0.0
+            val quiet = when (t?.level) { HIGH -> false; LOW -> true; else -> (t?.sinceReacted ?: 0) >= QUIET_AFTER }
+            Ranked(n, score, quiet)
         }.sortedWith(compareBy<Ranked> { it.quiet }.thenByDescending { it.score })
     }
 }
