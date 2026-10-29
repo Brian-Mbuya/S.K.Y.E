@@ -200,7 +200,7 @@ fun NeedsYouSheetContent(e: NeedEntry, onClose: () -> Unit) {
             Text(i.title, style = Hud.words(24.sp, Hud.Text, FontWeight.SemiBold).copy(lineHeight = 30.sp))
             if (i.chips.isNotEmpty()) Chips(i.chips)
             val words = i.body ?: i.detail
-            words.split("\n\n").filter { it.isNotBlank() }.forEach { Text(it, style = Hud.words(16.sp, Color(0xFFD9D1C7)).copy(lineHeight = 25.6.sp)) }
+            words.split("\n\n").filter { it.isNotBlank() }.forEach { Text(com.jarvis.app.capture.formatted(it), style = Hud.words(16.sp, Color(0xFFD9D1C7)).copy(lineHeight = 25.6.sp)) }
             e.extra?.invoke(onClose)
             if (i.suggested.isNotEmpty()) {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Color(0xFF1B1510)).padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

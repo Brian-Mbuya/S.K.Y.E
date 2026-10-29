@@ -28,3 +28,17 @@ network or sharp fix brings the place back.
 
 ## Not done / open
 - Not phone-tested. No Android SDK in the cloud container; compile + unit tests run in CI only.
+
+## 3. Formatting: news sheet and bar answers
+
+`capture/CaptureBar.formatted` gains one mark: a "^ " line is drawn smaller (13 sp) and muted, under the line above.
+The NEEDS YOU sheet now runs every body paragraph through `formatted` (it was plain text). Today's news is built as
+`- **Headline**` then `^ Source · your chats talk about X`, one paragraph per story, so each is a bold bullet with its
+source and reason on a quieter line. Bar answers already had bullets/bold (previous report). Test: `FormattedTest`.
+
+## 4. High / low interest, his own word
+
+`ai/Interests.Topic.level` (HIGH / LOW / null). HIGH: +100 score, never quiet, leads the brief. LOW: kept and listed,
+always quiet, so never in the brief or HOME. null: the old reaction rules. The news sheet's old "Following / Quiet" text
+lines are replaced by a YOUR TOPICS list with High and Low pills per topic (tap the lit one again to clear).
+Test: `InterestsTest`.

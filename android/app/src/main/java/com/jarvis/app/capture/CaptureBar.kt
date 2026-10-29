@@ -222,7 +222,8 @@ private fun Chip(text: String) {
 
 /**
  * An answer laid out for a phone (2026-10-29, Brian: "format it output properly"): "- " and "• " lines as bullets, "1." lines
- * kept, **bold** bold, a sentence run longer than two lines broken at its sentences. Nothing else is read as markup.
+ * kept, **bold** bold, a sentence run longer than two lines broken at its sentences, and a "^ " line (a source, a reason)
+ * smaller and muted under the line above it. Nothing else is read as markup.
  */
 internal fun formatted(text: String): androidx.compose.ui.text.AnnotatedString {
     val lines =
@@ -234,6 +235,12 @@ internal fun formatted(text: String): androidx.compose.ui.text.AnnotatedString {
     return androidx.compose.ui.text.buildAnnotatedString {
         lines.forEachIndexed { i, raw ->
             if (i > 0) append('\n')
+            if (raw.startsWith("^ ")) {
+                pushStyle(androidx.compose.ui.text.SpanStyle(fontSize = 13.sp, color = com.jarvis.app.ui.Hud.Muted))
+                append(raw.removePrefix("^ "))
+                pop()
+                return@forEachIndexed
+            }
             val bullet = Regex("""^[-•*]\s+""").find(raw)
             val body = if (bullet != null) { append("•  "); raw.substring(bullet.range.last + 1) } else raw
             var at = 0

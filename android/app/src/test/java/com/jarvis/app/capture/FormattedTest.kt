@@ -14,4 +14,11 @@ class FormattedTest {
         val long = "First this happens today at the library with the group. Then the second thing is that you should take an umbrella for the rain. Last, call mum."
         assertEquals(3, formatted(long).text.lines().size)
     }
+
+    @Test
+    fun `a caret line is a muted note under the line above, its mark dropped`() {
+        val f = formatted("- **M-Pesa tills join KRA push**\n^ TechTrendsKE · your chats talk about M-Pesa")
+        assertEquals("•  M-Pesa tills join KRA push\nTechTrendsKE · your chats talk about M-Pesa", f.text)
+        assertEquals(2, f.spanStyles.size)
+    }
 }
