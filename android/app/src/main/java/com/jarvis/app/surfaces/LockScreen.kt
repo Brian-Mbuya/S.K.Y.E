@@ -139,8 +139,8 @@ object LockScreen {
         // JARVIS · TUE 06 OCT
         c.drawCircle(m + 0.8f * u, top + 2.2f * u, 0.9f * u, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ORANGE })
         val kicker = paint(3.1f * u, ORANGE)
-        c.drawText("JARVIS", m + 3f * u, top + 3.3f * u, kicker)
-        c.drawText("· TODAY · ${face.day}", m + 3f * u + kicker.measureText("JARVIS ") , top + 3.3f * u, paint(3.1f * u, MUTED))
+        c.drawText("SKYE", m + 3f * u, top + 3.3f * u, kicker)
+        c.drawText("· TODAY · ${face.day}", m + 3f * u + kicker.measureText("SKYE ") , top + 3.3f * u, paint(3.1f * u, MUTED))
         var yy = top + 6f * u
         c.drawLine(m, yy, fw - m, yy, Paint().apply {
             color = HAIRLINE

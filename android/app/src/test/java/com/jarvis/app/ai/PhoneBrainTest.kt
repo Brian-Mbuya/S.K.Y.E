@@ -32,7 +32,7 @@ class PhoneBrainTest {
     @Test
     fun `remember is kept as said, without a model`() {
         assertEquals("I don't gym on Fridays", Ask.remember("remember that I don't gym on Fridays."))
-        assertEquals("my mum's birthday is 3 March", Ask.remember("Jarvis, remember my mum's birthday is 3 March"))
+        assertEquals("my mum's birthday is 3 March", Ask.remember("Skye, remember my mum's birthday is 3 March"))
         assertNull(Ask.remember("do you remember what I said"))
     }
 
@@ -53,6 +53,18 @@ class PhoneBrainTest {
     }
 
     @Test
+    fun `his free hours are worked out, never left to the model`() {
+        fun t(h: Int, m: Int = 0) = java.time.LocalTime.of(h, m)
+        // COSC 472 07:00-09:00 and COSC 434 14:00-16:00: free 09:00-14:00 and 16:00-21:00.
+        assertEquals(listOf(t(9) to t(14), t(16) to t(21)), Briefing.free(listOf(t(7) to t(9), t(14) to t(16)), t(8), t(21)))
+        // A half hour between two things is not free time.
+        assertEquals(listOf(t(17) to t(21)), Briefing.free(listOf(t(8) to t(12), t(12, 30) to t(17)), t(8), t(21)))
+        assertEquals(listOf(t(8) to t(21)), Briefing.free(emptyList(), t(8), t(21)))
+        assertEquals("in 23 days", Briefing.away(LocalDate.of(2026, 11, 3), LocalDate.of(2026, 10, 11)))
+        assertEquals("tomorrow", Briefing.away(LocalDate.of(2026, 10, 12), LocalDate.of(2026, 10, 11)))
+    }
+
+    @Test
     fun `tomorrow wins over today in what's on tomorrow`() {
         val sections = mapOf(Topic.TODAY to "Plan for today", Topic.TOMORROW to "Tomorrow (Thu 8 Oct): no classes, reminders or events.")
         assertEquals(sections[Topic.TOMORROW], Answers.direct("what's on tomorrow?", sections))
@@ -61,7 +73,7 @@ class PhoneBrainTest {
     @Test
     fun `the web is asked the subject, not the question`() {
         assertEquals("president of Kenya", PhoneMind.webQuery("who is the president of Kenya?"))
-        assertEquals("photosynthesis", PhoneMind.webQuery("Jarvis, what is photosynthesis"))
+        assertEquals("photosynthesis", PhoneMind.webQuery("Skye, what is photosynthesis"))
         assertEquals("davis", PhoneMind.messageQuery("what did Davis say in the group?"))
     }
 

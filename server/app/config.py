@@ -56,6 +56,11 @@ class Settings(BaseSettings):
     # the literal guard exist to prevent. Set EMBEDDING_MODEL in the environment.
     embedding_model: str = ""
 
+    # The P4 guardian's status file (scripts/p4/p4-guardian.ps1), mounted read-only: the
+    # reflection backlog checks it before each day (Brief v2, milestone 1).
+    p4_status_path: str = "/p4/status.json"
+    reflect_interval_hours: int = 6
+
     # Scheduling / notifications (M4a)
     scheduler_enabled: bool = True
     scheduler_interval_seconds: int = 30

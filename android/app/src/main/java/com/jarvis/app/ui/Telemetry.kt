@@ -73,16 +73,21 @@ object Telemetry {
         buildList {
             // A kind on probation (wrong three times running, M2) says so: shown, steering nothing.
             fun trust(kind: String) = if (kind in ctx.probation) " · on probation" else ""
-            ctx.nextPlace?.let { add(Reading("NEXT PLACE", it.place.lowercase().replace('_', ' '), "${(it.confidence * 100).toInt()}% · ${it.samples} times" + trust(com.jarvis.app.brain.PredictionKind.PLACE))) }
+            // What the number means, and on how much (2026-10-19, Brian's pack, brief 04): a guess about what he may do,
+            // never a plan or a fact; under [com.jarvis.app.brain.ForecastWords.WARM] comparable times it is "warming up".
+            ctx.nextPlace?.let { add(Reading("NEXT PLACE", it.place.lowercase().replace('_', ' '), com.jarvis.app.brain.ForecastWords.place(it.place, it.confidence, it.samples) + trust(com.jarvis.app.brain.PredictionKind.PLACE))) }
+            // The trial's unusual-day score (2026-10-20): only on a day that stands out.
+            ctx.unusualDay?.let { add(Reading("TODAY", "unusual so far", it.removePrefix("Unusual day so far: "))) }
             ctx.nextActivity?.let { a ->
-                add(Reading("NEXT", a.token.lowercase().replace('_', ' ') + (a.startsAfterMinutes?.let { " in ~${it / 60}h${"%02d".format(it % 60)}" } ?: ""), "${(a.confidence * 100).toInt()}% · ${a.samples} times" + trust(com.jarvis.app.brain.PredictionKind.ACTIVITY)))
+                add(Reading("NEXT", a.token.lowercase().replace('_', ' ') + (a.startsAfterMinutes?.let { " in ~${it / 60}h${"%02d".format(it % 60)}" } ?: ""), com.jarvis.app.brain.ForecastWords.activity(a.token, a.confidence, a.samples) + trust(com.jarvis.app.brain.PredictionKind.ACTIVITY)))
             }
             ctx.nextClass?.habit?.let { h -> add(Reading("LEAVING", "you set off ~${h.leadMinutes} min before class", "±${h.spreadMinutes} · ${h.samples} classes")) }
             ctx.revisionHabit?.let { r -> add(Reading("REVISION", r.bestHour?.let { "usually around $it:00" } ?: "seen ${r.started} of ${r.started + r.missed} planned", r.durationMinutes?.let { "~$it min a sitting" } ?: "")) }
             ctx.gymHabit?.let { g -> add(Reading("GYM", g.bestHour?.let { "usually around $it:00" } ?: "started ${g.started} of ${g.started + g.missed}", "")) }
             if (ctx.predictionAccuracy.isNotEmpty()) {
-                add(Reading("ACCURACY", ctx.predictionAccuracy.joinToString(" · ") { "${it.kind} ${it.right}/${it.total}" + if (it.kind in ctx.probation) " (probation)" else "" }, "how Jarvis's guesses have fared"))
+                add(Reading("ACCURACY", ctx.predictionAccuracy.joinToString(" · ") { "${it.kind} ${it.right}/${it.total}" + if (it.kind in ctx.probation) " (probation)" else "" }, "how Skye's guesses have fared"))
             }
+            ctx.calibration.forEach { c -> add(Reading("CALIBRATION", c.kind.lowercase(), com.jarvis.app.brain.ForecastWords.calibration(c))) }
         }
 
     /**

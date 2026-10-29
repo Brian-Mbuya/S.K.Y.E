@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
  *     adb shell am broadcast -a com.jarvis.app.debug.SIM --es op sensors --ez on true
  *     adb shell am broadcast -a com.jarvis.app.debug.SIM --es op place --es ssid AndroidWifi --es place HOME
  *     adb shell am broadcast -a com.jarvis.app.debug.SIM --es op tick
+ *     adb shell am broadcast -a com.jarvis.app.debug.SIM --es op read     # the phone's model reads the newest line now
  *
  * The release build has no such receiver; nothing here ships to the phone.
  */
@@ -79,6 +80,83 @@ class SimReceiver : BroadcastReceiver() {
                         val group = if (intent.hasExtra("group")) intent.getBooleanExtra("group", true) else null
                         val captured = com.jarvis.app.brain.MessageIntake.handle(app, title, text, conversationTitle = convo, isGroup = group, sender = sender)
                         Log.i(TAG, "message → " + (if (captured.isEmpty) "nothing" else (captured.captured + captured.notes.map { "note: $it" }).joinToString(" · ")))
+                    }
+                    "read" -> {
+                        // The phone's model reads the newest line it may read now, without waiting for the worker's gates
+                        // (roadmap M1's robot: plant a line, read it, answer the reading on the screen).
+                        app.container.scope.launch {
+                            val now = System.currentTimeMillis()
+                            val line = com.jarvis.app.ai.MessageMind.waiting(app.container.messages.since(now - 60 * 60_000L), now).firstOrNull()
+                            val read = line?.let { runCatching { com.jarvis.app.ai.MessageMind.readLine(app, it.id, now) }.getOrNull() }
+                            Log.i(TAG, "read → ${line?.id ?: "no line waiting"}: $read · ${line?.let { app.container.messages.byId(it.id)?.kind }}")
+                        }
+                    }
+                    "slot" -> {
+                        // A class in the timetable, kept on this copy only (roadmap M2's robot: a day to cancel and undo).
+                        //   --es code "COSC 428" --ei weekday 3 --es start 10:00 --es end 13:00 --es venue "SRP B01C"
+                        val code = intent.getStringExtra("code") ?: return@launch
+                        val weekday = intent.getIntExtra("weekday", -1).takeIf { it in 0..6 } ?: return@launch
+                        val start = intent.getStringExtra("start") ?: return@launch
+                        val end = intent.getStringExtra("end") ?: return@launch
+                        val slot = com.jarvis.app.data.local.CachedSlot("sim:$code:$weekday", "sim:$code", code, code, weekday, start, end, intent.getStringExtra("venue"), java.time.ZoneId.systemDefault().id)
+                        app.container.database.academicDao().putSlots(listOf(slot))
+                        Log.i(TAG, "slot $code day $weekday $start–$end")
+                    }
+                    "day" -> {
+                        // Today's classes as the plan, the alarms and the ring read them (ContextEngine → resolveDay).
+                        val ctx = app.container.context.build()
+                        val on = com.jarvis.app.brain.ScheduleEngine.today(com.jarvis.app.brain.ClassChanges.apply(ctx.slots, ctx.now.toLocalDate(), ctx.changes), ctx.now)
+                        Log.i(TAG, "day → " + on.joinToString(" · ") { "${it.code} ${it.start.toLocalTime()}" }.ifBlank { "no classes" })
+                    }
+                    "brief" -> {
+                        // The morning brief as the template has it and as the phone's model rewrites it (roadmap M6). Silent.
+                        app.container.scope.launch {
+                            val ctx = app.container.context.build()
+                            val facts = com.jarvis.app.brain.Briefing.morningBody(ctx)
+                            val t0 = System.currentTimeMillis()
+                            val ok = runCatching { com.jarvis.app.ai.BriefWriter.write(app, ctx) }.getOrDefault(false)
+                            Log.i(TAG, "brief facts: $facts")
+                            Log.i(TAG, "brief model wrote: ${com.jarvis.app.ai.BriefWriter.lastText(app)}")
+                            Log.i(TAG, "brief ${if (ok) "written" else "refused"} in ${System.currentTimeMillis() - t0} ms: ${com.jarvis.app.ai.BriefWriter.lastNote(app)}")
+                            Log.i(TAG, "brief said: " + com.jarvis.app.brain.Briefing.assemble(ctx, com.jarvis.app.ai.BriefWriter.written(app, ctx.now.toLocalDate(), facts) ?: facts))
+                        }
+                    }
+                    "brief_show" -> {
+                        // The morning brief's sheet on HOME at any hour, fresh: not read, not popped (2026-10-22's robot).
+                        app.getSharedPreferences("skye_brief_card", android.content.Context.MODE_PRIVATE).edit().clear().putBoolean("force", intent.getBooleanExtra("on", true)).commit()
+                        Log.i(TAG, "brief_show → ${intent.getBooleanExtra("on", true)}")
+                    }
+                    "brief_p4" -> {
+                        // The morning brief written by the P4, with the day's suggestions (needs a token for the Dell).
+                        app.container.scope.launch {
+                            val ctx = app.container.context.build()
+                            val t0 = System.currentTimeMillis()
+                            val ok = runCatching { com.jarvis.app.ai.BriefWriter.writeOnDell(app, ctx) }.getOrDefault(false)
+                            Log.i(TAG, "brief_p4 advice: ${com.jarvis.app.ai.BriefWriter.advice(ctx)}")
+                            Log.i(TAG, "brief_p4 ${if (ok) "written" else "not written"} in ${System.currentTimeMillis() - t0} ms: ${com.jarvis.app.ai.BriefWriter.lastNote(app)} · ${com.jarvis.app.ai.BriefWriter.lastText(app)}")
+                        }
+                    }
+                    "ask_direct" -> {
+                        // A line answered as the bar answers a question (Direct, with its manners), timed; works locked.
+                        val text = intent.getStringExtra("text") ?: return@launch
+                        app.container.scope.launch {
+                            val t0 = System.currentTimeMillis()
+                            val ctx = app.container.context.build()
+                            val said = runCatching { com.jarvis.app.ai.Direct.answer(app, ctx, text) }.getOrElse { "error: ${it.javaClass.simpleName}" }
+                            Log.i(TAG, "direct “$text” in ${System.currentTimeMillis() - t0} ms → ${said.replace('\n', ' ')}")
+                        }
+                    }
+                    "voices" -> {
+                        // Every voice the phone's speech engine has, for picking the least robotic one. Silent: lists only.
+                        var t: android.speech.tts.TextToSpeech? = null
+                        t = android.speech.tts.TextToSpeech(app) { status ->
+                            val e = t ?: return@TextToSpeech
+                            Log.i(TAG, "voices: engine ${e.defaultEngine} status $status default ${e.defaultVoice?.name}")
+                            runCatching { e.voices }.getOrNull().orEmpty().filter { it.locale.language == "en" }.sortedBy { it.name }.forEach { v ->
+                                Log.i(TAG, "voice ${v.name} ${v.locale} q=${v.quality} lat=${v.latency} net=${v.isNetworkConnectionRequired} feat=${v.features}")
+                            }
+                            e.shutdown()
+                        }
                     }
                     "mpesa" -> {
                         // An M-Pesa message through the listener's own path: parse, merge by code.

@@ -98,6 +98,9 @@ services:
       APP_VERSION: ${JARVIS_DEPLOY_VERSION:-dev}
     volumes:
       - ./updates:/updates:ro
+      # The P4 guardian's status.json (scripts/p4/p4-guardian.ps1): the reflection backlog reads
+      # it before each day and does not start a hot or unwatched card (Brief v2, milestone 1).
+      - ${P4_STATUS_DIR:-B:/JarvisAI/p4}:/p4:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

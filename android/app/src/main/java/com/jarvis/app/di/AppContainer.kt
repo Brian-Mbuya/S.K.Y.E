@@ -58,9 +58,25 @@ class AppContainer(context: Context) {
 
     /** Writes made while the server was unreachable, replayed when it is back. */
     val outbox: Outbox =
-        Outbox(database.outboxDao(), onDrop = { type, why ->
-            com.jarvis.app.brain.EventLog.record(database, com.jarvis.app.brain.EventType.OUTBOX_DROPPED, type, mapOf("why" to why))
-        })
+        Outbox(
+            database.outboxDao(),
+            onDrop = { type, why ->
+                com.jarvis.app.brain.EventLog.record(database, com.jarvis.app.brain.EventType.OUTBOX_DROPPED, type, mapOf("why" to why))
+            },
+            onNumbered = { localId, serverId -> database.taskDao().renumber(localId, serverId) },
+            // Every task queued is on his list at once, from the bar or a message alike (audit 2 N6: a task read from a
+            // chat was only queued, so with the Dell off it never showed on the phone).
+            onQueuedTask = { localId, title, detail ->
+                database.taskDao().put(listOf(com.jarvis.app.data.local.CachedTask(localId, title, detail, "pending", System.currentTimeMillis())))
+            },
+            onTaskOrigin = { title, source -> taskSources.add(title, System.currentTimeMillis(), source) },
+            onQueuedAssessment = { localId, body ->
+                val academic = database.academicDao()
+                academic.courses().firstOrNull { it.id == body.courseId }?.code?.let { code ->
+                    academic.putAssessments(listOf(com.jarvis.app.data.local.CachedAssessment(localId, code, body.kind, body.title, body.assessmentDate, body.dueTime, body.weight)))
+                }
+            },
+        )
 
     /** Tops up what the phone must still know once the server is gone. */
     val survival: SurvivalSync = SurvivalSync(database.survivalDao(), database.syncStateDao())
@@ -86,6 +102,8 @@ class AppContainer(context: Context) {
     /** The silent brain's jobs (dual brain M2, 2026-10-09): what to think about in the background, and how it ended. */
     /** His answers to model readings, as labels for a better phone model (dual brain M4); never leaves the phone. */
     val labels = com.jarvis.app.ai.LabelBook(java.io.File(context.applicationContext.filesDir, "labels.json"))
+    /** What the P4 taught the phone's model (2026-10-15). */
+    val lessons = com.jarvis.app.ai.LessonBook(java.io.File(context.applicationContext.filesDir, "lessons.json"))
     val jobs = com.jarvis.app.cognition.JobStore(java.io.File(context.applicationContext.filesDir, "cognition_jobs.json"))
 
     /** The moment the worker last decided, so an open screen re-renders at once. */
@@ -115,17 +133,18 @@ class AppContainer(context: Context) {
             registry = com.jarvis.app.reasoning.JarvisTools,
             executor = executor,
             provider = null,
+            asking = com.jarvis.app.control.Replies::asking,
         )
     }
 
     /** Where each reminder read off a message came from: chat, sender, words (2026-10-07). */
     val provenance = com.jarvis.app.notifications.ProvenanceBook(java.io.File(context.applicationContext.filesDir, "provenance.json"))
 
+    /** Where each task read off a message came from (2026-10-27), kept 60 days. */
+    val taskSources by lazy { com.jarvis.app.notifications.ProvenanceBook(java.io.File(context.applicationContext.filesDir, "task_sources.json"), keepMs = 60L * 24 * 60 * 60_000L) }
+
     /** What the on-phone brain keeps: the facts he told it, and the last exchanges (2026-10-07). */
     val notebook = com.jarvis.app.ai.Notebook(java.io.File(context.applicationContext.filesDir, "brain"))
-
-    /** Jarvis's voice: the phone's text-to-speech, made on first use (2026-10-08). */
-    val speaker: com.jarvis.app.ai.Speaker by lazy { com.jarvis.app.ai.Speaker(appContext) }
 
     /** The small language model on the phone, loaded on first question, let go when idle. */
     val brainModel: com.jarvis.app.ai.OnPhoneModel by lazy { com.jarvis.app.ai.OnPhoneModel(appContext, scope) }
@@ -141,6 +160,7 @@ class AppContainer(context: Context) {
             registry = com.jarvis.app.reasoning.JarvisTools,
             executor = executor,
             provider = com.jarvis.app.ai.PhoneMind(appContext as com.jarvis.app.JarvisApp),
+            asking = com.jarvis.app.control.Replies::asking,
         )
     }
 

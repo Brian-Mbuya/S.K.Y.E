@@ -123,7 +123,7 @@ class BrianSimulationTest {
 
         // A late fixed bedtime (00:50) that would give under six hours is pulled back to exactly six.
         val floored = RoutinePlanner.bedtime(routine(sleepHours = null, bedtimeLatest = LocalTime.of(0, 50)), slots, thursday, zone)!!
-        assertEquals("00:50 would be under 6 h before 05:45 → floored", LocalTime.of(23, 45), floored)
+        assertEquals("00:50 would be under 7 h before 05:45 → floored", LocalTime.of(22, 45), floored)
         assertEquals(RoutinePlanner.MIN_SLEEP_MINUTES, sleepMin(floored, friWake))
     }
 

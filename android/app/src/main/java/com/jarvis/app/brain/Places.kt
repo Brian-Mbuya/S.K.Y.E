@@ -51,7 +51,7 @@ object PlaceAreas {
     val CAMPUS_PARTS = setOf("CAMPUS", "LECTURE_HALL", "LIBRARY")
 
     /** The parts of town (2026-10-07): the market is in town, and goes to the Dell as town. */
-    val TOWN_PARTS = setOf("TOWN", "MARKET")
+    val TOWN_PARTS = setOf("TOWN", "MARKET", "STAGE")
 
     /** The area a place belongs to: CAMPUS for the library and the halls, TOWN for the market, itself otherwise. */
     fun area(place: String?): String? =
@@ -91,13 +91,24 @@ object PlaceAreas {
      * A map prior for every pair of areas both of which have a named spot: the
      * shortest spot-to-spot distance between them, as walking minutes.
      */
-    fun priors(spots: List<NamedSpot>): Map<Pair<String, String>, Int> {
-        val byArea = spots.groupBy { area(it.place) ?: it.place }
+    fun priors(spots: List<NamedSpot>, routed: (NamedSpot, NamedSpot) -> Int? = { _, _ -> null }): Map<Pair<String, String>, Int> {
         val out = mutableMapOf<Pair<String, String>, Int>()
+        for ((pair, spotPair) in nearestPairs(spots)) {
+            val (x, y) = spotPair
+            // The map's walking route when it has been asked (2026-10-27, Brian: "stop trying to approximate something
+            // that's already in the map"); the straight line until then.
+            out[pair] = routed(x, y) ?: walkMinutes(Geo.distanceM(x.lat, x.lon, y.lat, y.lon))
+        }
+        return out
+    }
+
+    /** For each pair of areas with named spots, the two spots nearest each other: the trip the map is asked to route. */
+    fun nearestPairs(spots: List<NamedSpot>): Map<Pair<String, String>, Pair<NamedSpot, NamedSpot>> {
+        val byArea = spots.groupBy { area(it.place) ?: it.place }
+        val out = mutableMapOf<Pair<String, String>, Pair<NamedSpot, NamedSpot>>()
         for ((a, sa) in byArea) for ((b, sb) in byArea) {
             if (a == b) continue
-            val d = sa.flatMap { x -> sb.map { y -> Geo.distanceM(x.lat, x.lon, y.lat, y.lon) } }.minOrNull() ?: continue
-            out[a to b] = walkMinutes(d)
+            out[a to b] = sa.flatMap { x -> sb.map { y -> x to y } }.minByOrNull { (x, y) -> Geo.distanceM(x.lat, x.lon, y.lat, y.lon) } ?: continue
         }
         return out
     }
@@ -223,6 +234,12 @@ object PlaceResolver {
     /** How long his own word about where he is outranks the phone's guess (2026-09-28: "I arrive late sometimes"). */
     const val SAID_HOLD_MINUTES = 90L
 
+    /** How long home stands once its own network is gone and nothing sharper says where he is. */
+    const val OFF_NETWORK_MINUTES = 15L
+
+    /** Networks that stay inside their walls: a home's. A campus or a café's reaches the places around it. */
+    val PRIVATE_NETWORKS = setOf("HOME", "HOSTEL")
+
     fun resolve(
         now: Long,
         wifi: String?,
@@ -238,7 +255,9 @@ object PlaceResolver {
         // His word stands for a while. It gives way only to a network or a sharp fix that puts him in another area
         // entirely (he said "library" and has since walked home), never to a guess within the same area.
         said?.takeIf { (_, at) -> now - at in 0..SAID_HOLD_MINUTES * 60_000L }?.let { (place, at) ->
-            val byWifi = wifi?.let { wifiPlaces[it] }
+            // A public network reaches past its walls (2026-10-10: campus Wi-Fi at the gym overrode "I'm at the gym"):
+            // only his home's own network, or a sharp fix in another of his places, outranks his word.
+            val byWifi = wifi?.let { wifiPlaces[it] }?.takeIf { it.uppercase() in PRIVATE_NETWORKS }
             val bySpot =
                 if (sharp) spots.map { it to Geo.distanceM(fix!!.lat, fix.lon, it.lat, it.lon) }.filter { (sp, d) -> d <= sp.radiusM + fix!!.accuracyM.coerceAtMost(50) }.minByOrNull { it.second }?.first?.place else null
             val elsewhere = listOfNotNull(byWifi, bySpot).firstOrNull { PlaceAreas.area(it) != PlaceAreas.area(place) }
@@ -248,17 +267,26 @@ object PlaceResolver {
         // spots on one campus (CAMPUS, LIBRARY) overlap; the closer is the one.
         val spotHit =
             if (sharp) {
-                spots
-                    .map { it to Geo.distanceM(fix!!.lat, fix.lon, it.lat, it.lon) }
-                    .filter { (spot, d) -> d <= spot.radiusM + fix!!.accuracyM.coerceAtMost(50) }
-                    .minByOrNull { it.second }
-                    ?.first
+                val hits =
+                    spots
+                        .map { it to Geo.distanceM(fix!!.lat, fix.lon, it.lat, it.lon) }
+                        .filter { (spot, d) -> d <= spot.radiusM + fix!!.accuracyM.coerceAtMost(50) }
+                val nearest = hits.minByOrNull { it.second }
+                // Where he already is holds while the fix cannot tell it from the nearer one: his library and gym are
+                // 120 m apart, and a ±50 m fix wandering 70 m made a gym visit out of an afternoon of reading (2026-10-12).
+                val stay = lastPlace?.let { (p, _) -> hits.filter { it.first.place.equals(p, ignoreCase = true) }.minByOrNull { it.second } }
+                if (stay != null && nearest != null && stay.second - nearest.second < fix!!.accuracyM) stay.first else nearest?.first
             } else null
         wifi?.let { name ->
             wifiPlaces[name]?.let { byWifi ->
                 // Campus Wi-Fi covers the whole campus; a sharp fix in the library says which part.
                 if (spotHit != null && spotHit.place != byWifi && PlaceAreas.area(spotHit.place) == PlaceAreas.area(byWifi)) {
                     return ResolvedPlace(spotHit.place, "wifi+spot", now)
+                }
+                // A sharp fix inside another of his places beats a public network that reaches there (2026-10-10: at the
+                // gym on campus Wi-Fi the phone said "campus" for half an hour). His home's network is not overruled.
+                if (spotHit != null && spotHit.place != byWifi && byWifi.uppercase() !in PRIVATE_NETWORKS) {
+                    return ResolvedPlace(spotHit.place, "spot", fix!!.atMillis)
                 }
                 return ResolvedPlace(byWifi, "wifi", now)
             }
@@ -268,14 +296,20 @@ object PlaceResolver {
         val age = now - at
         // A sharp fix in none of his places: he has left the last one.
         if (sharp) return null
+        // Home known by its own network (2026-10-29, 17:07: Skye said "home" with him across town on mobile data):
+        // on another network he has left; off any network it is believed only briefly.
+        val ownNet = place.uppercase() in PRIVATE_NETWORKS && wifiPlaces.values.any { it.equals(place, ignoreCase = true) }
+        if (ownNet && wifi != null) return null
         if (fresh && fix!!.accuracyM > SPOT_ACCURACY_M) {
-            // A rough fix: keep the last place while its circle still covers it.
+            // A rough fix: keep the last place while its circle still covers it. With no spot to check it against,
+            // a rough fix says nothing, so the place lasts only as long as plain history.
             val anchor = spots.filter { it.place.equals(place, ignoreCase = true) }
             val covers = anchor.isEmpty() || anchor.any { Geo.distanceM(fix.lat, fix.lon, it.lat, it.lon) <= fix.accuracyM + it.radiusM }
             if (!covers) return null
-            return if (age <= ROUGH_HOLD_MINUTES * 60_000L) ResolvedPlace(place, "history", at) else null
+            val hold = when { ownNet -> OFF_NETWORK_MINUTES; anchor.isEmpty() -> HISTORY_MINUTES; else -> ROUGH_HOLD_MINUTES }
+            return if (age <= hold * 60_000L) ResolvedPlace(place, "history", at) else null
         }
-        if (age <= HISTORY_MINUTES * 60_000L) return ResolvedPlace(place, "history", at)
+        if (age <= (if (ownNet) OFF_NETWORK_MINUTES else HISTORY_MINUTES) * 60_000L) return ResolvedPlace(place, "history", at)
         return null
     }
 

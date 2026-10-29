@@ -8,6 +8,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -19,7 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import com.jarvis.app.ui.safeTop
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
@@ -45,6 +53,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -77,10 +86,14 @@ import kotlinx.coroutines.launch
 /** Home pressed: how many times so far, and whether he was already home (then it goes back to HOME). */
 data class HomePress(val count: Int = 0, val alreadyHome: Boolean = false)
 
-// Five pages (2026-10-08): INBOX ‹‹ BODY ‹ HOME › TODAY ›› WEEK.
-private val PAGES = listOf(com.jarvis.app.ui.JarvisPage.INBOX, com.jarvis.app.ui.JarvisPage.BODY, null, com.jarvis.app.ui.JarvisPage.TODAY, com.jarvis.app.ui.JarvisPage.WEEK)
-private const val HOME_PAGE = 2
-private const val JARVIS_PAGE = 3
+// Four pages (Brian's spec, 2026-10-27): BODY ‹ HOME › TASKS (Today | Week) ›› MONEY. No tab strip (2026-10-28, Brian:
+// "remove the nav tab up there, i know what goes where").
+// Before: INBOX ‹‹ BODY ‹ HOME › TODAY ›› WEEK (2026-10-08).
+// No INBOX page (2026-10-14, Brian: "ignore the inbox tab since its easier to just open tabs"): people waiting are
+// cards in HOME's NEEDS YOU stack that open the chat.
+private val PAGES = listOf(com.jarvis.app.ui.JarvisPage.BODY, null, com.jarvis.app.ui.JarvisPage.TASKS, com.jarvis.app.ui.JarvisPage.MONEY)
+private const val HOME_PAGE = 1
+private const val JARVIS_PAGE = 2
 private val HOME_PAGES = PAGES.size
 
 /** How far a finger travels to pull the drawer all the way open. */
@@ -195,8 +208,26 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
     val home by homeVm.state.collectAsState()
     var systems by remember { mutableStateOf(missingSystems(context)) }
     LaunchedEffect(resumes) { systems = missingSystems(context) }
+    // Setup items granted from HOME with Android's own prompt (2026-10-29: Fix only ever opened settings).
+    val grant =
+        androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) {
+            systems = missingSystems(context)
+            homeVm.load()
+        }
+    fun fixSetup(key: String) {
+        when (key) {
+            "calendar" -> grant.launch(arrayOf(android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR))
+            "steps" -> if (android.os.Build.VERSION.SDK_INT >= 29) grant.launch(arrayOf(android.Manifest.permission.ACTIVITY_RECOGNITION))
+            "location" -> grant.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+            "messages" -> runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            "battery" -> runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + context.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+    }
     val focus = remember { HomeFocus() }
     val told by capture.state.collectAsState()
+    // Whether anything is typed, as its own state: only a change between empty and not redraws what reads it.
+    val typing by remember { derivedStateOf { capture.state.value.text.isNotEmpty() } }
+    val savedLine by remember { derivedStateOf { capture.state.value.saved } }
 
     // The launcher drives the one view model all its pages read: on coming back, then every 30 s while seen.
     val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
@@ -204,30 +235,13 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
     LaunchedEffect(owner) {
         owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             while (true) {
-                delay(30_000)
+                // On the minute, so the clock on the pages turns with the status bar's (device audit D19: it trailed by up
+                // to a minute), and once in between.
+                val ms = System.currentTimeMillis()
+                delay(30_000 - ms % 30_000 + 50)
                 homeVm.tick(ZonedDateTime.now())
             }
         }
-    }
-
-    // --- voice: heard through the system's listening sheet, the reply spoken back -----------
-    var spoken by remember { mutableStateOf(false) }
-    var heardAt by remember { mutableLongStateOf(0L) }
-    val listen =
-        androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
-            com.jarvis.app.ai.Voice.heard(r.data)?.let { words ->
-                spoken = true
-                heardAt = System.currentTimeMillis()
-                capture.onTextChange(words)
-                capture.commit(context)
-            }
-        }
-    // What he asked out loud is answered out loud: the saved line, or the brain's answer once it is in.
-    LaunchedEffect(told.saved, told.answer, told.thinking) {
-        if (!spoken || told.thinking) return@LaunchedEffect
-        val reply = told.answer ?: told.saved ?: return@LaunchedEffect
-        spoken = false
-        app.container.speaker.say(reply)
     }
 
     // --- the drawer: 0 closed, 1 open, anything between is a finger on the glass ----------
@@ -253,9 +267,10 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
         scope.launch { drawer.animateTo(1f, OPEN_SPRING) }
     }
 
-    // Asked out loud from home: the answer card is in the drawer, so the drawer comes up to show it.
-    LaunchedEffect(told.asked, told.saved) {
-        if ((told.asked != null || told.saved != null) && System.currentTimeMillis() - heardAt < 60_000L && drawer.value < 0.01f) openDrawer()
+    /** Where a drag on the drawer comes to rest: open past [OPEN_AT] or on an upward flick, else closed. */
+    suspend fun settleDrawer(velocity: Float) {
+        if (drawer.value > OPEN_AT || velocity < -FLICK_PX_PER_S) drawer.animateTo(1f, OPEN_SPRING, initialVelocity = -velocity / travel)
+        else drawer.animateTo(0f, CLOSE_SPRING, initialVelocity = -velocity / travel)
     }
 
     fun closeDrawer(animated: Boolean = true) {
@@ -295,8 +310,8 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
     }
 
     // Told Jarvis something from the search: the line says what it did, then the drawer goes.
-    LaunchedEffect(told.saved) {
-        if (told.saved != null) {
+    LaunchedEffect(savedLine) {
+        if (savedLine != null) {
             delay(1600)
             if (drawer.value > 0f) closeDrawer()
             capture.onTextChange("")
@@ -368,23 +383,56 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                             AppCatalog.SwipeDown.SEARCH -> openDrawer(search = true)
                         }
                     }
-                } else if (drawer.value > OPEN_AT || velocity < -FLICK_PX_PER_S) {
-                    drawer.animateTo(1f, OPEN_SPRING, initialVelocity = -velocity / travel)
                 } else {
-                    drawer.animateTo(0f, CLOSE_SPRING, initialVelocity = -velocity / travel)
+                    settleDrawer(velocity)
                 }
             },
         )
+    // The drawer from every page (redesign v2): a side page scrolls first; an upward drag it could not use (at its end,
+    // or it does not scroll) pulls the drawer, and a downward one closes a drawer part-open. One rule with homeDrag.
+    val drawerScroll =
+        remember(travel) {
+            object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                    if (drawer.value <= 0f || available.y <= 0f) return androidx.compose.ui.geometry.Offset.Zero
+                    scope.launch { drawer.snapTo((drawer.value - available.y / travel).coerceIn(0f, 1f)) }
+                    return androidx.compose.ui.geometry.Offset(0f, available.y)
+                }
+
+                override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                    if (source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput || available.y >= 0f) return androidx.compose.ui.geometry.Offset.Zero
+                    scope.launch { drawer.snapTo((drawer.value - available.y / travel).coerceIn(0f, 1f)) }
+                    return androidx.compose.ui.geometry.Offset(0f, available.y)
+                }
+
+                override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                    if (drawer.value <= 0f || drawer.value >= 1f) return androidx.compose.ui.unit.Velocity.Zero
+                    settleDrawer(available.y)
+                    return available
+                }
+
+                override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                    if (drawer.value <= 0f || drawer.value >= 1f) return androidx.compose.ui.unit.Velocity.Zero
+                    settleDrawer(available.y)
+                    return available
+                }
+            }
+        }
     // Down on the drawer puts it away, with the finger — unless he is typing a search.
     val drawerDrag =
         Modifier.draggable(
             orientation = Orientation.Vertical,
-            enabled = told.text.isEmpty() && !showHidden,
+            enabled = !typing && !showHidden,
             state = rememberDraggableState { delta -> scope.launch { drawer.snapTo((drawer.value - delta / travel).coerceIn(0f, 1f)) } },
             onDragStopped = { velocity -> if (drawer.value < CLOSE_BELOW || velocity > FLICK_PX_PER_S) closeDrawer() else drawer.animateTo(1f, OPEN_SPRING) },
         )
 
-    Box(Modifier.fillMaxSize().drawBehind { homeScrim(jarvis = kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - HOME_PAGE).coerceIn(0f, 1f)) }) {
+    // His frame (redesign v2, 2026-10-14): drawn once behind the pager, still while the pages slide inside it.
+    val frame = androidx.compose.ui.res.painterResource(com.jarvis.app.R.drawable.skye_frame)
+    Box(Modifier.fillMaxSize().background(com.jarvis.app.ui.Hud.Ground)) {
+        androidx.compose.foundation.Image(frame, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
+        // A 30% black over the frame (roadmap M2): its orange dims so a live signal is always the brightest thing.
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = com.jarvis.app.ui.SafeArea.FRAME_DIM)))
         Column(
             Modifier.fillMaxSize().graphicsLayer {
                 // As the drawer comes up, home steps back: it fades and shrinks a touch.
@@ -397,7 +445,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
             HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { page ->
                 val side = PAGES[page]
                 if (side != null) {
-                    Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    Box(Modifier.fillMaxSize().safeTop(own = 18.dp).nestedScroll(drawerScroll)) {
                         HomeScreen(
                             page = side,
                             drives = false,
@@ -418,10 +466,32 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                         suggestions = if (forNow) suggestions else emptyList(),
                         actions = actions,
                         onAnswer = { homeVm.answerClass(it) },
-                        // NEEDS YOU lives on INBOX now; the day on TODAY.
-                        onJarvis = { needs -> scope.launch { pager.animateScrollToPage(if (needs) 0 else JARVIS_PAGE) } },
+                        // NEEDS YOU is HOME's own stack; the day is on TODAY.
+                        onJarvis = { needs -> if (!needs) scope.launch { pager.animateScrollToPage(JARVIS_PAGE) } },
                         onTake = { homeVm.takeSuggestion(it) },
                         onSkip = { homeVm.declineSuggestion(it) },
+                        onAnswerQuestion = { id, values -> homeVm.answerQuestion(id, values) },
+                        onLaterQuestion = { homeVm.laterQuestion(it) },
+                        onEditRow = { focus.editing = it },
+                        onOpenPerson = { homeVm.openChat(it) },
+                        onPersonDone = { homeVm.inboxDone(it) },
+                        onKeepTask = { homeVm.keepTask(it) },
+                        onNotTask = { homeVm.notATask(it) },
+                        onRecAct = { r, a -> homeVm.recAct(r, a) },
+                        onRecHide = { r, notUseful -> homeVm.recHide(r, notUseful) },
+                        onFix = { item ->
+                            when {
+                                item.key == "where:save" -> homeVm.saveHere()
+                                item.key == "where:later" -> homeVm.laterWhere()
+                                item.key == "where:notsure" -> homeVm.notSureWhere()
+                                item.key == "health:SYNC" || item.key == "health:TAILSCALE" -> homeVm.fixDell()
+                                item.key.startsWith("health:") -> homeVm.heal()
+                                else -> fixSetup(item.key)
+                            }
+                        },
+                        onUndo = { id, title -> homeVm.undoChange(id, title) },
+                        onNotSure = { homeVm.notSureWhere() },
+                        onBrief = { id, read -> if (read) homeVm.briefRead(id) else homeVm.briefPopped(id) },
                         onOpenSettings = onOpenSettings,
                         onSpeak = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -431,7 +501,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                         onDismissAlert = { homeVm.dismiss(it) },
                         modifier =
                             Modifier.fillMaxSize()
-                                .statusBarsPadding()
+                                .safeTop(own = 18.dp)
                                 .then(homeDrag)
                                 .pointerInput(Unit) {
                                     detectTapGestures(onLongPress = {
@@ -443,8 +513,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                 }
             }
             HomeBottom(
-                HOME_PAGES, pager.currentPage, dockApps, actions, onDrawer = { openDrawer() }, onSearch = { openDrawer(search = true) }, modifier = homeDrag,
-                onMic = { runCatching { listen.launch(com.jarvis.app.ai.Voice.listen()) } },
+                dockApps, actions, onSearch = { openDrawer(search = true) }, modifier = homeDrag,
                 // The menu opens without the keyboard over it; a pick puts the cursor in the field.
                 onCommands = {
                     capture.onTextChange("/")
@@ -453,19 +522,25 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
             )
         }
 
-        if (drawerReady || drawerShown) {
-            val matched = remember(told.text, drawerApps) { found(drawerApps, told.text).isNotEmpty() }
+        if (drawerReady || drawerShown) OwnScope {
+            val matched by androidx.compose.runtime.produceState(false, told.text, drawerApps) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { found(drawerApps, told.text).isNotEmpty() }
+            }
+            // What Enter will do, read off the main thread and only when the line changes (2026-10-12: read in every
+            // recomposition on the main thread, the readers held a keystroke past the 5 s input limit on the emulator).
+            val tell by androidx.compose.runtime.produceState<TellLine?>(null, told.text, told.parse, matched) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { TellLine.of(told.text, told.parse, matched) }.getOrNull() }
+            }
             AppDrawer(
                 apps = drawerApps,
                 hiddenApps = hiddenApps,
                 order = order,
                 actions = actions,
-                query = told.text,
-                onQuery = {
-                    spoken = false
-                    capture.onTextChange(it)
-                },
-                tell = TellLine.of(told.text, told.parse, matched),
+                // The live text, never the collected copy a frame behind: that copy reset the field and lost
+                // letters typed quickly (2026-10-12, found by driving it on the emulator).
+                query = capture.state.value.text,
+                onQuery = { capture.onTextChange(it) },
+                tell = tell,
                 saved = told.saved,
                 onTell = {
                     keyboard?.hide()
@@ -486,11 +561,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                 resetKey = closes,
                 brain = told.takeIf { it.asked != null },
                 onBrainYes = { capture.confirm() },
-                onBrainClose = {
-                    app.container.speaker.stop()
-                    capture.dismissAnswer()
-                },
-                onMic = { runCatching { listen.launch(com.jarvis.app.ai.Voice.listen()) } },
+                onBrainClose = { capture.dismissAnswer() },
                 // "move" alone: today's and tomorrow's movable things; a tap opens the edit sheet (2026-10-09).
                 upcoming = remember(home.today, home.tomorrow) { (home.today + home.tomorrow).filter { r -> r.editKind() != null && r.at?.isAfter(ZonedDateTime.now().minusMinutes(30)) != false } },
                 onEditRow = { row ->
@@ -500,7 +571,12 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                 },
                 modifier =
                     Modifier.fillMaxSize()
-                        .drawBehind { drawRect(JarvisColors.Background.copy(alpha = 0.94f * drawer.value.coerceIn(0f, 1f))) }
+                        // The drawer stands in the frame too (redesign v2): the dark first, the frame over it.
+                        .drawBehind {
+                            val p = drawer.value.coerceIn(0f, 1f)
+                            drawRect(com.jarvis.app.ui.Hud.Ground.copy(alpha = 0.94f * p))
+                            with(frame) { draw(size, alpha = p) }
+                        }
                         .graphicsLayer {
                             val p = drawer.value.coerceIn(0f, 1f)
                             alpha = p
@@ -524,6 +600,41 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                     runCatching { searchFocus.requestFocus() }
                     keyboard?.show()
                     wantSearch = false
+                }
+            }
+        }
+
+        // One toast for the whole launcher (redesign v2): one line, just above the dock, over the page — never in its
+        // layout; gone after 3 s or on a tap.
+        home.toast?.let { message ->
+            val undo = home.undoDrop
+            LaunchedEffect(message) {
+                // Long enough to reach Undo when there is one.
+                delay(if (undo != null) 6000 else 3000)
+                homeVm.clearToast()
+            }
+            Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 146.dp), contentAlignment = Alignment.BottomCenter) {
+                androidx.compose.foundation.layout.Row(
+                    Modifier.padding(horizontal = 24.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(com.jarvis.app.ui.Hud.Card)
+                        .border(1.dp, com.jarvis.app.ui.Hud.Orange.copy(alpha = 0.5f), RoundedCornerShape(18.dp)),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        message,
+                        style = com.jarvis.app.ui.Hud.words(13.sp, com.jarvis.app.ui.Hud.Text),
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).clickable { homeVm.clearToast() }.padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
+                    if (undo != null) {
+                        Text(
+                            "UNDO",
+                            style = com.jarvis.app.ui.Hud.mono(12.sp, com.jarvis.app.ui.Hud.Orange, 1.5.sp),
+                            modifier = Modifier.clickable { homeVm.undoDrop() }.padding(horizontal = 14.dp, vertical = 14.dp),
+                        )
+                    }
                 }
             }
         }
@@ -586,11 +697,18 @@ fun DrawScope.homeScrim(jarvis: Float) {
 
 /** The bottom of home, the same on both pages: which page, his five apps, the one field. */
 @Composable
-fun HomeBottom(pages: Int, page: Int, dock: List<AppEntry>, actions: AppActions, onDrawer: () -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier, onMic: (() -> Unit)? = null, onCommands: (() -> Unit)? = null) {
+fun HomeBottom(
+    dock: List<AppEntry>,
+    actions: AppActions,
+    onSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+    onCommands: (() -> Unit)? = null,
+) {
     Column(Modifier.fillMaxWidth().then(modifier).navigationBarsPadding().padding(bottom = 10.dp)) {
-        PageDots(pages, page, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
-        Dock(dock, actions, onDrawer = onDrawer)
-        SearchPill(onClick = onSearch, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), onMic = onMic, onCommands = onCommands)
+        // No page names and no drawer tile (redesign v2): a handle is the only hint that up opens every app.
+        Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp, bottom = 8.dp).size(36.dp, 3.dp).clip(RoundedCornerShape(2.dp)).background(com.jarvis.app.ui.Hud.Handle))
+        Dock(dock, actions)
+        SearchPill(onClick = onSearch, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), onCommands = onCommands)
     }
 }
 
@@ -629,4 +747,13 @@ private fun WatchPackages(onChange: () -> Unit) {
         runCatching { launcher?.registerCallback(callback, Handler(Looper.getMainLooper())) }
         onDispose { runCatching { launcher?.unregisterCallback(callback) } }
     }
+}
+
+/**
+ * Its own recomposition scope (2026-10-27, device audit D3): the drawer reads the bar's text, and read in the launcher's
+ * body each letter typed redrew every page under it. Inside this, a letter redraws only the drawer.
+ */
+@Composable
+private fun OwnScope(content: @Composable () -> Unit) {
+    content()
 }

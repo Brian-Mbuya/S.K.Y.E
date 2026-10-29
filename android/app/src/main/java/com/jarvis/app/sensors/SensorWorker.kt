@@ -58,7 +58,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val n =
             androidx.core.app.NotificationCompat.Builder(applicationContext, com.jarvis.app.notifications.NotificationChannels.QUIET)
                 .setSmallIcon(com.jarvis.app.R.drawable.ic_stat_jarvis)
-                .setContentTitle("Jarvis")
+                .setContentTitle("Skye")
                 .setContentText("Checking the time, the place and what is next")
                 .setPriority(androidx.core.app.NotificationCompat.PRIORITY_MIN)
                 .build()
@@ -95,11 +95,24 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         runCatching { PhoneSteps.sample(applicationContext, nowMs) }
         housekeeping(container, now, nowMs)
 
+        // The forecast first, so this tick's plan reads this hour's forecast, not last hour's (2026-10-27). Fetched only when
+        // the cached one is over an hour old; offline, the old one stays and the engine treats it as unknown once stale.
+        runCatching { Sensors.lastLocation(applicationContext)?.let { com.jarvis.app.ai.WeatherBook.fresh(applicationContext, it.lat, it.lon) } }
+
         // --- decide, here, from the one context ------------------------------------
         val zoned = ZonedDateTime.now()
         val ctx = container.context.build(zoned, FreshSignals(battery = reading, drainPctPerHour = drain, place = sensed.place, screenOn = screenOn, screenOnMinutes = screenOnMinutes))
+        // A taken offer that is over (the gym done, the library reached) takes its reminder with it (2026-10-10).
+        runCatching {
+            val taken = com.jarvis.app.brain.DayOptimizer.picks(applicationContext, zoned.toLocalDate())
+            for (r in com.jarvis.app.brain.DayOptimizer.orphans(ctx.reminders, taken, ctx.routineToday, nowMs)) {
+                com.jarvis.app.notifications.LocalReminders.remove(container, applicationContext, r)
+            }
+        }
         val situation = ctx.situation()
         val inClass = surfaces(container, ctx, zoned, nowMs)
+        // His repeating reminders and alarms: the next of each armed, here, with the Dell off or on (2026-10-11).
+        runCatching { com.jarvis.app.notifications.RepeatBook.arm(container, applicationContext, zoned) }
         val policy = policy(container, ctx, zoned, nowMs)
         val (decision, heldNudge) = nudge(container, ctx, situation, policy, nowMs)
         val spoke = interventions(container, ctx, zoned, nowMs, policy, inClass, sensed.previousPlace)
@@ -113,12 +126,28 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         container.ticks.value = nowMs
         Log.i(TAG, "tick done: ${decision.action} · ${ctx.state} · ${ctx.interventions.joinToString { "${it.type}:${it.status}" }.ifBlank { "no interventions" }}")
         tellDell(container, ctx, nowMs, policy.episodes)
-        // The forecast for his town, refreshed hourly when online (the screen and the planner read it).
-        runCatching { com.jarvis.app.ai.WeatherBook.fresh(applicationContext, ctx.fix?.lat, ctx.fix?.lon) }
+        // Skye's own workload for the phone's state (PerfMode, 2026-10-28): hot, low on battery or in his hands, the
+        // optional work below waits for a later tick. Alarms, reminders, his writes and the self-check above never wait.
+        val mode = perfMode(ctx)
+        if (mode.allows(com.jarvis.app.brain.PerfMode.Work.DEFERRABLE)) {
+            // The news on the lecturers' strike, every two hours when online: a class heads-up says it (NewsBook).
+            runCatching { com.jarvis.app.ai.NewsBook.refreshStrike(applicationContext, nowMs) }
+            // Three weeks of where he went and what he did there, read again every six hours: what Skye learns, and the
+            // gaps it asks him about (Learner).
+            runCatching { com.jarvis.app.brain.Learner.refresh(applicationContext, container.database, ctx.slots, zoned) }
+            // Message lines the Dell missed while it was off, read now it is back (the Dell reads messages first).
+            runCatching { com.jarvis.app.brain.MessageIntake.dellCatchUp(app, nowMs).takeIf { it > 0 }?.let { Log.i(TAG, "dell catch-up: $it line(s)") } }
+            // Each finished day queued for the P4 in the outbox, and what it has read fetched into Room (Nightly, Brief v2 M1).
+            runCatching { com.jarvis.app.ai.Nightly.run(app, zoned, ctx.slots) }
+            // The morning's news, picked by what his chats talk about: once a morning, kept for the day (NewsBrief).
+            runCatching { com.jarvis.app.ai.NewsBrief.refresh(applicationContext, container.messages, zoned) }
+        } else {
+            Log.i(TAG, "optional work waits: $mode")
+        }
         // Fences round the places an errand waits on, so a short stop there still wakes the brain.
         runCatching {
             val errands = container.database.errandDao().open().filter { it.doneAt == null }
-            com.jarvis.app.places.Geofences.sync(applicationContext, container.sensors.spots.first() + container.sensors.learnedPlaces(), errands.map { it.place })
+            com.jarvis.app.places.Geofences.sync(applicationContext, container.sensors.spots.first() + container.sensors.learnedPlaces(), errands.map { it.place }, everyPlace = true)
         }
         // The silent brain (dual brain M2, 2026-10-09): message lines for the phone's model, reviews of predictions
         // that keep failing — queued once, run when the phone can afford it (cognition/Cognition).
@@ -142,6 +171,12 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         return Result.success()
     }
 
+    /** This tick's [com.jarvis.app.brain.PerfMode], from the context and the phone's thermal status. */
+    private fun perfMode(ctx: com.jarvis.app.brain.JarvisContext): com.jarvis.app.brain.PerfMode {
+        val thermal = if (android.os.Build.VERSION.SDK_INT >= 29) runCatching { (applicationContext.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).currentThermalStatus }.getOrNull() else null
+        return com.jarvis.app.brain.PerfMode.of(ctx.battery?.pct, ctx.battery?.charging == true, thermal, ctx.screenOn == true, ctx.attention.value)
+    }
+
     /** What he told Jarvis about his week (2026-09-28), added once to the routine he keeps. */
     private suspend fun seedWeekly(container: AppContainer, nowMs: Long) {
         val store = container.sensors
@@ -151,7 +186,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         runCatching {
             for (t in container.database.taskDao().pending().filter { com.jarvis.app.brain.MessageIntel.misfiledAssignment(it.title, it.detail) }) {
                 container.database.taskDao().setStatus(t.id, "skipped")
-                container.outbox.queueTaskDelete(t.id)
+                container.outbox.queueTaskDelete(t.id, t.title)
                 EventLog.record(container.database, EventType.TASK_SKIPPED, t.id, mapOf("why" to "misread message"), outcome = "deleted", at = nowMs)
             }
         }
@@ -183,6 +218,44 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     mapOf("changed" to "gym paused; sleep need 6 h; wake from his alarms, classes and real mornings; bedtime and wind-down follow it"),
                     outcome = "adjusted", at = nowMs,
                 )
+            }
+            if (!prefs.getBoolean(STATEMENT_ERRANDS_KEY, false)) {
+                runCatching {
+                    val dao = container.database.errandDao()
+                    for (e in dao.open().filter { it.title.equals("I won't be going to any class", ignoreCase = true) }) {
+                        dao.delete(e.id)
+                        EventLog.record(container.database, EventType.RHYTHM_ADJUST, "errand:${e.id}", mapOf("removed" to "a statement read as an errand", "title" to e.title), outcome = "adjusted", at = nowMs)
+                    }
+                }
+                prefs.edit().putBoolean(STATEMENT_ERRANDS_KEY, true).apply()
+            }
+            val routineSleep = store.routine.first()
+            if (!prefs.getBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_10_19, false) && routineSleep.enabled) {
+                com.jarvis.app.sensors.RoutineSeeds.stated20261019(routineSleep)?.let { store.setRoutineJson(it.toJson()) }
+                prefs.edit().putBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_10_19, true).apply()
+                EventLog.record(container.database, EventType.RHYTHM_ADJUST, "seed:2026-10-19", mapOf("changed" to "sleep need 7.5 h (guidance 7–9 h for 18–25), floor 7 h"), outcome = "adjusted", at = nowMs)
+            }
+            val routineLib = store.routine.first()
+            if (!prefs.getBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_10_10, false) && routineLib.enabled) {
+                com.jarvis.app.sensors.RoutineSeeds.stated20261010(routineLib)?.let { store.setRoutineJson(it.toJson()) }
+                prefs.edit().putBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_10_10, true).apply()
+                EventLog.record(container.database, EventType.RHYTHM_ADJUST, "seed:2026-10-10", mapOf("changed" to "revision at the library (his word)"), outcome = "adjusted", at = nowMs)
+            }
+            // A plan renamed by the poster rule before it knew plans (2026-10-10: Michelle's 16:00 became "Yeah definitely").
+            if (!prefs.getBoolean(PLANS_RENAMED_KEY, false)) {
+                runCatching {
+                    val dao = container.database.scheduleChangeDao()
+                    for (r in dao.from(java.time.LocalDate.now().toString()).filter { it.kind == com.jarvis.app.brain.ScheduleChange.Kind.EVENT.name && com.jarvis.app.brain.Consequence.fromDirectChat(it) && !it.unit.startsWith(com.jarvis.app.brain.Consequence.PLAN_PREFIX) }) {
+                        dao.rename(r.id, "${com.jarvis.app.brain.Consequence.PLAN_PREFIX}${com.jarvis.app.brain.MessageReader.shortName(com.jarvis.app.brain.Consequence.chatOf(r.source))}".take(40))
+                    }
+                }
+                prefs.edit().putBoolean(PLANS_RENAMED_KEY, true).apply()
+            }
+            // His one-to-one chats read again for plans, once (2026-10-10): a time said to him before the rule existed.
+            if (!prefs.getBoolean(PLANS_REREAD_KEY, false)) {
+                val caught = runCatching { com.jarvis.app.brain.MessageIntake.catchUpPlans(applicationContext as com.jarvis.app.JarvisApp, nowMs) }.getOrDefault(emptyList())
+                prefs.edit().putBoolean(PLANS_REREAD_KEY, true).apply()
+                EventLog.record(container.database, EventType.MESSAGE_READ, "reread:plans:2026-10-10", mapOf("caught" to caught.joinToString(" · ").take(400)), outcome = "reread", at = nowMs)
             }
             // His chats read again with the 2026-10-01 rules, once: what slipped and is still ahead lands now.
             if (!prefs.getBoolean(CHAT_REREAD_KEY, false)) {
@@ -226,7 +299,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // flickered all afternoon on ±2.3 km cell guesses). Otherwise the OS's last
         // known one is enough and costs nothing. A nearly flat phone is spared.
         val known = if (store.isEnabled(Sensor.LOCATION) || store.isEnabled(Sensor.PLACE)) Sensors.lastLocation(applicationContext) else null
-        val poor = known == null || known.accuracyM > Sensors.SHARP_M || nowMs - known.atMillis > 20 * 60_000L
+        // Eight minutes, not twenty (2026-10-29, Brian: "location takes too long to update").
+        val poor = known == null || known.accuracyM > Sensors.SHARP_M || nowMs - known.atMillis > 8 * 60_000L
         val spare = reading?.let { it.pct >= 15 || it.charging } ?: true
         val wantFresh = store.isEnabled(Sensor.PLACE) && spare && (classNear(db, ZonedDateTime.now()) || poor)
         val fix =
@@ -241,7 +315,20 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // The name is looked up and forgotten; the category is what is published.
         val wifi = Sensors.currentSsid(applicationContext)
         val wifiPlaces = store.places.first()
-        val sensed = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, store.spots.first(), previousPlace)
+        var sensed = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, store.spots.first(), previousPlace)
+        // None of his places, or only a public network that reaches here: ask the map what is at this point
+        // (OpenStreetMap: the gym, the library, the church), keep it as his place, and read again (2026-10-11).
+        if (fix != null && fix.accuracyM in 1..PlaceResolver.SPOT_ACCURACY_M && nowMs - fix.atMillis <= 10 * 60_000L &&
+            (sensed == null || (sensed.basis == "wifi" && sensed.place.uppercase() !in PlaceResolver.PRIVATE_NETWORKS))
+        ) {
+            runCatching {
+                com.jarvis.app.places.OsmPlaces.at(com.jarvis.app.places.OsmPlaces.near(applicationContext, fix.lat, fix.lon, nowMs), fix.lat, fix.lon, fix.accuracyM)
+            }.getOrNull()?.takeIf { poi -> sensed == null || poi.kind != sensed!!.place }?.let { poi ->
+                store.addSpot(NamedSpot(label = poi.name, lat = poi.lat, lon = poi.lon, radiusM = if (poi.kind == "CAMPUS") 150 else minOf(60, (com.jarvis.app.brain.World.kind(poi.kind)?.reachM ?: 60) + 10), place = poi.kind))
+                EventLog.record(db, EventType.PLACE_NAMED, poi.kind, mapOf("label" to poi.name, "via" to "openstreetmap"), at = nowMs)
+                sensed = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, store.spots.first(), previousPlace)
+            }
+        }
         // A spot passed on the way is not an arrival: it counts once held for five minutes (PlaceDwell).
         val dwell = com.jarvis.app.brain.PlaceDwell.step(previousPlace?.first, runCatching { store.pendingPlace.first() }.getOrNull(), sensed, nowMs)
         runCatching { store.setPendingPlace(dwell.pending) }
@@ -259,6 +346,13 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         if (fix != null && PlaceResolver.goodForSpot(fix, nowMs)) {
             runCatching { com.jarvis.app.places.PlaceNamer.onTick(applicationContext, container, fix, placed = place != null, nowMs) }
                 .getOrNull()?.let { Log.i(TAG, "places: $it") }
+        }
+        // The step counter starts as soon as it is allowed, not only at the next launch (2026-10-27).
+        runCatching { com.jarvis.app.sensors.PhoneSteps.start(applicationContext) }
+        // The map's walking routes between his places, a few a tick, kept 60 days: the default travel time (2026-10-27).
+        runCatching {
+            val spots = store.spots.first() + store.learnedPlaces()
+            com.jarvis.app.places.RouteBook.fetchMissing(applicationContext, com.jarvis.app.brain.PlaceAreas.nearestPairs(spots).values.toList())
         }
         if (place != null && resolved.basis != "history") {
             store.rememberPlace(place, nowMs)
@@ -297,9 +391,15 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val store = container.sensors
         runCatching {
             val zoned = ZonedDateTime.now()
-            val slots = container.database.academicDao().slots()
+            // The day as it really is (2026-10-27): a cancelled or moved class, read off the raw timetable, taught a room
+            // from wherever he was instead. Accepted changes bend it here as they do on every screen.
+            val accepted = container.database.scheduleChangeDao().accepted(zoned.toLocalDate().toString())
+            val slots = com.jarvis.app.brain.ClassChanges.apply(container.database.academicDao().slots(), zoned.toLocalDate(), accepted)
             val running = ScheduleEngine.today(slots, zoned).firstOrNull { it.venue != null && !zoned.isBefore(it.start.plusMinutes(10)) && zoned.isBefore(it.end.minusMinutes(10)) }
-            val onCampus = place == null || com.jarvis.app.brain.PlaceAreas.onCampus(place)
+            // A class he said he is skipping is not where he is either.
+            val skipped = running?.let { r -> container.database.eventDao().ofType(EventType.INTERVENTION_RESPONSE, nowMs - 36L * 60 * 60_000L).any { it.refId?.startsWith("class:${r.code}") == true && it.outcome?.contains("skip", ignoreCase = true) == true } } == true
+            // Somewhere unknown is not campus: only a place the phone named as campus may teach a room.
+            val onCampus = place != null && com.jarvis.app.brain.PlaceAreas.onCampus(place) && !skipped
             if (running != null && onCampus && com.jarvis.app.brain.VenueBook.learnable(fix, nowMs, running = true, spots = store.spots.first())) {
                 store.learnVenueFix(com.jarvis.app.brain.VenueBook.key(running.venue!!), "${running.code}:${running.start.toLocalDate()}", fix.lat, fix.lon)
             }
@@ -328,18 +428,13 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
     /** M-Pesa's daily backfill, the passive extras, pruning, and the watch's health data. */
     private suspend fun housekeeping(container: AppContainer, now: Instant, nowMs: Long) {
+        // Messages whose reading failed are read again, at most three times (15 Oct brief).
+        runCatching { com.jarvis.app.brain.MessageIntake.retryFailed(applicationContext as com.jarvis.app.JarvisApp, nowMs) }
+        // His wake alarms: still in the Clock app? If not, Skye rings them (one authority, never both).
+        runCatching { com.jarvis.app.notifications.LocalReminders.checkClock(container, applicationContext, nowMs) }
         val store = container.sensors
         val db = container.database
-        if (store.isEnabled(Sensor.MPESA)) {
-            // The inbox holds months of history: read it once a day, idempotent
-            // on the transaction codes, so the ledger is never weeks behind.
-            val last = store.backfillAt() ?: 0L
-            if (nowMs - last > 24 * 60 * 60_000L) {
-                val rows = runCatching { MpesaBackfill.run(applicationContext, container) }.getOrDefault(0)
-                store.setBackfillAt(nowMs)
-                if (rows > 0) Log.i(TAG, "M-Pesa backfill queued $rows transactions")
-            }
-        }
+        // M-Pesa comes from its notifications only (2026-10-14, his answer: the SMS inbox backfill is gone, ADR 0007).
         // The cheap passive extras every tick — dataset for the brain, decides nothing now.
         runCatching {
             val extras = Sensors.extras(applicationContext)
@@ -380,8 +475,17 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             runCatching {
                 com.jarvis.app.brain.ClassQuiet.asLived(com.jarvis.app.brain.ClassQuiet.windows(ctx.slots, ctx.changes, zoned.toLocalDate(), zoned.zone).filter { it.from != gone }, ctx, nowMs)
             }.getOrDefault(emptyList())
-        val inClass = com.jarvis.app.brain.ClassQuiet.inClass(ctx) || com.jarvis.app.brain.ClassQuiet.inClass(classWindows, nowMs)
+        // Somewhere quiet by its nature (2026-10-11, World): church, the library, a hospital — as in class.
+        val quietHere = runCatching { com.jarvis.app.brain.World.read(ctx.situation!!) }.getOrNull()?.takeIf { it.quiet }
+        val inClass = com.jarvis.app.brain.ClassQuiet.inClass(ctx) || com.jarvis.app.brain.ClassQuiet.inClass(classWindows, nowMs) || quietHere != null
         runCatching { com.jarvis.app.notifications.ClassMode.remember(applicationContext, classWindows) }
+        runCatching {
+            com.jarvis.app.notifications.ClassMode.holdQuiet(
+                applicationContext,
+                if (quietHere != null) nowMs + com.jarvis.app.notifications.ClassMode.PLACE_HOLD_MS else 0L,
+                quietHere?.let { "you're ${it.kind.at.replaceFirstChar { c -> c.lowercase() }}" },
+            )
+        }
         runCatching { com.jarvis.app.notifications.ClassMode.apply(applicationContext, inClass) }
         // The wrist's status line, from the same context as the screen.
         runCatching { container.wrist.onTick(ctx) }
@@ -423,6 +527,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                         gymLive = ctx.gymLive,
                         gymConfirmed = ctx.interventions.any { it.type == com.jarvis.app.brain.Intervention.TYPE_ROUTINE && it.outcome == "in_progress" },
                         screenOn = ctx.screenOn,
+                        atGym = com.jarvis.app.brain.PlaceCapabilities.samePlace(ctx.place, "GYM"),
                     ),
                 )
             // The watch's live step count, every tick: a read, cheap, and the steps by hour need it.
@@ -488,8 +593,13 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val db = container.database
         val history = db.decisionDao().spokenSince(nowMs - 31L * 24 * 60 * 60_000L)
         val decision = LocalJarvis.decide(situation, history)
-        val nudgeVerdict = if (decision.speaks) policy.weigh(com.jarvis.app.brain.Deliveries.proposal(decision)) else null
-        val pushed = decision.speaks && nudgeVerdict?.acts == true
+        // The trial (2026-10-20): a nag that does not beat what he does unasked is held, and one in seven is a holdout.
+        val learned =
+            if (decision.speaks && com.jarvis.app.brain.Trial.on(applicationContext)) {
+                com.jarvis.app.brain.NudgeLearning.held(decision.action, policy.episodes, kotlin.random.Random.nextDouble(), kotlin.random.Random.nextDouble())
+            } else null
+        val nudgeVerdict = if (decision.speaks && learned == null) policy.weigh(com.jarvis.app.brain.Deliveries.proposal(decision)) else null
+        val pushed = decision.speaks && learned == null && nudgeVerdict?.acts == true
         db.decisionDao().put(
             DecisionRow(
                 id = decision.id,
@@ -497,7 +607,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 action = decision.action,
                 reasons = decision.reasons.joinToString("\n"),
                 spoke = pushed,
-                suppressedBy = if (decision.speaks && !pushed) "held:${nudgeVerdict?.reason ?: "policy"}" else decision.suppressedBy,
+                suppressedBy = if (decision.speaks && !pushed) (learned ?: "held:${nudgeVerdict?.reason ?: "policy"}") else decision.suppressedBy,
                 urgent = decision.urgent,
                 response = null,
                 synced = false,
@@ -616,16 +726,33 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val owed = result.intervention.speaks && !result.notify && com.jarvis.app.brain.Deliveries.owed(db.eventDao().about(intervention.id), intervention.status)
         val delivery =
             com.jarvis.app.brain.Deliveries.decide(result, owed) { policy.weigh(com.jarvis.app.brain.Deliveries.proposal(result.intervention, ctx.assessment)) }
-        if (delivery.notify) {
+        // The morning brief is shown once, the first tick he is up (2026-10-15, Brian: "not even a morning brief"): it
+        // was a quiet card the attention policy could hold all morning. Never in class, never while he sleeps.
+        val briefDay = ctx.now.toLocalDate().toString()
+        val briefPrefs = applicationContext.getSharedPreferences("skye_brief", android.content.Context.MODE_PRIVATE)
+        val brief =
+            intervention.type == com.jarvis.app.brain.Intervention.TYPE_BRIEF && !inClass &&
+                ctx.assessment.sleep.value == com.jarvis.app.brain.SleepState.AWAKE && !briefPrefs.getBoolean(briefDay, false)
+        if (brief) briefPrefs.edit().putBoolean(briefDay, true).apply()
+        if (delivery.notify || brief) {
             // In class the phone stays silent and the wrist carries it (2026-09-25).
             InterventionNotifier.show(applicationContext, result.intervention, quiet = inClass)
             runCatching {
                 val iv = result.intervention
                 container.wrist.onIntervention(iv.title, iv.body, buzz = iv.urgency >= com.jarvis.app.brain.Urgency.NORMAL)
-                // In his earbuds, what is pressing is also said (2026-09-25) — never in class.
-                if (!inClass && iv.urgency >= com.jarvis.app.brain.Urgency.HIGH && com.jarvis.app.speech.Voice.enabled(applicationContext) && com.jarvis.app.speech.Voice.inEars(applicationContext)) {
-                    com.jarvis.app.speech.Voice.say(applicationContext, com.jarvis.app.brain.Briefing.alert(iv.title, iv.body))
+                // Said out loud (2026-10-20, Brian: "sound out the notifications otherwise what's the voice for"): what needs him,
+                // never in class or a quiet place, never at night. In his earbuds the whole alert; on the speaker its title
+                // only, so a message's words are not read out to the room.
+                val voiceOn = com.jarvis.app.speech.Voice.enabled(applicationContext)
+                val night = ctx.now.hour !in 7..21 || ctx.assessment.sleep.value != com.jarvis.app.brain.SleepState.AWAKE
+                val quiet = inClass || runCatching { com.jarvis.app.notifications.ClassMode.quietNow(applicationContext) }.getOrDefault(false)
+                if (voiceOn && !night && !quiet && iv.urgency >= com.jarvis.app.brain.Urgency.NORMAL && iv.type != com.jarvis.app.brain.Intervention.TYPE_BRIEF) {
+                    val ears = com.jarvis.app.speech.Voice.inEars(applicationContext)
+                    com.jarvis.app.speech.Voice.say(applicationContext, if (ears) com.jarvis.app.brain.Briefing.alert(iv.title, iv.body) else com.jarvis.app.brain.Briefing.alert(iv.title, ""))
                 }
+                // The morning brief, said the first time he is up, whichever alarm woke him (2026-10-20: the Clock app rang
+                // and Skye's brief never spoke). MorningBrief keeps it to once a day and records what was heard.
+                if (brief && voiceOn && !quiet) com.jarvis.app.speech.MorningBrief.deliver(applicationContext as JarvisApp)
             }
         }
         delivery.record?.let { type ->
@@ -710,6 +837,12 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 container.outbox.drain(api, auth)
                 syncDecisions(container, api, auth)
                 uploadBrain(container, api, auth, ctx, nowMs, episodes)
+                // What the phone learned, kept on the Dell daily, so a reinstall picks up where this one is (2026-10-27).
+                runCatching { com.jarvis.app.data.sync.PhoneMemory.restoreIfFresh(container, applicationContext) }
+                if (com.jarvis.app.data.sync.PhoneMemory.settled(applicationContext)) runCatching { container.sensors.signalsOnByDefault() }
+                // Plans made in chats before this build read them (once per build).
+                container.scope.launch { runCatching { com.jarvis.app.ai.ChatPlans.catchUp(applicationContext as com.jarvis.app.JarvisApp) } }
+                runCatching { com.jarvis.app.data.sync.PhoneMemory.backupIfDue(container, applicationContext, nowMs) }.onFailure { Log.i(TAG, "memory not kept: ${it.message}") }
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -736,10 +869,11 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val store = container.sensors
         // His answers to the Dell's readings go back to it: its next readings are made with them (learned.py).
         runCatching {
-            val owed = container.labels.dellBound().take(200)
+            // Only while he lets the Dell read his messages (Settings → Privacy, roadmap M1).
+            val owed = container.labels.dellBound(com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(applicationContext)).take(200)
             if (owed.isNotEmpty()) {
                 val zone = java.time.ZoneId.systemDefault()
-                api.putLabels(auth, owed.map { com.jarvis.app.data.remote.LabelIn(it.messageId, it.text.take(600), it.chat.take(120), it.kind.lowercase(), it.accepted, java.time.Instant.ofEpochMilli(it.at).atZone(zone).toOffsetDateTime().toString()) })
+                api.putLabels(auth, owed.map { com.jarvis.app.data.remote.LabelIn(it.messageId, it.text.take(600), it.chat.take(120), it.kind.lowercase(), it.verdict == com.jarvis.app.ai.LabelBook.RIGHT, java.time.Instant.ofEpochMilli(it.at).atZone(zone).toOffsetDateTime().toString()) })
                 container.labels.markSent(owed.map { it.messageId }.toSet())
             }
         }
@@ -849,12 +983,18 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     }
 
     companion object {
+        /** Errands that were his statements ("I won't be going to any class …"), cleaned once (2026-10-20). */
+        private const val STATEMENT_ERRANDS_KEY = "statement_errands_2026_10_20"
+
         const val TAG = "jarvis.sensors"
         /** The one catch-up read of his chats with the 2026-10-01 rules. */
         private const val CHAT_REREAD_KEY = "chat_reread_2026_10_01"
+        private const val PLANS_REREAD_KEY = "plans_reread_2026_10_10"
+        private const val PLANS_RENAMED_KEY = "plans_renamed_2026_10_10"
         private const val PERIODIC = "jarvis-sensors"
         private const val ONE_SHOT = "jarvis-sensors-now"
         private const val ONE_SHOT_AGAIN = "jarvis-sensors-again"
+        const val ONE_SHOT_DWELL = "sensor-worker-dwell"
 
         /** One tick at a time: the periodic and a one-shot used to interleave their reads and writes. */
         private val TICK = kotlinx.coroutines.sync.Mutex()
@@ -936,6 +1076,19 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             // interpreter, 00:23). A request that arrives mid-tick is kept by [requestedAt] instead:
             // the running tick sees it at the end and runs once more.
             WorkManager.getInstance(context).enqueueUniqueWork(ONE_SHOT, ExistingWorkPolicy.KEEP, request)
+        }
+
+        /**
+         * One run after [delayMs] (2026-10-22, Brian: "takes quite a while to notice location"): a fence crossed asks
+         * for a tick now, which sees the new place and starts its five-minute hold, and one when the hold is up, which
+         * makes it an arrival — instead of waiting for the next 15-minute tick, often two.
+         */
+        fun enqueueAfter(context: Context, delayMs: Long) {
+            val request =
+                OneTimeWorkRequestBuilder<SensorWorker>()
+                    .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                    .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(ONE_SHOT_DWELL, ExistingWorkPolicy.KEEP, request)
         }
 
         /** When a fresh tick was last asked for; a tick that started before it runs again once it ends. */

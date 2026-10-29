@@ -13,7 +13,6 @@ import com.jarvis.app.notifications.ReminderSyncWorker
 import com.jarvis.app.sensors.BatteryReading
 import com.jarvis.app.sensors.Budgets
 import com.jarvis.app.sensors.JarvisNotificationListener
-import com.jarvis.app.sensors.MpesaBackfill
 import com.jarvis.app.sensors.NamedSpot
 import com.jarvis.app.sensors.Routine
 import com.jarvis.app.sensors.Sensor
@@ -79,6 +78,10 @@ data class SettingsSheetState(
     val note: String? = null,
     /** What the map calls where he stands, when it knows only the street: written into the name field for one tap. */
     val suggestedName: String? = null,
+    // The status card (redesign v2): the Dell link from sync results, writes waiting, the P4's last read.
+    val link: com.jarvis.app.data.sync.ConnectionStatus? = null,
+    val linkCheckedAt: Long? = null,
+    val p4Read: String = "",
 )
 
 /**
@@ -190,17 +193,7 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
             container.sensors.setEnabled(sensor, on)
             val app = context.applicationContext
             var note = if (told) null else "Saved on the phone; the Dell will be told when it is reachable."
-            if (sensor == Sensor.MPESA && on) {
-                // Months of history sit in the inbox: read it now, not in a day.
-                val rows = runCatching { MpesaBackfill.run(app, container) }.getOrDefault(0)
-                container.sensors.setBackfillAt(System.currentTimeMillis())
-                note =
-                    when {
-                        rows > 0 -> "Read $rows M-Pesa messages from the inbox."
-                        !MpesaBackfill.canRead(app) -> "Grant SMS below and the inbox's M-Pesa history is read too."
-                        else -> note
-                    }
-            }
+            if (sensor == Sensor.MPESA && on) note = note ?: "M-Pesa is read from its notifications from now on."
             if (container.sensors.anyEnabled()) {
                 SensorWorker.schedulePeriodic(app)
                 SensorWorker.enqueue(app)
@@ -327,7 +320,7 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
         viewModelScope.launch {
             val found = com.jarvis.app.places.MapLinkResolver.resolve(link)
             if (found == null) {
-                _state.update { it.copy(note = "No position in that link — share the place itself from Maps (Share → Jarvis) or paste its full link.") }
+                _state.update { it.copy(note = "No position in that link — share the place itself from Maps (Share → Skye) or paste its full link.") }
                 return@launch
             }
             val label = name.trim().ifBlank { found.name ?: "Place" }.take(40)
@@ -440,8 +433,24 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
             val ctx = runCatching { container.context.build(java.time.ZonedDateTime.now(zone)) }.getOrNull()
             val lastWeek = ctx?.lastWeek
             val span = java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH)
+            val rows = runCatching { db.syncStateDao().all() }.getOrDefault(emptyList())
+            val link =
+                com.jarvis.app.data.sync.ConnectionStatus.from(
+                    rows = rows,
+                    domains = listOf(com.jarvis.app.data.local.SyncDomain.TASKS, com.jarvis.app.data.local.SyncDomain.OUTBOX),
+                    hasLocalData = true,
+                    pendingWrites = runCatching { container.outbox.pendingCount() }.getOrDefault(0),
+                )
+            val p4 =
+                runCatching { db.reflectionDao().latest(1).firstOrNull() }.getOrNull()?.let { r ->
+                    val at = runCatching { java.time.OffsetDateTime.parse(r.processedAt).atZoneSameInstant(zone) }.getOrNull()
+                    "last read " + (at?.format(java.time.format.DateTimeFormatter.ofPattern("EEE HH:mm", java.util.Locale.ENGLISH)) ?: r.day) + " · " + r.model.substringAfterLast('/').substringBefore('-')
+                }.orEmpty()
             _state.update {
                 it.copy(
+                    link = link,
+                    linkCheckedAt = rows.maxOfOrNull { r -> r.lastAttemptAt }?.takeIf { t -> t > 0 },
+                    p4Read = p4,
                     learned = learned,
                     eventCount = count,
                     thought = ctx?.let { c -> com.jarvis.app.brain.Explain.thought(c) }.orEmpty(),
@@ -539,6 +548,6 @@ class SettingsSheetViewModel(private val container: AppContainer) : ViewModel() 
     }
 
     private companion object {
-        val KINDS = setOf("HOME", "HOSTEL", "CAMPUS", "LECTURE_HALL", "LIBRARY", "GYM", "TOWN", "MARKET", "CHURCH")
+        val KINDS = com.jarvis.app.brain.World.PICKABLE.toSet()
     }
 }

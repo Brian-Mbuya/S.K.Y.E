@@ -18,13 +18,34 @@ object Briefing {
     private val DAY = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)
 
     /** After the wake alarm: the day ahead in a breath. */
-    fun morning(ctx: JarvisContext): String {
-        val now = ctx.now
-        val lines = mutableListOf("Good morning, sir. It's ${spokenTime(now.toLocalTime())}, ${now.format(DAY)}.")
+    fun morning(ctx: JarvisContext): String = assemble(ctx, morningBody(ctx))
+
+    /**
+     * The brief around [body] (the day's facts, in the template's words or the model's): the greeting and the time, the
+     * night, then [body], then what changes by the minute — the weather and the battery — always the code's own.
+     */
+    fun assemble(ctx: JarvisContext, body: String): String {
+        val lines = mutableListOf(opening(ctx))
         sleep(ctx)?.let { lines += it }
+        if (body.isNotBlank()) lines += body
+        // The day's weather, said (2026-10-19): only from a forecast of the last six hours.
+        ctx.weather?.takeIf { ctx.now.toInstant().toEpochMilli() - it.at in 0..6 * 60 * 60_000L }?.todayLine()?.let { lines += speakable("$it.") }
+        battery(ctx, morning = true)?.let { lines += it }
+        return lines.joinToString(" ")
+    }
+
+    /** "Good morning, sir. It's 6:32 am, Tuesday 6 October." — said by code, so the time is always the moment's. */
+    fun opening(ctx: JarvisContext): String = "Good morning, sir. It's ${spokenTime(ctx.now.toLocalTime())}, ${ctx.now.format(DAY)}."
+
+    /**
+     * The day's facts that hold from before dawn to his alarm — his classes, tests coming, his money — and that
+     * [com.jarvis.app.ai.BriefWriter] may say in its own words, nothing more. The night, the weather and the battery change
+     * by the minute and are always said by [assemble].
+     */
+    fun morningBody(ctx: JarvisContext): String {
+        val lines = mutableListOf<String>()
         lines += day(ctx)
         tests(ctx)?.let { lines += it }
-        battery(ctx, morning = true)?.let { lines += it }
         money(ctx)?.let { lines += it }
         return lines.joinToString(" ")
     }
@@ -131,12 +152,32 @@ object Briefing {
         return if (t.minute == 0) "$h $suffix" else "$h:${"%02d".format(t.minute)} $suffix"
     }
 
-    /** "COSC 461" → "C O S C 4 6 1", "SGT1" → "S G T 1": said letter by letter, as he would. */
+    /**
+     * "COSC 461" → "C O S C 4 61", "SGT1" → "S G T 1", "B01A" → "B oh 1 A": the letters one by one, the number as people
+     * say a unit or a room (2026-10-22, Brian: "the voice is too robotic" — every digit spelled out was half of it).
+     */
     fun code(raw: String): String {
         val s = raw.trim().uppercase().replace('_', ' ')
         if (!s.any { it.isDigit() }) return raw.trim()
-        return s.split(' ').filter { it.isNotBlank() }.joinToString(" ") { part -> part.toCharArray().joinToString(" ") }
+        return s.split(' ').filter { it.isNotBlank() }.joinToString(" ") { part ->
+            Regex("""[A-Z]+|\d+|[^A-Z\d]+""").findAll(part).joinToString(" ") { m ->
+                val run = m.value
+                when {
+                    run[0].isLetter() -> run.toCharArray().joinToString(" ")
+                    run[0].isDigit() -> number(run)
+                    else -> run
+                }
+            }
+        }
     }
+
+    /** "461" → "4 61" (four sixty-one), "403" → "4 oh 3", "01" → "oh 1", "12" stays: a code's number, said. */
+    private fun number(d: String): String =
+        when {
+            d.length == 3 -> d[0] + " " + if (d[1] == '0') "oh ${d[2]}" else d.substring(1)
+            d.length == 2 && d[0] == '0' -> "oh ${d[1]}"
+            else -> d
+        }
 
     /** "KSh 1,240" → "1,240 shillings". */
     fun shillings(kes: Double): String = "%,d shillings".format(Locale.ENGLISH, kes.toLong())

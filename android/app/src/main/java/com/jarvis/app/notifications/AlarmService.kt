@@ -74,14 +74,14 @@ class AlarmService : Service() {
                 if (current?.getStringExtra(EXTRA_MODE) == MODE_FIND) {
                     stop()
                 } else {
-                    current?.getStringExtra(ReminderScheduler.EXTRA_ID)?.let { answered(it); log(EventType.REMINDER_SNOOZED, it, emptyMap(), "snoozed") }
+                    current?.getStringExtra(ReminderScheduler.EXTRA_ID)?.let { answered(it); log(EventType.REMINDER_SNOOZED, it, emptyMap(), "snoozed"); AlarmTrail.note(this, it, AlarmTrail.SNOOZED) }
                     snooze()
                 }
             }
             ACTION_STOP -> {
                 val mode = current?.getStringExtra(EXTRA_MODE)
                 if (mode != MODE_FIND) {
-                    current?.getStringExtra(ReminderScheduler.EXTRA_ID)?.let { answered(it); log(EventType.REMINDER_DISMISSED, it, emptyMap(), "dismissed") }
+                    current?.getStringExtra(ReminderScheduler.EXTRA_ID)?.let { answered(it); log(EventType.REMINDER_DISMISSED, it, emptyMap(), "dismissed"); AlarmTrail.note(this, it, AlarmTrail.DISMISSED) }
                 }
                 stop()
                 // Up, and the alarm off: the day ahead, said once a morning (2026-09-25).
@@ -137,20 +137,13 @@ class AlarmService : Service() {
         Log.i(TAG, "ringing $id ($mode)")
         // Finding the phone is not a reminder: it stays out of the reminder answer rate.
         if (mode != MODE_FIND) log(EventType.REMINDER_SHOWN, id, mapOf("mode" to mode, "title" to title))
+        if (mode != MODE_FIND) AlarmTrail.note(this, id, AlarmTrail.RANG, if (mode == MODE_WAKE) "wake alarm" else "")
     }
 
     private fun morningBrief() {
         val app = applicationContext as? JarvisApp ?: return
-        if (!com.jarvis.app.speech.Voice.enabled(app)) return
-        val prefs = app.getSharedPreferences("jarvis_voice", Context.MODE_PRIVATE)
-        val today = java.time.LocalDate.now().toString()
-        if (prefs.getString("briefed_on", null) == today) return
-        prefs.edit().putString("briefed_on", today).apply()
-        CoroutineScope(Dispatchers.IO).launch {
-            runCatching { com.jarvis.app.brain.Briefing.morning(app.container.context.build()) }
-                .onSuccess { com.jarvis.app.speech.Voice.say(app, it) }
-                .onFailure { Log.w(TAG, "no morning brief", it) }
-        }
+        // Never in the alarm's way: the brief is its own, after the ring has stopped (Brian's pack, brief 02).
+        runCatching { com.jarvis.app.speech.MorningBrief.deliver(app) }.onFailure { Log.w(TAG, "no morning brief", it) }
     }
 
     private fun log(type: String, id: String, context: Map<String, Any?>, outcome: String? = null) {
@@ -172,6 +165,7 @@ class AlarmService : Service() {
         } else {
             Log.i(TAG, "$id unanswered; giving up")
             log(EventType.REMINDER_MISSED, id, mapOf("autoSnoozes" to count - 1), "missed")
+            AlarmTrail.note(this, id, AlarmTrail.MISSED, "rang ${count - 1} times unanswered")
             stop()
         }
     }
@@ -289,7 +283,7 @@ class AlarmService : Service() {
             NotificationCompat.Builder(this, NotificationChannels.ALARMS)
                 .setSmallIcon(R.drawable.ic_stat_jarvis)
                 .setContentTitle(title)
-                .setContentText(body.ifBlank { if (mode == MODE_WAKE) "Jarvis" else "Reminder" })
+                .setContentText(body.ifBlank { if (mode == MODE_WAKE) "Skye" else "Reminder" })
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

@@ -242,41 +242,21 @@ private fun MenuText(text: String, color: Color = JarvisColors.Text) {
  * pages; a swipe up on it opens the drawer, as a swipe up anywhere on HOME does.
  */
 @Composable
-fun Dock(apps: List<AppEntry>, actions: AppActions, onDrawer: () -> Unit, modifier: Modifier = Modifier) {
+fun Dock(apps: List<AppEntry>, actions: AppActions, modifier: Modifier = Modifier) {
     Row(
         modifier.fillMaxWidth()
             .padding(horizontal = 10.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(JarvisColors.Background.copy(alpha = 0.38f))
-            .border(1.dp, JarvisColors.Text.copy(alpha = 0.08f), RoundedCornerShape(22.dp))
-            .padding(horizontal = 4.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .clip(RoundedCornerShape(24.dp))
+            // The redesign's dock (2026-10-14): a dark bar with a hairline, the apps in tiles.
+            .background(com.jarvis.app.ui.Hud.Card)
+            .border(1.dp, com.jarvis.app.ui.Hud.Line, RoundedCornerShape(24.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // His five apps, spaced evenly; the drawer is the swipe up (redesign v2: no tile duplicating it).
         apps.take(AppCatalog.DOCK_SIZE).forEach { app -> AppCell(app, actions, Modifier.weight(1f), iconSize = 48.dp, label = false) }
         repeat((AppCatalog.DOCK_SIZE - apps.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
-        Box(Modifier.weight(1f).padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
-            Box(
-                Modifier.size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(JarvisColors.Background.copy(alpha = 0.55f))
-                    .border(1.dp, JarvisColors.Accent.copy(alpha = 0.75f), RoundedCornerShape(14.dp))
-                    .clickable { onDrawer() },
-                contentAlignment = Alignment.Center,
-            ) {
-                AppsGlyph(JarvisColors.Accent)
-            }
-        }
-    }
-}
-
-/** "Every app": a three-by-three of points, in the accent. */
-@Composable
-private fun AppsGlyph(color: Color) {
-    Canvas(Modifier.size(18.dp)) {
-        val step = size.width / 3f
-        val r = 1.9.dp.toPx()
-        for (row in 0 until 3) for (col in 0 until 3) drawCircle(color, r, Offset(step * col + step / 2f, step * row + step / 2f))
     }
 }
 
@@ -304,13 +284,13 @@ fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
  * taps it.
  */
 @Composable
-fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier, onMic: (() -> Unit)? = null, onCommands: (() -> Unit)? = null) {
+fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier, onCommands: (() -> Unit)? = null) {
     Row(
         modifier.fillMaxWidth()
             .height(48.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(JarvisColors.Background.copy(alpha = 0.6f))
-            .border(1.dp, JarvisColors.Text.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
+            .background(Color(0xFF0F0D0B))
+            .border(1.dp, com.jarvis.app.ui.Hud.Line, RoundedCornerShape(24.dp))
             .clickable { onClick() }
             .padding(start = 4.dp, end = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -319,21 +299,15 @@ fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier, onMic: (() ->
         Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).clickable { (onCommands ?: onClick)() }, contentAlignment = Alignment.Center) {
             Text("›", fontSize = 19.sp, fontFamily = JarvisType.Data, color = JarvisColors.Accent)
         }
-        Text(SEARCH_HINT, fontSize = 15.sp, color = JarvisColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        // Ask out loud straight from home (2026-10-08).
-        if (onMic != null) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).clickable { onMic() }, contentAlignment = Alignment.Center) {
-                androidx.compose.material3.Icon(com.jarvis.app.ui.JarvisIcons.Mic, contentDescription = "Ask out loud", tint = JarvisColors.Accent, modifier = Modifier.size(20.dp))
-            }
-        }
+        Text(SEARCH_HINT, fontSize = 16.sp, color = com.jarvis.app.ui.Hud.Faint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
     }
 }
 
-const val SEARCH_HINT = "Search apps, or tell Jarvis"
+const val SEARCH_HINT = "Search apps, or tell Skye"
 
 /** The drawer's field: the same pill, typed into. Enter does [onGo]; ✕ clears it. */
 @Composable
-fun SearchField(query: String, onQuery: (String) -> Unit, onGo: () -> Unit, focus: FocusRequester, onFocused: (Boolean) -> Unit, modifier: Modifier = Modifier, onMic: (() -> Unit)? = null) {
+fun SearchField(query: String, onQuery: (String) -> Unit, onGo: () -> Unit, focus: FocusRequester, onFocused: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     Row(
         modifier.fillMaxWidth()
             .height(48.dp)
@@ -363,11 +337,6 @@ fun SearchField(query: String, onQuery: (String) -> Unit, onGo: () -> Unit, focu
         if (query.isNotEmpty()) {
             Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).clickable { onQuery("") }, contentAlignment = Alignment.Center) {
                 Text("✕", fontSize = 14.sp, color = JarvisColors.TextMuted)
-            }
-        } else if (onMic != null) {
-            // Ask out loud: the answer is spoken back (ai/Voice).
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).clickable { onMic() }, contentAlignment = Alignment.Center) {
-                androidx.compose.material3.Icon(com.jarvis.app.ui.JarvisIcons.Mic, contentDescription = "Ask out loud", tint = JarvisColors.Accent, modifier = Modifier.size(20.dp))
             }
         }
     }

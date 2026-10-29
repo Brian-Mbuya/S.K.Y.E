@@ -29,6 +29,7 @@ from app.academics.api import router as academics_router
 from app.academics.setup import router as academics_setup_router
 from app.app_updates import router as app_updates_router
 from app.auth.jwt import get_current_user_id
+from app.briefs import router as briefs_router
 from app.config import Settings, get_settings
 from app.console import router as console_router
 from app.context.api import router as context_router
@@ -36,12 +37,21 @@ from app.db import get_session
 from app.devices import router as devices_router
 from app.finance.api import router as finance_router
 from app.learning.api import router as learning_router
+from app.learning.digests import router as digests_router
+from app.learning.overview import router as overview_router
+from app.learning.p4 import router as p4_router
+from app.learning.records import router as records_router
+from app.learning.teacher import router as teacher_router
+from app.learning.trial import router as trial_router
 from app.messages.api import router as messages_router
 from app.notifications.api import router as reminders_router
+from app.phone_memory import router as phone_memory_router
 from app.scheduling.scheduler import start_scheduler, stop_scheduler
 from app.self_knowledge.api import router as self_router
 from app.self_knowledge.health import readiness
+from app.talk import router as talk_router
 from app.tasks_api import router as tasks_router
+from app.world_news import router as world_router
 
 # Surface app INFO logs (scheduler fires, brain cost/latency, extraction) to stdout.
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -71,6 +81,16 @@ app.include_router(messages_router)
 app.include_router(self_router)
 app.include_router(tasks_router)
 app.include_router(app_updates_router)
+app.include_router(talk_router)
+app.include_router(digests_router)
+app.include_router(records_router)
+app.include_router(p4_router)
+app.include_router(teacher_router)
+app.include_router(overview_router)
+app.include_router(world_router)
+app.include_router(trial_router)
+app.include_router(briefs_router)
+app.include_router(phone_memory_router)
 
 
 @app.get("/healthz")

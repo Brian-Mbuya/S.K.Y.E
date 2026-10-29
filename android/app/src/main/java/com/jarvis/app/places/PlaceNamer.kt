@@ -6,6 +6,7 @@ import android.location.Geocoder
 import android.os.Build
 import android.util.Log
 import com.jarvis.app.brain.EventLog
+import com.jarvis.app.brain.PlaceResolver
 import com.jarvis.app.brain.EventType
 import com.jarvis.app.brain.Geocoded
 import com.jarvis.app.brain.PlaceKinds
@@ -127,7 +128,19 @@ object PlaceNamer {
         val g = lookUp(context, anchor.lat, anchor.lon) ?: return null
         val guess = PlaceKinds.classify(g)
         p.edit().putString("anchor", encodeAnchor(anchor.copy(done = true))).putString("here_label", guess.label).apply()
-        if (!guess.confident) return "stayed at ${guess.label}; no place name on the map — ask when he says where he is"
+        if (!guess.confident) {
+            // A street the map cannot name, held through the night, with no home of his yet: where he sleeps is home
+            // (2026-10-27, Brian: "why do I have to manually set the location"). Said in the log; one tap renames it.
+            val night = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneId.systemDefault()).hour in 0..5
+            val homes = runCatching { container.sensors.spots.first() }.getOrDefault(emptyList()).filter { it.place.uppercase() in PlaceResolver.PRIVATE_NETWORKS }
+            if (night && homes.isEmpty()) {
+                container.sensors.addSpot(NamedSpot(label = "home · ${guess.label}", lat = anchor.lat, lon = anchor.lon, radiusM = 150, place = "HOME"))
+                EventLog.record(container.database, EventType.PLACE_NAMED, "HOME", mapOf("label" to guess.label, "via" to "slept here"), at = nowMs)
+                Log.i(TAG, "named home from the night: ${guess.label}")
+                return "named ${guess.label} as HOME (slept here)"
+            }
+            return "stayed at ${guess.label}; no place name on the map — ask when he says where he is"
+        }
         val day = java.time.LocalDate.now().toString()
         val count = if (p.getString("auto_day", null) == day) p.getInt("auto_count", 0) else 0
         if (count >= DAILY_AUTO) return "stayed at ${guess.label}; ${DAILY_AUTO} places named today already"

@@ -80,6 +80,8 @@ data class JarvisContext(
     val nagsEnabled: Boolean,
     /** The fused read on what is happening — movement/sleep/activity with confidence + provenance. */
     val assessment: Assessment = Assessment.unknown(),
+    /** What the phone could not read this time ("classes", "tasks"), as opposed to having none ([DataRead]). */
+    val unreadable: List<String> = emptyList(),
     /** Walking minutes between his named places, off the map ([PlaceAreas.priors]). */
     val travelPriors: Map<Pair<String, String>, Int> = emptyMap(),
     /** The app in front, a call, audio, the ringer — what the attention read uses. Stays on the phone. */
@@ -89,6 +91,8 @@ data class JarvisContext(
     // --- predicted: forecasts, never facts (§5) -------------------------------------
     /** Where he will probably go next from here ([Predictor.nextPlace]); null on thin evidence. */
     val nextPlace: Predictor.PlacePrediction? = null,
+    /** "Unusual day so far: campus at 16:00, a first at that hour in 28 days" ([DaySurprise], the trial); null on an ordinary day. */
+    val unusualDay: String? = null,
     /** How the gym block tends to go, from its own record. */
     val gymHabit: RoutineHabit? = null,
     /** His calendars' events, next two weeks — on the phone only: not in [toJson], not sent to the Dell. */
@@ -101,6 +105,8 @@ data class JarvisContext(
     val revisionDays: List<Pair<java.time.LocalDate, Boolean>> = emptyList(),
     /** How each kind of prediction has fared against reality. */
     val predictionAccuracy: List<Accuracy> = emptyList(),
+    /** How well each kind's probabilities matched what happened (Brier, against its own hit rate; 2026-10-19). */
+    val calibration: List<PredictionLedger.Calibration> = emptyList(),
     // --- sessions: the day as stretches, not events (§10) -----------------------------
     /** Last night and today, as sessions (sleep, trips, classes, gym, study). */
     val sessions: List<Session> = emptyList(),
@@ -133,6 +139,8 @@ data class JarvisContext(
     /** His sitting pulse today and his usual one. */
     val restingPulse: Int? = null,
     val usualResting: Int? = null,
+    /** At the gym: whether his pulse since he got there says training; null with nothing from the watch, or too soon. */
+    val gymPulse: Boolean? = null,
     /** When he got home, while he is home. */
     val homeSince: Long? = null,
     /** His hand is on the phone: the screen came on lately or an app came to the front (2026-10-09). */
@@ -141,6 +149,8 @@ data class JarvisContext(
     val probation: Set<String> = emptySet(),
     /** The forecast the phone last fetched for his town ([com.jarvis.app.ai.WeatherBook]), and when. */
     val weather: com.jarvis.app.ai.Weather? = null,
+    /** This morning's news picked by what his chats talk about ([com.jarvis.app.ai.NewsBrief]), for the brief. */
+    val news: List<com.jarvis.app.ai.NewsBrief.Line> = emptyList(),
 ) {
     /**
      * The workout is over: every exercise ticked or skipped, or the session ended (2026-09-29: all

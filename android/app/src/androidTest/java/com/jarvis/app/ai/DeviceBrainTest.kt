@@ -112,7 +112,91 @@ class DeviceBrainTest {
         (rules.misses + byModel.misses).forEach { Log.i("JarvisGolden", "  miss $it") }
     }
 
+    /**
+     * Speech acts (2026-10-20): the kinds of line that became tasks on 20 Oct, and real requests, against
+     * shared/evals/messages/acts.jsonl. The safety number is junk tasks: a task made where none was wanted.
+     */
+    @Test
+    fun actsSet(): Unit = runBlocking {
+        val model = app.container.brainModel
+        assumeTrue("no model on the phone", model.present)
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val cases = GoldenSet.parse(assets.open("acts.jsonl").bufferedReader().readText())
+        val slots = GoldenSet.slots(assets.open("timetable.json").bufferedReader().readText())
+        val zone = java.time.ZoneId.of("Africa/Nairobi")
+        val score = GoldenSet.Score()
+        var tasks = 0
+        var junk = 0
+        var missed = 0
+        for (c in cases) {
+            val t = System.currentTimeMillis()
+            val out = MessageMind.read(model, c.heard(), null, slots, zone)
+            val ms = System.currentTimeMillis() - t
+            val ok = GoldenSet.score(c, out, ms, score)
+            val made = out?.kind == "task" && out.confidence >= 0.6
+            if (made) tasks++
+            if (made && "task" !in c.kinds) junk++
+            if (!made && c.kinds.firstOrNull() == "task") missed++
+            Log.i("JarvisActs", "${c.id} ${out?.kind} (${out?.confidence}) ${if (ok) "ok" else "MISS"} ${ms}ms title=${out?.title} '${c.text.take(50)}'")
+        }
+        Log.i("JarvisActs", "acts: ${score.line()} tasks=$tasks junk_tasks=$junk requests_missed=$missed")
+        score.misses.forEach { Log.i("JarvisActs", "  miss $it") }
+    }
+
+    /**
+     * Eval set v2 (R0, 2026-10-21): golden + acts + pack + v2 (270 lines). One JSON line per reading goes to
+     * files/evals/v2-<tag>.jsonl in the app's external storage, and lines already there are skipped, so a run
+     * the memory manager kills is resumed by running it again. Scored on the Dell: `python -m evals.messages.v2 score`.
+     * `-e tag gemma` names the file.
+     */
+    @Test
+    fun v2Set(): Unit = runBlocking {
+        val model = app.container.brainModel
+        assumeTrue("no model on the phone", model.present)
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val cases = listOf("golden.jsonl", "acts.jsonl", "pack.jsonl", "v2.jsonl").flatMap { GoldenSet.parse(assets.open(it).bufferedReader().readText()) }
+        val slots = GoldenSet.slots(assets.open("timetable.json").bufferedReader().readText())
+        val zone = java.time.ZoneId.of("Africa/Nairobi")
+        val tag = InstrumentationRegistry.getArguments().getString("tag") ?: "model"
+        val out = java.io.File(app.getExternalFilesDir("evals"), "v2-$tag.jsonl")
+        val done = if (out.exists()) out.readLines().mapNotNull { runCatching { org.json.JSONObject(it).getString("id") }.getOrNull() }.toSet() else emptySet()
+        for (c in cases) {
+            if (c.id in done) continue
+            val t = System.currentTimeMillis()
+            val r = runCatching { MessageMind.read(model, c.heard(), null, slots, zone) }.getOrNull()
+            val ms = System.currentTimeMillis() - t
+            val o = org.json.JSONObject().put("id", c.id).put("ms", ms).put("confidence", r?.confidence ?: 0.0)
+            listOf("kind" to r?.kind, "unit" to r?.unit, "date" to r?.date, "time" to r?.time, "venue" to r?.venue).forEach { (k, v) -> o.put(k, v ?: org.json.JSONObject.NULL) }
+            out.appendText(o.toString() + "\n")
+            Log.i("JarvisV2", "${c.id} ${r?.kind} (${r?.confidence}) ${ms}ms")
+        }
+        Log.i("JarvisV2", "done: ${cases.size} lines in ${out.path} on ${model.backend} from ${model.loadedFile}")
+    }
+
     /** Where the time goes on his phone: threads, and a short prompt against a long one. */
+    /** Typed lines (2026-10-20): what the phone's model says each is, against shared/evals/messages/bar.jsonl. */
+    @Test
+    fun barSet(): Unit = runBlocking {
+        val model = app.container.brainModel
+        assumeTrue("no model on the phone", model.present)
+        val lines = InstrumentationRegistry.getInstrumentation().context.assets.open("bar.jsonl").bufferedReader().readLines().filter { it.isNotBlank() }
+        var right = 0
+        val times = mutableListOf<Long>()
+        for (l in lines) {
+            val o = org.json.JSONObject(l)
+            val want = (0 until o.getJSONArray("want").length()).map { o.getJSONArray("want").getString(it) }
+            val t = System.currentTimeMillis()
+            val got = BarMind.read(model, o.getString("text"), waitMs = 60_000L)
+            val ms = System.currentTimeMillis() - t
+            times += ms
+            val ok = got in want
+            if (ok) right++
+            Log.i("JarvisBar", "${o.getString("id")} ${if (ok) "ok" else "MISS"} $got want $want ${ms}ms '${o.getString("text")}'")
+        }
+        times.sort()
+        Log.i("JarvisBar", "bar set: $right/${lines.size} right · p50 ${times[times.size / 2]} ms · p95 ${times[(times.size * 95) / 100]} ms on ${model.backend} from ${model.loadedFile}")
+    }
+
     @Test
     fun speedProfile(): Unit = runBlocking {
         // -e model <file in files/models> -e backends gpu,cpu4
@@ -122,12 +206,12 @@ class DeviceBrainTest {
         val longSystem = "You are Jarvis. " + "Brian has a class at 10:00 in SRP B01C and leaves at 09:40. ".repeat(40)
         for (b in (args.getString("backends") ?: "cpu4").split(",")) {
             val backend = if (b == "gpu") com.google.ai.edge.litertlm.Backend.GPU() else com.google.ai.edge.litertlm.Backend.CPU(numOfThreads = b.removePrefix("cpu").toIntOrNull() ?: 4)
-            val e = com.google.ai.edge.litertlm.Engine(com.google.ai.edge.litertlm.EngineConfig(modelPath = file.path, backend = backend, cacheDir = app.cacheDir.path))
+            val e = com.google.ai.edge.litertlm.Engine(com.google.ai.edge.litertlm.EngineConfig(modelPath = file.path, backend = backend, maxNumTokens = args.getString("tokens")?.toIntOrNull(), cacheDir = app.cacheDir.path))
             val tl = System.currentTimeMillis()
             try {
                 e.initialize()
             } catch (t: Throwable) {
-                Log.i("JarvisBrainTest", "${file.name} $b would not load: ${t.message?.take(300)}")
+                (t.message ?: "").lines().forEachIndexed { i, l -> Log.i("JarvisBrainTest", "${file.name} $b would not load [$i]: $l") }
                 continue
             }
             val load = System.currentTimeMillis() - tl

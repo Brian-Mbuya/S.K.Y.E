@@ -224,7 +224,7 @@ object WeeklyReview {
         if (ledger.none { it.at in start until end }) return null
         val reversed = Money.reversedCodes(ledger)
         val oneOffAbove = i.budgets.dailyKes * Money.ONE_OFF_MULTIPLE
-        val spend = ledger.filter { Money.isSpend(it) && it.code !in reversed && it.at in start until end }
+        val spend = ledger.filter { Money.isSpend(it, ledger) && it.code !in reversed && it.at in start until end }
         val counted = spend.filter { it.amountKes < oneOffAbove }
         val biggest = counted.groupBy { it.kind }.mapValues { (_, rows) -> rows.sumOf { it.amountKes } }.maxByOrNull { it.value }?.let { spentOn(it.key) to it.value }
         val oneOffs = spend.filter { it.amountKes >= oneOffAbove }.sortedByDescending { it.amountKes }.map { (it.counterparty ?: spentOn(it.kind)) to it.amountKes }

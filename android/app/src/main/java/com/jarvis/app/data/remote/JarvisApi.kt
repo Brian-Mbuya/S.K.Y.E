@@ -38,6 +38,14 @@ interface JarvisApi {
         @Body body: TaskCreate,
     ): TaskDto
 
+    /** Renamed, re-dated, noted on the task sheet (2026-10-13). Idempotent. */
+    @retrofit2.http.PATCH("tasks/{id}")
+    suspend fun editTask(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+        @Body body: TaskEdit,
+    ): TaskDto
+
     @POST("tasks/{id}/complete")
     suspend fun completeTask(
         @Header("Authorization") auth: String,
@@ -173,6 +181,85 @@ interface JarvisApi {
      * (2026-09-23): Gemini on a small budget today, the P4 tomorrow. Never waited
      * on — the answer, when it comes, is a proposal like any other.
      */
+    @POST("jarvis/talk")
+    suspend fun talk(
+        @Header("Authorization") auth: String,
+        @Body body: TalkIn,
+    ): TalkOut
+
+    /** A finished day for the P4, stored by the Dell and read later (Brief v2 milestone 1). Idempotent on its id. */
+    @POST("learning/digests")
+    suspend fun putDigest(
+        @Header("Authorization") auth: String,
+        @Body body: DigestIn,
+    ): kotlinx.serialization.json.JsonObject
+
+    /** The P4's records changed since [since] (ISO), oldest change first (Brief v2 milestone 3). */
+    @GET("learning/records")
+    suspend fun records(
+        @Header("Authorization") auth: String,
+        @retrofit2.http.Query("since") since: String? = null,
+    ): List<RecordOut>
+
+    /** What the P4 is doing and why (read-only; never loads a model), for HOME's rail (2026-10-19). */
+    @GET("learning/p4")
+    suspend fun p4(@Header("Authorization") auth: String): kotlinx.serialization.json.JsonObject
+
+    /** The phone model's readings, for the P4 to check (the teacher, 2026-10-15). Idempotent on each line's id. */
+    @POST("learning/phone-readings")
+    suspend fun putPhoneReadings(
+        @Header("Authorization") auth: String,
+        @Body body: List<PhoneReadingIn>,
+    ): kotlinx.serialization.json.JsonObject
+
+    /** The Kenyan news that could change his day, sorted on the Dell (2026-10-20). */
+    @GET("world/news")
+    suspend fun worldNews(@Header("Authorization") auth: String): WorldNewsOut
+
+    /** One part of what the phone learned, kept on the Dell for a reinstall (2026-10-27). */
+    @retrofit2.http.PUT("phone-memory/{name}")
+    suspend fun keepMemory(
+        @Header("Authorization") auth: String,
+        @retrofit2.http.Path("name") name: String,
+        @Body body: kotlinx.serialization.json.JsonElement,
+    ): kotlinx.serialization.json.JsonObject
+
+    /** A one-to-one chat read for a plan he agreed, by the P4 (2026-10-27). */
+    @retrofit2.http.POST("messages/plan")
+    suspend fun planInChat(@Header("Authorization") auth: String, @Body body: PlanIn): PlanResult
+
+    /** Every part the Dell keeps, by name: {saved_at, data}. */
+    @GET("phone-memory")
+    suspend fun phoneMemory(@Header("Authorization") auth: String): kotlinx.serialization.json.JsonObject
+
+    /** The P4's words for a morning or weekly brief, vouched for on the Dell (2026-10-22); null text when it won't. */
+    @POST("learning/brief")
+    suspend fun writeBrief(
+        @Header("Authorization") auth: String,
+        @Body body: BriefIn,
+    ): BriefOut
+
+    /** The P4's corrections of the phone model checked since [since] (ISO), oldest first. */
+    @GET("learning/lessons")
+    suspend fun lessons(
+        @Header("Authorization") auth: String,
+        @retrofit2.http.Query("since") since: String? = null,
+    ): List<LessonOut>
+
+    /** His answer to a question the P4 guessed on: confirms or rejects its records. Idempotent. */
+    @POST("learning/records/answer")
+    suspend fun answerRecord(
+        @Header("Authorization") auth: String,
+        @Body body: RecordAnswer,
+    ): kotlinx.serialization.json.JsonObject
+
+    /** What the P4 made of his days since [since] (ISO), oldest read first. */
+    @GET("learning/reflections")
+    suspend fun reflections(
+        @Header("Authorization") auth: String,
+        @retrofit2.http.Query("since") since: String? = null,
+    ): List<ReflectionOut>
+
     @POST("messages/labels")
     suspend fun putLabels(
         @Header("Authorization") auth: String,

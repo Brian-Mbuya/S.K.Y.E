@@ -33,14 +33,14 @@ object ConnectionDiagnosis {
 
     fun success(version: String, tokenAccepted: Boolean?): ConnectionReport =
         when (tokenAccepted) {
-            true -> ConnectionReport(true, "Connected — Jarvis v$version, token accepted", null)
+            true -> ConnectionReport(true, "Connected — Skye v$version, token accepted", null)
             false ->
                 ConnectionReport(
                     false,
-                    "Reached Jarvis v$version, but the token was refused",
+                    "Reached Skye v$version, but the token was refused",
                     "Mint a new one on the Dell and paste it above, then Save.",
                 )
-            null -> ConnectionReport(true, "Connected — Jarvis v$version", "No token to check yet.")
+            null -> ConnectionReport(true, "Connected — Skye v$version", "No token to check yet.")
         }
 
     fun failure(url: String, error: Throwable): ConnectionReport {
@@ -51,18 +51,18 @@ object ConnectionDiagnosis {
             http != null && (http.code() == 401 || http.code() == 403) ->
                 ConnectionReport(
                     false,
-                    "Reached Jarvis, but the token was refused",
+                    "Reached Skye, but the token was refused",
                     "Mint a new one on the Dell and paste it above, then Save.",
                 )
             http != null && http.code() == 404 ->
                 ConnectionReport(
                     false,
-                    "Something answered at $host, but it is not Jarvis",
+                    "Something answered at $host, but it is not Skye",
                     "Check the address. Over Tailscale Serve there is no port; on the same " +
                         "Wi-Fi it is http://<ip>:8000.",
                 )
             http != null ->
-                ConnectionReport(false, "Jarvis answered with HTTP ${http.code()}", raw)
+                ConnectionReport(false, "Skye answered with HTTP ${http.code()}", raw)
             error is UnknownHostException ->
                 ConnectionReport(
                     false,
@@ -85,7 +85,7 @@ object ConnectionDiagnosis {
                     "The server may be down, or Tailscale is off on one end. " +
                         (raw ?: "Timed out."),
                 )
-            else -> ConnectionReport(false, "Couldn't reach Jarvis", raw ?: error.toString())
+            else -> ConnectionReport(false, "Couldn't reach Skye", raw ?: error.toString())
         }
     }
 }

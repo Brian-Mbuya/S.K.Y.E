@@ -21,6 +21,11 @@
       "model_string": "gemini/gemini-3.8-flash",
       "params": {},
       "notes": "handwriting / photographed pages"
+    },
+    "reflect": {
+      "model_string": "gemini/gemini-3.8-flash",
+      "params": {},
+      "notes": "reflection (Brief v2): the default model, one model for every P4 role; waits for live work"
     }
   },
   "local": {
@@ -59,6 +64,16 @@
       "model_string": "gemini/gemini-3.8-flash",
       "params": {},
       "notes": "handwriting / photographed pages"
+    },
+    "reflect": {
+      "model_string": "ollama_chat/qwen3:1.7b",
+      "params": {
+        "api_base": "${OLLAMA_BASE_URL}",
+        "timeout": 600,
+        "instructor_mode": "json_mode",
+        "think": false
+      },
+      "notes": "reflection (Brief v2): the default model, one model for every P4 role; waits for live work"
     }
   },
   "p4": {
@@ -97,6 +112,16 @@
       "model_string": "gemini/gemini-3.8-flash",
       "params": {},
       "notes": "a text model cannot read a photograph"
+    },
+    "reflect": {
+      "model_string": "ollama_chat/qwen3:4b",
+      "params": {
+        "api_base": "${OLLAMA_BASE_URL}",
+        "think": false,
+        "timeout": 600,
+        "instructor_mode": "json_mode"
+      },
+      "notes": "reflection (Brief v2): the default model, one model for every P4 role; waits for live work"
     }
   },
   "p4-8b": {
@@ -135,6 +160,16 @@
       "model_string": "gemini/gemini-3.8-flash",
       "params": {},
       "notes": "a text model cannot read a photograph"
+    },
+    "reflect": {
+      "model_string": "ollama_chat/qwen3:8b",
+      "params": {
+        "api_base": "${OLLAMA_BASE_URL}",
+        "think": false,
+        "timeout": 600,
+        "instructor_mode": "json_mode"
+      },
+      "notes": "reflection (Brief v2): the default model, one model for every P4 role; waits for live work"
     }
   },
   "gemini-lite": {
@@ -158,6 +193,59 @@
       "model_string": "gemini/gemini-3.8-flash",
       "params": {},
       "notes": "photographed pages"
+    },
+    "reflect": {
+      "model_string": "gemini/gemini-3.1-flash-lite",
+      "params": {},
+      "notes": "reflection (Brief v2): the default model, one model for every P4 role; waits for live work"
+    }
+  },
+  "p4-instruct": {
+    "_": "Tesla P4 with qwen3 4B Instruct 2507 (pulled 2026-10-10). Golden set, held out: kind 34/40, wrong-and-confident 1/40, p50 2.0 s - the best reader measured (qwen3:8b 31/40 and 3/40; qwen3:4b 32/40 and 1/40).",
+    "default": {
+      "model_string": "ollama_chat/qwen3:4b-instruct-2507-q4_K_M",
+      "params": {
+        "api_base": "${OLLAMA_BASE_URL}",
+        "think": false,
+        "timeout": 60,
+        "instructor_mode": "json_mode"
+      },
+      "notes": "P4: no thinking turn; the reader"
+    },
+    "cheap": {
+      "model_string": "ollama_chat/qwen3:1.7b",
+      "params": {
+        "api_base": "${OLLAMA_BASE_URL}",
+        "think": false,
+        "timeout": 30,
+        "instructor_mode": "json_mode"
+      },
+      "notes": "P4: near-instant; routing, tagging"
+    },
+    "extraction": {
+      "model_string": "ollama_chat/qwen3:4b-instruct-2507-q4_K_M",
+      "params": {
+        "api_base": "${OLLAMA_BASE_URL}",
+        "think": false,
+        "timeout": 300,
+        "instructor_mode": "json_schema_mode"
+      },
+      "notes": "P4: message reading (understand), json_schema"
+    },
+    "multimodal_ocr": {
+      "model_string": "gemini/gemini-3.8-flash",
+      "params": {},
+      "notes": "a text model cannot read a photograph"
+    },
+    "reflect": {
+      "model_string": "ollama_chat/qwen3:4b-instruct-2507-q4_K_M",
+      "params": {
+        "api_base": "${OLLAMA_BASE_URL}",
+        "think": false,
+        "timeout": 600,
+        "instructor_mode": "json_mode"
+      },
+      "notes": "reflection (Brief v2): the default model, one model for every P4 role; waits for live work"
     }
   }
 }

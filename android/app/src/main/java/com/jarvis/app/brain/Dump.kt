@@ -6,6 +6,7 @@ import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.flow.first
 
 /**
  * Everything Jarvis believes about his day, as text, for `adb shell dumpsys activity service
@@ -24,11 +25,13 @@ object Dump {
         fun t(z: ZonedDateTime?) = z?.withZoneSameInstant(zone)?.format(CLOCK) ?: "—"
         fun section(name: String) = out.println("\n== $name")
 
-        out.println("JARVIS ${com.jarvis.app.BuildConfig.VERSION_NAME} at ${t(now)}")
+        out.println("SKYE ${com.jarvis.app.BuildConfig.VERSION_NAME} (${com.jarvis.app.BuildConfig.GIT_SHA.take(12)}) at ${t(now)}")
+        // The watchdog's own record, read before the context so it prints even when the context build fails.
+        com.jarvis.app.sensors.HealthRecord.read(c.appContext).let { r -> out.println("  health ${r?.let { "${t(it.at)} ${it.trigger} ok=${it.ok} failedRuns=${it.failedRuns} err=${it.error} findings=${it.findings} unknown=${it.unknownStreak} tried=${it.attempts}" } ?: "no record"}") }
         val ctx = runCatching { c.context.build(now) }.getOrElse { out.println("context failed: $it"); return }
 
         section("NOW")
-        out.println("  state ${ctx.state} · place ${ctx.place} since ${ctx.placeAt?.let { t(it) }} · up ${ctx.upNow} · wake ${ctx.wake} · bed ${ctx.bedtime}")
+        out.println("  state ${ctx.state} · place ${ctx.place} since ${ctx.placeAt?.let { t(it) }} · up ${ctx.upNow} · wake ${ctx.wake} · bed ${ctx.bedtime} · usual wake ${ctx.plan.usualWake} (late ${ctx.plan.lateWake})")
         out.println("  assessment sleep=${ctx.assessment.sleep.value} movement=${ctx.assessment.movement.value} activity=${ctx.assessment.activity.value} attention=${ctx.attention.value}")
         out.println("  fix ${ctx.fix?.let { "±${it.accuracyM} m ${it.provider} ${(nowMs - it.atMillis) / 60_000L} min old" }} · wifi ${ctx.wifi} · battery ${ctx.battery?.pct}% charging ${ctx.battery?.charging}")
         ctx.situation?.let { out.println("  situation occupiedBy=${it.occupiedBy} commitment=${it.commitment?.name} still=${it.stillThere}") }
@@ -66,6 +69,9 @@ object Dump {
 
         section("REMINDERS ON THE PHONE")
         safe(out, "reminders") { db.reminderDao().all() }?.sortedBy { it.fireAt }?.forEach { out.println("  ${it.id.take(28)} ${it.kind} ${t(it.fireAt)} «${it.title.take(70)}» exact=${it.exact}") }
+        // Each alarm's trail (2026-10-19): asked, armed and checked, fired, rang, answered.
+        safe(out, "alarm trail") { com.jarvis.app.notifications.AlarmTrail.recent(c.appContext, nowMs - 48 * 60 * 60_000L) }?.take(10)
+            ?.forEach { out.println("  trail ${com.jarvis.app.notifications.AlarmTrail.line(it, now.zone).take(220)}") }
 
         section("TASKS · COURSEWORK · DEADLINES")
         ctx.tasks.forEach { out.println("  task ${it.id.take(8)} ${it.status} «${it.title}»") }
@@ -86,6 +92,7 @@ object Dump {
         ctx.sessions.forEach { s -> out.println("  ${s.kind} ${t(s.start)}–${s.end?.let { t(it) } ?: "…"} ${s.place ?: ""} ${"%.2f".format(s.confidence)} ${s.why.joinToString("; ")}") }
 
         section("PREDICTION")
+        out.println("  unusual day ${ctx.unusualDay}")
         out.println("  next place ${ctx.nextPlace?.let { "${it.place} ${"%.2f".format(it.confidence)} n=${it.samples} when=${it.when_} ${it.why.joinToString("; ")}" }}")
         out.println("  next activity ${ctx.nextActivity}")
         out.println("  accuracy ${ctx.predictionAccuracy.joinToString { "${it.kind} ${it.right}/${it.total}" }} · probation ${ctx.probation}")
@@ -93,6 +100,39 @@ object Dump {
         section("BODY")
         out.println("  steps ${ctx.bodySteps?.let { "${it.total} (${it.split})" }} · watch ctx ${ctx.watch.stepsToday} · resting ${ctx.restingPulse} usual ${ctx.usualResting} · home since ${ctx.homeSince?.let { t(it) }}")
         ctx.sleepNights.takeLast(4).forEach { out.println("  night ${it.date} ${it.bed}–${it.wake} ${it.minutes} min") }
+        // Each source on its own, to judge them against each other (2026-10-12: phone over watch).
+        for (src in listOf("phone", "watch")) {
+            safe(out, "nights $src") { com.jarvis.app.sensors.BodyLog.nights(c.appContext, src) }?.takeLast(5)?.forEach { out.println("    $src ${it.date} ${it.bed}–${it.wake} ${it.minutes} min") }
+        }
+        safe(out, "pulse") { com.jarvis.app.sensors.BodyLog.pulse(c.appContext, now.toLocalDate()) }?.let { p ->
+            out.println("  pulse log today: ${p.size} readings" + (p.takeIf { it.isNotEmpty() }?.let { l -> " · max ${l.maxOf { it.second }} at %02d:%02d".format(l.maxBy { it.second }.first / 60, l.maxBy { it.second }.first % 60) + " · last ${l.takeLast(6).joinToString { (m, b) -> "%02d:%02d %d".format(m / 60, m % 60, b) }}" } ?: ""))
+            // The pulse at each place today, to judge a gym visit by (2026-10-14: was 12:55–13:23 at GYM training?).
+            val startOfDay = now.toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+            val changes = safe(out, "stays") { db.eventDao().ofType(EventType.PLACE_CHANGED, startOfDay) }.orEmpty().filter { it.refId != null }.sortedBy { it.at }
+            changes.forEachIndexed { i, e ->
+                val until = changes.getOrNull(i + 1)?.at ?: nowMs
+                fun minute(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).let { it.hour * 60 + it.minute }
+                val inStay = p.filter { (m, _) -> m in minute(e.at)..minute(until) }.map { it.second }
+                out.println("  stay ${e.refId} ${t(e.at)}–${t(until)} pulse " + (inStay.takeIf { it.isNotEmpty() }?.let { "${it.min()}–${it.max()} (${it.size} readings)" } ?: "none") + if (e.refId.equals("GYM", true)) " · training bar ${GymConfirm.trainingPulse(ctx.usualResting)}" else "")
+            }
+        }
+        safe(out, "spots") { c.sensors.spots.first() }?.forEach { out.println("  spot «${it.label}» ${it.place} r=${it.radiusM}") }
+
+        // Messages, by outcome (15 Oct brief: a notification counted is not a message understood).
+        section("MESSAGES (24 h)")
+        safe(out, "messages") { c.messages.since(nowMs - 24 * 60 * 60_000L) }?.let { ms ->
+            out.println("  ${ms.size} lines · " + ms.groupingBy { it.kind }.eachCount().entries.sortedByDescending { it.value }.joinToString(" · ") { "${it.key} ${it.value}" })
+            out.println("  model reads: dell ${ms.count { it.readBy == "dell" }} · phone ${ms.count { it.readBy == "phone" }} · waiting on a brain ${ms.count { !it.modelAsked && it.kind == "FYI" && it.dellOutcome == null }}")
+            ms.filter { it.kind.startsWith("FAILED") }.takeLast(5).forEach { m -> out.println("  failed ${m.id} ${t(m.at)} ${m.pkg} try ${m.phoneTries}: ${m.summary}") }
+        }
+
+        // The background ticks (Brief v2: "log the gap between ticks and show it in diagnostics").
+        section("TICKS (24 h)")
+        safe(out, "ticks") { db.readingDao().since("extra", nowMs - 24 * 60 * 60_000L).map { it.at }.sorted() }?.let { ticks ->
+            val gaps = ticks.zipWithNext().map { (a, b) -> b - a }
+            out.println("  ${ticks.size} ticks · longest gap ${(gaps.maxOrNull() ?: 0L) / 60_000L} min · median ${(gaps.sorted().getOrNull(gaps.size / 2) ?: 0L) / 60_000L} min")
+            com.jarvis.app.ai.Nightly.holes(ticks, nowMs - 24 * 60 * 60_000L, nowMs).forEach { (a, z) -> out.println("  quiet ${t(a)}–${t(z)} (${(z - a) / 60_000L} min)") }
+        }
 
         section("WATCH")
         out.println("  connected ${ctx.watch.connected} battery ${ctx.watch.batteryPct} hr ${ctx.watch.heartRate} (${ctx.watch.heartRateSource}) seen ${ctx.watch.lastSeenAt?.let { t(it) }} lost ${ctx.watch.linkLostAt?.let { t(it) }} offWrist ${ctx.watch.offWristAt?.let { t(it) }}")
@@ -103,8 +143,20 @@ object Dump {
         safe(out, "ledger") { db.ledgerDao().since(nowMs - 3 * 24 * 60 * 60_000L) }?.takeLast(15)?.forEach { out.println("  ${t(it.at)} $it") }
 
         section("BACKGROUND THINKING")
-        safe(out, "jobs") { c.jobs.all() }?.takeLast(12)?.forEach { out.println("  job ${it.id.take(48)} ${it.state} tries=${it.tries}") }
-        safe(out, "labels") { c.labels.labels() }?.let { out.println("  labels ${it.size} (accepted ${it.count { l -> l.accepted }})") }
+        // The voice and the P4 as the phone sees them (2026-10-19).
+        out.println("  voice " + (if (com.jarvis.app.speech.Voice.enabled(c.appContext)) "on" else "off") + " · last brief " + (com.jarvis.app.speech.MorningBrief.last(c.appContext)?.let { "${it.day} ${it.state}${it.why?.let { w -> " ($w)" } ?: ""}" } ?: "none yet"))
+        out.println("  p4 " + (com.jarvis.app.ai.P4State.read(c.appContext)?.let { com.jarvis.app.ai.P4State.line(it) } ?: "not read yet"))
+        // The phone's model: there or not, where it ran; each job with why it has or has not run (15 Oct brief).
+        out.println("  model file " + (if (c.brainModel.present) "present (${c.brainModel.file.length() / 1_000_000} MB)" else "MISSING: model jobs wait, never fail") + (c.brainModel.backend?.let { " · loaded on $it from ${c.brainModel.loadedFile}" } ?: " · not loaded now"))
+        val conditions = safe(out, "conditions") { com.jarvis.app.cognition.Cognition.conditions(c.appContext, ctx, nowMs) }
+        safe(out, "jobs") { c.jobs.all() }?.takeLast(12)?.forEach { out.println("  job ${it.id.take(48)} tries=${it.tries} · " + (conditions?.let { k -> com.jarvis.app.cognition.Queue.why(it, k) } ?: it.state)) }
+        safe(out, "labels") { c.labels.labels() }?.let { ls -> out.println("  labels ${ls.size} (" + ls.groupingBy { it.verdict }.eachCount().entries.joinToString { "${it.key} ${it.value}" } + ")" + (ls.lastOrNull { it.verdict == com.jarvis.app.ai.LabelBook.WRONG }?.let { " · newest wrong: ${it.kind} → ${it.correct ?: "not " + it.notKind}" } ?: "")) }
+        safe(out, "label waiting") { c.labels.waitingCount() }?.let { out.println("  readings waiting for his answer $it") }
+        safe(out, "student head") { com.jarvis.app.ai.StudentHead.current(c.appContext)?.manifest }.let { m ->
+            out.println("  student head " + (m?.let { "${it.labels} answers · held out: head ${it.heldOutRight}/${it.heldOut}, model ${it.modelRight}/${it.heldOut}${if (com.jarvis.app.ai.StudentHead.beatsModel(it)) " (beats it)" else ""} · " } ?: "not trained yet · ") + (com.jarvis.app.ai.StudentHead.agreement(c.appContext) ?: "no shadow reads"))
+        }
+        out.println("  brief writer " + (com.jarvis.app.ai.BriefWriter.lastNote(c.appContext) ?: "not run yet"))
+        safe(out, "lessons") { c.lessons.all() }?.let { ls -> out.println("  lessons from the P4 ${ls.size}" + (ls.lastOrNull()?.let { " · newest ${it.checkedAt.take(16)}: ${it.phoneKind} → ${it.kind}" } ?: "")) }
         safe(out, "heard") { c.messages.since(nowMs - 24 * 60 * 60_000L) }?.filter { it.kind != "NOISE" }?.takeLast(25)
             ?.forEach { out.println("  heard ${t(it.at)} [${it.kind}/${it.via}] dell=${it.dellOutcome} phone=${it.phoneOutcome} ${it.summary.take(110)}") }
 

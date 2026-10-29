@@ -78,6 +78,8 @@ object EventType {
     const val PREDICTION_REVIEWED = "PredictionReviewed"
     /** He took or turned down one of the day's offers (refId = its kind; the hour band and kind of day, M3). */
     const val SUGGESTION_DECIDED = "SuggestionDecided"
+    /** He dropped a calendar occurrence from his day, or put it back (refId = its key; 2026-10-19). */
+    const val EVENT_DROPPED = "EventDropped"
     /** A button on the watch did something: dismissed an alarm, asked what is next. */
     const val WATCH_ACTION = "WatchAction"
 
@@ -89,6 +91,9 @@ object EventType {
 
     /** A message was read and given a kind (refId is the message id). */
     const val MESSAGE_READ = "MessageRead"
+
+    /** A message could not be read (refId is the message id; context: the app, the stage, the error class). */
+    const val MESSAGE_FAILED = "MessageFailed"
 
     // Self-healing (brain/Watchdog.kt): refId is the RecoveryAction, context names the check.
     const val RECOVERY_ATTEMPTED = "RecoveryAttempted"
@@ -106,6 +111,10 @@ object EventType {
     const val OUTBOX_DROPPED = "OutboxDropped"
     /** A recurring block judged against what was observed, once, when its day was done (§5.5). */
     const val BLOCK_JUDGED = "BlockJudged"
+    /** One of the phone's settings, set on his word, with what it was and what it is now (PhoneSettings, 2026-10-28). */
+    const val SETTING_CHANGED = "SettingChanged"
+    /** His answer to a recommendation on a Comms Line: snoozed or not useful (spec §8, rec_feedback). */
+    const val REC_FEEDBACK = "RecFeedback"
 }
 
 /**

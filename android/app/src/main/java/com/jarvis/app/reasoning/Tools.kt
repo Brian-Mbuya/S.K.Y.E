@@ -111,9 +111,9 @@ object JarvisTools : ToolRegistry {
     private val ALL =
         listOf(
             ToolSpec("whats_next", "What is next: the class, when to leave, or the next thing on the day.", emptyList(), Tier.READ, confirm = false, audit = AUDIT),
-            ToolSpec("status", "Where things stand now, said out loud when he lets Jarvis speak.", emptyList(), Tier.READ, confirm = false, audit = AUDIT),
+            ToolSpec("status", "Where things stand now, said out loud when he lets Skye speak.", emptyList(), Tier.READ, confirm = false, audit = AUDIT),
             ToolSpec(
-                "timer", "A Jarvis alarm in so many minutes.",
+                "timer", "A Skye alarm in so many minutes.",
                 listOf(ArgSpec("minutes", ArgType.INT, "minutes from now", range = 1..24 * 60)),
                 Tier.WRITE, confirm = false, audit = AUDIT, idempotentOn = listOf("minutes"), dedupeMs = 60_000L, undo = "remove_reminder",
             ),
@@ -123,7 +123,7 @@ object JarvisTools : ToolRegistry {
                 Tier.WRITE, confirm = true, audit = AUDIT, idempotentOn = listOf("title", "at"), dedupeMs = 10 * 60_000L, undo = "remove_reminder",
             ),
             ToolSpec(
-                "remove_reminder", "Take back a reminder or timer Jarvis set.",
+                "remove_reminder", "Take back a reminder or timer Skye set.",
                 listOf(ArgSpec("reminder_id", ArgType.ID, "the reminder's id")),
                 Tier.WRITE, confirm = true, audit = AUDIT, idempotentOn = listOf("reminder_id"), dedupeMs = 60_000L,
             ),
@@ -176,12 +176,12 @@ object JarvisTools : ToolRegistry {
                 Tier.WRITE, confirm = true, audit = AUDIT, idempotentOn = listOf("title"), dedupeMs = 60_000L,
             ),
             ToolSpec(
-                "remember", "Keep a fact or preference he states, so Jarvis knows it from now on.",
+                "remember", "Keep a fact or preference he states, so Skye knows it from now on.",
                 listOf(ArgSpec("fact", ArgType.TEXT, "the fact, in his words", maxLength = 200)),
                 Tier.WRITE, confirm = false, audit = AUDIT, idempotentOn = listOf("fact"), dedupeMs = 60_000L, undo = "forget",
             ),
             ToolSpec(
-                "forget", "Drop a fact Jarvis was told to remember.",
+                "forget", "Drop a fact Skye was told to remember.",
                 listOf(ArgSpec("what", ArgType.TEXT, "words from the fact", maxLength = 120)),
                 Tier.WRITE, confirm = true, audit = AUDIT, idempotentOn = listOf("what"), dedupeMs = 60_000L,
             ),
@@ -195,10 +195,48 @@ object JarvisTools : ToolRegistry {
                 listOf(ArgSpec("query", ArgType.TEXT, "what to look up", maxLength = 80)),
                 Tier.READ, confirm = false, audit = AUDIT,
             ),
+            // His phone's settings, on his word only (2026-10-28): brightness, screen timeout, Do Not Disturb. Each needs
+            // its Android grant (Modify system settings; Do Not Disturb access); without it the setting's page opens.
+            ToolSpec(
+                "setting", "Set one of the phone's settings he named: brightness (percent), timeout (seconds), dnd (1 on, 0 off).",
+                listOf(ArgSpec("key", ArgType.CHOICE, "which", choices = com.jarvis.app.capture.Commands.SETTING_KEYS), ArgSpec("value", ArgType.INT, "the value", range = 0..30 * 60)),
+                Tier.DEVICE, confirm = false, audit = AUDIT, idempotentOn = listOf("key", "value"), dedupeMs = 1_000L,
+            ),
+            // His hands on the phone (2026-10-11, the Accessibility service he approved on 10-10).
+            ToolSpec(
+                "phone", "Press one of the phone's own buttons: back, home, recents, notifications, quick settings, lock, screenshot.",
+                listOf(ArgSpec("key", ArgType.CHOICE, "which", choices = com.jarvis.app.capture.Commands.PHONE_KEYS)),
+                Tier.DEVICE, confirm = false, audit = AUDIT, idempotentOn = listOf("key"), dedupeMs = 1_000L,
+            ),
+            ToolSpec(
+                "tap", "Press what is labelled so on the screen.",
+                listOf(ArgSpec("label", ArgType.TEXT, "the button's words", maxLength = 60)),
+                Tier.SENSITIVE, confirm = true, audit = AUDIT, idempotentOn = listOf("label"), dedupeMs = 1_500L,
+            ),
+            ToolSpec(
+                "type_text", "Type words into the field with the cursor.",
+                listOf(ArgSpec("text", ArgType.TEXT, "the words", maxLength = 500)),
+                Tier.SENSITIVE, confirm = true, audit = AUDIT, idempotentOn = listOf("text"), dedupeMs = 3_000L,
+            ),
+            ToolSpec(
+                "scroll", "Scroll the screen.",
+                listOf(ArgSpec("direction", ArgType.CHOICE, "down or up", choices = setOf("down", "up"))),
+                Tier.DEVICE, confirm = false, audit = AUDIT, idempotentOn = listOf("direction"), dedupeMs = 500L,
+            ),
+            ToolSpec("read_screen", "Read out the words on the screen.", emptyList(), Tier.READ, confirm = false, audit = AUDIT),
+            // Sending speaks for him: asked every time, whoever asks (ALWAYS_ASK).
+            ToolSpec(
+                "reply", "Reply in a chat that wrote to him today, through its own reply box.",
+                listOf(ArgSpec("who", ArgType.TEXT, "the chat's name", maxLength = 60), ArgSpec("text", ArgType.TEXT, "the words to send", maxLength = 500, required = false)),
+                Tier.SENSITIVE, confirm = true, audit = AUDIT, idempotentOn = listOf("who", "text"), dedupeMs = 60_000L,
+            ),
         )
 
+    /** Never done straight from words, even his: each waits for a yes (a misheard reply is a sent message). */
+    val ALWAYS_ASK = setOf("reply")
+
     /** The tools whose output is someone else's words: a turn that reads one is capped at READ (Rule of Two). */
-    val UNTRUSTED_READS = setOf("search_messages", "web_lookup")
+    val UNTRUSTED_READS = setOf("search_messages", "web_lookup", "read_screen")
 
     override fun tools(): List<ToolSpec> = ALL
 
@@ -215,6 +253,13 @@ object JarvisTools : ToolRegistry {
             is Command.OpenApp -> ToolCall("open_app", mapOf("query" to command.query))
             is Command.Navigate -> ToolCall("navigate", mapOf("place" to command.place))
             is Command.Media -> ToolCall("media", mapOf("key" to command.key))
+            is Command.Phone -> ToolCall("phone", mapOf("key" to command.key))
+            is Command.Setting -> ToolCall("setting", mapOf("key" to command.key, "value" to command.value.toString()))
+            is Command.Tap -> ToolCall("tap", mapOf("label" to command.label))
+            is Command.Type -> ToolCall("type_text", mapOf("text" to command.text))
+            is Command.Scroll -> ToolCall("scroll", mapOf("direction" to if (command.down) "down" else "up"))
+            Command.ReadScreen -> ToolCall("read_screen")
+            is Command.Reply -> ToolCall("reply", mapOf("who" to command.who, "text" to command.text))
             is Command.Capture -> null
         }
 
@@ -232,6 +277,13 @@ object JarvisTools : ToolRegistry {
             "open_app" -> call.args["query"]?.let { Command.OpenApp(it) }
             "navigate" -> call.args["place"]?.let { Command.Navigate(it) }
             "media" -> call.args["key"]?.let { Command.Media(it) }
+            "phone" -> call.args["key"]?.let { Command.Phone(it) }
+            "setting" -> call.args["key"]?.let { k -> call.args["value"]?.toIntOrNull()?.takeIf { com.jarvis.app.capture.Commands.settingValid(k, it) }?.let { Command.Setting(k, it) } }
+            "tap" -> call.args["label"]?.let { Command.Tap(it) }
+            "type_text" -> call.args["text"]?.let { Command.Type(it) }
+            "scroll" -> call.args["direction"]?.let { Command.Scroll(it != "up") }
+            "read_screen" -> Command.ReadScreen
+            "reply" -> call.args["who"]?.let { Command.Reply(it, call.args["text"].orEmpty()) }
             else -> null
         }
 

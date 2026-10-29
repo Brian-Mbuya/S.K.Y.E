@@ -27,6 +27,16 @@ enum class InterventionAction(val label: String, val response: String) {
     ADJUST("Adjust", "adjusted"),
     KEEP("Keep", "kept"),
     UNDO("Undo", "undone"),
+    // A class on a public holiday (2026-10-19): his word, never assumed.
+    CLASS_ON("It's on", "class_on"),
+    CLASS_OFF("No class", "class_off"),
+    // Why he is home (HomeWhy, 2026-10-13).
+    GAMING("Gaming", "gaming"),
+    UNWELL("Not well", "unwell"),
+    RESTING("Resting", "resting"),
+    STUDYING("Studying", "studying"),
+    BUSY("Busy", "busy"),
+    STAYING_IN("Staying in", "staying_in"),
 }
 
 /**
@@ -160,7 +170,9 @@ object InterventionEngine {
             )
         val going = listOf(InterventionAction.GOING, InterventionAction.SKIP)
         // In his exam season a class is said with what is coming (2026-10-09: "cats begin in November").
-        val stake = if (event.optional) "" else ExamSeason.classStake(event.start.toLocalDate())?.let { " $it." } ?: ""
+        val stake = (if (event.optional) "" else ExamSeason.classStake(event.start.toLocalDate())?.let { " $it." } ?: "") +
+            // The lecturers' strike in the news (2026-10-12): the class may not run, so he checks before he walks.
+            (if (event.optional) "" else com.jarvis.app.ai.NewsBook.strike?.let { " Lecturers' strike in the news — check your class group before you go." } ?: "")
         // His own habit, when there is one: when he usually sets off, and what that costs.
         val usual = event.usualDeparture
         val habit =
@@ -235,8 +247,10 @@ object InterventionEngine {
                 make(event.state, 5, Urgency.NONE, "At destination", "${event.code} at $at, $where.", emptyList())
             ClassState.IN_CLASS ->
                 make(event.state, 5, Urgency.NONE, "In ${event.code}", "Until ${event.end.format(CLOCK)}, $where.", emptyList(), outcome = "in_class")
+            // Running and he is not there: asked, never assumed (roadmap M2, the canvas: "Is COSC 428 on today?"). Off
+            // makes it his own cancellation (Undo-able); Skip is his skip. Quiet: a card under NEEDS YOU, no push.
             ClassState.MISSED ->
-                make(event.state, 5, Urgency.LOW, "Missed ${event.code}", "It started at $at at $where.", emptyList(), outcome = "missed")
+                make(event.state, 5, Urgency.LOW, "Is ${event.code} on today?", "It started at $at at $where and you're not there. Skye won't guess.", listOf(InterventionAction.SKIP, InterventionAction.CLASS_OFF), outcome = "missed")
             ClassState.SKIPPED ->
                 make(event.state, 5, Urgency.NONE, "Skipped ${event.code}", "You said so.", emptyList(), outcome = "skipped")
             ClassState.DONE ->
@@ -275,6 +289,36 @@ object InterventionEngine {
      * Only the gym nudges for now; the softer blocks (meals, wind-down) stay
      * quiet on the timeline.
      */
+    /**
+     * A block of his day that happens somewhere else — revision at the library, a gym he took — said as a trip
+     * while he is not there (2026-10-10: "I'm at home, it's saying revise; I only revise at the library"): where,
+     * and when to leave, once, from 30 minutes before. Nothing once he is there.
+     */
+    fun forTrip(item: com.jarvis.app.sensors.RoutineItem, place: String?, now: ZonedDateTime, leaveAt: ZonedDateTime): Intervention? {
+        val where = item.place ?: return null
+        if (PlaceCapabilities.samePlace(where, place)) return null
+        if (now.isBefore(item.start.minusMinutes(30)) || now.isAfter(item.start.plusMinutes(10))) return null
+        val name = where.lowercase().replace('_', ' ')
+        val title = item.title.substringBefore(" — ").removeSuffix(" at the $name")
+        val leave = if (leaveAt.isAfter(now)) "Leave by ${leaveAt.format(CLOCK)}" else "Leave now"
+        return Intervention(
+            id = "trip:${item.key}:${item.start.toLocalDate()}",
+            type = Intervention.TYPE_ROUTINE,
+            eventId = item.key,
+            status = "DUE",
+            level = 1,
+            urgency = Urgency.NORMAL,
+            title = "$title at the $name, ${item.start.format(CLOCK)}",
+            body = "$leave${place?.let { " — you're at ${it.lowercase().replace('_', ' ')}" } ?: ""}.",
+            startsAt = item.start,
+            leaveAt = leaveAt,
+            destination = where,
+            currentPlace = place,
+            actions = listOf(InterventionAction.DISMISS),
+            outcome = null,
+        )
+    }
+
     fun forRoutine(item: com.jarvis.app.sensors.RoutineItem, place: String?, now: ZonedDateTime, started: Boolean, finished: Boolean = false): Intervention? {
         if (item.key != "gym") return null
         val start = item.start
@@ -385,6 +429,28 @@ object InterventionEngine {
         confirmed: Pair<Long, String>? = null,
         leaveAt: (ZonedDateTime) -> ZonedDateTime = { it.minusMinutes(Consequence.DEFAULT_LEAD_MINUTES) },
     ): Intervention {
+        // A plan from a one-to-one chat (2026-10-10): only the other side is heard, so it is his to confirm — said as
+        // a plan with that person, never as a class or "check the group".
+        if (row.kind == ScheduleChange.Kind.EVENT.name && row.unit.startsWith(Consequence.PLAN_PREFIX)) {
+            val day = now?.toLocalDate()?.let { d -> if (row.date == d.toString()) "today" else if (row.date == d.plusDays(1).toString()) "tomorrow" else row.date } ?: row.date
+            val startsAt = now?.let { n -> row.time?.let { t -> runCatching { java.time.LocalDate.parse(row.date).atTime(java.time.LocalTime.parse(t)).atZone(n.zone) }.getOrNull() } }
+            return Intervention(
+                id = "change:${row.id}",
+                type = Intervention.TYPE_CHANGE,
+                eventId = row.unit,
+                status = row.status.uppercase(),
+                level = 2,
+                urgency = Urgency.NORMAL,
+                title = "${row.unit} · $day ${row.time ?: ""}?".replace(" ?", "?"),
+                body = "${Consequence.chatOf(row.source)}: “${row.excerpt}” — add it to your day?",
+                startsAt = startsAt,
+                leaveAt = null,
+                destination = row.venue,
+                currentPlace = null,
+                actions = listOf(InterventionAction.ACCEPT, InterventionAction.IGNORE),
+                outcome = if (startsAt != null && now != null && now.isAfter(startsAt.plusHours(2))) "expired" else null,
+            )
+        }
         val change =
             ClassChanges.fromRow(row)
                 ?: return Intervention("change:${row.id}", Intervention.TYPE_CHANGE, row.unit, row.status.uppercase(), 5, Urgency.NONE, row.unit, "", null, null, null, null, emptyList(), outcome = "unreadable")
@@ -481,7 +547,8 @@ object InterventionEngine {
             eventId = s.kind,
             status = "OFFERED",
             level = 1,
-            urgency = Urgency.LOW,
+            // The gym is his core habit (2026-10-10: "five days, no mention of it"): said out loud, once. The rest stay cards.
+            urgency = if (s.kind == "gym") Urgency.NORMAL else Urgency.LOW,
             title = listOfNotNull(free, s.title).joinToString(" · "),
             body = "${s.title}$where ${s.start.format(CLOCK)}–${s.end.format(CLOCK)} · ${s.why}",
             startsAt = s.start,

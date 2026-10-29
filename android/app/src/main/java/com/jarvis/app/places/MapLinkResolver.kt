@@ -27,7 +27,7 @@ object MapLinkResolver {
         repeat(HOPS) {
             val next =
                 runCatching {
-                    http.newCall(Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Android) Jarvis").get().build()).execute().use { r ->
+                    http.newCall(Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Android) Skye").get().build()).execute().use { r ->
                         if (r.isRedirect) r.header("Location")?.let { loc -> r.request.url.resolve(loc)?.toString() } else null
                     }
                 }.getOrNull() ?: return url.takeIf { MapLinks.parse(it) != null }

@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -53,6 +54,7 @@ import kotlinx.coroutines.delay
 fun CaptureBar(vm: CaptureViewModel) {
     val state by vm.state.collectAsState()
     val context = LocalContext.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
 
     LaunchedEffect(state.saved) {
         if (state.saved != null) {
@@ -68,7 +70,7 @@ fun CaptureBar(vm: CaptureViewModel) {
             .imePadding()
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
-        if (state.asked != null) AnswerCard(state, onYes = vm::confirm, onClose = vm::dismissAnswer)
+        if (state.asked != null) AnswerCard(state, onYes = vm::confirm, onClose = { keyboard?.hide(); vm.dismissAnswer() })
         Row(
             Modifier.fillMaxWidth().height(20.dp).padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -112,7 +114,7 @@ fun CaptureBar(vm: CaptureViewModel) {
             Text("›", color = JarvisColors.Accent, fontSize = 18.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, modifier = Modifier.padding(end = 8.dp))
             Box(Modifier.weight(1f)) {
                 if (state.text.isEmpty()) {
-                    Text("Ask or tell Jarvis…", color = JarvisColors.TextFaint, fontSize = 15.sp)
+                    Text("Ask or tell Skye…", color = JarvisColors.TextFaint, fontSize = 15.sp)
                 }
                 BasicTextField(
                     value = state.text,
@@ -122,7 +124,9 @@ fun CaptureBar(vm: CaptureViewModel) {
                     cursorBrush = SolidColor(JarvisColors.Accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { vm.commit(context) }),
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    // The keyboard goes when the field loses focus (device audit D8: closing an answer left the keyboard
+                    // up and typing into nothing).
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).onFocusChanged { if (!it.isFocused) keyboard?.hide() },
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -179,7 +183,7 @@ fun AnswerCard(state: CaptureUiState, onYes: () -> Unit, onClose: () -> Unit) {
             Text("Thinking…", color = JarvisColors.Accent, fontSize = 14.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data)
         } else {
             Text(
-                state.answer.orEmpty(),
+                formatted(state.answer.orEmpty()),
                 color = JarvisColors.Text,
                 fontSize = 15.sp,
                 fontFamily = com.jarvis.app.ui.theme.JarvisType.Words,
@@ -214,4 +218,40 @@ private fun Chip(text: String) {
             Modifier.border(1.dp, JarvisColors.Hairline, RoundedCornerShape(2.dp))
                 .padding(horizontal = 8.dp, vertical = 1.dp),
     )
+}
+
+/**
+ * An answer laid out for a phone (2026-10-29, Brian: "format it output properly"): "- " and "• " lines as bullets, "1." lines
+ * kept, **bold** bold, a sentence run longer than two lines broken at its sentences, and a "^ " line (a source, a reason)
+ * smaller and muted under the line above it. Nothing else is read as markup.
+ */
+internal fun formatted(text: String): androidx.compose.ui.text.AnnotatedString {
+    val lines =
+        text.trim().lines().flatMap { line ->
+            val t = line.trim()
+            // One long paragraph with no breaks of its own: a line per sentence or two.
+            if (text.lines().size == 1 && t.length > 140) Regex("""(?<=[.!?])\s+(?=[A-Z])""").split(t) else listOf(t)
+        }
+    return androidx.compose.ui.text.buildAnnotatedString {
+        lines.forEachIndexed { i, raw ->
+            if (i > 0) append('\n')
+            if (raw.startsWith("^ ")) {
+                pushStyle(androidx.compose.ui.text.SpanStyle(fontSize = 13.sp, color = com.jarvis.app.ui.Hud.Muted))
+                append(raw.removePrefix("^ "))
+                pop()
+                return@forEachIndexed
+            }
+            val bullet = Regex("""^[-•*]\s+""").find(raw)
+            val body = if (bullet != null) { append("•  "); raw.substring(bullet.range.last + 1) } else raw
+            var at = 0
+            for (m in Regex("""\*\*(.+?)\*\*""").findAll(body)) {
+                append(body.substring(at, m.range.first))
+                pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
+                append(m.groupValues[1])
+                pop()
+                at = m.range.last + 1
+            }
+            append(body.substring(at))
+        }
+    }
 }

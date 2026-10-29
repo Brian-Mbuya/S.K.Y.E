@@ -41,6 +41,37 @@ object MessageMind {
 
     val LABELS = listOf("move", "cancel", "venue", "event", "task", "ask", "fyi", "noise")
 
+    /** Which label set a reading was asked in, and which prompt (kept with each reading for his answer, roadmap M1). */
+    const val TAXONOMY_ACTS = "acts-v1"
+    const val TAXONOMY_KINDS = "kinds-v1"
+    const val PROMPT_VERSION = "acts-2026-10-21"
+
+    /**
+     * What the speaker is doing with the line (2026-10-20, speech act theory). Brian: "look at the type of tasks created
+     * today" — replies ("Yes"), statements ("They'll upgrade when I pay and call them") and a poster heard nine times had
+     * all become tasks, because a one-to-one line was "for him" and the model chose only between task, ask and fyi.
+     * Searle's acts tell them apart: only a request (a directive aimed at him) can be work for him; a question wants an
+     * answer; an announcement tells many people about something; a statement, a reply and a feeling ask nothing.
+     */
+    val ACTS = listOf("request", "favour", "question", "announcement", "advert", "statement", "reply", "feeling")
+
+    /** The kind each act becomes, for him ([forHim]) or not: only his requests are tasks, only his questions asks. */
+    fun kindOf(act: String, forHim: Boolean, hasTime: Boolean): String =
+        when (act) {
+            "request" -> if (forHim) "task" else "fyi"
+            // Money, a loan, a favour: his to say yes or no to, a question for him, not work on his list.
+            "favour" -> if (forHim) "ask" else "fyi"
+            "question" -> if (forHim) "ask" else "fyi"
+            "advert" -> "noise"
+            "announcement" -> if (hasTime) "event" else "fyi"
+            "statement" -> "fyi"
+            "reply", "feeling" -> "noise"
+            else -> act
+        }
+
+    /** The act a kind comes from: the P4's lessons are kinds, the model is now asked for acts. */
+    private val ACT_OF = mapOf("task" to "request", "ask" to "question", "event" to "announcement", "fyi" to "statement", "noise" to "feeling")
+
     /** How long the Dell's reader has a line to itself before the phone's model reads it. */
     const val DELL_FIRST_MS = 20 * 60_000L
 
@@ -50,8 +81,9 @@ object MessageMind {
      * [DELL_FIRST_MS] when it never answered, never when it did.
      */
     fun waiting(all: List<HeardMessage>, nowMs: Long): List<HeardMessage> =
+        // Every line the rules left unplaced (2026-10-20, Brian: "is the Gemma model even doing anything"): not only the
+        // ones with a time or a unit in them, and without waiting for the Dell, which checks the readings afterwards.
         all.filter { it.kind == MessageReader.Kind.FYI.name && it.via == "rules" && ReadState.phoneMayRead(it, nowMs) }
-            .filter { MessageReader.hasSignal(MessageReader.Line(it.convoTitle, it.sender, it.text, it.at, it.group)) }
             .sortedByDescending { it.at }
             .take(PER_PASS)
 
@@ -63,34 +95,124 @@ object MessageMind {
         val c = app.container
         if (!c.brainModel.present) return null
         val m = c.messages.byId(id)?.takeIf { it.kind == MessageReader.Kind.FYI.name && it.via == "rules" && ReadState.phoneMayRead(it, nowMs) } ?: return null
+        // The same words already read this week (a poster in three groups, a notification posted again): the same
+        // reading, and nothing made from it twice (2026-10-20: one poster became nine tasks).
+        val twin = c.messages.since(nowMs - 7 * 86_400_000L).firstOrNull { it.id != m.id && it.via == "model" && sameWords(it.text, m.text) }
+        if (twin != null) {
+            c.messages.update(m.id) { ReadState.phoneAnswered(it.copy(kind = twin.kind, summary = twin.summary, ref = twin.ref, via = "model", readBy = twin.readBy), read = true) }
+            Log.i(TAG, "read ${m.id}: the same words as ${twin.id} (${twin.kind})")
+            return true
+        }
         val slots = runCatching { c.database.academicDao().slots() }.getOrDefault(emptyList())
+        // The P4's lessons and his own corrections (roadmap M3), his first where they disagree.
+        val lessons = runCatching { c.lessons.all() + LessonBook.fromLabels(c.labels.labels()) }.getOrDefault(emptyList())
         // The try is counted before the model runs: a crash or a kill mid-read still uses one up.
         c.messages.update(m.id) { ReadState.phoneTrying(it) }
         val before = c.messages.conversation(m.convo, m.at - 12 * 60 * 60_000L).lastOrNull { it.at < m.at }
-        val out = runCatching { read(c.brainModel, m, before, slots) }.onFailure { Log.w(TAG, "model read failed for ${m.id}", it) }.getOrNull()
+        val out = runCatching { read(c.brainModel, m, before, slots, lessons = lessons) }.onFailure { Log.w(TAG, "model read failed for ${m.id}", it) }.getOrNull()
         if (out == null) {
             c.messages.update(m.id) { ReadState.phoneAnswered(it, read = false) }
             Log.i(TAG, "no reading for ${m.id} (try ${m.phoneTries + 1} of ${ReadState.PHONE_TRIES})")
             return false
         }
-        runCatching { MessageIntake.applyModel(app, m, out, by = "Jarvis on the phone", readBy = MessageIntake.READ_BY_PHONE) }
+        // What the model saw, kept with the reading for his answer (roadmap M1): the line before, the choices, the prompt.
+        val seen =
+            LabelBook.Pending(
+                messageId = m.id, text = m.text.take(300), chat = m.convoTitle, group = m.group, kind = out.kind.lowercase(), readBy = MessageIntake.READ_BY_PHONE,
+                at = nowMs, before = before?.text?.take(300), choices = candidates(m, slots),
+                taxonomy = if (candidates(m, slots) == ACTS) TAXONOMY_ACTS else TAXONOMY_KINDS, prompt = PROMPT_VERSION,
+                model = c.brainModel.modelId ?: c.brainModel.loadedFile, teacher = LessonBook.same(lessons, m.text)?.kind,
+            )
+        runCatching { c.labels.reading(seen, nowMs) }
+        runCatching { MessageIntake.applyModel(app, m, out, by = "Skye on the phone", readBy = MessageIntake.READ_BY_PHONE) }
+        // The student head reads it too, in shadow: only whether it agrees is kept (roadmap M4).
+        runCatching { StudentHead.shadow(app, m.id, m.text, m.group, out.kind, nowMs) }
         c.messages.update(m.id) { ReadState.phoneAnswered(it, read = true) }
+        // For the P4 to check (2026-10-15, the teacher): the line and the phone's kind, only while he lets the Dell
+        // read his messages (Settings → Privacy) — the same line the Dell's own reader would have been given.
+        if (com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) runCatching { c.outbox.queuePhoneReading(toTeacher(m, out.kind)) }
         Log.i(TAG, "read ${m.id}: ${out.kind} (${out.confidence})")
         return true
     }
 
-    /** [m] read: the model's label, the rest from the rules. Null when the model gave no label. */
-    suspend fun read(model: OnPhoneModel, m: HeardMessage, before: HeardMessage?, slots: List<CachedSlot>, zone: ZoneId = ZoneId.systemDefault()): UnderstandOut? {
+    /**
+     * [m] read: the model's label, the rest from the rules. Null when the model gave no label. [lessons] are what the P4
+     * taught ([LessonBook]): a line it already corrected is read its way with no model, and the nearest ones are
+     * examples in the model's instructions.
+     */
+    suspend fun read(model: OnPhoneModel, m: HeardMessage, before: HeardMessage?, slots: List<CachedSlot>, zone: ZoneId = ZoneId.systemDefault(), lessons: List<LessonBook.Lesson> = emptyList()): UnderstandOut? {
         // The rules narrow the choice first (2026-10-08): out of all eight a 0.6B model picked "event" for half of
         // what it saw; out of the two to four a line's shape allows, it only has to tell those apart.
         val choice = candidates(m, slots)
         if (choice.size == 1) return reading(choice.single(), m, slots, zone)
+        // The same line again (a repost, a forward): the teacher's answer, prepared, no model.
+        // Only within what the rules allow this line (R0, 2026-10-21): a lesson's kind outside the narrowed choice
+        // ("task" for a line whose shape allows only event or fyi) would step past the rules.
+        sameLesson(lessons, m.text, choice)?.let { return reading(it.kind, m, slots, zone) }
+        // The teacher's lessons are kinds; asked for acts, they are shown as the act each kind comes from.
+        val taught = LessonBook.nearest(lessons, m.text, choice + choice.mapNotNull { a -> ACT_OF.entries.firstOrNull { it.value == a }?.key })
+            .map { if (it.kind in choice) it else it.copy(kind = ACT_OF[it.kind] ?: it.kind) }
         val raw =
-            model.converse(ConversationConfig(systemInstruction = Contents.of(system(choice)), samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0, seed = 1))) { convo ->
+            model.converse(ConversationConfig(systemInstruction = Contents.of(system(choice, taught, WorldNow.context(Instant.ofEpochMilli(m.at).atZone(zone).toLocalDate()))), samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0, seed = 1))) { convo ->
                 convo.sendMessage(prompt(m, before), mapOf<String, Any>("enable_thinking" to false)).contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
             }
-        val label = label(raw)?.takeIf { it in choice } ?: return null
-        return reading(label, m, slots, zone)
+        val label = label(raw, choice) ?: return null
+        // A request to him the rules cannot word ("Bro nitumie notes za 451 nikiwa free"): the model words the deed, and
+        // the deed must be made of the line's own words (vouched), else it stays a question for him, not a task.
+        val line = MessageReader.Line(m.convoTitle, m.sender, m.text, m.at, m.group)
+        val title =
+            if (label == "request" && forHim(m) && ChatRead.requestForHim(line, MessageIntake.HIS_NAMES) == null) runCatching { deed(model, m) }.getOrNull()
+            else null
+        return reading(label, m, slots, zone, title)
+    }
+
+    /** The teacher's answer for the same line, when its kind is one [choice] allows (as itself, or as its act). */
+    fun sameLesson(lessons: List<LessonBook.Lesson>, text: String, choice: List<String>): LessonBook.Lesson? =
+        LessonBook.same(lessons, text)?.takeIf { it.kind in choice || ACT_OF[it.kind] in choice }
+
+    private fun forHim(m: HeardMessage): Boolean = MessageReader.addressesHim(m.text, MessageIntake.HIS_NAMES) || !m.group
+
+    /** Two lines that say the same words, whatever their case, spacing, punctuation or emoji. */
+    fun sameWords(a: String, b: String): Boolean {
+        fun words(s: String) = Regex("""[\p{L}\p{N}]+""").findAll(s.lowercase(Locale.ROOT)).map { it.value }.toList()
+        val wa = words(a)
+        return wa.isNotEmpty() && wa == words(b)
+    }
+
+    private fun deedSystem(who: String): String =
+        "$who asked Brian to do something in a chat message. Write it as Brian's to-do: at most 8 words, starting with the verb, " +
+            "in the message's own language, using the message's words. \"me\" and \"my\" mean $who, so write $who instead " +
+            "(\"Call me tonight\" from $who -> \"Call $who tonight\"). Write only the to-do."
+
+    /** The deed asked of him, worded by the model and vouched by [vouched]; null when it cannot be. */
+    suspend fun deed(model: OnPhoneModel, m: HeardMessage): String? {
+        val who = (m.sender?.trim()?.takeIf { it.isNotBlank() } ?: m.convoTitle).split(Regex("""\s+""")).first().trim('~', '@', ' ').ifBlank { m.convoTitle }
+        val raw =
+            model.converse(ConversationConfig(systemInstruction = Contents.of(deedSystem(who)), samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0, seed = 1))) { convo ->
+                convo.sendMessage("\"${m.text.replace('\n', ' ').take(300)}\"", mapOf<String, Any>("enable_thinking" to false)).contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
+            }
+        val said = raw.lines().map { it.trim().trim('"', '.', '*', ' ', '-') }.firstOrNull { it.isNotBlank() }?.take(80) ?: return null
+        // The asker's name is allowed in the deed; every other word must come from the line.
+        if (!vouched(said, "${m.text} $who")) {
+            Log.i(TAG, "a deed not made of the line's words, dropped: $said")
+            return null
+        }
+        val sender = m.sender?.trim()?.takeIf { it.isNotBlank() } ?: m.convoTitle
+        return "${said.replaceFirstChar { it.uppercase() }} — ${sender.take(28)}"
+    }
+
+    private val PLAIN = setOf("send", "call", "bring", "share", "review", "print", "submit", "check", "help", "make", "give", "tell", "meet", "come", "with", "from", "them", "your", "this", "that", "before", "after", "today", "tomorrow", "please")
+
+    /**
+     * The model's deed is made of the line's own words: every word of four letters or more (beyond plain verbs) has its
+     * first three letters inside a word of the line — Swahili verbs change their front ("tuma" in "nitumie"). Ten words
+     * at most. An invented report, place or date fails.
+     */
+    fun vouched(deed: String, text: String): Boolean {
+        val said = Regex("""[\p{L}\p{N}]+""").findAll(text.lowercase(Locale.ROOT)).map { it.value }.toList()
+        val words = Regex("""[\p{L}\p{N}]+""").findAll(deed.lowercase(Locale.ROOT)).map { it.value }.toList()
+        if (words.isEmpty() || words.size > 10) return false
+        return words.filter { it.length >= 4 && it !in PLAIN }.all { w -> said.any { it.contains(w.take(3)) } }
     }
 
     /**
@@ -100,10 +222,13 @@ object MessageMind {
     fun candidates(m: HeardMessage, slots: List<CachedSlot>): List<String> {
         val units = slots.map { it.courseCode.uppercase(Locale.ROOT) }.toSet()
         val text = m.text
+        val line = MessageReader.Line(m.convoTitle, m.sender, text, m.at, m.group)
+        // The app's own lines and bare media ("Sending file to +254…", a missed call): nobody said anything.
+        if (MessageReader.isNoise(line)) return listOf("noise")
         val low = MessageText.normalize(text).lowercase(Locale.ROOT)
         val unit = ClassChanges.unitOf(text, units)
         val time = ChatRead.clock(text, Instant.ofEpochMilli(m.at).atZone(ZoneId.systemDefault()).toLocalDateTime())
-        val forHim = MessageReader.addressesHim(text, MessageIntake.HIS_NAMES) || !m.group
+        val named = MessageReader.addressesHim(text, MessageIntake.HIS_NAMES)
         val question = MessageReader.isQuestion(text)
         return when {
             // Where the rules are sure, they decide; the model only weighs what they cannot (measured 2026-10-08:
@@ -111,13 +236,16 @@ object MessageMind {
             unit != null && CANCEL_SAID.containsMatchIn(low) -> listOf("cancel")
             unit != null && (ClassChanges.roomIn(text, slots) != null || ROOM_SAID.containsMatchIn(low)) && !MOVE_SAID.containsMatchIn(low) -> listOf("venue")
             unit != null && MOVE_SAID.containsMatchIn(low) && time != null -> listOf("move")
-            forHim && !question && ChatRead.requestForHim(MessageReader.Line(m.convoTitle, m.sender, text, m.at, m.group), MessageIntake.HIS_NAMES) != null -> listOf("task")
+            // Asked of him by name, in so many words ("Brian check the repo and fix the login bug"): sure.
+            named && !question && ChatRead.requestForHim(line, MessageIntake.HIS_NAMES) != null -> listOf("task")
             unit != null && CLASS_NEWS.containsMatchIn(low) -> listOf("move", "cancel", "venue", "fyi")
             time != null && MessageReader.eventish(text) -> listOf("event", "fyi")
-            question && forHim -> listOf("ask", "fyi", "noise")
-            forHim -> listOf("task", "ask", "fyi")
-            text.length < 25 && !question -> listOf("fyi", "noise")
-            else -> LABELS
+            // The interrogative mood (a question mark, a question word) to him asks something of him: an answer, a deed
+            // or a favour, never chatter (2026-10-21: "Uko wapi bro?" had been read as a feeling).
+            question && (named || !m.group) -> listOf("question", "request", "favour")
+            // Everything else, one-to-one lines included: the model says what the speaker is doing. Only a request can
+            // become a task (2026-10-20); a one-to-one chat is to him, but most of it is talk, not work.
+            else -> ACTS
         }
     }
 
@@ -138,6 +266,14 @@ object MessageMind {
             "ask" to "someone asks Brian something",
             "fyi" to "information",
             "noise" to "chatter, jokes, greetings",
+            "request" to "the speaker asks or tells the listener to DO something (send, call, bring, fix, submit, review), even as a question like \"can you send me…\"",
+            "favour" to "the speaker asks the listener for money, a loan or a favour he can say yes or no to",
+            "advert" to "an advertisement or promotion selling something",
+            "question" to "the speaker wants an answer or information, not a deed",
+            "announcement" to "a notice for many people: an event, a poster, a meeting, news",
+            "statement" to "the speaker tells something: news, a plan, what someone did or will do",
+            "reply" to "a short answer to what was said before: yes, no, okay, sawa, sure, fine",
+            "feeling" to "a joke, laughter, a greeting, thanks, an emotion",
         )
     private val EXAMPLES =
         listOf(
@@ -155,13 +291,51 @@ object MessageMind {
             "Uko wapi?" to "ask",
             "The notes are on the portal" to "fyi",
             "😂😂 that was wild" to "noise",
+            // Acts (2026-10-20): his chats, shortened and changed, plus the kinds of line that had become tasks.
+            "Can you send me the 451 notes tonight?" to "request",
+            "Please buy bread on your way back" to "request",
+            "Nitumie ile pdf ya 434 tafadhali" to "request",
+            "Niaje, nikopeshe 500 nitakurudishia wiki ijayo" to "favour",
+            "Can I borrow your laptop tomorrow?" to "favour",
+            "Buy 1 get 1 free at Naivas this week!" to "advert",
+            "Where are you?" to "question",
+            "Uko wapi?" to "question",
+            "Ulifika salama?" to "question",
+            "Niongeze 50 ingine ikuwe 100 sasa?" to "question",
+            "Charity walk this Saturday, everyone is welcome to join" to "announcement",
+            "Kamau hasn't paid yet, so I took the cheaper package" to "statement",
+            "They'll upgrade it once I pay and call them" to "statement",
+            "I'll send the money tomorrow" to "statement",
+            "Yes" to "reply",
+            "Okay sawa" to "reply",
+            "Ye pia, tumefanya sana inaboo 😂" to "feeling",
+            "Good morning ☀️" to "feeling",
         )
 
-    /** The instructions for [choice]: only its labels, their meanings, and examples of them. */
-    fun system(choice: List<String>): String =
-        "You label one chat message for Brian, a university student. Answer with ONE word from: ${choice.joinToString(", ")}.\n" +
+    /**
+     * The instructions for [choice]: only its labels, their meanings, and examples of them — the fixed ones, then
+     * [taught], lines like this one the P4 corrected (2026-10-15), last so they sit nearest the line.
+     */
+    fun system(choice: List<String>, taught: List<LessonBook.Lesson> = emptyList(), world: String? = null): String =
+        (if (choice == ACTS) "You read one chat message sent to Brian, a university student in Kenya, and say what the speaker is doing with it. "
+        else "You label one chat message for Brian, a university student. ") +
+            (world?.let { "$it\n" } ?: "") +
+            "Answer with ONE word from: ${choice.joinToString(", ")}.\n" +
             choice.joinToString(" ") { "${it} = ${MEANING[it]}." } + "\nExamples:\n" +
-            EXAMPLES.filter { it.second in choice }.joinToString("\n") { (t, l) -> "\"$t\" -> $l" }
+            (EXAMPLES.filter { it.second in choice } + taught.map { it.text.replace('\n', ' ').replace('"', '\'').take(140) to it.kind })
+                .joinToString("\n") { (t, l) -> "\"$t\" -> $l" }
+
+    /** The phone's reading of [m], for the P4 to check (the Dell's limits: 120, 80 and 1200 characters). */
+    fun toTeacher(m: HeardMessage, kind: String, zone: ZoneId = ZoneId.systemDefault()): com.jarvis.app.data.remote.PhoneReadingIn =
+        com.jarvis.app.data.remote.PhoneReadingIn(
+            lineId = m.id.take(40),
+            conversation = m.convoTitle.take(120),
+            group = m.group,
+            sender = m.sender?.take(80),
+            text = m.text.take(1200),
+            at = Instant.ofEpochMilli(m.at).atZone(zone).toOffsetDateTime().toString(),
+            kind = kind.take(16),
+        )
 
     fun prompt(m: HeardMessage, before: HeardMessage?): String =
         buildString {
@@ -169,15 +343,39 @@ object MessageMind {
             append("\"${m.text.replace('\n', ' ').take(300)}\" ->")
         }
 
-    /** The first label word the model wrote; null when it wrote none. */
-    fun label(raw: String): String? {
+    /** The first label word the model wrote that is one of [choice]; null when it wrote none. */
+    fun label(raw: String, choice: List<String> = LABELS): String? {
         val low = raw.lowercase(Locale.ROOT)
-        Regex("""\b(${LABELS.joinToString("|")})\b""").find(low)?.value?.let { return it }
-        // Its own words for a label ("meeting", "information") are that label.
-        return SYNONYMS.entries.firstOrNull { (word, _) -> Regex("""\b$word\b""").containsMatchIn(low) }?.value
+        Regex("""\b(${(LABELS + ACTS).joinToString("|")})\b""").findAll(low).map { it.value }.firstOrNull { it in choice }?.let { return it }
+        // Its own words for a label ("meeting", "information"), or a kind when asked for an act ("task" for request).
+        return SYNONYMS.filter { (word, _) -> Regex("""\b$word\b""").containsMatchIn(low) }.flatMap { it.value }.firstOrNull { it in choice }
     }
 
-    private val SYNONYMS = mapOf("meeting" to "event", "session" to "event", "party" to "event", "information" to "fyi", "info" to "fyi", "question" to "ask", "chatter" to "noise", "joke" to "noise", "cancelled" to "cancel", "moved" to "move", "room" to "venue")
+    private val SYNONYMS =
+        mapOf(
+            "meeting" to listOf("event", "announcement"),
+            "session" to listOf("event", "announcement"),
+            "party" to listOf("event", "announcement"),
+            "information" to listOf("fyi", "statement"),
+            "info" to listOf("fyi", "statement"),
+            "question" to listOf("ask"),
+            "chatter" to listOf("noise", "feeling"),
+            "joke" to listOf("noise", "feeling"),
+            "greeting" to listOf("noise", "feeling"),
+            "answer" to listOf("reply"),
+            "promotion" to listOf("advert", "noise"),
+            "advertisement" to listOf("advert", "noise"),
+            "favor" to listOf("favour"),
+            "loan" to listOf("favour"),
+            "cancelled" to listOf("cancel"),
+            "moved" to listOf("move"),
+            "room" to listOf("venue"),
+            "task" to listOf("request"),
+            "ask" to listOf("question"),
+            "fyi" to listOf("statement"),
+            "noise" to listOf("feeling"),
+            "event" to listOf("announcement"),
+        )
 
     /**
      * The reading for [label], every field but the kind found by the rules: the unit named in the line
@@ -185,16 +383,24 @@ object MessageMind {
      * when the rules find what that kind needs — a move needs a unit and a time — and not (0.3) when
      * they do not, so [MessageIntake.applyModel] lets nothing half-read through.
      */
-    fun reading(label: String, m: HeardMessage, slots: List<CachedSlot>, zone: ZoneId = ZoneId.systemDefault()): UnderstandOut {
+    fun reading(given: String, m: HeardMessage, slots: List<CachedSlot>, zone: ZoneId = ZoneId.systemDefault(), deed: String? = null): UnderstandOut {
         val units = slots.map { it.courseCode.uppercase(Locale.ROOT) }.toSet()
         val low = MessageText.normalize(m.text).lowercase(Locale.ROOT)
         val sent = Instant.ofEpochMilli(m.at).atZone(zone).toLocalDateTime()
         val unit = ClassChanges.unitOf(m.text, units) ?: ClassChanges.unitOf(m.convoTitle, units)
+        val forHim = MessageReader.addressesHim(m.text, MessageIntake.HIS_NAMES) || !m.group
+        val anyTime = ChatRead.clock(m.text, sent)
+        // An act becomes a kind: only his requests are tasks, only his questions asks, only timed notices events.
+        var label = if (given in ACTS) kindOf(given, forHim, anyTime != null) else given
+        // A task is a deed: the rules' wording of the ask, else the model's vouched one ([deed]). With neither, he
+        // was asked something, and it waits as a question for him, not a task with the whole message for its title.
+        val line = MessageReader.Line(m.convoTitle, m.sender, m.text, m.at, m.group)
+        val ask = if (label == "task") deed ?: ChatRead.requestForHim(line, MessageIntake.HIS_NAMES) else null
+        if (label == "task" && ask == null) label = if (forHim) "ask" else "fyi"
         // A move's time is the new one: "the 1pm class is now at 3pm" is 15:00.
-        val time = (if (label == "move") ChatRead.clock(m.text.substringAfterLast(" now at ").substringAfterLast(" to ").substringAfterLast(" instead"), sent) else null) ?: ChatRead.clock(m.text, sent)
+        val time = (if (label == "move") ChatRead.clock(m.text.substringAfterLast(" now at ").substringAfterLast(" to ").substringAfterLast(" instead"), sent) else null) ?: anyTime
         val date = CaptureParser.parse(m.text, sent.toLocalDate(), units)?.date
         val room = ClassChanges.roomIn(m.text, slots)
-        val forHim = MessageReader.addressesHim(m.text, MessageIntake.HIS_NAMES) || !m.group
         val sure =
             when (label) {
                 "move" -> unit != null && time != null && MOVED_WORDS.containsMatchIn(low)
@@ -202,11 +408,11 @@ object MessageMind {
                 "venue" -> unit != null && room != null
                 // A time alone is not an event: the 0.6B model calls most lines "event" (measured 2026-10-08).
                 "event" -> time != null && (MessageReader.eventish(m.text) || room != null)
-                "task" -> forHim || unit != null
+                "task" -> forHim && ask != null
                 "ask" -> forHim
                 else -> true
             }
-        val title = if (label == "event") MessageText.headline(m.text) ?: MessageReader.shortName(m.convoTitle).ifBlank { null } else if (label == "task") m.text.replace('\n', ' ').take(80) else null
+        val title = if (label == "event") MessageText.headline(m.text) ?: MessageReader.shortName(m.convoTitle).ifBlank { null } else if (label == "task") ask else null
         return UnderstandOut(
             kind = label,
             summary = "${m.sender ?: m.convoTitle}: ${m.text.replace('\n', ' ').take(100)}",

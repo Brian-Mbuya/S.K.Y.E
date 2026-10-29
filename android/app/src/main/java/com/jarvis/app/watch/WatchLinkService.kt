@@ -85,7 +85,7 @@ class WatchLinkService : Service() {
         private const val ACTION_STOP = "com.jarvis.app.watch.STOP_LINK"
 
         @Volatile private var running = false
-        @Volatile private var lastTitle = "Jarvis"
+        @Volatile private var lastTitle = "Skye"
         @Volatile private var lastText = "Watching the time, the place and what is next."
 
         private fun notification(context: Context, title: String, text: String): android.app.Notification {
@@ -98,7 +98,7 @@ class WatchLinkService : Service() {
                 .setSmallIcon(R.drawable.ic_stat_jarvis)
                 .setContentTitle(title)
                 .setContentText(text)
-                .setSubText("Jarvis")
+                .setSubText("Skye")
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

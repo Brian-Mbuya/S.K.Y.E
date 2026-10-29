@@ -1,63 +1,73 @@
 package com.jarvis.app.launcher
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.brain.InterventionAction
 import com.jarvis.app.ui.Alert
-import com.jarvis.app.ui.AlertRow
-import com.jarvis.app.ui.Core
 import com.jarvis.app.ui.HomeUiState
-import com.jarvis.app.ui.HunchLine
+import com.jarvis.app.ui.Hud
+import com.jarvis.app.ui.HudCard
+import com.jarvis.app.ui.HudLabel
+import com.jarvis.app.ui.HudPill
 import com.jarvis.app.ui.JarvisIcons
-import com.jarvis.app.ui.NeedsYouLine
 import com.jarvis.app.ui.SystemItem
-import com.jarvis.app.ui.linkState
+import com.jarvis.app.ui.editKind
 import com.jarvis.app.ui.needs
-import com.jarvis.app.ui.theme.JarvisColors
-import com.jarvis.app.ui.theme.JarvisType
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * HOME, where the Home button lands (v8, 2026-09-25): his wallpaper, and on it
- * only what a glance needs —
- *  - the time and the day, large (the time opens his alarms, the day his calendar);
- *  - the ring around the one thing, its answers when it speaks — a tap on it is
- *    the whole day, on the JARVIS page;
- *  - one line: what waits on him if anything does, else what Jarvis noticed;
- *  - FOR NOW: the apps he opens at this hour, on this kind of day, here.
- * The dock and the search sit under it, owned by the launcher, on both pages.
+ * HOME, as Brian's canvas draws it (the redesign, 2026-10-14: "fewer words, one picture of the day"):
+ *  - the time, large; the day and where he is under it; the battery, the weather and the gear at the edge;
+ *  - the NOW ring: what is on, how much of it is left, its answers (I'm going / Skip) and where he is;
+ *  - "then … · LEAVE …": what comes after it;
+ *  - NEEDS YOU: what waits on him, one chamfered card each with its one action — decisions, Skye's question, a
+ *    use for his free time, settings that are off;
+ *  - FOR NOW: the apps he opens at this hour, here.
+ * The page names, the dock and the bar sit under it, owned by the launcher on every page. A tap on the ring opens the
+ * thing on it when it is his to change, else TODAY; a hold says where things stand.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -67,171 +77,490 @@ fun HomePage(
     suggestions: List<AppEntry>,
     actions: AppActions,
     onAnswer: (InterventionAction) -> Unit,
-    /** To the JARVIS page — with NEEDS YOU open when that is what he tapped. */
+    /** To the JARVIS pages: TODAY, or INBOX when [needs]. */
     onJarvis: (needs: Boolean) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     /** A hold on the ring: where things stand, said out loud. */
     onSpeak: () -> Unit = {},
-    /** An answer to a pressing change shown open under the ring (Accept / Ignore), or its ✕. */
+    /** An answer to a card under NEEDS YOU (Accept / Ignore …), or its ✕. */
     onAlert: (Alert, InterventionAction) -> Unit = { _, _ -> },
     onDismissAlert: (Alert) -> Unit = {},
     /** The first suggested use of his free time: take it, or not today. */
     onTake: (com.jarvis.app.ui.Row) -> Unit = {},
     onSkip: (com.jarvis.app.ui.Row) -> Unit = {},
+    /** What Skye asks (Questions): his answer, or "later". */
+    onAnswerQuestion: (String, List<String>) -> Unit = { _, _ -> },
+    onLaterQuestion: (String) -> Unit = {},
+    /** The thing on the ring, opened to edit with a tap (2026-10-13: "why can't i just tap on the task and modify"). */
+    onEditRow: (com.jarvis.app.ui.Row) -> Unit = {},
+    /** Someone waiting on him: open their chat, or done with them (redesign v2: no INBOX page). */
+    onOpenPerson: (com.jarvis.app.ui.Person) -> Unit = {},
+    onPersonDone: (com.jarvis.app.ui.Person) -> Unit = {},
+    /** A task read off a message: kept as his, or not a task (2026-10-28). */
+    onKeepTask: (com.jarvis.app.ui.Row) -> Unit = {},
+    onNotTask: (com.jarvis.app.ui.Row) -> Unit = {},
+    /** A critical recommendation on HOME (spec §8): its action, or snooze / not useful. */
+    onRecAct: (com.jarvis.app.brain.Recommendation, InterventionAction) -> Unit = { _, _ -> },
+    onRecHide: (com.jarvis.app.brain.Recommendation, Boolean) -> Unit = { _, _ -> },
+    /** Fix on a watchdog finding: heal it, or for the Dell's link, find out why and say so. */
+    onFix: (com.jarvis.app.ui.SystemItem) -> Unit = {},
+    /** Undo on a class that is off today (roadmap M2): its change id and its name. */
+    onUndo: (Long, String) -> Unit = { _, _ -> },
+    onNotSure: () -> Unit = {},
+    /** The brief's sheet: opened by itself (false), or "Got it" (true). */
+    onBrief: (id: String, read: Boolean) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val waiting = needs(state, systems)
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        // The ring takes the room there is: a third of the page, never more than on the JARVIS page.
-        val ring = (maxHeight * 0.36f).coerceIn(156.dp, 236.dp)
-        Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-            Glance(state, onOpenSettings, onClock = { HomeSystem.openClock(context) }, onDate = { HomeSystem.openCalendar(context) })
-            Spacer(Modifier.weight(1f))
+    Column(modifier.fillMaxSize().padding(horizontal = com.jarvis.app.ui.SafeArea.Side)) {
+        Header(state, onOpenSettings, onClock = { HomeSystem.openClock(context) }, onDate = { HomeSystem.openCalendar(context) })
+        // HOME never scrolls (redesign v2): NEEDS YOU is a stack, one card at a time, so the swipe up is always the drawer.
+        Column(Modifier.weight(1f)) {
+            val nextRow = state.nextUp?.let { n -> (state.today + state.tomorrow).firstOrNull { it.title == n.title && it.editKind() != null } }
             Box(
-                Modifier.fillMaxWidth()
-                    // A soft dark behind the ring, so it reads on any wallpaper: a disc that fades to
-                    // nothing at its own edge, centred on the ring — never a box with corners.
-                    .drawBehind {
-                        val middle = Offset(size.width / 2f, 16.dp.toPx() + ring.toPx() / 2f)
-                        val radius = size.width * 0.62f
-                        drawCircle(
-                            Brush.radialGradient(
-                                0f to JarvisColors.Background.copy(alpha = 0.68f),
-                                0.55f to JarvisColors.Background.copy(alpha = 0.4f),
-                                1f to Color.Transparent,
-                                center = middle,
-                                radius = radius,
-                            ),
-                            radius = radius,
-                            center = middle,
-                        )
+                Modifier.fillMaxWidth().padding(top = 4.dp)
+                    .combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onLongClick = onSpeak,
+                        onClick = { nextRow?.let(onEditRow) ?: onJarvis(false) },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) { NowRing(state) }
+            Answers(state, onAnswer, onNotSure)
+            Cancelled(state, onUndo)
+            if (state.thenAt.isNotBlank()) {
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Text("then ", style = Hud.words(14.sp, Hud.Muted))
+                    Text(state.thenAt, style = Hud.words(14.sp, Hud.Text, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (state.thenLeave.isNotBlank()) {
+                        Text(" · ", style = Hud.words(14.sp, Hud.Muted))
+                        Text("LEAVE ${state.thenLeave}", style = Hud.mono(14.sp, Hud.Orange, 1.sp))
                     }
-                    .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onLongClick = onSpeak, onClick = { onJarvis(false) }),
-            ) {
-                Core(state.nextUp, state.ring, state.readLine, onAnswer, ringSize = ring)
-            }
-            // A change he must act on soon is not a count behind NEEDS YOU: it is here, open, with
-            // its answers (2026-09-25: an urgent change surfaced only inside HEARD and the fold).
-            waiting.pressing.firstOrNull()?.let { alert -> AlertRow(alert, onAnswer = { onAlert(alert, it) }) { onDismissAlert(alert) } }
-            // One line under it: what waits on him first — it needs him — else what Jarvis noticed.
-            when {
-                waiting.count > 0 -> NeedsYouLine(waiting.count, open = false, what = waiting.summary, onWallpaper = true) { onJarvis(true) }
-                waiting.hunches.isNotEmpty() -> {
-                    Spacer(Modifier.height(12.dp))
-                    HunchLine(waiting.hunches.first(), open = false, more = waiting.hunches.size - 1, onWallpaper = true) { onJarvis(false) }
                 }
             }
-            // What his free time could be (2026-10-08): the first suggestion, a tap to take it.
-            state.suggestions.firstOrNull()?.let { s -> SuggestionCard(state.freeLine, s, onTake = { onTake(s) }, onSkip = { onSkip(s) }) }
-            // The coursework he is carrying, one line, until it is handed in (2026-09-29).
-            if (state.courseworkLine.isNotBlank()) CourseworkLine(state.courseworkLine) { onJarvis(false) }
+            NeedsYou(state, waiting, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onBrief, onKeepTask, onNotTask, onRecAct, onRecHide, onFix)
+            TodoLine(state) { onJarvis(false) }
+            NewsLine(state.news)
             Spacer(Modifier.weight(1f))
-            ForNow(suggestions, actions)
         }
+        ForNow(suggestions, actions)
     }
 }
 
 /**
- * The top of HOME: the time, large, in the data face; the day and where he is
- * under it; at the edge, heart, power, the Dell link and the gear — the same
- * readouts as the JARVIS page's rail.
+ * The top row, as the canvas sets it (roadmap M2): the time in mono and the day and where he is under it; at the edge the
+ * weather, then the P4's state as a dot and how old that reading is (or LOCAL when the Dell is out of reach), then the gear.
  */
 @Composable
-private fun Glance(state: HomeUiState, onOpenSettings: () -> Unit, onClock: () -> Unit, onDate: () -> Unit) {
-    val (link, linkTint) = linkState(state)
+private fun Header(state: HomeUiState, onOpenSettings: () -> Unit, onClock: () -> Unit, onDate: () -> Unit) {
     val quiet = remember { MutableInteractionSource() }
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(state.clock.ifBlank { "--:--" }, style = Hud.mono(36.sp, Hud.Text).copy(fontWeight = FontWeight.Medium, lineHeight = 36.sp), maxLines = 1, modifier = Modifier.clickable(quiet, null) { onClock() })
+            val place = state.body.place.ifBlank { state.hereLabel }
+            val day = state.kicker.substringBefore(" · ").uppercase()
             Text(
-                state.clock.ifBlank { "--:--" },
-                style = TextStyle(fontSize = 60.sp, lineHeight = 64.sp, fontFamily = JarvisType.Data, color = JarvisColors.Text, shadow = LauncherText.shadow),
+                listOf(day, place.uppercase()).filter { it.isNotBlank() }.joinToString(" · "),
+                style = Hud.label(11.sp, Hud.Muted),
                 maxLines = 1,
-                modifier = Modifier.clickable(interactionSource = quiet, indication = null) { onClock() },
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable(quiet, null) { onDate() },
             )
-            Spacer(Modifier.weight(1f))
-            Column(horizontalAlignment = Alignment.End) {
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // No battery here (2026-10-19, Brian: "it's provided by the system hence is a repetition").
+            if (state.body.temp.isNotBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    state.watchHr?.let { Readout("♥$it", JarvisColors.TextMuted) }
-                    state.battery?.let { b ->
-                        Readout("${b.pct}%${if (b.charging) "+" else ""}", if (b.charging) JarvisColors.Ok else if (b.pct <= 20) JarvisColors.Danger else JarvisColors.TextMuted)
-                    }
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(linkTint))
-                    Spacer(Modifier.width(5.dp))
-                    Text(link, style = TextStyle(fontSize = 10.sp, fontFamily = JarvisType.Data, letterSpacing = 1.sp, color = linkTint, shadow = LauncherText.shadow))
-                }
-                Box(Modifier.size(40.dp).clip(CircleShape).clickable { onOpenSettings() }, contentAlignment = Alignment.Center) {
-                    Icon(JarvisIcons.Settings, contentDescription = "Settings", tint = JarvisColors.Text.copy(alpha = 0.75f), modifier = Modifier.size(19.dp))
+                    com.jarvis.app.ui.WeatherGlyph(state.body.skyKind, rain = state.body.rainToday != null)
+                    Text(" ${state.body.temp}", style = Hud.mono(13.sp, Hud.Text))
                 }
             }
-        }
-        if (state.kicker.isNotBlank()) {
-            Text(
-                state.kicker.uppercase(),
-                style = TextStyle(fontSize = 11.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = JarvisColors.Text.copy(alpha = 0.82f), shadow = LauncherText.shadow),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp, start = 3.dp).clickable(interactionSource = quiet, indication = null) { onDate() },
-            )
-        }
-        // The readings, one line at the edge (2026-10-08): weather, rain, steps, money, last night.
-        if (state.telemetry.isNotBlank()) {
-            Text(
-                state.telemetry,
-                style = TextStyle(fontSize = 10.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.2.sp, color = JarvisColors.Accent.copy(alpha = 0.85f), shadow = LauncherText.shadow),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.dp, start = 3.dp),
-            )
+            // The P4's state and age (2026-10-19, "a compact state rail"); when the Dell is out of reach (read from sync
+            // results, never a ping: data/sync/Reachability), the phone works alone and says LOCAL.
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val p4 = remember(state.status) { com.jarvis.app.ai.P4State.read(context) }
+            val (link, tint) = com.jarvis.app.ui.linkState(state)
+            val line = if (p4 != null && link == "DELL") "P4 ${com.jarvis.app.ai.P4State.word(p4)} · ${com.jarvis.app.ai.P4State.age(p4.at).uppercase()}" else link
+            Row(Modifier.heightIn(min = 24.dp).clickable { onOpenSettings() }, verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(if (line == link) tint else Color(0xFF5E564E)))
+                Text(" $line", style = Hud.mono(10.sp, Hud.Faint, 1.sp), maxLines = 1)
+            }
+            Box(Modifier.size(40.dp).clip(CircleShape).clickable { onOpenSettings() }, contentAlignment = Alignment.Center) {
+                Icon(JarvisIcons.Settings, contentDescription = "Settings", tint = Hud.Faint, modifier = Modifier.size(20.dp))
+            }
         }
     }
 }
 
-/** "FREE TILL 17:40 → Revise COSC 464 · library 12:15": one use for the free time, in the body's teal; tap takes it, hold skips it. */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SuggestionCard(free: String, s: com.jarvis.app.ui.Row, onTake: () -> Unit, onSkip: () -> Unit) {
-    val tint = com.jarvis.app.ui.PageTint.Body
-    Column(
-        Modifier.fillMaxWidth()
-            .padding(top = 10.dp)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-            .background(JarvisColors.Background.copy(alpha = 0.62f))
-            .combinedClickable(onClick = onTake, onLongClick = onSkip)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(tint))
-            Spacer(Modifier.width(8.dp))
-            Text(listOf(free.uppercase(), "SUGGESTED").filter { it.isNotBlank() }.joinToString(" · "), style = TextStyle(fontSize = 10.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = tint, shadow = LauncherText.shadow), modifier = Modifier.weight(1f))
-            Text("TAKE ›", style = TextStyle(fontSize = 10.5.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = tint))
-        }
-        Text("${s.time}  ${s.title}", style = TextStyle(fontSize = 17.sp, fontFamily = JarvisType.Words, color = JarvisColors.Text, shadow = LauncherText.shadow), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-        if (s.meta.isNotBlank()) Text(s.meta, style = TextStyle(fontSize = 12.sp, fontFamily = JarvisType.Words, color = JarvisColors.TextMuted, shadow = LauncherText.shadow), maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun BatteryGlyph(pct: Int, tint: Color) {
+    Canvas(Modifier.width(20.dp).height(12.dp)) {
+        val w = size.width - 3.dp.toPx()
+        drawRoundRect(tint, size = androidx.compose.ui.geometry.Size(w, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()), style = Stroke(1.4.dp.toPx()))
+        drawRect(tint, topLeft = Offset(w + 0.8.dp.toPx(), size.height * 0.33f), size = androidx.compose.ui.geometry.Size(1.8.dp.toPx(), size.height * 0.34f))
+        val inner = (w - 4.dp.toPx()) * (pct.coerceIn(4, 100) / 100f)
+        drawRect(tint, topLeft = Offset(2.dp.toPx(), 2.dp.toPx()), size = androidx.compose.ui.geometry.Size(inner, size.height - 4.dp.toPx()))
     }
 }
 
-/** "2 CATS OPEN · COSC 435 · COSC 434": the work he is carrying, on his wallpaper; a tap opens it. */
+/** The ring around what is on: how much of it is gone, NOW or NEXT UP, the thing, its room and end, what is left. */
 @Composable
-private fun CourseworkLine(line: String, onOpen: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(top = 6.dp).clickable { onOpen() }.padding(vertical = 8.dp, horizontal = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(7.dp).clip(CircleShape).background(JarvisColors.Accent))
-        Spacer(Modifier.width(10.dp))
-        Text(
-            line,
-            style = TextStyle(fontSize = 12.sp, fontFamily = JarvisType.Data, letterSpacing = 1.5.sp, color = JarvisColors.Text.copy(alpha = 0.9f), shadow = LauncherText.shadow),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+private fun NowRing(state: HomeUiState) {
+    val next = state.nextUp
+    val ring = state.ring
+    Box(Modifier.size(196.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(196.dp)) {
+            val stroke = 2.dp.toPx()
+            val r = size.minDimension / 2f - 8.dp.toPx()
+            val c = Offset(size.width / 2f, size.height / 2f)
+            drawCircle(Hud.Line, r, c, style = Stroke(stroke))
+            // The four marks.
+            val m = 6.dp.toPx()
+            listOf(0f, 90f, 180f, 270f).forEach { a ->
+                val rad = Math.toRadians(a.toDouble())
+                val inner = r - 8.dp.toPx() - m
+                drawLine(Hud.Line2, Offset(c.x + (inner * cos(rad)).toFloat(), c.y + (inner * sin(rad)).toFloat()), Offset(c.x + ((inner + m) * cos(rad)).toFloat(), c.y + ((inner + m) * sin(rad)).toFloat()), stroke)
+            }
+            val p = (ring?.progress ?: 0f).coerceIn(0f, 1f)
+            if (p > 0f) {
+                // HOME's one glow (the canvas: one glowing thing per screen): a soft wide arc under the sharp one.
+                drawArc(Hud.Orange.copy(alpha = 0.22f), -90f, 360f * p, false, Offset(c.x - r, c.y - r), androidx.compose.ui.geometry.Size(r * 2, r * 2), style = Stroke(12.dp.toPx(), cap = StrokeCap.Round))
+                drawArc(Hud.Orange, -90f, 360f * p, false, Offset(c.x - r, c.y - r), androidx.compose.ui.geometry.Size(r * 2, r * 2), style = Stroke(4.dp.toPx(), cap = StrokeCap.Round))
+                val end = Math.toRadians((-90f + 360f * p).toDouble())
+                drawCircle(Hud.Orange, 5.dp.toPx(), Offset(c.x + (r * cos(end)).toFloat(), c.y + (r * sin(end)).toFloat()))
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.width(172.dp)) {
+            if (next == null) {
+                Text("NOTHING ON", style = Hud.label(11.sp, Hud.Orange))
+                Text("Your time", style = Hud.words(22.sp, Hud.Text, FontWeight.SemiBold), textAlign = TextAlign.Center)
+            } else {
+                Text(next.label.uppercase().removeSuffix(" UP"), style = Hud.mono(11.sp, Hud.Orange, 2.2.sp))
+                // A course code in Michroma, as the canvas sets it; anything else in Barlow.
+                val code = next.kind == com.jarvis.app.ui.Commitment.Kind.CLASS && next.title.length <= 9
+                Text(
+                    next.title,
+                    style = if (code) Hud.display(20.sp, Hud.Text).copy(lineHeight = 26.sp) else Hud.words(if (next.title.length > 12) 19.sp else 22.sp, Hud.Text, FontWeight.SemiBold).copy(lineHeight = 24.sp),
+                    textAlign = TextAlign.Center,
+                    maxLines = if (code) 1 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // "at 13:00" says nothing the room's line ("BSL303 · 13:00–16:00") has not said already.
+                val clock = Regex("""\d{1,2}:\d{2}""").find(next.whenText)?.value
+                val meta = listOf(next.meta, next.whenText.takeUnless { clock != null && next.meta.contains(clock) }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
+                if (meta.isNotBlank()) Text(meta, style = Hud.mono(11.sp, Hud.Muted), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                ring?.let { Text("${it.value} ${it.unit.lowercase()}", style = Hud.words(21.sp, Hud.Orange, FontWeight.SemiBold)) }
+            }
+        }
+    }
+}
+
+/** Under the ring: every class or event off today, struck through, with Undo (roadmap M2). */
+@Composable
+private fun Cancelled(state: HomeUiState, onUndo: (Long, String) -> Unit) {
+    state.cancelledToday.take(2).forEach { c ->
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Text(c.title, style = Hud.words(14.sp, Hud.Muted).copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Text(" cancelled · free", style = Hud.words(14.sp, Hud.Muted), maxLines = 1)
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.heightIn(min = 44.dp).clickable { onUndo(c.changeId, c.title) }, contentAlignment = Alignment.Center) {
+                Text("Undo", style = Hud.words(13.sp, Color(0xFFD9D1C7)), maxLines = 1, softWrap = false, modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.6f)).border(1.dp, Color(0xFF3A2A1E), RoundedCornerShape(4.dp)).padding(horizontal = 12.dp, vertical = 7.dp))
+            }
+        }
+    }
+}
+
+/** Under the ring: where he is when that matters, and the thing's answers (I'm going / Skip). */
+@Composable
+private fun Answers(state: HomeUiState, onAnswer: (InterventionAction) -> Unit, onNotSure: () -> Unit) {
+    val next = state.nextUp ?: return
+    if (next.actions.isEmpty()) return
+    // "Not sure" (2026-10-29) sits with the place, on its own line, so three answers fit a phone's width: he can say the
+    // place is wrong or unknown, and Skye stops going by it.
+    if (state.body.place.isNotBlank()) {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+            Text("You're at ${state.body.place}", style = Hud.words(13.sp, Hud.Amber), maxLines = 1)
+            HudPill("Not sure", Hud.Muted) { onNotSure() }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+        next.actions.take(2).forEach { a -> HudPill(a.label, Hud.Text.copy(alpha = 0.9f)) { onAnswer(a) } }
+    }
+}
+
+/**
+ * NEEDS YOU (the canvas "Skye UI Redesign", roadmap M2): a header with a solid count, the top item in full, at most one
+ * more as a compact row, and "+N more" for the rest. Every item is a [com.jarvis.app.ui.NeedsYouItem], so none can run
+ * long; a tap opens it in the sheet, where all of it scrolls. In order: alerts (pressing first), Skye's question,
+ * people waiting, settings that are off, a use for free time, coursework.
+ */
+@Composable
+private fun NeedsYou(
+    state: HomeUiState,
+    waiting: com.jarvis.app.ui.Waiting,
+    onAlert: (Alert, InterventionAction) -> Unit,
+    onDismissAlert: (Alert) -> Unit,
+    onTake: (com.jarvis.app.ui.Row) -> Unit,
+    onSkip: (com.jarvis.app.ui.Row) -> Unit,
+    onAnswerQuestion: (String, List<String>) -> Unit,
+    onLaterQuestion: (String) -> Unit,
+    onOpenSettings: () -> Unit,
+    onJarvis: (Boolean) -> Unit,
+    onOpenPerson: (com.jarvis.app.ui.Person) -> Unit,
+    onPersonDone: (com.jarvis.app.ui.Person) -> Unit,
+    onBrief: (String, Boolean) -> Unit,
+    onKeepTask: (com.jarvis.app.ui.Row) -> Unit,
+    onNotTask: (com.jarvis.app.ui.Row) -> Unit,
+    onRecAct: (com.jarvis.app.brain.Recommendation, InterventionAction) -> Unit,
+    onRecHide: (com.jarvis.app.brain.Recommendation, Boolean) -> Unit,
+    onFix: (com.jarvis.app.ui.SystemItem) -> Unit,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val entries = recEntries(state, onRecAct, onRecHide) + briefEntry(state, onBrief) + needEntries(state, waiting, context, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onKeepTask, onNotTask, onFix)
+    var open by remember { mutableStateOf<String?>(null) }
+    var all by remember { mutableStateOf(false) }
+    // The brief pops up by itself, once (2026-10-22: "find a way to show it like the need you pop up").
+    androidx.compose.runtime.LaunchedEffect(state.brief?.id, state.brief?.popped) {
+        state.brief?.takeIf { !it.popped }?.let { b ->
+            open = "brief:${b.id}"
+            onBrief(b.id, false)
+        }
+    }
+    if (entries.isEmpty()) {
+        // What Skye noticed but needs nothing for: one quiet line.
+        waiting.hunches.firstOrNull()?.let { h -> Text("Noticed: ${h.title}", style = Hud.words(13.sp, Hud.Faint), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 18.dp, start = 4.dp).clickable { onJarvis(false) }) }
+        return
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).clickable { all = true }, verticalAlignment = Alignment.CenterVertically) {
+            Text("NEEDS YOU", style = Hud.label(12.sp, Hud.Text))
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.heightIn(min = 22.dp).width(if (entries.size > 9) 30.dp else 22.dp).clip(RoundedCornerShape(11.dp)).background(Hud.Orange), contentAlignment = Alignment.Center) {
+                Text("${entries.size}", style = Hud.mono(12.sp, Hud.Ground).copy(fontWeight = FontWeight.Bold))
+            }
+            Spacer(Modifier.weight(1f))
+            // The rest are a tap away, never a third card (HOME never scrolls).
+            if (entries.size > 2) Text("+${entries.size - 2} MORE ›", style = Hud.label(10.sp, Hud.Faint), maxLines = 1)
+        }
+        com.jarvis.app.ui.NeedsYouCard(entries[0]) { open = entries[0].item.id }
+        entries.getOrNull(1)?.let { e -> com.jarvis.app.ui.NeedsYouRow(e) { open = e.item.id } }
+    }
+    entries.firstOrNull { it.item.id == open }?.let { e -> com.jarvis.app.ui.NeedsYouSheet(e) { open = null } }
+    if (all) {
+        // Every item, one row each: a tap opens that one.
+        val list =
+            com.jarvis.app.ui.NeedEntry(
+                com.jarvis.app.ui.NeedsYouItem.of("all", com.jarvis.app.ui.NeedsYouItem.Kind.SYSTEM, "Needs you · ${entries.size}", source = "SKYE"),
+                onAction = {},
+                extra = { close ->
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        entries.forEach { e -> com.jarvis.app.ui.NeedsYouRow(e) { close(); open = e.item.id } }
+                    }
+                },
+            )
+        com.jarvis.app.ui.NeedsYouSheet(list) { all = false }
+    }
+}
+
+/**
+ * Critical recommendations from the tabs (spec §8): at most two, on HOME's NEEDS YOU, each saying FROM TASKS / MONEY /
+ * BODY and how sure. An item here has left its tab's Comms Line.
+ */
+private fun recEntries(
+    state: HomeUiState,
+    onRecAct: (com.jarvis.app.brain.Recommendation, InterventionAction) -> Unit,
+    onRecHide: (com.jarvis.app.brain.Recommendation, Boolean) -> Unit,
+): List<com.jarvis.app.ui.NeedEntry> =
+    // An intervention already on HOME as an alert is not said twice.
+    state.recs?.home.orEmpty().filter { r -> state.alerts.none { it.id == r.interventionId } }.map { r ->
+        val answers = r.actions.map { com.jarvis.app.ui.NeedAction(it.name, it.label, primary = it == r.actions.last()) } + com.jarvis.app.ui.NeedAction("snooze", "Snooze") + com.jarvis.app.ui.NeedAction("not", "Not useful")
+        com.jarvis.app.ui.NeedEntry(
+            com.jarvis.app.ui.NeedsYouItem.of(r.id, com.jarvis.app.ui.NeedsYouItem.Kind.ALERT, r.title, r.why, body = r.evidence.joinToString(" · "), actions = answers, priority = 3, source = "FROM ${r.scope.name} · ${r.certainty.name}"),
+            onAction = { id ->
+                when (id) {
+                    "snooze" -> onRecHide(r, false)
+                    "not" -> onRecHide(r, true)
+                    else -> runCatching { InterventionAction.valueOf(id) }.getOrNull()?.let { onRecAct(r, it) }
+                }
+            },
         )
     }
+
+/** The morning or weekly brief as NEEDS YOU's first item: its words in full in the sheet, and "Got it". */
+private fun briefEntry(state: HomeUiState, onBrief: (String, Boolean) -> Unit): List<com.jarvis.app.ui.NeedEntry> {
+    val b = state.brief ?: return emptyList()
+    val by =
+        when (b.by) {
+            "p4" -> "BY THE P4"
+            "gemma" -> "BY GEMMA"
+            else -> "SKYE'S OWN LINES"
+        }
+    val first = b.text.split(Regex("""(?<=[.!?])\s+""")).firstOrNull().orEmpty()
+    return listOf(
+        com.jarvis.app.ui.NeedEntry(
+            com.jarvis.app.ui.NeedsYouItem.of("brief:${b.id}", com.jarvis.app.ui.NeedsYouItem.Kind.SYSTEM, b.title, first, body = b.text, actions = listOf(com.jarvis.app.ui.NeedAction("read", "Got it", primary = true)), priority = 3, source = "SKYE · BRIEF · $by"),
+            onAction = { onBrief(b.id, true) },
+            extra = { _ -> FullBrief(state) },
+        ),
+    )
 }
 
+/** Every item NEEDS YOU holds, each made into a [com.jarvis.app.ui.NeedsYouItem] with what its answers do. */
+private fun needEntries(
+    state: HomeUiState,
+    waiting: com.jarvis.app.ui.Waiting,
+    context: android.content.Context,
+    onAlert: (Alert, InterventionAction) -> Unit,
+    onDismissAlert: (Alert) -> Unit,
+    onTake: (com.jarvis.app.ui.Row) -> Unit,
+    onSkip: (com.jarvis.app.ui.Row) -> Unit,
+    onAnswerQuestion: (String, List<String>) -> Unit,
+    onLaterQuestion: (String) -> Unit,
+    onOpenSettings: () -> Unit,
+    onJarvis: (Boolean) -> Unit,
+    onOpenPerson: (com.jarvis.app.ui.Person) -> Unit,
+    onPersonDone: (com.jarvis.app.ui.Person) -> Unit,
+    onKeepTask: (com.jarvis.app.ui.Row) -> Unit,
+    onNotTask: (com.jarvis.app.ui.Row) -> Unit,
+    onFix: (com.jarvis.app.ui.SystemItem) -> Unit,
+): List<com.jarvis.app.ui.NeedEntry> {
+    val items = com.jarvis.app.ui.NeedsYouItem
+    val out = mutableListOf<com.jarvis.app.ui.NeedEntry>()
+    (waiting.pressing + waiting.decisions).forEach { a ->
+        // The main answer second, so the card's two buttons always hold it (on the right, filled); dismiss last.
+        val main = a.actions.firstOrNull { it != InterventionAction.DISMISS }
+        val others = a.actions.filter { it != InterventionAction.DISMISS && it != main }.map { com.jarvis.app.ui.NeedAction(it.name, it.label) }
+        val dismiss = if (InterventionAction.DISMISS in a.actions) listOf(com.jarvis.app.ui.NeedAction("OK", "Dismiss")) else emptyList()
+        val answers = if (main == null) listOf(com.jarvis.app.ui.NeedAction("OK", "OK", primary = true)) else listOfNotNull(others.firstOrNull(), com.jarvis.app.ui.NeedAction(main.name, main.label, primary = true)) + others.drop(1) + dismiss
+        out +=
+            com.jarvis.app.ui.NeedEntry(
+                items.of("alert:${a.id}", com.jarvis.app.ui.NeedsYouItem.Kind.ALERT, a.title, a.detail, body = a.why.takeIf { it.isNotEmpty() }?.let { "Why: " + it.joinToString("; ") }, actions = answers, priority = if (a.pressing) 3 else 2, source = if (a.warn || a.pressing) "SKYE · NOW" else "SKYE"),
+                onAction = { id -> if (id == "OK") onDismissAlert(a) else runCatching { InterventionAction.valueOf(id) }.getOrNull()?.let { onAlert(a, it) } },
+            )
+    }
+    // Tasks Skye read off a message, until he keeps them (2026-10-28, Brian: "stuff that REALLY need my input should be
+    // displayed on the screen and not somewhere hidden" — "See Peggy" sat at the bottom of TODAY's To do).
+    state.today.filter { it.taskId != null && it.origin != null && (it.taskId ?: it.id) !in state.keptTasks }.forEach { r ->
+        val who = r.origin.orEmpty().substringBefore('\n')
+        val due = listOf(r.time, r.pill).filter { it.isNotBlank() }.joinToString(" · ")
+        out +=
+            com.jarvis.app.ui.NeedEntry(
+                items.of("task:${r.taskId}", com.jarvis.app.ui.NeedsYouItem.Kind.QUESTION, r.title, listOf(due, who).filter { it.isNotBlank() }.joinToString(" · "), body = r.origin, actions = listOf(com.jarvis.app.ui.NeedAction("not", "Not a task"), com.jarvis.app.ui.NeedAction("keep", "Keep", primary = true)), priority = 2, source = "FROM A MESSAGE"),
+                onAction = { id -> if (id == "keep") onKeepTask(r) else onNotTask(r) },
+            )
+    }
+    // An hour somewhere none of his places is (2026-10-29): one question, the map's name as the answer to save.
+    if (state.askWhere) {
+        val here = state.hereLabel
+        out +=
+            com.jarvis.app.ui.NeedEntry(
+                items.of("where", com.jarvis.app.ui.NeedsYouItem.Kind.QUESTION, if (here.isNotBlank()) "Are you at $here?" else "Where are you?", "You've been here over an hour. Saved once, Skye knows it next time.", actions = listOfNotNull(com.jarvis.app.ui.NeedAction("later", "Not now"), com.jarvis.app.ui.NeedAction("notsure", "Not sure"), com.jarvis.app.ui.NeedAction("save", "Yes, save it", primary = true).takeIf { here.isNotBlank() }), priority = 2, source = "SKYE ASKS"),
+                onAction = { id -> onFix(com.jarvis.app.ui.SystemItem(if (id == "save") "where:save" else "where:later", "", "")) },
+            )
+    }
+    state.question?.let { q ->
+        val few = q.kind == com.jarvis.app.brain.Questions.Kind.ONE && q.options.size <= 3 && q.options.all { it.length <= items.LABEL_MAX }
+        val actions = if (few) q.options.map { com.jarvis.app.ui.NeedAction("opt:$it", it) } + com.jarvis.app.ui.NeedAction("later", "Later") else listOf(com.jarvis.app.ui.NeedAction("later", "Later"), com.jarvis.app.ui.NeedAction("answer", "Answer", primary = true))
+        out +=
+            com.jarvis.app.ui.NeedEntry(
+                items.of("q:${q.id}", com.jarvis.app.ui.NeedsYouItem.Kind.QUESTION, q.ask, q.why, actions = actions, priority = 2, source = "SKYE ASKS"),
+                onAction = { id ->
+                    when {
+                        id == "later" -> onLaterQuestion(q.id)
+                        id.startsWith("opt:") -> onAnswerQuestion(q.id, listOf(id.removePrefix("opt:")))
+                    }
+                },
+                extra = if (few) null else { close -> QuestionOptions(q, onAnswer = { close(); onAnswerQuestion(q.id, it) }) },
+                opens = "answer",
+            )
+    }
+    state.waiting.forEach { p ->
+        val what = p.reading.ifBlank { p.quotes.lastOrNull().orEmpty() }
+        out +=
+            com.jarvis.app.ui.NeedEntry(
+                items.of("person:${p.key}", com.jarvis.app.ui.NeedsYouItem.Kind.PERSON, "${p.name}${if (p.count > 1) " · ${p.count}" else ""}", what, body = p.quotes.takeIf { it.isNotEmpty() }?.joinToString("\n\n") { "“$it”" }, actions = listOf(com.jarvis.app.ui.NeedAction("done", "Done"), com.jarvis.app.ui.NeedAction("open", "Open", primary = true)), priority = 1, source = "WAITING", time = p.last),
+                onAction = { id -> if (id == "open") onOpenPerson(p) else onPersonDone(p) },
+            )
+    }
+    waiting.systems.forEach { item ->
+        val opens = item.opens?.let { pkg -> context.packageManager.getLaunchIntentForPackage(pkg) }
+        out +=
+            com.jarvis.app.ui.NeedEntry(
+                items.of("sys:${item.key}", com.jarvis.app.ui.NeedsYouItem.Kind.SYSTEM, item.title, item.detail, actions = listOf(com.jarvis.app.ui.NeedAction("fix", if (opens != null) "Open" else "Fix", primary = true)), source = "SKYE · SETUP"),
+                // A watchdog finding is healed here, not sent to settings (2026-10-29): the Dell's link is diagnosed on the spot.
+                onAction = { if (item.key.startsWith("health:") || item.key in FIXED_HERE) onFix(item) else if (opens != null) runCatching { context.startActivity(opens) } else onOpenSettings() },
+            )
+    }
+    state.suggestions.firstOrNull()?.let { s ->
+        out +=
+            com.jarvis.app.ui.NeedEntry(
+                items.of("suggest:${s.id}", com.jarvis.app.ui.NeedsYouItem.Kind.SUGGESTION, "${s.time}  ${s.title}".trim(), s.meta, actions = listOf(com.jarvis.app.ui.NeedAction("skip", "Not today"), com.jarvis.app.ui.NeedAction("take", "Take", primary = true)), source = listOf("SUGGESTED", state.freeLine).filter { it.isNotBlank() }.joinToString(" · ")),
+                onAction = { id -> if (id == "take") onTake(s) else onSkip(s) },
+            )
+    }
+    if (state.courseworkLine.isNotBlank()) {
+        out +=
+            com.jarvis.app.ui.NeedEntry(
+                items.of("coursework", com.jarvis.app.ui.NeedsYouItem.Kind.COURSEWORK, state.courseworkLine.lowercase().replaceFirstChar { it.uppercase() }, actions = listOf(com.jarvis.app.ui.NeedAction("open", "Open", primary = true)), source = "COURSEWORK"),
+                onAction = { onJarvis(false) },
+            )
+    }
+    return out
+}
+
+/**
+ * Skye's question's answers (Questions, Learner), in the sheet: the options as chips — the P4's guess first when it made
+ * one. One answer for a single choice; for several, pick, then the Answer button. "Doesn't apply" is a durable answer.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun Readout(text: String, tint: Color) {
-    Text(text, style = TextStyle(fontSize = 11.sp, fontFamily = JarvisType.Data, color = tint, shadow = LauncherText.shadow), modifier = Modifier.padding(end = 9.dp))
+private fun QuestionOptions(q: com.jarvis.app.brain.Questions.Question, onAnswer: (List<String>) -> Unit) {
+    var picked by remember(q.id) { mutableStateOf(listOf<String>()) }
+    val body = androidx.compose.ui.text.TextStyle(fontFamily = com.jarvis.app.ui.theme.JarvisType.Words, fontSize = 15.sp, color = Hud.Text)
+    val many = q.kind == com.jarvis.app.brain.Questions.Kind.MANY
+    // Several to pick: the chips pick, the Answer button under them sends (a "Done" chip read as one more option).
+    val options = q.options + "Doesn't apply"
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { option ->
+            val on = option in picked
+            val none = option == "Doesn't apply"
+            Box(
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .then(if (on) Modifier.background(Hud.Orange) else Modifier.background(Hud.Tile).border(1.dp, Hud.Line2, RoundedCornerShape(4.dp)))
+                    .clickable {
+                        when {
+                            none -> onAnswer(listOf(com.jarvis.app.brain.Questions.NONE))
+                            !many -> onAnswer(listOf(option))
+                            option == com.jarvis.app.brain.Questions.NONE -> picked = listOf(option)
+                            on -> picked = picked - option
+                            else -> picked = (picked - com.jarvis.app.brain.Questions.NONE + option).takeLast(q.max)
+                        }
+                    }
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(option, style = body.copy(color = if (on) Hud.Ground else if (none) Hud.Muted else Hud.Text))
+            }
+        }
+    }
+    if (many) {
+        val ready = picked.isNotEmpty()
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (ready) Hud.Orange else Hud.Tile)
+                .clickable(enabled = ready) { onAnswer(picked) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(if (ready) "Answer · ${picked.size}" else "Pick up to ${q.max}", style = body.copy(color = if (ready) Hud.Ground else Hud.Muted, fontWeight = FontWeight.SemiBold))
+        }
+    }
 }
 
 /** FOR NOW: the row of apps for this moment ([Suggestions]); nothing to suggest, no row. */
@@ -240,14 +569,113 @@ private fun ForNow(apps: List<AppEntry>, actions: AppActions) {
     if (apps.isEmpty()) return
     val shown = apps.take(Suggestions.SIZE)
     Column(Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
-        Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("FOR NOW", style = LauncherText.section)
-            Spacer(Modifier.width(10.dp))
-            Box(Modifier.weight(1f).height(1.dp).background(JarvisColors.Text.copy(alpha = 0.16f)))
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+        HudLabel("FOR NOW", modifier = Modifier.padding(bottom = 6.dp))
+        Row(Modifier.fillMaxWidth()) {
             shown.forEach { app -> key(app.key) { AppCell(app, actions, Modifier.weight(1f), iconSize = 48.dp, onWallpaper = true) } }
             repeat(Suggestions.SIZE - shown.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
+
+/**
+ * The morning's news on HOME (2026-10-29, Brian: "am I supposed to remember to open notifications everyday to see the
+ * news"): one quiet line, the first headline and how many more; a tap opens all of them with their sources. The
+ * notification stays as it was.
+ */
+@Composable
+private fun NewsLine(news: List<com.jarvis.app.ai.NewsBrief.Line>) {
+    if (news.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 44.dp).clickable { open = true }, verticalAlignment = Alignment.CenterVertically) {
+        Text("NEWS", style = Hud.label(10.sp, Hud.Faint), modifier = Modifier.width(52.dp))
+        Text(news.first().title, style = Hud.words(14.sp, Hud.Text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (news.size > 1) Text("  +${news.size - 1} ›", style = Hud.mono(11.sp, Hud.Faint))
+    }
+    if (open) {
+        // Opening the news is his reaction to its topics (Interests): what he follows rises, and what he stops opening goes quiet.
+        val context = androidx.compose.ui.platform.LocalContext.current
+        androidx.compose.runtime.LaunchedEffect(Unit) { com.jarvis.app.ai.Interests.reacted(context, news.mapNotNull { it.topic }.distinct()) }
+        val follows = remember { com.jarvis.app.ai.Interests.rank(news.mapNotNull { it.topic }.associateWith { 1 }, com.jarvis.app.ai.Interests.read(context), System.currentTimeMillis()) }
+        // Each headline bold as a bullet, its source and why on a smaller muted line (2026-10-29: "proper formatting").
+        val body = news.joinToString("\n\n") { l -> "- **${l.title}**" + listOfNotNull(l.source.takeIf { it.isNotBlank() }, l.topic?.let { "your chats talk about $it" }).joinToString(" · ").let { if (it.isBlank()) "" else "\n^ $it" } }
+        val e =
+            com.jarvis.app.ui.NeedEntry(
+                com.jarvis.app.ui.NeedsYouItem.of("news", com.jarvis.app.ui.NeedsYouItem.Kind.SYSTEM, "Today's news", "${news.size} headlines", body = body, actions = listOf(com.jarvis.app.ui.NeedAction("ok", "Got it", primary = true)), source = "SKYE · NEWS"),
+                onAction = { open = false },
+                extra = { _ -> InterestPicker(follows) },
+            )
+        com.jarvis.app.ui.NeedsYouSheet(e) { open = false }
+    }
+}
+
+/** Setup items HOME grants on the spot (Android's own permission prompt) instead of sending him to settings. */
+internal val FIXED_HERE = setOf("calendar", "steps", "messages", "battery", "location")
+
+/**
+ * The full brief (Brian's spec §4, step 8): after the brief's own words, one thing Skye recommends (its why, evidence and how
+ * sure), then the news for him with its source. Empty sections are left out; a headline never changes a commitment.
+ */
+@Composable
+private fun FullBrief(state: HomeUiState) {
+    val rec = (state.recs?.home.orEmpty() + state.recs?.tabs?.values?.flatten().orEmpty()).maxByOrNull { it.score }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        rec?.let { r ->
+            Text("SKYE RECOMMENDS", style = Hud.label(10.sp, Hud.Orange), modifier = Modifier.padding(top = 10.dp))
+            Text(r.title, style = Hud.words(16.sp, Hud.Text, FontWeight.SemiBold))
+            if (r.why.isNotBlank()) Text(r.why, style = Hud.words(14.sp, Hud.Muted))
+            Text((r.evidence + r.certainty.name).joinToString(" · "), style = Hud.mono(10.sp, Hud.Faint))
+        }
+        if (state.news.isNotEmpty()) {
+            Text("FOR YOU · NEWS", style = Hud.label(10.sp, Hud.Orange), modifier = Modifier.padding(top = 10.dp))
+            state.news.take(5).forEach { l ->
+                Text(l.title, style = Hud.words(14.sp, Hud.Text))
+                val at = if (l.at > 0) java.time.Instant.ofEpochMilli(l.at).atZone(java.time.ZoneId.systemDefault()).let { "%02d:%02d".format(it.hour, it.minute) } else null
+                Text(listOfNotNull(l.source.takeIf { it.isNotBlank() }, at, l.topic?.let { "your chats talk about $it" }).joinToString(" · "), style = Hud.mono(10.sp, Hud.Faint))
+            }
+        }
+    }
+}
+
+/**
+ * What he has to do, on HOME (2026-10-29, Brian at the gym: "where are the stuff am supposed to do"): one line, how many
+ * open tasks and the first; a tap goes to TASKS, where they all are. Tasks a message made and he has not kept are on
+ * NEEDS YOU already, so they are not counted twice.
+ */
+@Composable
+private fun TodoLine(state: HomeUiState, onOpen: () -> Unit) {
+    val todo = state.today.filter { it.at == null && !it.fixed && !(it.origin != null && (it.taskId ?: it.id) !in state.keptTasks) } + state.coursework
+    if (todo.isEmpty()) return
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 44.dp).clickable { onOpen() }, verticalAlignment = Alignment.CenterVertically) {
+        Text("TO DO", style = Hud.label(10.sp, Hud.Orange), modifier = Modifier.width(52.dp))
+        Text(todo.first().title, style = Hud.words(14.sp, Hud.Text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text("  ${todo.size} ›", style = Hud.mono(11.sp, Hud.Faint))
+    }
+}
+
+/**
+ * His topics with High / Low (2026-10-29, Brian: "a way to add the high interest and low interest"). High always leads
+ * the brief; Low is kept and listed but never mentioned; tapping the lit one again hands it back to his reactions.
+ */
+@Composable
+private fun InterestPicker(follows: List<com.jarvis.app.ai.Interests.Ranked>) {
+    if (follows.isEmpty()) return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var levels by remember { mutableStateOf(com.jarvis.app.ai.Interests.read(context).mapValues { it.value.level }) }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("YOUR TOPICS", style = Hud.label(11.sp, Hud.Muted))
+        Text("High: always in your brief. Low: kept, never mentioned.", style = Hud.words(13.sp, Hud.Muted))
+        follows.forEach { t ->
+            val level = levels[t.name]
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(t.name + if (level == null && t.quiet) " · quiet" else "", style = Hud.words(15.sp, Hud.Text), modifier = Modifier.weight(1f))
+                listOf(com.jarvis.app.ai.Interests.HIGH to "High", com.jarvis.app.ai.Interests.LOW to "Low").forEach { (lv, label) ->
+                    HudPill(label, if (level == lv) Hud.Amber else Hud.Muted, filled = level == lv) {
+                        val next = if (level == lv) null else lv
+                        com.jarvis.app.ai.Interests.setLevel(context, t.name, next)
+                        levels = levels + (t.name to next)
+                    }
+                }
+            }
         }
     }
 }

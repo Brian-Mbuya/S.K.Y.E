@@ -21,6 +21,7 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Turning a message into the right thing (2026-09-22, hardened 2026-09-23 twice):
@@ -76,17 +77,42 @@ object MessageIntake {
         stamp: Long? = null,
         /** Pasted into the capture bar: read, but not a line of any chat. */
         pasted: Boolean = false,
+        /** The app the line came from, kept so a tap opens its chat. */
+        pkg: String? = null,
+    ): Result =
+        // Every task this line makes knows where it came from (2026-10-27, Brian: "show me where it came from when I click
+        // the task"): the chat, who said it, when, the words.
+        kotlinx.coroutines.withContext(com.jarvis.app.notifications.TaskOrigin(com.jarvis.app.notifications.Source(conversationTitle ?: title, sender, stamp ?: nowMs, text.take(400)))) {
+            handleLine(app, title, text, today, nowMs, conversationTitle, isGroup, sender, stamp, pasted, pkg)
+        }
+
+    private suspend fun handleLine(
+        app: JarvisApp,
+        title: String,
+        text: String,
+        today: LocalDate,
+        nowMs: Long,
+        conversationTitle: String?,
+        isGroup: Boolean?,
+        sender: String?,
+        stamp: Long?,
+        pasted: Boolean,
+        pkg: String?,
     ): Result {
         val container = app.container
         val db = container.database
         val zone = ZoneId.systemDefault()
         val now = Instant.ofEpochMilli(nowMs).atZone(zone)
+        val startedAt = System.currentTimeMillis()
         val line = MessageReader.line(title, text, stamp ?: nowMs, conversationTitle, isGroup, sender)
         val memory = container.messages
         val id = MessageMemory.idOf(line.convo, line.sender, line.text, stamp)
-        if (!pasted && memory.byId(id) != null) return Result(emptyList(), emptyList())
+        // Read once; a line that failed before is read again (15 Oct brief: no message disappears silently).
+        val before = if (pasted) null else memory.byId(id)
+        if (before != null && before.kind != FAILED) return Result(emptyList(), emptyList())
+        if (before != null) memory.remove(id)
         if (!pasted && MessageReader.isNoise(line)) {
-            memory.add(heard(id, line, MessageReader.Kind.NOISE, ""), nowMs)
+            memory.add(heard(id, line, MessageReader.Kind.NOISE, "").copy(pkg = pkg), nowMs)
             return Result(emptyList(), emptyList())
         }
         // The timetable with the extra classes he accepted, so a word about one of those finds its day.
@@ -139,6 +165,8 @@ object MessageIntake {
             // a job someone gave him by name, a file posted for a unit.
             val agreed = if (confirmed == null && event?.event == null) ChatRead.meeting(line, history, units, now) else null
             val moved = if (confirmed == null && event?.event == null && agreed == null && !pasted) followUpMovedAnEvent(app, line, today, nowMs) else null
+            // A time said to him one-to-one: plans he made, offered as a card (2026-10-10: "Its from 4:00pm").
+            val plan = if (confirmed == null && event?.event == null && agreed == null && moved == null && !pasted) ChatRead.plan(line, units, now) else null
             val forHim = if (!pasted && agreed == null) ChatRead.requestForHim(line, HIS_NAMES) else null
             val posted = if (agreed == null && forHim == null) ChatRead.posted(line, units) else null
             // "COSC 434 venue TBA": no room to propose, but he should not just walk to the usual one.
@@ -170,6 +198,12 @@ object MessageIntake {
                     kind = MessageReader.Kind.EVENT
                     summary = addAgreedMeeting(app, agreed, line, today, nowMs)
                     ref = "event:${line.convo}:${agreed.at.toLocalDate()}"
+                    done += summary
+                }
+                plan != null -> {
+                    kind = MessageReader.Kind.EVENT
+                    summary = proposePlan(app, plan, line, today, nowMs)
+                    ref = "event:${line.convo}:${plan.at.toLocalDate()}"
                     done += summary
                 }
                 unsettled != null && unsettledWhat != null -> {
@@ -221,16 +255,27 @@ object MessageIntake {
             }
         }
 
-        val heard = heard(id, line, kind, summary, ref)
+        val heard = heard(id, line, kind, summary, ref).copy(pkg = pkg)
         if (!pasted) {
             memory.add(heard, nowMs)
+            // The tasks the rules made from this line go to the P4 to be checked (2026-10-19, the teacher): kept by the
+            // line's id so a doubt can name them; sent only while he lets the Dell read his messages.
+            runCatching {
+                val made = db.eventDao().ofType(EventType.TASK_CREATED, startedAt).filter { EventFields.string(it, "from") == "message" }.mapNotNull { EventFields.string(it, "title") }
+                if (made.isNotEmpty()) {
+                    com.jarvis.app.ai.TeacherDoubts.made(app, id, made)
+                    if (com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) container.outbox.queuePhoneReading(com.jarvis.app.ai.MessageMind.toTeacher(heard, "task"))
+                }
+            }
             EventLog.record(db, EventType.MESSAGE_READ, id, mapOf("kind" to kind.name, "in" to line.convoTitle), at = nowMs)
             // What the rules could not place, but that clearly says something: the Dell's model reads it —
             // unless he keeps his messages on the phone (Settings → Privacy).
             // The Dell's model reads first — it is the stronger reader, and the P4's from 2026-10-08. The phone's
             // own model (ai/MessageMind) takes what the Dell has not read after [MessageMind.DELL_FIRST_MS]:
             // offline, asleep, or kept on the phone by his privacy setting.
-            if (kind == MessageReader.Kind.FYI && MessageReader.hasSignal(line) && com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) {
+            // With the phone's own model on board (Gemma 4 E2B, 2026-10-20) the phone reads first and the Dell checks its
+            // readings afterwards (the teacher); without it, the Dell reads as before.
+            if (kind == MessageReader.Kind.FYI && MessageReader.hasSignal(line) && com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app) && !container.brainModel.present) {
                 container.scope.launch { runCatching { askModel(app, heard, history, slots, units) } }
             }
         }
@@ -249,6 +294,116 @@ object MessageIntake {
         return Result(done, notes)
     }
 
+    /** A line whose reading threw: kept with the reason, shown in the dump, read again on the next tick (at most [TRIES]). */
+    const val FAILED = "FAILED"
+    private const val TRIES = 3
+
+    /**
+     * Intake with an outcome every time (15 Oct brief: "every eligible incoming message must reach a durable, traceable
+     * outcome"): read, or kept as FAILED with the stage and error class, logged without its words. Never throws.
+     */
+    /** Read the chat of the line [id] for a plan, in the background; one reading per chat at a time. */
+    private fun planLater(app: JarvisApp, id: String) {
+        app.container.scope.launch {
+            planning.withLock {
+                val heard = runCatching { app.container.messages.byId(id) }.getOrNull() ?: return@withLock
+                runCatching { com.jarvis.app.ai.ChatPlans.onLine(app, heard) }.onFailure { Log.w(TAG, "plan reading failed: ${it.javaClass.simpleName}") }
+                runCatching { askToTask(app, heard) }.onFailure { Log.w(TAG, "ask reading failed: ${it.javaClass.simpleName}") }
+            }
+        }
+    }
+
+    private val planning = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * Something asked of him with a day ([ChatAsks], 2026-10-29: Angie's "be ready kukuwa na hio doh by kesho" made nothing):
+     * a task once, due that day at 09:00, keeping the line it came from. Direct chats only, never his own lines.
+     */
+    internal suspend fun askToTask(app: JarvisApp, heard: com.jarvis.app.data.local.HeardMessage) {
+        if (heard.group || heard.sender == MINE) return
+        val zone = java.time.ZoneId.systemDefault()
+        val said = java.time.Instant.ofEpochMilli(heard.at).atZone(zone).toLocalDate()
+        val who = MessageReader.shortName(heard.convoTitle).ifBlank { heard.sender ?: heard.convoTitle }
+        val ask = ChatAsks.read(heard.text, who, said) ?: return
+        val c = app.container
+        val pending = runCatching { c.database.taskDao().pending().map { it.title } }.getOrDefault(emptyList()) + runCatching { c.outbox.queuedTaskTitles() }.getOrDefault(emptyList())
+        if (pending.any { it.equals(ask.title, ignoreCase = true) }) return
+        val due = ask.due.atTime(9, 0).atZone(zone)
+        val label = "for $who · " + due.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH))
+        val queued =
+            kotlinx.coroutines.withContext(com.jarvis.app.notifications.TaskOrigin(com.jarvis.app.notifications.Source(heard.convoTitle, heard.sender, heard.at, heard.text.take(400)))) {
+                c.outbox.queueTask(ask.title, label, due.toOffsetDateTime().toString())
+            }
+        runCatching { c.database.taskDao().put(listOf(com.jarvis.app.data.local.CachedTask(com.jarvis.app.data.sync.Outbox.localId(queued), ask.title, label, "pending", System.currentTimeMillis()))) }
+        CheckIns.setDue(app, ask.title, due.toInstant().toEpochMilli())
+        EventLog.record(c.database, EventType.TASK_CREATED, null, mapOf("title" to ask.title, "from" to "chat ask", "with" to who, "due" to ask.due.toString()))
+    }
+
+    /**
+     * A line he sent himself, as the chat app showed it (his reply from the notification, or from the chat — 2026-10-27,
+     * Brian: yes to keeping what he sends in WhatsApp). Kept as his ("You") so a plan he made is read with the chat; it is
+     * never a task or a question for him on its own.
+     */
+    suspend fun heardMine(app: JarvisApp, chat: String, text: String, at: Long, pkg: String?) {
+        if (text.isBlank()) return
+        val line = MessageReader.line(chat, text, at, chat, false, MINE)
+        val id = MessageMemory.idOf(line.convo, MINE, line.text, at)
+        if (app.container.messages.byId(id) != null) return
+        // The same line seen twice (the send tap, and the notification's copy of his reply) is one line.
+        if (app.container.messages.conversation(line.convo, at - 5 * 60_000L).any { it.sender == MINE && it.text.trim() == line.text.trim() }) return
+        app.container.messages.add(heard(id, line, MessageReader.Kind.FYI, "You: ${text.take(100)}").copy(pkg = pkg, via = "you"))
+        planLater(app, id)
+    }
+
+    /** How his own lines are named in a chat. */
+    const val MINE = "You"
+
+    suspend fun handleSafely(
+        app: JarvisApp,
+        title: String,
+        text: String,
+        conversationTitle: String? = null,
+        isGroup: Boolean? = null,
+        sender: String? = null,
+        stamp: Long? = null,
+        pkg: String? = null,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val line = MessageReader.line(title, text, stamp ?: nowMs, conversationTitle, isGroup, sender)
+        val id = MessageMemory.idOf(line.convo, line.sender, line.text, stamp)
+        return try {
+            handle(app, title, text, nowMs = nowMs, conversationTitle = conversationTitle, isGroup = isGroup, sender = sender, stamp = stamp, pkg = pkg)
+            // A one-to-one chat is read whole for a plan, after the line is in (2026-10-27): off the intake's path, since the
+            // Dell's P4 may take minutes and Gemma tens of seconds.
+            if (line.group != true) planLater(app, id)
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            val tries = (app.container.messages.byId(id)?.phoneTries ?: 0) + 1
+            Log.w(TAG, "message $id from $pkg failed at intake (try $tries): ${e.javaClass.simpleName}")
+            runCatching {
+                app.container.messages.remove(id)
+                app.container.messages.add(
+                    heard(id, line, MessageReader.Kind.FYI, "Not read: ${e.javaClass.simpleName}").copy(kind = if (tries >= TRIES) "FAILED_FINAL" else FAILED, pkg = pkg, phoneTries = tries),
+                    nowMs,
+                )
+                EventLog.record(app.container.database, EventType.MESSAGE_FAILED, id, mapOf("pkg" to pkg, "stage" to "intake", "error" to e.javaClass.simpleName, "try" to tries), at = nowMs)
+            }
+            false
+        }
+    }
+
+    /** The lines that failed, read again; returns how many were read this time. */
+    suspend fun retryFailed(app: JarvisApp, nowMs: Long = System.currentTimeMillis()): Int {
+        val failed = runCatching { app.container.messages.since(nowMs - 3 * 24 * 60 * 60_000L) }.getOrDefault(emptyList()).filter { it.kind == FAILED }
+        var read = 0
+        for (m in failed) {
+            if (handleSafely(app, m.convoTitle, m.text, conversationTitle = m.convoTitle, isGroup = m.group, sender = m.sender, stamp = m.at, pkg = m.pkg, nowMs = nowMs)) read++
+        }
+        return read
+    }
+
     private fun heard(id: String, line: MessageReader.Line, kind: MessageReader.Kind, summary: String, ref: String? = null) =
         HeardMessage(id = id, convo = line.convo, convoTitle = line.convoTitle, sender = line.sender, text = line.text.take(600), at = line.at, group = line.group, kind = kind.name, summary = summary, ref = ref)
 
@@ -259,6 +414,25 @@ object MessageIntake {
      * (a duplicate is "already heard"), then taken the way his "Add" tap takes it — agreed in the chat
      * is enough (Brian: "automated … without me telling it"). Returns the HEARD line.
      */
+    /** A plan from a direct chat, as a card: "With michelle.kobe · today 16:00?" — his tap adds it, an ignore drops it. */
+    private suspend fun proposePlan(app: JarvisApp, p: ChatRead.Plan, line: MessageReader.Line, today: LocalDate, nowMs: Long): String {
+        val change =
+            ScheduleChange(
+                kind = ScheduleChange.Kind.EVENT,
+                unit = "${Consequence.PLAN_PREFIX}${p.who}".take(40),
+                date = p.at.toLocalDate(),
+                time = p.at.toLocalTime(),
+                venue = null,
+                source = listOfNotNull(line.convoTitle.take(40), line.sender).joinToString(" · "),
+                excerpt = line.text.take(160),
+                confidence = 0.5,
+            )
+        ClassChangeIntake.propose(app, change, nowMs)
+        val date = p.at.toLocalDate()
+        val day = when (date) { today -> "today"; today.plusDays(1) -> "tomorrow"; else -> date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH) }
+        return "With ${p.who} · $day %02d:%02d?".format(p.at.hour, p.at.minute)
+    }
+
     private suspend fun addAgreedMeeting(app: JarvisApp, m: ChatRead.Agreed, line: MessageReader.Line, today: LocalDate, nowMs: Long): String {
         val change =
             ScheduleChange(
@@ -325,8 +499,11 @@ object MessageIntake {
     private suspend fun addTaskOnce(app: JarvisApp, title: String, detail: String, what: String): Boolean {
         val db = app.container.database
         val pending = runCatching { db.taskDao().pending().map { it.title } }.getOrDefault(emptyList())
-        if (pending.any { it.equals(title, ignoreCase = true) }) return false
-        app.container.outbox.queueTask(title, detail)
+        val queued = runCatching { app.container.outbox.queuedTaskTitles() }.getOrDefault(emptyList())
+        if ((pending + queued).any { com.jarvis.app.ai.MessageMind.sameWords(it, title) }) return false
+        // What the world adds (2026-10-20): the day it names is a holiday, or a weekend for an office.
+        val note = com.jarvis.app.ai.WorldNow.taskNote(title, LocalDate.now())
+        app.container.outbox.queueTask(title, listOfNotNull(detail, note).joinToString(" · "))
         EventLog.record(db, EventType.TASK_CREATED, null, mapOf("title" to title, "from" to "message", "what" to what))
         return true
     }
@@ -336,6 +513,26 @@ object MessageIntake {
      * slip and is still ahead lands now — a meeting agreed for tomorrow, the project's presentation date,
      * a job someone gave him by name in the last day. Nothing already past; nothing said twice.
      */
+    /**
+     * The last day's one-to-one chats read again for plans, once after the 2026-10-10 update: "Its from 4:00pm"
+     * came before [ChatRead.plan] existed and was filed as nothing, with the plan still ahead that afternoon.
+     */
+    suspend fun catchUpPlans(app: JarvisApp, nowMs: Long = System.currentTimeMillis()): List<String> {
+        val container = app.container
+        val db = container.database
+        val now = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault())
+        val courses = runCatching { db.academicDao().courses() }.getOrDefault(emptyList())
+        val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+        val units = (courses.map { it.code } + slots.map { it.courseCode }).map { it.uppercase(Locale.ROOT) }.toSet()
+        val done = mutableListOf<String>()
+        for (heard in container.messages.since(nowMs - 24 * 60 * 60_000L).filter { !it.group }) {
+            val line = MessageReader.line(heard.convoTitle, heard.text, heard.at, conversationTitle = heard.convoTitle, isGroup = false, sender = heard.sender)
+            if (MessageReader.isNoise(line)) continue
+            ChatRead.plan(line, units, now)?.let { p -> runCatching { done += proposePlan(app, p, line, now.toLocalDate(), nowMs) } }
+        }
+        return done
+    }
+
     suspend fun catchUp(app: JarvisApp, nowMs: Long = System.currentTimeMillis()): List<String> {
         val container = app.container
         val db = container.database
@@ -520,6 +717,28 @@ object MessageIntake {
     // --- the Dell's model, for what the rules could not place ---------------------------------
 
     /**
+     * What the Dell missed while it was off, read now it is back (2026-10-13, Brian: "the p4 is still idle, why, make the
+     * p4 process the data like maybe in intervals cause it won't always be running"). Tonight's three @lewis.dev lines
+     * failed at 21:23 with the Dell down and were never sent again. From the worker, every half hour: the day's lines the
+     * Dell failed on or never answered ([ReadState.dellRetry]), ten at a time, oldest first.
+     */
+    suspend fun dellCatchUp(app: JarvisApp, nowMs: Long = System.currentTimeMillis()): Int {
+        if (!com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) return 0
+        val container = app.container
+        val db = container.database
+        val due = container.messages.since(nowMs - com.jarvis.app.ai.ReadState.MAX_AGE_MS).filter { com.jarvis.app.ai.ReadState.dellRetry(it, nowMs) }.take(10)
+        if (due.isEmpty()) return 0
+        val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+        val courses = runCatching { db.academicDao().courses() }.getOrDefault(emptyList())
+        val units = (courses.map { it.code } + slots.map { it.courseCode }).map { it.uppercase(Locale.ROOT) }.toSet()
+        for (h in due) {
+            val history = container.messages.conversation(h.convo, h.at - HISTORY_MS).filter { it.at < h.at }.map { MessageReader.Line(it.convoTitle, it.sender, it.text, it.at, it.group) }
+            runCatching { askModel(app, h, history, slots, units) }
+        }
+        return due.size
+    }
+
+    /**
      * Ask the Dell's model to read one line with its conversation, once. The
      * answer lands as what the rules would have made — a confirmation noted,
      * an event or a change proposed (one tap to accept), a task — and the
@@ -552,6 +771,18 @@ object MessageIntake {
         val answer = out.getOrNull()
         answer?.skipped?.let { Log.i(TAG, "model skipped ${heard.id}: $it") }
         out.exceptionOrNull()?.let { Log.i(TAG, "the Dell could not read ${heard.id}: ${it.javaClass.simpleName}") }
+        // Every Dell reading waits for his answer too (roadmap M1), with the line before it.
+        if (answer != null && answer.skipped == null) {
+            runCatching {
+                container.labels.reading(
+                    com.jarvis.app.ai.LabelBook.Pending(
+                        messageId = heard.id, text = heard.text.take(300), chat = heard.convoTitle, group = heard.group, kind = answer.kind.lowercase(Locale.ROOT),
+                        readBy = READ_BY_DELL, at = System.currentTimeMillis(), before = history.lastOrNull()?.text?.take(300),
+                        taxonomy = com.jarvis.app.ai.MessageMind.TAXONOMY_KINDS, prompt = "dell", model = "dell",
+                    ),
+                )
+            }
+        }
         val applied = answer != null && answer.skipped == null && runCatching { applyModel(app, heard, answer) }.isSuccess
         container.messages.update(heard.id) { com.jarvis.app.ai.ReadState.dellAnswered(it, answer?.skipped, out.exceptionOrNull(), applied) }
     }
@@ -563,7 +794,10 @@ object MessageIntake {
     private suspend fun labelLater(app: JarvisApp, changeId: Long, heard: HeardMessage, kind: String, readBy: String) {
         runCatching {
             app.container.labels.proposed(
-                com.jarvis.app.ai.LabelBook.Pending(changeId, heard.id, heard.text.take(300), heard.convoTitle, heard.group, kind.lowercase(Locale.ROOT), readBy, System.currentTimeMillis()),
+                com.jarvis.app.ai.LabelBook.Pending(
+                    changeId = changeId, messageId = heard.id, text = heard.text.take(300), chat = heard.convoTitle, group = heard.group,
+                    kind = kind.lowercase(Locale.ROOT), readBy = readBy, at = System.currentTimeMillis(),
+                ),
             )
         }
     }
@@ -572,7 +806,12 @@ object MessageIntake {
     val MODEL_KINDS = setOf("confirm", "cancel", "move", "venue", "event", "task", "ask", "fyi", "noise")
 
     /** The model's reading, through the same doors the rules use. */
-    suspend fun applyModel(app: JarvisApp, heard: HeardMessage, out: UnderstandOut, by: String = "the Dell", readBy: String = READ_BY_DELL) {
+    suspend fun applyModel(app: JarvisApp, heard: HeardMessage, out: UnderstandOut, by: String = "the Dell", readBy: String = READ_BY_DELL) =
+        kotlinx.coroutines.withContext(com.jarvis.app.notifications.TaskOrigin(com.jarvis.app.notifications.Source(heard.convoTitle, heard.sender, heard.at, heard.text.take(400)))) {
+            applyReading(app, heard, out, by, readBy)
+        }
+
+    private suspend fun applyReading(app: JarvisApp, heard: HeardMessage, out: UnderstandOut, by: String, readBy: String) {
         val db = app.container.database
         val today = LocalDate.now()
         val date = out.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
@@ -614,10 +853,13 @@ object MessageIntake {
                     ref = "event:${heard.convo}:${date ?: today}"
                 }
                 "task" -> {
-                    val title = (out.title ?: out.summary).take(80)
-                    // A task is created, not proposed: only when the model is sure.
+                    // A task is created, not proposed: only when the model is sure, with a deed for a title (never the
+                    // whole message, 2026-10-20), and once — the same words already on his list or on their way are it.
+                    val title = out.title?.take(80).orEmpty()
                     if (title.isNotBlank() && out.confidence >= 0.6) {
-                        app.container.outbox.queueTask(title, heard.text.take(200))
+                        addTaskOnce(app, title, "Asked in ${heard.convoTitle}", "asked_of_him")
+                        // "Not a task" on this task will be this reading's label (roadmap M1).
+                        runCatching { app.container.labels.madeTask(heard.id, title) }
                         kind = MessageReader.Kind.TASK
                     }
                 }

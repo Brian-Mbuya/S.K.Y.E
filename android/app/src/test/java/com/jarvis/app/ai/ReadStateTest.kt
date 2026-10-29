@@ -67,9 +67,27 @@ class ReadStateTest {
     }
 
     @Test
-    fun `6 - kept on the phone by privacy - the phone's after the usual window`() {
-        assertFalse(waiting(line, at + 10 * min))
+    fun `6 - never sent to the Dell - the phone reads it at once`() {
+        // 2026-10-20: Gemma reads first; the Dell checks its readings afterwards.
+        assertTrue(waiting(line, at + 1 * min))
         assertTrue(waiting(line, at + 20 * min))
         assertFalse("a day old is not news", waiting(line, at + 25 * 60 * min))
+    }
+
+    @Test
+    fun `the Dell back on - it reads what it missed while off, unless something already acted on it`() {
+        val failed = ReadState.dellAnswered(ReadState.dellAsked(line, at + 5_000), skipped = null, error = java.io.IOException("Dell off"), applied = false)
+        assertTrue(ReadState.dellRetry(failed, at + 60 * min))
+        // The phone's model read it as news: the Dell still gets its look.
+        assertTrue(ReadState.dellRetry(failed.copy(phoneOutcome = ReadState.READ, kind = "FYI"), at + 60 * min))
+        // The phone's model made something of it: left alone.
+        assertFalse(ReadState.dellRetry(failed.copy(phoneOutcome = ReadState.READ, kind = "MOVE"), at + 60 * min))
+        // Asked and never answered: after a quarter hour, not before.
+        val asked = ReadState.dellAsked(line, at + 5_000)
+        assertFalse(ReadState.dellRetry(asked, at + 5_000 + 10 * min))
+        assertTrue(ReadState.dellRetry(asked, at + 5_000 + 16 * min))
+        // Read, or older than a day: never again.
+        assertFalse(ReadState.dellRetry(ReadState.dellAnswered(asked, null, null, applied = true), at + 60 * min))
+        assertFalse(ReadState.dellRetry(failed, at + 25 * 60 * min))
     }
 }

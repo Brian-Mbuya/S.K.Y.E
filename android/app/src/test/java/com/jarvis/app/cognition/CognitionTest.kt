@@ -14,6 +14,18 @@ class CognitionTest {
     private val ok = Conditions(now, battery = 80)
 
     @Test
+    fun `a missing model file makes model jobs wait with that reason, never fail`() {
+        // 15 Oct brief: "a missing phone model file produces an explicit unavailable state rather than fake inference".
+        val gone = ok.copy(modelPresent = false, charging = true)
+        assertEquals(Gate.Wait("the model file is not on the phone"), Gate.check(read, gone))
+        assertEquals("waiting: the model file is not on the phone", Queue.why(read, gone))
+        assertEquals(Gate.Run, Gate.check(review, gone))
+        assertEquals("ready: runs on the next tick", Queue.why(read, ok))
+        assertEquals("waiting: battery 20%", Queue.why(read, ok.copy(battery = 20)))
+        assertEquals("done: moved", Queue.why(read.copy(state = Job.DONE, result = "moved"), ok))
+    }
+
+    @Test
     fun `the gate - battery, charger, heat, his hands on the phone, and time`() {
         assertEquals(Gate.Run, Gate.check(read, ok))
         assertTrue(Gate.check(read, ok.copy(battery = 20)) is Gate.Wait)

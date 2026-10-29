@@ -14,15 +14,44 @@ import com.jarvis.app.brain.JarvisContext
  */
 object Direct {
     private val WEATHER = Regex("""\b(weather|rain|raining|umbrella|forecast|temperature|hot|cold|sunny|jua|mvua)\b""")
-    private val KNOWLEDGE = Regex("""^(?:who|what|when|where|how many|how far|define|meaning of)\b""")
+    private val KNOWLEDGE = Regex("""^(?:who|what|when|where|how many|how far|define|meaning of|tell me about|look up|search(?: for)?|browse)\b""")
+    private val HELLO = Regex("""^(?:hi|hello|hey|hallo|yo|habari|sasa|niaje|mambo|good\s+(?:morning|afternoon|evening|night)|morning|evening)\b""")
 
     /** The answer, or a short line saying what it can answer. Never a model's words. */
+    /** A plain fact for the web: "tell me about Kenya", "who is the president of Kenya" — never "what's my next class". */
+    fun isLookup(q: String): Boolean = KNOWLEDGE.containsMatchIn(q.trim().lowercase()) && !PhoneMind.PERSONAL.containsMatchIn(PhoneMind.webQuery(q.trim()).lowercase())
+
+    /**
+     * The questions whose answer is a fact the phone holds exactly: the time, next class, today, tomorrow, money, tasks,
+     * deadlines, why a block is where it is. Answered here before the Dell is asked (2026-10-27, device audit D5: "how much
+     * did I spend this week" waited 13 s on the P4, which the checker refused twice, and then got this same answer).
+     * Null for anything else, which may go to the Dell.
+     */
+    suspend fun exact(app: JarvisApp, ctx: JarvisContext, text: String): String? {
+        val q = text.trim()
+        Clock.answer(q, ctx.now)?.let { return it }
+        Why.answer(ctx, q)?.let { return it }
+        Advisor.direct(ctx, q)?.let { return it }
+        val notes = runCatching { app.container.notebook.notes().map { it.text } }.getOrDefault(emptyList())
+        return Answers.direct(q, Briefing.sections(ctx, notes))
+    }
+
     suspend fun answer(app: JarvisApp, ctx: JarvisContext, text: String): String {
         val q = text.trim()
         // The time, the date, the day: the phone's clock, before any branch that could reach the web.
         Clock.answer(q, ctx.now)?.let { return it }
         val low = q.lowercase()
-        val notes = runCatching { app.container.notebook.notes().map { it.text } }.getOrDefault(emptyList())
+        // His manners first: thanks, how are you, good night (the JARVIS bench, 2026-10-22).
+        val next = Manner.nextLine(ctx, com.jarvis.app.watch.WatchLine.whatsNext(ctx))
+        Manner.kind(q)?.let { return Manner.reply(it, ctx, next) }
+        // "Status": where things stand, said to him, not notes about him (the bench).
+        if (Regex("""^(?:status|sitrep|status report|where (?:do )?things stand|how'?s my day|what'?s up)[\s?!.]*$""").matches(low)) return Manner.status(ctx, next)
+        // A greeting, answered with the day (2026-10-12: with the Dell out of reach "hello" got the help line).
+        if (HELLO.containsMatchIn(low) && low.split(Regex("""\s+""")).size <= 4) {
+            val part = when (ctx.now.hour) { in 4..11 -> "morning"; in 12..16 -> "afternoon"; else -> "evening" }
+            return "Good $part, sir. " + next
+        }
+        val notes =runCatching { app.container.notebook.notes().map { it.text } }.getOrDefault(emptyList())
         // "Why is revision at 6?": the reason it was given when it was placed, first.
         Why.answer(ctx, q)?.let { return it }
         Advisor.direct(ctx, q)?.let { return it }
@@ -44,7 +73,9 @@ object Direct {
         }
         Advisor.choose(ctx, q)?.let { ranked ->
             val best = ranked.first()
-            return "${best.what.replaceFirstChar { it.uppercase() }} — ${best.why}." + ranked.drop(1).firstOrNull()?.let { "\nOver ${it.what}: ${it.why}." }.orEmpty()
+            val other = ranked.drop(1).firstOrNull()
+            // The other's reason only when it says something new (the bench: "Over revise: you have 213 min free now", twice).
+            return "${best.what.replaceFirstChar { it.uppercase() }} — ${best.why}." + (other?.let { if (it.why == best.why) " ${it.what.replaceFirstChar { c -> c.uppercase() }} can come after." else "\nOver ${it.what}: ${it.why}." }.orEmpty())
         }
         if (Regex("""what (?:should|shall|do) i do|what now|what next|plan my|optimi[sz]e my|what'?s best|how should i spend""").containsMatchIn(low)) {
             val opts = Advisor.options(ctx)
@@ -52,7 +83,9 @@ object Direct {
             return opts.take(3).mapIndexed { i, o -> "${if (i == 0) "→" else "·"} ${o.what} — ${o.why}" }.joinToString("\n")
         }
         Answers.direct(q, Briefing.sections(ctx, notes))?.let { return it }
-        if (KNOWLEDGE.containsMatchIn(low) && !PhoneMind.PERSONAL.containsMatchIn(low)) {
+        // Personal words are judged on what is looked up: "tell ME about Kenya" is not about him (2026-10-12, seen
+        // on the emulator: every look-up from the bar got the help line).
+        if (isLookup(q)) {
             val r = BrainTools.web(PhoneMind.webQuery(q))
             return if (r.done) PhoneMind.firstSentences(r.message, 3) else r.message
         }

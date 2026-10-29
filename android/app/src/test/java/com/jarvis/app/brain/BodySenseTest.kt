@@ -53,7 +53,7 @@ class BodySenseTest {
         // Two hours further over: said again, under a new key.
         assertTrue(BodySense.phoneTime(at(20), 450, usual, null, awake = true)!!.key != n.key)
         assertEquals("CATs in 23 days", ExamSeason.line(day))
-        assertEquals("CATs this month · finals in 10 days", ExamSeason.line(LocalDate.of(2026, 11, 21)))
+        assertEquals("CATs this month · finals in 18 days", ExamSeason.line(LocalDate.of(2026, 11, 21)))
         assertNull(ExamSeason.line(LocalDate.of(2026, 9, 20)))
     }
 
@@ -123,12 +123,22 @@ class BodySenseTest {
     }
 
     @Test
-    fun `the watch's night wins, then Health Connect's, then the phone's`() {
+    fun `the phone's night wins (his word, 2026-10-12), the watch only fills a gap`() {
         val phone = SleepNight(day, LocalTime.of(0, 40), LocalTime.of(5, 45), 300)
         val watch = SleepNight(day, LocalTime.of(0, 50), LocalTime.of(5, 40), 280)
         val older = SleepNight(day.minusDays(1), LocalTime.of(23, 0), LocalTime.of(6, 0), 420)
-        val nights = BodySense.nights(listOf(watch), emptyList(), listOf(older, phone))
-        assertEquals(listOf(older, watch), nights)
+        assertEquals(listOf(older, phone), BodySense.nights(listOf(watch), emptyList(), listOf(older, phone)))
+        // A date the phone missed: the watch's night stands.
+        assertEquals(listOf(older, watch), BodySense.nights(listOf(watch), emptyList(), listOf(older)))
+    }
+
+    @Test
+    fun `his watch replayed one night three times - none of them is a night`() {
+        // Read off his phone, 2026-10-12: 22:10–00:01, 111 min, on 9, 10 and 11 October.
+        val replay = (9..11).map { SleepNight(java.time.LocalDate.of(2026, 10, it), LocalTime.of(22, 10), LocalTime.of(0, 1), 111) }
+        assertEquals(emptyList<SleepNight>(), BodySense.nights(replay, emptyList(), emptyList()))
+        // A two-hour "night" is not one either.
+        assertEquals(emptyList<SleepNight>(), BodySense.nights(listOf(SleepNight(day, LocalTime.of(22, 42), LocalTime.of(1, 33), 107)), emptyList(), emptyList()))
     }
 
     @Test
@@ -142,6 +152,8 @@ class BodySenseTest {
         assertEquals("Pulse 118 while sitting", BodySense.anomalies(sitting).single().title)
         // Walking up a hill is not an anomaly.
         assertTrue(BodySense.anomalies(sitting.copy(stepsThisHour = 1_400)).isEmpty())
+        // On a bench at the gym, few steps and a racing pulse are the workout (2026-10-11, World).
+        assertTrue(BodySense.anomalies(sitting.copy(exerting = true)).isEmpty())
 
         val idle = BodySense.Reading(at(16), awake = true, steps = 640, homeSince = ms(7, 30), rainNext3h = 10)
         val said = BodySense.anomalies(idle).map { it.key.substringBefore(':') }

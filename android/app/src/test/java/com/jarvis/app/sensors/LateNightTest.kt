@@ -20,11 +20,11 @@ class LateNightTest {
     private val cosc451 = CachedSlot("f", "c", "COSC 451", "AI", 4, "07:00", "10:00", "BSR401", "Africa/Nairobi")
 
     @Test
-    fun `awake at 02 00 before a free Thursday - the morning moves to give six hours`() {
+    fun `awake at 02 00 before a free Thursday - the morning moves to give seven hours`() {
         val twoAm = ZonedDateTime.of(2026, 10, 8, 2, 0, 0, 0, zone) // Thursday
         val usual = RoutinePlanner.lateUsual(routine, listOf(cosc451), twoAm, emptyMap(), LocalTime.of(5, 45), awake = true)
-        assertEquals(LocalTime.of(8, 0), usual)
-        assertEquals(LocalTime.of(8, 0), RoutinePlanner.wakeTime(routine, listOf(cosc451), twoAm.toLocalDate(), zone, usual = usual))
+        assertEquals(LocalTime.of(9, 0), usual)
+        assertEquals(LocalTime.of(9, 0), RoutinePlanner.wakeTime(routine, listOf(cosc451), twoAm.toLocalDate(), zone, usual = usual))
         // Asleep (screen off for long): the plan stands.
         assertEquals(LocalTime.of(5, 45), RoutinePlanner.lateUsual(routine, listOf(cosc451), twoAm, emptyMap(), LocalTime.of(5, 45), awake = false))
     }
@@ -40,7 +40,7 @@ class LateNightTest {
         assertEquals(LocalTime.of(7, 30), plan.usualOn(thursday.plusDays(1)))
         val sleep = RoutinePlanner.day(routine, emptyList(), thursday, zone, usualWake = LocalTime.of(7, 30), lateWake = late).first { it.key == "sleep" }
         assertEquals(LocalTime.of(7, 30), sleep.end?.toLocalTime())
-        assertEquals(LocalTime.of(1, 30), sleep.start.toLocalTime())
+        assertEquals(LocalTime.of(0, 30), sleep.start.toLocalTime())
     }
 
     @Test

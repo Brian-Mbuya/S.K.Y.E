@@ -51,7 +51,7 @@ object WeeklyHabits {
                 setting = "weekly",
                 value = "${b.name}:$to",
                 title = "${b.name} at $to?",
-                reason = "You got to ${b.place!!.lowercase().replace('_', ' ')} around $to the last ${seen.size} ${day}s, not ${b.start}. Jarvis would plan the day around when you really arrive.",
+                reason = "You got to ${b.place!!.lowercase().replace('_', ' ')} around $to the last ${seen.size} ${day}s, not ${b.start}. Skye would plan the day around when you really arrive.",
                 samples = seen.size,
             )
         }

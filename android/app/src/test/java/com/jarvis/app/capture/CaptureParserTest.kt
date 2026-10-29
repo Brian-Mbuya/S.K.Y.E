@@ -137,7 +137,7 @@ class CaptureDatesTest {
 
     @Test
     fun `a preposition left dangling by the time is not part of the title`() {
-        assertEquals("check on Jarvis", CaptureParser.parse("check on Jarvis at 16:40", today)!!.title)
+        assertEquals("check on Skye", CaptureParser.parse("check on Skye at 16:40", today)!!.title)
         assertEquals("call mum", CaptureParser.parse("remind me to call mum at 7pm tomorrow", today)!!.title)
         assertEquals("print the logbook", CaptureParser.parse("reminder: print the logbook on friday", today)!!.title)
     }

@@ -16,18 +16,8 @@ enum class Doing { STUDY, DEEP_WORK, GYM, ERRANDS, REST, WORSHIP, CLASS, MEAL }
  * knowing is not a reason to move his plan.
  */
 object PlaceCapabilities {
-    private val ALLOWED: Map<String, Set<Doing>> =
-        mapOf(
-            "CHURCH" to setOf(Doing.WORSHIP, Doing.REST),
-            "LIBRARY" to setOf(Doing.STUDY, Doing.DEEP_WORK, Doing.REST),
-            "GYM" to setOf(Doing.GYM, Doing.REST),
-            "LECTURE_HALL" to setOf(Doing.CLASS),
-            "CAMPUS" to setOf(Doing.STUDY, Doing.DEEP_WORK, Doing.CLASS, Doing.MEAL, Doing.ERRANDS, Doing.REST),
-            "HOME" to setOf(Doing.STUDY, Doing.DEEP_WORK, Doing.REST, Doing.MEAL, Doing.ERRANDS),
-            "HOSTEL" to setOf(Doing.STUDY, Doing.DEEP_WORK, Doing.REST, Doing.MEAL, Doing.ERRANDS),
-            "TOWN" to setOf(Doing.ERRANDS, Doing.MEAL),
-            "MARKET" to setOf(Doing.ERRANDS, Doing.MEAL),
-        )
+    /** What each kind allows: [World]'s table (2026-10-11), the one place the kinds are written down. */
+    private val ALLOWED: Map<String, Set<Doing>> = World.KINDS.associate { it.key to it.allows }
 
     /** The kind of [place]: itself when it is one of the known kinds, else what its name says ("PCEA_CHUKA_PARISH" → CHURCH). */
     fun kindOf(place: String?): String? {
@@ -37,7 +27,10 @@ object PlaceCapabilities {
     }
 
     /** What [place] allows; null when its kind is not known (nothing is forbidden then). */
-    fun allowed(place: String?): Set<Doing>? = kindOf(place)?.let { ALLOWED[it] }
+    fun allowed(place: String?): Set<Doing>? =
+        kindOf(place)?.let { ALLOWED[it] }
+            // His study places that are no kind (Hillside): for study, rest and deep work.
+            ?: place?.takeIf { StudyPlaces.isStudy(it) }?.let { setOf(Doing.STUDY, Doing.DEEP_WORK, Doing.REST) }
 
     fun forbids(place: String?, doing: Doing): Boolean = allowed(place)?.let { doing !in it } ?: false
 

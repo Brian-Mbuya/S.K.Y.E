@@ -14,7 +14,7 @@ from app.auth.jwt import get_current_user_id
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.memory.recall import user_timezone
-from app.messages import learned
+from app.messages import learned, plans
 from app.messages.triage import MESSAGING_PACKAGES, triage
 from app.messages.understand import UnderstandIn, budget, understand
 from app.models import ContextEvent, Course
@@ -113,6 +113,17 @@ async def understand_message(
     checked reading the phone turns into a proposal, never an action.
     """
     return await understand(session, settings, user_id, body)
+
+
+@router.post("/plan")
+async def plan_in_chat(
+    body: plans.PlanIn,
+    user_id: UserId,
+    session: Db,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict[str, Any]:
+    """A one-to-one chat's last lines, read for a plan he agreed (2026-10-27); vouched first."""
+    return await plans.read_plan(session, settings, body)
 
 
 @router.get("/understand/budget")

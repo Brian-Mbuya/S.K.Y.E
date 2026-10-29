@@ -62,7 +62,8 @@ object AppCatalog {
                 .filter { it.componentName.packageName != own || it.componentName.className.endsWith("MainActivity") }
                 .map { info ->
                     val pkg = info.componentName.packageName
-                    val icon = runCatching { info.getBadgedIcon(0).toBitmap(iconPx, iconPx).asImageBitmap() }.getOrNull()
+                    // Uploaded to the GPU now, off the gesture, not on the first frame a drawer page shows it (device audit D11).
+                    val icon = runCatching { info.getBadgedIcon(0).toBitmap(iconPx, iconPx).asImageBitmap().also { it.prepareToDraw() } }.getOrNull()
                     val (minutes, last) = usage[pkg] ?: (0L to 0L)
                     val system = (info.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
                     AppEntry(info.label.toString(), pkg, info.componentName, info.user, icon, minutes, last, system)
@@ -163,9 +164,15 @@ object AppCatalog {
         prefs(context).edit().putStringSet("hidden", keys).apply()
     }
 
-    /** How the drawer is ordered: by use (the default) or by name. */
-    fun order(context: Context): DrawerPages.Order =
-        runCatching { DrawerPages.Order.valueOf(prefs(context).getString("order", null) ?: DrawerPages.Order.BY_USE.name) }.getOrDefault(DrawerPages.Order.BY_USE)
+    /**
+     * How the drawer is ordered: by name (the default since 2026-10-27, audit 2 N19 and his brief: "A to Z") or by use.
+     * A BY_USE saved before then was the old default, not his choice, so it is reset once; one he picks after stays.
+     */
+    fun order(context: Context): DrawerPages.Order {
+        val p = prefs(context)
+        if (!p.getBoolean("order_v2", false)) p.edit().remove("order").putBoolean("order_v2", true).apply()
+        return runCatching { DrawerPages.Order.valueOf(p.getString("order", null) ?: DrawerPages.Order.A_TO_Z.name) }.getOrDefault(DrawerPages.Order.A_TO_Z)
+    }
 
     fun setOrder(context: Context, order: DrawerPages.Order) {
         prefs(context).edit().putString("order", order.name).apply()
@@ -188,7 +195,8 @@ object AppCatalog {
     }
 
     /** Whether the home screen shows FOR NOW, the apps for this moment. */
-    fun forNow(context: Context): Boolean = prefs(context).getBoolean("for_now", true)
+    // Off unless he turns it on (roadmap M2, the canvas: HOME has no app row; the switch stays under the wallpaper).
+    fun forNow(context: Context): Boolean = prefs(context).getBoolean("for_now", false)
 
     fun setForNow(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean("for_now", on).apply()

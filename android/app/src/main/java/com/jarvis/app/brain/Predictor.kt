@@ -24,6 +24,8 @@ object Predictor {
         val why: List<String>,
         /** "on weekday afternoons" when the guess rests on this part of the day; null when on all his moves. */
         val when_: String? = null,
+        /** The chance he leaves within the hour, from how long his stays here last ([PlaceForecast]); null when unknown. */
+        val leaveWithinHour: Double? = null,
     )
 
     enum class Daypart { MORNING, AFTERNOON, EVENING, NIGHT }

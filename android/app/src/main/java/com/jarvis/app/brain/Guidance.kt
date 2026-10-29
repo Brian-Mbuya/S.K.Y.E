@@ -49,8 +49,17 @@ object Guidance {
         CourseworkBook.briefLine(ctx.coursework, now.toLocalDateTime())?.let { parts += it }
         // His exam season (CATs in November, finals in December): every morning of the run-up says how near.
         ExamSeason.line(now.toLocalDate())?.let { parts += it }
-        // The day's rain, from a forecast of the last six hours.
-        ctx.weather?.takeIf { now.toInstant().toEpochMilli() - it.at in 0..6 * 60 * 60_000L }?.morningLine()?.let { parts += it }
+        // A public holiday today (2026-10-19).
+        Holidays.on(now.toLocalDate(), ctx.calendar)?.let { parts += "Today is $it, a public holiday" }
+        // Today's forecast, every morning (2026-10-19, Brian: "the brief should have today's weather forecast"), from a
+        // forecast of the last six hours: a forecast from last night says nothing about today's rain.
+        ctx.weather?.takeIf { now.toInstant().toEpochMilli() - it.at in 0..6 * 60 * 60_000L }?.todayLine()?.let { parts += it }
+        // His news (2026-10-15, Brian: "the morning briefs for goodness sake, all based on my messages … my news and
+        // stuff for the day"): what his chats talk about first, then Kenya's top story; the headlines are the news
+        // service's own words, each said with why it is there.
+        ctx.news.take(3).takeIf { it.isNotEmpty() }?.let { lines ->
+            parts += "In the news for you: " + lines.joinToString("; ") { l -> l.title.trimEnd('.') + (l.topic?.let { " (your chats talk about $it)" } ?: "") }
+        }
         if (parts.isEmpty()) return null
         // Sentences, not a ticker: one fact each, the way it would be said.
         return parts.joinToString(". ") { it.replaceFirstChar { c -> c.uppercase() } } + "."

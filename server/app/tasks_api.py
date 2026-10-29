@@ -11,7 +11,8 @@ idempotent: a retry over a flaky link is the same act.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import re
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
@@ -41,6 +42,17 @@ class TaskCreate(BaseModel):
     title: str
     detail: str | None = None
     due_at: datetime | None = None
+    # The phone's outbox event id (2026-10-27): a retry of the same create is the same task.
+    event_id: str | None = None
+
+
+def same_words(a: str, b: str) -> bool:
+    """Two titles that say the same words, whatever their case, spacing, punctuation or emoji."""
+
+    def words(s: str) -> list[str]:
+        return re.findall(r"[^\W_]+", s.lower())
+
+    return words(a) == words(b)
 
 
 def _out(t: Task) -> TaskOut:
@@ -84,13 +96,77 @@ async def create_task(
     title = body.title.strip()
     if not title:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Title required.")
+    # A create the phone retried (its event id seen before) is the task already made.
+    if body.event_id:
+        seen = (
+            await session.execute(
+                select(Task).where(Task.user_id == user_id, Task.client_event_id == body.event_id)
+            )
+        ).scalar_one_or_none()
+        if seen is not None:
+            return _out(seen)
+    # The same task again within a week is the task already there (2026-10-20: one event
+    # poster heard nine times became nine tasks). Compared by its words, not its spacing.
+    # Only for creates with no event id: a phone create carries one, and two real tasks
+    # with the same words ("Buy milk" twice) are two tasks (2026-10-27).
+    since = datetime.now(UTC) - timedelta(days=7)
+    open_rows = (
+        (
+            await session.execute(
+                select(Task).where(
+                    Task.user_id == user_id, Task.status.not_in(CLOSED), Task.created_at >= since
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for existing in open_rows:
+        if not body.event_id and same_words(existing.title, title):
+            return _out(existing)
     task = Task(
         user_id=user_id,
         title=title,
         detail=(body.detail or "").strip() or None,
         due_at=body.due_at,
+        client_event_id=body.event_id,
     )
     session.add(task)
+    await session.commit()
+    return _out(task)
+
+
+class TaskEdit(BaseModel):
+    """What he changed on the task sheet (2026-10-13); a field left out is left alone."""
+
+    title: str | None = None
+    detail: str | None = None
+    due_at: datetime | None = None
+    # A date taken off: due_at cannot say "none" by being left out.
+    clear_due: bool = False
+
+
+@router.patch("/tasks/{task_id}", response_model=TaskOut)
+async def edit_task(
+    task_id: str,
+    body: TaskEdit,
+    user_id: str = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_session),
+) -> TaskOut:
+    """Brian: "why can't i just tap on the task and modify or edit however i want". The same edit
+    twice is the same task (idempotent)."""
+    task = await _owned(session, task_id, user_id)
+    if body.title is not None:
+        title = body.title.strip()
+        if not title:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Title required.")
+        task.title = title
+    if body.detail is not None:
+        task.detail = body.detail.strip() or None
+    if body.clear_due:
+        task.due_at = None
+    elif body.due_at is not None:
+        task.due_at = body.due_at
     await session.commit()
     return _out(task)
 

@@ -82,7 +82,23 @@ object Money {
     const val ONE_OFF_MULTIPLE = 10.0
     private val NOT_SPEND = setOf("fuliza", "fuliza_repay", "reversal", "deposit", "mshwari")
 
-    fun isSpend(row: LedgerRow): Boolean = row.direction == "out" && row.kind !in NOT_SPEND
+    /**
+     * Spending (2026-10-29, Brian: "till and pay bill do count as spending, even to people but if it's exceeded a certain
+     * amount … like if it's frequently or a large amount is sent maybe above 100ksh"): a till, a paybill, airtime and the
+     * rest always; money sent to a person only above [SEND_COUNTS_ABOVE] KSh, or when he sends to them often
+     * ([SEND_OFTEN] times in seven days, read from [rows]). Small one-off sends are passing money, not spending.
+     */
+    fun isSpend(row: LedgerRow, rows: List<LedgerRow> = emptyList()): Boolean {
+        if (row.direction != "out" || row.kind in NOT_SPEND) return false
+        if (row.kind != "send") return true
+        if (row.amountKes > SEND_COUNTS_ABOVE) return true
+        val who = row.counterparty?.trim()?.lowercase() ?: return false
+        val week = 7L * 86_400_000L
+        return rows.count { it.kind == "send" && it.counterparty?.trim()?.lowercase() == who && kotlin.math.abs(it.at - row.at) <= week } >= SEND_OFTEN
+    }
+
+    const val SEND_COUNTS_ABOVE = 100.0
+    const val SEND_OFTEN = 3
 
     fun position(rows: List<LedgerRow>): Position {
         var balance: Double? = null
@@ -185,7 +201,7 @@ object Money {
         val weekStart = weekStart(now)
         val oneOffAbove = budgets.dailyKes * ONE_OFF_MULTIPLE
         val reversed = reversedCodes(rows)
-        val spend = rows.filter { isSpend(it) && it.code !in reversed }
+        val spend = rows.filter { isSpend(it, rows) && it.code !in reversed }
         val week = spend.filter { it.at >= weekStart.toInstant().toEpochMilli() }
         val oneOffs = week.filter { it.amountKes >= oneOffAbove }.sortedByDescending { it.at }
         val counted = week.filter { it.amountKes < oneOffAbove }
@@ -226,7 +242,7 @@ object Money {
         if (days.size < RUNWAY_MIN_DAYS) return null
         val reversed = reversedCodes(rows)
         val oneOffAbove = budgets.dailyKes * ONE_OFF_MULTIPLE
-        val counted = rows.filter { isSpend(it) && it.code !in reversed && it.amountKes < oneOffAbove }.groupBy { day(it) }
+        val counted = rows.filter { isSpend(it, rows) && it.code !in reversed && it.amountKes < oneOffAbove }.groupBy { day(it) }
         val perDay = days.map { d -> counted[d].orEmpty().sumOf { it.amountKes } }.sorted()
         val median = if (perDay.size % 2 == 1) perDay[perDay.size / 2] else (perDay[perDay.size / 2 - 1] + perDay[perDay.size / 2]) / 2
         if (median <= 0) return null

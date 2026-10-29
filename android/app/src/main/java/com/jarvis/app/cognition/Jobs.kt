@@ -42,6 +42,18 @@ data class Job(
         /** A kind of prediction wrong three times running ([com.jarvis.app.brain.PredictionReview]). */
         const val PREDICTION_REVIEW = "prediction_review"
 
+        /** The morning brief in J.A.R.V.I.S.'s words, written before he wakes ([com.jarvis.app.ai.BriefWriter], roadmap M6). */
+        const val BRIEF_WRITE = "brief_write"
+
+        /** The morning brief written by the P4, with the day's suggestions ([com.jarvis.app.ai.BriefWriter.writeOnDell]). */
+        const val BRIEF_DELL = "brief_dell"
+
+        /** Saturday evening's weekly brief, written by the P4 ([com.jarvis.app.ai.WeeklyBrief]). */
+        const val BRIEF_WEEK = "brief_week"
+
+        /** Tonight's student head from his answers ([com.jarvis.app.ai.StudentHead], roadmap M4). */
+        const val HEAD_TRAIN = "head_train"
+
         fun of(type: String, key: String, now: Long, notBefore: Long = now, expiresAt: Long, needsModel: Boolean, maxTries: Int = 2) =
             Job("$type:$key", type, key, now, notBefore, expiresAt, needsModel, maxTries = maxTries)
     }
@@ -55,6 +67,8 @@ data class Conditions(
     /** PowerManager's thermal status (0 none … 6 shutdown); null before Android 10. */
     val thermal: Int? = null,
     val attention: AttentionState = AttentionState.INTERRUPTIBLE,
+    /** The model file is on the phone (15 Oct brief: a missing model is "unavailable", never a tried-and-failed job). */
+    val modelPresent: Boolean = true,
 )
 
 /**
@@ -78,6 +92,7 @@ object Gate {
         if (c.nowMs >= job.expiresAt) return Expire
         if (c.nowMs < job.notBefore) return Wait("not before ${job.notBefore}")
         if (!job.needsModel) return Run
+        if (!c.modelPresent) return Wait("the model file is not on the phone")
         if (!c.charging && (c.battery ?: 100) < MIN_BATTERY) return Wait("battery ${c.battery}%")
         if ((c.thermal ?: 0) >= WARM) return Wait("phone warm (thermal ${c.thermal})")
         if (!c.charging && c.attention in setOf(AttentionState.AVAILABLE, AttentionState.EXPECTING_INTERACTION)) return Wait("he is using the phone")
@@ -104,6 +119,18 @@ object Queue {
         val ready = jobs.filter { it.state == Job.QUEUED && Gate.check(it, c) == Gate.Run }
         return ready.filter { !it.needsModel }.sortedBy { it.createdAt } + ready.filter { it.needsModel }.sortedBy { it.createdAt }.take(limit)
     }
+
+    /** Why a queued job has not run, in words, from its own gate (15 Oct brief: "explain why a job has not run"). */
+    fun why(job: Job, c: Conditions): String =
+        when (job.state) {
+            Job.QUEUED ->
+                when (val v = Gate.check(job, c)) {
+                    Gate.Run -> "ready: runs on the next tick"
+                    Gate.Expire -> "past its time: expires on the next tick"
+                    is Gate.Wait -> "waiting: ${v.why}"
+                }
+            else -> job.state + (job.result?.let { ": $it" } ?: "")
+        }
 
     /** Queued jobs past their time, ended as expired. */
     fun expire(jobs: List<Job>, nowMs: Long): List<Job> =
