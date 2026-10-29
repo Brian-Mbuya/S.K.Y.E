@@ -42,3 +42,12 @@ source and reason on a quieter line. Bar answers already had bullets/bold (previ
 always quiet, so never in the brief or HOME. null: the old reaction rules. The news sheet's old "Following / Quiet" text
 lines are replaced by a YOUR TOPICS list with High and Low pills per topic (tap the lit one again to clear).
 Test: `InterestsTest`.
+
+## 5. ChatGPT review: found-empty vs unavailable vs stale
+
+New `brain/Read.kt`: `Read.Found` / `Read.Stale` / `Read.Unavailable`, `Read.of { }` (re-throws cancellation),
+`staleAfter`, `rows()`. `ContextEngine.commitments` reads classes, deadlines, reminders, tasks and class changes through
+it; anything unreadable is named in `JarvisContext.unreadable`, and the briefing says "Couldn't read your … just now:
+don't say there are none" instead of answering "no classes". The other ~25 `getOrDefault(emptyList())` reads in
+ContextEngine (history, logs) are unchanged: their failure only makes learning poorer, not an answer false. Stale is
+wired as a type but no read is marked stale yet (the tables carry no sync time). Test: `ReadTest`.

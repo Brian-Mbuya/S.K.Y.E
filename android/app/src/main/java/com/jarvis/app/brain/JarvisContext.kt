@@ -80,6 +80,8 @@ data class JarvisContext(
     val nagsEnabled: Boolean,
     /** The fused read on what is happening — movement/sleep/activity with confidence + provenance. */
     val assessment: Assessment = Assessment.unknown(),
+    /** What the phone could not read this time ("classes", "tasks"), as opposed to having none ([Read]). */
+    val unreadable: List<String> = emptyList(),
     /** Walking minutes between his named places, off the map ([PlaceAreas.priors]). */
     val travelPriors: Map<Pair<String, String>, Int> = emptyMap(),
     /** The app in front, a call, audio, the ringer — what the attention read uses. Stays on the phone. */

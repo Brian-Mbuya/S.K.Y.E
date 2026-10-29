@@ -165,24 +165,29 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val todaySlots: List<CachedSlot>,
         /** The CATs, assignments and projects open — dated or not ([CourseworkBook]). */
         val coursework: List<Coursework>,
+        /** What could not be read this time ("classes", "tasks"): not the same as having none. */
+        val unreadable: List<String> = emptyList(),
     )
 
     private suspend fun commitments(now: ZonedDateTime, nowMs: Long): Commitments {
         val db = container.database
         val today = now.toLocalDate()
-        val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
-        val deadlines = runCatching { db.academicDao().assessments() }.getOrDefault(emptyList())
-        val reminders = runCatching { db.reminderDao().upcoming(nowMs) }.getOrDefault(emptyList()).distinctBy { it.title to it.fireAt }
+        // What could not be read is named, never passed off as "none" (ChatGPT review, 2026-10-29).
+        val unreadable = mutableListOf<String>()
+        fun <T> need(name: String, r: Read<List<T>>): List<T> = r.also { if (it is Read.Unavailable) unreadable += name }.rows()
+        val slots = need("classes", Read.of { db.academicDao().slots() })
+        val deadlines = need("deadlines", Read.of { db.academicDao().assessments() })
+        val reminders = need("reminders", Read.of { db.reminderDao().upcoming(nowMs) }).distinctBy { it.title to it.fireAt }
         // A task he skipped with a reason stays skipped even after the Dell's list comes back.
         val skippedTasks = runCatching { db.eventDao().ofType(EventType.TASK_SKIPPED, nowMs - 7L * 86_400_000L) }.getOrDefault(emptyList()).mapNotNull { it.refId }.toSet()
-        val tasks = runCatching { db.taskDao().pending() }.getOrDefault(emptyList()).filterNot { it.id in skippedTasks }
-        val changes = runCatching { db.scheduleChangeDao().accepted(today.toString()) }.getOrDefault(emptyList())
+        val tasks = need("tasks", Read.of { db.taskDao().pending() }).filterNot { it.id in skippedTasks }
+        val changes = need("class changes", Read.of { db.scheduleChangeDao().accepted(today.toString()) })
         val pastChanges = runCatching { db.scheduleChangeDao().accepted(today.minusDays(21).toString()) }.getOrDefault(changes)
         // One card per event, however many names and groups it came under (2026-10-01: seven cards for two talks).
         val proposed = Consequence.oneCardPerEvent(runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList()).filter { it.date >= today.toString() })
         val words = runCatching { db.scheduleChangeDao().from(today.toString()) }.getOrDefault(emptyList())
         val coursework = runCatching { CourseworkBook.open(tasks, deadlines, today) }.getOrDefault(emptyList())
-        return Commitments(slots, deadlines, reminders, tasks, changes, pastChanges, proposed, words, ClassChanges.apply(slots, today, changes), coursework)
+        return Commitments(slots, deadlines, reminders, tasks, changes, pastChanges, proposed, words, ClassChanges.apply(slots, today, changes), coursework, unreadable)
     }
 
     // --- phase 3: what the day is planned from, then the plan ------------------------------
@@ -581,7 +586,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             wakeFirm = RoutinePlanner.wakeFirm(inputs.routine, com.todaySlots, now.toLocalDate(), now.zone, day.plan.alarms[now.toLocalDate()]),
             routineToday = day.routineToday, workout = day.workout, gymTicks = day.ticks, gymSkips = day.skips, gymSession = inputs.session, money = money.money, budgets = money.budgets,
             changes = com.changes, travelHistory = cls.travel, nextClass = cls.nextClass, interventions = emptyList(), watch = WatchState(), nagsEnabled = true,
-            coursework = com.coursework, upNow = upNow(sig, now.toInstant().toEpochMilli()),
+            coursework = com.coursework, unreadable = com.unreadable, upNow = upNow(sig, now.toInstant().toEpochMilli()),
             weather = runCatching { WeatherBook.cached(appContext) }.getOrNull(),
             news = runCatching { NewsBrief.today(appContext, now.toLocalDate())?.lines.orEmpty() }.getOrDefault(emptyList()),
         )
