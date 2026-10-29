@@ -25,7 +25,28 @@ data class Weather(
     val tomorrowMinC: Double?,
     val tomorrowMaxC: Double?,
     val rainTomorrow: Int?,
+    /** The next day's hours with their chance of rain (2026-10-29, Brian: "they do say the exact time there's high chances of rain, so say when"). */
+    val rainHours: List<RainHour> = emptyList(),
 ) {
+    /**
+     * When it is most likely to rain (2026-10-29), from the hours ahead: "rain likely 15:00–17:00, peak 92% at 16:00", or
+     * "rain possible around 16:00 (35%)". Null with no hourly forecast or no chance worth saying.
+     */
+    fun rainWhen(nowMs: Long, zone: java.time.ZoneId): String? {
+        val ahead = rainHours.filter { it.at >= nowMs - 30 * 60_000L && it.at <= nowMs + 18 * 3_600_000L }.sortedBy { it.at }
+        if (ahead.isEmpty()) return null
+        fun hm(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(zone).let { "%02d:%02d".format(it.hour, it.minute) }
+        val start = ahead.indexOfFirst { it.pct >= LIKELY }
+        if (start >= 0) {
+            val run = ahead.drop(start).takeWhile { it.pct >= LIKELY }
+            val peak = run.maxBy { it.pct }
+            val until = hm(run.last().at + 3_600_000L)
+            return "rain likely ${hm(run.first().at)}–$until, peak ${peak.pct}% at ${hm(peak.at)}"
+        }
+        val top = ahead.maxBy { it.pct }
+        return if (top.pct >= POSSIBLE) "rain possible around ${hm(top.at)} (${top.pct}%)" else null
+    }
+
     /** "21° partly cloudy · rain 70% in the next 3 h" — the line the screen shows. */
     fun line(): String =
         buildList {
@@ -49,7 +70,7 @@ data class Weather(
                 rainToday != null -> "little chance of rain ($rainToday%)"
                 else -> null
             }
-        val parts = listOfNotNull(range, sky, rain)
+        val parts = listOfNotNull(range, sky, rainWhen(System.currentTimeMillis(), java.time.ZoneId.systemDefault())?.let { w -> if ((rainToday ?: 0) >= 50) "$w — take an umbrella" else w } ?: rain)
         return if (parts.isEmpty()) null else "Today " + parts.joinToString(", ")
     }
 
@@ -104,7 +125,7 @@ object WeatherBook {
                 val body =
                     BrainTools.getText(
                         "https://api.open-meteo.com/v1/forecast?latitude=$la&longitude=$lo&current=temperature_2m,weather_code" +
-                            "&hourly=precipitation_probability&forecast_hours=3&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=2&timezone=auto",
+                            "&hourly=precipitation_probability&forecast_hours=24&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=2&timezone=auto",
                     )
                 parse(body, nowMs)
             }.getOrNull()
@@ -117,7 +138,16 @@ object WeatherBook {
         val hourly = o["hourly"] as? JsonObject
         fun num(e: Any?) = (e as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
         fun d(k: String, i: Int) = num((daily?.get(k) as? JsonArray)?.getOrNull(i))
-        val next3 = (hourly?.get("precipitation_probability") as? JsonArray)?.mapNotNull { num(it)?.toInt() }?.maxOrNull()
+        val pcts = (hourly?.get("precipitation_probability") as? JsonArray)?.map { num(it)?.toInt() }.orEmpty()
+        val next3 = pcts.take(3).filterNotNull().maxOrNull()
+        // Each hour's start, in the forecast's own offset (timezone=auto gives local times and the offset).
+        val offset = java.time.ZoneOffset.ofTotalSeconds(num(o["utc_offset_seconds"])?.toInt() ?: 0)
+        val times = (hourly?.get("time") as? JsonArray)?.map { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+        val hours =
+            times.zip(pcts).mapNotNull { (t, p) ->
+                val at = t?.let { runCatching { java.time.LocalDateTime.parse(it).toInstant(offset).toEpochMilli() }.getOrNull() } ?: return@mapNotNull null
+                RainHour(at, p ?: return@mapNotNull null)
+            }
         return Weather(
             at = nowMs,
             nowC = num(cur?.get("temperature_2m")),
@@ -129,6 +159,7 @@ object WeatherBook {
             tomorrowMinC = d("temperature_2m_min", 1),
             tomorrowMaxC = d("temperature_2m_max", 1),
             rainTomorrow = d("precipitation_probability_max", 1)?.toInt(),
+            rainHours = hours,
         )
     }
 
@@ -150,3 +181,10 @@ object WeatherBook {
         mapOf(0 to "clear", 1 to "mostly clear", 2 to "partly cloudy", 3 to "overcast", 45 to "fog", 48 to "fog", 51 to "drizzle", 53 to "drizzle", 55 to "drizzle",
             61 to "light rain", 63 to "rain", 65 to "heavy rain", 80 to "showers", 81 to "showers", 82 to "heavy showers", 95 to "thunderstorm", 96 to "thunderstorm", 99 to "thunderstorm")
 }
+
+/** One hour's chance of rain, from its start. */
+@Serializable
+data class RainHour(val at: Long, val pct: Int)
+
+private const val LIKELY = 50
+private const val POSSIBLE = 30

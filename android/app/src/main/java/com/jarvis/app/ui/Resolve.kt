@@ -120,10 +120,16 @@ object Resolve {
             }
         return items.filter { it.key != "sleep" && it.key != "wind_down" }.map { item ->
             val over = (item.end ?: item.start).isBefore(ctx.now)
-            val done = item.key == "gym" && date in ctx.plan.gymDoneDates
+            val gym = item.key == "gym" || item.key.startsWith("pick:gym")
+            // Where he is counts (2026-10-29, Brian at the gym: "Does she even know that am in the gym?"): at the gym while
+            // its block runs is on; a gym visit on record (a held stay his pulse agrees with, or ticked sets) is done.
+            val live = !item.start.isAfter(ctx.now) && (item.end ?: item.start.plusHours(1)).isAfter(ctx.now)
+            val there = gym && live && com.jarvis.app.brain.PlaceCapabilities.samePlace(ctx.place, "GYM")
+            val done = gym && date in ctx.plan.gymDoneDates
             val (status, why) =
                 when {
-                    done -> CommitStatus.COMPLETED to "on record"
+                    done -> CommitStatus.COMPLETED to "you went"
+                    there -> CommitStatus.CONFIRMED to "you are at the gym"
                     item.key.startsWith("pick:") -> (if (over) CommitStatus.UNCONFIRMED else CommitStatus.CONFIRMED) to "you took it"
                     over -> CommitStatus.UNCONFIRMED to "time passed, no evidence"
                     else -> CommitStatus.PREDICTED to "your routine"
