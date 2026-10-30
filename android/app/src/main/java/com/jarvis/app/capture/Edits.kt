@@ -28,7 +28,7 @@ object Edits {
          * same time). [fromDate] and [fromTime] say which one when he names it by when it is ("tomorrow's game that's
          * at 1:30pm", 2026-10-08).
          */
-        data class MoveReminder(val needle: String, val time: LocalTime?, val date: LocalDate?, val fromDate: LocalDate? = null, val fromTime: LocalTime? = null) : Edit
+        data class MoveReminder(val needle: String, val time: LocalTime?, val date: LocalDate?, val fromDate: LocalDate? = null, val fromTime: LocalTime? = null, /** He named his wake or alarm, whatever else was stripped from the needle. */ val wake: Boolean = false) : Edit
 
         /** Not today: [what] is a plan block's key ("revision", "gym"), or null for the next flexible block. */
         data class NotToday(val what: String?) : Edit
@@ -180,7 +180,7 @@ object Edits {
             val p = CaptureParser.parse(if (Regex("""^\d{1,2}$""").matches(to.trim())) "at $to" else to, today) ?: return null
             val date = p.date ?: if (Regex("""\btoday\b|\btonight\b""").containsMatchIn(to)) today else null
             if (p.time == null && date == null) return null
-            return Edit.MoveReminder(target, p.time, date, fromDate = from?.date?.takeIf { Regex("""\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)""").containsMatchIn(said) }, fromTime = from?.time)
+            return Edit.MoveReminder(target, p.time, date, fromDate = from?.date?.takeIf { Regex("""\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)""").containsMatchIn(said) }, fromTime = from?.time, wake = Regex("""(?i)\b(wake|waking|alarm|amka)\b""").containsMatchIn(raw))
         }
         return null
     }
