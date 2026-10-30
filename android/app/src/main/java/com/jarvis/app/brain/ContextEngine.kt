@@ -672,7 +672,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             )
         // A class is on only once the group says so (2026-10-30, Brian: no fixed timetable, classes are announced the day
         // before; COSC 451 at 07:00 drove "leave 06:…" with no word from the group).
-        val heard = confirmedRows.mapNotNull { it.refId }.toSet() + com.changes.map { "class:${it.unit}:${it.date}" }
+        // A week back: a class can be confirmed days before it runs (only today's card needs the short window above).
+        val confirmedWeek = runCatching { db.eventDao().ofType(EventType.CLASS_CONFIRMED, nowMs - 7L * 86_400_000L) }.getOrDefault(confirmedRows)
+        val heard = confirmedWeek.mapNotNull { it.refId }.toSet() + com.changes.map { "class:${it.unit}:${it.date}" }
         return Said(list, watchState, gymStarted, watchNights, heard)
     }
 

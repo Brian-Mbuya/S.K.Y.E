@@ -533,6 +533,8 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                         (e.fromDate == null || at.toLocalDate() == e.fromDate) && (e.fromTime == null || kotlin.math.abs(java.time.Duration.between(at.toLocalTime(), e.fromTime).toMinutes()) <= 30)
                     }
                 val words = e.needle.split(Regex("""\s+""")).filter { it.length > 2 }
+                // "move my alarm to 10am": the needle is empty once "my alarm" is stripped; it is still his wake.
+                if (e.wake) moveElse(e, words.ifEmpty { listOf("wake") }, now, context)?.let { return it }
                 val row =
                     (if (words.isEmpty()) rows.minByOrNull { it.fireAt } else rows.firstOrNull { r -> words.any { LocalReminders.displayTitle(r.title).lowercase(Locale.ROOT).contains(it) } })
                         // Not a reminder: an event from a chat, or a block of today's plan (2026-10-09: "move game"
@@ -765,7 +767,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         val db = container.database
         // His wake (2026-10-30, "move wake up time to 10am" answered "No reminder says wake up time"): Skye's own wake
         // reminder moves, or one is set; a Clock app alarm it cannot change is named so he can turn it off.
-        if (Regex("""(?i)\b(wake|waking|alarm|amka)\b""").containsMatchIn(e.needle)) {
+        if (e.wake || Regex("""(?i)\b(wake|waking|alarm|amka)\b""").containsMatchIn(e.needle)) {
             val zone = now.zone
             var at = (e.date ?: now.toLocalDate()).atTime(time).atZone(zone)
             if (e.date == null && !at.isAfter(now)) at = at.plusDays(1)
