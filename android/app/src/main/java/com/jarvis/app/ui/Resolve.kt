@@ -87,6 +87,7 @@ object Resolve {
                     "completed" in seen -> CommitStatus.COMPLETED to "you were there"
                     "in_class" in seen -> (if (over) CommitStatus.COMPLETED else CommitStatus.CONFIRMED) to "you were there"
                     r.changeId != null -> (if (over) CommitStatus.UNCONFIRMED else CommitStatus.CONFIRMED) to ("changed · " + (r.source ?: "a message"))
+                    id in ctx.confirmedClasses -> (if (over) CommitStatus.UNCONFIRMED else CommitStatus.CONFIRMED) to "confirmed in the group"
                     over -> CommitStatus.UNCONFIRMED to "time passed, no evidence"
                     else -> CommitStatus.PREDICTED to if (event) "from a chat, not confirmed" else if (weekly) "your week" else "timetable"
                 }

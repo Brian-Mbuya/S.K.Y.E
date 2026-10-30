@@ -143,7 +143,7 @@ object InterventionEngine {
     // --- classes ------------------------------------------------------------------------
 
     /** The class intervention, or null while there is nothing to do about it yet. */
-    fun forClass(event: ClassEvent, place: String?, now: ZonedDateTime, confirmed: String? = null): Intervention? {
+    fun forClass(event: ClassEvent, place: String?, now: ZonedDateTime, confirmed: String? = null, unconfirmed: Boolean = false): Intervention? {
         val where = event.venue ?: "campus"
         // "Silvia confirmed it at 15:22." — someone in the class group said it is on (2026-09-23).
         val said = confirmed?.let { " ${it.trimEnd('.', ' ')}." } ?: ""
@@ -182,6 +182,17 @@ object InterventionEngine {
                 event.slipMinutes > 0 -> " You usually set off at ${usual.format(CLOCK)}."
                 else -> ""
             }
+        // Only the timetable's guess (2026-10-30): no fixed timetable, so a class nobody in the group confirmed is a
+        // heads-up to check, never "leave now", "late" or "missed".
+        if (unconfirmed && !event.optional) {
+            return when (event.state) {
+                ClassState.PREPARE, ClassState.LEAVE_NOW ->
+                    make(event.state, 1, Urgency.NORMAL, "${event.code} at $at — not confirmed", "Nobody in the class group has confirmed it yet. If it's on: leave by ${event.leaveAt.format(CLOCK)}, $trip, $where.$stake", going)
+                ClassState.TRAVELLING -> make(event.state, 5, Urgency.NONE, "On the way", "${event.code} at $at, $where.", listOf(InterventionAction.SKIP))
+                ClassState.IN_CLASS -> make(event.state, 5, Urgency.NONE, "At ${event.code}", "Until ${event.end.format(CLOCK)}.", emptyList(), outcome = "in_class")
+                else -> null
+            }
+        }
         if (event.optional) {
             // An event from a chat: a heads-up he can take or leave, once, never a nag (2026-10-09: a club's
             // fellowship and movie night said "running late" and "missed" for things he never said he would attend).

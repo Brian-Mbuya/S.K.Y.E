@@ -762,8 +762,27 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     private suspend fun moveElse(e: Edits.Edit.MoveReminder, words: List<String>, now: java.time.ZonedDateTime, context: Context): String? {
         val time = e.time ?: return null
         if (words.isEmpty()) return null
-        val day = e.fromDate ?: e.date ?: now.toLocalDate()
         val db = container.database
+        // His wake (2026-10-30, "move wake up time to 10am" answered "No reminder says wake up time"): Skye's own wake
+        // reminder moves, or one is set; a Clock app alarm it cannot change is named so he can turn it off.
+        if (Regex("""(?i)\b(wake|waking|alarm|amka)\b""").containsMatchIn(e.needle)) {
+            val zone = now.zone
+            var at = (e.date ?: now.toLocalDate()).atTime(time).atZone(zone)
+            if (e.date == null && !at.isAfter(now)) at = at.plusDays(1)
+            val upcoming = runCatching { db.reminderDao().upcoming(now.toInstant().toEpochMilli()) }.getOrDefault(emptyList())
+            fun onDay(r: com.jarvis.app.data.local.ReminderEventEntity) = java.time.Instant.ofEpochMilli(r.fireAt).atZone(zone).toLocalDate() == at.toLocalDate()
+            val wakeWord = Regex("""(?i)^\s*(wake|amka|alarm)\b""")
+            val mine = upcoming.filter { it.kind == "reminder" && wakeWord.containsMatchIn(LocalReminders.displayTitle(it.title)) && onDay(it) }
+            mine.forEach { LocalReminders.remove(container, context, it) }
+            LocalReminders.add(container, context, mine.firstOrNull()?.title ?: "Wake up", at)
+            drain()
+            ReminderSyncWorker.enqueue(context.applicationContext)
+            com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
+            val clock = upcoming.filter { it.kind == "clock" && onDay(it) && it.fireAt < at.toInstant().toEpochMilli() }.minByOrNull { it.fireAt }
+            val clockNote = clock?.let { " Your Clock app alarm at %s still rings — turn it off in Clock.".format(java.time.Instant.ofEpochMilli(it.fireAt).atZone(zone).toLocalTime().toString().take(5)) }.orEmpty()
+            return "Wake-up moved to ${whenLabel(at, now)}.$clockNote"
+        }
+        val day = e.fromDate ?: e.date ?: now.toLocalDate()
         val event =
             runCatching { db.scheduleChangeDao().accepted(day.toString()) }.getOrDefault(emptyList())
                 .filter { it.kind == com.jarvis.app.brain.ScheduleChange.Kind.EVENT.name && it.date == day.toString() }

@@ -298,7 +298,9 @@ private fun DayStrip(rows: List<Row>, now: ZonedDateTime, off: List<Cancelled> =
  */
 @Composable
 private fun ScheduleRow(row: Row, place: String, next: Boolean, now: ZonedDateTime, onOpen: () -> Unit) {
-    val leave = row.pill.takeIf { it.startsWith("leave by") }?.removePrefix("leave by ")
+    // A class only the timetable predicts says so, and gives no leave time (2026-10-30).
+    val guess = row.classId != null && row.status == com.jarvis.app.ui.CommitStatus.PREDICTED && !row.live
+    val leave = row.pill.takeIf { it.startsWith("leave by") && !guess }?.removePrefix("leave by ")
     val elsewhere = row.live && row.classId != null && place.isNotBlank() && !place.equals("Lecture hall", ignoreCase = true) && !place.equals("Campus", ignoreCase = true)
     Row(
         Modifier.fillMaxWidth().clickable { onOpen() }.padding(vertical = 12.dp),
@@ -313,7 +315,7 @@ private fun ScheduleRow(row: Row, place: String, next: Boolean, now: ZonedDateTi
         Column(Modifier.weight(1f)) {
             Text(row.title, style = if (code) Hud.display(15.sp, Hud.Text) else Hud.words(17.sp, Hud.Text, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             val minutes = row.at?.let { java.time.Duration.between(now, it).toMinutes() }
-            val sub = listOf(row.meta.replace("until ", "to "), if (next && minutes != null && minutes in 1..180) "in $minutes min" else "").filter { it.isNotBlank() }.joinToString(" · ")
+            val sub = listOf(row.meta.replace("until ", "to "), if (next && minutes != null && minutes in 1..180) "in $minutes min" else "", if (guess) "not confirmed yet" else "").filter { it.isNotBlank() }.joinToString(" · ")
             // A class keeps its whole code: its leave time goes under it, in signal orange, not in a tag beside it.
             val leaveUnder = code && leave != null && !elsewhere
             if (sub.isNotBlank() || leaveUnder) {
