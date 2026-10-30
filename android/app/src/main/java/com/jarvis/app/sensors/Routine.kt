@@ -739,10 +739,11 @@ object RoutinePlanner {
     fun wakeAlarms(reminders: List<ReminderEventEntity>, zone: ZoneId): Map<LocalDate, LocalTime> =
         reminders
             .filter { (it.kind == "reminder" || it.kind == "clock") && WAKE_WORDS.containsMatchIn(it.title) }
-            .map { java.time.Instant.ofEpochMilli(it.fireAt).atZone(zone) }
-            .filter { it.toLocalTime() in LocalTime.of(3, 0)..LocalTime.of(12, 0) }
-            .groupBy({ it.toLocalDate() }, { it.toLocalTime() })
-            .mapValues { (_, times) -> times.minOf { it } }
+            .map { java.time.Instant.ofEpochMilli(it.fireAt).atZone(zone) to it.kind }
+            .filter { it.first.toLocalTime() in LocalTime.of(3, 0)..LocalTime.of(12, 0) }
+            .groupBy { it.first.toLocalDate() }
+            // A wake he set through Skye is his word for that morning and outranks a Clock alarm (2026-10-30).
+            .mapValues { (_, all) -> (all.filter { it.second == "reminder" }.ifEmpty { all }).minOf { it.first.toLocalTime() } }
 
     fun gymWindow(
         routine: Routine,

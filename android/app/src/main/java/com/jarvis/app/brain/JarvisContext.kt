@@ -76,6 +76,8 @@ data class JarvisContext(
     val travelHistory: List<TravelRow>,
     val nextClass: ClassEvent?,
     val interventions: List<Intervention>,
+    /** Class ids ("class:COSC 451:2026-10-30") the group confirmed or a message changed; any other class is unconfirmed. */
+    val confirmedClasses: Set<String> = emptySet(),
     val watch: WatchState,
     val nagsEnabled: Boolean,
     /** The fused read on what is happening — movement/sleep/activity with confidence + provenance. */

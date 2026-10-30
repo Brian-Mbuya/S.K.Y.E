@@ -601,6 +601,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val gymStarted: Boolean,
         /** The watch's real sleep, if it is syncing: the better witness than the screen. */
         val watchNights: List<SleepNight>,
+        /** Class ids someone in the group confirmed, or a message changed: the rest are only the timetable's guess. */
+        val confirmedClasses: Set<String> = emptySet(),
     )
 
     private suspend fun interventions(
@@ -668,7 +670,10 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                         }.getOrDefault(emptyList())
                 }, gymItem, gymStarted, gymFinished,
             )
-        return Said(list, watchState, gymStarted, watchNights)
+        // A class is on only once the group says so (2026-10-30, Brian: no fixed timetable, classes are announced the day
+        // before; COSC 451 at 07:00 drove "leave 06:…" with no word from the group).
+        val heard = confirmedRows.mapNotNull { it.refId }.toSet() + com.changes.map { "class:${it.unit}:${it.date}" }
+        return Said(list, watchState, gymStarted, watchNights, heard)
     }
 
     private fun screenOnReadings(screen: List<Pair<Long, JsonObject>>): List<Pair<Long, Boolean>> =
@@ -733,7 +738,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             errands +
             listOfNotNull(
                 InterventionEngine.forBrief(partial),
-                cls.nextClass?.let { InterventionEngine.forClass(it, sig.resolved?.place, now, classWord(it)) },
+                cls.nextClass?.let { InterventionEngine.forClass(it, sig.resolved?.place, now, classWord(it), unconfirmed = it.id !in confirmedAt && com.changes.none { c -> "class:${c.unit}:${c.date}" == it.id }) },
                 gymItem?.let { InterventionEngine.forRoutine(it, sig.resolved?.place, now, started = gymStarted, finished = gymFinished) },
                 // Revision at the library, a gym he took: when he is not there, said as a trip with its leave time.
                 partial.routineToday.filter { it.key == "revision" || it.key.startsWith("pick:") }
@@ -1172,6 +1177,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             travelHistory = cls.travel,
             nextClass = cls.nextClass,
             interventions = said.interventions,
+            confirmedClasses = said.confirmedClasses,
             watch = said.watchState,
             nagsEnabled = nags,
             assessment = read.assessment,
