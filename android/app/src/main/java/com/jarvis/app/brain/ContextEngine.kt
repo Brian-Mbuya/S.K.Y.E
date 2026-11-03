@@ -110,7 +110,20 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val read = understand(now, nowMs, sig, inputs, cls, partial, said, fresh, situation)
         val ahead = predictions(now, nowMs, sig, com, inputs, cls, said)
         currentCoroutineContext().ensureActive()
-        return assemble(now, nowMs, sig, com, inputs, day, money, cls, said, read, ahead, situation)
+        return assemble(now, nowMs, sig, com, inputs, day, money, cls, said, read, ahead, situation).let { ctx ->
+            ctx.copy(coach = runCatching { Coach.tips(coachInputs(ctx, inputs, com, nowMs)) }.getOrDefault(emptyList()))
+        }
+    }
+
+    /** [Coach]'s facts: his nights, his gym days, yesterday's steps and the tasks carried from before today. */
+    private suspend fun coachInputs(ctx: JarvisContext, inputs: DayInputs, com: Commitments, nowMs: Long): Coach.Inputs {
+        val yesterday = ctx.now.toLocalDate().minusDays(1)
+        val watch = runCatching { BodyLog.watchSteps(appContext, yesterday)?.sum() }.getOrNull()
+        // A day the counter saw almost nothing is a day it was off, not a day he sat (the watch logs zeros when unworn).
+        val steps = watch?.takeIf { it >= 300 }
+        val created = runCatching { container.database.eventDao().ofType(EventType.TASK_CREATED, nowMs - 30L * 86_400_000L) }.getOrDefault(emptyList())
+        val carried = TaskAges.firstSeen(appContext, com.tasks, created, ctx.now)
+        return Coach.Inputs(ctx.now, ctx.sleepNights, ctx.upNow, inputs.gymDoneDates, inputs.routine.gymDays, ctx.routineToday, steps, carried)
     }
 
     // --- phase 1: the signals ------------------------------------------------------------
@@ -167,6 +180,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val coursework: List<Coursework>,
         /** What could not be read this time ("classes", "tasks"): not the same as having none. */
         val unreadable: List<String> = emptyList(),
+        /** Every unit's timetable row, announced or not: which units are his, for revision and the record, never a class. */
+        val catalogue: List<CachedSlot> = slots,
     )
 
     private suspend fun commitments(now: ZonedDateTime, nowMs: Long): Commitments {
@@ -187,7 +202,10 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val proposed = Consequence.oneCardPerEvent(runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList()).filter { it.date >= today.toString() })
         val words = runCatching { db.scheduleChangeDao().from(today.toString()) }.getOrDefault(emptyList())
         val coursework = runCatching { CourseworkBook.open(tasks, deadlines, today) }.getOrDefault(emptyList())
-        return Commitments(slots, deadlines, reminders, tasks, changes, pastChanges, proposed, words, ClassChanges.apply(slots, today, changes), coursework, unreadable)
+        // No fixed timetable (2026-11-03): a timetable slot is a class only on a day the group announced or changed it.
+        val confirmed = runCatching { db.eventDao().ofType(EventType.CLASS_CONFIRMED, nowMs - 7L * 86_400_000L) }.getOrDefault(emptyList()).mapNotNull { it.refId }
+        val week = Announced.week(slots, today, Announced.heard(confirmed, changes))
+        return Commitments(week, deadlines, reminders, tasks, changes, pastChanges, proposed, words, ClassChanges.apply(week, today, changes), coursework, unreadable, catalogue = slots)
     }
 
     // --- phase 3: what the day is planned from, then the plan ------------------------------
@@ -305,7 +323,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         // In the run-up, revision aims at the unit his December plan picks for the day (StudyPlan, 2026-10-13); the
         // next class's unit only when the plan has nothing.
         val studyHistory = runCatching { StudyPlan.history(appContext) }.getOrDefault(emptyList())
-        val studyUnits = studyUnits(com.slots)
+        val studyUnits = studyUnits(com.catalogue)
         // What he told Skye (Questions): which unit is a project, which worry him; and his CATs' dates.
         val said = runCatching { Questions.answers(appContext) }.getOrDefault(emptyMap())
         val studySettings = Questions.studySettings(said)
@@ -556,7 +574,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         responses: Map<String, String>,
         probation: Set<String> = emptySet(),
     ): ClassEvent? {
-        val departures = Forecasts.departures(classLog) { row -> Forecasts.startOf(row, com.slots, now.zone) }
+        val departures = Forecasts.departures(classLog) { row -> Forecasts.startOf(row, com.catalogue, now.zone) }
         return ScheduleEngine.current(
             slots = com.todaySlots,
             now = now,
@@ -1109,7 +1127,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 val usual = BodySense.median(ctx.sleepNights.filter { it.date.isBefore(today) }.takeLast(14).map { it.minutes })
                 val free = com.jarvis.app.ai.Advisor.freeWindows(ctx).sumOf { it.minutes }.toInt()
                 val (count, minutes) = StudyPlan.today(today, StudyPlan.Condition(night, usual, homeWhyToday?.why, free), settings)
-                StudyPlan.pick(studyUnits(ctx.slots), StudyPlan.history(appContext), today, settings, examsByUnit(ctx.deadlines, today), count) to minutes
+                // Every unit of his, not only those the group has announced this week (2026-11-03).
+                val units = studyUnits(runCatching { container.database.academicDao().slots() }.getOrDefault(ctx.slots))
+                StudyPlan.pick(units,StudyPlan.history(appContext), today, settings, examsByUnit(ctx.deadlines, today), count) to minutes
             }.getOrNull()
         val s =
             runCatching {
@@ -1209,7 +1229,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             lastWeek = runCatching { WeeklyReview.lastWeek(week, Headlines.upcoming(ctx), now) }.getOrNull()?.takeIf { !it.empty },
             thisWeek = runCatching { WeeklyReview.thisWeek(week) }.getOrNull()?.takeIf { !it.empty },
             sleepNights = said.watchNights,
-            attendanceByUnit = com.slots.map { it.courseCode }.distinct().associateWith { code -> Forecasts.record(cls.classLog, code).let { it.attended to it.decided } },
+            attendanceByUnit = com.catalogue.map { it.courseCode }.distinct().associateWith { code -> Forecasts.record(cls.classLog, code).let { it.attended to it.decided } },
         )
     }
 

@@ -392,7 +392,10 @@ object ClassChanges {
         // reach the extra 10:00 COSC 472 that a class list had added).
         val extras =
             today.filter { it.kind == ScheduleChange.Kind.EXTRA.name && it.time != null }.mapNotNull { c ->
-                val base = slots.firstOrNull { it.courseCode.equals(c.unit, ignoreCase = true) } ?: return@mapNotNull null
+                // No timetable row for the unit (2026-11-03: classes come from the group, not a fixed week): the
+                // announcement alone is the class.
+                val base = slots.firstOrNull { it.courseCode.equals(c.unit, ignoreCase = true) }
+                    ?: CachedSlot("unit:${c.unit}", "", c.unit, c.unit, weekday, c.time!!, c.time, c.venue, java.time.ZoneId.systemDefault().id)
                 val start = LocalTime.parse(c.time)
                 val end = c.endTime?.let { runCatching { LocalTime.parse(it) }.getOrNull() }?.takeIf { it.isAfter(start) } ?: start.plusHours(2)
                 base.copy(id = "extra:${c.id}", weekday = weekday, startTime = start.toString(), endTime = end.toString(), venue = c.venue ?: base.venue)

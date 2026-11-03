@@ -108,6 +108,14 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             for (r in com.jarvis.app.brain.DayOptimizer.orphans(ctx.reminders, taken, ctx.routineToday, nowMs)) {
                 com.jarvis.app.notifications.LocalReminders.remove(container, applicationContext, r)
             }
+            // A taken offer the plan moved off a class (2026-11-03): the pick and its reminder take the plan's time.
+            for (p in taken) {
+                val key = com.jarvis.app.brain.DayOptimizer.keyOf(p)
+                val item = ctx.routineToday.firstOrNull { it.key == key } ?: continue
+                if (kotlin.math.abs(item.start.toInstant().toEpochMilli() - p.startMs) >= 60_000L && item.note?.contains("class at") == true) {
+                    com.jarvis.app.brain.TakenMoves.move(container, applicationContext, zoned.toLocalDate(), key, item.start)
+                }
+            }
         }
         val situation = ctx.situation()
         val inClass = surfaces(container, ctx, zoned, nowMs)
@@ -394,7 +402,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             // The day as it really is (2026-10-27): a cancelled or moved class, read off the raw timetable, taught a room
             // from wherever he was instead. Accepted changes bend it here as they do on every screen.
             val accepted = container.database.scheduleChangeDao().accepted(zoned.toLocalDate().toString())
-            val slots = com.jarvis.app.brain.ClassChanges.apply(container.database.academicDao().slots(), zoned.toLocalDate(), accepted)
+            val slots = com.jarvis.app.brain.ClassChanges.apply(com.jarvis.app.brain.Announced.load(container.database, zoned.toLocalDate(), nowMs), zoned.toLocalDate(), accepted)
             val running = ScheduleEngine.today(slots, zoned).firstOrNull { it.venue != null && !zoned.isBefore(it.start.plusMinutes(10)) && zoned.isBefore(it.end.minusMinutes(10)) }
             // A class he said he is skipping is not where he is either.
             val skipped = running?.let { r -> container.database.eventDao().ofType(EventType.INTERVENTION_RESPONSE, nowMs - 36L * 60 * 60_000L).any { it.refId?.startsWith("class:${r.code}") == true && it.outcome?.contains("skip", ignoreCase = true) == true } } == true
@@ -960,7 +968,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
     /** A class within ninety minutes, or in progress: worth a fresh fix. */
     private suspend fun classNear(db: com.jarvis.app.data.local.JarvisDatabase, now: ZonedDateTime): Boolean {
-        val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+        val slots = com.jarvis.app.brain.Announced.load(db, now.toLocalDate(), now.toInstant().toEpochMilli())
         return ScheduleEngine.today(slots, now).any { it.end.isAfter(now) && it.start.isBefore(now.plusMinutes(90)) }
     }
 

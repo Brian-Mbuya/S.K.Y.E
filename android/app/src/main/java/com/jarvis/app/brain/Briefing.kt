@@ -47,6 +47,8 @@ object Briefing {
         lines += day(ctx)
         tests(ctx)?.let { lines += it }
         money(ctx)?.let { lines += it }
+        // What Skye recommends (2026-11-03): the coach's lines, facts and all, for the writer to say in its own words.
+        lines += ctx.coach.take(3)
         return lines.joinToString(" ")
     }
 

@@ -163,6 +163,8 @@ class DaySimulationTest {
                 .let { RoutineSeeds.stated20261007(it) ?: it }.let { RoutineSeeds.stated20261010(it) ?: it }
         c.sensors.setRoutineJson(routine.toJson())
         db.academicDao().replaceAll(slots.map { CachedCourse(it.courseId, it.courseCode, it.courseCode, "Y4S1", null) }.distinctBy { it.id }, slots, emptyList())
+        // The class group announced the day's classes the evening before (2026-11-03: no fixed timetable).
+        announce(db, slots, day.date)
         db.taskDao().put(listOf(CachedTask("t1", "COSC 434 — CAT (group project)", "", "pending", 0)))
         db.reminderDao().upsert(
             day.reminders.mapIndexed { i, (hm, title) -> ReminderEventEntity("local:r$i", 1, "reminder", "reminders", at(hm).toInstant().toEpochMilli(), title, "Reminder", true, "jarvis://today") },

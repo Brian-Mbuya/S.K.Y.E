@@ -164,15 +164,26 @@ object ClassChangeIntake {
         if (rows.isEmpty()) return
         val heard = runCatching { app.container.messages.since(nowMs - 10L * 24 * 60 * 60_000L) }.getOrDefault(emptyList())
         for (r in rows) {
-            val chat = Consequence.chatOf(r.source)
-            val venue = r.venue?.let { ClassChanges.eventVenue(it) }
-            val poster =
-                heard.lastOrNull { m ->
-                    (m.convoTitle.take(40).equals(chat, ignoreCase = true) || m.convo == chat.lowercase()) &&
-                        (venue == null || m.text.contains(venue.substringBefore(","), ignoreCase = true)) && MessageText.headline(m.text) != null
-                } ?: continue
+            val poster = posterFor(r, heard, ZoneId.systemDefault()) ?: continue
             val name = MessageText.headline(poster.text) ?: continue
             runCatching { dao.rename(r.id, name) }
+        }
+    }
+
+    /**
+     * The post that names event [r]: in its chat, with a name, and backed by the event itself — its room, or its own
+     * time (2026-11-03: "Jose turn off pls", the newest line in the fellowship chat, renamed the 16:30 meeting it had
+     * nothing to do with, and it showed on TODAY with "leave 16:17"). A line that says neither is chat, not the poster.
+     */
+    fun posterFor(r: ScheduleChangeRow, heard: List<com.jarvis.app.data.local.HeardMessage>, zone: ZoneId): com.jarvis.app.data.local.HeardMessage? {
+        val chat = Consequence.chatOf(r.source)
+        val venue = r.venue?.let { ClassChanges.eventVenue(it) }?.takeUnless { it.equals("Online", ignoreCase = true) }
+        val time = r.time?.let { runCatching { java.time.LocalTime.parse(it) }.getOrNull() }
+        if (venue == null && time == null) return null
+        return heard.lastOrNull { m ->
+            val sent = Instant.ofEpochMilli(m.at).atZone(zone).toLocalDateTime()
+            val backed = (venue != null && m.text.contains(venue.substringBefore(","), ignoreCase = true)) || (time != null && ChatRead.clock(m.text, sent) == time)
+            (m.convoTitle.take(40).equals(chat, ignoreCase = true) || m.convo == chat.lowercase()) && backed && MessageText.headline(m.text) != null
         }
     }
 

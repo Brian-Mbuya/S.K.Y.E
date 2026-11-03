@@ -203,9 +203,11 @@ class SimReceiver : BroadcastReceiver() {
                         val steps = intent.getIntExtra("steps", 4200)
                         val hr = intent.getIntExtra("hr", 72)
                         val today = java.time.LocalDate.now()
+                        // --ez today true: last night too (a night is dated by the morning it ended, 2026-11-03).
+                        val from = if (intent.getBooleanExtra("today", false)) 0 else 1
                         val nights =
-                            (1..7).map { i ->
-                                com.jarvis.app.sensors.SleepNight(today.minusDays(i.toLong()), bed, wake, 445)
+                            (from..7).map { i ->
+                                com.jarvis.app.sensors.SleepNight(today.minusDays(i.toLong()), bed, wake, java.time.Duration.between(bed, wake).toMinutes().toInt().let { if (it <= 0) it + 24 * 60 else it })
                             }
                         val snapshot =
                             com.jarvis.app.sensors.HealthSnapshot(
@@ -217,6 +219,24 @@ class SimReceiver : BroadcastReceiver() {
                             )
                         app.container.sensors.setHealthSnapshot(snapshot)
                         Log.i(TAG, "seeded health: wake $wake bed $bed steps $steps hr $hr x7")
+                    }
+                    "task" -> {
+                        // An open task first seen [days] ago (the coach's "carried over", 2026-11-03):
+                        //   --es title "Edit video for publicity" --ei days 2
+                        val title = intent.getStringExtra("title") ?: return@launch
+                        val days = intent.getIntExtra("days", 1).toLong()
+                        val id = "sim-task-" + title.hashCode().toUInt()
+                        app.container.database.taskDao().put(listOf(com.jarvis.app.data.local.CachedTask(id, title, null, "pending", System.currentTimeMillis())))
+                        app.getSharedPreferences("jarvis_task_ages", android.content.Context.MODE_PRIVATE).edit().putString(id, java.time.LocalDate.now().minusDays(days).toString()).commit()
+                        Log.i(TAG, "task “$title”, open $days days")
+                    }
+                    "coach" -> {
+                        // What the coach says now, and the Body page's sleep card.
+                        val ctx = app.container.context.build()
+                        val card = com.jarvis.app.brain.SleepCard.of(ctx.sleepNights, ctx.now, ctx.upNow)
+                        Log.i(TAG, "sleep card: ${card.title} · ${card.verdict} · ${card.note}")
+                        ctx.coach.forEach { Log.i(TAG, "coach: $it") }
+                        ctx.routineToday.forEach { Log.i(TAG, "plan: ${it.key} ${it.start.toLocalTime()}–${it.end?.toLocalTime()} ${it.note.orEmpty()}") }
                     }
                     "seedrhythm" -> {
                         // Seven days of screen readings: up ~06:55, last lit ~22:45, so the

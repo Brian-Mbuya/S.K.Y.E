@@ -309,8 +309,14 @@ data class Body(
     val sleepBed: String = "",
     val sleepWake: String = "",
     val sleepSource: String = "",
-    /** "Short and late", "A full night": last night against his own usual. */
+    /** "Late and short", "On time", "Still up at 03:47": last night against a healthy one ([com.jarvis.app.brain.SleepCard]). */
     val sleepVerdict: String = "",
+    /** "LAST NIGHT", or "TONIGHT" while he has not slept yet. */
+    val sleepTitle: String = "LAST NIGHT",
+    /** What Skye recommends today, most pressing first ([com.jarvis.app.brain.Coach]). */
+    val coach: List<String> = emptyList(),
+    /** "Asleep 2h59 after 23:00 · 5h40 of 7 h", or the newest night named by its day when last night has no reading. */
+    val sleepNote: String = "",
     /** "today 77–108 · 8 readings", from the watch's own pulse log. */
     val heartDay: String = "",
     /** "6h10" last night. */
@@ -472,16 +478,18 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { readAndRender(now) }
     }
 
-    init {
-        // The worker decided something while the screen is open: re-render now,
-        // not at the next half-minute.
-        viewModelScope.launch { container.ticks.collect { at -> if (at > 0) readAndRender(ZonedDateTime.now()) } }
-    }
-
     /** One render at a time; a call while one runs asks for exactly one more after it (audit 2 N22). */
     private val rendering = kotlinx.coroutines.sync.Mutex()
 
     @Volatile private var renderAgain = false
+
+    init {
+        // The worker decided something while the screen is open: re-render now,
+        // not at the next half-minute. Below [rendering] on purpose (crashes 2026-11-01 and 11-02): viewModelScope
+        // is Main.immediate, so when ticks already holds a value this collect runs inside the constructor, and a
+        // Mutex declared after this block was still null.
+        viewModelScope.launch { container.ticks.collect { at -> if (at > 0) readAndRender(ZonedDateTime.now()) } }
+    }
 
     /**
      * Read the day and draw it, off the main thread (2026-10-27, audit 2 N22 / device audit D12): four triggers (the
@@ -628,8 +636,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private fun body(ctx: JarvisContext, weather: com.jarvis.app.ai.Weather?): Body {
         fun hm(m: Int) = "${m / 60}h${"%02d".format(m % 60)}"
         val clock = DateTimeFormatter.ofPattern("HH:mm")
-        // Last night, or the one before when last night is not read yet — never an old one passed off as last night.
-        val lastNight = ctx.sleepNights.lastOrNull()?.takeIf { !it.date.isBefore(ctx.now.toLocalDate().minusDays(1)) }
+        // Only the night that ended this morning (2026-11-03): an older one was shown as last night while he was still up.
+        val card = com.jarvis.app.brain.SleepCard.of(ctx.sleepNights, ctx.now, ctx.upNow)
+        val lastNight = card.night
         // The live pulse, else the newest in the watch's own log (kept across restarts, 2026-10-09).
         val logged = runCatching { com.jarvis.app.sensors.BodyLog.pulse(container.appContext, ctx.now.toLocalDate()) }.getOrDefault(emptyList())
         val fromLog = logged.lastOrNull()?.let { (minute, bpm) -> ctx.now.toLocalDate().atStartOfDay(ctx.now.zone).plusMinutes(minute.toLong()).toInstant().toEpochMilli() to bpm }
@@ -656,7 +665,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             sleepBed = lastNight?.bed?.format(clock).orEmpty(),
             sleepWake = lastNight?.wake?.format(clock).orEmpty(),
             sleepSource = lastNight?.let { sleptFrom(it) }.orEmpty(),
-            sleepVerdict = lastNight?.let { n -> verdict(n, ctx.sleepNights.filter { it.date.isBefore(n.date) }.takeLast(14).map { it.minutes }) }.orEmpty(),
+            sleepVerdict = card.verdict,
+            sleepTitle = card.title,
+            coach = ctx.coach,
+            sleepNote = card.note,
             slept = lastNight?.let { hm(it.minutes) }.orEmpty(),
             sleptLine = lastNight?.let { n -> "${n.bed.format(clock)} → ${n.wake.format(clock)}" + (sleptFrom(n)?.let { " · $it" } ?: "") }.orEmpty(),
             // Each counter that has spoken today, so "of 10,000" never hides which one counted (2026-10-09).
@@ -685,23 +697,6 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Minutes after 20:00 the evening before: the sleep bar runs 20:00 → 12:00. */
     private fun sinceEight(t: java.time.LocalTime): Int = ((t.hour * 60 + t.minute) - 20 * 60).let { if (it < 0) it + 24 * 60 else it }
-
-    /** Last night in a few words, against his own usual (median of the fortnight before), never a fixed rule. */
-    private fun verdict(n: com.jarvis.app.sensors.SleepNight, before: List<Int>): String {
-        val usual = before.sorted().getOrNull(before.size / 2)
-        val usualBed = null as Int?
-        val short = usual != null && n.minutes < usual - 60
-        val long = usual != null && n.minutes > usual + 90
-        val late = n.bed.hour in 2..6
-        return when {
-            short && late -> "Short and late"
-            short -> "Short"
-            late -> "Late"
-            long -> "Long"
-            usual == null && usualBed == null -> "Last night"
-            else -> "As usual"
-        }
-    }
 
     /** Which sensor a night came from: the watch's staging, else the screen's dark stretch, else Health Connect. */
     private fun sleptFrom(n: com.jarvis.app.sensors.SleepNight): String? {

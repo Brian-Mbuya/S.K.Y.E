@@ -171,7 +171,10 @@ fun SettingsSheet(onDismiss: () -> Unit) {
 
             Tier("SET UP ONCE")
             // --- timetable -------------------------------------------------------------
-            Group("TIMETABLE", "${state.slots.size} classes a week", open = open["TIMETABLE"] == true, onToggle = { open["TIMETABLE"] = open["TIMETABLE"] != true }) {
+            Group("TIMETABLE", "${state.slots.map { it.courseCode }.distinct().size} units · classes from EB1/CS/23", open = open["TIMETABLE"] == true, onToggle = { open["TIMETABLE"] = open["TIMETABLE"] != true }) {
+                // No fixed week (2026-11-03): these rows are his units and their usual rooms; a class is on his day only
+                // when the class group announces it.
+                Text("Your units. A class is on your day only once EB1/CS/23 announces or confirms it.", fontSize = 12.5.sp, color = JarvisColors.TextFaint)
                 if (state.slots.isEmpty()) {
                     Text("No classes yet. Import the portal's \"Scheduled Timetable Report\".", fontSize = 12.5.sp, color = JarvisColors.TextFaint)
                 }
