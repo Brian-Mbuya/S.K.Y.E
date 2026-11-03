@@ -110,6 +110,8 @@ fun HomePage(
     onNotSure: () -> Unit = {},
     /** The brief's sheet: opened by itself (false), or "Got it" (true). */
     onBrief: (id: String, read: Boolean) -> Unit = { _, _ -> },
+    /** "Alarm 08:30" on the coach line: the plan's wake, set on his tap. */
+    onCoachAlarm: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val waiting = needs(state, systems)
@@ -140,6 +142,7 @@ fun HomePage(
                     }
                 }
             }
+            CoachLine(state, onCoachAlarm) { state.brief?.let { onBrief(it.id, false) } ?: onJarvis(false) }
             NeedsYou(state, waiting, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onBrief, onKeepTask, onNotTask, onRecAct, onRecHide, onFix)
             TodoLine(state) { onJarvis(false) }
             NewsLine(state.news)
@@ -168,6 +171,8 @@ private fun Header(state: HomeUiState, onOpenSettings: () -> Unit, onClock: () -
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.clickable(quiet, null) { onDate() },
             )
+            // Below the date, within the height the right-hand column already takes: nothing under it moves.
+            Text(greeting(java.time.LocalTime.now()), style = Hud.words(12.sp, Hud.Faint), maxLines = 1)
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             // No battery here (2026-10-19, Brian: "it's provided by the system hence is a repetition").
@@ -641,6 +646,40 @@ private fun FullBrief(state: HomeUiState) {
  * open tasks and the first; a tap goes to TASKS, where they all are. Tasks a message made and he has not kept are on
  * NEEDS YOU already, so they are not counted twice.
  */
+/**
+ * What Skye recommends, on HOME (2026-11-03, Brian: "the recommendations are now just clutter in the body section, they are
+ * important stuff why hide them"): the most pressing one in a line, "+N" for the rest; a tap opens the brief, which says
+ * them all.
+ */
+@Composable
+private fun CoachLine(state: HomeUiState, onAlarm: () -> Unit, onOpen: () -> Unit) {
+    val tips = state.body.coach
+    if (tips.isEmpty()) return
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 44.dp).clickable { onOpen() }, verticalAlignment = Alignment.CenterVertically) {
+        Text("SKYE", style = Hud.label(10.sp, Hud.Teal), modifier = Modifier.width(52.dp))
+        Text(tips.first(), style = Hud.words(14.sp, Hud.Text), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        // Still up: the plan's wake as one tap, an exact alarm Skye rings (never set without his tap).
+        if (state.body.coachAlarm.isNotBlank()) {
+            Text(
+                "ALARM ${state.body.coachAlarm}",
+                style = Hud.mono(11.sp, Hud.Ground, 1.sp),
+                modifier = Modifier.padding(start = 8.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).background(Hud.Teal).clickable { onAlarm() }.padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+        } else if (tips.size > 1) {
+            Text("  +${tips.size - 1} ›", style = Hud.mono(11.sp, Hud.Faint))
+        }
+    }
+}
+
+/** "Good morning, Brian" by the hour (2026-11-03): small, under the date, inside the header's own height. */
+internal fun greeting(t: java.time.LocalTime): String =
+    when (t.hour) {
+        in 5..11 -> "Good morning, Brian"
+        in 12..16 -> "Good afternoon, Brian"
+        in 17..21 -> "Good evening, Brian"
+        else -> "Still up, Brian"
+    }
+
 @Composable
 private fun TodoLine(state: HomeUiState, onOpen: () -> Unit) {
     val todo = state.today.filter { it.at == null && !it.fixed && !(it.origin != null && (it.taskId ?: it.id) !in state.keptTasks) } + state.coursework

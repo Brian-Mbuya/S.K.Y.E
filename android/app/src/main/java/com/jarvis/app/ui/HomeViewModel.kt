@@ -315,6 +315,8 @@ data class Body(
     val sleepTitle: String = "LAST NIGHT",
     /** What Skye recommends today, most pressing first ([com.jarvis.app.brain.Coach]). */
     val coach: List<String> = emptyList(),
+    /** "08:30": the wake to set an alarm for, when he is still up and none is set for it. */
+    val coachAlarm: String = "",
     /** "Asleep 2h59 after 23:00 · 5h40 of 7 h", or the newest night named by its day when last night has no reading. */
     val sleepNote: String = "",
     /** "today 77–108 · 8 readings", from the watch's own pulse log. */
@@ -668,6 +670,11 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             sleepVerdict = card.verdict,
             sleepTitle = card.title,
             coach = ctx.coach,
+            // Only when no wake alarm of his rings within ten minutes of it already (Skye's or the Clock app's).
+            coachAlarm =
+                ctx.coachWake?.takeIf { w ->
+                    ctx.reminders.none { r -> (r.kind == "reminder" || r.kind == "clock") && kotlin.math.abs(r.fireAt - w.toInstant().toEpochMilli()) <= 10 * 60_000L }
+                }?.format(DateTimeFormatter.ofPattern("HH:mm")).orEmpty(),
             sleepNote = card.note,
             slept = lastNight?.let { hm(it.minutes) }.orEmpty(),
             sleptLine = lastNight?.let { n -> "${n.bed.format(clock)} → ${n.wake.format(clock)}" + (sleptFrom(n)?.let { " · $it" } ?: "") }.orEmpty(),
@@ -1683,6 +1690,16 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             runCatching { container.sensors.forgetPlace() }
             EventLog.record(container.database, EventType.PLACE_CHANGED, "UNKNOWN", mapOf("via" to "not sure"), at = System.currentTimeMillis())
             SensorWorker.enqueue(container.appContext)
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /** "Alarm 08:30" on the coach line (2026-11-03): the plan's wake set as a reminder Skye rings, exact, on his tap. */
+    fun setCoachAlarm() {
+        val at = ctx?.coachWake ?: return
+        viewModelScope.launch {
+            runCatching { com.jarvis.app.notifications.LocalReminders.add(container, container.appContext, "Wake up", at) }
+            _state.value = _state.value.copy(toast = "Alarm set for ${at.format(DateTimeFormatter.ofPattern("HH:mm"))}. Sleep well.")
             readAndRender(ZonedDateTime.now())
         }
     }

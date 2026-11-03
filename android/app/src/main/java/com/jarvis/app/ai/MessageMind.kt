@@ -110,8 +110,10 @@ object MessageMind {
         val lessons = runCatching { c.lessons.all() + LessonBook.fromLabels(c.labels.labels()) }.getOrDefault(emptyList())
         // The try is counted before the model runs: a crash or a kill mid-read still uses one up.
         c.messages.update(m.id) { ReadState.phoneTrying(it) }
-        val before = c.messages.conversation(m.convo, m.at - 12 * 60 * 60_000L).lastOrNull { it.at < m.at }
-        val out = runCatching { read(c.brainModel, m, before, slots, lessons = lessons) }.onFailure { Log.w(TAG, "model read failed for ${m.id}", it) }.getOrNull()
+        val thread = c.messages.conversation(m.convo, m.at - 12 * 60 * 60_000L).filter { it.at < m.at }
+        val before = thread.lastOrNull()
+        val pack = runCatching { pack(app, m, thread, slots, lessons, nowMs) }.getOrNull()
+        val out = runCatching { read(c.brainModel, m, before, slots, lessons = lessons, pack = pack) }.onFailure { Log.w(TAG, "model read failed for ${m.id}", it) }.getOrNull()
         if (out == null) {
             c.messages.update(m.id) { ReadState.phoneAnswered(it, read = false) }
             Log.i(TAG, "no reading for ${m.id} (try ${m.phoneTries + 1} of ${ReadState.PHONE_TRIES})")
@@ -142,7 +144,35 @@ object MessageMind {
      * taught ([LessonBook]): a line it already corrected is read its way with no model, and the nearest ones are
      * examples in the model's instructions.
      */
-    suspend fun read(model: OnPhoneModel, m: HeardMessage, before: HeardMessage?, slots: List<CachedSlot>, zone: ZoneId = ZoneId.systemDefault(), lessons: List<LessonBook.Lesson> = emptyList()): UnderstandOut? {
+    /**
+     * What the model sees around [m] ([ChatContext], 2026-11-03): the chat and its kind, its last lines, his units, today's
+     * classes and open tasks, and his verdicts on lines like it.
+     */
+    suspend fun pack(app: JarvisApp, m: HeardMessage, thread: List<HeardMessage>, slots: List<CachedSlot>, lessons: List<LessonBook.Lesson>, nowMs: Long): ChatContext.Pack {
+        val c = app.container
+        val zone = ZoneId.systemDefault()
+        val today = Instant.ofEpochMilli(nowMs).atZone(zone)
+        val classes =
+            runCatching {
+                val week = com.jarvis.app.brain.Announced.load(c.database, today.toLocalDate(), nowMs)
+                val accepted = c.database.scheduleChangeDao().accepted(today.toLocalDate().toString())
+                com.jarvis.app.brain.ScheduleEngine.today(com.jarvis.app.brain.ClassChanges.apply(week, today.toLocalDate(), accepted), today)
+                    .map { "${it.code} ${it.start.toLocalTime()}" }
+            }.getOrDefault(emptyList())
+        val tasks = runCatching { c.database.taskDao().pending().map { it.title } }.getOrDefault(emptyList())
+        val decided = LessonBook.nearest(lessons, m.text, LABELS).map { "\"${it.text.take(50)}\" → ${if (it.kind == "task") "a task" else "not a task (${it.kind})"}" }
+        return ChatContext.Pack(
+            chat = m.convoTitle,
+            kind = ChatContext.kindOf(m.convoTitle, m.group),
+            lines = thread.map { ChatContext.Line(it.at, ChatContext.who(it.sender, it.convoTitle), it.text, mine = it.sender?.let { s -> MessageReader.addressesHim(s, MessageIntake.HIS_NAMES) || s.equals("You", ignoreCase = true) } == true) },
+            units = slots.map { it.courseCode }.distinct(),
+            classesToday = classes,
+            openTasks = tasks,
+            decided = decided,
+        )
+    }
+
+    suspend fun read(model: OnPhoneModel, m: HeardMessage, before: HeardMessage?, slots: List<CachedSlot>, zone: ZoneId = ZoneId.systemDefault(), lessons: List<LessonBook.Lesson> = emptyList(), pack: ChatContext.Pack? = null): UnderstandOut? {
         // The rules narrow the choice first (2026-10-08): out of all eight a 0.6B model picked "event" for half of
         // what it saw; out of the two to four a line's shape allows, it only has to tell those apart.
         val choice = candidates(m, slots)
@@ -155,15 +185,15 @@ object MessageMind {
         val taught = LessonBook.nearest(lessons, m.text, choice + choice.mapNotNull { a -> ACT_OF.entries.firstOrNull { it.value == a }?.key })
             .map { if (it.kind in choice) it else it.copy(kind = ACT_OF[it.kind] ?: it.kind) }
         val raw =
-            model.converse(ConversationConfig(systemInstruction = Contents.of(system(choice, taught, WorldNow.context(Instant.ofEpochMilli(m.at).atZone(zone).toLocalDate()))), samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0, seed = 1))) { convo ->
-                convo.sendMessage(prompt(m, before), mapOf<String, Any>("enable_thinking" to false)).contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
+            model.converse(ConversationConfig(systemInstruction = Contents.of(system(choice, taught, WorldNow.context(Instant.ofEpochMilli(m.at).atZone(zone).toLocalDate())) + (if (pack != null) CONTEXT_RULE else "")), samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0, seed = 1))) { convo ->
+                convo.sendMessage(prompt(m, before, pack, zone), mapOf<String, Any>("enable_thinking" to false)).contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
             }
         val label = label(raw, choice) ?: return null
         // A request to him the rules cannot word ("Bro nitumie notes za 451 nikiwa free"): the model words the deed, and
         // the deed must be made of the line's own words (vouched), else it stays a question for him, not a task.
         val line = MessageReader.Line(m.convoTitle, m.sender, m.text, m.at, m.group)
         val title =
-            if (label == "request" && forHim(m) && ChatRead.requestForHim(line, MessageIntake.HIS_NAMES) == null) runCatching { deed(model, m) }.getOrNull()
+            if (label == "request" && forHim(m) && ChatRead.requestForHim(line, MessageIntake.HIS_NAMES) == null) runCatching { deed(model, m, pack, zone) }.getOrNull()
             else null
         return reading(label, m, slots, zone, title)
     }
@@ -186,21 +216,31 @@ object MessageMind {
             "in the message's own language, using the message's words. \"me\" and \"my\" mean $who, so write $who instead " +
             "(\"Call me tonight\" from $who -> \"Call $who tonight\"). Write only the to-do."
 
+    /** With the chat around it (2026-11-03): the to-do names the thing the chat is about, not the last line's words. */
+    private const val DEED_CONTEXT =
+        " The chat before the message is given: use it to say what the to-do is about (the video, the report, the notes), " +
+            "not only the last message's words."
+
     /** The deed asked of him, worded by the model and vouched by [vouched]; null when it cannot be. */
-    suspend fun deed(model: OnPhoneModel, m: HeardMessage): String? {
+    suspend fun deed(model: OnPhoneModel, m: HeardMessage, pack: ChatContext.Pack? = null, zone: ZoneId = ZoneId.systemDefault()): String? {
         val who = (m.sender?.trim()?.takeIf { it.isNotBlank() } ?: m.convoTitle).split(Regex("""\s+""")).first().trim('~', '@', ' ').ifBlank { m.convoTitle }
+        // A number is no name: "Call +254…" is said "Call them" and the card shows who sent it.
+        val asker = if (ChatContext.isNumber(who)) "the sender" else who
         val raw =
-            model.converse(ConversationConfig(systemInstruction = Contents.of(deedSystem(who)), samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0, seed = 1))) { convo ->
-                convo.sendMessage("\"${m.text.replace('\n', ' ').take(300)}\"", mapOf<String, Any>("enable_thinking" to false)).contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
+            model.converse(ConversationConfig(systemInstruction = Contents.of(deedSystem(asker) + (if (pack != null) DEED_CONTEXT else "")), samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0, seed = 1))) { convo ->
+                val ask = (pack?.let { ChatContext.render(it, zone) } ?: "") + "\"${m.text.replace('\n', ' ').take(300)}\""
+                convo.sendMessage(ask, mapOf<String, Any>("enable_thinking" to false)).contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
             }
         val said = raw.lines().map { it.trim().trim('"', '.', '*', ' ', '-') }.firstOrNull { it.isNotBlank() }?.take(80) ?: return null
-        // The asker's name is allowed in the deed; every other word must come from the line.
-        if (!vouched(said, "${m.text} $who")) {
-            Log.i(TAG, "a deed not made of the line's words, dropped: $said")
+        // The asker's name is allowed in the deed; every other word must come from the line or, with a pack, the chat.
+        val words = "${m.text} $who " + (pack?.lines?.takeLast(ChatContext.LINES)?.joinToString(" ") { it.text } ?: "")
+        if (!vouched(said, words)) {
+            Log.i(TAG, "a deed not made of the chat's words, dropped: $said")
             return null
         }
         val sender = m.sender?.trim()?.takeIf { it.isNotBlank() } ?: m.convoTitle
-        return "${said.replaceFirstChar { it.uppercase() }} — ${sender.take(28)}"
+        // A phone number as the name made "Edit video for publicity — +254 743 125012" (2026-11-03): the card says who.
+        return said.replaceFirstChar { it.uppercase() } + if (ChatContext.isNumber(sender)) "" else " — ${sender.take(28)}"
     }
 
     private val PLAIN = setOf("send", "call", "bring", "share", "review", "print", "submit", "check", "help", "make", "give", "tell", "meet", "come", "with", "from", "them", "your", "this", "that", "before", "after", "today", "tomorrow", "please")
@@ -345,11 +385,22 @@ object MessageMind {
             kind = kind.take(16),
         )
 
-    fun prompt(m: HeardMessage, before: HeardMessage?): String =
+    fun prompt(m: HeardMessage, before: HeardMessage?, pack: ChatContext.Pack? = null, zone: ZoneId = ZoneId.systemDefault()): String =
         buildString {
-            if (before != null) appendLine("(Just before, ${before.sender ?: before.convoTitle} said: \"${before.text.replace('\n', ' ').take(160)}\")")
+            if (pack != null) {
+                // The chat around the line (2026-11-03): who is talking to whom, and what it is about.
+                append(ChatContext.render(pack, zone))
+                append("Now ${ChatContext.who(m.sender, m.convoTitle).take(20)} says: ")
+            } else if (before != null) {
+                appendLine("(Just before, ${before.sender ?: before.convoTitle} said: \"${before.text.replace('\n', ' ').take(160)}\")")
+            }
             append("\"${m.text.replace('\n', ' ').take(300)}\" ->")
         }
+
+    /** What the system prompt adds when a [ChatContext.Pack] comes with the line. */
+    const val CONTEXT_RULE =
+        "\nThe chat before the line is given. Use it: a request is only one aimed at Brian that he must do later; an ask " +
+            "answered in the chat itself, or aimed at someone else by name, is an aside. Answer for the last line only."
 
     /** The first label word the model wrote that is one of [choice]; null when it wrote none. */
     fun label(raw: String, choice: List<String> = LABELS): String? {

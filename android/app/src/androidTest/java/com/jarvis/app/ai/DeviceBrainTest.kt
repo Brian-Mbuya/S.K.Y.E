@@ -173,6 +173,46 @@ class DeviceBrainTest {
         Log.i("JarvisV2", "done: ${cases.size} lines in ${out.path} on ${model.backend} from ${model.loadedFile}")
     }
 
+    /**
+     * The context pack, before and after (2026-11-03, Brian: "add a way for the ai to gain more context … to generate better
+     * names and to know what exactly are tasks"): each line of shared/evals/messages/context.jsonl read alone (the line
+     * before, as until now) and with its chat ([ChatContext]). Scored per split: task vs not-task right, and for the real
+     * tasks whether the name holds the thing (title_words), carries no phone number and is not the line copied.
+     * Logs `JarvisCtx`; asserts nothing, so the device run stays steady.
+     */
+    @Test
+    fun contextSet(): Unit = runBlocking {
+        val model = app.container.brainModel
+        assumeTrue("no model on the phone", model.present)
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val cases = GoldenSet.parse(assets.open("context.jsonl").bufferedReader().readText())
+        val slots = GoldenSet.slots(assets.open("timetable.json").bufferedReader().readText())
+        val zone = java.time.ZoneId.of("Africa/Nairobi")
+        data class Tally(var n: Int = 0, var taskRight: Int = 0, var tasks: Int = 0, var named: Int = 0, var kindRight: Int = 0)
+        val tally = mutableMapOf<String, Tally>()
+        for (c in cases) {
+            for (withPack in listOf(false, true)) {
+                val key = "${c.split} ${if (withPack) "after" else "before"}"
+                val t = tally.getOrPut(key) { Tally() }
+                val thread = c.threadHeard()
+                val t0 = System.currentTimeMillis()
+                val out = runCatching { MessageMind.read(model, c.heard(), thread.lastOrNull(), slots, zone, pack = if (withPack) c.pack(slots) else null) }.getOrNull()
+                val wantTask = "task" in c.kinds && c.kinds.size == 1
+                val gotTask = out?.kind == "task" && (out.title?.isNotBlank() == true) && out.confidence >= 0.6
+                t.n++
+                if (out?.kind in c.kinds || (out == null && c.abstainOk)) t.kindRight++
+                if (wantTask == gotTask) t.taskRight++
+                if (wantTask) {
+                    t.tasks++
+                    if (gotTask && c.titleOk(out?.title)) t.named++
+                }
+                Log.i("JarvisCtx", "$key ${c.id} ${System.currentTimeMillis() - t0}ms '${c.text}' → ${out?.kind} (${out?.confidence}) title='${out?.title}' want ${c.kinds} ${c.titleWords}")
+            }
+        }
+        tally.toSortedMap().forEach { (k, t) -> Log.i("JarvisCtx", "$k: task/not-task ${t.taskRight}/${t.n} · kind ${t.kindRight}/${t.n} · good names ${t.named}/${t.tasks}") }
+        Log.i("JarvisCtx", "done on ${model.backend} from ${model.loadedFile}")
+    }
+
     /** Where the time goes on his phone: threads, and a short prompt against a long one. */
     /** Typed lines (2026-10-20): what the phone's model says each is, against shared/evals/messages/bar.jsonl. */
     @Test

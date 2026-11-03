@@ -44,15 +44,31 @@ object Coach {
 
     private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
 
-    fun tips(i: Inputs): List<String> = listOfNotNull(sleep(i), gym(i), carried(i), steps(i), meals(i)).take(MAX)
+    fun tips(i: Inputs): List<String> = listOfNotNull(sleep(i), gym(i), carried(i), social(i), steps(i), meals(i)).take(MAX)
+
+    /**
+     * Still up in the small hours (2026-11-03, Brian: "like its 5 and i have breakfast at 9, without any sleep"): when to
+     * wake, from the plan's own sleep block, which already bends the morning round it. Null when he is not still up.
+     */
+    fun wakeAlarm(i: Inputs): ZonedDateTime? {
+        val card = SleepCard.of(i.nights, i.now, i.awake)
+        if (card.night != null || card.title != "TONIGHT") return null
+        return i.today.firstOrNull { it.key == "sleep" && !it.start.isAfter(i.now.plusMinutes(5)) }?.end?.takeIf { it.isAfter(i.now.plusMinutes(90)) }
+    }
 
     /** Late last night (or still up): bed earlier tonight, with tonight's wind-down. */
     private fun sleep(i: Inputs): String? {
         val card = SleepCard.of(i.nights, i.now, i.awake)
         val windDown = i.today.firstOrNull { it.key == "wind_down" }?.start?.toLocalTime()?.takeIf { it.isBefore(SleepCard.TARGET_BED) } ?: SleepCard.TARGET_BED.minusMinutes(30)
         val target = SleepCard.TARGET_BED.format(CLOCK)
-        // No clock in it: the brief's facts must not change by the minute.
-        if (card.night == null && card.title == "TONIGHT") return "Still up past midnight: sleep now, and from tonight on be in bed by $target."
+        // Still up: sleep now, till the plan's wake, and what that wake is for. No clock of "now" in it: the brief's facts
+        // must not change by the minute.
+        if (card.night == null && card.title == "TONIGHT") {
+            val wake = wakeAlarm(i) ?: return "Still up past midnight: sleep now, and from tonight on be in bed by $target."
+            val next = i.today.filter { it.key != "sleep" && it.start.isAfter(wake.minusMinutes(1)) }.minByOrNull { it.start }
+            return "No sleep yet: sleep now until ${wake.format(CLOCK)}" + (next?.let { ", then ${it.title.substringBefore(" ·").substringBefore(" —").lowercase()} at ${it.start.format(CLOCK)}" } ?: "") +
+                ". From tonight, in bed by $target."
+        }
         val n = card.night ?: return null
         val late = (card.lateBy ?: 0) > 30
         if (!late && !card.short) return null
@@ -82,6 +98,15 @@ object Coach {
         val named = old.take(2).joinToString(" and ") { (t, d) -> "${t.take(40)} (since ${d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)})" }
         val more = if (old.size > 2) ", and ${old.size - 2} more" else ""
         return "Finish what's carried over: $named$more."
+    }
+
+    /**
+     * A weekly block of his with people in it today (Rotaract on Wednesdays, a club): go. Time with people is part of a
+     * healthy week, said once, with its time. Church is his own and needs no nudge.
+     */
+    private fun social(i: Inputs): String? {
+        val b = i.today.firstOrNull { it.key.startsWith("weekly:") && !it.key.contains("church", ignoreCase = true) && it.start.isAfter(i.now) } ?: return null
+        return "${b.title} at ${b.start.format(CLOCK)} ${if (b.start.hour >= 17) "tonight" else "today"}: go, time with people is part of a good week."
     }
 
     /** A sitting day yesterday: move more today. */

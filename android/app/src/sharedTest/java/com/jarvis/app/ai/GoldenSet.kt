@@ -34,8 +34,28 @@ object GoldenSet {
         /** Field → expected value; "*" is not scored, null must be null. */
         val expect: Map<String, String?>,
         val abstainOk: Boolean,
+        /** The chat before the line, oldest first (context.jsonl, 2026-11-03): (HH:mm, sender, text). */
+        val thread: List<Triple<String, String, String>> = emptyList(),
+        /** Words a good task name must hold (any case); empty when it is no task. */
+        val titleWords: List<String> = emptyList(),
     ) {
         fun heard(): HeardMessage = HeardMessage(id, chat.lowercase(), chat, sender, text, now.toInstant().toEpochMilli(), group, "FYI", "")
+
+        /** The thread as heard lines, on the case's day. */
+        fun threadHeard(): List<HeardMessage> =
+            thread.mapIndexed { i, (at, who, said) ->
+                val t = now.toLocalDate().atTime(java.time.LocalTime.parse(at)).atOffset(now.offset).toInstant().toEpochMilli()
+                HeardMessage("$id-$i", chat.lowercase(), chat, who, said, t, group, "FYI", "")
+            }
+
+        /** What the phone's reader would see around the line ([ChatContext]). */
+        fun pack(slots: List<CachedSlot>): ChatContext.Pack =
+            ChatContext.Pack(chat, ChatContext.kindOf(chat, group), threadHeard().map { ChatContext.Line(it.at, it.sender ?: chat, it.text) }, units = slots.map { it.courseCode }.distinct())
+
+        /** A good task name: holds [titleWords], no phone number, and is not just the line copied. */
+        fun titleOk(title: String?): Boolean =
+            title != null && titleWords.all { title.contains(it, ignoreCase = true) } && !Regex("""\+?\d[\d\s]{7,}""").containsMatchIn(title) &&
+                !title.substringBefore(" — ").equals(text.trim(), ignoreCase = true)
     }
 
     class Score {
@@ -70,6 +90,8 @@ object GoldenSet {
                 kinds = e.getValue("kind").jsonArray.map { it.jsonPrimitive.content },
                 expect = FIELDS.associateWith { f -> e[f]?.let { if (it is JsonNull) null else it.jsonPrimitive.contentOrNull } },
                 abstainOk = o["abstain_ok"]?.jsonPrimitive?.booleanOrNull ?: false,
+                thread = (o["thread"] as? kotlinx.serialization.json.JsonArray).orEmpty().map { t -> t.jsonObject.let { Triple(it.str("at")!!, it.str("sender")!!, it.str("text")!!) } },
+                titleWords = (o["title_words"] as? kotlinx.serialization.json.JsonArray).orEmpty().map { it.jsonPrimitive.content },
             )
         }
 

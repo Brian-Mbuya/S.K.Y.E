@@ -52,6 +52,16 @@ class GymOffClassTest {
     }
 
     @Test
+    fun `a class announced on the gym's slot after the first class sends the planner to the next free hour`() {
+        // On the phone (debug copy, 2026-11-03): 451 07–09, gym 09:15; then 428 announced 09–12 took the gym off the day.
+        val tuesday = java.time.LocalDate.of(2026, 11, 3)
+        fun slot(code: String, start: String, end: String) = com.jarvis.app.data.local.CachedSlot(code, code, code, code, 1, start, end, null, zone.id)
+        val routine = com.jarvis.app.sensors.Routine(enabled = true, gymDays = java.time.DayOfWeek.entries.toSet(), gymStart = LocalTime.of(14, 0), gymMinutes = 60)
+        val classes = listOf(slot("COSC 451", "07:00", "09:00"), slot("COSC 428", "09:00", "12:00"), slot("COSC 472", "14:00", "17:00"))
+        assertEquals(LocalTime.of(12, 15) to LocalTime.of(13, 15), com.jarvis.app.sensors.RoutinePlanner.gymWindow(routine, classes, tuesday, zone))
+    }
+
+    @Test
     fun `a block clear of every class is left exactly where it was`() {
         val gym = item("gym", 17, 0, 18, 0)
         val (out, moves) = AdaptivePlan.replan(listOf(gym), listOf(at(10, 0) to at(13, 0)), now = at(8, 0), doneKeys = emptySet(), dayEnd = LocalTime.of(21, 30))

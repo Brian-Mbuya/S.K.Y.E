@@ -172,19 +172,7 @@ internal fun HudBody(state: HomeUiState, actions: HomeActions) {
             if (b.sleepNote.isNotBlank()) Text(b.sleepNote, style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(top = 2.dp))
         }
     }
-    // What Skye recommends from all of it (2026-11-03): sleep, the gym, food, moving, the work carried over.
-    if (b.coach.isNotEmpty()) {
-        HudRule(modifier = Modifier.padding(top = 18.dp))
-        Column(Modifier.padding(top = 16.dp)) {
-            HudLabel("SKYE RECOMMENDS", Hud.Teal)
-            b.coach.forEach { tip ->
-                Row(Modifier.padding(top = 8.dp)) {
-                    Text("›", style = Hud.mono(16.sp, Hud.Teal), modifier = Modifier.padding(end = 8.dp))
-                    Text(tip, style = Hud.words(15.sp, Hud.Text))
-                }
-            }
-        }
-    }
+    // What Skye recommends is on HOME and in the brief, not here (2026-11-03, Brian: "just clutter in the body section").
     HudRule(modifier = Modifier.padding(top = 18.dp))
     // Pulse, against his own sitting baseline on today's range.
     Column(Modifier.padding(top = 16.dp)) {

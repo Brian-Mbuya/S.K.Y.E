@@ -125,6 +125,8 @@ data class JarvisContext(
     val sleepNights: List<com.jarvis.app.sensors.SleepNight> = emptyList(),
     /** What Skye recommends today, from his data ([Coach], 2026-11-03): the brief, BODY and the page say these. */
     val coach: List<String> = emptyList(),
+    /** Still up in the small hours: the wake the plan's sleep block ends at, for "Alarm HH:mm" on HOME ([Coach.wakeAlarm]). */
+    val coachWake: java.time.ZonedDateTime? = null,
     /** Each unit's record this term: (attended, decided), corrections applied. */
     val attendanceByUnit: Map<String, Pair<Int, Int>> = emptyMap(),
     /** The coursework he is carrying — CATs, assignments, projects — due or not yet dated ([CourseworkBook]). */
