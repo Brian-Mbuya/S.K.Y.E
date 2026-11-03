@@ -15,7 +15,10 @@ class ChatContextTest {
     @Test
     fun `only names go for lookup - his blocks, groups he hears from often, never the class group or a number`() {
         val groups = List(5) { "Rotaract" } + List(4) { "GDG Chuka" } + listOf("Gamenights") + List(3) { "EB1/CS/23" } + List(3) { "+254 743 125012" }
-        assertEquals(listOf("Rotaract", "Church", "GDG Chuka"), TermBook.terms(listOf("Rotaract", "Church"), groups))
+        assertEquals(listOf("Rotaract", "GDG Chuka"), TermBook.terms(listOf("Rotaract", "Church"), groups))
+        // His phone's first run (2026-11-03): these came back as a sitcom and a murder case.
+        val people = List(4) { "Friends" } + List(4) { "Daniel's family" } + List(4) { "Hollime Residents" } + List(3) { "AIESEC Chuka" }
+        assertEquals(listOf("AIESEC Chuka"), TermBook.terms(emptyList(), people))
     }
 
     @Test

@@ -53,6 +53,17 @@ def clean(term: str) -> str:
     return re.sub(r"\s+", " ", term).strip()
 
 
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+def about(term: str, title: str, summary: str) -> bool:
+    """The page is about [term]: its title is the term (or starts with it, "GDG" → "GDG Chuka" not "GDG Chuka murders"),
+    and it is not a list of meanings."""
+    t, n = _norm(title), _norm(term)
+    return bool(n) and (t == n or (t.startswith(n) and len(t) - len(n) <= 3)) and "may refer to" not in summary.lower()
+
+
 async def fetch(term: str) -> tuple[str, str] | None:
     """(summary, source URL) from Wikipedia's summary, else DuckDuckGo's abstract; None when neither knows it."""
     try:
@@ -68,7 +79,9 @@ async def fetch(term: str) -> tuple[str, str] | None:
                     d = page.json()
                     extract = str(d.get("extract") or "").strip()
                     url = str(((d.get("content_urls") or {}).get("desktop") or {}).get("page") or "")
-                    if extract:
+                    # Only a page about this name (first run, 2026-11-03: "Church" → a disambiguation page, "Daniel's
+                    # family" → "Daniels family murders").
+                    if extract and d.get("type") != "disambiguation" and about(term, str(d.get("title") or titles[0]), extract):
                         return extract[:600], url[:300]
             r = await client.get("https://api.duckduckgo.com/", params={"q": term, "format": "json", "no_html": 1})
             if r.status_code == 200:
@@ -121,8 +134,27 @@ async def known_lines(session: AsyncSession, user_id: str, text: str, *, now: da
     return [
         f"{r.term}: {r.summary.split(chr(10))[0][:240]}"
         for r in rows
-        if _aware(r.expires_at) > moment and re.search(rf"\b{re.escape(r.term.lower())}\b", low)
+        if _aware(r.expires_at) > moment
+        and organisation(r.term)
+        and _source_about(r)
+        and re.search(rf"\b{re.escape(r.term.lower())}\b", low)
     ][:5]
+
+
+_ORG = re.compile(r"\b(rotaract|rotary|aiesec|gdg|club|society|fellowship|association|union|ministry|chapter|foundation|org)\b", re.I)
+_PERSONAL = re.compile(r"'s\b|\b(family|fam|friends|squad|boys|girls|residents|mum|dad|bro|sis)\b", re.I)
+
+
+def organisation(name: str) -> bool:
+    """An organisation's name, as the phone sends them (ai/TermBook.organisation): never a family, a person or a word."""
+    return not _PERSONAL.search(name) and bool(_ORG.search(name) or re.match(r"[A-Z]{3,6}\b", name))
+
+
+def _source_about(r: TermKnowledge) -> bool:
+    """A Wikipedia page kept before [about] was checked at lookup: its own title must still be the term."""
+    if "wikipedia.org/wiki/" not in r.source:
+        return True
+    return about(r.term, r.source.rsplit("/", 1)[-1].replace("_", " "), r.summary)
 
 
 def _aware(t: datetime) -> datetime:

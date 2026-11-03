@@ -73,3 +73,30 @@ def test_the_endpoint_needs_his_token_and_returns_the_terms(client: TestClient, 
     got = client.post("/knowledge/terms", headers=headers, json={"terms": ["Rotaract", "+254 743 125012"]}).json()
     assert [g["term"] for g in got] == ["Rotaract"]
     assert got[0]["source"] == ROTARACT[1]
+
+
+def test_a_page_counts_only_when_it_is_about_that_name() -> None:
+    # The first run on his phone (2026-11-03).
+    assert knowledge_terms.about("Rotaract", "Rotaract", "Rotaract originally began as a Rotary International youth program in 1968.")
+    assert not knowledge_terms.about("Church", "Church", "Church may refer to:")
+    assert not knowledge_terms.about("Daniel's family", "Daniels family murders", "The Daniels family murders occurred on December 4.")
+    assert knowledge_terms.organisation("GDG Chuka") and knowledge_terms.organisation("Rotaract")
+    assert not knowledge_terms.organisation("Friends") and not knowledge_terms.organisation("Daniel's family")
+
+
+@pytest.mark.asyncio
+async def test_rows_kept_before_the_check_are_never_said(db_session: AsyncSession) -> None:
+    now = datetime(2026, 11, 3, 12, tzinfo=UTC)
+    bad = {
+        "Friends": ("Friends is an American television sitcom.", "https://en.wikipedia.org/wiki/Friends"),
+        "Daniel's family": ("The Daniels family murders occurred on December 4.", "https://en.wikipedia.org/wiki/Daniels_family_murders"),
+        "Church": ("Church may refer to:", "https://en.wikipedia.org/wiki/Church"),
+        "Rotaract": ROTARACT,
+    }
+
+    async def web(term: str) -> tuple[str, str] | None:
+        return bad[term]
+
+    await lookup(db_session, "u1", list(bad), now=now, get=web)
+    lines = await known_lines(db_session, "u1", "Friends, Daniel's family and Church, then Rotaract", now=now)
+    assert lines == ["Rotaract: " + ROTARACT[0]]
