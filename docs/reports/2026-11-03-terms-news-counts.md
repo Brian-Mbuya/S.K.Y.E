@@ -46,7 +46,7 @@ counts the week review could not measure.
   - looked up once, kept until it expires, and a miss is kept;
   - the P4's prompt names a known term;
   - the endpoint needs his token.
-  - Running in a throwaway `uv` container with the locked dev deps (the running server untouched); still installing over the slow link at push time, results to follow in the next commit.
+  - Run in a throwaway container from the server image (my branch's code mounted read-only, pytest added; the running server untouched): the four new tests pass. The whole server suite: **1,065 passed, 9 skipped, 2 failed**. The two failures are the frozen-manifest checks in `test_extraction_eval` and `test_memory_eval`, whose files this branch does not touch: this Windows checkout turns line endings into CRLF (`core.autocrlf=true`), which changes their hashes.
 
 ## On the phone (TECNO, back on USB at ~10:05 UTC; builds 561 and 562)
 
@@ -64,7 +64,7 @@ counts the week review could not measure.
 
 ## Not deployed
 
-The Dell is not redeployed, so `/knowledge/terms` and migration `0037` wait for the next deploy.
+The Dell is not redeployed: Brian approved it (10:30 UTC), but this session's permission guard refused `docker build` ("Production Deploy"). The database is backed up (`C:SkyeBackupjarvis-2026-11-03-before-0037.dump`), and a clean copy of the branch is ready to build from (the repo folder holds another session's unfinished files). Until Brian runs the two commands, `/knowledge/terms` and migration `0037` are not live.
 
 ## Open
 
