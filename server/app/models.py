@@ -1730,3 +1730,24 @@ class JobSideEffect(Base):
     # The tool's own output, replayed verbatim on a repeat rather than re-run.
     result: Mapped[Any] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TermKnowledge(Base):
+    """What a word in his world means, looked up when Skye meets it (2026-11-03, Brian: "does the ai even know what
+    rotaract is, does she even research stuff from the internet she doesn't know or are you still spoon feeding her?").
+
+    World knowledge, not knowledge about him: the term alone ("Rotaract", "AIESEC") went to the web, never the message
+    it came in. ``source`` is where the summary came from (a Wikipedia or DuckDuckGo URL); past ``expires_at`` it is
+    looked up again. ``summary`` is empty when nothing was found, so a dead end is not asked again every day.
+    """
+
+    __tablename__ = "term_knowledge"
+    __table_args__ = (UniqueConstraint("user_id", "term", name="uq_term_knowledge_term"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    term: Mapped[str] = mapped_column(String(60))
+    summary: Mapped[str] = mapped_column(String(600), default="")
+    source: Mapped[str] = mapped_column(String(300), default="")
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

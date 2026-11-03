@@ -808,7 +808,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 readLine = readLine(ctx),
                 money = ctx.money,
                 moneyInsight = insight,
-                news = runCatching { com.jarvis.app.ai.NewsBrief.today(container.appContext, now.toLocalDate())?.lines.orEmpty() }.getOrDefault(emptyList()),
+                news = runCatching { com.jarvis.app.ai.NewsBrief.today(container.appContext, now.toLocalDate())?.let { b -> b.lines + listOfNotNull(b.fact?.let { com.jarvis.app.ai.NewsBrief.Line("Did you know? $it", "Wikipedia, on this day") }) }.orEmpty() }.getOrDefault(emptyList()),
                 recs = runCatching { com.jarvis.app.brain.Recommendations.place(com.jarvis.app.brain.Recommendations.of(ctx.interventions, insight, now.toInstant().toEpochMilli()), com.jarvis.app.brain.RecFeedback.hidden(container.appContext, now.toInstant().toEpochMilli()), now.toInstant().toEpochMilli()) }.getOrNull(),
                 moneyDayLine = ctx.money?.let { InterventionEngine.budgetLine("day", it.today) } ?: "",
                 moneyWeekLine = ctx.money?.let { InterventionEngine.budgetLine("week", it.week) } ?: "",

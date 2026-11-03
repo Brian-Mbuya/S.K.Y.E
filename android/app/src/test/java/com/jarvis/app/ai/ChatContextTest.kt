@@ -13,6 +13,12 @@ class ChatContextTest {
     private val at = ZonedDateTime.of(2026, 10, 30, 16, 20, 0, 0, zone).toInstant().toEpochMilli()
 
     @Test
+    fun `only names go for lookup - his blocks, groups he hears from often, never the class group or a number`() {
+        val groups = List(5) { "Rotaract" } + List(4) { "GDG Chuka" } + listOf("Gamenights") + List(3) { "EB1/CS/23" } + List(3) { "+254 743 125012" }
+        assertEquals(listOf("Rotaract", "Church", "GDG Chuka"), TermBook.terms(listOf("Rotaract", "Church"), groups))
+    }
+
+    @Test
     fun `the chat is named by its kind`() {
         assertEquals("his class group, where classes are announced", ChatContext.kindOf("EB1/CS/23", true))
         assertEquals("a club or fellowship group", ChatContext.kindOf("Chuka Love Fellowship🎀😻", true))
