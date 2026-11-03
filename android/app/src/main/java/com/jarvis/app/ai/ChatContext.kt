@@ -33,6 +33,8 @@ object ChatContext {
         val units: List<String> = emptyList(),
         val classesToday: List<String> = emptyList(),
         val openTasks: List<String> = emptyList(),
+        /** What the chat's club or group is, looked up on the web by its name ([TermBook]). */
+        val about: String? = null,
         /** "'paste it' → not a task": his own verdicts on lines like this one. */
         val decided: List<String> = emptyList(),
     )
@@ -60,6 +62,7 @@ object ChatContext {
         val head =
             buildString {
                 appendLine("Chat: ${p.chat.take(40)} (${p.kind}).")
+                p.about?.let { appendLine("About it: ${it.take(200)}") }
                 if (p.units.isNotEmpty()) appendLine("Brian's units: ${p.units.take(8).joinToString(", ")}.")
                 if (p.classesToday.isNotEmpty()) appendLine("His classes today: ${p.classesToday.take(4).joinToString(", ")}.")
                 if (p.openTasks.isNotEmpty()) appendLine("His open tasks: ${p.openTasks.take(4).joinToString("; ") { it.take(50) }}.")

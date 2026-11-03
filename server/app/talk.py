@@ -41,6 +41,7 @@ from app.talk_rules import (
     proposal_line,
     without_false_deeds,
 )
+from app.knowledge_terms import known_lines
 from app.world import PRIMER, in_english, swahili_clock, swahili_day, without_when
 
 logger = logging.getLogger(__name__)
@@ -436,16 +437,21 @@ def unsure_terms(question: str, found: str | None) -> list[str]:
 
 
 def render(
-    body: TalkIn, found: str | None, strict: bool = False, papers: str = ""
+    body: TalkIn, found: str | None, strict: bool = False, papers: str = "", terms: list[str] | None = None
 ) -> list[dict[str, str]]:
     facts = body.briefing.strip() or "(the phone sent no facts)"
     system = f"{PERSONA}\n\n{PRIMER}\n\nNOW: {body.now}\n\nFACTS:\n{facts}"
-    if unsure := unsure_terms(body.text, found):
+    # A name a looked-up term explains is not an unknown acronym (AIESEC, GDG).
+    looked = {t.split(":", 1)[0].lower() for t in (terms or [])}
+    if unsure := [u for u in unsure_terms(body.text, found) if u.lower() not in looked]:
         system += (
             f"\n\nNothing you have explains {', '.join(unsure)}. Do not expand or define "
             f"them. Say, in these words: \"I'm not certain what {' and '.join(unsure)} stand "
             'for here, sir; your lecture notes would settle it."'
         )
+    if terms:
+        # Names in his world, looked up on the web by the term alone (app/knowledge_terms.py, 2026-11-03).
+        system += "\n\nWHAT THESE NAMES ARE (looked up on the web):\n" + "\n".join(terms)
     if found:
         system += f"\n\nFROM THE WEB:\n{found}"
     if papers:
@@ -489,6 +495,7 @@ async def talk(
     if found and not relevant(found, body.text):
         found = None
     papers = await past_papers(session, user_id, body.text) if studies(body.text) else ""
+    terms = await known_lines(session, user_id, f"{body.text}\n{body.briefing}")
     brain = await build_brain(session, settings)
     said: Said | None = None
     checked = False
@@ -496,7 +503,7 @@ async def talk(
         try:
             async with reflect_live():
                 said, usage, _cost = await brain.reason_structured(
-                    render(body, found, strict, papers), response_model=Said, role=ROLE
+                    render(body, found, strict, papers, terms), response_model=Said, role=ROLE
                 )
             said = said.model_copy(update={"say": mend_days(said.say, body.briefing)})
         except Exception as exc:  # the phone has its own answer; a failure costs nothing

@@ -121,6 +121,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val inClass = surfaces(container, ctx, zoned, nowMs)
         // His repeating reminders and alarms: the next of each armed, here, with the Dell off or on (2026-10-11).
         runCatching { com.jarvis.app.notifications.RepeatBook.arm(container, applicationContext, zoned) }
+        // What the names in his world are, asked of the Dell once a day by the term alone (2026-11-03).
+        runCatching { com.jarvis.app.ai.TermBook.refresh(applicationContext as com.jarvis.app.JarvisApp, nowMs) }
         val policy = policy(container, ctx, zoned, nowMs)
         val (decision, heldNudge) = nudge(container, ctx, situation, policy, nowMs)
         val spoke = interventions(container, ctx, zoned, nowMs, policy, inClass, sensed.previousPlace)
@@ -134,6 +136,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         container.ticks.value = nowMs
         Log.i(TAG, "tick done: ${decision.action} · ${ctx.state} · ${ctx.interventions.joinToString { "${it.type}:${it.status}" }.ifBlank { "no interventions" }}")
         tellDell(container, ctx, nowMs, policy.episodes)
+        runCatching { sendDayCounts(container, zoned, now, nowMs) }
         // Skye's own workload for the phone's state (PerfMode, 2026-10-28): hot, low on battery or in his hands, the
         // optional work below waits for a later tick. Alarms, reminders, his writes and the self-check above never wait.
         val mode = perfMode(ctx)
@@ -964,6 +967,24 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             )
         val snapshot = JsonObject(ctx.toJson() + ("debug" to debug))
         runCatching { api.putPhoneState(auth, snapshot) }.onSuccess { store.setBrainUploadAt(nowMs) }
+    }
+
+    /** Yesterday's counts for the Dell, once ([com.jarvis.app.brain.DayCounts], 2026-11-03): numbers only, through the outbox. */
+    private suspend fun sendDayCounts(container: AppContainer, zoned: ZonedDateTime, now: Instant, nowMs: Long) {
+        val day = com.jarvis.app.brain.DayCounts.due(applicationContext, zoned) ?: return
+        val db = container.database
+        val since = day.atStartOfDay(zoned.zone).toInstant().toEpochMilli()
+        val types = listOf(EventType.INTERVENTION_SHOWN, EventType.SUGGESTION_DECIDED, EventType.BLOCK_JUDGED, EventType.CHORE_DONE, EventType.RHYTHM_ADJUST, EventType.REMINDER_SHOWN)
+        val events = types.flatMap { runCatching { db.eventDao().ofType(it, since) }.getOrDefault(emptyList()) }
+        val week = com.jarvis.app.brain.Announced.load(db, day, nowMs)
+        val accepted = runCatching { db.scheduleChangeDao().accepted(day.toString()) }.getOrDefault(emptyList())
+        val classes =
+            ScheduleEngine.today(com.jarvis.app.brain.ClassChanges.apply(week, day, accepted), day.atTime(12, 0).atZone(zoned.zone))
+                .map { it.start.toInstant().toEpochMilli() to it.end.toInstant().toEpochMilli() }
+        val counts = com.jarvis.app.brain.DayCounts.count(events, day, zoned.zone, classes)
+        val features = JsonObject(com.jarvis.app.brain.DayCounts.features(day, counts).mapValues { (_, v) -> if (v is Number) JsonPrimitive(v) else JsonPrimitive(v.toString()) })
+        queue(container, "device", "day_counts", features, now)
+        com.jarvis.app.brain.DayCounts.sent(applicationContext, day)
     }
 
     /** A class within ninety minutes, or in progress: worth a fresh fix. */

@@ -70,7 +70,7 @@ object NewsBrief {
     data class Line(val title: String, val source: String = "", val at: Long = 0L, val topic: String? = null, val mentions: Int = 0)
 
     @Serializable
-    data class Brief(val date: String, val at: Long, val lines: List<Line>)
+    data class Brief(val date: String, val at: Long, val lines: List<Line>, val fact: String? = null)
 
     /**
      * The brief: for each of his topics (up to three), its freshest headline that is about it; then Kenya's top stories,
@@ -117,7 +117,9 @@ object NewsBrief {
         val ranked = Interests.rank(found.associate { it.first.name to it.second }, Interests.read(context), nowMs).filterNot { it.quiet }.map { it.name }
         val ordered = ranked.mapNotNull { n -> TOPICS.firstOrNull { it.name == n }?.let { t -> t to (found.firstOrNull { it.first.name == n }?.second ?: 0) } }
         val byTopic = ordered.take(MAX_TOPICS).map { (t, n) -> Triple(t, n, NewsBook.items(context, t.query, nowMs)?.first.orEmpty()) }
-        val brief = compose(top, byTopic, nowMs, now.toLocalDate())
+        // One fact a day, his topics first (2026-11-03): only the date leaves the phone.
+        val fact = runCatching { BrainTools.getText(DidYouKnow.url(now.toLocalDate())) }.getOrNull()?.let { runCatching { DidYouKnow.pick(it, ordered.map { o -> o.first }.ifEmpty { TOPICS }) }.getOrNull() }
+        val brief = compose(top, byTopic, nowMs, now.toLocalDate()).copy(fact = fact)
         if (brief.lines.isEmpty()) return
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("brief", json.encodeToString(Brief.serializer(), brief)).apply()
         Interests.shown(context, brief.lines.mapNotNull { it.topic }.distinct())
@@ -146,6 +148,6 @@ object NewsBrief {
                 val tail = listOfNotNull(l.source.takeIf { it.isNotBlank() }, l.at.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(zone).format(DAY) }).joinToString(", ")
                 "• ${l.title}" + (if (tail.isNotBlank()) " ($tail)" else "") + (l.topic?.let { " — $it, in your chats" } ?: "")
             }
-        return (if (heading) "This morning's news for you:\n" else "") + lines.joinToString("\n")
+        return (if (heading) "This morning's news for you:\n" else "") + lines.joinToString("\n") + (brief.fact?.let { "\n\nDid you know? $it" } ?: "")
     }
 }

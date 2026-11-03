@@ -554,3 +554,11 @@ data class PlanIn(val chat: String, val lines: List<PlanLine>, val now: String)
 /** The model's reading (`read`) and, when Python vouched for it, the plan; the phone checks again either way. */
 @Serializable
 data class PlanResult(val plan: kotlinx.serialization.json.JsonObject? = null, val read: kotlinx.serialization.json.JsonObject? = null, val why: String? = null)
+
+/** Names in his world for the Dell to look up on the web, the term alone (2026-11-03, POST /knowledge/terms). */
+@Serializable
+data class TermsIn(val terms: List<String>)
+
+/** What a name is, with where it was read and until when it holds; an empty summary is "nothing found". */
+@Serializable
+data class TermOut(val term: String, val summary: String = "", val source: String = "", @SerialName("expires_at") val expiresAt: String = "")

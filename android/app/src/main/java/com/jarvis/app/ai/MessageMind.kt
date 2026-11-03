@@ -169,6 +169,7 @@ object MessageMind {
             classesToday = classes,
             openTasks = tasks,
             decided = decided,
+            about = TermBook.about(app, m.convoTitle),
         )
     }
 
