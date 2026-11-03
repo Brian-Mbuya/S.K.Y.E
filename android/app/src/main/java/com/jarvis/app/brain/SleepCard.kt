@@ -43,7 +43,7 @@ object SleepCard {
         val today = now.toLocalDate()
         val night = nights.lastOrNull { it.date == today }
         val older = nights.lastOrNull { it.date.isBefore(today) }
-        fun named(n: SleepNight) = "${n.date.minusDays(1).dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)} night: asleep ${n.bed.format(CLOCK)} → up ${n.wake.format(CLOCK)}, ${hm(n.minutes)}"
+        fun named(n: SleepNight) = "${n.date.minusDays(1).dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)} night: asleep ${n.bed.format(CLOCK)}, up ${n.wake.format(CLOCK)}, ${hm(n.minutes)}"
         if (night == null) {
             val t = now.toLocalTime()
             // Small hours, up, and nothing read for tonight: he has not slept yet.

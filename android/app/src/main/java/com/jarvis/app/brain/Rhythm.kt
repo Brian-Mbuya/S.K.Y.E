@@ -169,7 +169,9 @@ object RhythmAnalytics {
         if (bedtime != null && observedSleep != null) {
             if (Math.abs(minutesBetween(bedtime, observedSleep)) >= BEDTIME_DRIFT_MINUTES) {
                 val to = round5(observedSleep)
-                if (to != bedtime) {
+                // Never "match the plan" to a late night (2026-11-03, Brian: "shouldn't I be recommended to sleep early"):
+                // a bedtime past half an hour after the healthy one is coached ([Coach]), never adopted as the target.
+                if (to != bedtime && SleepCard.lateBy(to) <= 30) {
                     out += Proposal(
                         "bedtime", to.toString(),
                         "Your nights end nearer $to",

@@ -151,12 +151,48 @@ object RoutineForm {
         }
 
     /** "Sat 9am-1pm, Sun 10-12" — the gym's hours on the days they differ. */
-    fun parseGymOpen(text: String): Map<DayOfWeek, Pair<LocalTime, LocalTime>> =
-        text.split(',', '\n').mapNotNull { raw ->
-            val part = raw.trim()
-            val day = DAYS[part.lowercase(Locale.ROOT).take(3)] ?: return@mapNotNull null
-            span(part.drop(3))?.let { day to it }
-        }.toMap()
+    /**
+     * His gym's hours (2026-11-03: "gym closes at 7pm" was dropped, only "Sat 9am-1pm" was understood, and he was sent to the
+     * gym at 20:00). Reads "Sat 9am-1pm", "Mon-Fri 6am-7pm", "weekdays 6-19", "daily 6am-7pm", a bare "6am-7pm" (every day),
+     * and "closes 7pm" / "opens 6am, closes 7pm". A named day beats a general line, wherever it is written.
+     */
+    fun parseGymOpen(text: String): Map<DayOfWeek, Pair<LocalTime, LocalTime>> {
+        val general = mutableMapOf<DayOfWeek, Pair<LocalTime, LocalTime>>()
+        val named = mutableMapOf<DayOfWeek, Pair<LocalTime, LocalTime>>()
+        for (raw in text.split('\n', ';').flatMap { line -> if (SPAN.findAll(line).count() > 1) line.split(',') else listOf(line) }) {
+            val part = raw.trim().lowercase(Locale.ROOT)
+            if (part.isEmpty()) continue
+            val window = span(part) ?: closesAt(part) ?: continue
+            val days = daysIn(part)
+            if (days == null) DayOfWeek.entries.forEach { general[it] = window } else days.forEach { named[it] = window }
+        }
+        return general + named
+    }
+
+    private val CLOSES = Regex("""\b(?:clos\w*|shuts?|till|until)\s*(?:at\s*)?(\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?)""")
+    private val OPENS = Regex("""\bopens?\s*(?:at|from)?\s*(\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?)""")
+
+    /** "closes 7pm" (open from 05:00), "opens 6am closes 7pm". A bare hour before 12 that closes is read as the evening. */
+    private fun closesAt(part: String): Pair<LocalTime, LocalTime>? {
+        val shut = CLOSES.find(part)?.groupValues?.get(1)?.trim()?.let { c -> clock(c)?.let { t -> if (!c.contains(Regex("am|pm")) && t.hour in 1..11) t.plusHours(12) else t } } ?: return null
+        val open = OPENS.find(part)?.groupValues?.get(1)?.trim()?.let { clock(it) } ?: LocalTime.of(5, 0)
+        return (open to shut).takeIf { open.isBefore(shut) }
+    }
+
+    /** The days a line names: one, a range ("mon-fri"), "weekdays", "weekends", "daily"; null when it names none. */
+    private fun daysIn(part: String): Set<DayOfWeek>? {
+        // "Daily" is the general line: a named day still beats it.
+        if (Regex("""\b(daily|every\s*day|everyday|all\s+days)\b""").containsMatchIn(part)) return null
+        if (Regex("""\bweekdays?\b""").containsMatchIn(part)) return (1..5).map { DayOfWeek.of(it) }.toSet()
+        if (Regex("""\bweekends?\b""").containsMatchIn(part)) return setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
+        Regex("""\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*\s*(?:-|–|to)\s*(mon|tue|wed|thu|fri|sat|sun)[a-z]*\b""").find(part)?.let { m ->
+            val a = DAYS.getValue(m.groupValues[1]).value
+            val b = DAYS.getValue(m.groupValues[2]).value
+            return (if (a <= b) (a..b) else (a..7) + (1..b)).map { DayOfWeek.of(it) }.toSet()
+        }
+        val one = Regex("""\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*\b""").findAll(part).mapNotNull { DAYS[it.groupValues[1]] }.toSet()
+        return one.ifEmpty { null }
+    }
 
     fun formatGymOpen(routine: Routine): String =
         routine.gymOpen.entries.sortedBy { it.key.value }.joinToString(", ") { (d, w) -> "${d.name.take(3).lowercase().replaceFirstChar { it.uppercase() }} ${w.first}-${w.second}" }

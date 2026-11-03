@@ -230,6 +230,18 @@ class SimReceiver : BroadcastReceiver() {
                         app.getSharedPreferences("jarvis_task_ages", android.content.Context.MODE_PRIVATE).edit().putString(id, java.time.LocalDate.now().minusDays(days).toString()).commit()
                         Log.i(TAG, "task “$title”, open $days days")
                     }
+                    "geo" -> {
+                        // What the phone's geocoder and OpenStreetMap say at a point (--es lat --es lon), else at the last fix.
+                        val fix = com.jarvis.app.sensors.Sensors.lastLocation(app)
+                        val lat = intent.getStringExtra("lat")?.toDoubleOrNull() ?: fix?.lat ?: return@launch
+                        val lon = intent.getStringExtra("lon")?.toDoubleOrNull() ?: fix?.lon ?: return@launch
+                        val g = com.jarvis.app.places.PlaceNamer.lookUp(app, lat, lon)
+                        Log.i(TAG, "geo %.5f,%.5f geocoder: feature=${g?.feature} premises=${g?.premises} street=${g?.thoroughfare} sub=${g?.subLocality} town=${g?.locality} lines=${g?.lines}".format(lat, lon))
+                        val guess = g?.let { com.jarvis.app.brain.PlaceKinds.classify(it) }
+                        val pois = com.jarvis.app.places.NearbyPlaces.around(app, lat, lon)
+                        Log.i(TAG, "geo osm: " + pois.take(8).joinToString(" · ") { "${it.name} (${it.kind}, ${it.metres} m)" }.ifBlank { "nothing named within ${com.jarvis.app.places.NearbyPlaces.RADIUS_M} m" })
+                        Log.i(TAG, "geo said before: ${guess?.label} (sure ${guess?.confident}) · now: ${guess?.let { com.jarvis.app.brain.PlaceKinds.withNearby(it, pois) }}")
+                    }
                     "coach" -> {
                         // What the coach says now, and the Body page's sleep card.
                         val ctx = app.container.context.build()

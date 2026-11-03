@@ -104,7 +104,9 @@ object PlaceNamer {
     /** What the map calls where he stands now — for "name this place" and "where are you?". */
     suspend fun here(context: Context, fix: Sensors.Fix?): PlaceKinds.Guess? {
         if (!enabled(context) || fix == null) return null
-        return lookUp(context, fix.lat, fix.lon)?.let { PlaceKinds.classify(it) }
+        val g = lookUp(context, fix.lat, fix.lon) ?: return null
+        val guess = PlaceKinds.classify(g)
+        return if (guess.confident) guess else PlaceKinds.withNearby(guess, NearbyPlaces.around(context, fix.lat, fix.lon))
     }
 
     /** The last looked-up name for where he is while no place of his holds him, for the screen. */
@@ -126,7 +128,7 @@ object PlaceNamer {
         p.edit().putString("anchor", encodeAnchor(anchor)).apply()
         if (!PlaceKinds.dwelt(anchor)) return null
         val g = lookUp(context, anchor.lat, anchor.lon) ?: return null
-        val guess = PlaceKinds.classify(g)
+        val guess = PlaceKinds.classify(g).let { if (it.confident) it else PlaceKinds.withNearby(it, NearbyPlaces.around(context, anchor.lat, anchor.lon)) }
         p.edit().putString("anchor", encodeAnchor(anchor.copy(done = true))).putString("here_label", guess.label).apply()
         if (!guess.confident) {
             // A street the map cannot name, held through the night, with no home of his yet: where he sleeps is home

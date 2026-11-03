@@ -51,11 +51,18 @@ class RhythmTest {
     }
 
     @Test
-    fun `staying up past midnight proposes a later bedtime, wrapping the clock`() {
+    fun `staying up past midnight is never adopted as the bedtime - it is coached instead`() {
+        // 2026-11-03, Brian: "shouldn't I be recommended to sleep early". His stored bedtime had drifted to 02:30 this way.
         val routine = Routine(enabled = true, wakeTarget = LocalTime.of(6, 30), bedtimeLatest = LocalTime.of(23, 0))
         val p = RhythmAnalytics.proposals(routine, week(LocalTime.of(6, 30), LocalTime.of(0, 20)), now)
-        val bed = p.single { it.setting == "bedtime" }
-        assertEquals("00:20", bed.value)
+        assertTrue(p.toString(), p.none { it.setting == "bedtime" })
+    }
+
+    @Test
+    fun `sleeping earlier than the target still proposes it, wrapping the clock`() {
+        val routine = Routine(enabled = true, wakeTarget = LocalTime.of(6, 30), bedtimeLatest = LocalTime.of(0, 30))
+        val p = RhythmAnalytics.proposals(routine, week(LocalTime.of(6, 30), LocalTime.of(22, 40)), now)
+        assertEquals("22:40", p.single { it.setting == "bedtime" }.value)
     }
 
     @Test

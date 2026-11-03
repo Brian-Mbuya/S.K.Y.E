@@ -45,7 +45,10 @@ class TrustTest {
         val card = InterventionEngine.forApplied(row(9, "Silvia", ScheduleChangeRow.ACCEPTED), now, 4 to 0)
         assertNotNull(card)
         assertTrue(card!!.title, card.title.startsWith("Applied: "))
-        assertTrue(card.body.contains("Silvia has been right 4 times"))
+        // In the class group the group's word is the reason (2026-11-03); elsewhere, the person's record.
+        assertTrue(card.body, card.body.contains("the class group said it"))
+        val elsewhere = InterventionEngine.forApplied(row(9, "Silvia", ScheduleChangeRow.ACCEPTED).copy(source = "COSC 451 GROUP · Silvia"), now, 4 to 0)!!
+        assertTrue(elsewhere.body, elsewhere.body.contains("Silvia has been right 4 times"))
         assertEquals(listOf(InterventionAction.UNDO, InterventionAction.KEEP), card.actions)
         assertNull(InterventionEngine.forApplied(row(9, "Silvia", ScheduleChangeRow.ACCEPTED), monday.plusDays(1).atTime(9, 0).atZone(zone), 4 to 0))
     }

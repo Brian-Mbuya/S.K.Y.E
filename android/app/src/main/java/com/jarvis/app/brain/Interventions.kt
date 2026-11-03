@@ -529,14 +529,17 @@ object InterventionEngine {
             level = 1,
             urgency = if (today) Urgency.NORMAL else Urgency.LOW,
             title = "Applied: " + change.headline(now.toLocalDate()).removeSuffix("?"),
-            body = "From ${row.source}: \u201c${row.excerpt}\u201d — ${Consequence.who(row.source)} has " + (if (record.first >= Trust.MIN_ACCEPTED) "been right ${record.first} times" else "always been right") + ", so I put it in your day. Undo if not.",
+            body = "From ${row.source}: \u201c${row.excerpt}\u201d — " +
+                // The class group is where his classes are decided (2026-11-03): said so, not a record its poster may not have.
+                (if (Announced.isClassGroup(row.source)) "the class group said it" else "${Consequence.who(row.source)} has " + (if (record.first >= Trust.MIN_ACCEPTED) "been right ${record.first} times" else "always been right")) +
+                ", so I put it in your day. Undo if not.",
             startsAt = change.time?.let { change.date.atTime(it).atZone(now.zone) },
             leaveAt = null,
             destination = row.venue,
             currentPlace = null,
             actions = listOf(InterventionAction.UNDO, InterventionAction.KEEP),
             outcome = null,
-            why = listOf("applied without asking: ${record.first} of their words accepted, none ignored"),
+            why = listOf(if (Announced.isClassGroup(row.source)) "applied without asking: the class group's word on his classes" else "applied without asking: ${record.first} of their words accepted, none ignored"),
         )
     }
 

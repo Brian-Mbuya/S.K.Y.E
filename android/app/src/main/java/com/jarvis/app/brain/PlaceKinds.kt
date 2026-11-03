@@ -56,6 +56,33 @@ object PlaceKinds {
             Regex("""\b(cbd|town centre|town center|plaza|arcade|bank)\b""") to "TOWN",
         )
 
+    /**
+     * The geocoder's guess, unless it named nothing (a street, the town: "Chuka", 2026-11-03): then the nearest named place
+     * on OpenStreetMap, if he is within [near] metres of it, else "near" the closest one, still a question.
+     */
+    fun withNearby(guess: Guess, pois: List<com.jarvis.app.places.NearbyPlaces.Poi>, near: Int = 60): Guess {
+        if (guess.confident || pois.isEmpty()) return guess
+        val p = pois.first()
+        val kind = kindOfName("${p.name} ${osmKind(p.kind)}")
+        return if (p.metres <= near) Guess(p.name.take(40), kind, confident = true) else Guess("near ${p.name}".take(40), null, confident = false)
+    }
+
+    /** OSM's tag value said in the words [KINDS] knows ("place_of_worship" → "church", "fitness_centre" → "gym"). */
+    private fun osmKind(k: String?): String =
+        when (k) {
+            "place_of_worship" -> "church"
+            "fitness_centre", "sports_centre" -> "gym"
+            "university", "college", "school" -> "campus"
+            "restaurant", "cafe", "fast_food", "food_court" -> "restaurant"
+            "dormitory", "hostel" -> "hostel"
+            "hospital", "clinic", "pharmacy", "doctors" -> "clinic"
+            "library" -> "library"
+            "marketplace", "supermarket" -> "market"
+            "bus_station" -> "bus station"
+            null -> ""
+            else -> k.replace('_', ' ')
+        }
+
     /** The kind a name says ("PCEA_CHUKA_PARISH" → CHURCH), or null when it says none. */
     fun kindOfName(name: String): String? {
         val words = name.replace('_', ' ').lowercase(Locale.ROOT)

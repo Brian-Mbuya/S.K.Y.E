@@ -496,7 +496,9 @@ object MessageIntake {
     }
 
     /** A task, unless one with the same words is already open. True when it was added. */
-    private suspend fun addTaskOnce(app: JarvisApp, title: String, detail: String, what: String): Boolean {
+    private suspend fun addTaskOnce(app: JarvisApp, said: String, detail: String, what: String): Boolean {
+        // A name, never a number or a link from the message (2026-11-03).
+        val title = TaskTitles.clean(said)
         val db = app.container.database
         val pending = runCatching { db.taskDao().pending().map { it.title } }.getOrDefault(emptyList())
         val queued = runCatching { app.container.outbox.queuedTaskTitles() }.getOrDefault(emptyList())

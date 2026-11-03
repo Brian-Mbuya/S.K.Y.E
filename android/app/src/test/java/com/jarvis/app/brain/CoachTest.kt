@@ -61,6 +61,24 @@ class CoachTest {
     }
 
     @Test
+    fun `at 05-00 with no sleep and breakfast at 09-00 - sleep till the plan's wake, and the alarm for it`() {
+        // Brian: "like its 5 and i have breakfast at 9, without any sleep".
+        val plan = listOf(block("sleep", 5, 0, 8).copy(end = at(8, 30)), block("breakfast", 9, 0), block("revision", 10, 0, 12))
+        val i = Coach.Inputs(at(5, 0), emptyList(), awake = true, gymDone = setOf(tuesday.minusDays(1)), gymDays = weekdays, today = plan, stepsYesterday = null, carried = emptyList())
+        assertEquals("No sleep yet: sleep now until 08:30, then breakfast at 09:00. From tonight, in bed by 23:00.", Coach.tips(i).first())
+        assertEquals(at(8, 30), Coach.wakeAlarm(i))
+        // Asleep and up again: no alarm to offer.
+        assertEquals(null, Coach.wakeAlarm(i.copy(nights = listOf(lateNight), now = at(9, 0))))
+    }
+
+    @Test
+    fun `Rotaract tonight is said once, with its time`() {
+        val plan = today + RoutineItem("weekly:Rotaract", "Rotaract", at(19, 0), at(21, 0), null)
+        val tips = Coach.tips(inputs(gymDone = setOf(tuesday.minusDays(1)), steps = 9_000, carried = emptyList()).copy(today = plan, nights = listOf(SleepNight(tuesday, LocalTime.of(22, 50), LocalTime.of(7, 0), 490))))
+        assertEquals(listOf("Rotaract at 19:00 tonight: go, time with people is part of a good week."), tips)
+    }
+
+    @Test
     fun `after a late night, food is said at the plan's times`() {
         val tips = Coach.tips(inputs(gymDone = setOf(tuesday.minusDays(1)), steps = 9_000, carried = emptyList()))
         assertTrue(tips.toString(), tips.any { it == "Eat properly: breakfast at 09:15 and supper at 19:00, a real meal, not snacks." })

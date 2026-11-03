@@ -778,14 +778,14 @@ object RoutinePlanner {
         val end = after.plusMinutes(minutes.toLong())
         val nextClass = busy.getOrNull(1)
 
-        return if (
-            (nextClass == null || nextClass.start >= end.plusMinutes(30)) &&
-            end <= closes
-        ) {
-            after to end
-        } else {
-            null
-        }
+        if ((nextClass == null || nextClass.start >= end.plusMinutes(30)) && end <= closes) return after to end
+        // Right after the first class is taken (2026-11-03: a class announced over the gym's slot took the gym off the day):
+        // the first free hour after any class, half an hour clear of the next, by the gym's closing or 20:00.
+        val latest = open?.second ?: LocalTime.of(20, 0)
+        return busy.asSequence()
+            .map { maxOf(it.end.plusMinutes(15), open?.first ?: LocalTime.MIN) }
+            .map { s -> s to s.plusMinutes(minutes.toLong()) }
+            .firstOrNull { (s, e) -> e <= latest && busy.none { c -> c.start < e.plusMinutes(30) && c.end > s } }
     }
 
     fun revisionWindow(

@@ -111,7 +111,11 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val ahead = predictions(now, nowMs, sig, com, inputs, cls, said)
         currentCoroutineContext().ensureActive()
         return assemble(now, nowMs, sig, com, inputs, day, money, cls, said, read, ahead, situation).let { ctx ->
-            ctx.copy(coach = runCatching { Coach.tips(coachInputs(ctx, inputs, com, nowMs)) }.getOrDefault(emptyList()))
+            val coached = runCatching { coachInputs(ctx, inputs, com, nowMs) }.getOrNull()
+            ctx.copy(
+                coach = coached?.let { runCatching { Coach.tips(it) }.getOrNull() }.orEmpty(),
+                coachWake = coached?.let { runCatching { Coach.wakeAlarm(it) }.getOrNull() },
+            )
         }
     }
 
@@ -195,7 +199,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val reminders = need("reminders", DataRead.of { db.reminderDao().upcoming(nowMs) }).distinctBy { it.title to it.fireAt }
         // A task he skipped with a reason stays skipped even after the Dell's list comes back.
         val skippedTasks = runCatching { db.eventDao().ofType(EventType.TASK_SKIPPED, nowMs - 7L * 86_400_000L) }.getOrDefault(emptyList()).mapNotNull { it.refId }.toSet()
-        val tasks = need("tasks", DataRead.of { db.taskDao().pending() }).filterNot { it.id in skippedTasks }
+        val tasks = need("tasks", DataRead.of { db.taskDao().pending() }).filterNot { it.id in skippedTasks }.map { it.copy(title = TaskTitles.shown(it.title)) }
         val changes = need("class changes", DataRead.of { db.scheduleChangeDao().accepted(today.toString()) })
         val pastChanges = runCatching { db.scheduleChangeDao().accepted(today.minusDays(21).toString()) }.getOrDefault(changes)
         // One card per event, however many names and groups it came under (2026-10-01: seven cards for two talks).
