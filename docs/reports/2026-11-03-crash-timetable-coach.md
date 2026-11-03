@@ -91,8 +91,14 @@ move more after a day under 5,000 steps, and meals at the plan's times after a l
 
 ## Tests
 
-PHONE_RESULTS
+- JVM: full debug suite 1,035 tests; the failures found on the way (fixtures that assumed a fixed timetable, TrustTest wording, a Robolectric config) were fixed and rerun green. MigrationTest fails only on the release variant (schema assets are wired to debug), passes on debug.
+- Phone, real app (0.2.local.560 then 561): no crash over 6 restart cycles, nothing new in the crash log; TODAY and WEEK without the unannounced COSC 472 07:00 and the Wednesday classes; BODY "TONIGHT · Still up at 04:53 · 5h54 past 23:00"; HOME with the greeting, the coach line and "Edit video for publicity" without the number (shots in B:Skyeshots-2026-11-03).
+- Phone, debug copy with fake data: "Cosc 472 today 2pm in LT 5" from EB1/CS/23 applied at once and became the 14:00 class; a class announced on the gym slot took the gym off it; the fellowship meeting kept its name after "Jose turn off pls"; Gemma read "Jose turn off pls" as NOISE.
 
 ## Not done / open
 
-OPEN_ITEMS
+- contextSet (before/after with the chat context) is built and installed but not yet run on the phone: no numbers yet.
+- Not deployed to the Dell (on purpose): the P4 teacher does not get the context pack yet; no knowledge lookup for unknown terms (Rotaract); news fact/tip and the personalization numbers; the daily counts to the Dell.
+- The stored task name on the Dell still has the number (the phone shows it clean); a shell write to the Dell was refused, so rename it once in the task sheet.
+- His stored bedtime target is 02:30: waiting for his yes to set 23:00. His "gym closes 7pm" was never saved: re-enter it in HOW I LIVE.
+- The wake-alarm button and the OSM place names are in 561 but not yet seen on the phone (he was not still up in a planned sleep block at test time; no stay to name).
