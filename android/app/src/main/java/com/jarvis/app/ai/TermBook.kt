@@ -19,20 +19,34 @@ object TermBook {
     private const val TAG = "JarvisTerms"
     private const val PREFS = "jarvis_terms"
     private const val DAY_MS = 24 * 60 * 60_000L
+    private const val RETRY_MS = 60 * 60_000L
 
-    /** The names to ask about: his weekly blocks, and the short names of the groups he heard from most this week. */
+    /**
+     * The names to ask about: his weekly blocks, and the short names of the groups he heard from most this week, when
+     * they name an organisation (2026-11-03, the first run on his phone: "Friends" came back as the sitcom and
+     * "Daniel's family" as a murder case). Only a club, a society, a fellowship, or an acronym-led name ("GDG Chuka",
+     * "AIESEC") goes; never a family's or a person's name, never a plain word.
+     */
     fun terms(weekly: List<String>, groups: List<String>): List<String> =
         (weekly + groups.groupingBy { it }.eachCount().filterValues { it >= 3 }.entries.sortedByDescending { it.value }.map { it.key })
             .map { it.trim() }
-            .filter { it.length in 3..40 && !Announced.isClassGroup(it) && !Regex("""\d{5,}|@""").containsMatchIn(it) }
+            .filter { it.length in 3..40 && !Announced.isClassGroup(it) && !Regex("""\d{5,}|@""").containsMatchIn(it) && organisation(it) }
             .distinctBy { it.lowercase() }
             .take(10)
+
+    private val ORG = Regex("""(?i)\b(rotaract|rotary|aiesec|gdg|club|society|fellowship|association|union|ministry|chapter|foundation|org)\b""")
+    private val PERSONAL = Regex("""(?i)'s\b|\b(family|fam|friends|squad|boys|girls|residents|mum|dad|bro|sis)\b""")
+
+    /** A name that is an organisation, not a family, a person or a word: an org word, or a leading acronym of 3–6 capitals. */
+    fun organisation(name: String): Boolean =
+        !PERSONAL.containsMatchIn(name) && (ORG.containsMatchIn(name) || Regex("""^[A-Z]{3,6}\b""").containsMatchIn(name))
 
     /** Ask the Dell about today's names, once a day; what it knew is kept. Quiet on any failure (an old Dell has no route). */
     suspend fun refresh(app: JarvisApp, nowMs: Long = System.currentTimeMillis()) {
         val p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (nowMs - p.getLong("at", 0L) < DAY_MS) return
-        p.edit().putLong("at", nowMs).apply()
+        // Once a day when it worked; after a failure (the Dell off, or without the route yet) again in an hour, not a day.
+        if (nowMs - p.getLong("ok_at", 0L) < DAY_MS || nowMs - p.getLong("tried_at", 0L) < RETRY_MS) return
+        p.edit().putLong("tried_at", nowMs).apply()
         val c = app.container
         val token = c.settings.token.first().takeIf { it.isNotBlank() } ?: return
         val weekly = runCatching { c.sensors.routine.first().weekly.map { it.name } }.getOrDefault(emptyList())
@@ -43,7 +57,7 @@ object TermBook {
             .onFailure { Log.i(TAG, "terms: ${it.javaClass.simpleName}") }.getOrNull() ?: return
         val all = runCatching { JSONObject(p.getString("known", "{}")!!) }.getOrDefault(JSONObject())
         got.filter { it.summary.isNotBlank() }.forEach { all.put(it.term, JSONObject().put("s", it.summary.take(300)).put("src", it.source)) }
-        p.edit().putString("known", all.toString()).apply()
+        p.edit().putString("known", all.toString()).putLong("ok_at", nowMs).apply()
         Log.i(TAG, "terms: asked ${ask.size}, known ${got.count { it.summary.isNotBlank() }}")
     }
 
