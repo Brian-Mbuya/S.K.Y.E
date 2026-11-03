@@ -65,7 +65,10 @@ object TermBook {
     fun about(context: Context, chat: String): String? {
         val all = runCatching { JSONObject(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("known", "{}")!!) }.getOrNull() ?: return null
         val low = chat.lowercase()
-        return all.keys().asSequence().firstOrNull { Regex("""\b${Regex.escape(it.lowercase())}\b""").containsMatchIn(low) }
+        // Kept before the filters (563's first run): a family's chat or a list of meanings is never said.
+        return all.keys().asSequence()
+            .filter { organisation(it) && !all.getJSONObject(it).optString("s").contains("may refer to", ignoreCase = true) }
+            .firstOrNull { Regex("""\b${Regex.escape(it.lowercase())}\b""").containsMatchIn(low) }
             ?.let { k -> "$k: ${all.getJSONObject(k).optString("s").substringBefore(". ").take(160)}." }
     }
 }
