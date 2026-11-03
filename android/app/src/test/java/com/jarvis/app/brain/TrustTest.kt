@@ -23,11 +23,16 @@ class TrustTest {
 
     @Test
     fun `three words taken and none refused is trust, one undo is not`() {
+        // Outside the class group (a unit's own chat): trust is earned.
+        val elsewhere = change.copy(source = "COSC 451 GROUP · Silvia")
         val taken = (1L..3L).map { row(it, "Silvia", ScheduleChangeRow.ACCEPTED) }
-        assertTrue(Trust.applies(change, Consequence.Outcome.NEW, taken))
-        assertFalse("two is not enough", Trust.applies(change, Consequence.Outcome.NEW, taken.take(2)))
-        assertFalse("an undo costs it", Trust.applies(change, Consequence.Outcome.NEW, taken + row(4, "Silvia", ScheduleChangeRow.IGNORED)))
-        assertFalse("someone else's record is not hers", Trust.applies(change.copy(source = "EB1/CS/23 · Kevin"), Consequence.Outcome.NEW, taken))
+        assertTrue(Trust.applies(elsewhere, Consequence.Outcome.NEW, taken))
+        assertFalse("two is not enough", Trust.applies(elsewhere, Consequence.Outcome.NEW, taken.take(2)))
+        assertFalse("an undo costs it", Trust.applies(elsewhere, Consequence.Outcome.NEW, taken + row(4, "Silvia", ScheduleChangeRow.IGNORED)))
+        assertFalse("someone else's record is not hers", Trust.applies(elsewhere.copy(source = "COSC 451 GROUP · Kevin"), Consequence.Outcome.NEW, taken))
+        // The class group decides his classes now (2026-11-03): applied at once, until he undoes one of that person's.
+        assertTrue(Trust.applies(change, Consequence.Outcome.NEW, emptyList()))
+        assertFalse(Trust.applies(change, Consequence.Outcome.NEW, listOf(row(4, "Silvia", ScheduleChangeRow.IGNORED))))
         // Events stay his to choose; a guess (unit not named) and a repeat are never applied.
         assertFalse(Trust.applies(change.copy(kind = ScheduleChange.Kind.EVENT), Consequence.Outcome.NEW, taken))
         assertFalse(Trust.applies(change.copy(confidence = 0.6), Consequence.Outcome.NEW, taken))

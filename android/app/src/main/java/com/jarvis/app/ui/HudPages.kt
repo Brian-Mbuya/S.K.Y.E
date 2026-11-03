@@ -142,7 +142,7 @@ internal fun HudBody(state: HomeUiState, actions: HomeActions) {
     // Last night.
     Column(Modifier.padding(top = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            HudLabel("LAST NIGHT", Hud.Teal, modifier = Modifier.weight(1f))
+            HudLabel(b.sleepTitle, Hud.Teal, modifier = Modifier.weight(1f))
             when {
                 b.sleepFrom == null -> DataTag(Known.MISSING)
                 b.sleepSource == "phone" -> DataTag(Known.ESTIMATED, "PHONE")
@@ -155,6 +155,7 @@ internal fun HudBody(state: HomeUiState, actions: HomeActions) {
                 Text("Asleep ${b.sleepBed} → up ${b.sleepWake} · ", style = Hud.words(14.sp, Hud.Muted))
                 Text(b.slept.replace(Regex("""^(\d+)h(\d+)$"""), "$1h $2m"), style = Hud.words(14.sp, Hud.Text, FontWeight.SemiBold))
             }
+            if (b.sleepNote.isNotBlank()) Text(b.sleepNote, style = Hud.words(14.sp, Hud.Amber), modifier = Modifier.padding(top = 2.dp))
             HudSpan(
                 span = 16 * 60,
                 from = b.sleepFrom,
@@ -166,7 +167,22 @@ internal fun HudBody(state: HomeUiState, actions: HomeActions) {
             )
             if (b.sleepSource == "phone") Text("ESTIMATE · FROM WHEN YOU LAST USED THE PHONE", style = Hud.mono(10.sp, Hud.Amber, 1.sp), modifier = Modifier.padding(top = 6.dp))
         } else {
-            Text("No night read yet", style = Hud.words(18.sp, Hud.Muted), modifier = Modifier.padding(top = 6.dp))
+            // Still up, or no reading of last night: said so, never an older night in its place (2026-11-03).
+            Text(b.sleepVerdict.ifBlank { "No night read yet" }, style = Hud.words(18.sp, Hud.Text, FontWeight.SemiBold), modifier = Modifier.padding(top = 6.dp))
+            if (b.sleepNote.isNotBlank()) Text(b.sleepNote, style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(top = 2.dp))
+        }
+    }
+    // What Skye recommends from all of it (2026-11-03): sleep, the gym, food, moving, the work carried over.
+    if (b.coach.isNotEmpty()) {
+        HudRule(modifier = Modifier.padding(top = 18.dp))
+        Column(Modifier.padding(top = 16.dp)) {
+            HudLabel("SKYE RECOMMENDS", Hud.Teal)
+            b.coach.forEach { tip ->
+                Row(Modifier.padding(top = 8.dp)) {
+                    Text("›", style = Hud.mono(16.sp, Hud.Teal), modifier = Modifier.padding(end = 8.dp))
+                    Text(tip, style = Hud.words(15.sp, Hud.Text))
+                }
+            }
         }
     }
     HudRule(modifier = Modifier.padding(top = 18.dp))

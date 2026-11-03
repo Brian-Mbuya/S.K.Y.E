@@ -1,0 +1,105 @@
+package com.jarvis.app.brain
+
+import com.jarvis.app.sensors.RoutineItem
+import com.jarvis.app.sensors.SleepNight
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+
+/**
+ * What Skye recommends, from his own data (2026-11-03). Brian: "is that really the Baymax recommendations we talked
+ * about? shouldn't I be recommended to sleep early, go to the gym, eat better, more exercise … and finish the previous
+ * stuff". A few clear lines, most pressing first, each with the fact behind it; nothing when the data says he is fine.
+ *
+ * Code picks what to say and every number in it; the morning brief's writer (the P4, else Gemma) only says it in its own
+ * words, and [com.jarvis.app.ai.BriefCheck] refuses a rewrite that drops or invents a number.
+ */
+object Coach {
+    const val MAX = 4
+
+    /** Steps below this on a whole day is a sitting day. */
+    const val LOW_STEPS = 5_000
+
+    /** A sitting day's aim. */
+    const val STEPS_AIM = 8_000
+
+    data class Inputs(
+        val now: ZonedDateTime,
+        val nights: List<SleepNight>,
+        val awake: Boolean,
+        /** The days he went to the gym (ticked or seen there). */
+        val gymDone: Set<LocalDate>,
+        val gymDays: Set<DayOfWeek>,
+        /** Today's plan as replanned: the gym block's time, breakfast, wind-down. */
+        val today: List<RoutineItem>,
+        /** Yesterday's steps, when a counter saw the day; null when nothing counted. */
+        val stepsYesterday: Int?,
+        /** Pending tasks from before today, with the day each was first seen. */
+        val carried: List<Pair<String, LocalDate>>,
+    )
+
+    private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
+
+    fun tips(i: Inputs): List<String> = listOfNotNull(sleep(i), gym(i), carried(i), steps(i), meals(i)).take(MAX)
+
+    /** Late last night (or still up): bed earlier tonight, with tonight's wind-down. */
+    private fun sleep(i: Inputs): String? {
+        val card = SleepCard.of(i.nights, i.now, i.awake)
+        val windDown = i.today.firstOrNull { it.key == "wind_down" }?.start?.toLocalTime()?.takeIf { it.isBefore(SleepCard.TARGET_BED) } ?: SleepCard.TARGET_BED.minusMinutes(30)
+        val target = SleepCard.TARGET_BED.format(CLOCK)
+        // No clock in it: the brief's facts must not change by the minute.
+        if (card.night == null && card.title == "TONIGHT") return "Still up past midnight: sleep now, and from tonight on be in bed by $target."
+        val n = card.night ?: return null
+        val late = (card.lateBy ?: 0) > 30
+        if (!late && !card.short) return null
+        val why = listOfNotNull(if (late) "asleep at ${n.bed.format(CLOCK)}" else null, if (card.short) "only ${n.minutes / 60}h${"%02d".format(n.minutes % 60)}" else null).joinToString(", ")
+        return "Sleep earlier: last night you were $why. Wind down at ${windDown.format(CLOCK)} and be in bed by $target tonight."
+    }
+
+    /** Two or more of his gym days gone by without the gym: go today, at the plan's time. */
+    private fun gym(i: Inputs): String? {
+        if (i.gymDays.isEmpty()) return null
+        val today = i.now.toLocalDate()
+        if (today in i.gymDone) return null
+        val last = i.gymDone.filter { it.isBefore(today) }.maxOrNull()
+        val since = last ?: today.minusDays(14)
+        val missed = (1L until ChronoUnit.DAYS.between(since, today)).map { since.plusDays(it) }.count { it.dayOfWeek in i.gymDays }
+        if (missed < 2) return null
+        val block = i.today.firstOrNull { it.key == "gym" || it.key.startsWith("pick:gym") }?.takeIf { it.start.isAfter(i.now) }
+        val lastSaid = last?.let { "since ${it.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}" } ?: "in two weeks"
+        return "No gym $lastSaid ($missed gym days missed): " + (block?.let { "go today at ${it.start.format(CLOCK)}." } ?: "fit in an hour today.")
+    }
+
+    /** Work still open from before today: finish it first. */
+    private fun carried(i: Inputs): String? {
+        val today = i.now.toLocalDate()
+        val old = i.carried.filter { it.second.isBefore(today) }.sortedBy { it.second }
+        if (old.isEmpty()) return null
+        val named = old.take(2).joinToString(" and ") { (t, d) -> "${t.take(40)} (since ${d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)})" }
+        val more = if (old.size > 2) ", and ${old.size - 2} more" else ""
+        return "Finish what's carried over: $named$more."
+    }
+
+    /** A sitting day yesterday: move more today. */
+    private fun steps(i: Inputs): String? {
+        val s = i.stepsYesterday ?: return null
+        if (s >= LOW_STEPS) return null
+        return "Move more: %,d steps yesterday. Aim for %,d today, a 30-minute walk does most of it.".format(Locale.ENGLISH, s, STEPS_AIM)
+    }
+
+    /** After a late or short night: a real breakfast at its time, and supper, not snacks. */
+    private fun meals(i: Inputs): String? {
+        val card = SleepCard.of(i.nights, i.now, i.awake)
+        if (card.night == null || ((card.lateBy ?: 0) <= 30 && !card.short)) return null
+        val breakfast = i.today.firstOrNull { it.key == "breakfast" }?.start?.toLocalTime()
+        val supper = i.today.firstOrNull { it.key == "supper" }?.start?.toLocalTime()
+        if (breakfast == null && supper == null) return null
+        val at = listOfNotNull(breakfast?.takeIf { it.isAfter(i.now.toLocalTime()) }?.let { "breakfast at ${it.format(CLOCK)}" }, supper?.let { "supper at ${it.format(CLOCK)}" })
+        if (at.isEmpty()) return null
+        return "Eat properly: ${at.joinToString(" and ")}, a real meal, not snacks."
+    }
+}

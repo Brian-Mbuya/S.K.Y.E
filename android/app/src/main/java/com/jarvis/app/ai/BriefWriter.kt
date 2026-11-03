@@ -127,12 +127,14 @@ object BriefWriter {
         Rewrite the facts as two or three short spoken sentences, the way a trusted butler would say them. Plain and natural, never stiff.
         Rules:
         - Copy every number, time, unit code and room exactly as written in the facts, digits as digits: "9:25 am" stays "9:25 am", "C O S C 4 28" stays "C O S C 4 28".
-        - Add no fact and no advice. No greeting. Say "sir" at most once.
+        - Add no fact and no advice of your own. Keep every recommendation the facts give (sleep, gym, food, work to finish), said as a caring nudge, not a lecture. No greeting. Say "sir" at most once.
         - No symbols, no lists, no emoji.
         Example facts: 1 class today: C O S C 4 51 at 7 am in B S L 3 oh 3. Leave by 6:40 am for the first. C A T in C O S C 4 35 on Monday.
         Example answer: Just the one today, sir: C O S C 4 51 at 7 am in B S L 3 oh 3, so do be off by 6:40 am. And the C A T in C O S C 4 35 is on Monday.
         Example facts: No classes today. 840 shillings left; about 2 days at your usual pace.
         Example answer: Nothing on the timetable today. Money is snug: 840 shillings left, about 2 days at your usual pace.
+        Example facts: No classes today. Sleep earlier: last night you were asleep at 02:37. Wind down at 22:30 and be in bed by 23:00 tonight.
+        Example answer: A free day, sir. You were asleep at 02:37 last night, so tonight let's wind down at 22:30 and be in bed by 23:00.
         """.trimIndent()
 }
 

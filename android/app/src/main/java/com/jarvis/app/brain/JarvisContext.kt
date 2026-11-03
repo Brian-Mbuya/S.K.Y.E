@@ -123,6 +123,8 @@ data class JarvisContext(
     val thisWeek: WeekReview? = null,
     /** The watch's nights this last fortnight: what sleep is judged on (2026-09-28). On the phone only. */
     val sleepNights: List<com.jarvis.app.sensors.SleepNight> = emptyList(),
+    /** What Skye recommends today, from his data ([Coach], 2026-11-03): the brief, BODY and the page say these. */
+    val coach: List<String> = emptyList(),
     /** Each unit's record this term: (attended, decided), corrections applied. */
     val attendanceByUnit: Map<String, Pair<Int, Int>> = emptyMap(),
     /** The coursework he is carrying — CATs, assignments, projects — due or not yet dated ([CourseworkBook]). */

@@ -71,6 +71,7 @@ object AdaptivePlan {
         val slipped = mutableListOf<RoutineItem>()
         val kept = mutableListOf<RoutineItem>()
         val overrunBy = mutableMapOf<String, Occupied>()
+        val clashed = mutableSetOf<String>()
         for (item in items) {
             val end = item.end
             val pastAndUndone = end != null && end.isBefore(now) && item.key !in doneKeys && isFlexible(item.key)
@@ -80,7 +81,18 @@ object AdaptivePlan {
                 if (pastAndUndone || end == null || item.key in doneKeys || !isFlexible(item.key)) null
                 else live.firstOrNull { o -> o.pushes(item.key) && item.start.isBefore(o.end) && end.isAfter(o.start) }
             if (displaced != null) overrunBy[item.key] = displaced
-            if (pastAndUndone || displaced != null) {
+            // A class is never shared with a block (2026-11-03, Brian: "gym goes on when am in class"): a flexible block
+            // on top of a known class or a busy calendar event moves off it now, not only once its window has passed.
+            val onClass =
+                // A taken offer keeps its time except over a class: then it moves too, and the worker carries the new time
+                // to the pick and its reminder ([TakenMoves.move]), so it is one time everywhere.
+                if (pastAndUndone || displaced != null || end == null || item.key in doneKeys || !(isFlexible(item.key) || item.key.startsWith("pick:"))) null
+                else classes.firstOrNull { (cs, ce) -> item.start.isBefore(ce) && end.isAfter(cs) }
+            if (onClass != null) {
+                overrunBy[item.key] = Occupied(onClass.first, onClass.second, "class at ${clock(onClass.first)}")
+                clashed += item.key
+            }
+            if (pastAndUndone || displaced != null || onClass != null) {
                 slipped += item
             } else {
                 kept += item
@@ -109,8 +121,10 @@ object AdaptivePlan {
             }
             val slot = candidate
             if (slot == null) {
-                // Nowhere left today — keep it where it was, honestly noted.
-                out += item.copy(note = "no free slot left today")
+                // Nowhere left today — keep it where it was, honestly noted. Never over a class: then it leaves the day
+                // (its alarm with it), and the move says so.
+                if (item.key in clashed) moves += Move(item.key, item.start.toLocalTime(), "off today — a class then, and no free slot left")
+                else out += item.copy(note = "no free slot left today")
                 continue
             }
             val classAfter = classes.any { (cs, _) -> cs.isAfter(item.end) && cs.isBefore(slot) }

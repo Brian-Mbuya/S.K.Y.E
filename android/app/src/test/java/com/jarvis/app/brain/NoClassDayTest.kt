@@ -29,13 +29,14 @@ class NoClassDayTest {
 
     private val slots = listOf(slot("COSC 428", "10:00", "13:00"), slot("COSC 435", "13:00", "16:00"), slot("COSC 464", "16:00", "19:00"))
 
-    private fun day(cancel: Boolean): List<String> =
+    private fun day(cancel: Boolean, announced: Boolean = true): List<String> =
         runBlocking {
             val app = ApplicationProvider.getApplicationContext<android.app.Application>()
             val c = AppContainer(app)
             val db = c.database
             c.sensors.setRoutineJson(Routine.jarvisPlan().toJson())
             db.academicDao().replaceAll(slots.map { CachedCourse(it.courseId, it.courseCode, it.courseCode, "Y4S1", null) }, slots, emptyList())
+            if (announced) announce(db, slots, wednesday)
             if (cancel) {
                 for (s in slots) crossOff(db, s.courseCode, wednesday.toString(), 1L)
             }
@@ -51,6 +52,13 @@ class NoClassDayTest {
     @Test
     fun `with every class off they are offers, not blocks`() {
         val keys = day(cancel = true)
+        assertTrue(keys.toString(), "gym" !in keys && "revision" !in keys)
+    }
+
+    @Test
+    fun `a timetable day the group never announced is a free day too`() {
+        // 2026-11-03: no fixed timetable; the rows alone are no classes, so nothing is planned round them.
+        val keys = day(cancel = false, announced = false)
         assertTrue(keys.toString(), "gym" !in keys && "revision" !in keys)
     }
 }

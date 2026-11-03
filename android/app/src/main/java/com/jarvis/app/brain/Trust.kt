@@ -36,7 +36,9 @@ object Trust {
         change.kind in APPLIES &&
             change.confidence >= MIN_CONFIDENCE &&
             outcome in setOf(Consequence.Outcome.NEW, Consequence.Outcome.SUPERSEDES) &&
-            trusted(Consequence.who(change.source), rows)
+            // The class group is where his classes are decided now (2026-11-03, no fixed timetable): a class named
+            // there with its unit is on his day at once, with the undo, whoever posted it — until he undoes one of theirs.
+            ((Announced.isClassGroup(change.source) && record(Consequence.who(change.source), rows).second == 0) || trusted(Consequence.who(change.source), rows))
 
     // --- which accepted rows Jarvis applied itself, for the "applied — undo" card ------------------
 

@@ -139,7 +139,7 @@ class InterventionReceiver : BroadcastReceiver() {
             if (id.startsWith("home-why:")) {
                 com.jarvis.app.brain.HomeWhy.Reason.of(response)?.let { reason ->
                     val nowZ = java.time.ZonedDateTime.now()
-                    val slots = runCatching { db.academicDao().slots() }.getOrDefault(emptyList())
+                    val slots = com.jarvis.app.brain.Announced.load(db, nowZ.toLocalDate(), now)
                     com.jarvis.app.brain.HomeWhy.record(app, reason, nowZ, com.jarvis.app.brain.OfferLearning.dayType(nowZ.toLocalDate(), slots))
                     EventLog.record(db, EventType.RHYTHM_ADJUST, id, mapOf("home_why" to reason.name), outcome = reason.action.response, at = now)
                 }

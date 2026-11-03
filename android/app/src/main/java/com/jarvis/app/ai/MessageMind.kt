@@ -44,7 +44,7 @@ object MessageMind {
     /** Which label set a reading was asked in, and which prompt (kept with each reading for his answer, roadmap M1). */
     const val TAXONOMY_ACTS = "acts-v1"
     const val TAXONOMY_KINDS = "kinds-v1"
-    const val PROMPT_VERSION = "acts-2026-10-21"
+    const val PROMPT_VERSION = "acts-2026-11-03"
 
     /**
      * What the speaker is doing with the line (2026-10-20, speech act theory). Brian: "look at the type of tasks created
@@ -52,8 +52,10 @@ object MessageMind {
      * all become tasks, because a one-to-one line was "for him" and the model chose only between task, ask and fyi.
      * Searle's acts tell them apart: only a request (a directive aimed at him) can be work for him; a question wants an
      * answer; an announcement tells many people about something; a statement, a reply and a feeling ask nothing.
+     * An aside (2026-11-03, Brian: "'Jose turn off pls' is not a task") is a request too, but one the chat settles there
+     * and then or aims at someone else by name — "paste it", "check n send", "Jose turn off pls" — nothing to remember.
      */
-    val ACTS = listOf("request", "favour", "question", "announcement", "advert", "statement", "reply", "feeling")
+    val ACTS = listOf("request", "aside", "favour", "question", "announcement", "advert", "statement", "reply", "feeling")
 
     /** The kind each act becomes, for him ([forHim]) or not: only his requests are tasks, only his questions asks. */
     fun kindOf(act: String, forHim: Boolean, hasTime: Boolean): String =
@@ -65,7 +67,7 @@ object MessageMind {
             "advert" -> "noise"
             "announcement" -> if (hasTime) "event" else "fyi"
             "statement" -> "fyi"
-            "reply", "feeling" -> "noise"
+            "reply", "feeling", "aside" -> "noise"
             else -> act
         }
 
@@ -266,7 +268,8 @@ object MessageMind {
             "ask" to "someone asks Brian something",
             "fyi" to "information",
             "noise" to "chatter, jokes, greetings",
-            "request" to "the speaker asks or tells the listener to DO something (send, call, bring, fix, submit, review), even as a question like \"can you send me…\"",
+            "request" to "the speaker asks or tells Brian to DO something he must remember for later (send, call, bring, fix, submit, review), even as a question like \"can you send me…\"",
+            "aside" to "a quick ask inside the chat, done there and then or aimed at someone else by name (turn it off, paste it, check and send, Jose do this): nothing for Brian to remember",
             "favour" to "the speaker asks the listener for money, a loan or a favour he can say yes or no to",
             "advert" to "an advertisement or promotion selling something",
             "question" to "the speaker wants an answer or information, not a deed",
@@ -295,6 +298,11 @@ object MessageMind {
             "Can you send me the 451 notes tonight?" to "request",
             "Please buy bread on your way back" to "request",
             "Nitumie ile pdf ya 434 tafadhali" to "request",
+            // Asides (2026-11-03): his chats' quick asks, changed, which had become tasks and a 16:30 "event".
+            "Kevin switch off the projector pls" to "aside",
+            "Paste hiyo number hapa" to "aside",
+            "Ebu angalia then utume" to "aside",
+            "Tupunguze data kidogo 😂" to "aside",
             "Niaje, nikopeshe 500 nitakurudishia wiki ijayo" to "favour",
             "Can I borrow your laptop tomorrow?" to "favour",
             "Buy 1 get 1 free at Naivas this week!" to "advert",

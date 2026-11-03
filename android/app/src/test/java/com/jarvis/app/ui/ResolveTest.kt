@@ -30,11 +30,13 @@ class ResolveTest {
 
     private val slots = listOf(slot("COSC 428", "10:00", "13:00"), slot("COSC 435", "13:00", "16:00"), slot("COSC 464", "16:00", "19:00"))
 
-    private fun resolved(hour: Int, setup: suspend (AppContainer) -> Unit = {}): List<ResolvedCommitment> =
+    private fun resolved(hour: Int, announced: Boolean = true, setup: suspend (AppContainer) -> Unit = {}): List<ResolvedCommitment> =
         runBlocking {
             val c = AppContainer(ApplicationProvider.getApplicationContext())
             c.sensors.setRoutineJson(Routine.jarvisPlan().toJson())
             c.database.academicDao().replaceAll(slots.map { CachedCourse(it.courseId, it.courseCode, it.courseCode, "Y4S1", null) }, slots, emptyList())
+            // The class group's word the evening before: the only way a class is on his day now (2026-11-03).
+            if (announced) com.jarvis.app.brain.announce(c.database, slots, wednesday, zone)
             setup(c)
             CommitmentRepository(c).once(wednesday, wednesday.plusDays(1), wednesday.atTime(hour, 0).atZone(zone))
         }
@@ -42,12 +44,18 @@ class ResolveTest {
     private fun List<ResolvedCommitment>.cls(code: String) = first { it.kind == Commitment.Kind.CLASS && it.title == code }
 
     @Test
-    fun `before they start, classes are predicted by the timetable and they are school`() {
+    fun `before they start, announced classes are confirmed by the group and they are school`() {
         val r = resolved(8)
         val c = r.cls("COSC 428")
-        assertEquals(CommitStatus.PREDICTED, c.status)
+        assertEquals(CommitStatus.CONFIRMED, c.status)
         assertEquals(Category.SCHOOL, c.category)
-        assertEquals("timetable", c.why)
+        assertEquals("confirmed in the group", c.why)
+    }
+
+    @Test
+    fun `a timetable class the group never announced is not on his day`() {
+        val r = resolved(8, announced = false)
+        assertTrue(r.toString(), r.none { it.kind == Commitment.Kind.CLASS })
     }
 
     @Test
