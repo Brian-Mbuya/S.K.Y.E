@@ -55,11 +55,10 @@ class BarPlanTest {
     }
 
     @Test
-    fun `short single lines stay with the rules, at once`() {
-        assertTrue(BarPlan.simple("buy bread tomorrow"))
-        assertTrue(BarPlan.simple("call mum at 7pm"))
-        assertFalse(BarPlan.simple(line))
-        assertFalse(BarPlan.simple("call mum at 7 and dad at 8"))
-        assertFalse(BarPlan.simple("I won't go to class until monday"))
+    fun `a fact is a kind of its own, with its own words and its time`() {
+        // Brian, 2026-11-04: "gym closes at 7pm" became a deadline.
+        val read = BarPlan.vouch("gym closes at 7pm", listOf(BarPlan.Act("fact", "Gym closes at 7pm", "19:00")))!!
+        assertEquals("fact", read.single().kind)
+        assertNull(BarPlan.vouch("gym closes at 7pm", listOf(BarPlan.Act("fact", "Gym closes", "20:00"))))
     }
 }
