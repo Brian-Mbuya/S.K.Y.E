@@ -213,6 +213,54 @@ class DeviceBrainTest {
         Log.i("JarvisCtx", "done on ${model.backend} from ${model.loadedFile}")
     }
 
+    /**
+     * The bar, before and after (2026-11-04, Brian: "are the static rules still in place"): shared/evals/messages/bar_facts.jsonl.
+     * Before: what the rules did with a line the old shortcut kept from the model (the class-group reader, then the parser).
+     * After: the model's reading, vouched. Results in files/evals/bar_facts.txt and `JarvisBarFacts`; asserts nothing.
+     */
+    @Test
+    fun barFactsSet(): Unit = runBlocking {
+        val model = app.container.brainModel
+        assumeTrue("no model on the phone", model.present)
+        val ctx = InstrumentationRegistry.getInstrumentation().context
+        val lines = ctx.assets.open("bar_facts.jsonl").bufferedReader().readLines().filter { it.isNotBlank() }
+        val slots = GoldenSet.slots(ctx.assets.open("timetable.json").bufferedReader().readText())
+        val today = java.time.LocalDate.of(2026, 11, 4)
+        val out = java.io.File(app.getExternalFilesDir("evals"), "bar_facts.txt").also { it.writeText("") }
+        data class T(var n: Int = 0, var before: Int = 0, var after: Int = 0, var skipped: Int = 0)
+        val tally = mutableMapOf<String, T>()
+        val times = mutableListOf<Long>()
+        for (l in lines) {
+            val o = org.json.JSONObject(l)
+            val text = o.getString("text")
+            val want = (0 until o.getJSONArray("want").length()).map { o.getJSONArray("want").getString(it) }
+            val low = text.lowercase()
+            // The shortcut as it was until today.
+            val shortcut = BarPlan.timesIn(low).map { it.withHour(it.hour % 12) }.toSet().size <= 1 && !Regex("""\b(and|both|also|then|plus|two|three|four)\b|&|;""").containsMatchIn(low) && !BarMind.aboutHimself(low) && low.split(Regex("""\s+""")).size <= 10
+            val rule = com.jarvis.app.brain.MessageIntel.read("capture", text, slots, today).firstOrNull()?.kind?.name?.lowercase() ?: com.jarvis.app.capture.CaptureParser.parse(text, today, emptySet())?.kind?.name?.lowercase() ?: "none"
+            val t0 = System.currentTimeMillis()
+            val plan = runCatching { BarPlan.read(model, text)?.let { BarPlan.vouch(text, it) } }.getOrNull()
+            val ms = System.currentTimeMillis() - t0
+            times += ms
+            val kinds = plan?.map { it.kind }.orEmpty()
+            val afterOk = kinds.isNotEmpty() && kinds.all { it in want }
+            val beforeOk = if (shortcut) rule in want else afterOk
+            val t = tally.getOrPut(o.getString("split")) { T() }
+            t.n++
+            if (beforeOk) t.before++
+            if (afterOk) t.after++
+            if (shortcut) t.skipped++
+            val row = "${o.getString("id")} ${ms}ms '$text' before=${if (shortcut) "rules:$rule" else "model"} after=$kinds want=$want ${if (afterOk) "ok" else "MISS"}"
+            out.appendText(row + "\n")
+            Log.i("JarvisBarFacts", row)
+        }
+        times.sort()
+        tally.forEach { (k, t) -> val s = "$k: before ${t.before}/${t.n} (${t.skipped} kept from the model) · after ${t.after}/${t.n}"; out.appendText(s + "\n"); Log.i("JarvisBarFacts", s) }
+        val s = "p50 ${times[times.size / 2]} ms · max ${times.last()} ms on ${model.backend} from ${model.loadedFile}"
+        out.appendText(s + "\n")
+        Log.i("JarvisBarFacts", s)
+    }
+
     /** Where the time goes on his phone: threads, and a short prompt against a long one. */
     /** Typed lines (2026-10-20): what the phone's model says each is, against shared/evals/messages/bar.jsonl. */
     @Test

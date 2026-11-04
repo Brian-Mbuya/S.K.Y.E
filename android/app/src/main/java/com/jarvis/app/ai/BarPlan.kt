@@ -27,7 +27,7 @@ import kotlinx.serialization.json.Json
 object BarPlan {
     private const val TAG = "jarvis.barplan"
 
-    val KINDS = setOf("alarm", "reminder", "task", "event", "skip_classes", "note", "question")
+    val KINDS = setOf("alarm", "reminder", "task", "event", "skip_classes", "fact", "note", "question")
 
     /** How long he waits on the model before the rules decide (the first line after it unloads includes the load). */
     const val WAIT_MS = 25_000L
@@ -50,6 +50,12 @@ object BarPlan {
             "group meeting thursday 2pm at the library" to """{"actions":[{"kind":"event","title":"Group meeting at the library","time":"14:00","day":"thursday"}]}""",
             "I won't go to class until monday" to """{"actions":[{"kind":"skip_classes","title":"Not going to class"}]}""",
             "my locker number is 214" to """{"actions":[{"kind":"note","title":"Locker number 214"}]}""",
+            // Facts about his life (2026-11-04): reworded, the lines he really typed are in shared/evals/messages/bar_facts.jsonl.
+            "the cafeteria shuts at 8pm" to """{"actions":[{"kind":"fact","title":"Cafeteria shuts at 8pm","time":"20:00"}]}""",
+            "I never have lunch" to """{"actions":[{"kind":"fact","title":"Never has lunch"}]}""",
+            "choir practice is on fridays" to """{"actions":[{"kind":"fact","title":"Choir practice on Fridays"}]}""",
+            "remind me the form closes at 5pm" to """{"actions":[{"kind":"reminder","title":"Form closes","time":"17:00"}]}""",
+            "buy bread tomorrow" to """{"actions":[{"kind":"task","title":"Buy bread","day":"tomorrow"}]}""",
             "how much did I spend this week" to """{"actions":[{"kind":"question","title":"How much did I spend this week"}]}""",
             "wake me at 6 and remind me at 6:30 to pack for nakuru" to """{"actions":[{"kind":"alarm","title":"Wake up","time":"06:00"},{"kind":"reminder","title":"Pack for Nakuru","time":"06:30"}]}""",
         )
@@ -58,7 +64,7 @@ object BarPlan {
         "You read one line Brian typed to his assistant Skye and list what he wants done. Answer with one JSON object only: " +
             "{\"actions\":[{\"kind\":one of ${KINDS.joinToString("|")},\"title\":2 to 6 words,\"time\":\"HH:MM\" 24-hour or \"\",\"day\":\"today\"," +
             "\"tomorrow\", a weekday or \"\"}]}. alarm = a wake-up alarm; reminder = ring at a time; task = something to do, no ring; " +
-            "event = something happening at a time; skip_classes = he will not attend classes; note = a fact to keep; question = he asks. " +
+            "event = something happening at a time; skip_classes = he will not attend classes; fact = how his life or a place in it works: opening hours, habits, what he does and does not do, nothing to do and nothing to ring (a time in a fact is part of the fact, not an alarm); note = anything else to keep; question = he asks. " +
             "One action per thing he asked for. Use only times he wrote. Examples:\n" +
             EXAMPLES.joinToString("\n") { (t, a) -> "\"$t\" -> $a" }
 
@@ -135,18 +141,6 @@ object BarPlan {
             if (out.count { it.kind == kind } != n) return null
         }
         return out.distinctBy { Triple(it.kind, it.title.lowercase(Locale.ROOT), it.time) }
-    }
-
-    /**
-     * Whether the rules alone can take [text] at once: one clock or none, one thing asked, a short line, not about himself.
-     * Everything else waits for the model (2026-10-27: "buy bread tomorrow" must not sit on "Thinking…").
-     */
-    fun simple(text: String): Boolean {
-        val low = text.lowercase(Locale.ROOT)
-        if (timesIn(low).map { it.withHour(it.hour % 12) }.toSet().size > 1) return false
-        if (Regex("""\b(and|both|also|then|plus|two|three|four)\b|&|;""").containsMatchIn(low)) return false
-        if (BarMind.aboutHimself(low)) return false
-        return low.split(Regex("""\s+""")).size <= 10
     }
 
     /** The next [time] from [now]: today if it is still ahead, else tomorrow; on [date] when the words named one. */
