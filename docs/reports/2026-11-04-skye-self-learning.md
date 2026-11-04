@@ -77,7 +77,7 @@ Brian's "finish up with all the three" was taken as the go-ahead for step 2.
   the P4 through the backup. The self-exam also scores "task or not" without his own answer.
 
 **Tried on real lines on the Dell, read by the 4B with chat history:** of 24 lines the phone or P4 had called tasks, it kept
-11 and named them far better; of 22 other lines picked by hash, it made 2 tasks, both wrong. Several kept ones are still
+10 and named them far better; of 22 other lines picked by hash, it made 2 tasks, both wrong. Several kept ones are still
 wrong by my reading, including a line Brian had himself ruled out (that one is now caught by the exact-verdict rule, which
 this trial ran before). This is my judgement of a small sample, not a measured score, and the prompt was adjusted once
 against the same pool of lines.
