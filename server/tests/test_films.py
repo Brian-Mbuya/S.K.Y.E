@@ -218,3 +218,31 @@ def test_the_judge_keeps_off_the_card_while_he_is_talking_to_skye() -> None:
     assert asyncio.run(talk()) is False  # mid-answer, never
     assert live.quiet_for(judge.QUIET_S) is False  # just answered
     assert live.quiet_for(0) is True
+
+
+@pytest.mark.asyncio
+async def test_a_busy_card_costs_a_title_nothing(db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.brain.model_config import ModelSpec
+
+    row = FilmTitle(user_id="u1", imdb_id="tt1", kind="movie", title="Memento", norm="memento", year=2000, genres="", rating=8.4, votes=9000)
+    db_session.add(row)
+    await db_session.commit()
+
+    async def models(*_a: Any, **_k: Any) -> dict[str, ModelSpec]:
+        return {"default": ModelSpec("local", {"api_base": "http://p4"})}
+
+    async def brain(*_a: Any, **_k: Any) -> Any:
+        return object()
+
+    async def busy(*_a: Any, **_k: Any) -> None:
+        raise TimeoutError
+
+    async def text(*_a: Any) -> judge.Text:
+        return judge.Text(intro="i", plot="p", source="s")
+
+    monkeypatch.setattr(judge, "load_models", models)
+    monkeypatch.setattr(judge, "build_brain", brain)
+    monkeypatch.setattr(judge, "judge_one", busy)
+    monkeypatch.setattr(judge, "quiet_for", lambda _s: True)
+    assert await judge.tick(db_session, get_settings(), "u1", also={"tt1"}, get=text) == 0
+    assert row.judge_tries == 0

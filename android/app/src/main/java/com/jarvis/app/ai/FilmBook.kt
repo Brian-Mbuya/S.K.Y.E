@@ -117,7 +117,9 @@ object FilmBook {
         val chosen = chosen(app)
         val hash = (items.toString() + chosen).hashCode()
         runCatching {
-            if (items.isNotEmpty() && hash != p.getInt("list_hash", 0)) {
+            // A line the catalog did not know yet is asked about again: the first send may come before the first download.
+            val unknown = slate(app)?.list.orEmpty().any { it.status == "unknown" } || slate(app) == null
+            if (items.isNotEmpty() && (hash != p.getInt("list_hash", 0) || unknown)) {
                 api.putFilmList(auth, FilmListIn(items, chosen))
                 p.edit().putInt("list_hash", hash).apply()
             }

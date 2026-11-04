@@ -262,6 +262,9 @@ async def tick(
         try:
             await judge_one(row, text, ask, now=moment)
             done += 1
+        except TimeoutError:  # the card is busy, which says nothing about this title: it keeps its tries, the judge stops
+            logger.info("films: the card is busy, stopping at %r", row.title)
+            break
         except Exception as exc:  # a reply that would not parse: that title again later, the rest go on
             logger.info("films: could not judge %r: %s", row.title, type(exc).__name__)
             row.judge_tries += 1
