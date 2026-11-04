@@ -237,7 +237,7 @@ class SimReceiver : BroadcastReceiver() {
                         val titles = listOf(t("tt1", "Warm One", mapOf("comfort" to 3, "funny" to 2), "light"), t("tt2", "Dark One", mapOf("devastating" to 3), "heavy"), t("tt3", "Sharp One", mapOf("mind_game" to 3), "medium"))
                         val list = listOf(com.jarvis.app.data.remote.FilmLine("Hannibal", status = "ask", choices = listOf(com.jarvis.app.data.remote.FilmChoice("tt9", "Hannibal (2013 series, 8.5)"))))
                         com.jarvis.app.ai.FilmBook.keep(app, com.jarvis.app.data.remote.FilmSlate(titles = titles, taste = mapOf("funny" to 0.7), list = list))
-                        val start = now.toLocalTime().withSecond(0).withNano(0).plusMinutes(intent.getIntExtra("in", 0).toLong())
+                        val start = intent.getStringExtra("at")?.let { java.time.LocalTime.parse(it) } ?: now.toLocalTime().withSecond(0).withNano(0)
                         com.jarvis.app.ai.FilmBook.keepPlan(app, listOf(com.jarvis.app.brain.FilmSlots.Slot(now.toLocalDate(), start, 240, true)))
                         Log.i(TAG, "film slot at $start")
                     }

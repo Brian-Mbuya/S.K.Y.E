@@ -57,7 +57,7 @@ class FilmBookTest {
     fun `mood, then the pick for that mood, then how it was, then a verdict to send`() {
         val mood = FilmBook.question(context, at)!!
         assertTrue(mood.id.startsWith(FilmBook.MOOD))
-        assertEquals(listOf("Motivated", "Lonely", "Depressed", "Okay", "Happy", "Wreck me"), mood.options)
+        assertEquals(listOf("Motivated", "Lonely", "Depressed", "Okay", "Happy", "Wreck me", FilmBook.NOT_NOW), mood.options)
         answer(mood, "Depressed")
 
         val pick = FilmBook.question(context, at)!!
@@ -81,7 +81,7 @@ class FilmBookTest {
 
     @Test
     fun `not now is the slot refused, and it stops asking`() {
-        answer(FilmBook.question(context, at)!!, Questions.NONE)
+        answer(FilmBook.question(context, at)!!, FilmBook.NOT_NOW)
         assertNull(FilmBook.question(context, at))
     }
 
