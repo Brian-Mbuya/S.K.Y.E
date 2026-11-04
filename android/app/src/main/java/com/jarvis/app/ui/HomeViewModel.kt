@@ -1292,7 +1292,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val clock = DateTimeFormatter.ofPattern("HH:mm")
         val next =
             todayRows(ctx, commitments)
-                .filter { it.at != null && it.at.isAfter(now) && it.title != hero?.title && !it.tentative }
+                .filter { it.at != null && it.at.isAfter(now) && it.title.trim('“', '”', '"') != hero?.title?.trim('“', '”', '"') && !it.tentative }
                 .minByOrNull { it.at!! } ?: return null
         val cls = ctx.nextClass?.takeIf { it.code == next.title || next.title.startsWith(it.code) }
         val leave = cls?.leaveAt?.takeIf { it.isAfter(now) }?.format(clock).orEmpty()

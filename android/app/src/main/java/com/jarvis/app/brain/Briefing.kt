@@ -74,12 +74,16 @@ object Briefing {
             .sortedBy { it.first }
 
     private fun day(ctx: JarvisContext): String {
-        val classes = today(ctx).filter { (start, _) -> start.isAfter(ctx.now.toLocalTime().minusMinutes(30)) }
-        if (classes.isEmpty()) return "No classes today."
+        val ahead = today(ctx).filter { (start, _) -> start.isAfter(ctx.now.toLocalTime().minusMinutes(30)) }
+        // A chat's event or his weekly block is not a class (2026-11-04: tonight's Rotaract, "We've got you covered", was
+        // said as "One class today").
+        val (others, classes) = ahead.partition { (_, s) -> s.id.startsWith("event:") || s.id.startsWith("weekly:") }
+        val also = others.joinToString(" ") { (start, s) -> "${s.courseCode} at ${spokenTime(start)}" + (s.venue?.let { " in ${code(it)}" } ?: "") + "." }
+        if (classes.isEmpty()) return "No classes today." + if (also.isBlank()) "" else " $also"
         val said = classes.joinToString(", then ") { (start, s) -> "${code(s.courseCode)} at ${spokenTime(start)}" + (s.venue?.let { " in ${code(it)}" } ?: "") }
         val count = if (classes.size == 1) "One class today" else "${classes.size} classes today"
         val leave = ctx.nextClass?.takeIf { it.leaveAt.isAfter(ctx.now) && it.code == classes.first().second.courseCode }?.let { " Leave by ${spokenTime(it.leaveAt.toLocalTime())} for the first." } ?: ""
-        return "$count: $said.$leave"
+        return "$count: $said.$leave" + if (also.isBlank()) "" else " $also"
     }
 
     private fun next(ctx: JarvisContext): String {

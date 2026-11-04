@@ -46,6 +46,20 @@ class WatchLinkService : Service() {
             .onFailure { writer.println("dump failed: $it") }
     }
 
+    /** He unlocked the phone and the last fix is over two minutes old: look again (2026-11-04, "update faster"). */
+    private val unlocked =
+        object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val last = runCatching { com.jarvis.app.sensors.Sensors.lastLocation(context) }.getOrNull()
+                if (last == null || System.currentTimeMillis() - last.atMillis > 2 * 60_000L) com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
+            }
+        }
+
+    override fun onCreate() {
+        super.onCreate()
+        runCatching { ContextCompat.registerReceiver(this, unlocked, android.content.IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED) }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val app = applicationContext as? JarvisApp ?: return START_NOT_STICKY
         if (intent?.action == ACTION_STOP) {
@@ -71,6 +85,7 @@ class WatchLinkService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(unlocked) }
         running = false
         super.onDestroy()
     }

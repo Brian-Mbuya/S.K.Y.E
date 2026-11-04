@@ -54,7 +54,7 @@ object Sensors {
      * [timeoutMs]; falls back to the last known fix.
      */
     @SuppressLint("MissingPermission")
-    suspend fun freshLocation(context: Context, timeoutMs: Long = 12_000L): Fix? {
+    suspend fun freshLocation(context: Context, timeoutMs: Long = 12_000L, moving: Boolean = false): Fix? {
         if (!has(context, Manifest.permission.ACCESS_FINE_LOCATION)) return null
         val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return lastLocation(context)
         if (Build.VERSION.SDK_INT < 30) return lastLocation(context)
@@ -69,8 +69,13 @@ object Sensors {
         // came back as the cell tower's ±2.3 km guess all afternoon in the library.
         val first = current(context, manager, provider, timeoutMs)
         // Still rough, and the sky is reachable: one try on GPS itself.
+        // Half of a week's fixes sat at exactly ±100 m, which counted as sharp (2026-11-04): while he moves, past ±50 m tries
+        // GPS too, at most every three minutes. Still, the old bar holds, so no constant GPS.
+        val bar = if (moving) MOVING_M else SHARP_M
+        val now = System.currentTimeMillis()
         val better =
-            if ((first == null || first.accuracy > SHARP_M) && provider != LocationManager.GPS_PROVIDER && manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            if ((first == null || first.accuracy > bar) && (!moving || now - lastGpsTry >= GPS_EVERY_MS) && provider != LocationManager.GPS_PROVIDER && manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                lastGpsTry = now
                 current(context, manager, LocationManager.GPS_PROVIDER, GPS_TIMEOUT_MS)
             } else null
         val best = listOfNotNull(first, better).minByOrNull { it.accuracy }
@@ -79,7 +84,10 @@ object Sensors {
 
     /** Sharp enough to name a building; anything rougher is worth one more try. */
     const val SHARP_M = 100f
+    private const val MOVING_M = 50f
     private const val GPS_TIMEOUT_MS = 20_000L
+    private const val GPS_EVERY_MS = 3 * 60_000L
+    @Volatile private var lastGpsTry = 0L
 
     @SuppressLint("MissingPermission")
     private suspend fun current(context: Context, manager: LocationManager, provider: String, timeoutMs: Long): android.location.Location? =
@@ -120,6 +128,23 @@ object Sensors {
 
     // --- Place --------------------------------------------------------------------
     /** The current network's name, or null when Android will not say. */
+    /** The access point he is joined to and those the phone last saw around him, strongest first ([com.jarvis.app.brain.WifiPrints]). */
+    data class WifiSeen(val connected: String?, val around: List<String>)
+
+    /** The access points around him, from the phone's own last scan. They stay on the phone. */
+    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    fun wifiSeen(context: Context, ask: Boolean = false): WifiSeen? {
+        if (!has(context, Manifest.permission.ACCESS_FINE_LOCATION)) return null
+        val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return null
+        if (!wifi.isWifiEnabled) return null
+        // Android throttles this; the answer lands in the next read. Only while he is moving or looking.
+        if (ask) runCatching { wifi.startScan() }
+        val connected = wifi.connectionInfo?.bssid?.lowercase()?.takeUnless { it.isBlank() || it == "02:00:00:00:00:00" }
+        val around = runCatching { wifi.scanResults }.getOrNull().orEmpty().filter { it.level >= -85 }.sortedByDescending { it.level }.take(20).mapNotNull { it.BSSID?.lowercase() }
+        return WifiSeen(connected, around)
+    }
+
     @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")
     fun currentSsid(context: Context): String? {

@@ -82,6 +82,10 @@ class MotionReceiver : BroadcastReceiver() {
         val latest = result.transitionEvents.lastOrNull() ?: return
         val label = MotionSensor.label(latest.activityType) ?: return
         val app = context.applicationContext as? JarvisApp ?: return
-        goAsyncBounded("jarvis.motion") { app.container.sensors.setMotion(label, System.currentTimeMillis()) }
+        goAsyncBounded("jarvis.motion") {
+            app.container.sensors.setMotion(label, System.currentTimeMillis())
+            // Started or stopped moving: a moment to look (2026-11-04), so a place changes when he does.
+            SensorWorker.enqueue(app)
+        }
     }
 }
