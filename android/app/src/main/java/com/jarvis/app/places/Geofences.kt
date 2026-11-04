@@ -116,6 +116,5 @@ class GeofenceReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Log.i("jarvis.geofence", "transition")
         SensorWorker.enqueue(context.applicationContext)
-        SensorWorker.enqueueAfter(context.applicationContext, com.jarvis.app.brain.PlaceDwell.DWELL_MS + 45_000L)
     }
 }

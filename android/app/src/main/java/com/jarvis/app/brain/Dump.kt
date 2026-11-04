@@ -80,6 +80,12 @@ object Dump {
         safe(out, "errands") { db.errandDao().open() }?.forEach { out.println("  errand ${it.id.take(8)} «${it.title}» place=${it.place} window=${it.windowStart}–${it.windowEnd}") }
 
         section("PLACES (24 h of readings, changes only)")
+        safe(out, "wifi prints") {
+            val book = WifiPrints.read(c.appContext)
+            val seen = com.jarvis.app.sensors.Sensors.wifiSeen(c.appContext)
+            // Counts only: the identifiers themselves stay on the phone, unprinted.
+            out.println("  wifi prints " + book.entries.joinToString { (p, m) -> "$p=${m.count { it.value >= WifiPrints.MIN_SEEN }}/${m.size}" } + " · around ${seen?.around?.size} joined ${seen?.connected != null} · says ${seen?.let { WifiPrints.match(book, it.connected, it.around) }}")
+        }
         var last: String? = null
         safe(out, "readings") { db.readingDao().since("place", nowMs - 24 * 60 * 60_000L) }?.forEach { r ->
             val p = Regex(""""place"\s*:\s*"([^"]+)"""").find(r.json)?.groupValues?.get(1)

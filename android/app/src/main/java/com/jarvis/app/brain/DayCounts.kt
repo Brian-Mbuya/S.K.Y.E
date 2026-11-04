@@ -26,6 +26,10 @@ object DayCounts {
         val blocksMoved: Int,
         val alarmsRung: Int,
         val alarmsInClass: Int,
+        /** How long HOME took to name a new place, and how sharp the fix was then (medians; null with no arrivals). */
+        val placeLagSeconds: Long? = null,
+        val placeAccuracyM: Long? = null,
+        val arrivals: Int = 0,
     ) {
         val offersIgnored: Int get() = (offersMade - offersTaken - offersDeclined).coerceAtLeast(0)
     }
@@ -36,7 +40,12 @@ object DayCounts {
         fun of(type: String) = on.filter { it.type == type }
         val decided = of(EventType.SUGGESTION_DECIDED)
         val rung = of(EventType.REMINDER_SHOWN).filter { EventFields.string(it, "mode") != "find" }
+        val moves = of(EventType.PLACE_CHANGED)
+        fun median(key: String) = moves.mapNotNull { EventFields.long(it, key) }.sorted().let { it.getOrNull(it.size / 2) }
         return Counts(
+            placeLagSeconds = median("lag_s"),
+            placeAccuracyM = median("accuracy_m"),
+            arrivals = moves.size,
             offersMade = of(EventType.INTERVENTION_SHOWN).count { it.refId?.startsWith("suggest:") == true },
             offersTaken = decided.count { it.outcome == OfferLearning.TAKEN },
             offersDeclined = decided.count { it.outcome == OfferLearning.DECLINED },
@@ -49,7 +58,7 @@ object DayCounts {
     }
 
     fun features(day: LocalDate, c: Counts): Map<String, Any> =
-        mapOf(
+        listOfNotNull(c.placeLagSeconds?.let { "place_lag_s" to it }, c.placeAccuracyM?.let { "place_accuracy_m" to it }, ("arrivals" to c.arrivals)).toMap<String, Any>() + mapOf(
             "day" to day.toString(),
             "offers_made" to c.offersMade, "offers_taken" to c.offersTaken, "offers_declined" to c.offersDeclined, "offers_ignored" to c.offersIgnored,
             "blocks_done" to c.blocksDone, "blocks_skipped" to c.blocksSkipped, "blocks_moved" to c.blocksMoved,
