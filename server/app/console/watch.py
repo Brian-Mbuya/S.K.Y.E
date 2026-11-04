@@ -11,19 +11,23 @@ one per line, so a fresh ``checked_at`` replaces whatever the P4 taught) and his
 ``learned`` (the examples the P4 reads the next line with). A note on a day is kept and read to
 Skye in the chat's facts; the day reader does not read it yet.
 
-The chat's facts are built here from what the Dell knows (today's and the next class, deadlines,
-open tasks, the last day read and his notes), so the window talks to Skye without the phone.
+The chat's facts are built here from what the Dell knows (classes the group announced, deadlines,
+open tasks, the last day read and his notes), so the window talks to Skye without the phone. Classes
+follow the phone's rule (``brain/Announced``, Brian 11-04: "the timetable is usually just for
+formalities, whatsapp is what we use"): a slot is a class only on a day the class group confirmed
+it. The Dell hears those confirmations when the phone backs up its events, about once a day, so the
+facts also carry the group's latest lines the phone sent here for a second reading.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.academics.dashboard import today_overview
@@ -32,7 +36,16 @@ from app.db import get_session
 from app.learning.teacher import tier
 from app.messages import learned
 from app.messages.understand import _pref, _put
-from app.models import DailyBrief, DayDigest, KnowledgeRecord, PhoneReading, Task, WeekReflection
+from app.models import (
+    Course,
+    DailyBrief,
+    DayDigest,
+    KnowledgeRecord,
+    PhoneReading,
+    Task,
+    TimetableEvent,
+    WeekReflection,
+)
 
 router = APIRouter(prefix="/console", tags=["console"])
 
@@ -41,6 +54,9 @@ NOTES_KEY = "console.day_notes"
 FIXES_KEY = "console.reading_fixes"
 # The kinds the phone's model can learn (MessageMind.LABELS); "confirm" stays the P4's own.
 KINDS = ("move", "cancel", "venue", "event", "task", "ask", "fyi", "noise")
+EVENTS_KEY = "phone_memory:events"
+GROUP_LINES = 6
+GROUP_HOURS = 48
 
 
 def _iso(at: datetime | None) -> str | None:
@@ -288,6 +304,92 @@ def _clock(iso: str) -> str:
     return datetime.fromisoformat(iso).astimezone(TZ).strftime("%a %d %b %H:%M")
 
 
+def heard(events: Any, today: date, now_ms: int) -> list[tuple[date, str]]:
+    """The class days the group confirmed in the last week, from today on: (date, unit)."""
+    found: set[tuple[date, str]] = set()
+    for e in events if isinstance(events, list) else []:
+        if not isinstance(e, dict) or e.get("type") != "ClassConfirmed":
+            continue
+        if int(e.get("at") or 0) < now_ms - 7 * 86_400_000:
+            continue
+        bits = str(e.get("ref") or "").split(":")
+        if len(bits) != 3 or bits[0].lower() != "class":
+            continue
+        try:
+            day = date.fromisoformat(bits[2])
+        except ValueError:
+            continue
+        if day >= today:
+            found.add((day, bits[1]))
+    return sorted(found)
+
+
+async def _announced(
+    session: AsyncSession, user_id: str, now: datetime
+) -> tuple[list[str], str, str | None]:
+    """The lines for the classes the group announced, what's next, and when the phone last spoke."""
+    stored = await _stored(session, user_id, EVENTS_KEY)
+    days = heard(stored.get("data"), now.date(), int(now.timestamp() * 1000))
+    slots = (
+        await session.execute(
+            select(TimetableEvent, Course)
+            .join(Course, TimetableEvent.course_id == Course.id)
+            .where(Course.user_id == user_id)
+        )
+    ).all()
+    lines: list[str] = []
+    nxt = ""
+    for day, unit in days:
+        slot = next(
+            (
+                (ev, c)
+                for ev, c in slots
+                if c.code.upper() == unit.upper() and ev.weekday == day.weekday()
+            ),
+            None,
+        )
+        when = f"{day:%a %d %b}"
+        if slot is None:
+            lines.append(f"Class announced in the class group: {unit} on {when}")
+            nxt = nxt or f"{unit}, {when}"
+            continue
+        ev, c = slot
+        hours = f"{ev.start_time:%H:%M}-{ev.end_time:%H:%M}"
+        room = f" at {ev.venue}" if ev.venue else ""
+        lines.append(
+            f"Class announced in the class group: {unit} {c.title} on {when} {hours}{room}"
+        )
+        nxt = nxt or f"{unit}, {when} {ev.start_time:%H:%M}"
+    if not lines:
+        lines.append("No class has been announced in the class group for today or the coming days.")
+    return lines, nxt, stored.get("saved_at")
+
+
+async def _group_lines(session: AsyncSession, user_id: str, now: datetime) -> list[str]:
+    """What the class group said lately, as it was said: only the lines the phone sent here."""
+    rows = await _rows(
+        session,
+        select(PhoneReading)
+        .where(
+            PhoneReading.user_id == user_id,
+            func.lower(PhoneReading.conversation).like("%eb1%cs%23%"),
+        )
+        .order_by(PhoneReading.said_at.desc())
+        .limit(GROUP_LINES),
+    )
+    lines: list[str] = []
+    for r in reversed(rows):
+        try:
+            said = datetime.fromisoformat(r.said_at)
+        except ValueError:
+            continue
+        if said.tzinfo is None or now - said > timedelta(hours=GROUP_HOURS):
+            continue
+        words = " ".join(r.text.split())[:160]
+        lines.append(f"Class group said ({said.astimezone(TZ):%a %d %b %H:%M}): {words}")
+    return lines
+
+
 @router.get("/briefing")
 async def briefing(
     user_id: Annotated[str, Depends(get_current_user_id)],
@@ -297,21 +399,12 @@ async def briefing(
     plain fact, nothing a model wrote except the last day's summary, said as the P4's."""
     now = datetime.now(TZ)
     o = await today_overview(session, user_id)
-    lines: list[str] = []
-    if o.today_classes:
-        for c in o.today_classes:
-            lines.append(
-                f"Class today: {c['course_code']} {c['course_title']} "
-                f"{c['start_time']}-{c['end_time']}"
-                + (f" at {c['venue']}" if c.get("venue") else "")
-            )
-    else:
-        lines.append("No class today.")
-    nxt = ""
-    if o.next_class:
-        c = o.next_class
-        nxt = f"{c['course_code']}, {_clock(c['starts_at'])}"
-        lines.append(f"Next class: {c['course_code']} {c['course_title']} {_clock(c['starts_at'])}")
+    lines = ["His classes are decided in the WhatsApp class group EB1/CS/23, not by a timetable."]
+    announced, nxt, heard_at = await _announced(session, user_id, now)
+    lines.extend(announced)
+    if heard_at:
+        lines.append(f"The phone last sent its class news at {_clock(heard_at)}.")
+    lines.extend(await _group_lines(session, user_id, now))
     for d in o.deadlines[:5]:
         lines.append(f"Deadline: {d['course_code']} {d['kind']} on {d['assessment_date']}")
     tasks = await _rows(

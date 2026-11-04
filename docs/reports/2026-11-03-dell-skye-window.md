@@ -88,3 +88,21 @@ not measured.
 **Found live, not fixed:** `/console/briefing` takes classes from the Dell's fixed timetable and says "Class today: …" as
 fact, while the phone now only counts classes announced in the class group. So the window can state a class nobody
 confirmed. The fix would change those lines to say "timetable, not confirmed", and needs another server rebuild.
+
+## Follow-up (2026-11-04): classes from the group, no token paste
+
+Brian: "the timetable is usually just for formalities, whatsapp is what we use", and why paste a token on localhost.
+
+- `/console/briefing` now follows the phone's rule (`brain/Announced`): a class is in the facts only if a `ClassConfirmed`
+  event from the last 7 days names it, read from the phone's event backup (`phone_memory:events`). The timetable supplies
+  only its title, hours and room. With none announced, the facts say so and `next` is empty, so Python's "what's next"
+  answer does not name a timetable slot. The class group's own recent lines (48 h, up to 6, from `phone_readings`) go in
+  as said, since the backup comes about once a day.
+- **Limits:** the backup held no `ClassConfirmed` event when this was written, because the phone only started logging the
+  rule on 11-03. A confirmation made since the last backup is not seen until the next one. Only lines the phone sent for a
+  second reading reach the group lines, so a line its rules placed on their own does not appear.
+- Token: a `/console/local-token` endpoint that hands a token to any localhost request was **tried and refused** by the
+  permission guard on this machine as weakening authentication, so it was not built. Instead
+  `scripts/dell/skye-window-token.ps1` mints one through `docker exec` and opens `/skye#token=…` once, in Brave at his word. The page keeps it in
+  localStorage and clears the address. Auth on the API is unchanged. The token sits in that browser profile, as any pasted
+  one would, and may stay in Brave's history as the first URL opened.

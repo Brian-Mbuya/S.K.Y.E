@@ -4,7 +4,7 @@ lessons the phone fetches and the answers the P4 reads with."""
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 import pytest
@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.db import Base, get_session
 from app.main import app
 from app.messages import learned
-from app.models import DayDigest, PhoneReading, Task
+from app.models import Course, DayDigest, PhoneReading, Preference, Task, TimetableEvent
 
 USER = "brian"
 
@@ -171,3 +171,64 @@ async def test_a_note_on_a_day_is_shown_and_read_to_skye(world: Any) -> None:
     assert f"Brian's correction about 2026-11-02: {note}" in facts
     client.post("/console/days/d1/note", headers=headers, json={"note": "  "})
     assert client.get("/console/feed", headers=headers).json()["items"][0]["note"] is None
+
+
+async def test_a_class_is_in_the_facts_only_when_the_group_announced_it(world: Any) -> None:
+    client, sessions, headers = world
+    await _seed(client, headers, sessions)
+    now = datetime.now(UTC) + timedelta(hours=3)
+    tomorrow = (now + timedelta(days=1)).date()
+    other = tomorrow + timedelta(days=1)
+    at = int(datetime.now(UTC).timestamp() * 1000)
+    events = [
+        {"at": at, "type": "ClassConfirmed", "ref": f"class:COSC 428:{tomorrow}"},
+        {"at": at, "type": "ClassState", "ref": f"class:COSC 434:{other}"},
+    ]
+    async with sessions() as s:
+        s.add(Course(id="c428", user_id=USER, code="COSC 428", title="OS Design", semester="1"))
+        s.add(Course(id="c434", user_id=USER, code="COSC 434", title="AI", semester="1"))
+        for cid, day in (("c428", tomorrow), ("c434", other)):
+            s.add(
+                TimetableEvent(
+                    user_id=USER,
+                    course_id=cid,
+                    weekday=day.weekday(),
+                    start_time=time(10, 0),
+                    end_time=time(13, 0),
+                    venue="SRP B01C",
+                )
+            )
+        await s.commit()
+    empty = client.get("/console/briefing", headers=headers).json()
+    assert "No class has been announced" in empty["briefing"]
+    assert "Class announced" not in empty["briefing"] and empty["next"] == ""
+    async with sessions() as s:
+        s.add(
+            Preference(
+                user_id=USER,
+                key="phone_memory:events",
+                value={"saved_at": "2026-11-04T00:00:00+00:00", "data": events},
+            )
+        )
+        await s.commit()
+    got = client.get("/console/briefing", headers=headers).json()
+    assert f"COSC 428 OS Design on {tomorrow:%a %d %b} 10:00-13:00 at SRP B01C" in got["briefing"]
+    assert "Class announced in the class group: COSC 434" not in got["briefing"]
+    assert got["next"] == f"COSC 428, {tomorrow:%a %d %b} 10:00"
+
+
+async def test_the_class_groups_latest_lines_are_in_the_facts_as_said(world: Any) -> None:
+    client, sessions, headers = world
+    await _seed(client, headers, sessions)
+    said = (datetime.now(UTC) - timedelta(hours=2)).isoformat()
+    stale = (datetime.now(UTC) - timedelta(days=4)).isoformat()
+    async with sessions() as s:
+        fresh = _reading("g1", "Cosc 435\n  on meet at 2", "fyi", "confirm", False)
+        fresh.said_at = said
+        old = _reading("g2", "last week's line", "fyi", "fyi", False)
+        old.said_at = stale
+        s.add_all([fresh, old])
+        await s.commit()
+    facts = client.get("/console/briefing", headers=headers).json()["briefing"]
+    assert "Cosc 435 on meet at 2" in facts
+    assert "last week's line" not in facts

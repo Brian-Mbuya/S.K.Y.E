@@ -108,8 +108,8 @@
 
 <section id="gate" hidden>
   <h1>Authorise this window</h1>
-  <p>Paste the device token, the same one the phone and /console use. It stays in this browser only. From <code>server/</code>:</p>
-  <p><code>uv run python -m scripts.mint_token</code></p>
+  <p>Paste the device token, the same one the phone and /console use. It stays in this browser only. On the Dell:</p>
+  <p><code>docker exec docker-server-1 uv run --no-sync python -m scripts.mint_token</code></p>
   <textarea id="token" rows="3" placeholder="eyJhbGciOi…"></textarea>
   <p style="display:flex;gap:12px;align-items:center"><button class="primary" id="authorise">Authorise</button><span id="gate-error" class="bad"></span></p>
 </section>
@@ -154,6 +154,13 @@
   const KEY = "jarvis.console.token";
   let token = null;
   try { token = localStorage.getItem(KEY); } catch (_) { token = null; }
+  // Set up once from the Dell (scripts/dell/skye-window-token.ps1): kept here, gone from the address.
+  const handed = location.hash.match(/^#token=(.+)$/);
+  if (handed) {
+    token = handed[1];
+    try { localStorage.setItem(KEY, token); } catch (_) {}
+    history.replaceState(null, "", location.pathname);
+  }
   let filter = "all", everything = false, kinds = [], facts = null;
   const history = [];
 
@@ -289,7 +296,7 @@
     facts = await api("/console/briefing");
     $("facts").textContent = facts.briefing;
     $("facts-meta").textContent = when(facts.now);
-    const lines = facts.briefing.split("\n").filter((l) => /^(Class today|No class|Next class|Deadline|Open task|No open)/.test(l));
+    const lines = facts.briefing.split("\n").filter((l) => /^(Class announced|No class|Deadline|Open task|No open)/.test(l));
     $("today").innerHTML = lines.map((l) => `<div class="row"><span>${esc(l)}</span></div>`).join("");
   }
 
