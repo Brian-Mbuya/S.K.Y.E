@@ -230,6 +230,17 @@ class SimReceiver : BroadcastReceiver() {
                         app.getSharedPreferences("jarvis_task_ages", android.content.Context.MODE_PRIVATE).edit().putString(id, java.time.LocalDate.now().minusDays(days).toString()).commit()
                         Log.i(TAG, "task “$title”, open $days days")
                     }
+                    "filmslot" -> {
+                        // A watch slot now with a small made-up slate, to walk NEEDS YOU through it. No token: nothing reaches the Dell.
+                        val now = java.time.ZonedDateTime.now()
+                        fun t(id: String, name: String, traits: Map<String, Int>, tone: String) = com.jarvis.app.data.remote.FilmTitleOut(id, "movie", name, 2015, 1, rating = 8.0, traits = traits, tone = tone, pitch = "Test pitch for $name.")
+                        val titles = listOf(t("tt1", "Warm One", mapOf("comfort" to 3, "funny" to 2), "light"), t("tt2", "Dark One", mapOf("devastating" to 3), "heavy"), t("tt3", "Sharp One", mapOf("mind_game" to 3), "medium"))
+                        val list = listOf(com.jarvis.app.data.remote.FilmLine("Hannibal", status = "ask", choices = listOf(com.jarvis.app.data.remote.FilmChoice("tt9", "Hannibal (2013 series, 8.5)"))))
+                        com.jarvis.app.ai.FilmBook.keep(app, com.jarvis.app.data.remote.FilmSlate(titles = titles, taste = mapOf("funny" to 0.7), list = list))
+                        val start = now.toLocalTime().withSecond(0).withNano(0).plusMinutes(intent.getIntExtra("in", 0).toLong())
+                        com.jarvis.app.ai.FilmBook.keepPlan(app, listOf(com.jarvis.app.brain.FilmSlots.Slot(now.toLocalDate(), start, 240, true)))
+                        Log.i(TAG, "film slot at $start")
+                    }
                     "geo" -> {
                         // What the phone's geocoder and OpenStreetMap say at a point (--es lat --es lon), else at the last fix.
                         val fix = com.jarvis.app.sensors.Sensors.lastLocation(app)
