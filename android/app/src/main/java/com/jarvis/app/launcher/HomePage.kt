@@ -467,7 +467,7 @@ private fun needEntries(
             )
     }
     state.question?.let { q ->
-        val few = q.kind == com.jarvis.app.brain.Questions.Kind.ONE && q.options.size <= 3 && q.options.all { it.length <= items.LABEL_MAX }
+        val few = !q.id.startsWith("film.") && q.kind == com.jarvis.app.brain.Questions.Kind.ONE && q.options.size <= 3 && q.options.all { it.length <= items.LABEL_MAX }
         val actions = if (few) q.options.map { com.jarvis.app.ui.NeedAction("opt:$it", it) } + com.jarvis.app.ui.NeedAction("later", "Later") else listOf(com.jarvis.app.ui.NeedAction("later", "Later"), com.jarvis.app.ui.NeedAction("answer", "Answer", primary = true))
         out +=
             com.jarvis.app.ui.NeedEntry(
@@ -527,7 +527,7 @@ private fun QuestionOptions(q: com.jarvis.app.brain.Questions.Question, onAnswer
     val body = androidx.compose.ui.text.TextStyle(fontFamily = com.jarvis.app.ui.theme.JarvisType.Words, fontSize = 15.sp, color = Hud.Text)
     val many = q.kind == com.jarvis.app.brain.Questions.Kind.MANY
     // Several to pick: the chips pick, the Answer button under them sends (a "Done" chip read as one more option).
-    val options = q.options + "Doesn't apply"
+    val options = if (q.id.startsWith("film.")) q.options else q.options + "Doesn't apply"
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { option ->
             val on = option in picked

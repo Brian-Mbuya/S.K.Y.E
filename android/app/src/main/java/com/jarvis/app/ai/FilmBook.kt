@@ -49,6 +49,7 @@ object FilmBook {
     const val VERDICT = "film.verdict:"
     const val WHICH = "film.which:"
     private const val KIND = "film"
+    const val NOT_NOW = "Not now"
     private val VERDICTS = mapOf("Loved it" to "loved", "It was fine" to "fine", "Not for me" to "nope")
     const val DIDNT = "Didn't watch it"
     private const val NOT_SURE = "Not sure"
@@ -281,7 +282,7 @@ object FilmBook {
         val mood = prefs(context).getString("mood:${slot.id}", null)?.let { FilmPick.Mood.of(it) }
         if (mood != null) return pickQuestion(context, slot, mood)
         if (MOOD + slot.id in answered) return null
-        return Questions.Question(MOOD + slot.id, "Time to watch something. How are you?", "You've got ${hours(slot.minutes)} free. Skye picks for the mood you're in.", Questions.Kind.ONE, FilmPick.Mood.entries.map { it.said })
+        return Questions.Question(MOOD + slot.id, "Time to watch something. How are you?", "You've got ${hours(slot.minutes)} free. Skye picks for the mood you're in.", Questions.Kind.ONE, FilmPick.Mood.entries.map { it.said } + NOT_NOW)
     }
 
     private fun hours(minutes: Int) = if (minutes >= 60) "${minutes / 60} h" + (if (minutes % 60 >= 10) " ${minutes % 60} min" else "") else "$minutes min"
@@ -299,7 +300,7 @@ object FilmBook {
         val picks = picks(context, mood, slot.minutes)
         if (picks.isEmpty()) return null
         val detail = picks.joinToString("\n\n") { describe(it) }
-        return Questions.Question(PICK + slot.id, "${mood.said}: here's what I'd put on", detail, Questions.Kind.ONE, picks.map { it.title.title })
+        return Questions.Question(PICK + slot.id, "${mood.said}: here's what I'd put on", detail, Questions.Kind.ONE, picks.map { it.title.title } + NOT_NOW)
     }
 
     /** Title, year, length, tone, rating, why, and the pitch the P4 wrote without seeing the ending. */
