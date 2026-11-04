@@ -106,3 +106,14 @@ Brian: "the timetable is usually just for formalities, whatsapp is what we use",
   `scripts/dell/skye-window-token.ps1` mints one through `docker exec` and opens `/skye#token=…` once, in Brave at his word. The page keeps it in
   localStorage and clears the address. Auth on the API is unchanged. The token sits in that browser profile, as any pasted
   one would, and may stay in Brave's history as the first URL opened.
+
+Driven live on port 8000 after the swap (previous live image plus the console files; rollback tag
+`skye-live-prev:20261104`). Brave's window loaded with no paste: `/console/feed` and `/console/briefing` returned 200.
+"What is my next class?" got "No class has been announced for today or the coming days, sir." in 6 s, checked, and "do I
+have class tomorrow?" the same way in 2 s. While a long P4 eval from the films thread was running, the same calls hit the
+60 s timeout (2 of 3 questions): the P4 serves one job at a time. `tests/test_console_watch.py` and `test_console.py`:
+13 passed.
+
+**Open:** the group's lines go into the facts as said, unfiltered. One recent line holds a shared login for a school
+service, and the model repeated it when asked about that unit. It stays on the Dell and its model, but lines like that
+should be left out of the facts.
