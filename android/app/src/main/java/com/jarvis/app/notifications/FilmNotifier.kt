@@ -8,7 +8,6 @@ import android.content.pm.PackageManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import com.jarvis.app.MainActivity
 import com.jarvis.app.R
 import com.jarvis.app.brain.FilmSlots
 
@@ -23,7 +22,7 @@ object FilmNotifier {
             PendingIntent.getActivity(
                 context,
                 ID,
-                Intent(context, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP },
+                Intent(context, com.jarvis.app.launcher.LauncherActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         val hours = if (slot.minutes >= 60) "${slot.minutes / 60} h" else "${slot.minutes} min"
@@ -31,7 +30,7 @@ object FilmNotifier {
             NotificationCompat.Builder(context, NotificationChannels.JARVIS)
                 .setSmallIcon(R.drawable.ic_stat_jarvis)
                 .setContentTitle("You're free for $hours")
-                .setContentText("How are you? Skye has something to watch.")
+                .setContentText("Skye has something ready.")
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setAutoCancel(true)
                 .setContentIntent(open)

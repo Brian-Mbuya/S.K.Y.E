@@ -57,7 +57,7 @@ class FilmBookTest {
     fun `mood, then the pick for that mood, then how it was, then a verdict to send`() {
         val mood = FilmBook.question(context, at)!!
         assertTrue(mood.id.startsWith(FilmBook.MOOD))
-        assertEquals(listOf("Motivated", "Lonely", "Depressed", "Okay", "Happy", "Wreck me", FilmBook.NOT_NOW), mood.options)
+        assertEquals(listOf("Motivated", "Lonely", "Depressed", "Okay", "Happy", "Wreck me"), mood.options)
         answer(mood, "Depressed")
 
         val pick = FilmBook.question(context, at)!!
@@ -81,7 +81,7 @@ class FilmBookTest {
 
     @Test
     fun `not now is the slot refused, and it stops asking`() {
-        answer(FilmBook.question(context, at)!!, FilmBook.NOT_NOW)
+        answer(FilmBook.question(context, at)!!, Questions.NONE)
         assertNull(FilmBook.question(context, at))
     }
 
@@ -119,9 +119,11 @@ class FilmBookTest {
     }
 
     @Test
-    fun `his list reads as the sum of its lines`() {
-        val lines = listOf(FilmLine("a", status = "pass"), FilmLine("b", status = "pass"), FilmLine("c", status = "below"), FilmLine("d", status = "ask"), FilmLine("e", status = "taste"))
-        assertEquals("2 pass · 1 under 7.5 · 1 to confirm", FilmBook.listLine(lines))
-        assertNull(FilmBook.listLine(emptyList()))
+    fun `HOME names what is ready only before a slot today, and the worker wakes for it`() {
+        val morning = at.withHour(9).withMinute(0)
+        assertTrue(FilmBook.today(context, morning)!!.startsWith("16:00 · "))
+        assertNull(FilmBook.today(context, at))
+        assertNull(FilmBook.today(context, morning.minusDays(1)))
+        assertEquals(listOf(at.withMinute(0)), FilmBook.ticks(context, morning))
     }
 }

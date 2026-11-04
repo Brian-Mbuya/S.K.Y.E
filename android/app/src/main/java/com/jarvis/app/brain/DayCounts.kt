@@ -38,7 +38,7 @@ object DayCounts {
     fun count(events: List<EventRow>, day: LocalDate, zone: ZoneId, classes: List<Pair<Long, Long>>): Counts {
         val on = events.filter { Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() == day }
         fun of(type: String) = on.filter { it.type == type }
-        val decided = of(EventType.SUGGESTION_DECIDED)
+        val decided = of(EventType.SUGGESTION_DECIDED).filter { it.refId != "film" }
         val rung = of(EventType.REMINDER_SHOWN).filter { EventFields.string(it, "mode") != "find" }
         val moves = of(EventType.PLACE_CHANGED)
         fun median(key: String) = moves.mapNotNull { EventFields.long(it, key) }.sorted().let { it.getOrNull(it.size / 2) }

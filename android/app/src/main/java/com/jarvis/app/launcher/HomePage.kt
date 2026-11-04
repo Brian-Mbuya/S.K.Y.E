@@ -143,6 +143,7 @@ fun HomePage(
                 }
             }
             CoachLine(state, onCoachAlarm) { onJarvis(false) }
+            com.jarvis.app.ui.FilmHomeLine()
             NeedsYou(state, waiting, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onBrief, onKeepTask, onNotTask, onRecAct, onRecHide, onFix)
             TodoLine(state) { onJarvis(false) }
             NewsLine(state.news)
