@@ -59,7 +59,7 @@ fun CaptureBar(vm: CaptureViewModel) {
     LaunchedEffect(state.saved) {
         if (state.saved != null) {
             delay(2200)
-            vm.onTextChange("")
+            vm.savedShown()
         }
     }
 
@@ -126,11 +126,11 @@ fun CaptureBar(vm: CaptureViewModel) {
                     keyboardActions = KeyboardActions(onDone = { vm.commit(context) }),
                     // The keyboard goes when the field loses focus (device audit D8: closing an answer left the keyboard
                     // up and typing into nothing).
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).onFocusChanged { if (!it.isFocused) keyboard?.hide() },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).onFocusChanged { if (it.isFocused) vm.warm() else keyboard?.hide() },
                 )
             }
             Spacer(Modifier.width(8.dp))
-            val live = state.text.isNotBlank() && !state.thinking
+            val live = state.text.isNotBlank()
             Box(
                 Modifier.size(38.dp)
                     .clip(RoundedCornerShape(3.dp))
@@ -180,7 +180,7 @@ fun AnswerCard(state: CaptureUiState, onYes: () -> Unit, onClose: () -> Unit) {
         }
         Spacer(Modifier.height(6.dp))
         if (state.thinking) {
-            Text("Thinking…", color = JarvisColors.Accent, fontSize = 14.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data)
+            Text("Got it, reading it. Carry on, the answer lands here.", color = JarvisColors.Accent, fontSize = 14.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data)
         } else {
             Text(
                 formatted(state.answer.orEmpty()),
@@ -189,10 +189,10 @@ fun AnswerCard(state: CaptureUiState, onYes: () -> Unit, onClose: () -> Unit) {
                 fontFamily = com.jarvis.app.ui.theme.JarvisType.Words,
                 modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
             )
-            if (state.confirmToken != null) {
+            if (state.confirmToken != null || state.undo != null) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Yes, do it",
+                    if (state.undo != null) "Undo" else "Yes, do it",
                     color = JarvisColors.OnAccent,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
