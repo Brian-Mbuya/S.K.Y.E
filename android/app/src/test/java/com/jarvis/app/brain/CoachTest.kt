@@ -72,6 +72,23 @@ class CoachTest {
     }
 
     @Test
+    fun `on his phone at 03-12 the plan held only tonight's sleep - the wake comes from the plan's own wake`() {
+        // 2026-11-04, build 563: ring "Sleep 03:12–10:42", "then 12:27 Breakfast", and no alarm to offer.
+        val plan = listOf(block("breakfast", 12, 27), block("supper", 19, 0))
+        val i = Coach.Inputs(at(3, 12), emptyList(), awake = true, gymDone = setOf(tuesday.minusDays(1)), gymDays = weekdays, today = plan, stepsYesterday = null, carried = emptyList(), wake = LocalTime.of(10, 42))
+        assertEquals(at(10, 40), Coach.wakeAlarm(i))
+        assertEquals("No sleep yet: sleep now until 10:40, then breakfast at 12:27. From tonight, in bed by 23:00.", Coach.tips(i).first())
+    }
+
+    @Test
+    fun `each line of the sheet has its own button, or none`() {
+        assertEquals(Coach.Action.ALARM, Coach.actionOf("No sleep yet: sleep now until 10:40."))
+        assertEquals(Coach.Action.TASKS, Coach.actionOf("Finish what's carried over: Edit video for publicity (since Mon)."))
+        assertEquals(Coach.Action.TODAY, Coach.actionOf("No gym since Monday (2 gym days missed): go today at 17:00."))
+        assertEquals(null, Coach.actionOf("Move more: 2,140 steps yesterday."))
+    }
+
+    @Test
     fun `Rotaract tonight is said once, with its time`() {
         val plan = today + RoutineItem("weekly:Rotaract", "Rotaract", at(19, 0), at(21, 0), null)
         val tips = Coach.tips(inputs(gymDone = setOf(tuesday.minusDays(1)), steps = 9_000, carried = emptyList()).copy(today = plan, nights = listOf(SleepNight(tuesday, LocalTime.of(22, 50), LocalTime.of(7, 0), 490))))

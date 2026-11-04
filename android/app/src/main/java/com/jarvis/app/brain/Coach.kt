@@ -40,20 +40,38 @@ object Coach {
         val stepsYesterday: Int?,
         /** Pending tasks from before today, with the day each was first seen. */
         val carried: List<Pair<String, LocalDate>>,
+        /** When the plan has him up ([JarvisContext.wake]): the end of the night in progress. */
+        val wake: java.time.LocalTime? = null,
     )
 
     private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
+
+    /** What a recommendation's button does in HOME's sheet (2026-11-04: a tap on the line must read it, not leave for Tasks). */
+    enum class Action { ALARM, TASKS, TODAY }
+
+    fun actionOf(tip: String): Action? =
+        when {
+            tip.startsWith("No sleep yet") || tip.startsWith("Still up") -> Action.ALARM
+            tip.startsWith("Finish what's carried over") -> Action.TASKS
+            tip.startsWith("No gym") -> Action.TODAY
+            else -> null
+        }
 
     fun tips(i: Inputs): List<String> = listOfNotNull(sleep(i), gym(i), carried(i), social(i), steps(i), meals(i)).take(MAX)
 
     /**
      * Still up in the small hours (2026-11-03, Brian: "like its 5 and i have breakfast at 9, without any sleep"): when to
-     * wake, from the plan's own sleep block, which already bends the morning round it. Null when he is not still up.
+     * wake, from the plan's own wake (or a sleep block running now), rounded down to five minutes. Null when he is not
+     * still up. On his phone at 03:12 the plan's day held only tonight's sleep block, so the wake had to come from the plan.
      */
     fun wakeAlarm(i: Inputs): ZonedDateTime? {
         val card = SleepCard.of(i.nights, i.now, i.awake)
         if (card.night != null || card.title != "TONIGHT") return null
-        return i.today.firstOrNull { it.key == "sleep" && !it.start.isAfter(i.now.plusMinutes(5)) }?.end?.takeIf { it.isAfter(i.now.plusMinutes(90)) }
+        val at =
+            i.today.firstOrNull { it.key == "sleep" && !it.start.isAfter(i.now.plusMinutes(5)) }?.end
+                ?: i.wake?.let { i.now.toLocalDate().atTime(it).atZone(i.now.zone) }
+                ?: return null
+        return at.withMinute(at.minute - at.minute % 5).withSecond(0).withNano(0).takeIf { it.isAfter(i.now.plusMinutes(90)) }
     }
 
     /** Late last night (or still up): bed earlier tonight, with tonight's wind-down. */

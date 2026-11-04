@@ -45,8 +45,9 @@ object TermBook {
     suspend fun refresh(app: JarvisApp, nowMs: Long = System.currentTimeMillis()) {
         val p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         // Once a day when it worked; after a failure (the Dell off, or without the route yet) again in an hour, not a day.
-        if (nowMs - p.getLong("ok_at", 0L) < DAY_MS || nowMs - p.getLong("tried_at", 0L) < RETRY_MS) return
-        p.edit().putLong("tried_at", nowMs).apply()
+        if (nowMs - p.getLong("ok_at2", 0L) < DAY_MS || nowMs - p.getLong("tried_at2", 0L) < RETRY_MS) return
+        // "known" from before the filters (a sitcom, a murder case) is dropped; the "2" keys ask again at once.
+        p.edit().remove("known").putLong("tried_at2", nowMs).apply()
         val c = app.container
         val token = c.settings.token.first().takeIf { it.isNotBlank() } ?: return
         val weekly = runCatching { c.sensors.routine.first().weekly.map { it.name } }.getOrDefault(emptyList())
@@ -55,15 +56,15 @@ object TermBook {
         if (ask.isEmpty()) return
         val got = runCatching { c.api(c.settings.baseUrl.first()).lookUpTerms("Bearer $token", com.jarvis.app.data.remote.TermsIn(ask)) }
             .onFailure { Log.i(TAG, "terms: ${it.javaClass.simpleName}") }.getOrNull() ?: return
-        val all = runCatching { JSONObject(p.getString("known", "{}")!!) }.getOrDefault(JSONObject())
-        got.filter { it.summary.isNotBlank() }.forEach { all.put(it.term, JSONObject().put("s", it.summary.take(300)).put("src", it.source)) }
-        p.edit().putString("known", all.toString()).putLong("ok_at", nowMs).apply()
+        val all = runCatching { JSONObject(p.getString("known2", "{}")!!) }.getOrDefault(JSONObject())
+        got.filter { it.summary.isNotBlank() && organisation(it.term) }.forEach { all.put(it.term, JSONObject().put("s", it.summary.take(300)).put("src", it.source)) }
+        p.edit().putString("known2", all.toString()).putLong("ok_at2", nowMs).apply()
         Log.i(TAG, "terms: asked ${ask.size}, known ${got.count { it.summary.isNotBlank() }}")
     }
 
     /** "Rotaract: a Rotary-sponsored service club …" for the known name a chat's title holds, or null. */
     fun about(context: Context, chat: String): String? {
-        val all = runCatching { JSONObject(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("known", "{}")!!) }.getOrNull() ?: return null
+        val all = runCatching { JSONObject(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("known2", "{}")!!) }.getOrNull() ?: return null
         val low = chat.lowercase()
         // Kept before the filters (563's first run): a family's chat or a list of meanings is never said.
         return all.keys().asSequence()
