@@ -227,7 +227,7 @@ class DeviceBrainTest {
         val slots = GoldenSet.slots(ctx.assets.open("timetable.json").bufferedReader().readText())
         val today = java.time.LocalDate.of(2026, 11, 4)
         val out = java.io.File(app.getExternalFilesDir("evals"), "bar_facts.txt").also { it.writeText("") }
-        data class T(var n: Int = 0, var before: Int = 0, var after: Int = 0, var skipped: Int = 0)
+        data class T(var n: Int = 0, var before: Int = 0, var after: Int = 0, var end: Int = 0, var skipped: Int = 0)
         val tally = mutableMapOf<String, T>()
         val times = mutableListOf<Long>()
         for (l in lines) {
@@ -245,18 +245,22 @@ class DeviceBrainTest {
             val kinds = plan?.map { it.kind }.orEmpty()
             val afterOk = kinds.isNotEmpty() && kinds.all { it in want }
             val beforeOk = if (shortcut) rule in want else afterOk
+            // What he gets: the reading, else the rules, which reach the class-group reader no longer unless it is about a class.
+            val fallback = (if (com.jarvis.app.brain.LifeFacts.forMessageReader(text, false)) rule else com.jarvis.app.capture.CaptureParser.parse(text, today, emptySet())?.kind?.name?.lowercase() ?: "none")
+            val endOk = afterOk || (kinds.isEmpty() && fallback in want)
             val t = tally.getOrPut(o.getString("split")) { T() }
             t.n++
             if (beforeOk) t.before++
             if (afterOk) t.after++
+            if (endOk) t.end++
             if (shortcut) t.skipped++
-            val row = "${o.getString("id")} ${ms}ms '$text' before=${if (shortcut) "rules:$rule" else "model"} after=$kinds want=$want ${if (afterOk) "ok" else "MISS"}"
+            val row = "${o.getString("id")} ${ms}ms '$text' before=${if (shortcut) "rules:$rule" else "model"} after=$kinds fallback=$fallback want=$want ${if (endOk) "ok" else "MISS"}"
             out.appendText(row + "\n")
             Log.i("JarvisBarFacts", row)
         }
         times.sort()
-        tally.forEach { (k, t) -> val s = "$k: before ${t.before}/${t.n} (${t.skipped} kept from the model) · after ${t.after}/${t.n}"; out.appendText(s + "\n"); Log.i("JarvisBarFacts", s) }
-        val s = "p50 ${times[times.size / 2]} ms · max ${times.last()} ms on ${model.backend} from ${model.loadedFile}"
+        tally.forEach { (k, t) -> val s = "$k: before ${t.before}/${t.n} (${t.skipped} kept from the model) · model ${t.after}/${t.n} · end ${t.end}/${t.n}"; out.appendText(s + "\n"); Log.i("JarvisBarFacts", s) }
+        val s = "p50 ${times[times.size / 2]} ms · p90 ${times[times.size * 9 / 10]} ms · max ${times.last()} ms on ${model.backend} from ${model.loadedFile}"
         out.appendText(s + "\n")
         Log.i("JarvisBarFacts", s)
     }

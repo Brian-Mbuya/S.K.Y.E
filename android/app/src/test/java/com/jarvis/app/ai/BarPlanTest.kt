@@ -61,4 +61,14 @@ class BarPlanTest {
         assertEquals("fact", read.single().kind)
         assertNull(BarPlan.vouch("gym closes at 7pm", listOf(BarPlan.Act("fact", "Gym closes", "20:00"))))
     }
+
+    @Test
+    fun `lines asking for several things keep each time he said`() {
+        val two = BarPlan.vouch("set two alarms at 6 and at 7", listOf(BarPlan.Act("alarm", "Wake up", "06:00"), BarPlan.Act("alarm", "Wake up", "07:00")))!!
+        assertEquals(2, two.size)
+        val mixed = "wake me at 6:30 and remind me at 7 to pack for nakuru"
+        val read = BarPlan.vouch(mixed, listOf(BarPlan.Act("alarm", "Wake up", "06:30"), BarPlan.Act("reminder", "Pack for Nakuru", "07:00")))!!
+        assertEquals(listOf("alarm", "reminder"), read.map { it.kind })
+        assertNull(BarPlan.vouch("set two alarms at 6 and at 7", listOf(BarPlan.Act("alarm", "Wake up", "06:00"))))
+    }
 }

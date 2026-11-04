@@ -18,3 +18,5 @@
 {"id": "c06", "split": "control", "text": "wake me at 6", "want": ["alarm", "reminder"]}
 {"id": "c07", "split": "control", "text": "submit the form before it closes at 5pm", "want": ["task", "reminder"]}
 {"id": "c08", "split": "control", "text": "call the gym before it closes at 7pm", "want": ["reminder", "task"]}
+{"id": "c09", "split": "control", "text": "wake me at 6:30 and remind me at 7 to pack for nakuru", "want": ["alarm", "reminder"]}
+{"id": "c10", "split": "control", "text": "set two alarms at 6 and at 7", "want": ["alarm"]}

@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class CaptureUiState(
@@ -86,8 +87,9 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     private fun dayRef() = com.jarvis.app.brain.DayReference.now(container.appContext, zone)
 
     fun onTextChange(value: String) {
-        // The model is no longer woken by the first letter (2026-10-27, device audit D3: loading 2.6 GB while he typed made
-        // 95% of the bar's frames late). It loads on Enter, only for a line the rules and the question check can't place.
+        // The model is not woken by a letter (2026-10-27, device audit D3: loading 2.6 GB while he typed made
+        // 95% of the bar's frames late). It loads when he taps the bar, before he types ([warm]), and on Enter if it has to.
+        typed = value
         _state.value = _state.value.copy(text = value, saved = null)
         // Read once he pauses, off the main thread (2026-10-12): a parse per keystroke on the main
         // thread made the field drop letters while he typed.
@@ -105,19 +107,40 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         if (_state.value.text == text) _state.value = _state.value.copy(parse = parsed)
     }
 
+    /** What he has typed and not sent: a result landing while he types a second line must not take it from the field. */
+    private var typed = ""
+
+    private val lines = kotlinx.coroutines.sync.Mutex()
+
+    /** The saved line under the field has been shown. */
+    fun savedShown() {
+        _state.value = _state.value.copy(saved = null)
+    }
+
+    /** He tapped the bar: load the model before he sends a line, so the first line after an unload does not wait for the load. */
+    fun warm() {
+        if (!container.brainModel.present) return
+        viewModelScope.launch(Dispatchers.Default) { runCatching { container.brainModel.use { } } }
+    }
+
     /** One line is one save, however many times Enter arrives (2026-10-09: six copies in 0.3 s). */
     private var committing: String? = null
 
     fun commit(context: Context) {
         val text = _state.value.text.trim()
-        if (text.isEmpty() || _state.value.thinking || committing == text) return
+        if (text.isEmpty() || committing == text) return
         committing = text
         // The reading of exactly these words, never a stale one from a keystroke ago.
         val ref = dayRef()
         val capture = com.jarvis.app.brain.DayReference.parse(text, ref, units.keys)
+        // The line is his the moment he sends it (2026-11-04): the field empties at once and the model reads behind him, however
+        // long it takes. The result lands in the card with what was saved; a second line waits its turn.
+        parsing?.cancel()
+        typed = ""
+        _state.value = _state.value.copy(text = "", parse = null)
         viewModelScope.launch {
             try {
-                commitLine(context, text, capture)
+                lines.withLock { commitLine(context, text, capture) }
             } finally {
                 // The same words again, a moment later, are a new line he means; the repeat Enter is not.
                 kotlinx.coroutines.delay(1_500)
@@ -146,13 +169,13 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             pendingSkip = null
             if (Regex("""^\s*(yes|yeah|yep|ok|okay|sure|skip them|do it|ndio)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
                 val said = withContext(Dispatchers.IO) { runCatching { edit(Edits.Edit.SkipClasses(days.start, days.endInclusive), context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
-                _state.value = CaptureUiState(saved = said)
+                _state.value = CaptureUiState(text = typed, saved = said)
                 return
             }
         }
         // "/" opens the command list; a line with no word in it is never a task (2026-10-12: "/" was saved as one).
         if (text.none { it.isLetterOrDigit() }) {
-            _state.value = CaptureUiState()
+            _state.value = CaptureUiState(text = typed)
             return
         }
         // "brief", "today's brief": the day's brief at any hour (Brian, 2026-10-27).
@@ -164,7 +187,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                         b.text + "\n— " + com.jarvis.app.ai.TodayBrief.byLine(b.by)
                     }.getOrElse { "No brief could be made just now (${it.javaClass.simpleName})." }
                 }
-            _state.value = CaptureUiState(asked = text, answer = said)
+            _state.value = CaptureUiState(text = typed, asked = text, answer = said)
             return
         }
         // A social line — thanks, how are you, I'm tired, good night — answered at once in J.A.R.V.I.S.'s manner, from his own
@@ -177,7 +200,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                         com.jarvis.app.ai.Manner.reply(k, ctx, com.jarvis.app.ai.Manner.nextLine(ctx, com.jarvis.app.watch.WatchLine.whatsNext(ctx)))
                     }.getOrElse { "At your service, sir." }
                 }
-            _state.value = CaptureUiState(asked = text, answer = said)
+            _state.value = CaptureUiState(text = typed, asked = text, answer = said)
             return
         }
         // What he means, read before anything is saved (2026-10-11, Bar): a greeting, a look-up for
@@ -188,7 +211,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         if (com.jarvis.app.brain.NotGoing.plainly(text)) {
             val days = com.jarvis.app.brain.NotGoing.days(text, com.jarvis.app.brain.DayReference.baseFor(text, ref))
             val said = withContext(Dispatchers.IO) { runCatching { edit(Edits.Edit.SkipClasses(days.start, days.endInclusive), context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
-            _state.value = CaptureUiState(saved = said)
+            _state.value = CaptureUiState(text = typed, saved = said)
             return
         }
         Bar.read(text, com.jarvis.app.brain.DayReference.baseFor(text, ref))?.let { intent ->
@@ -198,7 +221,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 else -> {
                     val said = withContext(Dispatchers.IO) { runCatching { bar(intent, context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
                     // "My alarms" is a question: its answer stays to be read, not a 1.6 s confirmation (2026-10-12, seen on the emulator).
-                    _state.value = if (intent == Bar.Intent.Alarms) CaptureUiState(asked = text, answer = said) else CaptureUiState(saved = said)
+                    _state.value = if (intent == Bar.Intent.Alarms) CaptureUiState(text = typed, asked = text, answer = said) else CaptureUiState(text = typed, saved = said)
                 }
             }
             return
@@ -209,19 +232,19 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             withContext(Dispatchers.IO) { runCatching { container.reasoning.turn(text) }.getOrNull()?.result }
         if (rules != null && rules.status == com.jarvis.app.reasoning.ToolResult.Status.NEEDS_CONFIRMATION) {
             // Asked back before it is done (a reply he dictated): the same yes as the brain's proposals.
-            _state.value = CaptureUiState(asked = text, answer = rules.message, confirmToken = rules.token)
+            _state.value = CaptureUiState(text = typed, asked = text, answer = rules.message, confirmToken = rules.token)
             return
         }
         if (rules != null && rules.status != com.jarvis.app.reasoning.ToolResult.Status.NOT_A_TOOL) {
             // A question the commands answer ("what's next") stays to be read, not a 1.6 s confirmation (device audit D6).
             val asked = com.jarvis.app.ai.Ask.isForBrain(text, null) || NEXT_ASK.containsMatchIn(text)
-            _state.value = if (asked) CaptureUiState(asked = text, answer = rules.message) else CaptureUiState(saved = rules.message)
+            _state.value = if (asked) CaptureUiState(text = typed, asked = text, answer = rules.message) else CaptureUiState(text = typed, saved = rules.message)
             return
         }
         // "Delete that task", "move that reminder to 6", "not today": done, not saved (repair notes M, N, S).
         Edits.parse(text, com.jarvis.app.brain.DayReference.baseFor(text, ref))?.let { e ->
             val said = withContext(Dispatchers.IO) { runCatching { edit(e, context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
-            _state.value = CaptureUiState(saved = said)
+            _state.value = CaptureUiState(text = typed, saved = said)
             return
         }
         // A plain question is answered at once (device audit D4: Gemma took 7–11 s on the phone's CPU to say "question").
@@ -235,22 +258,22 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         // Since 2026-11-04 (Brian: "are the static rules still in place") every line that reaches here goes to the model first.
         // A shortcut from 2026-10-27 skipped it for short lines with one time, so "gym closes at 7pm" never reached it. Each act
         // is checked against his words before it is done; anything unbacked goes to the rules, the model's absence too.
-        if (container.brainModel.present) _state.value = CaptureUiState(asked = text, thinking = true)
+        if (container.brainModel.present) _state.value = CaptureUiState(text = typed, asked = text, thinking = true)
         val plan = withContext(Dispatchers.IO) { com.jarvis.app.ai.BarPlan.read(container.brainModel, text)?.let { com.jarvis.app.ai.BarPlan.vouch(text, it) } }
         // How his life works: into How I Live where it has a setting, said back, with Undo.
         if (plan != null && plan.all { it.kind == "fact" || it.kind == "note" }) {
             val (said, undo) = withContext(Dispatchers.IO) { fact(text, context) }
-            _state.value = CaptureUiState(asked = text, answer = said, undo = undo)
+            _state.value = CaptureUiState(text = typed, asked = text, answer = said, undo = undo)
             return
         }
         val single = plan?.singleOrNull()?.kind
         val read = if (single in setOf("skip_classes", "question")) single else null
         if (plan != null && read == null && plan.none { it.kind in setOf("skip_classes", "question") }) {
             val said = withContext(Dispatchers.IO) { runCatching { acts(plan, text, context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
-            _state.value = CaptureUiState(saved = said)
+            _state.value = CaptureUiState(text = typed, saved = said)
             return
         }
-        if (read == null && container.brainModel.present) _state.value = CaptureUiState()
+        if (read == null && container.brainModel.present) _state.value = CaptureUiState(text = typed)
         when (read) {
             "skip_classes" -> {
                 val today = ZonedDateTime.now(zone).toLocalDate()
@@ -258,16 +281,16 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 val classes = withContext(Dispatchers.IO) { container.context.build(ZonedDateTime.now(zone)).let { com.jarvis.app.brain.NotGoing.classes(days, it.slots, it.changes) } }
                 val until = spanLabel(days.start, days.endInclusive, today)
                 if (classes.isEmpty()) {
-                    _state.value = CaptureUiState(asked = text, answer = "You have no classes $until, so there's nothing to skip.")
+                    _state.value = CaptureUiState(text = typed, asked = text, answer = "You have no classes $until, so there's nothing to skip.")
                 } else {
                     pendingSkip = days
-                    _state.value = CaptureUiState(asked = text, answer = "Skip your ${classes.size} class${if (classes.size == 1) "" else "es"} $until (" + classes.joinToString(", ") { (_, u, d) -> "$u ${d.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }}" } + ")? Type yes to skip them.")
+                    _state.value = CaptureUiState(text = typed, asked = text, answer = "Skip your ${classes.size} class${if (classes.size == 1) "" else "es"} $until (" + classes.joinToString(", ") { (_, u, d) -> "$u ${d.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }}" } + ")? Type yes to skip them.")
                 }
                 return
             }
             "statement", "note" -> {
                 val n = withContext(Dispatchers.IO) { container.notebook.remember(text) }
-                _state.value = CaptureUiState(saved = "Noted — ${n.text}. Not a task.")
+                _state.value = CaptureUiState(text = typed, saved = "Noted — ${n.text}. Not a task.")
                 return
             }
             "question" -> {
@@ -278,7 +301,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         // "Remember that …" is kept as said: no model needed to write a note down.
         com.jarvis.app.ai.Ask.remember(text)?.let { fact ->
             val n = withContext(Dispatchers.IO) { container.notebook.remember(fact) }
-            _state.value = CaptureUiState(saved = "Noted — ${n.text}")
+            _state.value = CaptureUiState(text = typed, saved = "Noted — ${n.text}")
             return
         }
         // A question, or an ask the parser can't pin down, goes to the brain on the phone.
@@ -292,7 +315,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 CaptureParser.parse(text, com.jarvis.app.brain.DayReference.baseFor(text, ref), units.keys, asTask = true)
             } else capture) ?: return
         val label = withContext(Dispatchers.IO) { save(c, context) }
-        _state.value = CaptureUiState(saved = label)
+        _state.value = CaptureUiState(text = typed, saved = label)
     }
 
     /**
@@ -641,7 +664,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Hand [text] to the on-phone brain and keep its answer on screen. */
     private suspend fun ask(text: String, shown: String = text) {
-        _state.value = CaptureUiState(asked = shown, thinking = true)
+        _state.value = CaptureUiState(text = typed, asked = shown, thinking = true)
         val turn = withContext(Dispatchers.IO) { runCatching { container.mind.turn(text) } }
         val out = turn.getOrNull()
         val answer =
@@ -652,7 +675,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 else -> out.decision?.let { describe(it) } ?: "I'm not sure."
             }
         val token = out?.result?.takeIf { it.status == com.jarvis.app.reasoning.ToolResult.Status.NEEDS_CONFIRMATION }?.token
-        _state.value = CaptureUiState(asked = text, answer = answer, confirmToken = token)
+        _state.value = CaptureUiState(text = typed, asked = text, answer = answer, confirmToken = token)
     }
 
     /** His yes to what the brain proposed: run it, as his act, through the executor. */

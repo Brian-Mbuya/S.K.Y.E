@@ -29,8 +29,8 @@ object BarPlan {
 
     val KINDS = setOf("alarm", "reminder", "task", "event", "skip_classes", "fact", "note", "question")
 
-    /** How long he waits on the model before the rules decide (the first line after it unloads includes the load). */
-    const val WAIT_MS = 25_000L
+    /** How long he waits on the model before the rules decide. Measured on his phone 2026-11-04: ~17 s a line, 47 s with the load; a shorter wait lost the first line after an unload to the rules. */
+    const val WAIT_MS = 90_000L
 
     @Serializable
     data class Act(val kind: String = "", val title: String = "", val time: String = "", val day: String = "")
@@ -48,16 +48,12 @@ object BarPlan {
             "put two alarms for morning, at 7:30 and at 8am" to """{"actions":[{"kind":"alarm","title":"Wake up","time":"07:30"},{"kind":"alarm","title":"Wake up","time":"08:00"}]}""",
             "remind me to call mum at 7pm and buy airtime tomorrow" to """{"actions":[{"kind":"reminder","title":"Call mum","time":"19:00"},{"kind":"task","title":"Buy airtime","day":"tomorrow"}]}""",
             "group meeting thursday 2pm at the library" to """{"actions":[{"kind":"event","title":"Group meeting at the library","time":"14:00","day":"thursday"}]}""",
-            "I won't go to class until monday" to """{"actions":[{"kind":"skip_classes","title":"Not going to class"}]}""",
-            "my locker number is 214" to """{"actions":[{"kind":"note","title":"Locker number 214"}]}""",
             // Facts about his life (2026-11-04): reworded, the lines he really typed are in shared/evals/messages/bar_facts.jsonl.
             "the cafeteria shuts at 8pm" to """{"actions":[{"kind":"fact","title":"Cafeteria shuts at 8pm","time":"20:00"}]}""",
             "I never have lunch" to """{"actions":[{"kind":"fact","title":"Never has lunch"}]}""",
             "choir practice is on fridays" to """{"actions":[{"kind":"fact","title":"Choir practice on Fridays"}]}""",
             "remind me the form closes at 5pm" to """{"actions":[{"kind":"reminder","title":"Form closes","time":"17:00"}]}""",
-            "buy bread tomorrow" to """{"actions":[{"kind":"task","title":"Buy bread","day":"tomorrow"}]}""",
             "how much did I spend this week" to """{"actions":[{"kind":"question","title":"How much did I spend this week"}]}""",
-            "wake me at 6 and remind me at 6:30 to pack for nakuru" to """{"actions":[{"kind":"alarm","title":"Wake up","time":"06:00"},{"kind":"reminder","title":"Pack for Nakuru","time":"06:30"}]}""",
         )
 
     fun system(): String =
