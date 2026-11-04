@@ -232,3 +232,18 @@ async def test_the_class_groups_latest_lines_are_in_the_facts_as_said(world: Any
     facts = client.get("/console/briefing", headers=headers).json()["briefing"]
     assert "Cosc 435 on meet at 2" in facts
     assert "last week's line" not in facts
+
+
+async def test_a_login_posted_in_the_group_is_left_out_of_the_facts(world: Any) -> None:
+    client, sessions, headers = world
+    await _seed(client, headers, sessions)
+    said = (datetime.now(UTC) - timedelta(hours=2)).isoformat()
+    async with sessions() as s:
+        for i, text in enumerate(("Password ni hunter2", "Use this PIN 1234", "Cosc 435 at 2")):
+            line = _reading(f"p{i}", text, "fyi", "fyi", False)
+            line.said_at = said
+            s.add(line)
+        await s.commit()
+    facts = client.get("/console/briefing", headers=headers).json()["briefing"]
+    assert "hunter2" not in facts and "1234" not in facts
+    assert "Cosc 435 at 2" in facts
