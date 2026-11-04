@@ -189,10 +189,10 @@ fun AnswerCard(state: CaptureUiState, onYes: () -> Unit, onClose: () -> Unit) {
                 fontFamily = com.jarvis.app.ui.theme.JarvisType.Words,
                 modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
             )
-            if (state.confirmToken != null) {
+            if (state.confirmToken != null || state.undo != null) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Yes, do it",
+                    if (state.undo != null) "Undo" else "Yes, do it",
                     color = JarvisColors.OnAccent,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
