@@ -31,6 +31,10 @@ object LocalReminders {
     /** The words on screen: no link, and no "at 20:00" the row's own time already says (2026-10-08). */
     fun displayTitle(title: String): String = com.jarvis.app.brain.Links.strip(title).replace(Regex("""\s+at\s+\d{1,2}:\d{2}$"""), "")
 
+    /** The rows of [rows] made on this phone and shown exactly as [title]. */
+    fun titled(rows: List<ReminderEventEntity>, title: String): List<ReminderEventEntity> =
+        rows.filter { it.id.startsWith(ReminderDao.LOCAL_PREFIX) && displayTitle(it.title) == title }
+
     /** Arm [title] at [fireAt] on this phone and queue it for the Dell. Returns the armed row. */
     suspend fun add(container: AppContainer, context: Context, title: String, fireAt: ZonedDateTime, kind: String = "reminder"): ReminderEventEntity {
         val eventId = UUID.randomUUID().toString()

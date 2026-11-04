@@ -1010,8 +1010,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     private suspend fun removeWrongDeadline(container: AppContainer) {
         val p = applicationContext.getSharedPreferences("jarvis_once", Context.MODE_PRIVATE)
         if (p.getBoolean("wrong_deadline_1104", false)) return
-        container.database.reminderDao().upcoming(System.currentTimeMillis())
-            .filter { it.id.startsWith("local:") && com.jarvis.app.notifications.LocalReminders.displayTitle(it.title) == "Deadline by 19:00" }
+        com.jarvis.app.notifications.LocalReminders.titled(container.database.reminderDao().upcoming(System.currentTimeMillis()), "Deadline by 19:00")
             .forEach { com.jarvis.app.notifications.LocalReminders.remove(container, applicationContext, it) }
         p.edit().putBoolean("wrong_deadline_1104", true).apply()
     }
