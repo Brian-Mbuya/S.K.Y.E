@@ -21,6 +21,7 @@ facts also carry the group's latest lines the phone sent here for a second readi
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any
 from zoneinfo import ZoneInfo
@@ -57,6 +58,10 @@ KINDS = ("move", "cancel", "venue", "event", "task", "ask", "fyi", "noise")
 EVENTS_KEY = "phone_memory:events"
 GROUP_LINES = 6
 GROUP_HOURS = 48
+# A login someone posted in the group is not a fact for the model to repeat (Brian, 11-04).
+LOGIN_WORDS = re.compile(
+    r"pass ?word|passcode|nenosiri|credentials?|\b(?:pin|otp|login|log ?in)\b", re.IGNORECASE
+)
 
 
 def _iso(at: datetime | None) -> str | None:
@@ -384,6 +389,8 @@ async def _group_lines(session: AsyncSession, user_id: str, now: datetime) -> li
         except ValueError:
             continue
         if said.tzinfo is None or now - said > timedelta(hours=GROUP_HOURS):
+            continue
+        if LOGIN_WORDS.search(r.text):
             continue
         words = " ".join(r.text.split())[:160]
         lines.append(f"Class group said ({said.astimezone(TZ):%a %d %b %H:%M}): {words}")
