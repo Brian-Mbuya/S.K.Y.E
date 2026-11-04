@@ -86,3 +86,32 @@ against the same pool of lines.
 appears after the P4 answers rather than at once.
 
 Not done: the held-out gate from the plan (see Open above) and any retraction of the older lessons.
+
+## On the phone: build 0.2.local.595 (2026-11-04, 21:54 EAT)
+
+One update for three threads: self-learning (this report), the input bar (`fixes-2026-11-03` 457b248) and films
+(`films-2026-11-04` 71054de), merged at 74eb2af. Phone unit suite on the merged tree: 1,078 tests, 1 skipped, 0 failed. The
+USB link dropped during the first `adb install`, so the APK was pushed and installed on the phone by `pm install`.
+
+Driven on the phone:
+
+- Opens with no crash since install; the worker's health finds nothing.
+- Bar: "gym closes at 7pm" cleared at once with "Got it, reading it", and a card with the saved hours and Undo landed within
+  about a minute (it was checked at 60 s, so the exact wait was not measured). Undo said "Taken back". The test was undone, so
+  **his gym hours are as they were**; the card said "05:00–19:00 every day (Sat kept)", and the 05:00 was not checked.
+- Jank during that bar test with the model loading: 58 of 244 frames (24%), against the 95% seen on 27 Oct.
+- No Films line on the screens read.
+- **A defect in the bar thread's cleanup:** the one-time removal of "Deadline by 19:00" only touches `local:` reminders, and
+  this one had synced to the Dell, so it was still armed for Monday 18:30. It was cancelled through `DELETE /reminders/{id}`,
+  and the phone needs its next reminder sync to drop it.
+- The phone's "Dell serves an older build" finding is gone: 595 was copied into the Dell's `docker/updates`.
+
+Not driven:
+
+- **The task path from a real message.** No line has reached `/learning/task-read` from the phone yet, because none has
+  needed it since the install. The endpoint was checked by hand and the phone side by unit tests only.
+- The film slot notice and its questions, the optional `DeviceBrainTest#barFactsSet`, and the first exam with a task score,
+  which runs at the next day's round.
+
+Seen and not fixed: junk chat phrases are still on his schedule as events ("We've got you covered", "Heeeeey Aiesec"). Step 2
+covers tasks, not events.
