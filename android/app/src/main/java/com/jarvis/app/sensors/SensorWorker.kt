@@ -313,12 +313,16 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // known one is enough and costs nothing. A nearly flat phone is spared.
         val known = if (store.isEnabled(Sensor.LOCATION) || store.isEnabled(Sensor.PLACE)) Sensors.lastLocation(applicationContext) else null
         // Eight minutes, not twenty (2026-10-29, Brian: "location takes too long to update").
-        val poor = known == null || known.accuracyM > Sensors.SHARP_M || nowMs - known.atMillis > 8 * 60_000L
+        // Sooner while he is moving or using the phone, and sharper while he moves (2026-11-04, "update faster").
+        val motion = runCatching { store.motion.first() }.getOrNull()
+        val moving = com.jarvis.app.brain.PlaceDwell.moving(motion, nowMs)
+        val looking = (applicationContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isInteractive == true
+        val poor = com.jarvis.app.brain.PlaceDwell.wantsFix(known?.accuracyM, known?.atMillis, nowMs, looking, moving)
         val spare = reading?.let { it.pct >= 15 || it.charging } ?: true
         val wantFresh = store.isEnabled(Sensor.PLACE) && spare && (classNear(db, ZonedDateTime.now()) || poor)
         val fix =
             if (store.isEnabled(Sensor.LOCATION) || store.isEnabled(Sensor.PLACE)) {
-                if (wantFresh) Sensors.freshLocation(applicationContext) else known
+                if (wantFresh) Sensors.freshLocation(applicationContext, moving = moving) else known
             } else null
         if (store.isEnabled(Sensor.LOCATION) && fix != null) {
             queue(container, "location", "location", fix.features(nowMs), now)
@@ -329,6 +333,10 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val wifi = Sensors.currentSsid(applicationContext)
         val wifiPlaces = store.places.first()
         var sensed = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, store.spots.first(), previousPlace)
+        // The access points around him know the room where a fix sits at ±100 m (WifiPrints).
+        val seen = runCatching { Sensors.wifiSeen(applicationContext, ask = moving || looking) }.getOrNull()
+        val prints = com.jarvis.app.brain.WifiPrints.read(applicationContext)
+        sensed = com.jarvis.app.brain.WifiPrints.over(sensed, seen?.let { com.jarvis.app.brain.WifiPrints.match(prints, it.connected, it.around) }, nowMs)
         // None of his places, or only a public network that reaches here: ask the map what is at this point
         // (OpenStreetMap: the gym, the library, the church), keep it as his place, and read again (2026-10-11).
         if (fix != null && fix.accuracyM in 1..PlaceResolver.SPOT_ACCURACY_M && nowMs - fix.atMillis <= 10 * 60_000L &&
@@ -343,11 +351,20 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
         }
         // A spot passed on the way is not an arrival: it counts once held for five minutes (PlaceDwell).
-        val dwell = com.jarvis.app.brain.PlaceDwell.step(previousPlace?.first, runCatching { store.pendingPlace.first() }.getOrNull(), sensed, nowMs)
+        val dwellMs = com.jarvis.app.brain.PlaceDwell.dwellFor(sensed?.basis, motion)
+        val dwell = com.jarvis.app.brain.PlaceDwell.step(previousPlace?.first, runCatching { store.pendingPlace.first() }.getOrNull(), sensed, nowMs, dwellMs)
         runCatching { store.setPendingPlace(dwell.pending) }
-        if (dwell.holding) return Sensed(previousPlace, previousPlace?.first)
+        if (dwell.holding) {
+            // Back as soon as it can count, not at the next quarter hour.
+            dwell.pending?.let { enqueueAfter(applicationContext, (it.second + dwellMs - nowMs).coerceAtLeast(0L) + 10_000L) }
+            return Sensed(previousPlace, previousPlace?.first)
+        }
         val resolved = sensed
         val place = resolved?.place
+        // Held here and not moving: these access points are this place's (never learned from their own reading).
+        if (place != null && resolved.basis != "print" && resolved.basis != "history" && !moving && seen != null) {
+            runCatching { com.jarvis.app.brain.WifiPrints.write(applicationContext, com.jarvis.app.brain.WifiPrints.learn(prints, place, listOfNotNull(seen.connected) + seen.around)) }
+        }
         // Arrived when first seen there, not when it became sure.
         val arrivedAt = dwell.since
         // On a Wi-Fi he named, with a sharp fix: learn where that place is.
@@ -376,7 +393,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             queue(container, "place", "place", JsonObject(mapOf("place" to JsonPrimitive(com.jarvis.app.brain.PlaceAreas.forDell(place)))), now)
         }
         if (previousPlace?.first != place && place != null) {
-            EventLog.record(db, EventType.PLACE_CHANGED, place, mapOf("from" to previousPlace?.first, "basis" to resolved?.basis), at = arrivedAt)
+            // How long HOME took to say it, and how sharp the fix was: the week's review reads these (2026-11-04).
+            EventLog.record(db, EventType.PLACE_CHANGED, place, mapOf("from" to previousPlace?.first, "basis" to resolved?.basis, "lag_s" to (nowMs - arrivedAt) / 1000, "accuracy_m" to fix?.accuracyM), at = arrivedAt)
             previousPlace?.first?.let { EventLog.record(db, EventType.LEFT_PLACE, it, mapOf("to" to place), at = arrivedAt) }
             EventLog.record(db, EventType.ARRIVED_PLACE, place, mapOf("from" to previousPlace?.first), at = arrivedAt)
         }
@@ -976,7 +994,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val day = com.jarvis.app.brain.DayCounts.due(applicationContext, zoned) ?: return
         val db = container.database
         val since = day.atStartOfDay(zoned.zone).toInstant().toEpochMilli()
-        val types = listOf(EventType.INTERVENTION_SHOWN, EventType.SUGGESTION_DECIDED, EventType.BLOCK_JUDGED, EventType.CHORE_DONE, EventType.RHYTHM_ADJUST, EventType.REMINDER_SHOWN)
+        val types = listOf(EventType.INTERVENTION_SHOWN, EventType.SUGGESTION_DECIDED, EventType.BLOCK_JUDGED, EventType.CHORE_DONE, EventType.RHYTHM_ADJUST, EventType.REMINDER_SHOWN, EventType.PLACE_CHANGED)
         val events = types.flatMap { runCatching { db.eventDao().ofType(it, since) }.getOrDefault(emptyList()) }
         val week = com.jarvis.app.brain.Announced.load(db, day, nowMs)
         val accepted = runCatching { db.scheduleChangeDao().accepted(day.toString()) }.getOrDefault(emptyList())

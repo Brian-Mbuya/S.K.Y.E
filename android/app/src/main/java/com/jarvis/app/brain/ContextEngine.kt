@@ -127,7 +127,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val steps = watch?.takeIf { it >= 300 }
         val created = runCatching { container.database.eventDao().ofType(EventType.TASK_CREATED, nowMs - 30L * 86_400_000L) }.getOrDefault(emptyList())
         val carried = TaskAges.firstSeen(appContext, com.tasks, created, ctx.now)
-        return Coach.Inputs(ctx.now, ctx.sleepNights, ctx.upNow, inputs.gymDoneDates, inputs.routine.gymDays, ctx.routineToday, steps, carried)
+        return Coach.Inputs(ctx.now, ctx.sleepNights, ctx.upNow, inputs.gymDoneDates, inputs.routine.gymDays, ctx.routineToday, steps, carried, wake = ctx.wake)
     }
 
     // --- phase 1: the signals ------------------------------------------------------------
@@ -143,6 +143,16 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val lastInteractive: Long?,
     )
 
+    /** Where the screen says he is: the resolver, then the access points around him, held for the dwell the worker holds it. */
+    private suspend fun placeShown(nowMs: Long, wifi: String?, fix: Sensors.Fix?, lastPlace: Pair<String, Long>?, said: Pair<String, Long>?, pending: Pair<String, Long>?): ResolvedPlace? {
+        val store = container.sensors
+        val seen = runCatching { Sensors.wifiSeen(appContext) }.getOrNull()
+        val printed = seen?.let { WifiPrints.match(WifiPrints.read(appContext), it.connected, it.around) }
+        val resolved = WifiPrints.over(PlaceResolver.resolve(nowMs, wifi, store.places.first(), fix, store.spots.first(), lastPlace, said), printed, nowMs)
+        val motion = runCatching { store.motion.first() }.getOrNull()
+        return PlaceDwell.shown(resolved, lastPlace, pending, nowMs, PlaceDwell.dwellFor(resolved?.basis, motion))
+    }
+
     private suspend fun signals(now: ZonedDateTime, nowMs: Long, fresh: FreshSignals): Signals {
         val store = container.sensors
         val battery = fresh.battery ?: runCatching { store.lastReading.first() }.getOrNull()?.takeIf { nowMs - it.atMillis < 60 * 60_000L }
@@ -155,7 +165,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val pendingPlace = runCatching { store.pendingPlace.first() }.getOrNull()
         val resolved =
             fresh.place?.let { ResolvedPlace(it, "fresh", nowMs) }
-                ?: if (placeOn) PlaceDwell.shown(PlaceResolver.resolve(nowMs, wifi, store.places.first(), fix, store.spots.first(), lastPlace, saidPlace), lastPlace, pendingPlace, nowMs)
+                ?: if (placeOn) placeShown(nowMs, wifi, fix, lastPlace, saidPlace, pendingPlace)
                 else saidPlace?.takeIf { nowMs - it.second in 0..PlaceResolver.SAID_HOLD_MINUTES * 60_000L }?.let { ResolvedPlace(it.first, "you said", it.second) }
         val screen = if (fresh.screenOn == null) Sensors.readScreen(appContext, nowMs) else null
         val screenOn = fresh.screenOn ?: (screen?.get("screen_on") as? JsonPrimitive)?.content?.toBooleanStrictOrNull()
