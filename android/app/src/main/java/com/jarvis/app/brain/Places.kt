@@ -17,7 +17,43 @@ data class ResolvedPlace(val place: String, val basis: String, val at: Long)
  */
 object PlaceDwell {
     const val DWELL_MS = 5 * 60_000L
+
+    /** On a network or among access points he has been at: these do not reach far, and joining one takes a while. */
+    const val WIFI_DWELL_MS = 90_000L
+
+    /** A spot, once he has stopped moving: he is not walking past it. */
+    const val STILL_DWELL_MS = 2 * 60_000L
     private val AT_ONCE = setOf("you said", "fresh", "history")
+
+    /**
+     * How long [basis] must hold before HOME changes (2026-11-04, Brian: "can't we make it more precise and update faster").
+     * Five minutes only while he is moving through a spot, or when motion is unknown.
+     */
+    fun dwellFor(basis: String?, motion: Pair<String, Long>?): Long =
+        when {
+            basis == "print" || basis == "wifi" || basis == "wifi+spot" -> WIFI_DWELL_MS
+            motion?.first == "STATIONARY" -> STILL_DWELL_MS
+            else -> DWELL_MS
+        }
+
+    /**
+     * Moving now, or within five minutes: a sharper fix is worth its battery. A "walking" with no word since counts for half
+     * an hour only: a lost "still" transition must not keep GPS on, or stop a place learning, for the rest of the day.
+     */
+    fun moving(motion: Pair<String, Long>?, nowMs: Long): Boolean {
+        val age = nowMs - (motion?.second ?: return false)
+        return age < 5 * 60_000L || (motion.first != "STATIONARY" && age < 30 * 60_000L)
+    }
+
+    /**
+     * Whether the last fix is worth replacing now. Past ±100 m or 8 minutes always; past 2 minutes while he is using the
+     * phone or moving; past ±50 m while moving. Still and not looking, it costs nothing.
+     */
+    fun wantsFix(accuracyM: Int?, atMillis: Long?, nowMs: Long, interactive: Boolean, moving: Boolean): Boolean {
+        if (accuracyM == null || atMillis == null) return true
+        val age = nowMs - atMillis
+        return accuracyM > 100 || age > 8 * 60_000L || ((interactive || moving) && age > 2 * 60_000L) || (moving && accuracyM > 50)
+    }
 
     /** [place] is where he is now (null: in none of his places); [since] when he got there; [pending] a place not yet sure of. */
     data class Step(val place: String?, val since: Long, val pending: Pair<String, Long>?) {
@@ -25,18 +61,18 @@ object PlaceDwell {
         val holding: Boolean get() = pending != null
     }
 
-    fun step(previous: String?, pending: Pair<String, Long>?, resolved: ResolvedPlace?, nowMs: Long): Step {
+    fun step(previous: String?, pending: Pair<String, Long>?, resolved: ResolvedPlace?, nowMs: Long, dwellMs: Long = DWELL_MS): Step {
         val place = resolved?.place ?: return Step(null, nowMs, null)
         if (place.equals(previous, ignoreCase = true) || resolved.basis in AT_ONCE) return Step(place, nowMs, null)
         if (pending != null && pending.first == place) {
-            return if (nowMs - pending.second >= DWELL_MS) Step(place, pending.second, null) else Step(previous, nowMs, pending)
+            return if (nowMs - pending.second >= dwellMs) Step(place, pending.second, null) else Step(previous, nowMs, pending)
         }
         return Step(previous, nowMs, place to nowMs)
     }
 
     /** The place to show and plan by now: a spot not yet held for [DWELL_MS] shows as the last place. */
-    fun shown(resolved: ResolvedPlace?, last: Pair<String, Long>?, pending: Pair<String, Long>?, nowMs: Long): ResolvedPlace? {
-        val s = step(last?.first, pending, resolved, nowMs)
+    fun shown(resolved: ResolvedPlace?, last: Pair<String, Long>?, pending: Pair<String, Long>?, nowMs: Long, dwellMs: Long = DWELL_MS): ResolvedPlace? {
+        val s = step(last?.first, pending, resolved, nowMs, dwellMs)
         return if (s.holding && last != null) ResolvedPlace(last.first, "history", last.second) else resolved
     }
 }
