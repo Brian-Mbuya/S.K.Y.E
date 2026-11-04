@@ -496,6 +496,31 @@ data class RecordOut(
     @SerialName("review_at") val reviewAt: String,
 )
 
+/** A line from the chat before the one the P4 reads for a task (2026-11-04). */
+@Serializable
+data class TaskEarlier(
+    val sender: String? = null,
+    val text: String,
+)
+
+/** A message that may be a task, for the P4 to decide and name (2026-11-04). */
+@Serializable
+data class TaskReadIn(
+    val text: String,
+    val chat: String,
+    val group: Boolean,
+    val sender: String? = null,
+    val history: List<TaskEarlier> = emptyList(),
+)
+
+/** [task] null: the P4 could not read it, ask again. */
+@Serializable
+data class TaskReadOut(
+    val task: Boolean? = null,
+    val title: String? = null,
+    val why: String? = null,
+)
+
 /** A line the phone's model read, for the P4 to check (2026-10-15, the teacher). Idempotent on [lineId]. */
 @Serializable
 data class PhoneReadingIn(

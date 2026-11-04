@@ -168,6 +168,11 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             val ended = com.jarvis.app.cognition.Cognition.tick(app, ctx)
             if (ended > 0) Log.i(TAG, "silent brain: $ended job(s) ended")
         }
+        // Lines waiting for the P4's word on whether they are tasks (2026-11-04): the Dell may have come back.
+        runCatching {
+            val settled = com.jarvis.app.ai.TaskMind.drain(app)
+            if (settled > 0) Log.i(TAG, "task reads: $settled settled")
+        }
         // Last, because it replaces the app: a waiting update, installed only when it cannot touch him.
         runCatching {
             container.updates.autoInstallIfDue(

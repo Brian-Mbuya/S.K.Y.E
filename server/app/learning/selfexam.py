@@ -30,6 +30,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
+from app.learning import taskmind
 from app.learning.live import busy
 from app.messages import learned
 from app.messages.understand import UnderstandIn, _pref, _put, understand
@@ -166,6 +167,7 @@ async def sit_exam(
     now = datetime.now(UTC)
     results: list[tuple[str, str]] = []
     wrong: list[dict[str, str]] = []
+    tasks = {"lines": 0, "right": 0}
     for a in answers:
         if busy() or not cool():
             logger.info("self-exam: left off at %d of %d lines", len(results), len(answers))
@@ -187,9 +189,22 @@ async def sit_exam(
             return None
         said, truth = str(out.get("kind") or "fyi"), learned.truth(a)
         results.append((said, truth))
+        # Her other job: whether the line is a task for him at all, without his own answer.
+        read = await taskmind.read(
+            session,
+            settings,
+            user_id,
+            taskmind.TaskIn(
+                text=str(a.get("text") or "")[:1200], chat=str(a.get("chat") or "")[:120]
+            ),
+            exam=True,
+        )
+        if read.get("task") is not None:
+            tasks["lines"] += 1
+            tasks["right"] += bool(read["task"]) == (truth == "task")
         if not same(said, truth):
             wrong.append({"said": said, "was": truth})
-    exam = {**scored(results), "at": now.isoformat(), "wrong": wrong}
+    exam = {**scored(results), "at": now.isoformat(), "wrong": wrong, "tasks": tasks}
     row = await _pref(session, user_id, EXAM_KEY)
     old = row.value if row is not None and isinstance(row.value, dict) else {}
     history = list(old.get("history") or [])

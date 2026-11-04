@@ -40,6 +40,7 @@ from app.learning.api import router as learning_router
 from app.learning.digests import router as digests_router
 from app.learning.overview import router as overview_router
 from app.learning.p4 import router as p4_router
+from app.learning.taskmind import router as taskmind_router
 from app.learning.records import router as records_router
 from app.learning.teacher import router as teacher_router
 from app.learning.trial import router as trial_router
@@ -87,6 +88,7 @@ app.include_router(talk_router)
 app.include_router(digests_router)
 app.include_router(records_router)
 app.include_router(p4_router)
+app.include_router(taskmind_router)
 app.include_router(teacher_router)
 app.include_router(overview_router)
 app.include_router(world_router)

@@ -2104,6 +2104,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             val app = container.appContext
             runCatching { container.database.taskDao().put(listOf(CachedTask(id, name, detail.ifBlank { null }, "pending", System.currentTimeMillis()))) }
             if (name != old) {
+                // His name for a task a message made is how the P4 learns to name them (2026-11-04).
+                if (fromMessage(row)) EventLog.record(container.database, EventType.TASK_RENAMED, id, mapOf("from" to old, "to" to name))
                 com.jarvis.app.capture.Checklists.rename(app, old, name)
                 com.jarvis.app.brain.CheckIns.clearDue(app, old)
             }
@@ -2164,6 +2166,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             runCatching { container.database.taskDao().setStatus(id, "skipped") }
             runCatching { container.outbox.queueTaskDelete(id, row.title) }
             EventLog.record(container.database, EventType.TASK_SKIPPED, id, mapOf("reason" to "deleted"), outcome = "deleted")
+            // Deleting a task a message made says what "Not a task" says, with no extra tap (2026-11-04).
+            if (fromMessage(row)) runCatching { container.labels.notATask(row.title) }
             drainOutbox()
             readAndRender(ZonedDateTime.now())
         }
