@@ -1146,7 +1146,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                         studyMinutes = plan?.second,
                         // The hours he games, as he said, and the stretches Skye learned he games or rests in (Learner).
                         gamingHours =
-                            runCatching { Questions.gamingHours(Questions.answers(appContext)) }.getOrDefault(emptySet()) +
+                            runCatching { Questions.gamingHours(Questions.answers(appContext), weekend = now.dayOfWeek.value >= 6) }.getOrDefault(emptySet()) +
                                 runCatching { Learner.facts(appContext).keepFree(OfferLearning.dayType(now.toLocalDate(), ctx.slots)) }.getOrDefault(emptySet()),
                     ),
                 )

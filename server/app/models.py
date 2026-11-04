@@ -1751,3 +1751,46 @@ class TermKnowledge(Base):
     source: Mapped[str] = mapped_column(String(300), default="")
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class FilmTitle(Base):
+    """A film or series from IMDb's own data (2026-11-04), and what the P4 made of its plot. ``rating`` and ``votes`` are
+    IMDb's numbers, refreshed weekly, and never pass through a model; ``traits`` ({"romance": 3, "funny": 2}) and ``tone``
+    are the P4's reading, empty until ``judged_at``. ``source`` is the article it read."""
+
+    __tablename__ = "film_titles"
+    __table_args__ = (UniqueConstraint("user_id", "imdb_id", name="uq_film_titles_imdb"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    imdb_id: Mapped[str] = mapped_column(String(16))
+    kind: Mapped[str] = mapped_column(String(10))
+    title: Mapped[str] = mapped_column(String(200))
+    norm: Mapped[str] = mapped_column(String(200), index=True)
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    runtime_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    genres: Mapped[str] = mapped_column(String(100), default="")
+    rating: Mapped[float] = mapped_column(Float)
+    votes: Mapped[int] = mapped_column(Integer)
+    traits: Mapped[dict[str, int] | None] = mapped_column(JSON, nullable=True)
+    tone: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    pitch: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    source: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    judged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    judge_tries: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class FilmFeedback(Base):
+    """What he said about a title: watching, loved, fine or nope, and the mood he picked it in. Idempotent on the phone's
+    ``event_id``. His verdicts are what move his taste ([app.films.slate.taste])."""
+
+    __tablename__ = "film_feedback"
+    __table_args__ = (UniqueConstraint("user_id", "event_id", name="uq_film_feedback_event"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    event_id: Mapped[str] = mapped_column(String(64))
+    imdb_id: Mapped[str] = mapped_column(String(16))
+    verdict: Mapped[str] = mapped_column(String(10))
+    mood: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

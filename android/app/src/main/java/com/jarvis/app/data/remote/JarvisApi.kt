@@ -233,6 +233,16 @@ interface JarvisApi {
     suspend fun phoneMemory(@Header("Authorization") auth: String): kotlinx.serialization.json.JsonObject
 
     /** The P4's words for a morning or weekly brief, vouched for on the Dell (2026-10-22); null text when it won't. */
+    /** The films (2026-11-04): his list against the bar, the week's slate, his verdicts. */
+    @POST("films/list")
+    suspend fun putFilmList(@Header("Authorization") auth: String, @Body body: FilmListIn): List<FilmLine>
+
+    @GET("films/slate")
+    suspend fun filmSlate(@Header("Authorization") auth: String): FilmSlate
+
+    @POST("films/feedback")
+    suspend fun filmFeedback(@Header("Authorization") auth: String, @Body body: FilmFeedbackIn)
+
     /** What names in his world are, looked up on the Dell by the term alone (2026-11-03). */
     @POST("knowledge/terms")
     suspend fun lookUpTerms(

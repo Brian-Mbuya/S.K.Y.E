@@ -154,6 +154,7 @@ internal fun HudToday(state: HomeUiState, actions: HomeActions) {
         }
     }
     TodayBriefLine(state.briefToday, actions)
+    FilmLine()
     SkyeRead(state.heard.filter { it.readAs.isNotBlank() }, actions)
 }
 

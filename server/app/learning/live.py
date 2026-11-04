@@ -8,16 +8,19 @@ in ``live_request``; ``reflect.run_backlog`` waits for ``busy()`` to clear betwe
 from __future__ import annotations
 
 import contextlib
+import time
 from collections.abc import AsyncIterator
 
 _live = 0
+_last = 0.0
 
 
 @contextlib.asynccontextmanager
 async def live_request() -> AsyncIterator[None]:
     """Around a model call someone is waiting on."""
-    global _live
+    global _live, _last
     _live += 1
+    _last = time.monotonic()
     try:
         yield
     finally:
@@ -26,3 +29,8 @@ async def live_request() -> AsyncIterator[None]:
 
 def busy() -> bool:
     return _live > 0
+
+
+def quiet_for(seconds: float) -> bool:
+    """Nobody has asked the P4 anything lately: he is not in the middle of a conversation with it."""
+    return _live == 0 and time.monotonic() - _last >= seconds
