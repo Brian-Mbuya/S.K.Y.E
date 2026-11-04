@@ -71,7 +71,15 @@ will carry the first real numbers once he goes somewhere. No mock-location run w
 
 ## Tests
 
-Full debug JVM suite passes, 1,046 tests, before the small dump-only change. CoachTest 9, PlaceSpeedTest 6.
+Full debug JVM suite passes, 1,046 tests, on the commit before the last two small changes (the dump line and the motion bound); after those, PlaceSpeedTest 6 of 6 and the release build pass, without a new full run. CoachTest 9.
+
+## On the phone (build 569, 06:05 EAT)
+
+- Version checked before every install: 566 → 567 → 568 → 569.
+- No crash in the log since.
+- A stale motion was found on 568: the phone had "VEHICLE Wed 03:57" two hours later while he sat at home, and no "still" came. That kept `moving` true, so no learning and GPS tries every 3 minutes. Fixed: a non-still reading counts for 30 minutes only. Learning then started: `HOME=2/9` (2 confirmed of 9 seen), joined, says HOME.
+- A few fixes at home on 568 and 569: ±46 m network, ±16 m fused, ±100 m fused. Too few to claim an improvement.
+- Open: motion transitions look unreliable on this TECNO, so the 2-minute dwell (which needs a STATIONARY) may fire less often than planned. The real arrival numbers will show it.
 
 ## Not done / open
 
