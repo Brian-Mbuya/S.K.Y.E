@@ -142,7 +142,7 @@ fun HomePage(
                     }
                 }
             }
-            CoachLine(state, onCoachAlarm) { state.brief?.let { onBrief(it.id, false) } ?: onJarvis(false) }
+            CoachLine(state, onCoachAlarm) { onJarvis(false) }
             NeedsYou(state, waiting, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onBrief, onKeepTask, onNotTask, onRecAct, onRecHide, onFix)
             TodoLine(state) { onJarvis(false) }
             NewsLine(state.news)
@@ -648,14 +648,49 @@ private fun FullBrief(state: HomeUiState) {
  */
 /**
  * What Skye recommends, on HOME (2026-11-03, Brian: "the recommendations are now just clutter in the body section, they are
- * important stuff why hide them"): the most pressing one in a line, "+N" for the rest; a tap opens the brief, which says
- * them all.
+ * important stuff why hide them"): the most pressing one in a line, "+N" for the rest. A tap opens all of them in full
+ * (2026-11-04, Brian: "not expand when tapped to read the whole thing but just redirects to tasks"); only a line's own
+ * button leaves the sheet.
  */
 @Composable
-private fun CoachLine(state: HomeUiState, onAlarm: () -> Unit, onOpen: () -> Unit) {
+private fun CoachLine(state: HomeUiState, onAlarm: () -> Unit, onTasks: () -> Unit) {
     val tips = state.body.coach
     if (tips.isEmpty()) return
-    Row(Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 44.dp).clickable { onOpen() }, verticalAlignment = Alignment.CenterVertically) {
+    var open by remember { mutableStateOf(false) }
+    if (open) {
+        val e =
+            com.jarvis.app.ui.NeedEntry(
+                com.jarvis.app.ui.NeedsYouItem.of("coach", com.jarvis.app.ui.NeedsYouItem.Kind.SYSTEM, "What Skye recommends", source = "SKYE"),
+                onAction = {},
+                extra = { close ->
+                    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                        tips.forEach { tip ->
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(tip, style = Hud.words(16.sp, Hud.Text).copy(lineHeight = 23.sp))
+                                val label =
+                                    when (com.jarvis.app.brain.Coach.actionOf(tip)) {
+                                        com.jarvis.app.brain.Coach.Action.ALARM -> state.body.coachAlarm.takeIf { it.isNotBlank() }?.let { "SET ALARM $it" }
+                                        com.jarvis.app.brain.Coach.Action.TASKS -> "OPEN TASK"
+                                        com.jarvis.app.brain.Coach.Action.TODAY -> "OPEN TODAY"
+                                        null -> null
+                                    }
+                                if (label != null) {
+                                    Text(
+                                        label,
+                                        style = Hud.mono(12.sp, Hud.Ground, 1.sp),
+                                        modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).background(Hud.Teal)
+                                            .clickable { close(); if (label.startsWith("SET ALARM")) onAlarm() else onTasks() }
+                                            .heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 14.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+            )
+        com.jarvis.app.ui.NeedsYouSheet(e) { open = false }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 44.dp).clickable { open = true }, verticalAlignment = Alignment.CenterVertically) {
         Text("SKYE", style = Hud.label(10.sp, Hud.Teal), modifier = Modifier.width(52.dp))
         Text(tips.first(), style = Hud.words(14.sp, Hud.Text), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         // Still up: the plan's wake as one tap, an exact alarm Skye rings (never set without his tap).

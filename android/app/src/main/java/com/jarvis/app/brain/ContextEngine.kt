@@ -127,7 +127,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val steps = watch?.takeIf { it >= 300 }
         val created = runCatching { container.database.eventDao().ofType(EventType.TASK_CREATED, nowMs - 30L * 86_400_000L) }.getOrDefault(emptyList())
         val carried = TaskAges.firstSeen(appContext, com.tasks, created, ctx.now)
-        return Coach.Inputs(ctx.now, ctx.sleepNights, ctx.upNow, inputs.gymDoneDates, inputs.routine.gymDays, ctx.routineToday, steps, carried)
+        return Coach.Inputs(ctx.now, ctx.sleepNights, ctx.upNow, inputs.gymDoneDates, inputs.routine.gymDays, ctx.routineToday, steps, carried, wake = ctx.wake)
     }
 
     // --- phase 1: the signals ------------------------------------------------------------
