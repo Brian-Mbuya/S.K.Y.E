@@ -562,3 +562,67 @@ data class TermsIn(val terms: List<String>)
 /** What a name is, with where it was read and until when it holds; an empty summary is "nothing found". */
 @Serializable
 data class TermOut(val term: String, val summary: String = "", val source: String = "", @SerialName("expires_at") val expiresAt: String = "")
+
+/** His checklist's lines, titles only, and which title he meant where he was asked (2026-11-04). */
+@Serializable
+data class FilmListItem(val text: String, val done: Boolean = false)
+
+@Serializable
+data class FilmListIn(val items: List<FilmListItem>, val chosen: Map<String, String> = emptyMap())
+
+@Serializable
+data class FilmChoice(@SerialName("imdb_id") val imdbId: String, val label: String)
+
+/** One line of his list against the bar: pass, below, ask, unknown or taste. */
+@Serializable
+data class FilmLine(
+    val text: String,
+    val done: Boolean = false,
+    val status: String = "unknown",
+    @SerialName("imdb_id") val imdbId: String? = null,
+    val title: String? = null,
+    val year: Int? = null,
+    val kind: String? = null,
+    val rating: Double? = null,
+    val choices: List<FilmChoice> = emptyList(),
+)
+
+/** A title on the week's slate: IMDb's numbers, the P4's reading of its plot. */
+@Serializable
+data class FilmTitleOut(
+    @SerialName("imdb_id") val imdbId: String,
+    val kind: String,
+    val title: String,
+    val year: Int? = null,
+    @SerialName("runtime_min") val runtimeMin: Int? = null,
+    val genres: String = "",
+    val rating: Double,
+    val traits: Map<String, Int> = emptyMap(),
+    val tone: String = "medium",
+    val pitch: String = "",
+    @SerialName("on_list") val onList: Boolean = false,
+    val surprise: Boolean = false,
+)
+
+@Serializable
+data class FilmStatus(val pool: Int = 0, val judged: Int = 0, @SerialName("ratings_at") val ratingsAt: String? = null)
+
+/** The week's slate, kept on the phone so a pick works with the Dell off. */
+@Serializable
+data class FilmSlate(
+    val week: String = "",
+    val titles: List<FilmTitleOut> = emptyList(),
+    val taste: Map<String, Double> = emptyMap(),
+    val list: List<FilmLine> = emptyList(),
+    val watched: List<String> = emptyList(),
+    val status: FilmStatus = FilmStatus(),
+)
+
+/** What he said about a title: watching, loved, fine or nope. Idempotent on [eventId]. */
+@Serializable
+data class FilmFeedbackIn(
+    @SerialName("event_id") val eventId: String,
+    @SerialName("imdb_id") val imdbId: String,
+    val verdict: String,
+    val mood: String? = null,
+)

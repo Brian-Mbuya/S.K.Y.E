@@ -67,6 +67,7 @@ object Questions {
             val day = id.split(':').getOrNull(1)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
             values.filter { it != NOTHING_MUCH && it != NONE }.forEach { StudyPlan.record(context, it, day) }
         }
+        if (id.startsWith("film.")) com.jarvis.app.ai.FilmBook.answered(context, id, values, nowMs)
         // What he said is what Skye knows from now on (Learner).
         Learner.forget()
     }
@@ -132,11 +133,13 @@ object Questions {
         if (!awake || inClass || now.hour !in 8..22) return null
         val day = now.toLocalDate()
         val answered = answers(context).keys
+        // A film slot is now or not at all, and he asked to be asked (2026-11-04).
+        runCatching { com.jarvis.app.ai.FilmBook.question(context, now) }.getOrNull()?.takeIf { it.id !in answered && laterUntil(context, it.id) == null }?.let { return it }
         // What he just revised is asked first and is not held by the daily limit: it is about today, and only he knows.
         revisedAsk(placeChanges, units, now)?.takeIf { it.id !in answered && laterUntil(context, it.id) == null }?.let { return it }
         if (askedToday(context, day) >= 2 || now.hour > 21) return null
         // What his own data leaves unexplained comes first (Learner, 2026-10-13); then the bank.
-        return (Learner.questions(context) + bank(units, day, answered)).filter { it.id !in answered }
+        return (Learner.questions(context) + runCatching { com.jarvis.app.ai.FilmBook.whichQuestions(context) }.getOrDefault(emptyList()) + bank(units, day, answered)).filter { it.id !in answered }
             .firstOrNull { q -> laterUntil(context, q.id)?.let { !day.isBefore(it) } ?: true }
     }
 
@@ -160,13 +163,14 @@ object Questions {
     fun examsStart(a: Map<String, Answer>, year: Int): LocalDate? =
         a[EXAMS]?.values?.firstOrNull()?.let { Regex("""^(\d{1,2}) Dec$""").find(it)?.groupValues?.get(1)?.toIntOrNull() }?.let { LocalDate.of(year, 12, it) }
 
-    /** The hours he games, from his answer: never placed over by a study sitting. */
-    fun gamingHours(a: Map<String, Answer>): Set<Int> =
+    /** The hours he games, from his answer: never placed over by a study sitting. "Weekends" holds a weekend's afternoon and evening. */
+    fun gamingHours(a: Map<String, Answer>, weekend: Boolean = false): Set<Int> =
         a[GAMING]?.values.orEmpty().flatMap {
             when (it) {
                 "Afternoons" -> 13..16
                 "Evenings" -> 18..21
                 "Late nights" -> 22..23
+                "Weekends" -> if (weekend) 13..21 else IntRange.EMPTY
                 else -> IntRange.EMPTY
             }
         }.toSet()

@@ -47,6 +47,9 @@ object Checklists {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, json.encodeToString(ser, map)).apply()
     }
 
+    /** The tasks that have a list, by the lowercase key it is kept under. */
+    fun titles(context: Context): Set<String> = all(context).keys
+
     fun of(context: Context, title: String): List<Item> = all(context)[key(title)].orEmpty()
 
     fun put(context: Context, title: String, items: List<String>) {

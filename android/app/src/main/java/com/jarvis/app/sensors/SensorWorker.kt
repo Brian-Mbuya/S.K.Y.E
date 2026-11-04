@@ -123,6 +123,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         runCatching { com.jarvis.app.notifications.RepeatBook.arm(container, applicationContext, zoned) }
         // What the names in his world are, asked of the Dell once a day by the term alone (2026-11-03).
         runCatching { com.jarvis.app.ai.TermBook.refresh(applicationContext as com.jarvis.app.JarvisApp, nowMs) }
+        // The week's films: the slate kept, the slots replanned, the one notice (2026-11-04).
+        runCatching { com.jarvis.app.ai.FilmBook.tick(applicationContext as com.jarvis.app.JarvisApp, ctx, nowMs, inClass) }
         val policy = policy(container, ctx, zoned, nowMs)
         val (decision, heldNudge) = nudge(container, ctx, situation, policy, nowMs)
         val spoke = interventions(container, ctx, zoned, nowMs, policy, inClass, sensed.previousPlace)

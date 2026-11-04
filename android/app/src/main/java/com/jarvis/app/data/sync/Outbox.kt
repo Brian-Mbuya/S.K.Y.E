@@ -221,6 +221,18 @@ class Outbox(
         )
     }
 
+    /** What he said about a film (2026-11-04). The Dell keeps each event id once. */
+    suspend fun queueFilmFeedback(feedback: com.jarvis.app.data.remote.FilmFeedbackIn) {
+        dao.enqueue(
+            OutboxEvent(
+                eventId = feedback.eventId,
+                type = TYPE_FILM_FEEDBACK,
+                payload = json.encodeToString(com.jarvis.app.data.remote.FilmFeedbackIn.serializer(), feedback),
+                createdAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
     /** A task edited on the sheet (2026-10-13): by id, or by its old title while the Dell has not numbered it. */
     suspend fun queueTaskEdit(taskId: String, oldTitle: String, edit: TaskEdit) {
         dao.enqueue(
@@ -482,6 +494,10 @@ class Outbox(
                 api.putPhoneReadings(auth, listOf(json.decodeFromString(PhoneReadingIn.serializer(), event.payload)))
                 Delivery.ACCEPTED
             }
+            TYPE_FILM_FEEDBACK -> {
+                api.filmFeedback(auth, json.decodeFromString(com.jarvis.app.data.remote.FilmFeedbackIn.serializer(), event.payload))
+                Delivery.ACCEPTED
+            }
             TYPE_TASK_EDIT -> {
                 val op = json.decodeFromString(TaskEditOp.serializer(), event.payload)
                 // Made on this phone and not numbered yet: the create went first, so find it by its old title.
@@ -525,6 +541,7 @@ class Outbox(
         private const val TYPE_DIGEST = "digest"
         private const val TYPE_RECORD_ANSWER = "record_answer"
         private const val TYPE_PHONE_READING = "phone_reading"
+        private const val TYPE_FILM_FEEDBACK = "film_feedback"
         /** The phone's row for a task queued under [eventId] (queueTask). */
         fun localId(eventId: String): String = LOCAL_TASK_PREFIX + eventId
 
@@ -536,7 +553,7 @@ class Outbox(
         /** A task delete by title, for one made on the phone (queueTaskDelete). */
         private const val TITLE = "title:"
         private const val CONTEXT_BATCH = 50
-        private val KNOWN = setOf(TYPE_REMINDER_CREATE, TYPE_REMINDER_DELETE, TYPE_TASK_CREATE, TYPE_TASK_COMPLETE, TYPE_ASSESSMENT_CREATE, TYPE_CONTEXT_EVENT, TYPE_TASK_SKIP, TYPE_TASK_DELETE, TYPE_TASK_EDIT, TYPE_DIGEST, TYPE_RECORD_ANSWER, TYPE_PHONE_READING)
+        private val KNOWN = setOf(TYPE_REMINDER_CREATE, TYPE_REMINDER_DELETE, TYPE_TASK_CREATE, TYPE_TASK_COMPLETE, TYPE_ASSESSMENT_CREATE, TYPE_CONTEXT_EVENT, TYPE_TASK_SKIP, TYPE_TASK_DELETE, TYPE_TASK_EDIT, TYPE_DIGEST, TYPE_RECORD_ANSWER, TYPE_PHONE_READING, TYPE_FILM_FEEDBACK)
 
         /**
          * What an HTTP status means for a queued write (2026-10-07). 401/403 is the token —

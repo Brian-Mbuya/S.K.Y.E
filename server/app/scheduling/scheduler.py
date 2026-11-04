@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -28,6 +29,7 @@ from app.config import Settings
 from app.context.service import purge_expired
 from app.db import SessionLocal
 from app.execution.runner import run_once as run_jobs_once
+from app.films.slate import LOVED
 from app.learning import mobility, reflect, teacher, weekly
 from app.learning.policy import PolicyConfig
 from app.learning.tick import run_once
@@ -147,6 +149,40 @@ async def _world_tick(settings: Settings) -> None:
         logger.info("world news: kept %d headline(s)", len(items))
     except Exception as exc:
         logger.warning("world news tick failed: %s", exc)
+
+
+async def _films_catalog_tick(settings: Settings) -> None:
+    """IMDb's ratings, weekly, and its titles, monthly (2026-11-04). A tick, not a Sunday cron, so a week the Dell was off
+    is caught up as soon as it is on. No model here."""
+    from app.films import catalog
+
+    try:
+        async with SessionLocal() as session:
+            await catalog.refresh(session, settings.jarvis_user_id)
+    except Exception as exc:  # the file or the network down: next tick
+        logger.warning("films catalog tick failed: %s", exc)
+
+
+async def _films_judge_tick(settings: Settings) -> None:
+    """The P4 reads a few plots, at night, between the day readings (2026-11-04). Its own job: a hot card or a dead wiki
+    holds up nothing else, and a passive P4 cools for the rest of the half hour."""
+    from app.films import judge
+
+    if _reflect_lock.locked() or datetime.now(ZoneInfo("Africa/Nairobi")).hour >= 8:
+        return
+
+    def cool() -> bool:
+        return reflect.heat_ok(reflect.read_status(settings.p4_status_path), datetime.now(UTC))[0]
+
+    try:
+        if not cool():
+            return
+        async with SessionLocal() as session:
+            done = await judge.tick(session, settings, settings.jarvis_user_id, also=set(LOVED), cool=cool)
+        if done:
+            logger.info("films: the P4 read %d plot(s)", done)
+    except Exception as exc:
+        logger.warning("films judge tick failed: %s", exc)
 
 
 async def _trial_tick(settings: Settings) -> None:
@@ -335,6 +371,23 @@ async def start_scheduler(settings: Settings) -> None:
         replace_existing=True,
         max_instances=1,
         next_run_time=datetime.now(UTC) + timedelta(seconds=150),
+    )
+    scheduler.add_job(
+        _films_catalog_tick,
+        IntervalTrigger(hours=6),
+        args=[settings],
+        id="films_catalog_tick",
+        replace_existing=True,
+        max_instances=1,
+        next_run_time=datetime.now(UTC) + timedelta(seconds=300),
+    )
+    scheduler.add_job(
+        _films_judge_tick,
+        IntervalTrigger(minutes=30),
+        args=[settings],
+        id="films_judge_tick",
+        replace_existing=True,
+        max_instances=1,
     )
     scheduler.add_job(
         _trial_tick,
