@@ -6,6 +6,7 @@ import com.jarvis.app.JarvisApp
 import com.jarvis.app.brain.ClassChanges
 import com.jarvis.app.brain.EventType
 import com.jarvis.app.brain.ExamSeason
+import com.jarvis.app.brain.FilmHome
 import com.jarvis.app.brain.FilmPick
 import com.jarvis.app.brain.FilmSlots
 import com.jarvis.app.brain.JarvisContext
@@ -15,7 +16,6 @@ import com.jarvis.app.brain.Questions
 import com.jarvis.app.brain.ScheduleEngine
 import com.jarvis.app.capture.Checklists
 import com.jarvis.app.data.remote.FilmFeedbackIn
-import com.jarvis.app.data.remote.FilmLine
 import com.jarvis.app.data.remote.FilmListIn
 import com.jarvis.app.data.remote.FilmListItem
 import com.jarvis.app.data.remote.FilmSlate
@@ -48,6 +48,7 @@ object FilmBook {
     const val PICK = "film.pick:"
     const val VERDICT = "film.verdict:"
     const val WHICH = "film.which:"
+    private const val KIND = "film"
     const val NOT_NOW = "Not now"
     private val VERDICTS = mapOf("Loved it" to "loved", "It was fine" to "fine", "Not for me" to "nope")
     const val DIDNT = "Didn't watch it"
@@ -167,6 +168,7 @@ object FilmBook {
             }
         val said = Questions.answers(app)
         val facts = runCatching { Learner.facts(app) }.getOrNull()
+        val learned = learned(app, nowMs, zone, ctx)
         val slots =
             FilmSlots.plan(
                 days,
@@ -178,8 +180,23 @@ object FilmBook {
                 },
                 declined = prefs(app).getStringSet("declined", emptySet()) ?: emptySet(),
                 examSeason = ExamSeason.inSeason(today),
+                learned = learned,
             )
         keepPlan(app, slots)
+    }
+
+    /** Skye's own record for the planner: his answers to past slots, and where he usually is at an hour on days like this. */
+    private suspend fun learned(app: JarvisApp, nowMs: Long, zone: java.time.ZoneId, ctx: JarvisContext): FilmSlots.Learned {
+        val dao = app.container.database.eventDao()
+        val answers = runCatching { OfferLearning.model(dao.ofType(EventType.SUGGESTION_DECIDED, nowMs - 90L * 86_400_000L), nowMs) }.getOrDefault(OfferLearning.Model.EMPTY)
+        val moves = runCatching { dao.ofType(EventType.PLACE_CHANGED, nowMs - 28L * 86_400_000L) }.getOrDefault(emptyList())
+        fun kind(d: LocalDate) = OfferLearning.dayType(d, ctx.slots)
+        val home = FilmHome.rates(Learner.stays(moves, nowMs).filter { it.place == "HOME" }.map { it.from to it.to }, zone, ::kind)
+        return FilmSlots.Learned(
+            avoid = { d, h -> answers.avoid(KIND, kind(d), h) },
+            preferredHour = { d -> answers.preferredHour(KIND, kind(d)) },
+            homeRate = { d, h -> home(kind(d), h) },
+        )
     }
 
     /** What his body and week say right now, kept for a pick made with no context at hand. */
@@ -196,6 +213,7 @@ object FilmBook {
     suspend fun tick(app: JarvisApp, ctx: JarvisContext, nowMs: Long, inClass: Boolean) {
         runCatching { hints(app, ctx) }
         runCatching { flush(app) }
+        runCatching { flushDecided(app, ctx.now.zone, ctx.slots) }
         refresh(app, nowMs)
         runCatching { replan(app, ctx, nowMs) }.onFailure { Log.w(TAG, "plan: ${it.javaClass.simpleName}") }
         runCatching { notice(app, ctx.now, inClass, ctx.assessment.asleep) }
@@ -207,6 +225,25 @@ object FilmBook {
         val outgoing = runCatching { json.decodeFromString(ListSerializer(Sent.serializer()), raw) }.getOrDefault(emptyList())
         outgoing.forEach { app.container.outbox.queueFilmFeedback(FilmFeedbackIn(it.eventId, it.imdbId, it.verdict, it.mood)) }
         p.edit().remove("to_send").apply()
+    }
+
+    /** His takes and turn-downs into the event log, where [OfferLearning] reads them and the next plan moves. */
+    private suspend fun flushDecided(app: JarvisApp, zone: java.time.ZoneId, slots: List<com.jarvis.app.data.local.CachedSlot>) {
+        val p = prefs(app)
+        val raw = p.getStringSet("decided", emptySet()).orEmpty()
+        for (line in raw) {
+            val (id, decision) = line.split('|').takeIf { it.size == 2 } ?: continue
+            val day = runCatching { LocalDate.parse(id.substringBefore('@')) }.getOrNull() ?: continue
+            val hour = runCatching { LocalTime.parse(id.substringAfter('@')).hour }.getOrNull() ?: continue
+            val fields = OfferLearning.logged(KIND, hour, OfferLearning.dayType(day, slots), decision, id)
+            com.jarvis.app.brain.EventLog.record(app.container.database, EventType.SUGGESTION_DECIDED, KIND, fields, outcome = decision)
+        }
+        if (raw.isNotEmpty()) p.edit().remove("decided").apply()
+    }
+
+    private fun decided(context: Context, slot: String, decision: String) {
+        val p = prefs(context)
+        p.edit().putStringSet("decided", p.getStringSet("decided", emptySet()).orEmpty() + "$slot|$decision").apply()
     }
 
     private fun send(context: Context, imdbId: String, verdict: String, mood: String?) {
@@ -294,7 +331,12 @@ object FilmBook {
                 val slot = id.removePrefix(PICK)
                 val mood = p.getString("mood:$slot", null)
                 val hit = titles(context).firstOrNull { it.title == v }
-                if (hit != null) start(context, hit, mood, nowMs) else decline(context, slot)
+                if (hit != null) {
+                    start(context, hit, mood, nowMs)
+                    decided(context, slot, OfferLearning.TAKEN)
+                } else {
+                    decline(context, slot)
+                }
             }
             id.startsWith(VERDICT) -> {
                 val w = watching(context)
@@ -316,6 +358,7 @@ object FilmBook {
 
     private fun decline(context: Context, slot: String) {
         val p = prefs(context)
+        decided(context, slot, OfferLearning.DECLINED)
         p.edit().putStringSet("declined", (p.getStringSet("declined", emptySet()) ?: emptySet()) + slot).apply()
     }
 
@@ -334,23 +377,16 @@ object FilmBook {
         send(context, t.imdbId, "watching", mood)
     }
 
-    // --- what TODAY shows ------------------------------------------------------------------------------------------------
+    // --- what HOME shows ---------------------------------------------------------------------------------------------
 
-    /** Today's surprise: one the search found that he'd not have picked, a different one each day. */
-    fun surprise(context: Context, day: LocalDate): FilmPick.Title? {
-        val pool = titles(context).filter { it.surprise }.ifEmpty { titles(context).filterNot { it.onList } }
-        return pool.takeIf { it.isNotEmpty() }?.let { it[Math.floorMod(day.toEpochDay(), it.size.toLong()).toInt()] }
+    /** "16:00 · Love Through a Prism": what is ready on a day with a slot still ahead; null any other time. */
+    fun today(context: Context, now: ZonedDateTime): String? {
+        val slot = plan(context).firstOrNull { it.date == now.toLocalDate() && now.toLocalTime().isBefore(it.start) } ?: return null
+        val best = picks(context, FilmPick.Mood.OKAY, slot.minutes).firstOrNull() ?: return null
+        return "${slot.start} · ${best.title.title}"
     }
 
-    /** "19 pass · 17 under 7.5 · 6 to confirm", or null before the Dell has answered. */
-    fun listLine(lines: List<FilmLine>): String? {
-        if (lines.isEmpty()) return null
-        val n = lines.groupingBy { it.status }.eachCount()
-        return listOfNotNull(
-            "${n["pass"] ?: 0} pass",
-            n["below"]?.let { "$it under 7.5" },
-            n["ask"]?.let { "$it to confirm" },
-            n["unknown"]?.let { "$it not found" },
-        ).joinToString(" · ")
-    }
+    /** The worker wakes for the slot itself, so the notice is on time and not at the next tick. */
+    fun ticks(context: Context, now: ZonedDateTime): List<ZonedDateTime> =
+        plan(context).map { it.date.atTime(it.start).atZone(now.zone) }.filter { it.isAfter(now) }.take(1)
 }

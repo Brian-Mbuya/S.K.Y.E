@@ -127,6 +127,24 @@ class FilmTest {
     }
 
     @Test
+    fun `his record moves the slot - the hour he takes films, away from hours he refuses, to when he is home`() {
+        val free = listOf(day(sat))
+        assertEquals(LocalTime.of(18, 0), FilmSlots.plan(free, zone, morning, learned = FilmSlots.Learned(preferredHour = { 18 })).single().start)
+        assertEquals(LocalTime.of(19, 0), FilmSlots.plan(free, zone, morning, learned = FilmSlots.Learned(avoid = { _, h -> h in 11..18 })).single().start)
+        assertEquals(LocalTime.of(19, 0), FilmSlots.plan(free, zone, morning, learned = FilmSlots.Learned(homeRate = { _, h -> if (h >= 19) 0.8 else 0.1 })).single().start)
+    }
+
+    @Test
+    fun `where he usually is comes from his stays, and says nothing on a thin record`() {
+        fun ms(d: LocalDate, h: Int) = d.atTime(h, 0).atZone(zone).toInstant().toEpochMilli()
+        val stays = (0L..3L).map { sat.minusWeeks(it) }.map { ms(it, 18) to ms(it, 22) }
+        val rate = FilmHome.rates(stays, zone) { "weekend" }
+        assertEquals(1.0, rate("weekend", 19)!!, 0.001)
+        assertEquals(0.0, rate("weekend", 12)!!, 0.001)
+        assertNull(FilmHome.rates(stays.take(2), zone) { "weekend" }("weekend", 19))
+    }
+
+    @Test
     fun `the learned pattern comes from the days a class was heard`() {
         val days = FilmSlots.datesOf(listOf("class:COSC 428:2026-11-04", "class:COSC 435:2026-11-04", "class:COSC 428:2026-10-28", "nonsense"))
         val rate = FilmSlots.classRate(days, wed)

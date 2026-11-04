@@ -861,7 +861,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
         }
         val recheck = listOfNotNull(com.jarvis.app.brain.Deliveries.recheckAt(heldAnything, zoned))
-        RoutineAlarms.schedule(applicationContext, RoutineAlarms.next(situation, decision, ScheduleEngine.ticks(ctx.nextClass, zoned) + gymTicks + recheck))
+        RoutineAlarms.schedule(applicationContext, RoutineAlarms.next(situation, decision, ScheduleEngine.ticks(ctx.nextClass, zoned) + gymTicks + recheck + com.jarvis.app.ai.FilmBook.ticks(applicationContext, zoned)))
     }
 
     /** And tell the Dell, if it is there. */

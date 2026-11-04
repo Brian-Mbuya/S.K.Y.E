@@ -119,9 +119,11 @@ class FilmBookTest {
     }
 
     @Test
-    fun `his list reads as the sum of its lines`() {
-        val lines = listOf(FilmLine("a", status = "pass"), FilmLine("b", status = "pass"), FilmLine("c", status = "below"), FilmLine("d", status = "ask"), FilmLine("e", status = "taste"))
-        assertEquals("2 pass · 1 under 7.5 · 1 to confirm", FilmBook.listLine(lines))
-        assertNull(FilmBook.listLine(emptyList()))
+    fun `HOME names what is ready only before a slot today, and the worker wakes for it`() {
+        val morning = at.withHour(9).withMinute(0)
+        assertTrue(FilmBook.today(context, morning)!!.startsWith("16:00 · "))
+        assertNull(FilmBook.today(context, at))
+        assertNull(FilmBook.today(context, morning.minusDays(1)))
+        assertEquals(listOf(at.withMinute(0)), FilmBook.ticks(context, morning))
     }
 }
