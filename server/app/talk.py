@@ -29,6 +29,8 @@ from app.auth.jwt import get_current_user_id
 from app.brain.model_config import build_brain, load_models, resolve, unavailable_reason
 from app.config import Settings, get_settings
 from app.db import get_session
+from app.knowledge_terms import known_lines
+from app.learning import portrait
 from app.learning.live import live_request as reflect_live
 from app.messages.understand import BUDGET_KEY, _put, budget, over_budget
 from app.models import Course, Document, Question
@@ -41,7 +43,6 @@ from app.talk_rules import (
     proposal_line,
     without_false_deeds,
 )
-from app.knowledge_terms import known_lines
 from app.world import PRIMER, in_english, swahili_clock, swahili_day, without_when
 
 logger = logging.getLogger(__name__)
@@ -437,7 +438,11 @@ def unsure_terms(question: str, found: str | None) -> list[str]:
 
 
 def render(
-    body: TalkIn, found: str | None, strict: bool = False, papers: str = "", terms: list[str] | None = None
+    body: TalkIn,
+    found: str | None,
+    strict: bool = False,
+    papers: str = "",
+    terms: list[str] | None = None,
 ) -> list[dict[str, str]]:
     facts = body.briefing.strip() or "(the phone sent no facts)"
     system = f"{PERSONA}\n\n{PRIMER}\n\nNOW: {body.now}\n\nFACTS:\n{facts}"
@@ -496,6 +501,9 @@ async def talk(
         found = None
     papers = await past_papers(session, user_id, body.text) if studies(body.text) else ""
     terms = await known_lines(session, user_id, f"{body.text}\n{body.briefing}")
+    # What she knows about him (11-04), behind whatever the phone sent: vouched for like its facts.
+    if known := await portrait.facts(session, user_id):
+        body = body.model_copy(update={"briefing": f"{body.briefing}\n\n{known}".strip()})
     brain = await build_brain(session, settings)
     said: Said | None = None
     checked = False
