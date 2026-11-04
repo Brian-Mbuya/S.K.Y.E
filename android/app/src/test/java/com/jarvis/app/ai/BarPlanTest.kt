@@ -55,11 +55,20 @@ class BarPlanTest {
     }
 
     @Test
-    fun `short single lines stay with the rules, at once`() {
-        assertTrue(BarPlan.simple("buy bread tomorrow"))
-        assertTrue(BarPlan.simple("call mum at 7pm"))
-        assertFalse(BarPlan.simple(line))
-        assertFalse(BarPlan.simple("call mum at 7 and dad at 8"))
-        assertFalse(BarPlan.simple("I won't go to class until monday"))
+    fun `a fact is a kind of its own, with its own words and its time`() {
+        // Brian, 2026-11-04: "gym closes at 7pm" became a deadline.
+        val read = BarPlan.vouch("gym closes at 7pm", listOf(BarPlan.Act("fact", "Gym closes at 7pm", "19:00")))!!
+        assertEquals("fact", read.single().kind)
+        assertNull(BarPlan.vouch("gym closes at 7pm", listOf(BarPlan.Act("fact", "Gym closes", "20:00"))))
+    }
+
+    @Test
+    fun `lines asking for several things keep each time he said`() {
+        val two = BarPlan.vouch("set two alarms at 6 and at 7", listOf(BarPlan.Act("alarm", "Wake up", "06:00"), BarPlan.Act("alarm", "Wake up", "07:00")))!!
+        assertEquals(2, two.size)
+        val mixed = "wake me at 6:30 and remind me at 7 to pack for nakuru"
+        val read = BarPlan.vouch(mixed, listOf(BarPlan.Act("alarm", "Wake up", "06:30"), BarPlan.Act("reminder", "Pack for Nakuru", "07:00")))!!
+        assertEquals(listOf("alarm", "reminder"), read.map { it.kind })
+        assertNull(BarPlan.vouch("set two alarms at 6 and at 7", listOf(BarPlan.Act("alarm", "Wake up", "06:00"))))
     }
 }
