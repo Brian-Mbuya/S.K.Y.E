@@ -1,0 +1,20 @@
+{"id": "f01", "split": "his", "text": "gym closes at 7pm", "want": ["fact", "note"], "notes": "Brian, 4 Nov: became a deadline"}
+{"id": "f02", "split": "his", "text": "library opens at 8", "want": ["fact", "note"]}
+{"id": "f03", "split": "his", "text": "I don't eat breakfast", "want": ["fact", "note"]}
+{"id": "f04", "split": "his", "text": "Rotaract is on Wednesdays", "want": ["fact", "note"]}
+{"id": "f05", "split": "heldout", "text": "the gym is closed on Sundays", "want": ["fact", "note"]}
+{"id": "f06", "split": "heldout", "text": "the hostel gate locks at 10pm", "want": ["fact", "note"]}
+{"id": "f07", "split": "heldout", "text": "church starts at 10", "want": ["fact", "note"]}
+{"id": "f08", "split": "heldout", "text": "I study best at night", "want": ["fact", "note"]}
+{"id": "f09", "split": "heldout", "text": "my mum calls every Sunday evening", "want": ["fact", "note"]}
+{"id": "f10", "split": "heldout", "text": "Naivas closes at 9pm", "want": ["fact", "note"]}
+{"id": "f11", "split": "heldout", "text": "I take tea not coffee", "want": ["fact", "note"]}
+{"id": "f12", "split": "heldout", "text": "the matatu to campus takes 20 minutes", "want": ["fact", "note"]}
+{"id": "c01", "split": "control", "text": "buy airtime tomorrow", "want": ["task"]}
+{"id": "c02", "split": "control", "text": "call dad at 7pm", "want": ["reminder"]}
+{"id": "c03", "split": "control", "text": "remind me to pay rent on friday", "want": ["reminder", "task"]}
+{"id": "c04", "split": "control", "text": "finish the 435 assignment this week", "want": ["task"]}
+{"id": "c05", "split": "control", "text": "hackathon saturday 9am at the ICT lab", "want": ["event"]}
+{"id": "c06", "split": "control", "text": "wake me at 6", "want": ["alarm", "reminder"]}
+{"id": "c07", "split": "control", "text": "submit the form before it closes at 5pm", "want": ["task", "reminder"]}
+{"id": "c08", "split": "control", "text": "call the gym before it closes at 7pm", "want": ["reminder", "task"]}

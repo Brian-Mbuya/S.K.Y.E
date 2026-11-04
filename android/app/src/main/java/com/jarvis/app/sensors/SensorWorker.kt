@@ -121,6 +121,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val inClass = surfaces(container, ctx, zoned, nowMs)
         // His repeating reminders and alarms: the next of each armed, here, with the Dell off or on (2026-10-11).
         runCatching { com.jarvis.app.notifications.RepeatBook.arm(container, applicationContext, zoned) }
+        runCatching { removeWrongDeadline(container) }
         // What the names in his world are, asked of the Dell once a day by the term alone (2026-11-03).
         runCatching { com.jarvis.app.ai.TermBook.refresh(applicationContext as com.jarvis.app.JarvisApp, nowMs) }
         val policy = policy(container, ctx, zoned, nowMs)
@@ -1003,6 +1004,16 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val features = JsonObject(com.jarvis.app.brain.DayCounts.features(day, counts).mapValues { (_, v) -> if (v is Number) JsonPrimitive(v) else JsonPrimitive(v.toString()) })
         queue(container, "device", "day_counts", features, now)
         com.jarvis.app.brain.DayCounts.sent(applicationContext, day)
+    }
+
+    /** Once: the reminder "Deadline by 19:00" that "gym closes at 7pm" made in the bar (2026-11-04), which he asked to have gone. */
+    private suspend fun removeWrongDeadline(container: AppContainer) {
+        val p = applicationContext.getSharedPreferences("jarvis_once", Context.MODE_PRIVATE)
+        if (p.getBoolean("wrong_deadline_1104", false)) return
+        container.database.reminderDao().upcoming(System.currentTimeMillis())
+            .filter { it.id.startsWith("local:") && com.jarvis.app.notifications.LocalReminders.displayTitle(it.title) == "Deadline by 19:00" }
+            .forEach { com.jarvis.app.notifications.LocalReminders.remove(container, applicationContext, it) }
+        p.edit().putBoolean("wrong_deadline_1104", true).apply()
     }
 
     /** A class within ninety minutes, or in progress: worth a fresh fix. */
