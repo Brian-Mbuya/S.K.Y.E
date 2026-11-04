@@ -205,6 +205,13 @@ interface JarvisApi {
     @GET("learning/p4")
     suspend fun p4(@Header("Authorization") auth: String): kotlinx.serialization.json.JsonObject
 
+    /** Is this message a task for him, and what is it called: the P4 decides (2026-11-04). */
+    @POST("learning/task-read")
+    suspend fun taskRead(
+        @Header("Authorization") auth: String,
+        @Body body: TaskReadIn,
+    ): TaskReadOut
+
     /** The phone model's readings, for the P4 to check (the teacher, 2026-10-15). Idempotent on each line's id. */
     @POST("learning/phone-readings")
     suspend fun putPhoneReadings(

@@ -56,8 +56,33 @@ October 28", neither of which the facts support. Python only vouches for times a
 
 - **The held-out check promised in the plan is not built.** The golden set lives in `shared/`, which the image does not
   carry, so the examples she takes from him are not yet gated by it.
-- **Task fates are not harvested.** A task's id on the phone does not link back to the line that made it, so a deleted
-  task teaches nothing until step 2's phone update. Today only his explicit "Not a task" counts.
+- Task fates: see step 2 below. A plain delete and a rename now teach her, once the phone is updated.
 - 12 verdicts is a thin exam: most kinds have under 5 readings, so most rulings do not yet fire.
 - The 257 existing lessons stay on the phone unless he contradicts one.
 - The backup is about once a day, so a new verdict can take a day to arrive.
+
+## Step 2: the P4 forms and names tasks from messages (2026-11-04)
+
+Brian's "finish up with all the three" was taken as the go-ahead for step 2.
+
+- `server/app/learning/taskmind.py` (new), `POST /learning/task-read`: the P4 reads a line with its chat's earlier lines and
+  answers whether Brian himself is asked to do a specific thing, and writes the name. Python vouches: no phone number or
+  link, no vague word, every number and capitalised name must come from the message, its chat or its earlier lines. A
+  group post that does not name him is no task, and a line he already answered as not a task is not asked again. His
+  answers and his renames go in front of the model as examples.
+- `android/.../ai/TaskMind.kt` (new): a line asked of him waits in a file for the P4's word, and the worker asks again on
+  each tick. After 24 h with no answer the task is made under the rules' name, so a Dell that is down loses no job. With
+  the Dell's reading of messages switched off in Settings, the phone's own reading stands as before.
+- `HomeViewModel`: deleting a task a message made now counts as "Not a task". Renaming one logs `TaskRenamed`, which reaches
+  the P4 through the backup. The self-exam also scores "task or not" without his own answer.
+
+**Tried on real lines on the Dell, read by the 4B with chat history:** of 24 lines the phone or P4 had called tasks, it kept
+11 and named them far better; of 22 other lines picked by hash, it made 2 tasks, both wrong. Several kept ones are still
+wrong by my reading, including a line Brian had himself ruled out (that one is now caught by the exact-verdict rule, which
+this trial ran before). This is my judgement of a small sample, not a measured score, and the prompt was adjusted once
+against the same pool of lines.
+
+**Trade-off Brian should know:** a real job in a group that does not name him will no longer become a task, and a task now
+appears after the P4 answers rather than at once.
+
+Not done: the held-out gate from the plan (see Open above) and any retraction of the older lessons.

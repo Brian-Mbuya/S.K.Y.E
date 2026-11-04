@@ -322,7 +322,8 @@
     if (!e) { $("exam").innerHTML = '<p class="mute">She has not sat her first exam yet.</p>'; $("exam-meta").textContent = ""; return; }
     $("exam-meta").textContent = when(e.at);
     const kinds = Object.entries(e.kinds || {}).sort((a, b) => b[1].said - a[1].said);
-    $("exam").innerHTML = '<p style="margin:0 0 6px">Read back the ' + e.lines + " lines you judged and got <b>" + e.right + "</b> right, counting noise and fyi as the same (" + (e.exact ?? e.right) + " word for word).</p>"
+    $("exam").innerHTML = '<p style="margin:0 0 6px">Read back the ' + e.lines + " lines you judged and got <b>" + e.right + "</b> right, counting noise and fyi as the same (" + (e.exact ?? e.right) + " word for word)."
+      + (e.tasks && e.tasks.lines ? " Task or not: <b>" + e.tasks.right + " of " + e.tasks.lines + "</b>." : "") + "</p>"
       + kinds.map(([k, n]) => {
         const judged = n.said >= v.min_seen;
         const pass = n.right / n.said >= v.bar;

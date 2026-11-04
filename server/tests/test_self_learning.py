@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import StaticPool
 
 from app.db import Base
-from app.learning import portrait, selfexam, teacher
+from app.learning import portrait, selfexam, taskmind, teacher
 from app.messages import learned
 from app.models import PhoneReading, Preference
 
@@ -231,3 +231,64 @@ async def test_a_claim_he_rejects_is_not_said_again(session: AsyncSession) -> No
     await portrait.mark_wrong(session, USER, known[0]["id"])
     assert await portrait.claims(session, USER) == []
     assert await portrait.facts(session, USER) == ""
+
+
+def _task(text: str, **more: Any) -> taskmind.TaskIn:
+    return taskmind.TaskIn(text=text, chat="Eric", sender="Eric", **more)
+
+
+def test_a_task_name_must_come_from_the_message() -> None:
+    body = _task("Bro nitumie notes za 435 leo")
+    assert taskmind.vouch("Send Eric the 435 notes", body) is None
+    assert taskmind.vouch("Send Eric the 464 notes", body) is not None  # a number it made up
+    assert taskmind.vouch("Send Peggy the notes", body) is not None  # a name it made up
+    assert taskmind.vouch("Call +254 743 125012 today", body) is not None
+    assert taskmind.vouch("Open https://example.com now", body) is not None
+    assert taskmind.vouch("Send Eric something", body) is not None  # says nothing
+    assert taskmind.vouch("Send", body) is not None
+
+
+def test_an_earlier_line_can_back_a_name() -> None:
+    body = _task("Tuma", history=[taskmind.Earlier(sender="Eric", text="The Budget draft is done")])
+    assert taskmind.vouch("Send Eric the Budget draft", body) is None
+
+
+async def test_a_post_to_the_group_that_does_not_name_him_is_no_task(session: AsyncSession) -> None:
+    got = await taskmind.read(
+        session,
+        None,
+        USER,
+        taskmind.TaskIn(text="Register guys", chat="GDG", group=True),  # type: ignore[arg-type]
+    )
+    assert got["task"] is False
+
+
+async def test_a_line_he_answered_is_not_asked_again(session: AsyncSession) -> None:
+    at = datetime(2026, 10, 30, tzinfo=UTC)
+    await learned.store(
+        session,
+        USER,
+        [
+            learned.LabelIn(
+                message_id="m", text="Piga 120", chat="A", kind="fyi", accepted=True, at=at
+            )
+        ],
+    )
+    got = await taskmind.read(session, None, USER, _task("Piga 120"))  # type: ignore[arg-type]
+    assert got["task"] is False
+    assert "he said" in got["why"]
+
+
+async def test_his_renames_are_read_from_the_backup(session: AsyncSession) -> None:
+    ctx = json.dumps({"from": "Paste number", "to": "Send Wilis the number"})
+    session.add(
+        Preference(
+            user_id=USER,
+            key="phone_memory:events",
+            value={
+                "data": [{"type": "TaskRenamed", "at": 1, "ctx": ctx}, {"type": "Other", "at": 2}]
+            },
+        )
+    )
+    await session.commit()
+    assert await taskmind.renames(session, USER) == [("Paste number", "Send Wilis the number")]

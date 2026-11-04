@@ -92,6 +92,12 @@ object EventType {
     /** A message was read and given a kind (refId is the message id). */
     const val MESSAGE_READ = "MessageRead"
 
+    /** The P4 said a message was not a task (2026-11-04). */
+    const val TASK_DECLINED = "TaskDeclined"
+
+    /** He renamed a task a message made: how the P4 learns to name (2026-11-04). */
+    const val TASK_RENAMED = "TaskRenamed"
+
     /** A message could not be read (refId is the message id; context: the app, the stage, the error class). */
     const val MESSAGE_FAILED = "MessageFailed"
 

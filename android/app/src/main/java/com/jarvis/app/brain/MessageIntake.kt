@@ -192,7 +192,7 @@ object MessageIntake {
                     if (p.carded) done += event.summary else summary = p.line(today).also { notes += it }
                     // A post can be an event and a job for him at once (2026-10-08: the GDG tracks schedule named
                     // him to support two tracks); the job is a task as well as the event a card.
-                    if (forHim != null && addTaskOnce(app, forHim, "Asked in ${line.convoTitle}", "asked_of_him")) done += "For you: $forHim"
+                    if (forHim != null && offerTask(app, forHim, line.convo, line.text, line.convoTitle, line.group, line.sender, line.at)) done += "For you: $forHim"
                 }
                 agreed != null -> {
                     kind = MessageReader.Kind.EVENT
@@ -222,7 +222,7 @@ object MessageIntake {
                 forHim != null -> {
                     kind = MessageReader.Kind.TASK
                     summary = "For you: $forHim"
-                    if (addTaskOnce(app, forHim, "Asked in ${line.convoTitle}", "asked_of_him")) done += summary else notes += summary
+                    if (offerTask(app, forHim, line.convo, line.text, line.convoTitle, line.group, line.sender, line.at)) done += summary else notes += summary
                 }
                 posted != null -> {
                     summary = posted.line(line.convoTitle)
@@ -496,6 +496,38 @@ object MessageIntake {
     }
 
     /** A task, unless one with the same words is already open. True when it was added. */
+    /**
+     * A line asked of him: the P4 decides whether it is a task and names it ([com.jarvis.app.ai.TaskMind], 2026-11-04). True:
+     * it is in hand. While Settings → Privacy keeps his messages off the Dell, the phone's own reading stands.
+     */
+    private suspend fun offerTask(app: JarvisApp, said: String, convo: String, text: String, chat: String, group: Boolean, sender: String?, at: Long): Boolean {
+        val detail = "Asked in $chat"
+        if (!com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) return addTaskOnce(app, said, detail, "asked_of_him")
+        val nowMs = System.currentTimeMillis()
+        val id = MessageMemory.idOf(convo, sender, text, at)
+        com.jarvis.app.ai.TaskMind.hold(app, com.jarvis.app.ai.TaskMind.Held(id, convo, text, chat, group, sender, at, said, detail, "asked_of_him", nowMs))
+        app.container.scope.launch { runCatching { com.jarvis.app.ai.TaskMind.drain(app) } }
+        return true
+    }
+
+    /** The P4 said yes: the task, and a reading waiting for his word, so "Not a task" or a delete teaches it. */
+    suspend fun addFromP4(app: JarvisApp, title: String, held: com.jarvis.app.ai.TaskMind.Held) {
+        if (!addTaskOnce(app, title, held.detail, held.what)) return
+        runCatching {
+            val nowMs = System.currentTimeMillis()
+            val p = com.jarvis.app.ai.LabelBook.Pending(
+                messageId = held.messageId, text = held.text.take(300), chat = held.chat, group = held.group, kind = "task", readBy = READ_BY_DELL,
+                at = nowMs, task = TaskTitles.clean(title),
+            )
+            app.container.labels.reading(p, nowMs)
+        }
+        runCatching {
+            val c = app.container
+            val token = c.settings.token.first()
+            if (token.isNotBlank()) c.outbox.drain(c.api(c.settings.baseUrl.first()), "Bearer $token")
+        }
+    }
+
     private suspend fun addTaskOnce(app: JarvisApp, said: String, detail: String, what: String): Boolean {
         // A name, never a number or a link from the message (2026-11-03).
         val title = TaskTitles.clean(said)
@@ -557,7 +589,7 @@ object MessageIntake {
                 ChatRead.meeting(line, history, units, now)?.let { m -> runCatching { done += addAgreedMeeting(app, m, line, today, nowMs) } }
                 ChatRead.due(line, history, units, slots, now)?.let { d -> runCatching { applyDue(app, d, today, done, notes) } }
                 if (nowMs - line.at <= 24 * 60 * 60_000L) {
-                    ChatRead.requestForHim(line, HIS_NAMES)?.let { ask -> if (runCatching { addTaskOnce(app, ask, "Asked in ${line.convoTitle}", "asked_of_him") }.getOrDefault(false)) done += "For you: $ask" }
+                    ChatRead.requestForHim(line, HIS_NAMES)?.let { ask -> if (runCatching { offerTask(app, ask, line.convo, line.text, line.convoTitle, line.group, line.sender, line.at) }.getOrDefault(false)) done += "For you: $ask" }
                 }
             }
         }
@@ -859,7 +891,7 @@ object MessageIntake {
                     // whole message, 2026-10-20), and once — the same words already on his list or on their way are it.
                     val title = out.title?.take(80).orEmpty()
                     if (title.isNotBlank() && out.confidence >= 0.6) {
-                        addTaskOnce(app, title, "Asked in ${heard.convoTitle}", "asked_of_him")
+                        offerTask(app, title, heard.convo, heard.text, heard.convoTitle, heard.group, heard.sender, heard.at)
                         // "Not a task" on this task will be this reading's label (roadmap M1).
                         runCatching { app.container.labels.madeTask(heard.id, title) }
                         kind = MessageReader.Kind.TASK
