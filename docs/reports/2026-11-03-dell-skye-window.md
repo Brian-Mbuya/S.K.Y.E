@@ -76,3 +76,15 @@ Neither file is touched here, and CI is the gate.
   (day reading, teacher, briefs, news, trial, mobility) runs only for `JARVIS_USER_ID`. Joining is also manual
   (Tailscale plus a pasted token). So a second phone gets on-demand answers but no P4 learning of its own.
   Separate work if he wants it.
+
+## Live (2026-11-04)
+
+Brian approved the rebuild, and he ran the restart. It was one rebuild, shared with the schedule/crashes thread, whose
+deploy copy merges this branch. Checked on port 8000: `/skye`, `/console/feed` and `/console/briefing` return 200 with no
+errors in the server log. The window loaded with 252 lessons, P4 idle at 31 °C and the 4B loaded. "What is my next class?"
+was answered in 21 s, checked, on the first call after the restart (5 to 7 s on the side copy). Why it was slower was
+not measured.
+
+**Found live, not fixed:** `/console/briefing` takes classes from the Dell's fixed timetable and says "Class today: …" as
+fact, while the phone now only counts classes announced in the class group. So the window can state a class nobody
+confirmed. The fix would change those lines to say "timetable, not confirmed", and needs another server rebuild.
