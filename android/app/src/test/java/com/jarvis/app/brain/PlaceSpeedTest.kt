@@ -40,6 +40,15 @@ class PlaceSpeedTest {
         assertTrue(PlaceDwell.wantsFix(null, null, t0, interactive = false, moving = false))
     }
 
+    @Test
+    fun `a walking with no word since stops counting after half an hour`() {
+        assertTrue(PlaceDwell.moving("WALKING" to t0 - 20 * min, t0))
+        assertFalse(PlaceDwell.moving("WALKING" to t0 - 31 * min, t0))
+        assertTrue(PlaceDwell.moving("STATIONARY" to t0 - 3 * min, t0))
+        assertFalse(PlaceDwell.moving("STATIONARY" to t0 - 6 * min, t0))
+        assertFalse(PlaceDwell.moving(null, t0))
+    }
+
     private val book =
         mapOf(
             "LIBRARY" to mapOf("aa" to 5, "bb" to 5, "cc" to 4, "dd" to 1),

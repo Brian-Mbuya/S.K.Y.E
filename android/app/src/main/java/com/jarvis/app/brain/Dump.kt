@@ -84,7 +84,7 @@ object Dump {
             val book = WifiPrints.read(c.appContext)
             val seen = com.jarvis.app.sensors.Sensors.wifiSeen(c.appContext)
             // Counts only: the identifiers themselves stay on the phone, unprinted.
-            out.println("  wifi prints " + book.entries.joinToString { (p, m) -> "$p=${m.count { it.value >= WifiPrints.MIN_SEEN }}/${m.size}" } + " · around ${seen?.around?.size} joined ${seen?.connected != null} · says ${seen?.let { WifiPrints.match(book, it.connected, it.around) }}")
+            out.println("  wifi prints " + book.entries.joinToString { (p, m) -> "$p=${m.count { it.value >= WifiPrints.MIN_SEEN }}/${m.size}" } + " · around ${seen?.around?.size} joined ${seen?.connected != null} · says ${seen?.let { WifiPrints.match(book, it.connected, it.around) }} · motion ${c.sensors.motion.first()?.let { (m, at) -> "$m ${t(at)}" }}")
         }
         var last: String? = null
         safe(out, "readings") { db.readingDao().since("place", nowMs - 24 * 60 * 60_000L) }?.forEach { r ->

@@ -36,9 +36,14 @@ object PlaceDwell {
             else -> DWELL_MS
         }
 
-    /** Moving now, or within five minutes: a sharper fix is worth its battery. */
-    fun moving(motion: Pair<String, Long>?, nowMs: Long): Boolean =
-        motion != null && (motion.first != "STATIONARY" || nowMs - motion.second < 5 * 60_000L)
+    /**
+     * Moving now, or within five minutes: a sharper fix is worth its battery. A "walking" with no word since counts for half
+     * an hour only: a lost "still" transition must not keep GPS on, or stop a place learning, for the rest of the day.
+     */
+    fun moving(motion: Pair<String, Long>?, nowMs: Long): Boolean {
+        val age = nowMs - (motion?.second ?: return false)
+        return age < 5 * 60_000L || (motion.first != "STATIONARY" && age < 30 * 60_000L)
+    }
 
     /**
      * Whether the last fix is worth replacing now. Past ±100 m or 8 minutes always; past 2 minutes while he is using the
