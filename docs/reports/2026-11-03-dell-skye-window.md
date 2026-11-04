@@ -117,3 +117,7 @@ have class tomorrow?" the same way in 2 s. While a long P4 eval from the films t
 **Open:** the group's lines go into the facts as said, unfiltered. One recent line holds a shared login for a school
 service, and the model repeated it when asked about that unit. It stays on the Dell and its model, but lines like that
 should be left out of the facts.
+
+## Follow-up (2026-11-04): logins left out of the facts
+
+The group's lines now skip any line with login words (password, passcode, nenosiri, credentials, PIN, OTP, login) before they reach `/console/briefing`, at Brian's word. A line naming a login some other way would still get through, so this narrows the problem rather than closing it. Test added; `test_console_watch.py`: 9 passed.
