@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.academics.dashboard import today_overview
 from app.auth.jwt import get_current_user_id
 from app.db import get_session
+from app.learning import portrait, selfexam
 from app.learning.teacher import tier
 from app.messages import learned
 from app.messages.understand import _pref, _put
@@ -444,3 +445,29 @@ async def briefing(
         "next": nxt[:160],
         "now": now.isoformat(timespec="seconds"),
     }
+
+
+@router.get("/self")
+async def her_own_view(
+    user_id: Annotated[str, Depends(get_current_user_id)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> dict[str, Any]:
+    """What she knows about him, and how her own exam went."""
+    return {
+        "claims": await portrait.claims(session, user_id),
+        "facts": await portrait.facts(session, user_id),
+        "exam": await selfexam.latest(session, user_id),
+        "min_seen": selfexam.MIN_SEEN,
+        "bar": selfexam.TEACH_BAR,
+    }
+
+
+@router.post("/claims/{claim_id}/wrong")
+async def claim_is_wrong(
+    claim_id: str,
+    user_id: Annotated[str, Depends(get_current_user_id)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> dict[str, Any]:
+    """He says this is wrong: she stops saying it."""
+    await portrait.mark_wrong(session, user_id, claim_id)
+    return {"id": claim_id, "wrong": True}

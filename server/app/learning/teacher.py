@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.jwt import get_current_user_id
 from app.config import Settings
 from app.db import get_session
+from app.learning import selfexam
 from app.messages.understand import Line, Slot, UnderstandIn, understand
 from app.models import ContextEvent, Course, PhoneReading, TimetableEvent
 
@@ -119,6 +120,9 @@ def lesson(
     Not when either reading is about a class and the P4 had no units or timetable to check it by.
     """
     if not knows_his_week and CLASS_KINDS & {phone_kind.lower(), teacher_kind.lower()}:
+        return False
+    # Moving a line between "noise" and "fyi" taught nothing (151 of the first 257, 11-04).
+    if {phone_kind.lower(), teacher_kind.lower()} <= selfexam.QUIET_KINDS:
         return False
     return confidence >= TEACH_AT and teacher_kind.lower() != phone_kind.lower()
 
@@ -226,6 +230,7 @@ async def teach(session: AsyncSession, settings: Settings, user_id: str, *, limi
     )
     done = 0
     units, slots = await week_of(session, user_id)
+    exam = await selfexam.latest(session, user_id)
     for r in rows:
         r.attempts += 1
         await session.commit()
@@ -253,9 +258,16 @@ async def teach(session: AsyncSession, settings: Settings, user_id: str, *, limi
             break
         kind = str(out.get("kind") or "fyi")
         conf = float(out.get("confidence") or 0.0)
+        # Her own exam (11-04): a kind she has proved earns its confidence, one she keeps getting
+        # wrong teaches nothing. An unbacked reading stays where checked() left it.
+        share = selfexam.ruling(exam, kind)
+        if share is not None and conf >= TEACH_AT:
+            conf = share
         r.teacher_kind = kind
         r.teacher_confidence = conf
-        r.lesson = lesson(r.phone_kind, kind, conf, knows_his_week=bool(units and slots))
+        r.lesson = selfexam.may_teach(exam, kind) and lesson(
+            r.phone_kind, kind, conf, knows_his_week=bool(units and slots)
+        )
         r.checked_at = datetime.now(UTC)
         await session.commit()
         done += 1

@@ -30,7 +30,7 @@ from app.context.service import purge_expired
 from app.db import SessionLocal
 from app.execution.runner import run_once as run_jobs_once
 from app.films.slate import LOVED
-from app.learning import mobility, reflect, teacher, weekly
+from app.learning import mobility, portrait, reflect, selfexam, teacher, weekly
 from app.learning.policy import PolicyConfig
 from app.learning.tick import run_once
 from app.notifications.fcm import get_fcm_sender
@@ -178,7 +178,9 @@ async def _films_judge_tick(settings: Settings) -> None:
         if not cool():
             return
         async with SessionLocal() as session:
-            done = await judge.tick(session, settings, settings.jarvis_user_id, also=set(LOVED), cool=cool)
+            done = await judge.tick(
+                session, settings, settings.jarvis_user_id, also=set(LOVED), cool=cool
+            )
         if done:
             logger.info("films: the P4 read %d plot(s)", done)
     except Exception as exc:
@@ -236,7 +238,19 @@ async def _reflect_run(settings: Settings) -> None:
         )
         if ok:
             async with SessionLocal() as session:
+                # His verdicts first, so tonight's readings are made with them; then her marks.
+                await selfexam.run(
+                    session,
+                    settings,
+                    settings.jarvis_user_id,
+                    cool=lambda: reflect.heat_ok(
+                        reflect.read_status(settings.p4_status_path),
+                        datetime.now(UTC),
+                        limit=reflect.RUN_MAX_C,
+                    )[0],
+                )
                 await teacher.teach(session, settings, settings.jarvis_user_id)
+                await portrait.read_group_dates(session, settings, settings.jarvis_user_id)
         else:
             logger.info("teacher waits: %s", why)
     except Exception as exc:  # a failed run leaves its days for the next one

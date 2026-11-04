@@ -40,7 +40,7 @@
   h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font: 600 10px/1 var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--faint); }
   h2::after { content: ""; flex: 1; height: 1px; background: var(--hairline-soft); }
   h2 .meta { order: 3; letter-spacing: 0; text-transform: none; font-weight: 400; color: var(--muted); }
-  .side { display: grid; gap: 12px; position: sticky; top: 12px; }
+  .side { display: grid; gap: 12px; }
 
   .filters { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
   .chip { font: 12px var(--mono); padding: 5px 11px; border-radius: 999px; border: 1px solid var(--hairline); background: transparent; color: var(--muted); cursor: pointer; }
@@ -135,6 +135,14 @@
         <input id="say" placeholder="Talk to Skye…" autocomplete="off" maxlength="600">
         <button class="primary" id="send">Send</button>
       </form>
+    </section>
+    <section>
+      <h2>What she knows about you <span class="meta" id="claims-meta"></span></h2>
+      <div id="claims"></div>
+    </section>
+    <section>
+      <h2>Her own marks <span class="meta" id="exam-meta"></span></h2>
+      <div id="exam"></div>
     </section>
     <section>
       <h2>What Skye sees <span class="meta" id="facts-meta"></span></h2>
@@ -291,10 +299,42 @@
     feed().catch(() => {});
   });
 
+  // --- what she knows, and her own marks ---------------------------------------------
+  let known = "";
+  async function self() {
+    const v = await api("/console/self");
+    known = v.facts || "";
+    if (facts) $("facts").textContent = [facts.briefing, known].filter(Boolean).join("\n\n");
+    const box = $("claims"); box.innerHTML = "";
+    $("claims-meta").textContent = v.claims.length ? v.claims.length + " things" : "";
+    if (!v.claims.length) box.innerHTML = '<p class="mute">Nothing yet.</p>';
+    v.claims.forEach((c) => {
+      const row = document.createElement("div");
+      row.className = "entry";
+      row.innerHTML = '<div>' + esc(c.text) + '</div><div class="fix"><span class="kicker">' + esc(c.basis) + " · " + esc(c.rests_on) + '</span><button class="link">That\'s wrong</button></div>';
+      row.querySelector("button").onclick = async () => {
+        try { await api("/console/claims/" + c.id + "/wrong", { method: "POST" }); await self(); }
+        catch (e) { row.insertAdjacentHTML("beforeend", '<span class="bad">' + esc(e.message) + "</span>"); }
+      };
+      box.appendChild(row);
+    });
+    const e = v.exam;
+    if (!e) { $("exam").innerHTML = '<p class="mute">She has not sat her first exam yet.</p>'; $("exam-meta").textContent = ""; return; }
+    $("exam-meta").textContent = when(e.at);
+    const kinds = Object.entries(e.kinds || {}).sort((a, b) => b[1].said - a[1].said);
+    $("exam").innerHTML = '<p style="margin:0 0 6px">Read back the ' + e.lines + " lines you judged and got <b>" + e.right + "</b> right, counting noise and fyi as the same (" + (e.exact ?? e.right) + " word for word).</p>"
+      + kinds.map(([k, n]) => {
+        const judged = n.said >= v.min_seen;
+        const pass = n.right / n.said >= v.bar;
+        const note = !judged ? "too few to judge" : pass ? "may teach" : "not teaching this";
+        return '<div class="row"><span>' + esc(k) + '</span><span class="v ' + (judged && !pass ? "bad" : "") + '">' + n.right + " of " + n.said + " · " + note + "</span></div>";
+      }).join("");
+  }
+
   // --- what Skye sees ---------------------------------------------------------------
   async function briefing() {
     facts = await api("/console/briefing");
-    $("facts").textContent = facts.briefing;
+    $("facts").textContent = [facts.briefing, known].filter(Boolean).join("\n\n");
     $("facts-meta").textContent = when(facts.now);
     const lines = facts.briefing.split("\n").filter((l) => /^(Class announced|No class|Deadline|Open task|No open)/.test(l));
     $("today").innerHTML = lines.map((l) => `<div class="row"><span>${esc(l)}</span></div>`).join("");
@@ -359,7 +399,7 @@
   });
 
   // --- lifecycle ------------------------------------------------------------
-  async function refreshAll() { await Promise.all([card(), feed(), briefing()]); }
+  async function refreshAll() { await Promise.all([card(), feed(), briefing(), self()]); }
 
   async function enter() {
     try {
@@ -367,7 +407,7 @@
       $("gate").hidden = true; $("panels").hidden = false;
       await refreshAll();
       setInterval(() => { card().catch(() => {}); }, 30000);
-      setInterval(() => { feed().catch(() => {}); briefing().catch(() => {}); }, 120000);
+      setInterval(() => { feed().catch(() => {}); briefing().catch(() => {}); self().catch(() => {}); }, 120000);
     } catch (e) {
       token = null; try { localStorage.removeItem(KEY); } catch (_) {}
       $("gate").hidden = false; $("panels").hidden = true;
