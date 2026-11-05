@@ -63,8 +63,8 @@ object FilmBook {
     private val slotSer = ListSerializer(Saved.serializer())
 
     @kotlinx.serialization.Serializable
-    data class Saved(val date: String, val start: String, val minutes: Int, val free: Boolean) {
-        val slot: FilmSlots.Slot? get() = runCatching { FilmSlots.Slot(LocalDate.parse(date), LocalTime.parse(start), minutes, free) }.getOrNull()
+    data class Saved(val date: String, val start: String, val minutes: Int, val free: Boolean, val score: Double = 0.0) {
+        val slot: FilmSlots.Slot? get() = runCatching { FilmSlots.Slot(LocalDate.parse(date), LocalTime.parse(start), minutes, free, score) }.getOrNull()
     }
 
     @kotlinx.serialization.Serializable
@@ -93,7 +93,7 @@ object FilmBook {
     }
 
     internal fun keepPlan(context: Context, slots: List<FilmSlots.Slot>) {
-        val saved = slots.map { Saved(it.date.toString(), it.start.toString(), it.minutes, it.freeDay) }
+        val saved = slots.map { Saved(it.date.toString(), it.start.toString(), it.minutes, it.freeDay, it.score) }
         prefs(context).edit().putString("plan", json.encodeToString(slotSer, saved)).apply()
     }
 
@@ -166,18 +166,12 @@ object FilmBook {
                     deadlineSoon = ctx.deadlines.any { a -> a.assessmentDate.take(10).let { it == d.toString() || it == d.plusDays(1).toString() } },
                 )
             }
-        val said = Questions.answers(app)
-        val facts = runCatching { Learner.facts(app) }.getOrNull()
         val learned = learned(app, nowMs, zone, ctx)
         val slots =
             FilmSlots.plan(
                 days,
                 zone,
                 ctx.now,
-                keepClear = { d ->
-                    val type = if (d.dayOfWeek.value >= 6) "weekend" else "free"
-                    Questions.gamingHours(said, weekend = d.dayOfWeek.value >= 6) + (facts?.keepFree(type) ?: emptySet())
-                },
                 done = doneDays(app),
                 learned = learned,
             )
@@ -215,15 +209,20 @@ object FilmBook {
         fun kind(d: LocalDate) = OfferLearning.dayType(d, ctx.slots)
         val home = FilmHome.rates(Learner.stays(moves, nowMs).filter { it.place == "HOME" }.map { it.from to it.to }, zone, ::kind)
         val facts = runCatching { Learner.facts(app) }.getOrNull()
+        val said = Questions.answers(app)
         return FilmSlots.Learned(
             score = { d, h ->
                 val type = kind(d)
+                // Gaming is his own free time, so a film can have it (2026-11-05: keeping it clear left no evening at all). It only
+                // counts a little against the hour, since he may well want the game.
+                val stated = h in Questions.gamingHours(said, weekend = d.dayOfWeek.value >= 6)
                 val doing =
                     when (facts?.at(type, h)?.value) {
                         Learner.Doing.RESTING -> 0.3
+                        Learner.Doing.GAMING -> -0.1
                         Learner.Doing.STUDYING, Learner.Doing.CHORES -> -0.3
                         else -> 0.0
-                    }
+                    } + if (stated) -0.1 else 0.0
                 1.5 * answers.at(type, h) + ((home(type, h) ?: 0.5) - 0.5) + doing
             },
             perWeek = answers.perWeek,
@@ -407,6 +406,15 @@ object FilmBook {
             .putString("last_top", t.top)
             .apply()
         send(context, t.imdbId, "watching", mood)
+    }
+
+    /** For the adb dump: release builds keep their data private, and this is how an offer's absence gets explained. */
+    fun lines(context: Context): List<String> {
+        val p = prefs(context)
+        val s = slate(context)
+        return listOf("slate ${s?.titles?.size ?: 0} titles · read ${s?.status?.judged ?: 0}/${s?.status?.pool ?: 0} · usable now ${titles(context).size} · synced ${p.getLong("ok_at", 0L)}") +
+            plan(context).map { "offer ${it.id} up to ${it.minutes} min · score ${"%.2f".format(it.score)} · free day ${it.freeDay}" } +
+            listOf("answered days ${doneDays(context).sorted()} · noticed ${p.getString("noticed", null)} · watching ${watching(context)?.title}")
     }
 
     // --- what HOME shows ---------------------------------------------------------------------------------------------
