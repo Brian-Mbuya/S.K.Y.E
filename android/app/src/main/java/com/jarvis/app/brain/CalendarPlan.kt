@@ -153,8 +153,10 @@ object CalendarPlan {
     fun ownCopy(w: Want, own: List<CalendarEvent>): Boolean {
         val unit = squash(w.unit)
         if (unit.isBlank()) return false
+        // He writes "464 cat" as often as "COSC 464": the code's number alone names the unit too.
+        val number = w.unit.filter { it.isDigit() }.takeIf { it.length >= 3 }?.let { Regex("(?<!\\d)$it(?!\\d)") }
         return own.any { e ->
-            if (!squash(e.title).contains(unit)) return@any false
+            if (!squash(e.title).contains(unit) && number?.containsMatchIn(e.title) != true) return@any false
             if (e.start.withZoneSameInstant(w.start.zone).toLocalDate() != w.start.toLocalDate()) return@any false
             w.allDay || e.allDay || (e.start.isBefore(w.end) && e.end.isAfter(w.start))
         }
