@@ -155,7 +155,8 @@ object FilmBook {
                 val d = today.plusDays(i)
                 val classes = runCatching { ScheduleEngine.today(ClassChanges.apply(ctx.slots, d, ctx.changes), d.atTime(LocalTime.NOON).atZone(zone)) }.getOrDefault(emptyList())
                 val items =
-                    runCatching { RoutinePlanner.day(ctx.routine, ctx.slots, d, zone, today = today) }.getOrDefault(emptyList()) +
+                    // Today as the context replanned it: a raw plan still holds the gym he already did (2026-11-05: no offer on a free evening).
+                    (if (i == 0L) ctx.routineToday else runCatching { RoutinePlanner.day(ctx.routine, ctx.slots, d, zone, today = today) }.getOrDefault(emptyList())) +
                         classes.map { RoutineItem("class:${it.code}", it.code, it.start, it.end, it.venue) } +
                         ctx.calendar.filter { it.busy && !it.allDay && it.start.toLocalDate() == d }.map { RoutineItem("calendar", it.title, it.start, it.end, null) }
                 FilmSlots.Day(
