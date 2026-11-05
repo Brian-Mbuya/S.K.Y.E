@@ -122,6 +122,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // His repeating reminders and alarms: the next of each armed, here, with the Dell off or on (2026-10-11).
         runCatching { com.jarvis.app.notifications.RepeatBook.arm(container, applicationContext, zoned) }
         runCatching { removeWrongDeadline(container) }
+        runCatching { removeGuessedOpening(container) }
         // What the names in his world are, asked of the Dell once a day by the term alone (2026-11-03).
         runCatching { com.jarvis.app.ai.TermBook.refresh(applicationContext as com.jarvis.app.JarvisApp, nowMs) }
         // The week's films: the slate kept, the slots replanned, the one notice (2026-11-04).
@@ -1020,6 +1021,16 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         com.jarvis.app.notifications.LocalReminders.titled(container.database.reminderDao().upcoming(System.currentTimeMillis()), "Deadline by 19:00")
             .forEach { com.jarvis.app.notifications.LocalReminders.remove(container, applicationContext, it) }
         p.edit().putBoolean("wrong_deadline_1104", true).apply()
+    }
+
+    /** Once: the opening hour the bar guessed when he typed "gym closes at 7pm" ([com.jarvis.app.brain.LifeFacts]). */
+    private suspend fun removeGuessedOpening(container: AppContainer) {
+        val p = applicationContext.getSharedPreferences("jarvis_once", Context.MODE_PRIVATE)
+        if (p.getBoolean("gym_open_guess_1105", false)) return
+        val routine = container.sensors.routine.first()
+        val fixed = com.jarvis.app.brain.LifeFacts.withoutGuessedOpening(routine)
+        if (fixed != routine) container.sensors.setRoutineJson(fixed.toJson())
+        p.edit().putBoolean("gym_open_guess_1105", true).apply()
     }
 
     /** A class within ninety minutes, or in progress: worth a fresh fix. */
