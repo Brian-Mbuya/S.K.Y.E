@@ -85,63 +85,87 @@ class FilmTest {
     private val morning = wed.atTime(9, 0).atZone(zone)
 
     @Test
-    fun `a free day's slot starts in the afternoon and runs to bed, meals do not count`() {
-        val slot = FilmSlots.plan(listOf(day(sat, item("supper", sat, "19:00", "19:30"))), zone, morning).single()
-        assertEquals(LocalTime.of(16, 0), slot.start)
-        assertEquals(420, slot.minutes)
-        assertTrue(slot.freeDay)
+    fun `with nothing learned the offer is the evening, and every free day gets one, exam season or not`() {
+        val slots = FilmSlots.plan(listOf(day(wed), day(sat, item("supper", sat, "19:00", "19:30"))), zone, morning)
+        assertEquals(listOf(wed, sat), slots.map { it.date })
+        assertEquals(LocalTime.of(17, 0), slots[1].start)
+        assertEquals(360, slots[1].minutes)
     }
 
     @Test
-    fun `an announced class is never watched over, and the day stops being free`() {
-        val classed = day(wed, item("class:COSC", wed, "19:00", "21:00"), heard = true)
-        val weekend = day(sat)
-        val slots = FilmSlots.plan(listOf(classed, weekend), zone, morning)
-        assertEquals(listOf(sat), slots.map { it.date })
+    fun `an announced class is never watched over, its evening still can be`() {
+        val classed = day(wed, item("class:COSC", wed, "11:00", "19:00"), heard = true)
+        val slot = FilmSlots.plan(listOf(classed), zone, morning).single()
+        assertEquals(LocalTime.of(19, 0), slot.start)
+        assertFalse(slot.freeDay)
+        val tight = day(wed, item("class:COSC", wed, "11:00", "21:30"), heard = true)
+        assertTrue(FilmSlots.plan(listOf(tight), zone, morning).isEmpty())
     }
 
     @Test
-    fun `a weekday that usually has a class is not a free day, however empty it looks`() {
-        assertFalse(FilmSlots.plan(listOf(day(wed, rate = 0.75)), zone, morning).any { it.freeDay })
-        assertTrue(FilmSlots.plan(listOf(day(wed, rate = 0.25)), zone, morning).single().freeDay)
-    }
-
-    @Test
-    fun `a week of classes still gets one evening, something due gets none, exam season one`() {
-        val busy = day(wed, item("class:X", wed, "11:00", "17:30"), heard = true)
-        assertEquals(LocalTime.of(17, 30), FilmSlots.gap(busy, zone, emptySet())!!.start)
-        val evening = day(wed, item("class:X", wed, "11:00", "18:30"), heard = true)
-        assertEquals(LocalTime.of(18, 30), FilmSlots.plan(listOf(evening), zone, morning).single().start)
+    fun `something due, or a day he has answered, gets no offer`() {
         assertTrue(FilmSlots.plan(listOf(day(sat, due = true)), zone, morning).isEmpty())
-        val free = (0L..3L).map { day(sat.plusDays(it)) }
-        assertEquals(3, FilmSlots.plan(free, zone, morning).size)
-        assertEquals(1, FilmSlots.plan(free, zone, morning, examSeason = true).size)
+        assertTrue(FilmSlots.plan(listOf(day(sat)), zone, morning, done = setOf(sat)).isEmpty())
     }
 
     @Test
-    fun `his gaming hours are left alone, a slot he refused is not offered again`() {
-        val slot = FilmSlots.plan(listOf(day(sat)), zone, morning, keepClear = { (11..21).toSet() }).singleOrNull()
-        assertNull(slot)
-        val refused = FilmSlots.plan(listOf(day(sat)), zone, morning).single().id
-        assertTrue(FilmSlots.plan(listOf(day(sat)), zone, morning, declined = setOf(refused)).isEmpty())
+    fun `his gaming hours are left alone`() {
+        assertTrue(FilmSlots.plan(listOf(day(sat)), zone, morning, keepClear = { (11..21).toSet() }).isEmpty())
+        assertEquals(LocalTime.of(19, 0), FilmSlots.plan(listOf(day(sat)), zone, morning, keepClear = { (11..18).toSet() }).single().start)
     }
 
     @Test
-    fun `his record moves the slot - the hour he takes films, away from hours he refuses, to when he is home`() {
-        val free = listOf(day(sat))
-        assertEquals(LocalTime.of(18, 0), FilmSlots.plan(free, zone, morning, learned = FilmSlots.Learned(preferredHour = { 18 })).single().start)
-        assertEquals(LocalTime.of(19, 0), FilmSlots.plan(free, zone, morning, learned = FilmSlots.Learned(avoid = { _, h -> h in 11..18 })).single().start)
-        assertEquals(LocalTime.of(19, 0), FilmSlots.plan(free, zone, morning, learned = FilmSlots.Learned(homeRate = { _, h -> if (h >= 19) 0.8 else 0.1 })).single().start)
+    fun `the score picks the hour - no fixed time`() {
+        val sits = FilmSlots.Learned(score = { _, h -> if (h == 14) 2.0 else 0.0 })
+        assertEquals(LocalTime.of(14, 0), FilmSlots.plan(listOf(day(sat)), zone, morning, learned = sits).single().start)
+        val later = FilmSlots.Learned(score = { _, h -> if (h >= 20) 1.0 else 0.0 })
+        assertEquals(LocalTime.of(20, 0), FilmSlots.plan(listOf(day(sat)), zone, morning, learned = later).single().start)
     }
 
     @Test
-    fun `where he usually is comes from his stays, and says nothing on a thin record`() {
-        fun ms(d: LocalDate, h: Int) = d.atTime(h, 0).atZone(zone).toInstant().toEpochMilli()
-        val stays = (0L..3L).map { sat.minusWeeks(it) }.map { ms(it, 18) to ms(it, 22) }
-        val rate = FilmHome.rates(stays, zone) { "weekend" }
-        assertEquals(1.0, rate("weekend", 19)!!, 0.001)
-        assertEquals(0.0, rate("weekend", 12)!!, 0.001)
-        assertNull(FilmHome.rates(stays.take(2), zone) { "weekend" }("weekend", 19))
+    fun `a day that usually has a class counts for less, and only the earned number of days are offered`() {
+        val usual = day(wed, rate = 0.75)
+        val free = day(sat)
+        val one = FilmSlots.Learned(perWeek = 1)
+        assertEquals(listOf(sat), FilmSlots.plan(listOf(day(wed.plusDays(1), rate = 0.75), free), zone, morning, learned = one).map { it.date })
+        assertFalse(FilmSlots.plan(listOf(usual), zone, morning).single().freeDay)
+    }
+
+    @Test
+    fun `a class announced on an offer ends it`() {
+        val slot = FilmSlots.plan(listOf(day(sat)), zone, morning).single()
+        assertTrue(FilmSlots.clashes(slot, day(sat, item("class:X", sat, "18:00", "19:00"))))
+        assertFalse(FilmSlots.clashes(slot, day(sat, item("supper", sat, "18:00", "19:00"))))
+    }
+
+    private fun answer(band: Int, decision: String, ageDays: Long = 0) =
+        com.jarvis.app.data.local.EventRow(at = NOW - ageDays * 86_400_000L, type = EventType.SUGGESTION_DECIDED, refId = "film", context = """{"kind":"film","band":$band,"dayType":"free","decision":"$decision"}""", outcome = decision)
+
+    private val NOW = 1_800_000_000_000L
+
+    @Test
+    fun `he takes them at one hour and refuses at another, and the score follows`() {
+        val c = FilmCooperation.of(listOf(answer(6, "taken"), answer(6, "taken"), answer(4, "declined"), answer(4, "declined")), NOW)
+        assertTrue(c.at("free", 19) > 0.3)
+        assertTrue(c.at("free", 13) < -0.3)
+        assertEquals(0.0, c.at("weekend", 19), 0.001)
+    }
+
+    @Test
+    fun `being ignored counts half, and old answers fade`() {
+        val refused = FilmCooperation.of(listOf(answer(6, "declined"), answer(6, "declined")), NOW).at("free", 19)
+        val ignored = FilmCooperation.of(listOf(answer(6, "ignored"), answer(6, "ignored")), NOW).at("free", 19)
+        assertTrue(refused < ignored && ignored < 0)
+        val old = FilmCooperation.of(listOf(answer(6, "declined", ageDays = 60), answer(6, "declined", ageDays = 60)), NOW).at("free", 19)
+        assertTrue(old > refused)
+    }
+
+    @Test
+    fun `the offers he earns - daily until the record says otherwise, never none`() {
+        assertEquals(7, FilmCooperation.of(listOf(answer(6, "ignored")), NOW).perWeek)
+        assertEquals(2, FilmCooperation.of(List(6) { answer(6, "ignored") }, NOW).perWeek)
+        assertEquals(4, FilmCooperation.of(List(3) { answer(6, "ignored") } + answer(6, "taken"), NOW).perWeek)
+        assertEquals(7, FilmCooperation.of(List(3) { answer(6, "taken") } + answer(6, "declined"), NOW).perWeek)
     }
 
     @Test

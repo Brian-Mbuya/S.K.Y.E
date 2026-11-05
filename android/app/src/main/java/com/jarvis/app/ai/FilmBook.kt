@@ -5,7 +5,7 @@ import android.util.Log
 import com.jarvis.app.JarvisApp
 import com.jarvis.app.brain.ClassChanges
 import com.jarvis.app.brain.EventType
-import com.jarvis.app.brain.ExamSeason
+import com.jarvis.app.brain.FilmCooperation
 import com.jarvis.app.brain.FilmHome
 import com.jarvis.app.brain.FilmPick
 import com.jarvis.app.brain.FilmSlots
@@ -48,7 +48,7 @@ object FilmBook {
     const val PICK = "film.pick:"
     const val VERDICT = "film.verdict:"
     const val WHICH = "film.which:"
-    private const val KIND = "film"
+    private const val KIND = FilmCooperation.KIND
     const val NOT_NOW = "Not now"
     private val VERDICTS = mapOf("Loved it" to "loved", "It was fine" to "fine", "Not for me" to "nope")
     const val DIDNT = "Didn't watch it"
@@ -178,24 +178,55 @@ object FilmBook {
                     val type = if (d.dayOfWeek.value >= 6) "weekend" else "free"
                     Questions.gamingHours(said, weekend = d.dayOfWeek.value >= 6) + (facts?.keepFree(type) ?: emptySet())
                 },
-                declined = prefs(app).getStringSet("declined", emptySet()) ?: emptySet(),
-                examSeason = ExamSeason.inSeason(today),
+                done = doneDays(app),
                 learned = learned,
             )
-        keepPlan(app, slots)
+        // An offer already made today stays where it is until it is answered or its moment has gone; re-reading it every tick
+        // would make a new offer each time. A class announced on top of it ends it.
+        val held = offered(app, ctx.now)?.takeIf { FilmSlots.clashes(it, days.first()).not() }
+        keepPlan(app, (listOfNotNull(held) + slots.filter { held == null || it.date != today }).sortedBy { it.date })
+    }
+
+    private fun doneDays(context: Context): Set<LocalDate> =
+        prefs(context).getStringSet("done_days", emptySet()).orEmpty().mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.toSet()
+
+    private fun done(context: Context, date: String) {
+        val p = prefs(context)
+        p.edit().putStringSet("done_days", p.getStringSet("done_days", emptySet()).orEmpty() + date.take(10)).apply()
+    }
+
+    /** Today's offer once its moment has come. Past its moment with no answer, he is marked as having ignored it and it is over. */
+    private fun offered(context: Context, now: ZonedDateTime): FilmSlots.Slot? {
+        val slot = plan(context).firstOrNull { it.date == now.toLocalDate() } ?: return null
+        if (slot.date in doneDays(context)) return null
+        val at = slot.date.atTime(slot.start).atZone(now.zone)
+        if (now.isBefore(at.minusMinutes(ASK_BEFORE_MIN))) return null
+        if (now.isBefore(at.plusMinutes(ASK_AFTER_MIN))) return slot
+        decided(context, slot.id, FilmCooperation.IGNORED)
+        done(context, slot.id)
+        return null
     }
 
     /** Skye's own record for the planner: his answers to past slots, and where he usually is at an hour on days like this. */
     private suspend fun learned(app: JarvisApp, nowMs: Long, zone: java.time.ZoneId, ctx: JarvisContext): FilmSlots.Learned {
         val dao = app.container.database.eventDao()
-        val answers = runCatching { OfferLearning.model(dao.ofType(EventType.SUGGESTION_DECIDED, nowMs - 90L * 86_400_000L), nowMs) }.getOrDefault(OfferLearning.Model.EMPTY)
+        val answers = runCatching { FilmCooperation.of(dao.ofType(EventType.SUGGESTION_DECIDED, nowMs - 90L * 86_400_000L), nowMs) }.getOrDefault(FilmCooperation(emptyMap(), FilmCooperation.Tally()))
         val moves = runCatching { dao.ofType(EventType.PLACE_CHANGED, nowMs - 28L * 86_400_000L) }.getOrDefault(emptyList())
         fun kind(d: LocalDate) = OfferLearning.dayType(d, ctx.slots)
         val home = FilmHome.rates(Learner.stays(moves, nowMs).filter { it.place == "HOME" }.map { it.from to it.to }, zone, ::kind)
+        val facts = runCatching { Learner.facts(app) }.getOrNull()
         return FilmSlots.Learned(
-            avoid = { d, h -> answers.avoid(KIND, kind(d), h) },
-            preferredHour = { d -> answers.preferredHour(KIND, kind(d)) },
-            homeRate = { d, h -> home(kind(d), h) },
+            score = { d, h ->
+                val type = kind(d)
+                val doing =
+                    when (facts?.at(type, h)?.value) {
+                        Learner.Doing.RESTING -> 0.3
+                        Learner.Doing.STUDYING, Learner.Doing.CHORES -> -0.3
+                        else -> 0.0
+                    }
+                1.5 * answers.at(type, h) + ((home(type, h) ?: 0.5) - 0.5) + doing
+            },
+            perWeek = answers.perWeek,
         )
     }
 
@@ -334,6 +365,7 @@ object FilmBook {
                 if (hit != null) {
                     start(context, hit, mood, nowMs)
                     decided(context, slot, OfferLearning.TAKEN)
+                    done(context, slot)
                 } else {
                     decline(context, slot)
                 }
@@ -359,7 +391,7 @@ object FilmBook {
     private fun decline(context: Context, slot: String) {
         val p = prefs(context)
         decided(context, slot, OfferLearning.DECLINED)
-        p.edit().putStringSet("declined", (p.getStringSet("declined", emptySet()) ?: emptySet()) + slot).apply()
+        done(context, slot)
     }
 
     fun watching(context: Context): Watching? =
