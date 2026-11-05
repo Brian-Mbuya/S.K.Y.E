@@ -181,13 +181,14 @@ class WatchdogTest {
     }
 
     @Test
-    fun `an update check that failed is asked again, and a Dell that is behind is his to fix`() {
+    fun `an update check that failed is asked again, and a Dell that is behind is not his to fix from the phone`() {
         val failed = Watchdog.examine(facts().copy(updateOutcome = "CHECK_FAILED", updateCheckedAt = facts().nowMs - 30L * 60 * 60_000L)).single()
         assertEquals(HealthCheck.UPDATES, failed.check)
         assertEquals(RecoveryAction.RECHECK_UPDATES, failed.action)
         assertTrue(failed.problem, failed.problem.contains("has not succeeded for 30 h"))
-        val behind = Watchdog.examine(facts().copy(updateOutcome = "SERVER_BEHIND")).single()
-        assertEquals(RecoveryAction.NONE, behind.action)
+        // A Dell behind is not on NEEDS YOU (2026-11-05): builds go on over adb, so the OTA channel lags by design.
+        assertTrue(Watchdog.examine(facts().copy(updateOutcome = "SERVER_BEHIND")).isEmpty())
+        assertTrue(Watchdog.examine(facts().copy(updateOutcome = "WRONG_CHANNEL")).isEmpty())
         assertTrue(Watchdog.examine(facts().copy(updateOutcome = "CURRENT")).isEmpty())
         assertTrue("never checked is not a fault", Watchdog.examine(facts().copy(updateOutcome = "NEVER_CHECKED")).isEmpty())
     }

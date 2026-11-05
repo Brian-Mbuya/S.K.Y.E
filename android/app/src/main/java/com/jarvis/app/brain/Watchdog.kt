@@ -272,8 +272,10 @@ object Watchdog {
         when (f.updateOutcome) {
             "CHECK_FAILED", "STALE_CACHE" -> if (!answeredLately)
                 out += Finding(HealthCheck.UPDATES, "the update check has not succeeded" + (f.updateCheckedAt?.let { " for ${minutes(f.nowMs - it)}" } ?: "") + " — Skye can't tell whether a newer build exists", RecoveryAction.RECHECK_UPDATES)
-            "SERVER_BEHIND", "WRONG_CHANNEL" ->
-                out += Finding(HealthCheck.UPDATES, "the Dell serves an older or non-release build — run the release sync on the Dell", RecoveryAction.NONE)
+            // A Dell that serves an older or non-release build is not a finding (2026-11-05, Brian: the "Updates" card sat on
+            // NEEDS YOU for days): his builds go on over adb, so the OTA channel is behind by design, and nothing on the
+            // phone, nor anything he can do from it, fixes the Dell's channel. The /updates diagnosis still says it.
+            "SERVER_BEHIND", "WRONG_CHANNEL" -> Unit
         }
         return out
     }

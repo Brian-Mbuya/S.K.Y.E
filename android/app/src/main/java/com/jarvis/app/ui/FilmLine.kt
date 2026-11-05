@@ -3,7 +3,6 @@ package com.jarvis.app.ui
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,7 +23,7 @@ import java.time.ZonedDateTime
 @Composable
 fun FilmHomeLine() {
     val ahead = FilmBook.today(LocalContext.current, ZonedDateTime.now()) ?: return
-    Row(Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("FILM", style = Hud.label(10.sp, Hud.Orange), modifier = Modifier.width(52.dp))
         Text(ahead, style = Hud.words(14.sp, Hud.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
