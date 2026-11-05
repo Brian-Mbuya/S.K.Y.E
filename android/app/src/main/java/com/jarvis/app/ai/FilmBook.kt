@@ -157,7 +157,8 @@ object FilmBook {
                 val items =
                     // Today as the context replanned it: a raw plan still holds the gym he already did (2026-11-05: no offer on a free evening).
                     (if (i == 0L) ctx.routineToday else runCatching { RoutinePlanner.day(ctx.routine, ctx.slots, d, zone, today = today) }.getOrDefault(emptyList())) +
-                        classes.map { RoutineItem("class:${it.code}", it.code, it.start, it.end, it.venue) } +
+                        // An event from a chat is optional (a heads-up, "if you're going"): it does not take his evening from a film. A class does.
+                        classes.filter { !it.optional }.map { RoutineItem("class:${it.code}", it.code, it.start, it.end, it.venue) } +
                         ctx.calendar.filter { it.busy && !it.allDay && it.start.toLocalDate() == d }.map { RoutineItem("calendar", it.title, it.start, it.end, null) }
                 FilmSlots.Day(
                     d,
