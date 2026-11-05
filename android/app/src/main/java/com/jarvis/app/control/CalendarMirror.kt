@@ -46,7 +46,7 @@ object CalendarMirror {
     private fun sync(context: Context, wants: List<CalendarPlan.Want>, now: ZonedDateTime, nowMs: Long) {
         val cal = CalendarWriter.calendarId(context) ?: return
         val p = prefs(context)
-        val memory =
+        val memoryAll =
             p.all.filterKeys { it.startsWith("w:") }.mapNotNull { (k, v) ->
                 val parts = (v as? String)?.split(SEP) ?: return@mapNotNull null
                 if (parts.size < 3) return@mapNotNull null
@@ -54,6 +54,15 @@ object CalendarMirror {
             }.toMap()
         val his = p.all.keys.filter { it.startsWith("his:") }.map { it.removePrefix("his:") }.toSet()
         val from = nowMs - 86_400_000L
+        // Skye's events in another calendar (build 609 wrote into the phone's "PC Sync" one): moved over, i.e. removed
+        // there and forgotten, so this run writes them into his Google calendar.
+        val misplaced = runCatching { elsewhere(context, cal, from) }.getOrDefault(emptyList())
+        if (misplaced.isNotEmpty()) {
+            val e = p.edit()
+            misplaced.forEach { (id, key) -> if (runCatching { delete(context, id) }.getOrDefault(false)) e.remove("w:$key") }
+            e.commit()
+        }
+        val memory = memoryAll.filterKeys { k -> misplaced.none { it.second == k } }
         val haves = haves(context, from)
         // His own events (not Skye's) over the stretch Skye writes: to never put a second copy beside his.
         val own = Calendars.read(context, from, nowMs + 181L * 86_400_000L, now.zone)
@@ -102,6 +111,17 @@ object CalendarMirror {
     private fun record(w: CalendarPlan.Want): String {
         val x = CalendarPlan.written(w)
         return "${x.title}$SEP${x.startMs}$SEP${x.endMs}"
+    }
+
+    /** Skye's events (id, key) from [fromMs] on that sit in a calendar other than [cal]. */
+    private fun elsewhere(context: Context, cal: Long, fromMs: Long): List<Pair<Long, String>> {
+        val cols = arrayOf(CalendarContract.Events._ID, CalendarContract.Events.DESCRIPTION)
+        val where = "${CalendarContract.Events.DESCRIPTION} LIKE ? AND ${CalendarContract.Events.DELETED} = 0 AND ${CalendarContract.Events.DTSTART} >= ? AND ${CalendarContract.Events.CALENDAR_ID} != ?"
+        val out = mutableListOf<Pair<Long, String>>()
+        context.contentResolver.query(CalendarContract.Events.CONTENT_URI, cols, where, arrayOf("%${CalendarPlan.TAG.trim()}%", fromMs.toString(), cal.toString()), null)?.use { c ->
+            while (c.moveToNext()) out += c.getLong(0) to (CalendarPlan.keyIn(c.getString(1)) ?: continue)
+        }
+        return out
     }
 
     /** Skye's events (a `#skye` line) from [fromMs] on, not deleted. */
