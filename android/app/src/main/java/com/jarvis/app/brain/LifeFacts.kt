@@ -32,17 +32,39 @@ object LifeFacts {
     }
 
     private fun gymHours(routine: Routine, low: String): Change? {
+        RoutineForm.opensAt(low)?.let { (open, days) -> return gymOpens(routine, open, days) }
         val said = RoutineForm.parseGymOpen(low)
         if (said.isEmpty()) return null
         // "Closes at 7pm" says every day; his Saturday's own hours ("Sat 9am-1pm") are not what he is correcting.
         val general = said.size == DayOfWeek.entries.size
         val kept = if (general) routine.gymOpen.filterKeys { it == DayOfWeek.SATURDAY || it == DayOfWeek.SUNDAY } else emptyMap()
-        val merged = routine.gymOpen + said + kept
-        val days = if (general) "every day" + if (kept.isEmpty()) "" else " (${kept.keys.sorted().joinToString { it.name.take(3).lowercase().replaceFirstChar { c -> c.uppercase() } }} kept as it was)"
-            else said.keys.sorted().joinToString { it.name.take(3).lowercase().replaceFirstChar { c -> c.uppercase() } }
+        // Only what he said (2026-11-05): a closing time leaves the day's opening as it was, or not known.
+        val windows =
+            said.mapValues { (d, w) ->
+                val before = routine.gymOpen[d]?.first
+                if (w.first == RoutineForm.UNSAID && before != null && before.isBefore(w.second)) before to w.second else w
+            }
+        val days = if (general) "every day" + if (kept.isEmpty()) "" else " (${names(kept.keys)} kept as it was)" else names(said.keys)
         val w = said.values.first()
-        return Change(routine.copy(gymOpen = merged), "Saved in How I Live: the gym is open ${w.first}–${w.second} $days. Skye won't plan or offer it after that.")
+        val hours = if (w.first == RoutineForm.UNSAID) "closes at ${w.second}" else "is open ${w.first}–${w.second}"
+        val ask = if ((windows - kept.keys).values.any { it.first == RoutineForm.UNSAID }) " What time does it open? Tell me here if you know." else ""
+        return Change(routine.copy(gymOpen = routine.gymOpen + windows + kept), "Saved in How I Live: the gym $hours $days. Skye won't plan or offer it after that.$ask")
     }
+
+    /** "Gym opens at 6": on the days he names, else on the days whose closing is known and whose opening is not. */
+    private fun gymOpens(routine: Routine, open: java.time.LocalTime, days: Set<DayOfWeek>?): Change? {
+        val set =
+            routine.gymOpen.filter { (d, w) -> (if (days == null) w.first == RoutineForm.UNSAID else d in days) && open.isBefore(w.second) }
+                .mapValues { (_, w) -> open to w.second }
+        if (set.isEmpty()) return null
+        return Change(routine.copy(gymOpen = routine.gymOpen + set), "Saved in How I Live: the gym opens at $open (${names(set.keys)}).")
+    }
+
+    private fun names(days: Set<DayOfWeek>) = days.sorted().joinToString { it.name.take(3).lowercase().replaceFirstChar { c -> c.uppercase() } }
+
+    /** Once (2026-11-05): the 05:00 the bar saved as an opening he never said goes back to not known. */
+    fun withoutGuessedOpening(routine: Routine): Routine =
+        routine.copy(gymOpen = routine.gymOpen.mapValues { (_, w) -> if (w.first == java.time.LocalTime.of(5, 0)) RoutineForm.UNSAID to w.second else w })
 
     /** What a typed line must be for the class-group reader to see it: a pasted message, or one that names a class or a unit. */
     private val CLASSY = Regex("""\b(class|classes|lecture|lectures|lec|cat|exam|venue|[a-z]{4}\s?-?\s?\d{3})\b""")
