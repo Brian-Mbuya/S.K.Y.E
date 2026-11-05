@@ -58,6 +58,8 @@ object Dump {
         section("UPCOMING (what HOME reads)")
         safe(out, "upcoming") { com.jarvis.app.ui.Headlines.upcoming(ctx) }?.take(14)?.forEach { out.println("  ${it.kind} ${it.key ?: ""} ${t(it.start)}–${it.end?.toLocalTime()} «${it.title}» ${it.venue ?: ""}") }
 
+        section("FILMS")
+        safe(out, "films") { com.jarvis.app.ai.FilmBook.lines(c.appContext) }?.forEach { out.println("  $it") }
         section("OFFERS")
         ctx.suggestions.forEach { out.println("  ${it.id} ${t(it.start)}–${it.end.toLocalTime()} «${it.title}» ${it.place ?: ""} · ${it.why} (${"%.2f".format(it.score)})") }
         safe(out, "picks") { DayOptimizer.picks(c.appContext, now.toLocalDate()) }?.forEach { out.println("  taken: $it") }
