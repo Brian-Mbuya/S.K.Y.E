@@ -25,7 +25,7 @@ class CalendarPlanTest {
         CalendarPlan.Have(id, w.key, title, CalendarPlan.startMs(w) + shift, CalendarPlan.endMs(w) + shift)
 
     @Test
-    fun `classes, a CAT weeks ahead and a dated assignment; never a chat's event or undated work`() {
+    fun `classes, a CAT weeks ahead and a dated assignment, never a chat's event or undated work`() {
         val w = wants()
         assertEquals(listOf("class:COSC 472:2026-11-06", "work:a1", "work:t1"), w.map { it.key })
         assertEquals("COSC 472 · Strategic Information Systems", w[0].title)
@@ -55,7 +55,7 @@ class CalendarPlanTest {
     }
 
     @Test
-    fun `a class moved by the group moves Skye's event; one he moved himself is his`() {
+    fun `a class moved by the group moves Skye's event, one he moved himself is his`() {
         val w = wants()
         val cls = w[0]
         val written = CalendarPlan.Written(cls.title, CalendarPlan.startMs(cls) - 3_600_000L, CalendarPlan.endMs(cls) - 3_600_000L)
@@ -75,7 +75,7 @@ class CalendarPlanTest {
     }
 
     @Test
-    fun `a cancelled class goes; what is over and what he edited stay`() {
+    fun `a cancelled class goes, what is over and what he edited stay`() {
         val cls = wants()[0]
         val memory = mapOf(cls.key to CalendarPlan.written(cls))
         assertEquals(listOf(CalendarPlan.Op.Delete(1, cls.key)), CalendarPlan.plan(emptyList(), listOf(have(cls, 1)), memory, emptySet(), emptyList(), now))
