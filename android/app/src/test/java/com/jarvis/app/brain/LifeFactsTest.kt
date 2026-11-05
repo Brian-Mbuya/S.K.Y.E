@@ -1,6 +1,7 @@
 package com.jarvis.app.brain
 
 import com.jarvis.app.sensors.Routine
+import com.jarvis.app.sensors.RoutineForm
 import java.time.DayOfWeek
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
@@ -44,5 +45,54 @@ class LifeFactsTest {
         assertTrue(LifeFacts.forMessageReader("COSC 428 moved to 2pm", pasted = false))
         assertTrue(LifeFacts.forMessageReader("no class tomorrow", pasted = false))
         assertTrue(LifeFacts.forMessageReader("anything at all", pasted = true))
+    }
+
+    // 2026-11-05: he said when it closes; the bar saved 05:00 as when it opens.
+    @Test
+    fun `a closing time saves no opening hour and asks for it`() {
+        val c = LifeFacts.change(routine, "gym closes at 7pm")!!
+        assertEquals(RoutineForm.UNSAID, c.routine.gymOpen[DayOfWeek.MONDAY]?.first)
+        assertFalse(c.said, c.said.contains("05:00"))
+        assertTrue(c.said, c.said.contains("closes at 19:00") && c.said.contains("What time does it open?"))
+    }
+
+    @Test
+    fun `a closing time keeps the opening he already gave`() {
+        val six = Routine(enabled = true, gymOpen = mapOf(DayOfWeek.MONDAY to (LocalTime.of(6, 0) to LocalTime.of(20, 0))))
+        val c = LifeFacts.change(six, "gym closes at 7pm on Monday")!!
+        assertEquals(LocalTime.of(6, 0) to LocalTime.of(19, 0), c.routine.gymOpen[DayOfWeek.MONDAY])
+        assertFalse(c.said, c.said.contains("What time"))
+    }
+
+    @Test
+    fun `gym opens at 6 fills in the days with no opening, not his Saturday`() {
+        val closed = LifeFacts.change(routine, "gym closes at 7pm")!!.routine
+        val c = LifeFacts.change(closed, "gym opens at 6")!!
+        assertEquals(LocalTime.of(6, 0) to LocalTime.of(19, 0), c.routine.gymOpen[DayOfWeek.TUESDAY])
+        assertEquals(sat, c.routine.gymOpen[DayOfWeek.SATURDAY])
+        // No closing known: nothing to attach it to, so the notebook keeps it.
+        assertNull(LifeFacts.change(Routine(enabled = true), "gym opens at 6"))
+    }
+
+    @Test
+    fun `saying both saves both and asks nothing`() {
+        val c = LifeFacts.change(routine, "gym opens 6am, closes 7pm")!!
+        assertEquals(LocalTime.of(6, 0) to LocalTime.of(19, 0), c.routine.gymOpen[DayOfWeek.WEDNESDAY])
+        assertFalse(c.said, c.said.contains("What time"))
+    }
+
+    @Test
+    fun `How I Live's form reads back what it shows`() {
+        val r = Routine(gymOpen = mapOf(DayOfWeek.MONDAY to (RoutineForm.UNSAID to LocalTime.of(19, 0)), DayOfWeek.SATURDAY to sat))
+        assertEquals("Mon closes 19:00; Sat 09:00-13:00", RoutineForm.formatGymOpen(r))
+        assertEquals(r.gymOpen, RoutineForm.parseGymOpen(RoutineForm.formatGymOpen(r)))
+    }
+
+    @Test
+    fun `the 05-00 already saved on his phone is taken back, his other hours stay`() {
+        val r = Routine(gymOpen = mapOf(DayOfWeek.MONDAY to (LocalTime.of(5, 0) to LocalTime.of(19, 0)), DayOfWeek.SATURDAY to sat))
+        val fixed = LifeFacts.withoutGuessedOpening(r)
+        assertEquals(RoutineForm.UNSAID to LocalTime.of(19, 0), fixed.gymOpen[DayOfWeek.MONDAY])
+        assertEquals(sat, fixed.gymOpen[DayOfWeek.SATURDAY])
     }
 }

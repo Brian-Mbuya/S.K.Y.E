@@ -23,7 +23,7 @@ class GymHoursTest {
     fun `the ways he writes gym hours are all read`() {
         val seven = LocalTime.of(19, 0)
         assertEquals(DayOfWeek.entries.toSet(), RoutineForm.parseGymOpen("gym closes at 7pm").keys)
-        assertEquals(LocalTime.of(5, 0) to seven, RoutineForm.parseGymOpen("closes 7")[DayOfWeek.MONDAY])
+        assertEquals(RoutineForm.UNSAID to seven, RoutineForm.parseGymOpen("closes 7")[DayOfWeek.MONDAY])
         assertEquals(LocalTime.of(6, 0) to seven, RoutineForm.parseGymOpen("Mon-Fri 6am-7pm")[DayOfWeek.WEDNESDAY])
         assertEquals(null, RoutineForm.parseGymOpen("Mon-Fri 6am-7pm")[DayOfWeek.SATURDAY])
         assertEquals(LocalTime.of(6, 0) to seven, RoutineForm.parseGymOpen("opens 6am, closes 7pm")[DayOfWeek.FRIDAY])

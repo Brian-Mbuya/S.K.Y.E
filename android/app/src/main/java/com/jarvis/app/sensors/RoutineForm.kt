@@ -172,10 +172,13 @@ object RoutineForm {
     private val CLOSES = Regex("""\b(?:clos\w*|shuts?|till|until)\s*(?:at\s*)?(\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?)""")
     private val OPENS = Regex("""\bopens?\s*(?:at|from)?\s*(\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?)""")
 
-    /** "closes 7pm" (open from 05:00), "opens 6am closes 7pm". A bare hour before 12 that closes is read as the evening. */
+    /** A gym day's opening hour he has not said: its window starts here, and neither the form nor the bar states it as an hour. */
+    val UNSAID: LocalTime = LocalTime.MIDNIGHT
+
+    /** "closes 7pm" (opening [UNSAID]), "opens 6am closes 7pm". A bare hour before 12 that closes is read as the evening. */
     private fun closesAt(part: String): Pair<LocalTime, LocalTime>? {
         val shut = CLOSES.find(part)?.groupValues?.get(1)?.trim()?.let { c -> clock(c)?.let { t -> if (!c.contains(Regex("am|pm")) && t.hour in 1..11) t.plusHours(12) else t } } ?: return null
-        val open = OPENS.find(part)?.groupValues?.get(1)?.trim()?.let { clock(it) } ?: LocalTime.of(5, 0)
+        val open = OPENS.find(part)?.groupValues?.get(1)?.trim()?.let { clock(it) } ?: UNSAID
         return (open to shut).takeIf { open.isBefore(shut) }
     }
 
@@ -195,5 +198,16 @@ object RoutineForm {
     }
 
     fun formatGymOpen(routine: Routine): String =
-        routine.gymOpen.entries.sortedBy { it.key.value }.joinToString(", ") { (d, w) -> "${d.name.take(3).lowercase().replaceFirstChar { it.uppercase() }} ${w.first}-${w.second}" }
+        routine.gymOpen.entries.sortedBy { it.key.value }.joinToString("; ") { (d, w) ->
+            val day = d.name.take(3).lowercase().replaceFirstChar { it.uppercase() }
+            if (w.first == UNSAID) "$day closes ${w.second}" else "$day ${w.first}-${w.second}"
+        }
+
+    /** When "gym opens at 6" says it opens, on the days it names (null: it names none); null when the line says more or no time. */
+    fun opensAt(text: String): Pair<LocalTime, Set<DayOfWeek>?>? {
+        val low = text.lowercase(Locale.ROOT)
+        if (CLOSES.containsMatchIn(low) || SPAN.containsMatchIn(low)) return null
+        val open = OPENS.find(low)?.groupValues?.get(1)?.trim()?.let { clock(it) } ?: return null
+        return open to daysIn(low)
+    }
 }
