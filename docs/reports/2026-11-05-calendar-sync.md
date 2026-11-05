@@ -44,3 +44,9 @@ past stays, his edit stays; the key round-trips. Run on the Dell with the full u
 - Classes are written only once announced (the 11-03 rule), so a class shows in his calendar about a day ahead. If the
   imported timetable becomes "expected" classes (open decision in the timetable thread), they could be written too.
 - A taken film offer is not written yet.
+
+## Tests (first run, on the Dell)
+
+- Three test names held a `;`, which Kotlin refuses, so the whole unit test source set did not compile. Renamed.
+- `his own copy of the CAT is not doubled` then failed for real: "464 cat" did not match "COSC 464", so his own event would have been doubled. `ownCopy` now also takes the code's number alone, as a whole number of 3+ digits.
+- CalendarPlanTest and CalendarEventsTest: 10 of 10 pass. The full suite was not run.
