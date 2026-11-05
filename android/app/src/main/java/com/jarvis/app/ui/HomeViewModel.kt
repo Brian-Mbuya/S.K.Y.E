@@ -287,6 +287,8 @@ data class HomeUiState(
     val weekClasses: List<WeekClassDay> = emptyList(),
     /** DUE THIS WEEK on WEEK (step 4): open tasks and coursework due by Saturday, as (day, title, source). */
     val weekDue: List<Triple<String, String, String>> = emptyList(),
+    /** COMING UP on WEEK (2026-11-05): past Saturday, his calendar's events and dated coursework, as (date, title, detail). */
+    val comingUp: List<Triple<String, String, String>> = emptyList(),
     /** HOME under the ring: "13:00 COSC 435" and its leave time, the thing after what is now. */
     val thenAt: String = "",
     val thenLeave: String = "",
@@ -818,6 +820,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 waiting = runCatching { waitingPeople(now, com.jarvis.app.brain.StudyPlan.unitsOf(ctx.slots)) }.getOrDefault(emptyList()),
                 weekClasses = runCatching { weekClasses(ctx) }.getOrDefault(emptyList()),
                 weekDue = runCatching { weekDue(ctx) }.getOrDefault(emptyList()),
+                comingUp = runCatching { comingUp(ctx) }.getOrDefault(emptyList()),
                 thenAt = runCatching { thenOf(ctx, commitments)?.first }.getOrNull().orEmpty(),
                 thenLeave = runCatching { thenOf(ctx, commitments)?.second }.getOrNull().orEmpty(),
                 watch =
@@ -985,6 +988,33 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 if (d.isAfter(saturday) || d.isBefore(today)) null else Triple(d, "${cw.unit} — ${cw.label}", "SCHOOL")
             }
         return (tasks + work).sortedBy { it.first }.map { (d, t, s) -> Triple(day(d), t, s) }
+    }
+
+    /**
+     * Past this week (2026-11-05, Brian: "stuff past the current week"): what his own calendar holds over the next eight
+     * weeks and the coursework with a date, soonest first, at most six. Skye's own copies are not read twice.
+     */
+    private suspend fun comingUp(ctx: JarvisContext): List<Triple<String, String, String>> {
+        val today = ctx.now.toLocalDate()
+        val saturday = today.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SATURDAY))
+        val from = saturday.plusDays(1).atStartOfDay(ctx.now.zone)
+        val to = from.plusWeeks(8)
+        val fmt = DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH)
+        val clock = DateTimeFormatter.ofPattern("HH:mm")
+        val events =
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.jarvis.app.sensors.Calendars.read(container.appContext, from.toInstant().toEpochMilli(), to.toInstant().toEpochMilli(), ctx.now.zone)
+            }.map { e ->
+                val detail = listOfNotNull(if (e.allDay) null else e.start.format(clock), e.location?.substringBefore(',')?.takeIf { it.isNotBlank() }).joinToString(" · ")
+                Triple(e.start, e.title, detail)
+            }
+        val work =
+            ctx.coursework.mapNotNull { cw ->
+                val due = cw.due ?: return@mapNotNull null
+                val at = due.atZone(ctx.now.zone)
+                if (at.isBefore(from) || !at.isBefore(to)) null else Triple(at, cw.title, if (cw.isCat) "CAT" else "due")
+            }
+        return (events + work).sortedBy { it.first }.take(6).map { (at, title, detail) -> Triple(at.format(fmt).uppercase(), title, detail) }
     }
 
     private fun weekClasses(ctx: JarvisContext): List<WeekClassDay> {
