@@ -18,7 +18,7 @@ object CalendarWriter {
     fun allowed(context: Context): Boolean = ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
     /** His own calendar to write to: the primary one he owns, else the first visible one he can edit. Null: none. */
-    private fun calendarId(context: Context): Long? {
+    internal fun calendarId(context: Context): Long? {
         val cols = arrayOf(CalendarContract.Calendars._ID, CalendarContract.Calendars.IS_PRIMARY, CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL, CalendarContract.Calendars.VISIBLE)
         context.contentResolver.query(CalendarContract.Calendars.CONTENT_URI, cols, null, null, null)?.use { c ->
             var first: Long? = null
