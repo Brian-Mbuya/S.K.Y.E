@@ -7,6 +7,7 @@ carries a merged day cell forward, survives a re-import, and falls back to
 reading lines when there is no grid at all.
 """
 
+import shutil
 from collections.abc import AsyncIterator, Iterator
 from datetime import time
 from pathlib import Path
@@ -17,7 +18,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from app.academics.timetable_pdf import parse_cell, parse_time_range, parse_timetable_pdf
+from app.academics.timetable_pdf import (
+    parse_cell,
+    parse_slot_label,
+    parse_time_range,
+    parse_timetable_pdf,
+)
 from app.auth.jwt import mint_token
 from app.config import get_settings
 from app.db import Base, get_session
@@ -426,3 +432,88 @@ def test_the_real_chuka_report_reads_exactly() -> None:
         (4, time(7, 0), time(10, 0), "COSC 451", "BSL303", "Edna Chebet Too"),
     ]
     assert parsed.unparsed == []
+
+
+# --- a timetable that is a picture (2026-11-05) -------------------------------------
+
+PICTURE_PDF = Path(__file__).parent / "fixtures" / "chuka_timetable_2026-11_picture.pdf"
+NEEDS_OCR = pytest.mark.skipif(shutil.which("tesseract") is None, reason="needs Tesseract")
+
+
+def test_bare_hour_headers_are_teaching_slots() -> None:
+    assert parse_slot_label("7 To 10") == (time(7, 0), time(10, 0))
+    assert parse_slot_label("10 To 1") == (time(10, 0), time(13, 0))
+    assert parse_slot_label("1 To 4") == (time(13, 0), time(16, 0))
+    assert parse_slot_label("4To7") == (time(16, 0), time(19, 0))
+    assert parse_slot_label("07:00-10:00") == (time(7, 0), time(10, 0))
+    # A date is not a slot, and bare hours never match inside running text.
+    assert parse_slot_label("Meet on 11-03 at the library") is None
+    assert parse_slot_label("COSC 434") is None
+
+
+def test_a_bare_hour_header_grid_is_read() -> None:
+    """The same grid with "7 To 10" headers instead of "07:00-10:00"."""
+    document = pymupdf.open()
+    page = document.new_page(width=842, height=595)
+    labels = ("DAY", "7 To 10", "10 To 1", "1 To 4", "4 To 7")
+    left, top, column, row = 40.0, 60.0, 150.0, 60.0
+    grid = [labels, ("MONDAY", "", "COSC 435\nS303", "COSC 434\nSRPR 403", "")]
+    for r, cells in enumerate(grid):
+        for c, text in enumerate(cells):
+            rect = pymupdf.Rect(
+                left + c * column, top + r * row, left + (c + 1) * column, top + (r + 1) * row
+            )
+            page.draw_rect(rect, color=(0, 0, 0), width=0.8)
+            if text:
+                page.insert_textbox(rect + (4, 4, -4, -4), text, fontsize=9)
+    data = document.tobytes()
+    document.close()
+    parsed = parse_timetable_pdf(data)
+    assert sorted((r.weekday, r.start_time, r.course_code) for r in parsed.rows) == [
+        (0, time(10, 0), "COSC 435"),
+        (0, time(13, 0), "COSC 434"),
+    ]
+
+
+@NEEDS_OCR
+def test_a_pictured_timetable_is_read_by_ocr() -> None:
+    """Brian's timetable as a picture inside a PDF: no text, so it once imported
+    as "No classes found". Every class lands on its day and slot, a room that
+    prints like a unit ("SRPR 403") stays the venue, and OCR's "$303"/"BO1A"
+    come back as S303/B01A."""
+    parsed = parse_timetable_pdf(PICTURE_PDF.read_bytes(), semester="2026.1")
+    assert parsed.reader == "ocr"
+    got = sorted(
+        (row.weekday, row.start_time, row.end_time, row.course_code, row.venue)
+        for row in parsed.rows
+    )
+    assert got == [
+        (0, time(10, 0), time(13, 0), "COSC 435", "S303 (S207)"),
+        (0, time(13, 0), time(16, 0), "COSC 434", "SRPR 403"),
+        (1, time(7, 0), time(10, 0), "COSC 451", "Lab 4"),
+        (2, time(7, 0), time(10, 0), "COSC 428", "S306"),
+        (2, time(16, 0), time(19, 0), "COSC 464", "SRP B01A"),
+        (4, time(10, 0), time(13, 0), "COSC 472", "SGT1"),
+    ]
+    assert parsed.unparsed == []
+
+
+def test_a_revised_timetable_replaces_the_old_slots(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    """Re-importing a changed timetable moves a unit; it never keeps both."""
+    _upload(client, headers, _grid_pdf())
+    moved = [
+        ("MONDAY", ["", "", "COSC 434\nSRP R403", ""]),
+        ("TUESDAY", ["", "", "", ""]),
+        ("WEDNESDAY", ["", "COSC 428\nSRP B01C", "COSC 435\nBSL303", "COSC 464\nSRP B01A"]),
+        ("THURSDAY", ["", "", "", ""]),
+        ("FRIDAY", ["COSC 451\nBSL303", "COSC 472\nSGT1", "", ""]),
+    ]
+    result = _upload(client, headers, _grid_pdf(moved))
+    assert result["imported"] == 1
+    assert result["retired"] == 1
+    slots = client.get("/academics/timetable", headers=headers).json()
+    cosc472 = [(s["weekday"], s["start_time"][:5]) for s in slots if s["course_code"] == "COSC 472"]
+    assert cosc472 == [(4, "10:00")]
+    assert len(slots) == 6
