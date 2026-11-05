@@ -24,7 +24,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.brain.model_config import build_brain, load_models, resolve
+from app.brain.model_config import ModelSpec, load_models, resolve
+from app.brain.provider import BrainProvider
 from app.films.catalog import MIN_RATING, MIN_VOTES, USER_AGENT, YEAR_FROM, norm
 from app.learning.live import quiet_for
 from app.messages.understand import _pref
@@ -33,10 +34,14 @@ from app.models import FilmTitle
 logger = logging.getLogger(__name__)
 
 ROLE = "extraction"
-PER_TICK = 12
+PER_TICK = 30
 MAX_TRIES = 3
 # A chat waits 60 s for the same card (2026-11-04: an eval of mine made /jarvis/talk time out): a call is cut off well before.
 CALL_S = 40
+# Why the first night read nothing (2026-11-05): given a JSON schema, the 4B wrote blank space until it was cut off, on 9 of 9
+# titles tried directly. In plain JSON mode the same titles took 3 to 4 s. So plain JSON, and no answer here is long.
+MODE = "json_mode"
+MAX_TOKENS = 200
 # He spoke to Skye this recently: the judge stays off the card until he has stopped.
 QUIET_S = 600
 HEAD_CHARS = 1500
@@ -242,7 +247,9 @@ async def tick(
     if not resolve(models, ROLE).self_hosted:
         logger.info("films: the judge runs only on the P4")
         return 0
-    brain = await build_brain(session, settings)
+    spec = resolve(models, ROLE)
+    capped = ModelSpec(spec.model_string, {**spec.params, "instructor_mode": MODE, "max_tokens": MAX_TOKENS})
+    brain = BrainProvider(models={**models, ROLE: capped}, api_key=settings.gemini_api_key)
 
     async def ask(messages: list[dict[str, Any]], model: type[Any]) -> Any:
         # Never long on a card with no fan: a title that hangs is tried again another night.
@@ -262,8 +269,10 @@ async def tick(
         try:
             await judge_one(row, text, ask, now=moment)
             done += 1
-        except TimeoutError:  # the card is busy, which says nothing about this title: it keeps its tries, the judge stops
-            logger.info("films: the card is busy, stopping at %r", row.title)
+        except TimeoutError:  # the card is busy or this title hangs: stop for now, and a title that keeps hanging loses its place
+            logger.info("films: timed out at %r", row.title)
+            row.judge_tries += 1
+            await session.commit()
             break
         except Exception as exc:  # a reply that would not parse: that title again later, the rest go on
             logger.info("films: could not judge %r: %s", row.title, type(exc).__name__)

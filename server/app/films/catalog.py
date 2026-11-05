@@ -197,6 +197,10 @@ async def refresh(
 
     rated, titles = await asyncio.to_thread(read)
     added, changed = await store(session, user_id, titles, rated)
+    # Titles the judge gave up on get another go each week: a busy card says nothing about them.
+    await session.execute(
+        update(FilmTitle).where(FilmTitle.user_id == user_id, FilmTitle.judged_at.is_(None), FilmTitle.judge_tries > 0).values(judge_tries=0)
+    )
     state["ratings_at"] = moment.isoformat()
     if want_titles:
         state["titles_at"] = moment.isoformat()

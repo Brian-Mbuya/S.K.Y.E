@@ -43,7 +43,7 @@ HELD_OUT = [
 
 
 async def main() -> None:
-    spec = ModelSpec(os.environ["FILMS_MODEL"], {"api_base": os.environ["OLLAMA_BASE_URL"], "think": False, "timeout": 300, "instructor_mode": "json_schema_mode"})
+    spec = ModelSpec(os.environ["FILMS_MODEL"], {"api_base": os.environ["OLLAMA_BASE_URL"], "think": False, "timeout": 300, "instructor_mode": judge.MODE, "max_tokens": judge.MAX_TOKENS})
     brain = BrainProvider(models={"default": spec, judge.ROLE: spec})
 
     async def ask(messages: list[dict], model: type) -> object:

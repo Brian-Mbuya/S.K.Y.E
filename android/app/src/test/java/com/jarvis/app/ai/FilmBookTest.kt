@@ -86,6 +86,13 @@ class FilmBookTest {
     }
 
     @Test
+    fun `an offer left unanswered past its moment is over`() {
+        val late = at.plusHours(2)
+        assertNull(FilmBook.question(context, late))
+        assertTrue(FilmBook.plan(context).single().date == at.toLocalDate())
+    }
+
+    @Test
     fun `didn't watch it puts the title back`() {
         answer(FilmBook.question(context, at)!!, "Happy")
         answer(FilmBook.question(context, at)!!, "Dark One")
