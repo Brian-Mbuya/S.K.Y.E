@@ -199,7 +199,8 @@ object DayOptimizer {
             val score = 0.5 + rate * 0.2 + (if ("GYM" in usually) 0.2 else 0.0)
             // His gym's hours that day, as he wrote them in How I Live (2026-10-10: "9am to 1pm on Saturdays, yet I'm
             // recommended 5pm"): the offer falls inside them or is not made. Else his own hour, else late afternoon.
-            val open = ctx.routine.gymOpen[now.dayOfWeek]
+            // An opening he has not said: not offered before five, a floor here and not his gym's hour.
+            val open = ctx.routine.gymOpen[now.dayOfWeek]?.let { (a, b) -> (if (a == com.jarvis.app.sensors.RoutineForm.UNSAID) java.time.LocalTime.of(5, 0) else a) to b }
             val learned = gym?.usualWindow?.first?.hour ?: gym?.bestHour
             candidates +=
                 if (open != null) Candidate("gym", "Gym", "GYM", mins, score, why, null, preferredHour = learned?.takeIf { it in open.first.hour until open.second.hour }, within = open)
