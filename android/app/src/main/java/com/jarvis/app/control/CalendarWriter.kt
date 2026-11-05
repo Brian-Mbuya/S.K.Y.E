@@ -17,18 +17,29 @@ import java.time.ZonedDateTime
 object CalendarWriter {
     fun allowed(context: Context): Boolean = ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
-    /** His own calendar to write to: the primary one he owns, else the first visible one he can edit. Null: none. */
+    /**
+     * His own calendar to write to: his Google account's own calendar (account type com.google, owned by that account),
+     * so it syncs to Google (2026-11-05: build 609 wrote into the phone's "PC Sync" calendar); else the primary one he
+     * can edit; else the first visible one he can edit. Null: none.
+     */
     internal fun calendarId(context: Context): Long? {
-        val cols = arrayOf(CalendarContract.Calendars._ID, CalendarContract.Calendars.IS_PRIMARY, CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL, CalendarContract.Calendars.VISIBLE)
+        val cols = arrayOf(
+            CalendarContract.Calendars._ID, CalendarContract.Calendars.IS_PRIMARY, CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL, CalendarContract.Calendars.VISIBLE,
+            CalendarContract.Calendars.ACCOUNT_TYPE, CalendarContract.Calendars.ACCOUNT_NAME, CalendarContract.Calendars.OWNER_ACCOUNT,
+        )
         context.contentResolver.query(CalendarContract.Calendars.CONTENT_URI, cols, null, null, null)?.use { c ->
+            var google: Long? = null
+            var primary: Long? = null
             var first: Long? = null
             while (c.moveToNext()) {
                 val canWrite = c.getInt(2) >= CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR
                 if (!canWrite || c.getInt(3) == 0) continue
-                if (c.getInt(1) == 1) return c.getLong(0)
-                if (first == null) first = c.getLong(0)
+                val id = c.getLong(0)
+                if (google == null && c.getString(4) == "com.google" && c.getString(5) != null && c.getString(5).equals(c.getString(6), ignoreCase = true)) google = id
+                if (primary == null && c.getInt(1) == 1) primary = id
+                if (first == null) first = id
             }
-            return first
+            return google ?: primary ?: first
         }
         return null
     }
