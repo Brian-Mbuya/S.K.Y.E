@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -161,19 +162,91 @@ fun HudCard(edge: Color, fill: Color, modifier: Modifier = Modifier, padding: Dp
     }
 }
 
-/** The canvas's buttons: a round pill, outlined in [tint], or filled. At least 40 dp tall. */
+/**
+ * The canvas's buttons, one look everywhere (2026-11-05, Brian: "the button designs that don't match the UI"): 4 dp corners
+ * like NEEDS YOU's answers, outlined in [tint] on the tile's dark, or filled. At least 40 dp tall.
+ */
 @Composable
 fun HudPill(text: String, tint: Color, filled: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier
             .heightIn(min = 40.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .then(if (filled) Modifier.background(tint) else Modifier.border(1.dp, tint, RoundedCornerShape(20.dp)))
+            .clip(RoundedCornerShape(4.dp))
+            .then(if (filled) Modifier.background(tint) else Modifier.background(Hud.Tile).border(1.dp, tint.copy(alpha = 0.55f), RoundedCornerShape(4.dp)))
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = Hud.words(14.sp, if (filled) Hud.Ground else tint, FontWeight.Medium), maxLines = 1, softWrap = false)
+    }
+}
+
+/**
+ * HOME's and BODY's own answers (Skip, I'm going, Undo): the same button as a NEEDS YOU card's, so every button on the
+ * screen is one family. The main one filled in signal orange; the rest outlined on the tile.
+ */
+@Composable
+fun HudAction(label: String, primary: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .heightIn(min = 40.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .then(if (primary) Modifier.background(Hud.Orange) else Modifier.background(Hud.Tile).border(1.dp, Hud.Line2, RoundedCornerShape(4.dp)))
             .clickable { onClick() }
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = Hud.words(13.sp, if (filled) Hud.Ground else tint, FontWeight.SemiBold), maxLines = 1)
+        Text(label, style = Hud.words(14.sp, if (primary) Color(0xFF0B0907) else Hud.Text, if (primary) FontWeight.SemiBold else FontWeight.Medium), maxLines = 1, softWrap = false)
+    }
+}
+
+/** Where a child of [FitStack] stands: higher [priority] keeps its place first; of a [group], only the first that fits shows. */
+data class FitSlot(val priority: Int, val group: String? = null)
+
+/**
+ * A page that never scrolls and never cuts (2026-11-05, Brian: "make every element in the home and body fit in the
+ * immediate viewing screen" — on the launcher a swipe up is the drawer, so anything below the fold was out of reach).
+ * Its children go top to bottom in their order; when they do not all fit, the lowest [FitSlot.priority] ones are left
+ * out whole, never clipped. A [FitSlot.group] holds alternatives (a full card and its compact row): the first of them
+ * that fits shows. Height to spare is shared out evenly between them, up to [maxGap] more each, so the page breathes
+ * instead of piling up at the top. Each child should be one node (wrap it in a Box) carrying a [FitSlot] as its layoutId.
+ */
+@Composable
+fun FitStack(modifier: Modifier = Modifier, gap: Dp = 12.dp, maxGap: Dp = 20.dp, content: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(content, modifier) { measurables, c ->
+        val loose = c.copy(minWidth = 0, minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
+        val placeables = measurables.map { it.measure(loose) }
+        val slots = measurables.map { (it.layoutId as? FitSlot) ?: FitSlot(0) }
+        val g = gap.roundToPx()
+        val room = if (c.hasBoundedHeight) c.maxHeight else Int.MAX_VALUE
+        val keep = BooleanArray(placeables.size)
+        val groupsTaken = mutableSetOf<String>()
+        var used = 0
+        var count = 0
+        // Highest priority first; ties in page order.
+        placeables.indices.sortedWith(compareByDescending<Int> { slots[it].priority }.thenBy { it }).forEach { i ->
+            val h = placeables[i].height
+            val group = slots[i].group
+            if (h == 0 || (group != null && group in groupsTaken)) return@forEach
+            val add = h + if (count > 0) g else 0
+            if (used + add <= room) {
+                keep[i] = true
+                used += add
+                count++
+                group?.let { groupsTaken += it }
+            }
+        }
+        val height = if (c.hasBoundedHeight) c.maxHeight else used
+        val spare = (height - used).coerceAtLeast(0)
+        val extra = if (count > 0) minOf(spare / (count + 1), maxGap.roundToPx()) else 0
+        layout(c.maxWidth, height) {
+            var y = extra
+            placeables.forEachIndexed { i, p ->
+                if (!keep[i]) return@forEachIndexed
+                p.placeRelative((c.maxWidth - p.width) / 2, y)
+                y += p.height + g + extra
+            }
+        }
     }
 }
 

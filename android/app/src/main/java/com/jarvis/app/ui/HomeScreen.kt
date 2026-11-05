@@ -1598,10 +1598,13 @@ private fun LauncherPage(state: HomeUiState, systems: List<SystemItem>, actions:
     val up = scope?.let { state.recs?.promoted?.get(it) } ?: 0
     Box(Modifier.fillMaxSize().background(if (translucent) Color.Transparent else if (hud) Hud.Ground else JarvisColors.Background)) {
         // In the frame (roadmap M2): clear of its side rails, fading out where the page scrolls under the dock.
-        Column(Modifier.fillMaxSize().then(if (hud) Modifier.fadeBottom() else Modifier).verticalScroll(rememberScrollState()).padding(horizontal = if (hud) SafeArea.Side else 18.dp)) {
+        // BODY fits one screen and never scrolls (2026-11-05): on the launcher a swipe up is the drawer, so a page that
+        // runs past the dock cannot be read. The other pages still scroll.
+        val fits = page == JarvisPage.BODY
+        Column(Modifier.fillMaxSize().then(if (hud && !fits) Modifier.fadeBottom() else Modifier).then(if (fits) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(horizontal = if (hud) SafeArea.Side else 18.dp)) {
             when (page) {
                 JarvisPage.INBOX -> HudInbox(state, actions)
-                JarvisPage.BODY -> HudBody(state, actions)
+                JarvisPage.BODY -> HudBody(state, actions, Modifier.weight(1f))
                 JarvisPage.TODAY -> HudToday(state, actions)
                 JarvisPage.WEEK -> HudWeek(state)
                 JarvisPage.TASKS -> HudTasks(state, actions)

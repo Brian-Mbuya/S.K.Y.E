@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -131,31 +132,46 @@ private fun PersonCard(p: Person, onDone: () -> Unit, onReply: (String) -> Unit)
 
 /**
  * BODY, as the canvas draws it (2026-10-14): last night as a bar on 20:00 → 12:00 with how it compares to his usual,
- * his pulse against his own sitting baseline on today's range, steps, the phone and the watch, and outside.
+ * his pulse against his own sitting baseline on today's range, then steps, the phone and the watch as three tiles.
+ * One screen, never scrolled (2026-11-05, Brian: "make every element in the home and body fit in the immediate viewing
+ * screen"): the tiles were cut off under the dock. Outside's weather is on HOME's header already, so it is not here.
  */
 @Composable
-internal fun HudBody(state: HomeUiState, actions: HomeActions) {
+internal fun HudBody(state: HomeUiState, actions: HomeActions, modifier: Modifier = Modifier) {
     val b = state.body
     // The watch's real state (the canvas): linked and when it last sent anything, or not linked.
     val synced = b.watchSyncedMinutes?.let { m -> if (m < 60) "${m}M" else "${m / 60}H" }
-    HudTitle("BODY", Hud.Teal, Hud.TealLine, right = if (b.watchLinked) listOfNotNull("WATCH LINKED", synced?.let { "SYNCED $it" }).joinToString(" · ") else "WATCH NOT LINKED")
-    // Last night.
-    Column(Modifier.padding(top = 18.dp)) {
+    Column(modifier.fillMaxWidth()) {
+        HudTitle("BODY", Hud.Teal, Hud.TealLine, right = if (b.watchLinked) listOfNotNull("WATCH LINKED", synced?.let { "SYNCED $it" }).joinToString(" · ") else "WATCH NOT LINKED")
+        FitStack(Modifier.weight(1f).fillMaxWidth(), gap = 14.dp, maxGap = 18.dp) {
+            Box(Modifier.layoutId(FitSlot(90)).fillMaxWidth()) { BodySleep(b) }
+            Box(Modifier.layoutId(FitSlot(80)).fillMaxWidth()) { BodyPulse(b, actions) }
+            Box(Modifier.layoutId(FitSlot(70)).fillMaxWidth()) { BodyTiles(b, actions) }
+        }
+    }
+}
+
+/** Last night: the verdict and how long, when, how it sits against 23:00, and the bar. */
+@Composable
+private fun BodySleep(b: Body) {
+    Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             HudLabel(b.sleepTitle, Hud.Teal, modifier = Modifier.weight(1f))
             when {
                 b.sleepFrom == null -> DataTag(Known.MISSING)
-                b.sleepSource == "phone" -> DataTag(Known.ESTIMATED, "PHONE")
+                // The dashed tag says it is an estimate; "FROM PHONE USE" says from what (it was a line of its own).
+                b.sleepSource == "phone" -> DataTag(Known.ESTIMATED, "FROM PHONE USE")
                 else -> DataTag(Known.MEASURED, "WATCH")
             }
         }
         if (b.sleepFrom != null && b.sleepTo != null) {
-            Text(b.sleepVerdict.ifBlank { "Last night" }, style = Hud.words(24.sp, Hud.Text, FontWeight.SemiBold), modifier = Modifier.padding(top = 6.dp))
-            Row(Modifier.padding(top = 4.dp)) {
-                Text("Asleep ${b.sleepBed} → up ${b.sleepWake} · ", style = Hud.words(14.sp, Hud.Muted))
-                Text(b.slept.replace(Regex("""^(\d+)h(\d+)$"""), "$1h $2m"), style = Hud.words(14.sp, Hud.Text, FontWeight.SemiBold))
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.Bottom) {
+                Text(b.sleepVerdict.ifBlank { "Last night" }, style = Hud.words(22.sp, Hud.Text, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(b.slept.replace(Regex("""^(\d+)h(\d+)$"""), "$1h $2m"), style = Hud.mono(18.sp, Hud.Text), maxLines = 1)
             }
-            if (b.sleepNote.isNotBlank()) Text(b.sleepNote, style = Hud.words(14.sp, Hud.Amber), modifier = Modifier.padding(top = 2.dp))
+            // A plain dash: the font drew "→" as a stray glyph on his phone ("Asleep 03:08 ʼn up 10:39").
+            Text("Asleep ${b.sleepBed} – up ${b.sleepWake}", style = Hud.words(14.sp, Hud.Muted), maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+            if (b.sleepNote.isNotBlank()) Text(b.sleepNote, style = Hud.words(14.sp, Hud.Amber), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             HudSpan(
                 span = 16 * 60,
                 from = b.sleepFrom,
@@ -163,109 +179,100 @@ internal fun HudBody(state: HomeUiState, actions: HomeActions) {
                 fill = Hud.TealFill,
                 edge = Hud.Teal,
                 ticks = listOf(0 to "20:00", 240 to "00:00", 480 to "04:00", 720 to "08:00", 960 to "12:00"),
-                modifier = Modifier.padding(top = 10.dp),
+                modifier = Modifier.padding(top = 6.dp),
             )
-            if (b.sleepSource == "phone") Text("ESTIMATE · FROM WHEN YOU LAST USED THE PHONE", style = Hud.mono(10.sp, Hud.Amber, 1.sp), modifier = Modifier.padding(top = 6.dp))
         } else {
             // Still up, or no reading of last night: said so, never an older night in its place (2026-11-03).
             Text(b.sleepVerdict.ifBlank { "No night read yet" }, style = Hud.words(18.sp, Hud.Text, FontWeight.SemiBold), modifier = Modifier.padding(top = 6.dp))
-            if (b.sleepNote.isNotBlank()) Text(b.sleepNote, style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(top = 2.dp))
+            if (b.sleepNote.isNotBlank()) Text(b.sleepNote, style = Hud.words(14.sp, Hud.Muted), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
     }
-    // What Skye recommends is on HOME and in the brief, not here (2026-11-03, Brian: "just clutter in the body section").
-    HudRule(modifier = Modifier.padding(top = 18.dp))
-    // Pulse, against his own sitting baseline on today's range.
-    Column(Modifier.padding(top = 16.dp)) {
-        Row(verticalAlignment = Alignment.Bottom) {
+}
+
+/**
+ * Pulse, against his own sitting baseline on today's range. The numbers sit in one line under the bar (2026-11-05: the
+ * sitting label was placed at its tick and ran into "87 TODAY'S RANGE" as "~8̶7̶6").
+ */
+@Composable
+private fun BodyPulse(b: Body, actions: HomeActions) {
+    Column(Modifier.fillMaxWidth().clickable { actions.pulse() }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             HudLabel("PULSE", Hud.Teal, modifier = Modifier.weight(1f))
             if (b.heartRate == null) DataTag(Known.MISSING) else DataTag(Known.MEASURED, listOf("WATCH", b.heartAge.uppercase()).filter { it.isNotBlank() }.joinToString(" · "))
         }
         if (b.heartRate == null) {
             // No reading today: said so, with the last there was (the UI brief §4b), never an old number as "now".
-            Row(Modifier.padding(top = 8.dp).clickable { actions.pulse() }, verticalAlignment = Alignment.CenterVertically) {
-                Text("♥", style = Hud.mono(26.sp, Hud.Teal))
+            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("♥", style = Hud.mono(24.sp, Hud.Teal))
                 Column(Modifier.padding(start = 12.dp)) {
-                    Text("No reading today", style = Hud.words(18.sp, Hud.Text, FontWeight.SemiBold))
-                    if (b.lastPulse.isNotBlank()) Text(b.lastPulse, style = Hud.words(14.sp, Hud.Muted))
+                    Text("No reading today", style = Hud.words(17.sp, Hud.Text, FontWeight.SemiBold))
+                    if (b.lastPulse.isNotBlank()) Text(b.lastPulse, style = Hud.words(13.sp, Hud.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         } else {
-            Row(Modifier.padding(top = 6.dp).clickable { actions.pulse() }, verticalAlignment = Alignment.Bottom) {
-                Text("♥", style = Hud.mono(32.sp, Hud.Teal))
-                Text(" ${b.heartRate} ", style = Hud.display(28.sp, Hud.Text))
-                Text(pulseWords(b.heartRate, b.sitting, b.heartMinutes), style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(bottom = 4.dp))
+            Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("♥", style = Hud.mono(26.sp, Hud.Teal))
+                Text(" ${b.heartRate} ", style = Hud.display(26.sp, Hud.Text))
+                Text(pulseWords(b.heartRate, b.sitting, b.heartMinutes), style = Hud.words(14.sp, Hud.Muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         val lo = b.pulseMin
         val hi = b.pulseMax
         if (lo != null && hi != null && hi > lo) {
-            BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp).height(40.dp)) {
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp).height(16.dp)) {
                 val w = maxWidth
                 fun at(v: Int) = w * ((v - lo).toFloat() / (hi - lo)).coerceIn(0f, 1f)
-                Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(4.dp).background(Hud.Line))
-                b.sitting?.let { s -> Box(Modifier.padding(start = at(s), top = 5.dp).width(2.dp).height(10.dp).background(Hud.Faint)) }
-                b.heartRate?.let { n -> Box(Modifier.padding(start = at(n).coerceAtMost(w - 4.dp), top = 2.dp).width(4.dp).height(16.dp).background(Hud.Text)) }
-                Text("$lo", style = Hud.mono(10.sp), modifier = Modifier.padding(top = 22.dp))
-                b.sitting?.let { s -> Text("SITTING ~$s", style = Hud.mono(10.sp), modifier = Modifier.padding(start = (at(s) - 20.dp).coerceAtLeast(24.dp), top = 22.dp)) }
-                Text("$hi TODAY'S RANGE", style = Hud.mono(10.sp), modifier = Modifier.align(Alignment.TopEnd).padding(top = 22.dp))
+                Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp).background(Hud.Line))
+                b.sitting?.let { s -> Box(Modifier.padding(start = at(s).coerceAtMost(w - 2.dp), top = 3.dp).width(2.dp).height(10.dp).background(Hud.Faint)) }
+                b.heartRate?.let { n -> Box(Modifier.padding(start = at(n).coerceAtMost(w - 4.dp)).width(4.dp).height(16.dp).background(Hud.Text)) }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                Text("$lo", style = Hud.mono(10.sp), maxLines = 1)
+                Spacer(Modifier.weight(1f))
+                b.sitting?.let { s -> Text("SITTING ~$s", style = Hud.mono(10.sp), maxLines = 1) }
+                Spacer(Modifier.weight(1f))
+                Text("$hi · TODAY", style = Hud.mono(10.sp), maxLines = 1)
             }
         }
     }
-    // Steps.
-    Row(
-        Modifier.fillMaxWidth().padding(top = 14.dp).border(1.dp, Hud.Line).padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                HudLabel("STEPS", modifier = Modifier.padding(end = 8.dp))
-                if (b.steps != null && b.steps > 0) DataTag(Known.MEASURED, if ((b.watchSteps ?: 0) == 0) "PHONE" else "WATCH + PHONE") else DataTag(Known.MISSING)
-            }
-            if (b.steps != null && b.steps > 0) {
-                Text("%,d".format(b.steps), style = Hud.display(22.sp, Hud.Text), modifier = Modifier.padding(top = 2.dp))
-                // The watch counted nothing today: the number is the phone's alone, and says so (the canvas).
-                val phoneOnly = (b.watchSteps ?: 0) == 0
-                if (phoneOnly) Text("phone only", style = Hud.words(13.sp, Hud.Muted)) else if (b.stepsSplit.isNotBlank()) Text(b.stepsSplit, style = Hud.words(12.sp, Hud.Muted))
+}
+
+/** Steps, the phone and the watch: three tiles side by side, one height. */
+@Composable
+private fun BodyTiles(b: Body, actions: HomeActions) {
+    Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val hasSteps = b.steps != null && b.steps > 0
+        val phoneOnly = (b.watchSteps ?: 0) == 0
+        // Steps: none from the watch today, a tap asks it again.
+        Tile("STEPS", Modifier.weight(1.25f).then(if (!hasSteps) Modifier.clickable { actions.linkWatch() } else Modifier)) {
+            if (hasSteps) {
+                Text("%,d".format(b.steps), style = Hud.mono(22.sp, Hud.Text), maxLines = 1)
+                Text(if (phoneOnly) "phone only" else b.stepsSplit, style = Hud.words(11.sp, Hud.Muted), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             } else {
-                Text("The watch hasn't sent steps today", style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(top = 2.dp))
+                Text("—", style = Hud.mono(22.sp, Hud.Faint))
+                Text("tap to sync", style = Hud.words(11.sp, Hud.Teal), maxLines = 1, modifier = Modifier.padding(top = 4.dp))
             }
         }
-        if (b.steps == null || b.steps == 0) HudPill("Sync", Hud.Teal) { actions.linkWatch() }
-    }
-    // The phone and the watch.
-    Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         val low = (b.phoneBattery ?: 100) <= 20 && !b.charging
-        Column(Modifier.weight(1f).border(1.dp, if (low) Color5A2620 else Hud.Line).background(if (low) Hud.RedCard else Hud.Ground).padding(horizontal = 14.dp, vertical = 12.dp)) {
-            HudLabel("PHONE")
-            Text(b.phoneBattery?.let { "$it%${if (b.charging) "+" else ""}" } ?: "—", style = Hud.mono(28.sp, if (low) Hud.Red else Hud.Text), modifier = Modifier.padding(top = 4.dp))
+        Tile("PHONE", Modifier.weight(1f), edge = if (low) Color5A2620 else Hud.Line, fill = if (low) Hud.RedCard else Hud.Ground) {
+            Text(b.phoneBattery?.let { "$it%${if (b.charging) "+" else ""}" } ?: "—", style = Hud.mono(22.sp, if (low) Hud.Red else Hud.Text), maxLines = 1)
             Meter((b.phoneBattery ?: 0) / 100f, if (low) Hud.Red else Hud.Orange)
-            if (b.screen.isNotBlank()) Text("Screen ${b.screen.replace("h", "h ")}m today", style = Hud.words(12.sp, Hud.Muted), modifier = Modifier.padding(top = 8.dp))
+            if (b.screen.isNotBlank()) Text("${b.screen.replace("h", "h ")}m screen", style = Hud.words(11.sp, Hud.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         }
-        Column(Modifier.weight(1f).border(1.dp, Hud.Line).padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f)) {
-                    HudLabel("WATCH")
-                    Text(b.watchBattery?.let { "$it%" } ?: if (b.watchLinked) "ON" else "OFF", style = Hud.mono(28.sp, Hud.Text), modifier = Modifier.padding(top = 4.dp))
-                }
-                Box(Modifier.size(40.dp).clip(CircleShape).border(1.dp, Hud.Line, CircleShape).clickable { actions.findWatch() }, contentAlignment = Alignment.Center) {
-                    Text("◉", style = Hud.words(15.sp, Hud.Teal))
-                }
-            }
+        // The watch: a tap finds it (the ◉ button it had took a third of the tile).
+        Tile("WATCH", Modifier.weight(1f).clickable { actions.findWatch() }) {
+            Text(b.watchBattery?.let { "$it%" } ?: if (b.watchLinked) "ON" else "OFF", style = Hud.mono(22.sp, Hud.Text), maxLines = 1)
             Meter((b.watchBattery ?: 0) / 100f, Hud.Teal)
-            Text(if (b.watchLinked) "Linked" else listOf(b.watchSeen, "tap to relink").filter { it.isNotBlank() }.joinToString(" · "), style = Hud.words(12.sp, Hud.Muted), modifier = Modifier.padding(top = 8.dp))
+            Text(if (b.watchLinked) "tap to find" else "not linked", style = Hud.words(11.sp, if (b.watchLinked) Hud.Muted else Hud.Amber), maxLines = 1, modifier = Modifier.padding(top = 6.dp))
         }
     }
-    // Outside.
-    if (b.temp.isNotBlank() || b.sky.isNotBlank()) {
-        Row(
-            Modifier.fillMaxWidth().padding(top = 10.dp).border(1.dp, Hud.Line).padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            WeatherGlyph(b.skyKind, rain = b.rainToday != null)
-            Text(" ", style = Hud.words(14.sp, Hud.Text))
-            Text(listOf(b.temp, b.sky.substringBefore(" · rain"), b.place).filter { it.isNotBlank() }.joinToString(" · "), style = Hud.words(14.sp, Hud.Text), modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            b.sky.substringAfter(" · rain", "").takeIf { it.isNotBlank() }?.let { Text("rain$it", style = Hud.words(13.sp, Hud.Blue)) }
-        }
+}
+
+@Composable
+private fun Tile(label: String, modifier: Modifier, edge: androidx.compose.ui.graphics.Color = Hud.Line, fill: androidx.compose.ui.graphics.Color = Hud.Ground, content: @Composable () -> Unit) {
+    Column(modifier.fillMaxHeight().border(1.dp, edge).background(fill).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, style = Hud.mono(10.sp, Hud.Faint, 2.sp), maxLines = 1)
+        content()
     }
 }
 
