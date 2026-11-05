@@ -26,3 +26,19 @@ judgement. What it still gets wrong:
 
 Before the prompt changed (15 tuning titles, every trait graded 0 to 3): 26 of 29 expected traits, but nearly everything
 "comfort" (Life Is Beautiful 3 of 3) and Memento spoiled in its pitch.
+
+## 2026-11-05, plain JSON mode (the serving 4B instruct, the same 20 titles, the whole set this time)
+
+Given a JSON schema the model wrote blank space until cut off, so the run above was mostly that failure, and its "up to 85 s" was not
+only the shared card.
+
+| | |
+|---|---|
+| First trait is one I expected | 20 of 20 |
+| Any trait is one I expected | 20 of 20 |
+| "comfort" on a story that should never have it | 0 |
+| Timed out | 0 |
+| Time per title | 3 to 8 s, mean 6 s |
+
+Still wrong: Your Name missed its twist, La La Land came back uplifting with no devastating, and "mastery" is overused (Oldboy,
+Parasite). Gone Girl's pitch says it has "a brilliant twist". The key is generous and mine, so read this as no obvious mistake.
