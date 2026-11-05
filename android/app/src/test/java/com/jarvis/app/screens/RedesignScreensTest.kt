@@ -208,6 +208,42 @@ class RedesignScreensTest {
     @Test
     fun `body`() = render("redesign-body") { Chrome(0) { HomeContent(day, emptyList(), HomeActions(), translucent = true, page = JarvisPage.BODY) } }
 
+    /** BODY as on his phone on 2026-11-05: an estimated night, pulse with a range, three tiles, nothing cut under the Comms Line. */
+    private val realBody =
+        day.copy(
+            body =
+                Body(
+                    steps = 3992,
+                    watchSteps = 17,
+                    stepsSplit = "watch 17 · phone 3,985",
+                    heartRate = 77,
+                    heartAge = "2 min ago",
+                    heartMinutes = 2,
+                    pulseMin = 60,
+                    pulseMax = 87,
+                    sitting = 76,
+                    slept = "7h00",
+                    sleepFrom = 428,
+                    sleepTo = 879,
+                    sleepBed = "03:08",
+                    sleepWake = "10:39",
+                    sleepSource = "phone",
+                    sleepVerdict = "Late",
+                    sleepNote = "Asleep 4h08 after 23:00",
+                    watchLinked = true,
+                    watchBattery = 35,
+                    phoneBattery = 2,
+                    charging = true,
+                    screen = "3h54",
+                ),
+        )
+
+    @Test
+    fun `body as on his phone`() = render("redesign-body-real") { Chrome(0) { HomeContent(realBody, emptyList(), HomeActions(), translucent = true, page = JarvisPage.BODY) } }
+
+    @Test
+    fun `body as on his phone large text`() = render("redesign-body-real-115") { Large { Chrome(0) { HomeContent(realBody, emptyList(), HomeActions(), translucent = true, page = JarvisPage.BODY) } } }
+
     private fun at(h: Int, m: Int = 0) = java.time.ZonedDateTime.now().withHour(h).withMinute(m).withSecond(0).withNano(0)
 
     private val schedule =

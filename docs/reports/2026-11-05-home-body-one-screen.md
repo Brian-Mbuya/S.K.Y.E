@@ -49,3 +49,11 @@ HOME and BODY to fit the first screen, with clutter removed and one harmonious l
 ## Tested
 - Written in a cloud container with no Android SDK, so it was not compiled there. Compile, unit tests, screen
   renders and the phone check run on the Dell. Results are added below once done.
+
+### Results from the Dell (2026-11-05, cut short: Brian's usage was nearly out)
+- Compiled with no fixes. WatchdogTest, RedesignScreensTest, LauncherScreensTest and FilmBookTest passed, before the calendar-sync merge; not re-run after it. The PNG renders were not looked at. The full suite was not run.
+- Added BODY renders with his real numbers to RedesignScreensTest (`redesign-body-real`, `-115`).
+- Build 0.2.local.609 (films-2026-11-05 + this branch + calendar-sync) installed on his phone over adb.
+- One real-phone screenshot each of HOME and BODY: nothing cut off or overlapping, nothing past the dock, no "You're at Home" line, no "Updates" card, pulse labels apart, all three BODY tiles visible above the Comms Line. No crash in the log's crash buffer.
+- Not driven: tapping the place sheet, Skip / I'm going (no event was on the ring), NEEDS YOU with a card, calendar sync.
+- Left as is: the PHONE tile's screen line ellipsizes ("12h 06m ..."); LAST NIGHT sits tight against its tag.
