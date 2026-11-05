@@ -17,7 +17,7 @@ import java.time.ZoneOffset
  * Android keeps a local copy of every calendar his Google account syncs, so
  * this needs no sign-in, no network and no Dell — `READ_CALENDAR` and a query.
  * Declined and cancelled events and hidden calendars are left out. What is
- * read stays on the phone ([com.jarvis.app.brain.CalendarEvents]).
+ * read stays on the phone ([com.jarvis.app.brain.CalendarEvents]). Skye's own events (a `#skye` line) are left out.
  */
 object Calendars {
     fun granted(context: Context): Boolean = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
@@ -35,6 +35,7 @@ object Calendars {
             CalendarContract.Instances.SELF_ATTENDEE_STATUS,
             CalendarContract.Instances.STATUS,
             CalendarContract.Instances.VISIBLE,
+            CalendarContract.Instances.DESCRIPTION,
         )
 
     /** Every instance between [fromMs] and [toMs], soonest first; empty without the grant or on any failure. */
@@ -48,6 +49,9 @@ object Calendars {
                     if (c.getInt(10) == 0) continue // a calendar he hid
                     if (c.getInt(9) == CalendarContract.Events.STATUS_CANCELED) continue
                     if (c.getInt(8) == CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED) continue
+                    // Skye's own copy of a class or a CAT ([com.jarvis.app.control.CalendarMirror], 2026-11-05) is not a
+                    // commitment someone else put in his day: it already counts as the class or the CAT.
+                    if (com.jarvis.app.brain.CalendarPlan.keyIn(c.getString(11)) != null) continue
                     val allDay = c.getInt(4) == 1
                     // All-day instances are stored as UTC midnights; they are dates, not times.
                     val start =

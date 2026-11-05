@@ -503,6 +503,19 @@ internal fun HudWeek(state: HomeUiState, withMoney: Boolean = true) {
             }
         }
     }
+    // Past Saturday (2026-11-05): his calendar and dated coursework, the next eight weeks, six at most.
+    if (state.comingUp.isNotEmpty()) {
+        HudLabel("COMING UP", Hud.Violet, Modifier.padding(top = 20.dp))
+        state.comingUp.forEach { (day, title, detail) ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(day, style = Hud.mono(12.sp, Hud.Muted), modifier = Modifier.width(92.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = Hud.words(15.sp, Hud.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (detail.isNotBlank()) Text(detail, style = Hud.words(12.sp, Hud.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
     // Sunday evening: the week gone, in one line and a few after it (WeeklyReview).
     state.week?.let { w ->
         HudRule(modifier = Modifier.padding(top = 16.dp))
