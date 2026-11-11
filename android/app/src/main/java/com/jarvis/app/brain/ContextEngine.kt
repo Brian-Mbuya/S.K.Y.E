@@ -557,7 +557,12 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val saidRows = runCatching { db.eventDao().ofType(EventType.INTERVENTION_RESPONSE, nowMs - 36L * 60 * 60_000L) }.getOrDefault(emptyList())
         val open = runCatching { db.interventionDao().open() }.getOrDefault(emptyList())
         val classLog = runCatching { db.eventDao().ofType(EventType.CLASS_STATE, nowMs - 120L * 86_400_000L) }.getOrDefault(emptyList())
-        val responses = classAnswers(saidRows) + open.mapNotNull { row -> row.response?.let { row.id to it } }.toMap()
+        val said = classAnswers(saidRows) + open.mapNotNull { row -> row.response?.let { row.id to it } }.toMap()
+        // In class once is in class (2026-11-12, his rule: "past time alone never missed"). On 10 Nov COSC 434 read
+        // IN_CLASS at 19:04 on campus and MISSED at 19:24 when he walked to the hostel; on 6 Nov COSC 472 went
+        // MISSED, IN_CLASS, MISSED. A class seen under way is "arrived" for the rest of it, unless he skipped it.
+        val wasIn = classLog.filter { it.at >= nowMs - 36L * 60 * 60_000L && it.context?.contains("\"IN_CLASS\"") == true }.mapNotNull { it.refId }.toSet()
+        val responses = said + wasIn.filter { said[it] != "skipped" }.associateWith { "arrived" }
         // A kind of prediction wrong three times running and reviewed steers nothing until it is right twice (M2).
         val probation =
             runCatching {
@@ -674,7 +679,16 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val gymFinished = GymConfirm.finished(day.workout, day.ticks, day.skips, inputs.session)
         // Under way means started and not yet over: a finished workout is not "exercising" for the fused read.
         val usualRest = runCatching { BodySense.median(BodyLog.restingBefore(appContext, now.toLocalDate()).takeLast(14)) }.getOrNull()
-        val gymStarted = !gymFinished && (gymTapped || GymConfirm.active(sig.resolved?.place, watchState.heartRate, watchState.heartRateAt, gymStepsWindow, nowMs, usualRest))
+        // Once under way, it stays under way for the day (2026-11-12: on 10 Nov, at the gym 17:53 to 18:57, the block
+        // went MISSED, STARTED, MISSED, STARTED, MISSED, STARTED, MISSED as his pulse rose and fell between sets).
+        val gymLatched =
+            gymItem != null &&
+                runCatching {
+                    val dayStart = now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()
+                    val id = "routine:gym:${gymItem.start.toLocalDate()}"
+                    db.eventDao().ofType(EventType.INTERVENTION_STATE, dayStart).any { it.refId == id && it.context?.contains("\"STARTED\"") == true }
+                }.getOrDefault(false)
+        val gymStarted = !gymFinished && (gymTapped || gymLatched || GymConfirm.active(sig.resolved?.place, watchState.heartRate, watchState.heartRateAt, gymStepsWindow, nowMs, usualRest))
 
         // Who said today's classes are on, and whose room or time is not settled yet: both ride on the class card.
         val since = now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli() - 86_400_000L

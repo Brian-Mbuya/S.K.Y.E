@@ -357,10 +357,14 @@ object InterventionEngine {
                 outcome = outcome,
             )
         val onit = listOf(InterventionAction.GOING, InterventionAction.SKIP)
+        // Standing in the gym is not "not started" (2026-11-12: "gym due" was shown at 18:00 and 18:13 on 10 Nov while he
+        // was there from 17:53). GymConfirm keeps a walk past from counting the day; here it only quiets the nag.
+        val atGym = place?.contains("GYM", ignoreCase = true) == true
         return when {
             // Done is done, whenever it happened — before the block, in it, or on the way home.
             finished -> make("DONE", 5, Urgency.NONE, "$name done", "Every exercise ticked or skipped.", emptyList(), outcome = "done")
             started -> make("STARTED", 5, Urgency.NONE, "$name underway", "Until ${end.format(CLOCK)}.", emptyList(), outcome = "in_progress")
+            atGym && !now.isBefore(start.minusMinutes(ROUTINE_LEAD_MINUTES)) -> make("AT_GYM", 5, Urgency.NONE, "At the gym", "Tick an exercise when you start.", emptyList())
             now.isAfter(end) -> make("MISSED", 5, Urgency.LOW, "Missed $name", "It was at $at — it carries to your next gym day.", emptyList(), outcome = "missed")
             now.isBefore(start) -> {
                 val mins = java.time.Duration.between(now, start).toMinutes().coerceAtLeast(0)
@@ -375,10 +379,12 @@ object InterventionEngine {
                     onit,
                 )
             }
+            // HIGH, not URGENT (2026-11-12): an unstarted gym is not a class in 20 minutes, so a kind that never
+            // lands (0 of 64 gym alerts) stops being pushed, as Policy does for the rest.
             else -> {
                 val over = java.time.Duration.between(start, now).toMinutes()
                 make(
-                    "DUE", if (over >= NAG_MINUTES) 4 else 3, Urgency.URGENT, "$name — not started",
+                    "DUE", if (over >= NAG_MINUTES) 4 else 3, Urgency.HIGH, "$name — not started",
                     buildString {
                         if (here != null) append("Still at $here. ")
                         append("It began at $at.")
