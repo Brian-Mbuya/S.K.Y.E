@@ -175,7 +175,7 @@ object Headlines {
             }
 
     fun deadlines(rows: List<CachedAssessment>, now: ZonedDateTime): List<Commitment> =
-        rows.mapNotNull { row ->
+        com.jarvis.app.brain.CourseworkBook.oneEach(rows, now.toLocalDate()).mapNotNull { row ->
             val date = runCatching { LocalDate.parse(row.assessmentDate) }.getOrNull() ?: return@mapNotNull null
             val time = row.dueTime?.let { runCatching { LocalTime.parse(it.take(5)) }.getOrNull() } ?: LocalTime.of(23, 59)
             val at = date.atTime(time).atZone(now.zone)

@@ -71,7 +71,8 @@ object CourseworkBook {
      * the same work (same unit; the same CAT number when either says one), and every dated
      * assessment ahead that no task stands for. Due first, soonest first; then the undated.
      */
-    fun open(tasks: List<CachedTask>, deadlines: List<CachedAssessment>, today: LocalDate): List<Coursework> {
+    fun open(tasks: List<CachedTask>, allDeadlines: List<CachedAssessment>, today: LocalDate): List<Coursework> {
+        val deadlines = oneEach(allDeadlines, today)
         val dated =
             deadlines.mapNotNull { d ->
                 val date = runCatching { LocalDate.parse(d.assessmentDate) }.getOrNull() ?: return@mapNotNull null
@@ -124,6 +125,21 @@ object CourseworkBook {
                 }
         return (fromTasks + fromAssessments).sortedWith(compareBy<Coursework> { it.due == null }.thenBy { it.due }.thenByDescending { it.marks ?: 0 }.thenBy { it.title })
     }
+
+    /**
+     * One row for one piece of work (2026-11-12: "COSC 434 — CAT/test Sunday" stood on TO DO three times, twice due
+     * Friday and once due Sunday). The same unit and the same title is the same work however often it was filed: a
+     * date given again is kept once, and of two different dates the nearest still ahead is the one shown, so he
+     * prepares for the sooner. Nothing is deleted here; the rows stay as they are on the phone and the Dell.
+     */
+    fun oneEach(deadlines: List<CachedAssessment>, today: LocalDate): List<CachedAssessment> =
+        deadlines
+            .groupBy { d -> d.courseCode.uppercase(Locale.ROOT) + "|" + (d.title?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: d.kind.lowercase(Locale.ROOT)) + "|" + (if (d.title.isNullOrBlank()) d.assessmentDate else "") }
+            .values
+            .map { same ->
+                val ahead = same.filter { d -> runCatching { !LocalDate.parse(d.assessmentDate).isBefore(today) }.getOrDefault(false) }
+                ahead.minByOrNull { it.assessmentDate } ?: same.maxByOrNull { it.assessmentDate }!!
+            }
 
     private fun label(kind: String): String = if (kind.equals("cat", ignoreCase = true)) "CAT" else kind.replaceFirstChar { it.uppercase() }
 
