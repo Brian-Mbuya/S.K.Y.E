@@ -96,4 +96,37 @@ still next. This change was pulled forward because Brian asked for it by name.
 
 ## Results
 
-Filled in at the end of the session: see below.
+| Check | Result |
+|---|---|
+| Local, JVM in UTC: assemble, full unit suite, device-test compile | ✅ BUILD SUCCESSFUL |
+| CI run 43191529953 at 9138d6a | ✅ server and android green |
+| Release built from 9138d6a, signed with the existing key | ✅ **0.2.local.626** (code 1506814) |
+| Installed over 609 on the TECNO (push, then `pm install -r`) | ✅ Success, 12 Nov 12:43 EAT, data kept |
+| Still the launcher; notification listener and accessibility still on | ✅ read from the phone |
+| Reminders armed before and after the update | ✅ identical list |
+| "Skye" registered for selected text and for the assist action | ✅ in the package manager |
+| The collision check on his real data | ✅ see below |
+
+Read from her own dump on the phone, one minute after the update:
+
+```
+== AHEAD (two things that cannot both happen, next 72 h)
+  PREP w3 «COSC 434 — CAT/test Sunday: the day before is full» Sat 14 Nov has 12 h booked (DevFest Nairobi 2026
+    08:00–18:00, … Mitini Lounge 18:00–20:00). Today and Friday are the days to prepare.
+  TIGHT w2 «No time between DevFest Nairobi 2026 and … Mitini Lounge» … ends 18:00 at The Sarit Expo Centre …
+```
+
+**Not verified, and why:** he was using the phone (WhatsApp in front), so I did not open anything over him. Nobody
+has yet *seen* the card on HOME, used "Skye" in a text menu, or tried the assistant gesture. Those three are his to
+try; each is one tap.
+
+**Found while checking:** the phone now holds this CAT three times: two deadlines on **Fri 23:59** and one on
+**Sunday**, plus two reminder sets. The card speaks about Sunday. If the CAT moved to Friday, the Sunday copy is
+stale and the card is wrong for that reason. One deadline, one reminder set is milestone 2.
+
+**Also in this build, never device-tested before:** the gym and class fixes from `fixes-2026-11-12` and the five
+calendar commits after 609. They are unit-tested only. The gym and class tests (D1, D2 in the review plan) still
+need a real gym visit and a real class.
+
+**Rollback:** Android will not install 609 over 626. Going back means rebuilding e2bc5bd with a newer version code;
+data is kept either way.
