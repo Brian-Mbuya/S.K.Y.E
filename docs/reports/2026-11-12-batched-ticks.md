@@ -51,4 +51,16 @@ voice removal, and the Dell starting without a login.
 
 ## Results
 
-Filled in after CI and the install.
+- CI run 43287225338 at 5c50b5f: ✅ server and android green.
+- **0.2.local.631** (code 1507389) installed over 628 at 22:19 EAT. Launcher role kept; reminder list identical.
+- **Measured on the phone, 22:20 → 23:00** (`logcat`, WorkManager results for `SensorWorker`): **13 runs in 40
+  minutes, about 20 an hour.** The day's average on 626/628 was 46 an hour. That is 58% fewer.
+- Shape of the 13: one roughly every 5 minutes (the batch working), plus a burst of five inside 46 seconds at
+  22:34. The burst is the immediate path, most likely him opening HOME or tapping something; reruns stack there.
+
+**What this does not prove:** one 40-minute window, late evening, on the charger. It says nothing yet about CPU
+time or milliamp-hours. The real test is `batterystats` after a full day off the charger: the job count (was 460
+in ten hours) and Skye's CPU time (was 2 h 23 min).
+
+**Next, from the burst:** five full runs in 46 seconds is still waste. A floor of one run per 30 seconds on the
+immediate path, alarms excepted, is the follow-up.
