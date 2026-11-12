@@ -1072,6 +1072,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         private const val ONE_SHOT = "jarvis-sensors-now"
         private const val ONE_SHOT_AGAIN = "jarvis-sensors-again"
         const val ONE_SHOT_DWELL = "sensor-worker-dwell"
+        private const val ONE_SHOT_SOON = "jarvis-sensors-soon"
 
         /** One tick at a time: the periodic and a one-shot used to interleave their reads and writes. */
         private val TICK = kotlinx.coroutines.sync.Mutex()
@@ -1166,6 +1167,23 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
                     .build()
             WorkManager.getInstance(context).enqueueUniqueWork(ONE_SHOT_DWELL, ExistingWorkPolicy.KEEP, request)
+        }
+
+        /**
+         * One run soon, shared by everything that asks for it meanwhile (2026-11-12). A message arriving, the phone
+         * unlocked and a change of movement each asked for a run at once: 460 runs in ten hours on his phone, one
+         * every 78 seconds, 2 h 23 min of CPU. None of those moments needs the day rebuilt this second: a message that
+         * changes something asks for its own run ([com.jarvis.app.brain.MessageIntake]), a place crossed has its fence,
+         * an alarm its exact time, and his own taps still go through [enqueue]. These wait [TickBatch.delayMs] and
+         * become one run.
+         */
+        fun enqueueSoon(context: Context, lastTickMs: Long, nowMs: Long = System.currentTimeMillis()) {
+            val request =
+                OneTimeWorkRequestBuilder<SensorWorker>()
+                    .setInitialDelay(TickBatch.delayMs(nowMs, lastTickMs), TimeUnit.MILLISECONDS)
+                    .build()
+            // KEEP: the first to ask sets the time, the rest ride along.
+            WorkManager.getInstance(context).enqueueUniqueWork(ONE_SHOT_SOON, ExistingWorkPolicy.KEEP, request)
         }
 
         /** When a fresh tick was last asked for; a tick that started before it runs again once it ends. */
