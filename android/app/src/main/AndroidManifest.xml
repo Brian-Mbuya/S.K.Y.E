@@ -170,6 +170,30 @@
             android:foregroundServiceType="connectedDevice" />
 
         <!-- A reminder, ringing: the buttons over the lock screen. -->
+        <!--
+          Skye's line from anywhere in the phone (2026-11-12): words selected in any app ("Skye" in the text menu),
+          and the assistant gesture once he picks Skye as the phone's assistant app. Both open the same one-line bar
+          over what he was doing; nothing is saved until he presses Enter.
+        -->
+        <activity
+            android:name=".launcher.SkyeLineActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="Skye"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize|stateVisible"
+            android:theme="@style/Theme.Jarvis.Translucent">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- A place shared from Google Maps, saved as one of his spots (2026-09-28). -->
         <activity
             android:name=".places.SharePlaceActivity"

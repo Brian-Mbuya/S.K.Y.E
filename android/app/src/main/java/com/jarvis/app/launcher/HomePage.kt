@@ -117,7 +117,8 @@ fun HomePage(
 ) {
     val context = LocalContext.current
     val waiting = needs(state, systems)
-    val entries = recEntries(state, onRecAct, onRecHide) + briefEntry(state, onBrief) + needEntries(state, waiting, context, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onKeepTask, onNotTask, onFix)
+    var noted by remember { mutableStateOf(setOf<String>()) }
+    val entries = recEntries(state, onRecAct, onRecHide) + briefEntry(state, onBrief) + collisionEntry(state, noted) { id -> com.jarvis.app.brain.CollisionsNoted.note(context, id); noted = noted + id } + needEntries(state, waiting, context, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onKeepTask, onNotTask, onFix)
     var open by remember { mutableStateOf<String?>(null) }
     var all by remember { mutableStateOf(false) }
     var askPlace by remember { mutableStateOf(false) }
@@ -439,6 +440,20 @@ private fun briefEntry(state: HomeUiState, onBrief: (String, Boolean) -> Unit): 
             com.jarvis.app.ui.NeedsYouItem.of("brief:${b.id}", com.jarvis.app.ui.NeedsYouItem.Kind.SYSTEM, b.title, first, body = b.text, actions = listOf(com.jarvis.app.ui.NeedAction("read", "Got it", primary = true)), priority = 3, source = "SKYE · BRIEF · $by"),
             onAction = { onBrief(b.id, true) },
             extra = { _ -> FullBrief(state) },
+        ),
+    )
+}
+
+/**
+ * Two things in his next three days that cannot both happen (2026-11-12, [com.jarvis.app.brain.Collisions]): one card,
+ * never a push. "Noted" keeps it quiet until the day itself changes.
+ */
+private fun collisionEntry(state: HomeUiState, noted: Set<String>, onNoted: (String) -> Unit): List<com.jarvis.app.ui.NeedEntry> {
+    val c = state.collision?.takeIf { it.id !in noted } ?: return emptyList()
+    return listOf(
+        com.jarvis.app.ui.NeedEntry(
+            com.jarvis.app.ui.NeedsYouItem.of(c.id, com.jarvis.app.ui.NeedsYouItem.Kind.ALERT, c.title, c.detail, body = c.detail, actions = listOf(com.jarvis.app.ui.NeedAction("noted", "Noted", primary = true)), priority = 2, source = "SKYE · AHEAD"),
+            onAction = { onNoted(c.id) },
         ),
     )
 }
