@@ -23,9 +23,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -51,10 +53,14 @@ import kotlinx.coroutines.delay
  * button; the rest is hairline.
  */
 @Composable
-fun CaptureBar(vm: CaptureViewModel) {
+fun CaptureBar(vm: CaptureViewModel, focus: Boolean = false) {
     val state by vm.state.collectAsState()
     val context = LocalContext.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+
+    // Opened to be typed into (the assistant gesture, selected text): the cursor is in the field at once.
+    val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(focus) { if (focus) runCatching { focusRequester.requestFocus() } }
 
     LaunchedEffect(state.saved) {
         if (state.saved != null) {
@@ -126,7 +132,7 @@ fun CaptureBar(vm: CaptureViewModel) {
                     keyboardActions = KeyboardActions(onDone = { vm.commit(context) }),
                     // The keyboard goes when the field loses focus (device audit D8: closing an answer left the keyboard
                     // up and typing into nothing).
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).onFocusChanged { if (it.isFocused) vm.warm() else keyboard?.hide() },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).focusRequester(focusRequester).onFocusChanged { if (it.isFocused) vm.warm() else keyboard?.hide() },
                 )
             }
             Spacer(Modifier.width(8.dp))

@@ -264,6 +264,8 @@ data class HomeUiState(
     val coursework: List<Row> = emptyList(),
     /** HOME's line for them: "2 CATS OPEN · COSC 435 · COSC 434". */
     val courseworkLine: String = "",
+    /** Two things in his next three days that cannot both happen ([com.jarvis.app.brain.Collisions]): at most one, a card with no push. */
+    val collision: com.jarvis.app.brain.Collisions.Collision? = null,
     /** What the map calls where he is, while none of his places does ([com.jarvis.app.places.PlaceNamer]): "where are you?"'s first answer. */
     val hereLabel: String = "",
     /** An hour or more somewhere none of his places is (2026-10-29, Brian: "if it can't get the precise place ask … if you
@@ -786,6 +788,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 keptTasks = com.jarvis.app.notifications.KeptTasks.ids(container.appContext),
                 coursework = withSources(courseworkRows(ctx)),
                 courseworkLine = com.jarvis.app.brain.CourseworkBook.homeLine(ctx.coursework, now.toLocalDateTime()).orEmpty(),
+                collision = runCatching { com.jarvis.app.brain.Collisions.worst(commitments, now, com.jarvis.app.brain.CollisionsNoted.ids(container.appContext)) }.getOrNull(),
                 hereLabel = if (ctx.place == null) com.jarvis.app.places.PlaceNamer.lastHere(container.appContext).orEmpty() else "",
                 askWhere = ctx.place == null && ctx.fix?.let { it.accuracyM <= 150 } == true && ctx.state != com.jarvis.app.brain.RoutineState.SLEEP_WINDOW &&
                     (ctx.placeAt?.let { now.toInstant().toEpochMilli() - it >= 60 * 60_000L } ?: false) && !com.jarvis.app.brain.RecFeedback.hidden(container.appContext, now.toInstant().toEpochMilli()).contains("ask-where"),

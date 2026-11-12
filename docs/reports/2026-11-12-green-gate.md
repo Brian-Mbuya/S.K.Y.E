@@ -62,8 +62,8 @@ The CI job stops at the first failing step, so mypy and pytest **had not run on 
 | `ruff format --check .` | Same | ✅ 371 files formatted |
 | `mypy app` | Same | ✅ no issues in 169 files |
 | `pytest -q` | Same | 🟡 1,106 passed, 9 skipped, **3 failed for local reasons only** (next line) |
-| Phone `testDebugUnitTest`, JVM forced to UTC | The Dell | See "CI" below |
-| GitHub Actions on this branch | CI | See "CI" below |
+| Phone `testDebugUnitTest`, JVM forced to UTC | The Dell | ✅ BUILD SUCCESSFUL |
+| GitHub Actions on this branch | CI | ✅ green |
 
 The 3 local server failures are not real: two compare a frozen hash with a file that Windows checked out with
 CRLF line endings (the committed files' hashes match their manifests: `6886c0c5…`, `6bbcbc5d…`), and one reads a
@@ -71,7 +71,9 @@ Kotlin file from a folder the throwaway container did not have mounted. CI on Li
 
 ## CI
 
-Filled in after the push: see the last section.
+**Green.** Run 43188987737 on `integration-2026-11-12` at 96efea5: server ✅ (lint, format, types, tests), android ✅
+(assemble, unit tests, device tests compile). It is the first passing run since 29 Oct. The three server tests that
+failed on the Dell passed on CI, as expected. The phone suite also passed on the Dell with the JVM forced to UTC.
 
 ## Not done, on purpose
 

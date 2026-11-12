@@ -58,6 +58,13 @@ object Dump {
         section("UPCOMING (what HOME reads)")
         safe(out, "upcoming") { com.jarvis.app.ui.Headlines.upcoming(ctx) }?.take(14)?.forEach { out.println("  ${it.kind} ${it.key ?: ""} ${t(it.start)}–${it.end?.toLocalTime()} «${it.title}» ${it.venue ?: ""}") }
 
+        section("AHEAD (two things that cannot both happen, next 72 h)")
+        safe(out, "collisions") { Collisions.find(com.jarvis.app.ui.Headlines.upcoming(ctx), now) }?.let { found ->
+            val noted = CollisionsNoted.ids(c.appContext)
+            if (found.isEmpty()) out.println("  none")
+            found.forEach { out.println("  ${it.kind} w${it.weight}${if (it.id in noted) " (noted)" else ""} «${it.title}» ${it.detail}") }
+        }
+
         section("FILMS")
         safe(out, "films") { com.jarvis.app.ai.FilmBook.lines(c.appContext) }?.forEach { out.println("  $it") }
         section("OFFERS")
