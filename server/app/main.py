@@ -35,19 +35,19 @@ from app.console import router as console_router
 from app.context.api import router as context_router
 from app.db import get_session
 from app.devices import router as devices_router
+from app.films.api import router as films_router
 from app.finance.api import router as finance_router
+from app.knowledge_terms import router as knowledge_terms_router
 from app.learning.api import router as learning_router
 from app.learning.digests import router as digests_router
 from app.learning.overview import router as overview_router
 from app.learning.p4 import router as p4_router
-from app.learning.taskmind import router as taskmind_router
 from app.learning.records import router as records_router
+from app.learning.taskmind import router as taskmind_router
 from app.learning.teacher import router as teacher_router
 from app.learning.trial import router as trial_router
 from app.messages.api import router as messages_router
 from app.notifications.api import router as reminders_router
-from app.films.api import router as films_router
-from app.knowledge_terms import router as knowledge_terms_router
 from app.phone_memory import router as phone_memory_router
 from app.scheduling.scheduler import start_scheduler, stop_scheduler
 from app.self_knowledge.api import router as self_router

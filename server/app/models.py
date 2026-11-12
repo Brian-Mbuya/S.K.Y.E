@@ -1733,12 +1733,17 @@ class JobSideEffect(Base):
 
 
 class TermKnowledge(Base):
-    """What a word in his world means, looked up when Skye meets it (2026-11-03, Brian: "does the ai even know what
-    rotaract is, does she even research stuff from the internet she doesn't know or are you still spoon feeding her?").
+    """What a word in his world means, looked up when Skye meets it (2026-11-03, Brian: "does the ai
+    even know what
+    rotaract is, does she even research stuff from the internet she doesn't know or are you still
+    spoon feeding her?").
 
-    World knowledge, not knowledge about him: the term alone ("Rotaract", "AIESEC") went to the web, never the message
-    it came in. ``source`` is where the summary came from (a Wikipedia or DuckDuckGo URL); past ``expires_at`` it is
-    looked up again. ``summary`` is empty when nothing was found, so a dead end is not asked again every day.
+    World knowledge, not knowledge about him: the term alone ("Rotaract", "AIESEC") went to the web,
+    never the message
+    it came in. ``source`` is where the summary came from (a Wikipedia or DuckDuckGo URL); past
+    ``expires_at`` it is
+    looked up again. ``summary`` is empty when nothing was found, so a dead end is not asked again
+    every day.
     """
 
     __tablename__ = "term_knowledge"
@@ -1754,8 +1759,10 @@ class TermKnowledge(Base):
 
 
 class FilmTitle(Base):
-    """A film or series from IMDb's own data (2026-11-04), and what the P4 made of its plot. ``rating`` and ``votes`` are
-    IMDb's numbers, refreshed weekly, and never pass through a model; ``traits`` ({"romance": 3, "funny": 2}) and ``tone``
+    """A film or series from IMDb's own data (2026-11-04), and what the P4 made of its plot.
+    ``rating`` and ``votes`` are
+    IMDb's numbers, refreshed weekly, and never pass through a model; ``traits`` ({"romance": 3,
+    "funny": 2}) and ``tone``
     are the P4's reading, empty until ``judged_at``. ``source`` is the article it read."""
 
     __tablename__ = "film_titles"
@@ -1776,12 +1783,15 @@ class FilmTitle(Base):
     tone: Mapped[str | None] = mapped_column(String(10), nullable=True)
     pitch: Mapped[str | None] = mapped_column(String(300), nullable=True)
     source: Mapped[str | None] = mapped_column(String(300), nullable=True)
-    judged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    judged_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
     judge_tries: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class FilmFeedback(Base):
-    """What he said about a title: watching, loved, fine or nope, and the mood he picked it in. Idempotent on the phone's
+    """What he said about a title: watching, loved, fine or nope, and the mood he picked it in.
+    Idempotent on the phone's
     ``event_id``. His verdicts are what move his taste ([app.films.slate.taste])."""
 
     __tablename__ = "film_feedback"

@@ -1,4 +1,6 @@
-"""The phone's door to the films: his list in, the slate out, his verdicts in. Only titles and verdicts cross."""
+"""The phone's door to the films: his list in, the slate out, his verdicts in. Only titles and
+verdicts cross.
+"""
 
 from __future__ import annotations
 
@@ -60,13 +62,16 @@ async def put_list(
     user_id: Annotated[str, Depends(get_current_user_id)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> list[dict[str, Any]]:
-    """His checklist, each line matched against the catalog; a line written twice counts as ticked if either is. Kept, and
+    """His checklist, each line matched against the catalog; a line written twice counts as ticked
+    if either is. Kept, and
     only new wording is matched again, because matching reads 60,000 titles."""
     lines: dict[str, ListItem] = {}
     for item in body.items:
         key = catalog.norm(item.text)
         if key:
-            lines[key] = ListItem(text=item.text.strip(), done=item.done or (key in lines and lines[key].done))
+            lines[key] = ListItem(
+                text=item.text.strip(), done=item.done or (key in lines and lines[key].done)
+            )
     pref = await _pref(session, user_id, LIST_KEY)
     old: dict[str, Any] = pref.value if pref is not None and isinstance(pref.value, dict) else {}
     answered = {catalog.norm(k): v for k, v in body.chosen.items()}
@@ -81,7 +86,9 @@ async def put_list(
             continue
         if index is None:
             index = await catalog.index(session, user_id)
-        out.append(_line(await asyncio.to_thread(index.match, item.text, item.done, chosen.get(key))))
+        out.append(
+            _line(await asyncio.to_thread(index.match, item.text, item.done, chosen.get(key)))
+        )
     await _put(session, user_id, LIST_KEY, {"items": out, "chosen": chosen})
     await session.commit()
     return out
@@ -92,15 +99,29 @@ async def get_slate(
     user_id: Annotated[str, Depends(get_current_user_id)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> dict[str, Any]:
-    """The week's slate with his taste, for the phone to pick from offline; how far the search has got."""
+    """The week's slate with his taste, for the phone to pick from offline; how far the search has
+    got.
+    """
     pref = await _pref(session, user_id, LIST_KEY)
     items = pref.value.get("items", []) if pref is not None and isinstance(pref.value, dict) else []
     on_list = {str(i["imdb_id"]) for i in items if i.get("imdb_id") and i.get("status") == "pass"}
     ticked = {str(i["imdb_id"]) for i in items if i.get("imdb_id") and i.get("done")}
     judged = (
-        (await session.execute(select(FilmTitle).where(FilmTitle.user_id == user_id, FilmTitle.judged_at.is_not(None)))).scalars().all()
+        (
+            await session.execute(
+                select(FilmTitle).where(
+                    FilmTitle.user_id == user_id, FilmTitle.judged_at.is_not(None)
+                )
+            )
+        )
+        .scalars()
+        .all()
     )
-    feedback_rows = (await session.execute(select(FilmFeedback).where(FilmFeedback.user_id == user_id))).scalars().all()
+    feedback_rows = (
+        (await session.execute(select(FilmFeedback).where(FilmFeedback.user_id == user_id)))
+        .scalars()
+        .all()
+    )
     traits_of = {r.imdb_id: dict(r.traits or {}) for r in judged}
     likes = slate.taste(feedback_rows, traits_of)
     watched = ticked | {f.imdb_id for f in feedback_rows}
@@ -120,13 +141,26 @@ async def feedback(
     user_id: Annotated[str, Depends(get_current_user_id)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> None:
-    """What he said about a title. Idempotent on the phone's event id (the outbox may send it twice)."""
+    """What he said about a title. Idempotent on the phone's event id (the outbox may send it
+    twice).
+    """
     seen = (
-        await session.execute(select(FilmFeedback).where(FilmFeedback.user_id == user_id, FilmFeedback.event_id == body.event_id))
+        await session.execute(
+            select(FilmFeedback).where(
+                FilmFeedback.user_id == user_id, FilmFeedback.event_id == body.event_id
+            )
+        )
     ).scalar_one_or_none()
     if seen is not None:
         return
     session.add(
-        FilmFeedback(user_id=user_id, event_id=body.event_id, imdb_id=body.imdb_id, verdict=body.verdict, mood=body.mood, at=datetime.now(UTC))
+        FilmFeedback(
+            user_id=user_id,
+            event_id=body.event_id,
+            imdb_id=body.imdb_id,
+            verdict=body.verdict,
+            mood=body.mood,
+            at=datetime.now(UTC),
+        )
     )
     await session.commit()

@@ -54,7 +54,9 @@ class AnnouncedTest {
         val thursday = tuesday.plusDays(2)
         val accepted = listOf(row(ScheduleChange.Kind.EXTRA, "COSC 482", thursday, "08:00"))
         val week = Announced.week(timetable, tuesday, Announced.heard(emptyList(), accepted))
-        val day = ScheduleEngine.today(ClassChanges.apply(week, thursday, accepted), thursday.atTime(7, 0).atZone(zone))
+        // A unit with no timetable row has no zone of its own: the announcement is in the phone's own time. Asked in
+        // Nairobi, this passed on his Dell and failed on every CI run (UTC) from 2026-10-30: 08:00 read back as 11:00.
+        val day = ScheduleEngine.today(ClassChanges.apply(week, thursday, accepted), thursday.atTime(7, 0).atZone(ZoneId.systemDefault()))
         assertEquals("COSC 482", day.single().code)
         assertEquals("08:00", day.single().start.toLocalTime().toString())
     }

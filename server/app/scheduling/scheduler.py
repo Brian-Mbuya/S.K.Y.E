@@ -152,7 +152,8 @@ async def _world_tick(settings: Settings) -> None:
 
 
 async def _films_catalog_tick(settings: Settings) -> None:
-    """IMDb's ratings, weekly, and its titles, monthly (2026-11-04). A tick, not a Sunday cron, so a week the Dell was off
+    """IMDb's ratings, weekly, and its titles, monthly (2026-11-04). A tick, not a Sunday cron, so a
+    week the Dell was off
     is caught up as soon as it is on. No model here."""
     from app.films import catalog
 
@@ -164,7 +165,8 @@ async def _films_catalog_tick(settings: Settings) -> None:
 
 
 async def _films_judge_tick(settings: Settings) -> None:
-    """The P4 reads a few plots, at night, between the day readings (2026-11-04). Its own job: a hot card or a dead wiki
+    """The P4 reads a few plots, at night, between the day readings (2026-11-04). Its own job: a hot
+    card or a dead wiki
     holds up nothing else, and a passive P4 cools for the rest of the half hour."""
     from app.films import judge
 

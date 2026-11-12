@@ -4,8 +4,10 @@ Revision ID: 0037_term_knowledge
 Revises: 0036_task_client_event
 Create Date: 2026-11-03
 
-Brian: "does the ai even know what rotaract is … or are you still spoon feeding her?". The term alone is looked up
-(Wikipedia, DuckDuckGo) and kept with its source and an expiry, for the P4's prompts and the phone's reader.
+Brian: "does the ai even know what rotaract is … or are you still spoon feeding her?". The term
+alone is looked up
+(Wikipedia, DuckDuckGo) and kept with its source and an expiry, for the P4's prompts and the phone's
+reader.
 """
 
 from __future__ import annotations

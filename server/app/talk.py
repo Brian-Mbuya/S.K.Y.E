@@ -455,7 +455,8 @@ def render(
             'for here, sir; your lecture notes would settle it."'
         )
     if terms:
-        # Names in his world, looked up on the web by the term alone (app/knowledge_terms.py, 2026-11-03).
+        # Names in his world, looked up on the web by the term alone (app/knowledge_terms.py,
+        # 2026-11-03).
         system += "\n\nWHAT THESE NAMES ARE (looked up on the web):\n" + "\n".join(terms)
     if found:
         system += f"\n\nFROM THE WEB:\n{found}"
