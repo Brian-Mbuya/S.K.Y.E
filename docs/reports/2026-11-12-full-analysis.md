@@ -252,3 +252,51 @@ One milestone per session. Each closes only on its device evidence.
 - **The stale watch nights as the cause of 04:55**: read from code and the dump; not reproduced in a test.
 - **Unused code inside live functions**: my scan finds unreferenced names, not dead branches.
 - The 38-minute-late alarm of 5 Nov (needs logcat from the time).
+
+---
+
+## 10. Addendum, 08:15 EAT: battery measured on the phone, and a decision 🔋
+
+The phone came back on USB. Read-only: `dumpsys batterystats --charged`, `top`, `logcat` for Skye's process.
+
+**The window is short**: 37 minutes since it was unplugged at 07:36 (95% now), 26 of them with the screen on. So
+this attributes Skye's CPU use; it does **not** yet explain the 5% an hour overnight drain.
+
+| What | Reading |
+|---|---|
+| Skye's CPU time in 37 min | **6 min 12 s**, 5 min 30 s of it in the background |
+| Where the CPU ran | Mostly at the top frequency of both core clusters |
+| Worker jobs | 7 runs, 2 min 44 s in total |
+| One message read by the model | Model loaded 08:13:54 to 08:13:56, read done 08:14:18: **about 22 s on about 4 threads** |
+| Rank | Heaviest background app. Behind only the app he was watching (37 min 50 s) and the system itself |
+| Memory | 7.9 GB phone, 100 MB free, 1.3 GB in swap while the 2.6 GB model was loaded |
+
+What this says:
+
+- **The model is Skye's main cost.** A line costs roughly 70 to 90 CPU-seconds at full speed. At about 85 lines a
+  day that is around 2 CPU-hours a day, and 80% of those lines come back FYI or noise. My rough estimate is a
+  fifth to a third of a charge; the phone's power profile has no CPU figures (`cpu=0`), so Android cannot give the
+  mAh itself.
+- **The model loads its audio encoder too** (a mel filterbank warning in the log). Skye never gives it audio.
+- **Health Connect will not bind** ("Connection to service is not available" for the health data service). That is
+  why steps and pulse read 0.
+- **Every sync call fails on DNS** while Tailscale is off, in bursts of eight.
+
+**Still owed:** the same read after a full night unplugged. That is the only way to split the overnight 5% an hour
+between Skye's ticks, the watch link and everything else on the phone.
+
+### Brian's decision (12 Nov): remove voice, limit chat
+
+Agreed, and it fits the evidence.
+
+- **Voice:** already off on the phone ("voice off", last brief skipped). `speech/` is 400 lines, touched from about
+  30 files. Removing it is cleanup, not a behaviour change. The spoken brief templates in `brain/Briefing` stay as
+  text.
+- **Chat:** keep the bar for commands ("remind me", "move X", "stop X") and for facts read back exactly by code
+  (`ai/Direct`, `Answers`). Park free conversation with the 4B (`/jarvis/talk`): it needs a Dell that was
+  unreachable two thirds of last week, and long P4 jobs already make it time out at 60 s.
+- **What this frees:** the P4 for the two jobs that matter (teaching with usable confidence, phrasing the one
+  consequence message), and the phone's model budget for lines the rules cannot place.
+
+This goes into the plan as part of M-1 (battery and presence), with one more item: **rules decide noise before
+the model is asked**, which is the cheapest battery win available.
