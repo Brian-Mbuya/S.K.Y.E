@@ -1587,6 +1587,9 @@ object PageTint {
     val Week = Color(0xFFC59BFF)
 }
 
+/** The Comms Line's own height: a scrolling page ends above it, so no card is ever half under the line (2026-11-12). */
+private val CommsLineRoom = 44.dp
+
 @Composable
 private fun LauncherPage(state: HomeUiState, systems: List<SystemItem>, actions: HomeActions, page: JarvisPage, translucent: Boolean) {
     // The redesign's pages: in the launcher they stand in his frame (redesign v2), so nothing is painted under them;
@@ -1601,7 +1604,7 @@ private fun LauncherPage(state: HomeUiState, systems: List<SystemItem>, actions:
         // BODY fits one screen and never scrolls (2026-11-05): on the launcher a swipe up is the drawer, so a page that
         // runs past the dock cannot be read. The other pages still scroll.
         val fits = page == JarvisPage.BODY
-        Column(Modifier.fillMaxSize().then(if (hud && !fits) Modifier.fadeBottom() else Modifier).then(if (fits) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(horizontal = if (hud) SafeArea.Side else 18.dp)) {
+        Column(Modifier.fillMaxSize().padding(bottom = if (line.isNotEmpty() && !fits) CommsLineRoom else 0.dp).then(if (hud && !fits) Modifier.fadeBottom() else Modifier).then(if (fits) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(horizontal = if (hud) SafeArea.Side else 18.dp)) {
             when (page) {
                 JarvisPage.INBOX -> HudInbox(state, actions)
                 JarvisPage.BODY -> HudBody(state, actions, Modifier.weight(1f))
@@ -1612,7 +1615,7 @@ private fun LauncherPage(state: HomeUiState, systems: List<SystemItem>, actions:
                 JarvisPage.ALL -> Unit
             }
             // Room above the Comms Line, so it never covers the page (spec §8).
-            Spacer(Modifier.height(if (line.isNotEmpty()) 28.dp + 44.dp else 28.dp))
+            Spacer(Modifier.height(if (line.isNotEmpty() && fits) 28.dp + CommsLineRoom else 28.dp))
         }
         if (line.isNotEmpty() && scope != null) CommsLine(line, up, scope, actions, Modifier.align(Alignment.BottomCenter).padding(horizontal = SafeArea.Side))
         // In the launcher the one shared toast shows over the dock (redesign v2); a page draws none of its own.

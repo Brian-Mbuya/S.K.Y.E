@@ -107,4 +107,34 @@ class CourseworkTest {
         val untimed = LocalDateTime.of(2026, 9, 30, 23, 59)
         assertEquals(listOf(LocalDateTime.of(2026, 9, 30, 8, 0)), CourseworkBook.reminderMoments(untimed, LocalDateTime.of(2026, 9, 29, 20, 0)))
     }
+    @Test
+    fun `one piece of work filed three times is one row, due on the nearer day`() {
+        // His TO DO on 12 Nov 2026: "COSC 434 — CAT/test Sunday" twice due Friday and once due Sunday.
+        val thursday = LocalDate.of(2026, 11, 12)
+        val filed =
+            listOf(
+                CachedAssessment("local:a", "COSC 434", "CAT", "COSC 434 — CAT/test Sunday", "2026-11-13", null, null),
+                CachedAssessment("dell:b", "COSC 434", "CAT", "COSC 434 — CAT/test Sunday", "2026-11-13", null, null),
+                CachedAssessment("dell:c", "COSC 434", "cat", "cosc 434 — cat/test sunday", "2026-11-15", null, null),
+                // Long past, another work of the same unit: its own row in the cache, never shown as open.
+                CachedAssessment("dell:d", "COSC 434", "cat", "COSC 434 - CAT (group project)", "2026-10-05", "13:00:00", null),
+                CachedAssessment("dell:e", "COSC 472", "cat", null, "2026-11-20", null, null),
+            )
+        val one = CourseworkBook.oneEach(filed, thursday)
+        assertEquals(listOf("2026-10-05", "2026-11-13", "2026-11-20"), one.map { it.assessmentDate }.sorted())
+        val open = CourseworkBook.open(emptyList(), filed, thursday)
+        assertEquals(listOf("COSC 434", "COSC 472"), open.map { it.unit })
+        assertEquals(LocalDate.of(2026, 11, 13), open.first().due!!.toLocalDate())
+    }
+
+    @Test
+    fun `once the nearer day has passed, the later filing is the one that stands`() {
+        val saturday = LocalDate.of(2026, 11, 14)
+        val filed =
+            listOf(
+                CachedAssessment("a", "COSC 434", "CAT", "COSC 434 — CAT/test Sunday", "2026-11-13", null, null),
+                CachedAssessment("c", "COSC 434", "cat", "COSC 434 — CAT/test Sunday", "2026-11-15", null, null),
+            )
+        assertEquals(listOf("2026-11-15"), CourseworkBook.oneEach(filed, saturday).map { it.assessmentDate })
+    }
 }
