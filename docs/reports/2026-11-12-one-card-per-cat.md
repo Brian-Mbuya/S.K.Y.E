@@ -50,4 +50,7 @@ TODAY's TO DO list, an hour after 626 went on: "tasks for Tuesday that are still
 
 ## Results
 
-Filled in after CI and the install.
+- CI run 43231838266 at b57c469: ✅ server and android green.
+- Release **0.2.local.628** (code 1507074) built from b57c469 and signed with the existing key.
+- **Not installed yet:** the phone was off USB when the build finished. The phone still runs 626. The device check
+  (one CAT card, no card under the line) is owed.
