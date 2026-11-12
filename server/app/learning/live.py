@@ -32,5 +32,6 @@ def busy() -> bool:
 
 
 def quiet_for(seconds: float) -> bool:
-    """Nobody has asked the P4 anything lately: he is not in the middle of a conversation with it."""
+    """Nobody has asked the P4 anything lately: he is not in the middle of a conversation with
+    it."""
     return _live == 0 and time.monotonic() - _last >= seconds

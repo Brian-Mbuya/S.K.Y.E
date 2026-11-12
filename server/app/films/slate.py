@@ -1,13 +1,16 @@
 """His taste and the week's slate: arithmetic, no model (2026-11-04).
 
-The P4's traits say what a story is; these numbers say how much he likes that. They start from what he said, are nudged by
-what ChatGPT's profile guessed (hypotheses, weighed less), and move with every verdict he gives. His own word overrides
-the profile's "romance unknown": Brian: "i perticularly LOVE romcoms...even stuff that destoy me emotionally i love them".
+The P4's traits say what a story is; these numbers say how much he likes that. They start from what
+he said, are nudged by
+what ChatGPT's profile guessed (hypotheses, weighed less), and move with every verdict he gives. His
+own word overrides
+the profile's "romance unknown": Brian: "i perticularly LOVE romcoms...even stuff that destoy me
+emotionally i love them".
 """
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -46,10 +49,13 @@ VERDICT = {"loved": 1.0, "fine": 0.2, "nope": -1.0}
 
 
 def taste(rows: Iterable[FilmFeedback], traits_of: dict[str, dict[str, int]]) -> dict[str, float]:
-    """What he likes, per trait: what he said, the profile's guesses, the titles he loved, then each verdict since."""
-    t: Counter[str] = Counter()
-    t.update(STATED)
-    t.update(PROFILE)
+    """What he likes, per trait: what he said, the profile's guesses, the titles he loved, then each
+    verdict since.
+    """
+    t: dict[str, float] = defaultdict(float)
+    for stated in (STATED, PROFILE):
+        for k, v in stated.items():
+            t[k] += v
     for imdb_id in LOVED:
         for k, v in traits_of.get(imdb_id, {}).items():
             t[k] += STEP * 0.4 * v / 3
@@ -100,18 +106,32 @@ def build(
     watched: set[str],
     now: datetime | None = None,
 ) -> list[dict[str, Any]]:
-    """The week's slate: everything on his list that passed, the best fits with no one kind of story crowding the rest, and
-    a few surprises from the kinds he has rated least. The bar is checked here, on every title, at every read."""
+    """The week's slate: everything on his list that passed, the best fits with no one kind of story
+    crowding the rest, and
+    a few surprises from the kinds he has rated least. The bar is checked here, on every title, at
+    every read.
+    """
     week = (now or datetime.now(UTC)).strftime("%G-W%V")
-    fair = [r for r in rows if passes(r.rating) and r.traits and r.imdb_id not in watched and r.imdb_id not in LOVED]
+    fair = [
+        r
+        for r in rows
+        if passes(r.rating) and r.traits and r.imdb_id not in watched and r.imdb_id not in LOVED
+    ]
     mine = sorted((r for r in fair if r.imdb_id in on_list), key=lambda r: -score(r, likes))
     out = [_item(r, on_list=True) for r in mine]
-    searched = [r for r in fair if r.imdb_id not in on_list and r.votes >= MIN_VOTES and (r.year or 0) >= YEAR_FROM]
+    searched = [
+        r
+        for r in fair
+        if r.imdb_id not in on_list and r.votes >= MIN_VOTES and (r.year or 0) >= YEAR_FROM
+    ]
     used: Counter[str] = Counter(_top(r) for r in mine)
 
-    # Surprises first, so the fits cannot use them up: a different few each week, from what he has liked least so far.
+    # Surprises first, so the fits cannot use them up: a different few each week, from what he has
+    # liked least so far.
     def quiet(r: FilmTitle) -> tuple[float, str]:
-        return min(likes.get(k, 0.0) for k in (r.traits or {"": 0})), sha256(f"{week}{r.imdb_id}".encode()).hexdigest()
+        return min(likes.get(k, 0.0) for k in (r.traits or {"": 0})), sha256(
+            f"{week}{r.imdb_id}".encode()
+        ).hexdigest()
 
     surprises = sorted(searched, key=quiet)[:SURPRISES]
     out += [_item(r, on_list=False, surprise=True) for r in surprises]

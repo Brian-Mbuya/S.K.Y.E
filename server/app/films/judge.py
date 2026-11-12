@@ -1,11 +1,16 @@
 """The P4 reads a plot and says what kind of story it is (2026-11-04).
 
-First test on 15 real plots (the 4B, about 15 s each): asked to grade every trait 0 to 3 it hit 26 of 29 expected traits,
-but rated nearly everything "comfort" (Life Is Beautiful 3 of 3), spoiled Memento in its pitch, and missed Se7en's and
-Hachi's endings because the plot text was cut short. So it names only the three that define a story; it reads the plot's
-ending; and the pitch is written from the article's intro alone, a second call that never saw the twist.
+First test on 15 real plots (the 4B, about 15 s each): asked to grade every trait 0 to 3 it hit 26
+of 29 expected traits,
+but rated nearly everything "comfort" (Life Is Beautiful 3 of 3), spoiled Memento in its pitch, and
+missed Se7en's and
+Hachi's endings because the plot text was cut short. So it names only the three that define a story;
+it reads the plot's
+ending; and the pitch is written from the article's intro alone, a second call that never saw the
+twist.
 
-Only ever the self-hosted model: this is thousands of titles, never a paid call. A few at a time at night, while the
+Only ever the self-hosted model: this is thousands of titles, never a paid call. A few at a time at
+night, while the
 card is cool and nobody is waiting on it.
 """
 
@@ -36,10 +41,13 @@ logger = logging.getLogger(__name__)
 ROLE = "extraction"
 PER_TICK = 30
 MAX_TRIES = 3
-# A chat waits 60 s for the same card (2026-11-04: an eval of mine made /jarvis/talk time out): a call is cut off well before.
+# A chat waits 60 s for the same card (2026-11-04: an eval of mine made /jarvis/talk time out): a
+# call is cut off well before.
 CALL_S = 40
-# Why the first night read nothing (2026-11-05): given a JSON schema, the 4B wrote blank space until it was cut off, on 9 of 9
-# titles tried directly. In plain JSON mode the same titles took 3 to 4 s. So plain JSON, and no answer here is long.
+# Why the first night read nothing (2026-11-05): given a JSON schema, the 4B wrote blank space until
+# it was cut off, on 9 of 9
+# titles tried directly. In plain JSON mode the same titles took 3 to 4 s. So plain JSON, and no
+# answer here is long.
 MODE = "json_mode"
 MAX_TOKENS = 200
 # He spoke to Skye this recently: the judge stays off the card until he has stopped.
@@ -78,9 +86,9 @@ friendship: bonds between people are the heart of it.
 meaning: it asks what life, faith or purpose is for.
 comfort: warm, gentle, nothing terrible happens; safe when tired. A story with war, murder or a tragic death is never comfort.
 
-tone: light (easy, fun), medium, or heavy (it stays with you and hurts)."""
+tone: light (easy, fun), medium, or heavy (it stays with you and hurts)."""  # noqa: E501
 
-PITCH = """Write one sentence, at most 25 words, saying why this film or series is worth watching. Use only the text given. Never reveal how it ends or any twist."""
+PITCH = """Write one sentence, at most 25 words, saying why this film or series is worth watching. Use only the text given. Never reveal how it ends or any twist."""  # noqa: E501
 
 
 class Traits(BaseModel):
@@ -94,7 +102,8 @@ class Pitch(BaseModel):
 
 
 class Text(BaseModel):
-    """What the web has on a title: the intro (safe to pitch from) and the plot (with its ending)."""
+    """What the web has on a title: the intro (safe to pitch from) and the plot (with its
+    ending)."""
 
     intro: str
     plot: str
@@ -110,7 +119,8 @@ def strengths(traits: list[str]) -> dict[str, int]:
 
 
 def plot_for_model(text: str) -> str:
-    """The start and the END of a plot: the ending is what says "devastating" or "the villain wins"."""
+    """The start and the END of a plot: the ending is what says "devastating" or "the villain
+    wins"."""
     t = text.strip()
     if len(t) <= HEAD_CHARS + TAIL_CHARS:
         return t
@@ -118,21 +128,31 @@ def plot_for_model(text: str) -> str:
 
 
 def page_is_about(page_title: str, intro: str, title: str, year: int | None, kind: str) -> bool:
-    """The article is this title: its name, the right sort of thing, and the right year (a 2010 "Legion" is not 2017's)."""
+    """The article is this title: its name, the right sort of thing, and the right year (a 2010
+    "Legion" is not 2017's).
+    """
     head = re.sub(r"\s*\(.*\)$", "", page_title)
     if norm(head) != norm(title):
         return False
     low = intro.lower()
-    sort = ("film", "movie", "animated") if kind == "movie" else ("series", "anime", "miniseries", "show", "drama", "manga")
+    sort = (
+        ("film", "movie", "animated")
+        if kind == "movie"
+        else ("series", "anime", "miniseries", "show", "drama", "manga")
+    )
     if not any(w in low for w in sort):
         return False
-    return year is None or any(str(y) in intro or str(y) in page_title for y in (year - 1, year, year + 1))
+    return year is None or any(
+        str(y) in intro or str(y) in page_title for y in (year - 1, year, year + 1)
+    )
 
 
 def sections(extract: str) -> tuple[str, str]:
     """(intro, plot) of a Wikipedia article's plain text."""
     intro = extract.split("\n==")[0].strip()[:700]
-    m = re.search(r"\n==+ *(Plot|Synopsis|Premise|Story|Summary)[^=\n]*==+\n(.*?)(?=\n== |\Z)", extract, re.S)
+    m = re.search(
+        r"\n==+ *(Plot|Synopsis|Premise|Story|Summary)[^=\n]*==+\n(.*?)(?=\n== |\Z)", extract, re.S
+    )
     return intro, (m.group(2).strip() if m else "")
 
 
@@ -144,30 +164,53 @@ async def fetch(title: str, year: int | None, kind: str) -> Text | None:
         else [f"{title} ({year} TV series)", f"{title} (TV series)", f"{title} (miniseries)", title]
     )
     try:
-        async with httpx.AsyncClient(timeout=20.0, headers={"User-Agent": USER_AGENT}, follow_redirects=True) as client:
+        async with httpx.AsyncClient(
+            timeout=20.0, headers={"User-Agent": USER_AGENT}, follow_redirects=True
+        ) as client:
             for name in names:
                 r = await client.get(
                     "https://en.wikipedia.org/w/api.php",
-                    params={"action": "query", "prop": "extracts", "explaintext": 1, "titles": name, "format": "json", "redirects": 1},
+                    params={
+                        "action": "query",
+                        "prop": "extracts",
+                        "explaintext": 1,
+                        "titles": name,
+                        "format": "json",
+                        "redirects": 1,
+                    },
                 )
                 if r.status_code != 200:
                     continue
-                page = next(iter(r.json().get("query", {}).get("pages", {}).values()), {})
+                page: dict[str, Any] = next(
+                    iter(r.json().get("query", {}).get("pages", {}).values()), {}
+                )
                 extract = str(page.get("extract") or "")
                 intro, plot = sections(extract)
-                if extract and page_is_about(str(page.get("title") or ""), intro, title, year, kind):
-                    url = "https://en.wikipedia.org/wiki/" + str(page.get("title")).replace(" ", "_")
+                if extract and page_is_about(
+                    str(page.get("title") or ""), intro, title, year, kind
+                ):
+                    url = "https://en.wikipedia.org/wiki/" + str(page.get("title")).replace(
+                        " ", "_"
+                    )
                     return Text(intro=intro, plot=plot or intro, source=url[:300])
             if kind == "series":
-                r = await client.get("https://api.tvmaze.com/singlesearch/shows", params={"q": title})
+                r = await client.get(
+                    "https://api.tvmaze.com/singlesearch/shows", params={"q": title}
+                )
                 if r.status_code == 200:
                     d = r.json()
                     premiered = str(d.get("premiered") or "")[:4]
-                    close = year is None or not premiered.isdigit() or abs(int(premiered) - year) <= 1
+                    close = (
+                        year is None or not premiered.isdigit() or abs(int(premiered) - year) <= 1
+                    )
                     if norm(str(d.get("name") or "")) == norm(title) and close:
                         summary = re.sub(r"<[^>]+>", "", str(d.get("summary") or "")).strip()
                         if summary:
-                            return Text(intro=summary[:700], plot=summary, source=str(d.get("url") or "")[:300])
+                            return Text(
+                                intro=summary[:700],
+                                plot=summary,
+                                source=str(d.get("url") or "")[:300],
+                            )
     except (httpx.HTTPError, ValueError) as exc:
         logger.info("films: no text for %r: %s", title, exc)
     return None
@@ -180,11 +223,20 @@ async def judge_one(row: FilmTitle, text: Text, ask: Ask, *, now: datetime) -> N
     """Row judged: two calls, and the pitch's never saw the plot."""
     who = f"{row.title} ({row.year}, {row.genres})"
     out = await ask(
-        [{"role": "system", "content": SYSTEM}, {"role": "user", "content": f"{who}\n\n{text.intro}\n\nPlot: {plot_for_model(text.plot)}"}],
+        [
+            {"role": "system", "content": SYSTEM},
+            {
+                "role": "user",
+                "content": f"{who}\n\n{text.intro}\n\nPlot: {plot_for_model(text.plot)}",
+            },
+        ],
         Traits,
     )
     pitch = await ask(
-        [{"role": "system", "content": PITCH}, {"role": "user", "content": f"{who}\n\n{text.intro}"}],
+        [
+            {"role": "system", "content": PITCH},
+            {"role": "user", "content": f"{who}\n\n{text.intro}"},
+        ],
         Pitch,
     )
     row.traits = strengths(list(out.traits))
@@ -200,22 +252,43 @@ def order_key(imdb_id: str) -> str:
 
 
 async def next_up(session: AsyncSession, user_id: str, n: int, also: set[str]) -> list[FilmTitle]:
-    """Who is read next: his list and his loved titles, then romances and comedies (he said he loves them), then the rest."""
-    unread = (FilmTitle.user_id == user_id, FilmTitle.judged_at.is_(None), FilmTitle.judge_tries < MAX_TRIES)
+    """Who is read next: his list and his loved titles, then romances and comedies (he said he loves
+    them), then the rest.
+    """
+    unread = (
+        FilmTitle.user_id == user_id,
+        FilmTitle.judged_at.is_(None),
+        FilmTitle.judge_tries < MAX_TRIES,
+    )
     first: list[FilmTitle] = []
     if also:
-        first = list((await session.execute(select(FilmTitle).where(*unread, FilmTitle.imdb_id.in_(also)))).scalars().all())
+        first = list(
+            (await session.execute(select(FilmTitle).where(*unread, FilmTitle.imdb_id.in_(also))))
+            .scalars()
+            .all()
+        )
     if len(first) >= n:
         return first[:n]
-    love = case((FilmTitle.genres.like("%Romance%"), 0), (FilmTitle.genres.like("%Comedy%"), 1), else_=2)
+    love = case(
+        (FilmTitle.genres.like("%Romance%"), 0), (FilmTitle.genres.like("%Comedy%"), 1), else_=2
+    )
     pool = (
-        await session.execute(
-            select(FilmTitle)
-            .where(*unread, FilmTitle.rating >= MIN_RATING, FilmTitle.votes >= MIN_VOTES, FilmTitle.year >= YEAR_FROM)
-            .order_by(love)
-            .limit(400)
+        (
+            await session.execute(
+                select(FilmTitle)
+                .where(
+                    *unread,
+                    FilmTitle.rating >= MIN_RATING,
+                    FilmTitle.votes >= MIN_VOTES,
+                    FilmTitle.year >= YEAR_FROM,
+                )
+                .order_by(love)
+                .limit(400)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
     def band(r: FilmTitle) -> int:
         return 0 if "Romance" in r.genres else 1 if "Comedy" in r.genres else 2
@@ -248,12 +321,16 @@ async def tick(
         logger.info("films: the judge runs only on the P4")
         return 0
     spec = resolve(models, ROLE)
-    capped = ModelSpec(spec.model_string, {**spec.params, "instructor_mode": MODE, "max_tokens": MAX_TOKENS})
+    capped = ModelSpec(
+        spec.model_string, {**spec.params, "instructor_mode": MODE, "max_tokens": MAX_TOKENS}
+    )
     brain = BrainProvider(models={**models, ROLE: capped}, api_key=settings.gemini_api_key)
 
     async def ask(messages: list[dict[str, Any]], model: type[Any]) -> Any:
         # Never long on a card with no fan: a title that hangs is tried again another night.
-        out, _usage, _cost = await asyncio.wait_for(brain.reason_structured(messages, response_model=model, role=ROLE), CALL_S)
+        out, _usage, _cost = await asyncio.wait_for(
+            brain.reason_structured(messages, response_model=model, role=ROLE), CALL_S
+        )
         return out
 
     wanted = (also or set()) | await list_ids(session, user_id)
@@ -269,12 +346,16 @@ async def tick(
         try:
             await judge_one(row, text, ask, now=moment)
             done += 1
-        except TimeoutError:  # the card is busy or this title hangs: stop for now, and a title that keeps hanging loses its place
+        except TimeoutError:
+            # The card is busy or this title hangs: stop for now, and a title that keeps hanging
+            # loses its place.
             logger.info("films: timed out at %r", row.title)
             row.judge_tries += 1
             await session.commit()
             break
-        except Exception as exc:  # a reply that would not parse: that title again later, the rest go on
+        except (
+            Exception
+        ) as exc:  # a reply that would not parse: that title again later, the rest go on
             logger.info("films: could not judge %r: %s", row.title, type(exc).__name__)
             row.judge_tries += 1
         await session.commit()

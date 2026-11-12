@@ -1,7 +1,10 @@
-"""Every film and series worth asking about, from IMDb's own datasets, and his list matched against them.
+"""Every film and series worth asking about, from IMDb's own datasets, and his list matched against
+them.
 
-A 4B model cannot recall ratings, so it is never asked: ratings come from datasets.imdbws.com (free, no key). The weekly
-ratings file is 9 MB; the titles file is 230 MB and is read once a month, streamed and never kept on disk. [passes] is the
+A 4B model cannot recall ratings, so it is never asked: ratings come from datasets.imdbws.com (free,
+no key). The weekly
+ratings file is 9 MB; the titles file is 230 MB and is read once a month, streamed and never kept on
+disk. [passes] is the
 bar Brian set (2026-11-04): 7.5 and above, strictly, for movies and series alike.
 """
 
@@ -32,10 +35,12 @@ RATINGS_URL = "https://datasets.imdbws.com/title.ratings.tsv.gz"
 TITLES_URL = "https://datasets.imdbws.com/title.basics.tsv.gz"
 USER_AGENT = "Skye/1 (personal assistant; https://github.com/Brian-Mbuya/jarvis)"
 
-# Brian, 2026-11-04: "lets put it at 7.5 rating and above instead of strictly 8, but strictly, nothing bellow 7.5".
+# Brian, 2026-11-04: "lets put it at 7.5 rating and above instead of strictly 8, but strictly,
+# nothing bellow 7.5".
 MIN_RATING = 7.5
 YEAR_FROM = 2000
-# Under this, a rating is a few fans' opinion: the search leaves it out. His own list is held to the rating only.
+# Under this, a rating is a few fans' opinion: the search leaves it out. His own list is held to the
+# rating only.
 MIN_VOTES = 5000
 # What is kept to match his list against: anything anyone has heard of.
 KEEP_VOTES = 1000
@@ -58,7 +63,13 @@ def passes(rating: float | None) -> bool:
 
 def norm(title: str) -> str:
     """ "Amélie", "Pride & Prejudice" → "amelie", "prideandprejudice"."""
-    t = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().lower().replace("&", "and")
+    t = (
+        unicodedata.normalize("NFKD", title)
+        .encode("ascii", "ignore")
+        .decode()
+        .lower()
+        .replace("&", "and")
+    )
     return re.sub(r"[^a-z0-9]", "", t)
 
 
@@ -86,14 +97,18 @@ class _Chunks(io.RawIOBase):
 
 def rows_of(raw: Iterable[bytes]) -> Iterator[dict[str, str]]:
     """A gzipped TSV as dicts, one row at a time."""
-    text = io.TextIOWrapper(gzip.GzipFile(fileobj=io.BufferedReader(_Chunks(iter(raw)))), encoding="utf-8")
+    text = io.TextIOWrapper(
+        gzip.GzipFile(fileobj=io.BufferedReader(_Chunks(iter(raw)))), encoding="utf-8"
+    )
     head = text.readline().rstrip("\n").split("\t")
     for line in text:
         yield dict(zip(head, line.rstrip("\n").split("\t"), strict=False))
 
 
 def _download(url: str) -> Iterator[dict[str, str]]:
-    with httpx.stream("GET", url, timeout=120.0, headers={"User-Agent": USER_AGENT}, follow_redirects=True) as r:
+    with httpx.stream(
+        "GET", url, timeout=120.0, headers={"User-Agent": USER_AGENT}, follow_redirects=True
+    ) as r:
         r.raise_for_status()
         yield from rows_of(r.iter_bytes())
 
@@ -110,8 +125,12 @@ def read_ratings(rows: Iterable[dict[str, str]]) -> dict[str, tuple[float, int]]
     return out
 
 
-def read_titles(rows: Iterable[dict[str, str]], rated: dict[str, tuple[float, int]]) -> list[dict[str, Any]]:
-    """The films and series among [rated]: never an adult title, a documentary, a short or a game show."""
+def read_titles(
+    rows: Iterable[dict[str, str]], rated: dict[str, tuple[float, int]]
+) -> list[dict[str, Any]]:
+    """The films and series among [rated]: never an adult title, a documentary, a short or a game
+    show.
+    """
     out: list[dict[str, Any]] = []
     for x in rows:
         kind = KINDS.get(x.get("titleType", ""))
@@ -140,17 +159,29 @@ def read_titles(rows: Iterable[dict[str, str]], rated: dict[str, tuple[float, in
 
 
 async def store(
-    session: AsyncSession, user_id: str, titles: list[dict[str, Any]], rated: dict[str, tuple[float, int]]
+    session: AsyncSession,
+    user_id: str,
+    titles: list[dict[str, Any]],
+    rated: dict[str, tuple[float, int]],
 ) -> tuple[int, int]:
-    """New titles added; every known title takes this week's rating. (added, changed). A rating that fell under the bar is
+    """New titles added; every known title takes this week's rating. (added, changed). A rating that
+    fell under the bar is
     the slate's to refuse: [passes] reads the row, so nothing has to be deleted."""
     known = {
         r.imdb_id: (r.rating, r.votes)
         for r in (
-            await session.execute(select(FilmTitle.imdb_id, FilmTitle.rating, FilmTitle.votes).where(FilmTitle.user_id == user_id))
+            await session.execute(
+                select(FilmTitle.imdb_id, FilmTitle.rating, FilmTitle.votes).where(
+                    FilmTitle.user_id == user_id
+                )
+            )
         ).all()
     }
-    fresh = [dict(t, id=_uuid(), user_id=user_id, judge_tries=0) for t in titles if t["imdb_id"] not in known]
+    fresh = [
+        dict(t, id=_uuid(), user_id=user_id, judge_tries=0)
+        for t in titles
+        if t["imdb_id"] not in known
+    ]
     for i in range(0, len(fresh), 2000):
         await session.execute(insert(FilmTitle), fresh[i : i + 2000])
     changed = [
@@ -159,7 +190,7 @@ async def store(
         if k in known and known[k] != v
     ]
     stmt = (
-        update(FilmTitle.__table__)
+        update(FilmTitle.__table__)  # type: ignore[arg-type]
         .where(FilmTitle.imdb_id == bindparam("b_id"), FilmTitle.user_id == bindparam("b_user"))
         .values(rating=bindparam("b_rating"), votes=bindparam("b_votes"))
     )
@@ -180,11 +211,14 @@ def _when(value: Any) -> datetime | None:
 async def refresh(
     session: AsyncSession, user_id: str, *, now: datetime | None = None, download: Any = None
 ) -> dict[str, Any] | None:
-    """The week's ratings, and the month's titles, when they are due; caught up on the first tick after the Dell was off.
+    """The week's ratings, and the month's titles, when they are due; caught up on the first tick
+    after the Dell was off.
     None when nothing was due."""
     moment = now or datetime.now(UTC)
     pref = await _pref(session, user_id, STATE)
-    state: dict[str, Any] = dict(pref.value) if pref is not None and isinstance(pref.value, dict) else {}
+    state: dict[str, Any] = (
+        dict(pref.value) if pref is not None and isinstance(pref.value, dict) else {}
+    )
     ratings_at, titles_at = _when(state.get("ratings_at")), _when(state.get("titles_at"))
     want_titles = titles_at is None or moment - titles_at >= TITLES_EVERY
     if not want_titles and ratings_at is not None and moment - ratings_at < RATINGS_EVERY:
@@ -199,7 +233,11 @@ async def refresh(
     added, changed = await store(session, user_id, titles, rated)
     # Titles the judge gave up on get another go each week: a busy card says nothing about them.
     await session.execute(
-        update(FilmTitle).where(FilmTitle.user_id == user_id, FilmTitle.judged_at.is_(None), FilmTitle.judge_tries > 0).values(judge_tries=0)
+        update(FilmTitle)
+        .where(
+            FilmTitle.user_id == user_id, FilmTitle.judged_at.is_(None), FilmTitle.judge_tries > 0
+        )
+        .values(judge_tries=0)
     )
     state["ratings_at"] = moment.isoformat()
     if want_titles:
@@ -212,17 +250,29 @@ async def refresh(
 
 async def counts(session: AsyncSession, user_id: str) -> dict[str, Any]:
     """How far the search has got, for the phone's sheet and the report."""
-    base = (FilmTitle.user_id == user_id, FilmTitle.rating >= MIN_RATING, FilmTitle.votes >= MIN_VOTES, FilmTitle.year >= YEAR_FROM)
-    pool = (await session.execute(select(func.count()).select_from(FilmTitle).where(*base))).scalar_one()
+    base = (
+        FilmTitle.user_id == user_id,
+        FilmTitle.rating >= MIN_RATING,
+        FilmTitle.votes >= MIN_VOTES,
+        FilmTitle.year >= YEAR_FROM,
+    )
+    pool = (
+        await session.execute(select(func.count()).select_from(FilmTitle).where(*base))
+    ).scalar_one()
     judged = (
-        await session.execute(select(func.count()).select_from(FilmTitle).where(*base, FilmTitle.judged_at.is_not(None)))
+        await session.execute(
+            select(func.count())
+            .select_from(FilmTitle)
+            .where(*base, FilmTitle.judged_at.is_not(None))
+        )
     ).scalar_one()
     pref = await _pref(session, user_id, STATE)
     state = pref.value if pref is not None and isinstance(pref.value, dict) else {}
     return {"pool": pool, "judged": judged, "ratings_at": state.get("ratings_at")}
 
 
-# --- his list ---------------------------------------------------------------------------------------------------------
+# --- his list
+# ------------------------------------------------------------------------------------------------
 
 
 @dataclass
@@ -244,7 +294,8 @@ class Row:
 
 @dataclass
 class Match:
-    """One line of his list. [status]: pass, below (the bar refused it), ask (which one he means is his to say), unknown,
+    """One line of his list. [status]: pass, below (the bar refused it), ask (which one he means is
+    his to say), unknown,
     or taste (a word like "Romcoms", read as what he likes)."""
 
     text: str
@@ -261,7 +312,9 @@ def split_year(text: str) -> tuple[str, int | None]:
 
 
 class Index:
-    """His list's words against the catalog: exact names, then "Name: …" sequels, then near spellings."""
+    """His list's words against the catalog: exact names, then "Name: …" sequels, then near
+    spellings.
+    """
 
     def __init__(self, rows: list[Row]) -> None:
         self.by_norm: dict[str, list[Row]] = {}
@@ -272,7 +325,9 @@ class Index:
         self.keys = list(self.by_norm)
 
     def near(self, key: str) -> list[tuple[float, Row]]:
-        """Near spellings ("takopi originals sin"), the likeliest first: same first letter, about the same length."""
+        """Near spellings ("takopi originals sin"), the likeliest first: same first letter, about
+        the same length.
+        """
         close = [k for k in self.keys if k[:1] == key[:1] and abs(len(k) - len(key)) <= 3]
         out: list[tuple[float, Row]] = []
         for k in difflib.get_close_matches(key, close, n=4, cutoff=0.82):
@@ -292,7 +347,8 @@ class Index:
         low = name.lower() + ":"
         sequels = [r for r in self.rows if r.title.lower().startswith(low)] if len(key) >= 4 else []
         if year is not None:
-            # He gave the year: that year's or nothing, never another film's rating ("Green lantern:2026" is not 2011's).
+            # He gave the year: that year's or nothing, never another film's rating ("Green
+            # lantern:2026" is not 2011's).
             dated = [r for r in exact + sequels if r.year == year]
             return self._one(text, done, dated, key) if dated else Match(text, done, "unknown")
         if exact and max(r.votes for r in exact) >= MIN_VOTES:
@@ -313,29 +369,42 @@ class Index:
         # One word that many titles hold ("chronicles"): the best known of them, to ask about.
         word = name.lower()
         if len(word) >= 5:
-            holding = sorted((r for r in self.rows if word in r.title.lower()), key=lambda r: -r.votes)[:4]
+            holding = sorted(
+                (r for r in self.rows if word in r.title.lower()), key=lambda r: -r.votes
+            )[:4]
             if holding:
                 return Match(text, done, "ask", choices=holding)
         return Match(text, done, "unknown")
 
     def _one(self, text: str, done: bool, rows: list[Row], key: str = "") -> Match:
-        """The best known title of this very name (a sequel only if he named none), unless the bar would turn on which one he
+        """The best known title of this very name (a sequel only if he named none), unless the bar
+        would turn on which one he
         means."""
-        rows = sorted({r.imdb_id: r for r in rows}.values(), key=lambda r: (r.norm != key, -r.votes))
+        rows = sorted(
+            {r.imdb_id: r for r in rows}.values(), key=lambda r: (r.norm != key, -r.votes)
+        )
         top = rows[0]
         if passes(top.rating):
             return Match(text, done, "pass", top)
         good = [r for r in rows if passes(r.rating)]
         rival = next((r for r in good if r.votes >= KNOWN_VOTES), None)
         if rival is not None:
-            return Match(text, done, "ask", choices=[top, rival, *[r for r in good if r is not rival]][:4])
+            return Match(
+                text, done, "ask", choices=[top, rival, *[r for r in good if r is not rival]][:4]
+            )
         return Match(text, done, "below", top)
 
 
 async def index(session: AsyncSession, user_id: str) -> Index:
     got = await session.execute(
-        select(FilmTitle.imdb_id, FilmTitle.kind, FilmTitle.title, FilmTitle.norm, FilmTitle.year, FilmTitle.rating, FilmTitle.votes).where(
-            FilmTitle.user_id == user_id
-        )
+        select(
+            FilmTitle.imdb_id,
+            FilmTitle.kind,
+            FilmTitle.title,
+            FilmTitle.norm,
+            FilmTitle.year,
+            FilmTitle.rating,
+            FilmTitle.votes,
+        ).where(FilmTitle.user_id == user_id)
     )
     return Index([Row(*r) for r in got.all()])

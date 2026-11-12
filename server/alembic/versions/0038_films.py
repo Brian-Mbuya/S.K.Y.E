@@ -1,10 +1,12 @@
-"""film_titles, film_feedback: films and series from IMDb's data, the P4's reading, his verdicts (2026-11-04)
+"""film_titles, film_feedback: films and series from IMDb's data, the P4's reading, his verdicts
+(2026-11-04)
 
 Revision ID: 0038_films
 Revises: 0037_term_knowledge
 Create Date: 2026-11-04
 
-Brian: "each week it searches for interesting movies, prepares them then … sorts them to how i might like them".
+Brian: "each week it searches for interesting movies, prepares them then … sorts them to how i might
+like them".
 """
 
 from __future__ import annotations
