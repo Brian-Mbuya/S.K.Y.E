@@ -76,6 +76,24 @@ class RoutineInterventionTest {
     }
 
     @Test
+    fun `at the gym and not yet ticking, nothing nags and nothing is missed`() {
+        // 10 Nov: "gym due" at 18:00 and 18:13 while he was there from 17:53, then MISSED at 18:17.
+        val due = InterventionEngine.forRoutine(gym(), "GYM", at(10, 40), started = false)!!
+        assertEquals("AT_GYM", due.status)
+        assertEquals(Urgency.NONE, due.urgency)
+        assertFalse(due.speaks)
+        val after = InterventionEngine.forRoutine(gym(), "GYM", at(11, 30), started = false)!!
+        assertEquals("AT_GYM", after.status)
+    }
+
+    @Test
+    fun `an unstarted gym presses, but is not urgent like a class`() {
+        // URGENT skipped "never lands": the 06:00 gym was pushed nine times on 5 Nov after 0 of 44 had landed.
+        val iv = InterventionEngine.forRoutine(gym(), "HOME", at(10, 40), started = false)!!
+        assertEquals(Urgency.HIGH, iv.urgency)
+    }
+
+    @Test
     fun `only the gym block nudges`() {
         val supper = RoutineItem(key = "supper", title = "Supper", start = at(10, 10), end = at(10, 40), place = null)
         assertNull(InterventionEngine.forRoutine(supper, "HOME", at(10, 15), started = false))
