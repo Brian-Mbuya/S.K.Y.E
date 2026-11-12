@@ -106,7 +106,9 @@ class JarvisNotificationListener : NotificationListenerService() {
             } else {
                 return@launch
             }
-            SensorWorker.enqueue(app)
+            // Money moved is looked at now. A chat line that changed something has already asked for its own run
+            // (MessageIntake); the rest can share one run in a few minutes (2026-11-12, battery).
+            if (money != null) SensorWorker.enqueue(app) else SensorWorker.enqueueSoon(app, app.container.ticks.value)
         }
     }
 

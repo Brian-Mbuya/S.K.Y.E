@@ -85,7 +85,9 @@ class MotionReceiver : BroadcastReceiver() {
         goAsyncBounded("jarvis.motion") {
             app.container.sensors.setMotion(label, System.currentTimeMillis())
             // Started or stopped moving: a moment to look (2026-11-04), so a place changes when he does.
-            SensorWorker.enqueue(app)
+            // Shared with whatever else asks in the next few minutes (2026-11-12): walking and standing flap, and a
+            // place that changes has its own fence.
+            SensorWorker.enqueueSoon(app, app.container.ticks.value)
         }
     }
 }

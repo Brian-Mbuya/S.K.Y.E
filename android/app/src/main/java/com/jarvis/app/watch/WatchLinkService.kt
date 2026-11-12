@@ -51,7 +51,11 @@ class WatchLinkService : Service() {
         object : android.content.BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 val last = runCatching { com.jarvis.app.sensors.Sensors.lastLocation(context) }.getOrNull()
-                if (last == null || System.currentTimeMillis() - last.atMillis > 2 * 60_000L) com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
+                if (last == null || System.currentTimeMillis() - last.atMillis > 2 * 60_000L) {
+                    // Soon, not now (2026-11-12): he unlocks the phone dozens of times a day, and HOME asks for its own run when he opens it.
+                    val app = context.applicationContext
+                    com.jarvis.app.sensors.SensorWorker.enqueueSoon(app, (app as? com.jarvis.app.JarvisApp)?.container?.ticks?.value ?: 0L)
+                }
             }
         }
 
