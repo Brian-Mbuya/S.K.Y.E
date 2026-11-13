@@ -56,6 +56,10 @@ object CourseworkBook {
     /** A dated assessment this far gone still shows while its work is open: "was due Mon". */
     private const val OVERDUE_DAYS = 3L
 
+    /** Something sat in a room or a call at a set hour, and how long after that hour it is taken as over. */
+    private val SITTING = Regex("cat|test|quiz|exam")
+    private const val SAT_AFTER_HOURS = 3L
+
     /** Whether a task is coursework: a unit, then the kind of work ("COSC 434 — group work"). */
     fun isCoursework(title: String): Boolean = parse(title) != null
 
@@ -71,7 +75,7 @@ object CourseworkBook {
      * the same work (same unit; the same CAT number when either says one), and every dated
      * assessment ahead that no task stands for. Due first, soonest first; then the undated.
      */
-    fun open(tasks: List<CachedTask>, allDeadlines: List<CachedAssessment>, today: LocalDate): List<Coursework> {
+    fun open(tasks: List<CachedTask>, allDeadlines: List<CachedAssessment>, today: LocalDate, now: LocalDateTime? = null): List<Coursework> {
         val deadlines = oneEach(allDeadlines, today)
         val dated =
             deadlines.mapNotNull { d ->
@@ -111,6 +115,9 @@ object CourseworkBook {
         val fromAssessments =
             dated
                 .filter { (d, due) -> d.id !in used && !due.toLocalDate().isBefore(today) }
+                // A CAT sat at a set hour is over once that hour is well past (2026-11-13: the 07:30 and 10:15 CATs stood
+                // "due today" all afternoon, waiting for a tick). An assignment with an hour stays until he ticks it.
+                .filterNot { (d, due) -> now != null && d.dueTime != null && SITTING.containsMatchIn(d.kind.lowercase(Locale.ROOT)) && due.plusHours(SAT_AFTER_HOURS).isBefore(now) }
                 .map { (d, due) ->
                     Coursework(
                         unit = d.courseCode,

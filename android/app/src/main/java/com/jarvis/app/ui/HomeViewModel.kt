@@ -783,7 +783,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 battery = ctx.battery,
                 // Telemetry shows a pulse only while it still describes him (≤20 min old).
                 watchHr = ctx.freshHeartRate,
-                nextUp = hero(ctx, commitments),
+                nextUp = hero(ctx, commitments.filterNot { it.kind == Commitment.Kind.DEADLINE && it.start.toLocalTime() == java.time.LocalTime.of(23, 59) }),
                 alerts = buildAlerts(ctx),
                 newPlace = candidate?.let { NewPlace(it.ssid, (it.lastSeenAt - it.firstSeenAt) / 60_000L, it.lat != null) },
                 today = withStatus(withSources(todayRows(ctx, commitments)), statuses),
@@ -947,6 +947,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     cls != null && cls.state in setOf(ClassState.UPCOMING, ClassState.PREPARE, ClassState.LEAVE_NOW) -> "leave by ${cls.leaveAt.format(DateTimeFormatter.ofPattern("HH:mm"))}"
                     cls != null && cls.state == ClassState.RUNNING_LATE -> "running late"
                     cls != null && cls.state == ClassState.TRAVELLING -> "on the way"
+                    c.kind == Commitment.Kind.REMINDER && c.key?.startsWith("task:") == true -> "task"
                     c.kind == Commitment.Kind.REMINDER -> "reminder"
                     c.kind == Commitment.Kind.DEADLINE -> "due"
                     else -> ""
@@ -958,7 +959,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             live = c.isLive(now),
             exercises = lines,
             progress = if (gym) GymSession.progress(ctx.workout!!, ctx.gymTicks) else "",
-            reminderId = if (c.kind == Commitment.Kind.REMINDER) c.key else null,
+            // A timed task standing in the day ([TaskTimes]) is still a task: its tick and its sheet are the task's.
+            reminderId = if (c.kind == Commitment.Kind.REMINDER && c.key?.startsWith("task:") != true) c.key else null,
+            taskId = c.key?.takeIf { c.kind == Commitment.Kind.REMINDER && it.startsWith("task:") }?.removePrefix("task:"),
             classId = if (c.kind == Commitment.Kind.CLASS) "class:${c.title}:${local.toLocalDate()}" else null,
             classUnit = if (c.kind == Commitment.Kind.CLASS) c.title else null,
             classDate = if (c.kind == Commitment.Kind.CLASS) local.toLocalDate().toString() else null,
@@ -1122,7 +1125,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
 
     private fun todayRows(ctx: JarvisContext, commitments: List<Commitment>): List<Row> {
-        val day = Headlines.today(commitments, ctx.now)
+        // A deadline with no hour is due that day, not an appointment at 23:59 (2026-11-13, "some stupid cat at midnight"):
+        // it is on TASKS with its day; only a deadline with a real time stands on the timeline.
+        val day = Headlines.today(commitments, ctx.now).filterNot { it.kind == Commitment.Kind.DEADLINE && it.start.toLocalTime() == java.time.LocalTime.of(23, 59) }
         val clashes = Headlines.clashes(day)
         val rows = day.map { c -> row(ctx, c, today = true).let { r -> clashes[c]?.let { r.copy(meta = listOf(r.meta, "clashes with $it").filter { m -> m.isNotBlank() }.joinToString(" · "), pill = "clash") } ?: r } }.toMutableList()
         // An event read off a group and not yet added: "maybe", on the day it is.

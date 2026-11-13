@@ -216,7 +216,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         // One card per event, however many names and groups it came under (2026-10-01: seven cards for two talks).
         val proposed = Consequence.oneCardPerEvent(runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList()).filter { it.date >= today.toString() })
         val words = runCatching { db.scheduleChangeDao().from(today.toString()) }.getOrDefault(emptyList())
-        val coursework = runCatching { CourseworkBook.open(tasks, deadlines, today) }.getOrDefault(emptyList())
+        val coursework = runCatching { CourseworkBook.open(tasks, deadlines, today, now.toLocalDateTime()) }.getOrDefault(emptyList())
         // No fixed timetable (2026-11-03): a timetable slot is a class only on a day the group announced or changed it.
         val confirmed = runCatching { db.eventDao().ofType(EventType.CLASS_CONFIRMED, nowMs - 7L * 86_400_000L) }.getOrDefault(emptyList()).mapNotNull { it.refId }
         val week = Announced.week(slots, today, Announced.heard(confirmed, changes))
