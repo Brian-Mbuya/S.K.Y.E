@@ -205,7 +205,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val unreadable = mutableListOf<String>()
         fun <T> need(name: String, r: DataRead<List<T>>): List<T> = r.also { if (it is DataRead.Unavailable) unreadable += name }.rows()
         val slots = need("classes", DataRead.of { db.academicDao().slots() })
-        val deadlines = need("deadlines", DataRead.of { db.academicDao().assessments() })
+        // Less the ones he ticked off (2026-11-13): gone from TASKS, TODAY and the day together.
+        val deadlines = CourseworkDone.open(need("deadlines", DataRead.of { db.academicDao().assessments() }), CourseworkDone.keys(appContext))
         val reminders = need("reminders", DataRead.of { db.reminderDao().upcoming(nowMs) }).distinctBy { it.title to it.fireAt }
         // A task he skipped with a reason stays skipped even after the Dell's list comes back.
         val skippedTasks = runCatching { db.eventDao().ofType(EventType.TASK_SKIPPED, nowMs - 7L * 86_400_000L) }.getOrDefault(emptyList()).mapNotNull { it.refId }.toSet()
