@@ -759,7 +759,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     private suspend fun render(ctx: JarvisContext) {
         val now = ctx.now
-        val commitments = Headlines.upcoming(ctx)
+        // His timed tasks stand in the day with everything else (2026-11-13): the timeline, the ring and NEXT read this.
+        val timedTasks =
+            runCatching { TaskTimes.commitments(ctx.tasks, com.jarvis.app.brain.CheckIns.dueTasks(container.appContext), now) { com.jarvis.app.brain.CourseworkBook.isCoursework(it) } }.getOrDefault(emptyList())
+        val commitments = (Headlines.upcoming(ctx) + timedTasks).sortedBy { it.start }
         val insight = if (ctx.money == null) null else runCatching { com.jarvis.app.sensors.MoneyInsights.of(container.database.ledgerDao().since(now.toInstant().toEpochMilli() - com.jarvis.app.sensors.MoneyInsights.LOOKBACK_DAYS * 86_400_000L), now, ctx.budgets) }.getOrNull()
         // One status per thing on TODAY and tomorrow, from the resolver WEEK and every surface read (step 4, spec §5).
         val statuses = runCatching { com.jarvis.app.ui.Resolve.range(ctx, now.toLocalDate(), now.toLocalDate().plusDays(1), eventsToday).associateBy { it.id } }.getOrDefault(emptyMap())
@@ -1851,6 +1854,29 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 val nowMs = System.currentTimeMillis()
                 runCatching { container.database.errandDao().done(id.removePrefix("errand:"), nowMs) }
                 EventLog.record(container.database, EventType.TASK_COMPLETED, id, mapOf("place" to ctx?.place), outcome = "completed", at = nowMs)
+                readAndRender(ZonedDateTime.now())
+            }
+            return
+        }
+        // A CAT or assignment with no task behind it (2026-11-13: its tick did nothing and the card came back). Done is
+        // kept by the work itself, every filing of it at once, and what was set to ring for it is taken down.
+        if (id.startsWith("coursework:")) {
+            _state.value = _state.value.copy(coursework = _state.value.coursework.filterNot { it.id == id }, toast = "Done.")
+            viewModelScope.launch {
+                val all = runCatching { container.database.academicDao().assessments() }.getOrDefault(emptyList())
+                val ticked = all.firstOrNull { it.id == id.removePrefix("coursework:") }
+                if (ticked != null) {
+                    val key = com.jarvis.app.brain.CourseworkDone.key(ticked)
+                    val same = all.filter { com.jarvis.app.brain.CourseworkDone.key(it) == key }
+                    com.jarvis.app.brain.CourseworkDone.mark(container.appContext, ticked)
+                    val title = ticked.title?.trim().orEmpty()
+                    val ringing = runCatching { container.database.reminderDao().upcoming(System.currentTimeMillis()) }.getOrDefault(emptyList())
+                    for (r in ringing.filter { r -> (title.isNotEmpty() && r.title.startsWith(title)) || same.any { r.id.startsWith("deadline:${it.id}") } }) {
+                        runCatching { LocalReminders.remove(container, container.appContext, r) }
+                    }
+                    EventLog.record(container.database, EventType.TASK_COMPLETED, id, mapOf("what" to "coursework", "unit" to ticked.courseCode, "filings" to same.size), outcome = "completed")
+                    drainOutbox()
+                }
                 readAndRender(ZonedDateTime.now())
             }
             return
