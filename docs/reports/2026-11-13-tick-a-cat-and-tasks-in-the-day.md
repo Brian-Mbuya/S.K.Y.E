@@ -42,4 +42,8 @@ Written for ChatGPT's review. Branch `integration-2026-11-12`. From Brian's mess
 
 ## Results
 
-Filled in after CI and the install.
+- CI run 43433178360 at 9915f3b: ✅ server and android green.
+- Release **0.2.local.636** (code 1508483) built from the clean commit 9915f3b and signed. An earlier 634 APK was
+  discarded: it was built while files were still being edited.
+- **Not installed:** the phone was off USB when the build finished. It still runs 633. Nothing here has been seen
+  on the phone.
