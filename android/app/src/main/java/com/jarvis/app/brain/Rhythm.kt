@@ -104,12 +104,24 @@ object RhythmAnalytics {
     ): LocalTime? {
         val since = now.toInstant().toEpochMilli() - LOOKBACK_DAYS * 86_400_000L
         val cutoff = now.toLocalDate().minusDays(LOOKBACK_DAYS)
-        val watch = watchSleep.filter { !it.date.isBefore(cutoff) && it.date.isBefore(now.toLocalDate()) }.associate { it.date to it.wake }
+        val watch = trusted(watchSleep).filter { !it.date.isBefore(cutoff) && it.date.isBefore(now.toLocalDate()) }.associate { it.date to it.wake }
         val phone = wakePerDay(screen.filter { it.first >= since }, now.zone).filterKeys { it.isBefore(now.toLocalDate()) }
         val freeMornings = merge(watch.filterKeys(free), phone.filterKeys(free))
         val times = if (freeMornings.times.size >= MIN_SAMPLES) freeMornings.times else merge(watch, phone).times
         return medianWake(times)?.let { round5(it) }
     }
+
+    /** A watch night shorter than this is a nap or a broken reading, never the night. */
+    const val WATCH_NIGHT_MIN_MINUTES = 180
+
+    /**
+     * The watch nights worth believing (2026-11-13). The watch was "the better witness" and won every night it had, but
+     * what it had on his phone were stale copies: the same 22:10 to 00:58 filed under three dates, 83 minutes long. Those
+     * put his "usual wake" at 04:55 while his phone showed him getting up between 07:45 and 11:17, and bedtime 21:30,
+     * breakfast 05:45 and a 06:00 gym all followed from it. Every one of those copies was under three hours (83 and
+     * 169 minutes). A night that short is not evidence of when he gets up; the phone's own reading stands for that date.
+     */
+    fun trusted(watchSleep: List<SleepNight>): List<SleepNight> = watchSleep.filter { it.minutes >= WATCH_NIGHT_MIN_MINUTES }
 
     private fun minuteToTime(m: Int): LocalTime = LocalTime.of((m / 60) % 24, m % 60)
 
@@ -139,7 +151,7 @@ object RhythmAnalytics {
         val zone = now.zone
         val since = now.toInstant().toEpochMilli() - LOOKBACK_DAYS * 86_400_000L
         val cutoff = now.toLocalDate().minusDays(LOOKBACK_DAYS)
-        val nights = watchSleep.filter { !it.date.isBefore(cutoff) }
+        val nights = trusted(watchSleep).filter { !it.date.isBefore(cutoff) }
         val recent = screen.filter { it.first >= since }
         val out = mutableListOf<Proposal>()
 

@@ -128,7 +128,8 @@ internal fun HudToday(state: HomeUiState, actions: HomeActions) {
     // What he has to do: tasks and the coursework he is carrying.
     val todo = state.today.filter { it.at == null && !it.fixed } + state.coursework
     if (todo.isNotEmpty()) {
-        HudLabel("TO DO · ${todo.size}", modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+        // "Tasks", each one saying what it is (2026-11-13, Brian: "strip the to do stuff … these are reminders, events and tasks").
+        HudLabel("TASKS · ${todo.size}", modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
         todo.forEachIndexed { i, row ->
             // Coursework with a worked-out day keeps its Confirm / Change row; everything else is a card.
             if (row.inferred != null) {
@@ -148,7 +149,7 @@ internal fun HudToday(state: HomeUiState, actions: HomeActions) {
                     onTomorrow = if (real) ({ actions.later(row) }) else null,
                     onSkip = if (real) ({ actions.skip(row) }) else null,
                 ),
-                tag = if (row.coursework) KIND.find(row.title)?.value?.uppercase().orEmpty() else "",
+                tag = if (row.coursework) KIND.find(row.title)?.value?.uppercase().orEmpty() else TaskKinds.tag(row.title, row.meta),
                 where = row.where,
             )
         }
