@@ -54,4 +54,25 @@ class WatchNightTrustTest {
     fun `under three hours is not a night`() {
         assertEquals(emptyList<SleepNight>(), RhythmAnalytics.trusted(staleWatch))
     }
+
+    @Test
+    fun `awake at four, his screen is lit - the nights from his touches say when he really got up`() {
+        // What build 633 showed: watch set aside, and still "usual wake 05:15", because the screen was first lit after
+        // 04:00 at about five on the nights he was still up.
+        val litAtFive = screen(List(7) { LocalTime.of(5, 0).plusMinutes(it * 5L) })
+        assertEquals(LocalTime.of(5, 15), RhythmAnalytics.usualWake(litAtFive, now, RhythmAnalytics.trusted(staleWatch)))
+        val wakes = listOf(LocalTime.of(6, 5), LocalTime.of(7, 43), LocalTime.of(10, 5), LocalTime.of(9, 16), LocalTime.of(11, 17), LocalTime.of(7, 45), LocalTime.of(9, 34))
+        val phoneNights = wakes.mapIndexed { i, wake -> SleepNight(now.toLocalDate().minusDays(i + 1L), LocalTime.of(2, 0), wake, 300) }
+        val witnessed = RhythmAnalytics.witnessed(staleWatch, phoneNights)
+        assertEquals(7, witnessed.size)
+        assertEquals(LocalTime.of(9, 15), RhythmAnalytics.usualWake(litAtFive, now, witnessed))
+    }
+
+    @Test
+    fun `a believable watch night still wins its date over the phone's`() {
+        val day = now.toLocalDate().minusDays(1)
+        val watch = listOf(SleepNight(day, LocalTime.of(0, 30), LocalTime.of(8, 0), 450))
+        val phone = listOf(SleepNight(day, LocalTime.of(1, 0), LocalTime.of(9, 0), 480))
+        assertEquals(LocalTime.of(8, 0), RhythmAnalytics.witnessed(watch, phone).single().wake)
+    }
 }

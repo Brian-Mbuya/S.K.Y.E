@@ -123,6 +123,18 @@ object RhythmAnalytics {
      */
     fun trusted(watchSleep: List<SleepNight>): List<SleepNight> = watchSleep.filter { it.minutes >= WATCH_NIGHT_MIN_MINUTES }
 
+    /**
+     * One night per date from what was actually witnessed: a believable watch night, else the night read from his
+     * touches on the phone. The first version of [trusted] alone changed nothing on his phone (build 633 still said
+     * 05:15): with the watch set aside, the fallback was "the screen first lit after 04:00", and on the nights he is
+     * awake at 04:00 that is not a morning. The phone's own nights already had it right.
+     */
+    fun witnessed(watchSleep: List<SleepNight>, phoneNights: List<SleepNight>): List<SleepNight> {
+        val watch = trusted(watchSleep).associateBy { it.date }
+        val phone = trusted(phoneNights).associateBy { it.date }
+        return (phone + watch).values.sortedBy { it.date }
+    }
+
     private fun minuteToTime(m: Int): LocalTime = LocalTime.of((m / 60) % 24, m % 60)
 
     private fun round5(t: LocalTime): LocalTime {

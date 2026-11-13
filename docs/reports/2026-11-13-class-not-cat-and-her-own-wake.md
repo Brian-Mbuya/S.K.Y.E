@@ -68,3 +68,22 @@ mostly off; a full day is still owed.
 - Release **0.2.local.633** (code 1508438) built from ccbd7ce and signed.
 - **Not installed:** the phone was off USB when the build finished. It still runs 631. Nothing in this report has
   been seen on the phone yet.
+
+## Correction, same day: the wake fix did not work on the phone, and why
+
+633 was installed at 15:56. Her dump still read **`usual wake 05:15`, bed 21:30**. The watch-night rule was real
+but was not the cause.
+
+With the watch set aside, `usualWake` falls back to `wakePerDay`: "the screen first lit at or after 04:00". On the
+nights he is still up at 04:00 his screen is lit, so that proxy reads about five. Meanwhile the nights she already
+keeps from his touches (`BodyLog` "phone") had it right on the same dump: up at 09:16, 10:05, 07:43, 06:05.
+
+**Fix:** `RhythmAnalytics.witnessed` gives one night per date, a believable watch night first, else the phone's
+night, and `ContextEngine` passes that to `usualWake`. The screen proxy is now only the last resort for a date with
+neither. Test added that reproduces 633's 05:15 and expects 09:15 from the witnessed nights.
+
+Brian also answered: **COSC 472 Friday 10:15 was a real online CAT.** She read that one correctly. Only the COSC
+451 row was a misread.
+
+Lesson for me: I reported a root cause from reading code and one dump, and built on it without reproducing it.
+The phone disproved it in one read.

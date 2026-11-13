@@ -356,7 +356,11 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val alarms = RoutinePlanner.wakeAlarms(com.reminders, now.zone)
         val usualHabit =
             runCatching {
-                RhythmAnalytics.usualWake(screenOnReadings(inputs.screen), now, inputs.watchNights) { d -> com.slots.none { it.weekday == d.dayOfWeek.value - 1 } }
+                // The nights she already keeps from his touches (BodyLog "phone": 23:43–09:16, 04:26–10:05) are the witness,
+                // ahead of "the screen first lit after 04:00" (2026-11-13: his screen is lit at 04:00 on the nights he is
+                // still up, so that proxy said he gets up at 05:15).
+                val phoneNights = runCatching { BodyLog.nights(appContext, "phone") }.getOrDefault(emptyList())
+                RhythmAnalytics.usualWake(screenOnReadings(inputs.screen), now, RhythmAnalytics.witnessed(inputs.watchNights, phoneNights)) { d -> com.slots.none { it.weekday == d.dayOfWeek.value - 1 } }
             }.getOrNull()
         // Still up past bedtime: a free morning moves to give him his hours (2026-10-08). A class or his alarm still wins.
         val awake = upNow(sig, nowMs)
