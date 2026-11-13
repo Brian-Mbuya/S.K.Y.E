@@ -57,7 +57,7 @@ object Coach {
             else -> null
         }
 
-    fun tips(i: Inputs): List<String> = listOfNotNull(sleep(i), gym(i), carried(i), social(i), steps(i), meals(i)).take(MAX)
+    fun tips(i: Inputs): List<String> = listOfNotNull(sleep(i), gym(i), social(i), steps(i), meals(i)).take(MAX)
 
     /**
      * Still up in the small hours (2026-11-03, Brian: "like its 5 and i have breakfast at 9, without any sleep"): when to
@@ -108,7 +108,11 @@ object Coach {
         return "No gym $lastSaid ($missed gym days missed): " + (block?.let { "go today at ${it.start.format(CLOCK)}." } ?: "fit in an hour today.")
     }
 
-    /** Work still open from before today: finish it first. */
+    /**
+     * Work still open from before today. No longer a tip (2026-11-13, Brian on "GameDay (since Sat), See Maria (since
+     * Sun)": "who cares about those stuff"): an old task is not news, and saying it daily is a nag. Kept for the day a
+     * task has a real deadline to be late for.
+     */
     private fun carried(i: Inputs): String? {
         val today = i.now.toLocalDate()
         val old = i.carried.filter { it.second.isBefore(today) }.sortedBy { it.second }
@@ -141,7 +145,7 @@ object Coach {
         val breakfast = i.today.firstOrNull { it.key == "breakfast" }?.start?.toLocalTime()
         val supper = i.today.firstOrNull { it.key == "supper" }?.start?.toLocalTime()
         if (breakfast == null && supper == null) return null
-        val at = listOfNotNull(breakfast?.takeIf { it.isAfter(i.now.toLocalTime()) }?.let { "breakfast at ${it.format(CLOCK)}" }, supper?.let { "supper at ${it.format(CLOCK)}" })
+        val at = listOfNotNull(breakfast?.takeIf { it.isAfter(i.now.toLocalTime()) }?.let { "breakfast at ${it.format(CLOCK)}" }, supper?.takeIf { it.isAfter(i.now.toLocalTime()) }?.let { "supper at ${it.format(CLOCK)}" })
         if (at.isEmpty()) return null
         return "Eat properly: ${at.joinToString(" and ")}, a real meal, not snacks."
     }

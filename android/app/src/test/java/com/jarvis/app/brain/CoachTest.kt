@@ -38,8 +38,9 @@ class CoachTest {
         assertEquals(tips.toString(), Coach.MAX, tips.size)
         assertTrue(tips[0], tips[0].startsWith("Sleep earlier") && tips[0].contains("03:47") && tips[0].contains("4h31") && tips[0].contains("21:30") && tips[0].contains("23:00"))
         assertTrue(tips[1], tips[1].startsWith("No gym since Tuesday") && tips[1].contains("17:00"))
-        assertTrue(tips[2], tips[2].contains("Edit video for publicity (since Mon)"))
-        assertTrue(tips[3], tips[3].contains("2,140 steps"))
+        // An old task is not a tip any more (2026-11-13: "who cares about those stuff").
+        assertTrue(tips.toString(), tips.none { it.contains("carried over") })
+        assertTrue(tips.toString(), tips.any { it.contains("2,140 steps") })
     }
 
     @Test

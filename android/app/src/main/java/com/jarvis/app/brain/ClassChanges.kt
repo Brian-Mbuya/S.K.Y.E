@@ -117,6 +117,16 @@ object ClassChanges {
     private val EXTRA = Regex("""\b(make[- ]?up|extra (?:class|lecture|session)|additional (?:class|lecture)|double (?:class|lecture)|recovery (?:class|lecture))\b""")
     private val ASSESS = Regex("""\b(cat\s?\d?|test|quiz|exam|assignment)\b""")
 
+    /**
+     * An invitation to an online meeting (2026-11-13): the class group forwarded the university conference's invite for
+     * COSC 451, Friday 07:30. It was filed as "COSC 451 CAT/test Friday 07:30": a CAT on his list and no class on his
+     * day. An invite is the class, held online, at the time it gives; only a word that can mean nothing else (CAT, quiz,
+     * exam) makes it an assessment.
+     */
+    private val INVITE = Regex("""\b(join (?:the )?meeting|you are invited|web conferenc\w*|meeting name|meeting id|zoom meeting|teams meeting|use this link|join (?:via|using|with) (?:the |this )?link)\b|meet\.google""")
+    private val LINK_CUE = Regex("""\b(?:use|using|via|with|on|through) (?:this|the|that|the same) link\b""")
+    private val ASSESS_SURE = Regex("""\b(cat\s?\d?|quiz|exam)\b""")
+
     /** "No classes this week", "all lectures are off tomorrow", "hakuna masomo kesho": every class, not one. */
     private val BLANKET =
         Regex(
@@ -201,6 +211,9 @@ object ClassChanges {
         var kind =
             when {
                 EXTRA.containsMatchIn(low) && time != null -> ScheduleChange.Kind.EXTRA
+                // A meeting invite that only says "test" in passing is the class itself, held online (see [INVITE]). A line
+                // with no such word is left to the readers below and to MessageIntel's online-class reading, as before.
+                INVITE.containsMatchIn(low) && ASSESS.containsMatchIn(low) && !ASSESS_SURE.containsMatchIn(low) && time != null -> ScheduleChange.Kind.MOVED
                 ASSESS.containsMatchIn(low) && (time != null || parsed?.date != null) -> ScheduleChange.Kind.ASSESSMENT
                 CANCEL.containsMatchIn(low) && !(MOVE.containsMatchIn(low) && time != null) -> ScheduleChange.Kind.CANCELLED
                 MOVE.containsMatchIn(low) && time != null -> ScheduleChange.Kind.MOVED
@@ -209,6 +222,8 @@ object ClassChanges {
                 // The class rep's bare line — "Cosc 451 tomorrow 7am", "Cosc 428 8am" — is the class at that time
                 // (2026-10-08, missed eight times in a week): a move off the timetable's time, an extra on a day it has none.
                 time != null && unitIn(low, units) != null && bare(low) -> ScheduleChange.Kind.MOVED
+                // "Cosc 451 tomorrow we use this link from 7:30" (2026-11-13): the unit, a time, and the link to join by.
+                time != null && unitIn(low, units) != null && LINK_CUE.containsMatchIn(low) -> ScheduleChange.Kind.MOVED
                 else -> return null
             }
         val date = resolveDate(parsed?.date ?: inferred?.second, unit, slots, today, kind)

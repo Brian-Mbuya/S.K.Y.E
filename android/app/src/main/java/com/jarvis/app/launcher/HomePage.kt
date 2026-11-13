@@ -551,13 +551,8 @@ private fun needEntries(
                 onAction = { id -> if (id == "take") onTake(s) else onSkip(s) },
             )
     }
-    if (state.courseworkLine.isNotBlank()) {
-        out +=
-            com.jarvis.app.ui.NeedEntry(
-                items.of("coursework", com.jarvis.app.ui.NeedsYouItem.Kind.COURSEWORK, state.courseworkLine.lowercase().replaceFirstChar { it.uppercase() }, actions = listOf(com.jarvis.app.ui.NeedAction("open", "Open", primary = true)), source = "COURSEWORK"),
-                onAction = { onJarvis(false) },
-            )
-    }
+    // Not in NEEDS YOU (2026-11-13, Brian: "What does this open even do?"): open coursework is a status, it asks him
+    // nothing, and its one button only opened another page. It stays on the TASKS page, where it can be acted on.
     return out
 }
 
@@ -766,7 +761,7 @@ private fun TodoLine(state: HomeUiState, onOpen: () -> Unit) {
     val todo = state.today.filter { it.at == null && !it.fixed && !(it.origin != null && (it.taskId ?: it.id) !in state.keptTasks) } + state.coursework
     if (todo.isEmpty()) return
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable { onOpen() }, verticalAlignment = Alignment.CenterVertically) {
-        Text("TO DO", style = Hud.label(10.sp, Hud.Orange), modifier = Modifier.width(52.dp))
+        Text("TASKS", style = Hud.label(10.sp, Hud.Orange), modifier = Modifier.width(52.dp))
         Text(todo.first().title, style = Hud.words(14.sp, Hud.Text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Text("  ${todo.size} ›", style = Hud.mono(11.sp, Hud.Faint))
     }
