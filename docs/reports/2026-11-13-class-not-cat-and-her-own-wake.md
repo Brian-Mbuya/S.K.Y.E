@@ -64,4 +64,7 @@ mostly off; a full day is still owed.
 
 ## Results
 
-Filled in after CI and the install.
+- CI run 43426858567 at ccbd7ce: ✅ server and android green.
+- Release **0.2.local.633** (code 1508438) built from ccbd7ce and signed.
+- **Not installed:** the phone was off USB when the build finished. It still runs 631. Nothing in this report has
+  been seen on the phone yet.
