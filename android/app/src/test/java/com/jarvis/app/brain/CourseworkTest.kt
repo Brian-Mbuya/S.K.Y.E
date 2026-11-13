@@ -137,4 +137,19 @@ class CourseworkTest {
             )
         assertEquals(listOf("2026-11-15"), CourseworkBook.oneEach(filed, saturday).map { it.assessmentDate })
     }
+    @Test
+    fun `a CAT sat at a set hour is over three hours later, an assignment is not`() {
+        val friday = LocalDate.of(2026, 11, 13)
+        val filed =
+            listOf(
+                CachedAssessment("a", "COSC 451", "cat", "COSC 451 CAT Friday at 07:30", "2026-11-13", "07:30:00", null),
+                CachedAssessment("b", "COSC 472", "cat", "COSC 472 CAT Friday at 15:00", "2026-11-13", "15:00:00", null),
+                CachedAssessment("c", "COSC 435", "assignment", "COSC 435 report", "2026-11-13", "08:00:00", null),
+                CachedAssessment("d", "COSC 434", "cat", "COSC 434 CAT", "2026-11-13", null, null),
+            )
+        val open = CourseworkBook.open(emptyList(), filed, friday, friday.atTime(16, 0)).map { it.unit }.sorted()
+        assertEquals(listOf("COSC 434", "COSC 435", "COSC 472"), open)
+        // With no clock given, nothing lapses.
+        assertEquals(4, CourseworkBook.open(emptyList(), filed, friday).size)
+    }
 }

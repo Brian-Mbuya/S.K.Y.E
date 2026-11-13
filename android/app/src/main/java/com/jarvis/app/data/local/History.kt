@@ -128,6 +128,10 @@ interface InterventionDao {
 
     @Query("DELETE FROM interventions WHERE updatedAt < :beforeMillis AND outcome IS NOT NULL")
     suspend fun prune(beforeMillis: Long)
+
+    /** Rows never answered and not touched since [beforeMillis] (2026-11-13: 40 of them back to 27 Oct, read on every build). */
+    @Query("DELETE FROM interventions WHERE updatedAt < :beforeMillis AND outcome IS NULL")
+    suspend fun pruneUnanswered(beforeMillis: Long)
 }
 
 @Entity(tableName = "place_candidates")

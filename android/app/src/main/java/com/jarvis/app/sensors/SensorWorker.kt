@@ -710,6 +710,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
         }
         interventionDao.prune(nowMs - 30L * 24 * 60 * 60_000L)
+        // A card left unanswered for a week is not coming back to be answered.
+        runCatching { interventionDao.pruneUnanswered(nowMs - 7L * 24 * 60 * 60_000L) }
         return Spoke(heldAnything, classEntered, classLeftAt)
     }
 
