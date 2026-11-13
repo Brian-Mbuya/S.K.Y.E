@@ -59,4 +59,7 @@ or three new ones. The honest plan is to keep reading the phone after each insta
 
 ## Results
 
-Filled in after CI and the install.
+- CI run 43444636343 at 935be93: ✅ server and android green.
+- Release **0.2.local.638** (code 1508558) built from the clean commit and signed.
+- **Not installed:** the phone was off USB when CI finished. It runs 636. The four fixes in this report have not
+  been seen on the phone.
