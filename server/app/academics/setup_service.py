@@ -12,7 +12,7 @@ and act on.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -777,6 +777,9 @@ class TimetableImportResult:
     courses_created: list[Course]
     unparsed: list[str]
     reader: str
+    # Slots of the file's units that the file no longer has: a revised
+    # timetable replaces the old one instead of piling on top of it.
+    retired: list[TimetableEvent] = field(default_factory=list)
 
 
 async def import_timetable_rows(
@@ -849,12 +852,31 @@ async def import_timetable_rows(
         )
         for slot in slots:
             (existing if slot.id in before else created).append(slot)
+    # A revised timetable (2026-11-05: Monday's COSC 434 kept, Tuesday's
+    # COSC 472 moved to Friday) replaces the old slots of every unit it names;
+    # a unit it does not mention is left exactly as it was.
+    kept = {slot.id for slot in [*created, *existing]}
+    named = {slot.course_id for slot in [*created, *existing]}
+    retired: list[TimetableEvent] = []
+    if named:
+        stale = await session.scalars(
+            select(TimetableEvent).where(
+                TimetableEvent.user_id == user_id,
+                TimetableEvent.course_id.in_(named),
+                TimetableEvent.deleted_at.is_(None),
+            )
+        )
+        for slot in list(stale):
+            if slot.id not in kept:
+                await delete_slot(session, user_id, slot.id, source=source)
+                retired.append(slot)
     return TimetableImportResult(
         created=created,
         existing=existing,
         courses_created=courses_created,
         unparsed=list(unparsed or []),
         reader=reader,
+        retired=retired,
     )
 
 
