@@ -128,30 +128,12 @@ internal fun HudToday(state: HomeUiState, actions: HomeActions) {
     // What he has to do: tasks and the coursework he is carrying.
     val todo = state.today.filter { it.at == null && !it.fixed } + state.coursework
     if (todo.isNotEmpty()) {
-        // "Tasks", each one saying what it is (2026-11-13, Brian: "strip the to do stuff … these are reminders, events and tasks").
+        // One compact list, not a stack of cards (2026-11-15, Brian: "remove those to do checklist stuff, just put
+        // them in one section so that is just one optimized day"). A row is a tick, the words and where it came
+        // from; the checklist, its buttons and everything else live in the sheet a tap opens.
         HudLabel("TASKS · ${todo.size}", modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
         todo.forEachIndexed { i, row ->
-            // Coursework with a worked-out day keeps its Confirm / Change row; everything else is a card.
-            if (row.inferred != null) {
-                TodoRow(row, last = i == todo.lastIndex, onTick = { actions.tick(row.taskId ?: row.id) }, onOpen = { actions.hold(row) }, onConfirm = { d -> actions.confirmDue(row, d) })
-                return@forEachIndexed
-            }
-            val real = row.taskId != null && !row.coursework
-            TaskCard(
-                title = row.title,
-                meta = row.meta.ifBlank { if (row.coursework) "no date yet" else "" },
-                steps = checklistSteps(row.steps),
-                actions = TaskCardActions(
-                    onDone = { actions.tick(row.taskId ?: row.id) },
-                    onOpen = { actions.hold(row) },
-                    onStep = { s -> actions.step(row, s.index) },
-                    onAddStep = if (real) ({ text -> actions.addStep(row, text) }) else null,
-                    onTomorrow = if (real) ({ actions.later(row) }) else null,
-                    onSkip = if (real) ({ actions.skip(row) }) else null,
-                ),
-                tag = if (row.coursework) KIND.find(row.title)?.value?.uppercase().orEmpty() else TaskKinds.tag(row.title, row.meta),
-                where = row.where,
-            )
+            TodoRow(row, last = i == todo.lastIndex, onTick = { actions.tick(row.taskId ?: row.id) }, onOpen = { actions.hold(row) }, onConfirm = { d -> actions.confirmDue(row, d) })
         }
     }
     TodayBriefLine(state.briefToday, actions)
@@ -419,7 +401,9 @@ private fun TodoRow(row: Row, last: Boolean, onTick: () -> Unit, onOpen: () -> U
                     SmallButton("Change", strong = false) { onOpen() }
                 }
             } else {
-                val sub = row.meta.ifBlank { if (row.coursework) "no date yet" else "" }
+                // Its checklist's progress rides the line (2026-11-15): the steps themselves stay in the sheet.
+                val steps = row.steps.takeIf { it.isNotEmpty() }?.let { s -> "${s.count { it.done }}/${s.size} steps" }.orEmpty()
+                val sub = listOf(row.meta.ifBlank { if (row.coursework) "no date yet" else "" }, steps).filter { it.isNotBlank() }.joinToString(" · ")
                 if (sub.isNotBlank()) Text(sub, style = Hud.words(13.sp, Hud.Faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -593,6 +577,26 @@ private fun statusTint(status: String): Color =
 internal fun HudTasks(state: HomeUiState, actions: HomeActions) {
     var week by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     Segmented(listOf("TODAY", "WEEK"), if (week) 1 else 0, Hud.Orange, Modifier.padding(top = 4.dp)) { week = it == 1 }
+    // How the day is going (2026-11-15, Brian: "in tasks section, just put something that shows progress"): what
+    // is done — ticked tasks plus everything timed already past — against what is still ahead, from his own day.
+    if (!week) {
+        val now = ZonedDateTime.now()
+        val timed = state.today.filter { it.at != null && !it.tentative && it.at.toLocalDate() == now.toLocalDate() }
+        val past = timed.count { (it.end ?: it.at)!!.isBefore(now) }
+        val left = (timed.size - past) + state.today.count { it.at == null && !it.fixed } + state.coursework.size
+        val done = state.doneToday + past
+        if (done + left > 0) {
+            val f = done.toFloat() / (done + left)
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                HudLabel("THROUGH THE DAY")
+                Spacer(Modifier.weight(1f))
+                Text("$done DONE · $left LEFT", style = Hud.mono(11.sp, if (left == 0) Hud.Teal else Hud.Muted))
+            }
+            Box(Modifier.fillMaxWidth().padding(top = 6.dp).height(6.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF1E1813))) {
+                if (f > 0f) Box(Modifier.fillMaxWidth(f.coerceIn(0.02f, 1f)).fillMaxHeight().background(if (left == 0) Hud.Teal else Hud.Orange))
+            }
+        }
+    }
     if (week) HudWeek(state, withMoney = false) else HudToday(state, actions)
 }
 
