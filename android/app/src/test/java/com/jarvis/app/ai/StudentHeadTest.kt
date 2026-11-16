@@ -108,4 +108,34 @@ class StudentHeadTest {
         assertTrue(f.isNotEmpty())
         assertTrue(f.values.all { it > 0 })
     }
+
+    @Test
+    fun `the seed trains a head with none of his answers, and his answers outrank it`() {
+        val seed = labels.map { StudentHead.Example("seed:${it.messageId}", it.text, it.group, it.kind) }
+        val head = StudentHead.train(emptyList(), 1, seed)!!
+        assertEquals(seed.size, head.manifest.seeded)
+        assertEquals(0, head.manifest.labels)
+        assertEquals(0, head.manifest.heldOut)
+        assertTrue(head.manifest.seedHeldOut > 0)
+    }
+
+    @Test
+    fun `the head overrides only once proven on seed lines it never saw, and on his answers when he has enough`() {
+        fun m(seedHeld: Int, seedRight: Int, held: Int = 0, right: Int = 0, model: Int = 0) =
+            StudentHead.Manifest("t", 0, held, "f", held, right, model, seeded = 100, seedHeldOut = seedHeld, seedRight = seedRight)
+        assertFalse(StudentHead.mayOverride(m(10, 10)))
+        assertFalse(StudentHead.mayOverride(m(24, 14)))
+        assertTrue(StudentHead.mayOverride(m(24, 21)))
+        // With 30+ answers of his, the seed proof is not enough: it must beat the model on them.
+        assertFalse(StudentHead.mayOverride(m(24, 24, held = 40, right = 30, model = 35)))
+        assertTrue(StudentHead.mayOverride(m(24, 24, held = 40, right = 36, model = 30)))
+    }
+
+    @Test
+    fun `an unproven head never overrides the model`() {
+        val head = StudentHead.train(StudentHead.examples(labels), 1)!!
+        assertFalse(StudentHead.mayOverride(head.manifest))
+        assertNull(StudentHead.overrides(head, "Brian uko wapi sasa?", group = false, modelKind = "fyi"))
+        assertNull(StudentHead.overrides(null, "x", group = true, modelKind = "fyi"))
+    }
 }
