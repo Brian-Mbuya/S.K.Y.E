@@ -158,4 +158,15 @@ class GymCycleTest {
         val block = RoutinePlanner.day(planOnly, wedSlots, wednesday, nairobi, focus = "COSC 451 CAT", busyExtra = busy).first { it.key == "revision" }
         assertTrue("${block.start}–${block.end}", !block.start.toLocalTime().isBefore(LocalTime.of(10, 10)) || !block.end!!.toLocalTime().isAfter(LocalTime.of(9, 0)))
     }
+
+    @Test
+    fun `no split of his - the normal week opens the gym with its exercises, Sunday rest`() {
+        val r = Routine(enabled = true)
+        // 2026-11-16 is a Monday.
+        val mon = java.time.LocalDate.of(2026, 11, 16)
+        assertEquals("Push", RoutinePlanner.workoutOn(r, mon, emptySet(), mon)!!.first.name)
+        assertEquals("Legs + Core", RoutinePlanner.workoutOn(r, mon.plusDays(5), emptySet(), mon)!!.first.name)
+        assertTrue(RoutinePlanner.workoutOn(r, mon, emptySet(), mon)!!.first.exercises.isNotEmpty())
+        assertEquals(null, RoutinePlanner.workoutOn(r, mon.plusDays(6), emptySet(), mon))
+    }
 }
