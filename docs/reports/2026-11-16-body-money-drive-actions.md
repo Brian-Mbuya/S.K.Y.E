@@ -50,7 +50,14 @@ variable, the act (cap, earlier bed, walk not gym) is the option, and it lands o
 Not run here: this container has no Android SDK (dl.google.com is blocked by the proxy). CI (`ci.yml`, every push)
 is the compile and test gate. Not built or installed on the phone: the Dell was offline.
 
+## Gym: the normal week (second commit)
+
+Brian: "just give me the normal gym work out for a week, this is the only thing you load in it". With no split of his,
+`ctx.workout` was null, so a gym session opened with no exercises. `Routine.STANDARD_WEEK` (Push / Pull / Legs + Core
+twice, Sunday rest, 8-12 reps: each muscle twice a week) now fills any day his own split or cycle does not cover, in
+`RoutinePlanner.workoutOn`. His own split or cycle still wins. Test: `RoutineFormTest` (+1).
+
 ## Open
 
-- The gym week plan, steps/pulse acts and a progress view are not in this branch yet.
+- Steps/pulse acts and a progress view are not in this branch yet.
 - Sleep before bed: an "Earlier bed" does not yet move the wake alarm (the alarm stays his).
