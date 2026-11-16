@@ -121,9 +121,15 @@ class InterventionReceiver : BroadcastReceiver() {
                 val today = java.time.LocalDate.now()
                 val life = runCatching { app.container.context.build().life }.getOrNull()
                 if (response == InterventionAction.CAP_TODAY.response) {
-                    life?.dayCapKes?.let { com.jarvis.app.brain.LifeActions.setCap(app, today, it) }
+                    life?.dayCapKes?.let {
+                        com.jarvis.app.brain.LifeActions.setCap(app, today, it)
+                        EventLog.record(db, EventType.SKYE_ACTED, "cap:$today", mapOf("line" to com.jarvis.app.brain.SkyeLog.capped(it), "from" to com.jarvis.app.brain.SkyeLog.FROM_MONEY), outcome = "acted", at = now)
+                    }
                 } else {
-                    life?.bedTonight?.let { com.jarvis.app.brain.LifeActions.setBed(app, today, it) }
+                    life?.bedTonight?.let {
+                        com.jarvis.app.brain.LifeActions.setBed(app, today, it)
+                        EventLog.record(db, EventType.SKYE_ACTED, "bed:$today", mapOf("line" to com.jarvis.app.brain.SkyeLog.bedEarlier(it), "from" to com.jarvis.app.brain.SkyeLog.FROM_BODY), outcome = "acted", at = now)
+                    }
                 }
                 EventLog.record(db, EventType.REC_FEEDBACK, id, mapOf("action" to response, "why" to life?.why.orEmpty().joinToString("; ")), outcome = response, at = now)
                 runCatching { db.interventionDao().respond(id, response, now) }

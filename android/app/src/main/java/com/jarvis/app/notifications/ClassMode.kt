@@ -79,26 +79,35 @@ object ClassMode {
      * phone he silenced stays silenced), back to ring when it ends, and only
      * then if Jarvis switched it and it is still where Jarvis left it.
      */
-    fun apply(context: Context, inClass: Boolean) {
-        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+    fun apply(context: Context, inClass: Boolean): Switched? {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return null
         val p = prefs(context)
         val ours = p.getBoolean("switched", false)
+        var did: Switched? = null
         runCatching {
             if (inClass && enabled(context)) {
                 if (!ours && audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
                     audio.ringerMode = AudioManager.RINGER_MODE_VIBRATE
                     p.edit().putBoolean("switched", true).apply()
+                    did = Switched.TO_VIBRATE
                     Log.i(TAG, "class: phone to vibrate")
                 }
             } else if (ours) {
                 if (audio.ringerMode == AudioManager.RINGER_MODE_VIBRATE) audio.ringerMode = AudioManager.RINGER_MODE_NORMAL
                 p.edit().putBoolean("switched", false).apply()
+                did = Switched.BACK_TO_RING
                 Log.i(TAG, "class over: ringer back")
             }
         }.onFailure { Log.w(TAG, "the ringer could not be switched", it) }
+        return did
     }
 
-    private fun restore(context: Context) = apply(context, inClass = false)
+    /** What [apply] did to the ringer just now, so Skye can say it ([com.jarvis.app.brain.SkyeLog]). */
+    enum class Switched { TO_VIBRATE, BACK_TO_RING }
+
+    private fun restore(context: Context) {
+        apply(context, inClass = false)
+    }
 
     /** A reminder he set, fired in class: the wrist buzzes and says it; the shade keeps it, silently. */
     fun quietReminder(context: Context, id: String, title: String, body: String) {

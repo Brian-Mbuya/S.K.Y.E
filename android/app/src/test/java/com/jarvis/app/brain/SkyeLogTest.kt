@@ -29,6 +29,8 @@ class SkyeLogTest {
         assertEquals("I took COSC 434 off Tue 17 Nov. Mercy said so.", SkyeLog.applied("CANCELLED", "COSC 434", "Tue 17 Nov", null, null, "Mercy"))
         assertEquals("I moved COSC 434 to 14:00 on Tue 17 Nov. The class group said so.", SkyeLog.applied("MOVED", "COSC 434", "Tue 17 Nov", "14:00", null, "someone"))
         assertEquals("I changed COSC 434's room to S303. Mercy said so.", SkyeLog.applied("VENUE", "COSC 434", "Tue 17 Nov", null, "S303", "Mercy"))
+        assertEquals("I capped today at KSh 300, as you asked. The pace alerts follow it.", SkyeLog.capped(300.0))
+        assertEquals("I pulled tonight's bed to 22:30, as you asked. Wind-down moves with it.", SkyeLog.bedEarlier(java.time.LocalTime.of(22, 30)))
     }
 
     @Test
