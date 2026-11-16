@@ -219,9 +219,9 @@ object ScheduleEngine {
         // learned, ten minutes until then. From off campus, his own trips.
         // An online class is joined from wherever he is: no trip, no margin, never "missed" for
         // not being in a room (repair notes M4, 2026-10-08).
-        val online = Links.online(slot.venue)
+        val online = Links.noTrip(slot.venue, slot.start, slot.optional)
         val travel =
-            if (online) TravelEstimate(0, 0, "online")
+            if (online) TravelEstimate(0, 0, if (Links.online(slot.venue)) "online" else "no place named")
             else if (PlaceAreas.onCampus(from)) VenueBook.walk(room, fix, from, spots, nowMs)
             else TravelTimeEstimator.estimate(travelHistory, from, CLASS_DESTINATION, slot.start, priors)
         val margin = if (online) 0 else MARGIN_MINUTES
