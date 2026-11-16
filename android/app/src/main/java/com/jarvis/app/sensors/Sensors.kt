@@ -41,11 +41,14 @@ object Sensors {
                 add(LocationManager.NETWORK_PROVIDER)
                 add(LocationManager.PASSIVE_PROVIDER)
             }
-        val best =
+        // The fix to believe, not merely the newest (FixPick, 2026-11-15): a fresh cell guess at ±2.3 km
+        // must not outrank a three-minute-old GPS fix, and the passively heard fixes count too.
+        val candidates =
             providers
                 .mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
-                .maxByOrNull { it.time } ?: return null
-        return Fix(best.latitude, best.longitude, best.accuracy.toInt(), best.time, best.provider ?: "unknown")
+                .map { Fix(it.latitude, it.longitude, it.accuracy.toInt(), it.time, it.provider ?: "unknown") } +
+                listOfNotNull(Flp.passiveLast(context))
+        return FixPick.best(candidates, System.currentTimeMillis())
     }
 
     /**
@@ -56,8 +59,15 @@ object Sensors {
     @SuppressLint("MissingPermission")
     suspend fun freshLocation(context: Context, timeoutMs: Long = 12_000L, moving: Boolean = false): Fix? {
         if (!has(context, Manifest.permission.ACCESS_FINE_LOCATION)) return null
-        val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return lastLocation(context)
-        if (Build.VERSION.SDK_INT < 30) return lastLocation(context)
+        val bar = if (moving) MOVING_M else SHARP_M
+        // Play Services' fused engine first (2026-11-15): GPS, Wi-Fi, cell and the motion sensors blended,
+        // the engine the ±2.3 km framework guesses never had. Null where Play is absent; the framework then.
+        val fused =
+            Flp.current(context, timeoutMs)
+                ?.let { Fix(it.latitude, it.longitude, it.accuracy.toInt(), it.time, "flp") }
+        if (fused != null && fused.accuracyM in 1..bar.toInt()) return fused
+        val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return fused ?: lastLocation(context)
+        if (Build.VERSION.SDK_INT < 30) return fused ?: lastLocation(context)
         val provider =
             when {
                 Build.VERSION.SDK_INT >= 31 && manager.isProviderEnabled(LocationManager.FUSED_PROVIDER) -> LocationManager.FUSED_PROVIDER
@@ -67,19 +77,21 @@ object Sensors {
             }
         // Ask for the sharp kind (2026-09-23): the default request on this Tecno
         // came back as the cell tower's ±2.3 km guess all afternoon in the library.
-        val first = current(context, manager, provider, timeoutMs)
+        // When the fused engine already answered (roughly), its radios were just asked: skip straight to GPS.
+        val first = if (fused != null) null else current(context, manager, provider, timeoutMs)
         // Still rough, and the sky is reachable: one try on GPS itself.
         // Half of a week's fixes sat at exactly ±100 m, which counted as sharp (2026-11-04): while he moves, past ±50 m tries
         // GPS too, at most every three minutes. Still, the old bar holds, so no constant GPS.
-        val bar = if (moving) MOVING_M else SHARP_M
         val now = System.currentTimeMillis()
         val better =
             if ((first == null || first.accuracy > bar) && (!moving || now - lastGpsTry >= GPS_EVERY_MS) && provider != LocationManager.GPS_PROVIDER && manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
                 lastGpsTry = now
                 current(context, manager, LocationManager.GPS_PROVIDER, GPS_TIMEOUT_MS)
             } else null
-        val best = listOfNotNull(first, better).minByOrNull { it.accuracy }
-        return best?.let { Fix(it.latitude, it.longitude, it.accuracy.toInt(), it.time, it.provider ?: provider) } ?: lastLocation(context)
+        val best =
+            (listOfNotNull(first, better).map { Fix(it.latitude, it.longitude, it.accuracy.toInt(), it.time, it.provider ?: provider) } + listOfNotNull(fused))
+                .minByOrNull { it.accuracyM }
+        return best ?: lastLocation(context)
     }
 
     /** Sharp enough to name a building; anything rougher is worth one more try. */
