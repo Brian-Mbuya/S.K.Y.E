@@ -20,6 +20,30 @@ data class OneDay(
     val marks: List<Pair<Float, String>>,
     val asks: List<FollowThrough.Ask>,
 ) {
+    /** Where Skye put this task today, as its row says it: "PLANNED 14:15–14:45"; with no room, why not. */
+    fun label(vararg ids: String?): String? {
+        val keys = ids.filterNotNull().toSet()
+        entry(keys)?.let { e -> return "PLANNED %02d:%02d–%02d:%02d".format(e.start.hour, e.start.minute, e.end.hour, e.end.minute) }
+        return plan.unplaced.firstOrNull { it.id in keys }?.why?.replaceFirstChar { it.uppercase() }
+    }
+
+    private fun entry(keys: Set<String>): DayPlan.Entry? = plan.entries.firstOrNull { it.placed && (it.id in keys || (it.taskId != null && it.taskId in keys)) }
+
+    /**
+     * The rows with the plan written on them: a task with no clock time of its own carries its slot (or why it has
+     * none) at the front of its small line. [sort] puts the placed ones first, in the order of the day.
+     */
+    fun planned(rows: List<Row>, sort: Boolean = false): List<Row> {
+        val out =
+            rows.map { r ->
+                if (r.at != null) return@map r
+                val l = label(r.taskId, r.id, "coursework:${r.id}") ?: return@map r
+                r.copy(meta = listOf(l, r.meta).filter { it.isNotBlank() }.joinToString(" · "))
+            }
+        if (!sort) return out
+        return out.sortedBy { r -> entry(setOfNotNull(r.taskId, r.id, "coursework:${r.id}"))?.start?.toInstant()?.toEpochMilli() ?: Long.MAX_VALUE }
+    }
+
     companion object {
         val EMPTY = OneDay(DayPlan.Plan(emptyList(), emptyList()), emptyList(), emptyList(), emptyList())
 
@@ -35,6 +59,8 @@ data class OneDay(
             firstSeen: Map<String, ZonedDateTime> = emptyMap(),
             facts: FollowThrough.Facts = FollowThrough.Facts(),
             pins: Map<String, Pair<ZonedDateTime, ZonedDateTime>> = emptyMap(),
+            /** What he answered the last time each task's slot passed ([FollowThrough.adjust]). */
+            lessons: Map<String, FollowThrough.Learned> = emptyMap(),
         ): OneDay {
             val today = now.toLocalDate()
             val fixed =
@@ -70,7 +96,7 @@ data class OneDay(
                             firstSeen = cw.taskId?.let { firstSeen[it] },
                         )
                     }
-            val plan = DayPlan.build(fixed, open, now, until, settled, pins)
+            val plan = DayPlan.build(fixed, open.map { FollowThrough.adjust(it, lessons[it.id], today) }, now, until, settled, pins)
             val deadlines =
                 coursework.mapNotNull { cw ->
                     cw.due?.let { Important.Deadline(cw.taskId ?: "coursework:${cw.assessmentId}", cw.title, it.atZone(now.zone), cw.taskId) }

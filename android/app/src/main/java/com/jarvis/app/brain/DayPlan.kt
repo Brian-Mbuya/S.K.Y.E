@@ -103,6 +103,12 @@ object DayPlan {
         val starred: Boolean = false,
         /** Hours it must not be placed in (his gaming hours, a protected morning). */
         val avoidHours: Set<Int> = emptySet(),
+        /** Tried first before this hour (he was too tired for it later); any free stretch if that fails. */
+        val preferBefore: Int? = null,
+        /** Free minutes wanted after it (he had no time last go): the stretch must be this much longer. */
+        val slackMin: Long = 0,
+        /** What his last answer about it changed, for the row: "earlier — you were too tired at 20:00". */
+        val learned: String = "",
     )
 
     data class Plan(
@@ -156,6 +162,7 @@ object DayPlan {
             if (days >= 3) bits += "waiting $days days"
         }
         if (t.starred) bits += "you marked it important"
+        if (t.learned.isNotBlank()) bits += t.learned
         if (bits.isEmpty()) bits += "the day had room"
         return bits.joinToString(" · ")
     }
@@ -201,7 +208,9 @@ object DayPlan {
                 unplaced += Unplaced(t.id, t.title, "today is full — it is first in line tomorrow")
                 continue
             }
-            val slot = fit(t, from, until, taken)
+            // What he taught last time is tried first; a lesson never costs a task its place in the day.
+            val early = t.preferBefore?.let { h -> from.toLocalDate().atTime(h.coerceIn(0, 23), 0).atZone(from.zone) }?.takeIf { it.isAfter(from) && it.isBefore(until) }
+            val slot = early?.let { fit(t, from, it, taken) } ?: fit(t, from, until, taken) ?: if (t.slackMin > 0) fit(t.copy(slackMin = 0), from, until, taken) else null
             if (slot == null) {
                 unplaced += Unplaced(t.id, t.title, if (t.due != null && t.due.isBefore(until)) "no free stretch before it is due" else "no free stretch left today")
                 continue
@@ -235,7 +244,8 @@ object DayPlan {
         var guard = 0
         while (cursor.plusMinutes(length) <= until && guard++ < 200) {
             val end = cursor.plusMinutes(length)
-            val clash = taken.firstOrNull { (s, e) -> cursor < e && s < end }
+            val clear = end.plusMinutes(t.slackMin.coerceAtLeast(0))
+            val clash = taken.firstOrNull { (s, e) -> cursor < e && s < clear }
             if (clash != null) {
                 cursor = align(clash.second)
                 continue
