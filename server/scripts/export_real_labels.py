@@ -50,18 +50,35 @@ async def main() -> int:
                 continue
             seen.add(text)
             counts[f"verdict:{kind}"] += 1
-            out.write(json.dumps({
-                "id": f"real-{row.get('message_id')}", "source": "verdict", "text": text,
-                "chat": row.get("chat") or "chat", "group": True, "sender": None,
-                "now": row.get("at"), "kind": kind,
-            }, ensure_ascii=False) + "\n")
-
-        readings = (await session.execute(
-            select(PhoneReading).where(
-                PhoneReading.user_id == user,
-                PhoneReading.teacher_kind.is_not(None),
+            out.write(
+                json.dumps(
+                    {
+                        "id": f"real-{row.get('message_id')}",
+                        "source": "verdict",
+                        "text": text,
+                        "chat": row.get("chat") or "chat",
+                        "group": True,
+                        "sender": None,
+                        "now": row.get("at"),
+                        "kind": kind,
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n"
             )
-        )).scalars().all()
+
+        readings = (
+            (
+                await session.execute(
+                    select(PhoneReading).where(
+                        PhoneReading.user_id == user,
+                        PhoneReading.teacher_kind.is_not(None),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
         for r in readings:
             kind = (r.teacher_kind or "").lower()
             if kind != (r.phone_kind or "").lower() or kind not in FIELDLESS:
@@ -70,11 +87,22 @@ async def main() -> int:
                 continue
             seen.add(r.text.strip())
             counts[f"agree:{kind}"] += 1
-            out.write(json.dumps({
-                "id": f"real-{r.line_id}", "source": "agree", "text": r.text.strip(),
-                "chat": r.conversation or "chat", "group": bool(r.is_group), "sender": r.sender,
-                "now": r.said_at, "kind": kind,
-            }, ensure_ascii=False) + "\n")
+            out.write(
+                json.dumps(
+                    {
+                        "id": f"real-{r.line_id}",
+                        "source": "agree",
+                        "text": r.text.strip(),
+                        "chat": r.conversation or "chat",
+                        "group": bool(r.is_group),
+                        "sender": r.sender,
+                        "now": r.said_at,
+                        "kind": kind,
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
 
     print(f"exported {sum(counts.values())}: {dict(sorted(counts.items()))}", file=sys.stderr)
     return 0
