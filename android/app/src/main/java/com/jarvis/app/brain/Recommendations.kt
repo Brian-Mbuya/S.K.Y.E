@@ -136,9 +136,23 @@ object Recommendations {
     /** What HOME and each tab show (spec §8): the top critical items on HOME, the rest by score in their tab, never both. */
     data class Placed(val home: List<Recommendation>, val tabs: Map<RecScope, List<Recommendation>>, val promoted: Map<RecScope, Int>)
 
+    /**
+     * Body and money's own seat on HOME (2026-11-15, Brian: "the recommendations are hidden on their pages and they never
+     * come up on the home screen"). Their scores never reached [Recommendation.critical]: a short night or a large spend
+     * is level 1–2, so severity × urgency stayed under 4 and every one sat in its tab. Now one BODY or MONEY item that
+     * he can act on (an answer that changes the day: "Cap today", "Earlier bed") or that is both serious and timely
+     * takes a seat of its own, beside the two critical ones. Tips (urgency 0) and guesses stay in the tab.
+     */
+    fun lifeWorthy(r: Recommendation): Boolean =
+        (r.scope == RecScope.BODY || r.scope == RecScope.MONEY) && r.certainty != Certainty.GUESS &&
+            (r.actions.isNotEmpty() || (r.severity >= 1 && r.urgency >= 1))
+
     fun place(all: List<Recommendation>, hidden: Set<String>, nowMs: Long): Placed {
         val live = all.filter { it.id !in hidden && it.expiresAt > nowMs }
-        val home = live.filter { it.critical }.sortedWith(compareByDescending<Recommendation> { it.score }.thenBy { it.expiresAt }).take(HOME_MAX)
+        val order = compareByDescending<Recommendation> { it.score }.thenByDescending { it.actions.size }.thenBy { it.expiresAt }
+        val critical = live.filter { it.critical }.sortedWith(order).take(HOME_MAX)
+        val life = if (critical.any { it.scope != RecScope.TASKS }) null else live.filter { it !in critical && lifeWorthy(it) }.sortedWith(order).firstOrNull()
+        val home = critical + listOfNotNull(life)
         val rest = live - home.toSet()
         val tabs = RecScope.entries.associateWith { s -> rest.filter { it.scope == s }.sortedWith(compareByDescending<Recommendation> { it.score }.thenBy { it.expiresAt }) }
         return Placed(home, tabs, home.groupingBy { it.scope }.eachCount())
