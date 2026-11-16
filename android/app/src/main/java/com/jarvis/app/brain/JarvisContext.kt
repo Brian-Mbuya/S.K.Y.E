@@ -140,6 +140,11 @@ data class JarvisContext(
     val situation: com.jarvis.app.brain.Situation? = null,
     /** What the free time could be used for today ([DayOptimizer]), best placed; he takes one with a tap. */
     val suggestions: List<DayOptimizer.Suggestion> = emptyList(),
+    /**
+     * What his body and money say the day should do (2026-11-15, [LifeSignals]): short night, earlier bed, thin money,
+     * a day cap. The one reading the planner, the actions and HOME share; the day-planner reads this, never re-derives it.
+     */
+    val life: LifeSignals.Effects = LifeSignals.Effects.NONE,
     /** Today's steps from the watch and the phone, hour by hour ([BodySense.steps], 2026-10-09). */
     val bodySteps: BodySense.Steps? = null,
     /** His sitting pulse today and his usual one. */
