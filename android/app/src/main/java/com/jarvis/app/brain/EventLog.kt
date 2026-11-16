@@ -121,6 +121,12 @@ object EventType {
     const val SETTING_CHANGED = "SettingChanged"
     /** His answer to a recommendation on a Comms Line: snoozed or not useful (spec §8, rec_feedback). */
     const val REC_FEEDBACK = "RecFeedback"
+
+    /** Something Skye did by herself, with the sentence she says about it ([SkyeLog], 2026-11-16). */
+    const val SKYE_ACTED = "SkyeActed"
+
+    /** He took one of her acts back: the plainest label, "that was wrong". */
+    const val SKYE_UNDONE = "SkyeUndone"
 }
 
 /**

@@ -228,6 +228,8 @@ data class HomeUiState(
     val recs: com.jarvis.app.brain.Recommendations.Placed? = null,
     /** The one optimal day (2026-11-15): every task placed, the few things that matter for NEEDS YOU and the circle, and the skipped-slot questions. */
     val oneDay: OneDay = OneDay.EMPTY,
+    /** What Skye did today, newest first, in her words ([com.jarvis.app.brain.SkyeLog]). */
+    val skyeLog: List<com.jarvis.app.brain.SkyeLog.Entry> = emptyList(),
     /** The morning's headlines, for HOME's news line (2026-10-29). */
     val news: List<com.jarvis.app.ai.NewsBrief.Line> = emptyList(),
     /** The band line under each budget bar — the same words the notification used. */
@@ -778,6 +780,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val rumours = runCatching { container.database.scheduleChangeDao().proposed() }.getOrDefault(emptyList())
         // The same day the worker pins and rings (DayTick), so HOME never shows a time the alarm does not.
         val oneDay = runCatching { com.jarvis.app.brain.DayTick.build(container.appContext, ctx) }.getOrDefault(OneDay.EMPTY)
+        val skyeLog =
+            runCatching {
+                val since = now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()
+                val rows = container.database.eventDao().ofType(com.jarvis.app.brain.EventType.SKYE_ACTED, since) + container.database.eventDao().ofType(com.jarvis.app.brain.EventType.SKYE_UNDONE, since)
+                com.jarvis.app.brain.SkyeLog.of(rows, now.toLocalDate(), now.zone)
+            }.getOrDefault(emptyList())
         _state.value =
             _state.value.copy(
                 clock = now.format(DateTimeFormatter.ofPattern("HH:mm")),
@@ -808,6 +816,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 keptTasks = com.jarvis.app.notifications.KeptTasks.ids(container.appContext),
                 coursework = oneDay.planned(withSources(courseworkRows(ctx)), sort = true),
                 oneDay = oneDay,
+                skyeLog = skyeLog,
                 courseworkLine = com.jarvis.app.brain.CourseworkBook.homeLine(ctx.coursework, now.toLocalDateTime()).orEmpty(),
                 collision = runCatching { com.jarvis.app.brain.Collisions.worst(commitments, now, com.jarvis.app.brain.CollisionsNoted.ids(container.appContext)) }.getOrNull(),
                 hereLabel = if (ctx.place == null) com.jarvis.app.places.PlaceNamer.lastHere(container.appContext).orEmpty() else "",
@@ -1412,6 +1421,27 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
      * Undo on a class or event that is off (roadmap M2): the change is taken back, and the ring, TODAY, WEEK and the
      * alarms read the timetable again at once (the worker re-arms what it rings).
      */
+    /** Undo on a line of what Skye did: the slot she gave a task, or a class change she applied by herself. */
+    fun undoAct(entry: com.jarvis.app.brain.SkyeLog.Entry) {
+        val undo = entry.undo ?: return
+        _state.value = _state.value.copy(skyeLog = _state.value.skyeLog.filterNot { it.id == entry.id }, toast = "Undone.")
+        when {
+            undo.startsWith("change:") -> undo.removePrefix("change:").toLongOrNull()?.let { id ->
+                viewModelScope.launch {
+                    runCatching { com.jarvis.app.brain.ClassChangeIntake.undo(container.database, id, System.currentTimeMillis()) }
+                    EventLog.record(container.database, EventType.SKYE_UNDONE, entry.id, mapOf("what" to "change"), outcome = "undone")
+                    SensorWorker.enqueue(container.appContext)
+                    readAndRender(ZonedDateTime.now())
+                }
+            }
+            undo.startsWith("plan:") ->
+                viewModelScope.launch {
+                    runCatching { com.jarvis.app.brain.DayTick.unplan(container, container.appContext, undo.removePrefix("plan:")) }
+                    readAndRender(ZonedDateTime.now())
+                }
+        }
+    }
+
     fun undoChange(changeId: Long, title: String) {
         _state.value = _state.value.copy(cancelledToday = _state.value.cancelledToday.filterNot { it.changeId == changeId }, toast = "$title is back on.")
         viewModelScope.launch {

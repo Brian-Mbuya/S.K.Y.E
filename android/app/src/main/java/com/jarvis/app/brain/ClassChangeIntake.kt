@@ -114,6 +114,18 @@ object ClassChangeIntake {
             runCatching { dao.decide(id, ScheduleChangeRow.ACCEPTED, nowMs) }
             settle(db, id, nowMs)
             Trust.markApplied(app, id, nowMs)
+            // In her words, on the one list of what she did ([SkyeLog]); Undo there is the same undo as the card's.
+            val dayWord = change.date.let { d -> "${d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)} ${d.dayOfMonth} ${d.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)}" }
+            EventLog.record(
+                db, EventType.SKYE_ACTED, "change:$id",
+                mapOf(
+                    "line" to SkyeLog.applied(change.kind.name, change.unit, dayWord, change.time?.toString(), change.venue, Consequence.who(change.source)),
+                    "from" to SkyeLog.FROM_MESSAGES,
+                    "undo" to "change:$id",
+                ),
+                outcome = "acted",
+                at = nowMs,
+            )
         }
         // Every word is on record with what it meant: "why did Jarvis not tell me" is answerable.
         val r = intake.reading

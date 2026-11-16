@@ -59,6 +59,29 @@ object DayTick {
     private fun markAsked(context: Context, id: String) =
         context.getSharedPreferences(ASKED, Context.MODE_PRIVATE).edit().putLong(id, System.currentTimeMillis()).apply()
 
+    private const val NOT_TODAY = "skye_not_today"
+
+    /** Tasks whose slot he took back today ([unplan]): not placed again until tomorrow. */
+    fun notToday(context: Context, day: LocalDate): Set<String> =
+        context.getSharedPreferences(NOT_TODAY, Context.MODE_PRIVATE).all.keys.filter { it.startsWith("$day|") }.map { it.substringAfter('|') }.toSet()
+
+    /**
+     * Undo on "I planned X for 14:15": the slot and its ring go, and X is left alone for today. The task itself stays
+     * open — he said "not then", not "never".
+     */
+    suspend fun unplan(container: AppContainer, context: Context, entryId: String, day: LocalDate = LocalDate.now()) {
+        DayPins.all(context, day)[entryId]?.reminderId?.let { rid ->
+            runCatching { container.database.reminderDao().byId(rid)?.let { LocalReminders.remove(container, context, it) } }
+        }
+        DayPins.drop(context, day, entryId)
+        val prefs = context.getSharedPreferences(NOT_TODAY, Context.MODE_PRIVATE)
+        prefs.edit().apply {
+            prefs.all.keys.filterNot { it.startsWith("$day|") }.forEach { remove(it) }
+            putBoolean("$day|$entryId", true)
+        }.apply()
+        EventLog.record(container.database, EventType.SKYE_UNDONE, "plan:$entryId", mapOf("what" to "plan"), outcome = "undone")
+    }
+
     /** How many slots he has been asked about today (an ask's id ends with its day). */
     fun askedToday(context: Context, day: LocalDate): Int = asked(context).count { it.endsWith(":$day") }
 
@@ -83,6 +106,7 @@ object DayTick {
         return OneDay.of(
             commitments, ctx.tasks, ctx.coursework, now,
             DayPlan.dayEnd(now, null, ctx.bedtime),
+            settled = notToday(context, now.toLocalDate()),
             asked = asked(context),
             pins = DayPins.slots(context, now),
             lessons = lessons(context, now.toLocalDate()),
@@ -112,6 +136,14 @@ object DayTick {
                 if (e.alarm && startMs > nowMs + 5 * 60_000L) runCatching { LocalReminders.add(container, context, e.title, e.start).id }.getOrNull() else null
             DayPins.put(context, day, e.id, DayPins.Pin(startMs, e.end.toInstant().toEpochMilli(), rid))
             EventLog.record(container.database, EventType.RHYTHM_ADJUST, e.id, mapOf("placed" to e.start.toString(), "why" to e.why), outcome = "placed")
+            // Said once, in her words, where he can take it back ([SkyeLog]). Only a slot still ahead is news.
+            if (startMs > nowMs) {
+                EventLog.record(
+                    container.database, EventType.SKYE_ACTED, "plan:${e.id}",
+                    mapOf("line" to SkyeLog.planned(e.title, e.start, e.why, moved = old != null), "from" to SkyeLog.FROM_PLAN, "undo" to "plan:${e.id}"),
+                    outcome = "acted",
+                )
+            }
         }
         // 2. A slot he let pass: asked once, with what it costs. Never in class (FollowThrough already keeps nights quiet).
         // One voice (ADR 0013): an ask is an interruption like any other, so it waits for a good moment, is said one
