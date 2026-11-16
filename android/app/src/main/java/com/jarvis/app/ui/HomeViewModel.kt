@@ -294,6 +294,8 @@ data class HomeUiState(
     /** HOME under the ring: "13:00 COSC 435" and its leave time, the thing after what is now. */
     val thenAt: String = "",
     val thenLeave: String = "",
+    /** TASKS' progress strip: today's ring, the week's dots, his level ([com.jarvis.app.brain.TaskProgress], 2026-11-15). */
+    val progress: com.jarvis.app.brain.TaskProgress.Ui? = null,
 )
 
 /** The body and the devices, at a glance (2026-10-08): the BODY page's tiles. */
@@ -855,6 +857,22 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                         pendingWrites = pending,
                     ),
             )
+        _state.value = _state.value.copy(progress = runCatching { progress(now, _state.value) }.getOrNull())
+    }
+
+    /**
+     * Wins only (2026-11-15, Brian: "something that shows progress … reward system"): the last seven days of events, what
+     * TODAY still lists open, and the lifetime bank. A day that ends cleared is written down so its bonus is banked.
+     */
+    private suspend fun progress(now: ZonedDateTime, s: HomeUiState): com.jarvis.app.brain.TaskProgress.Ui {
+        val day = now.toLocalDate()
+        val week = runCatching { container.database.eventDao().since(day.minusDays(6).atStartOfDay(now.zone).toInstant().toEpochMilli()) }.getOrDefault(emptyList())
+        val all = runCatching { container.database.eventDao().since(day.minusDays(120).atStartOfDay(now.zone).toInstant().toEpochMilli()) }.getOrDefault(week)
+        val open = s.today.count { it.at == null && !it.fixed } + s.coursework.size
+        val banked = com.jarvis.app.brain.TaskProgress.bank(container.appContext, all, day, now.zone)
+        val ui = com.jarvis.app.brain.TaskProgress.compute(week, day, now.zone, open, banked)
+        com.jarvis.app.brain.TaskProgress.markCleared(container.appContext, day, ui.cleared)
+        return ui
     }
 
     /**
