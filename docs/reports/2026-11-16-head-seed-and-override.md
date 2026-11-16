@@ -48,3 +48,25 @@ earns it (more seed lines and his answers). It does not make reading worse: the 
 - Grow the seed (the misses are Swahili cancels, venue vs move) and add his real lines from the Dell's corpus
   replay as labels; re-measure the gate.
 - Tasks made from messages carrying a type (deadline / event / reminder) into the day planner (`mvp-day-planner`).
+
+## Part 2: a task from a chat now has a due time (same day)
+
+**Problem:** every task made from a message (`MessageIntake.addTaskOnce`) went on his list with **no due date**:
+"Brian please print the group report before Monday" was just "Print the group report". The day planner could only
+place it by age, no alarm or "did you do it?" ever came, and it piled up hidden (his 13 unchecked tasks on 13 Nov).
+
+**Fix:** `brain/MessageDue` reads the due from the line it came from, in exact code (no model):
+a day and a clock → that moment; a day alone → 08:00 if "by/before" that day, else 18:00; tonight/jioni/morning → a
+fixed hour; "before 5" → 17:00 (school hours: 1–6 is afternoon); "before Monday" said on a Monday → next Monday; a due
+already past → none. The task is queued with `dueAt`, the due shown in its detail, and `CheckIns.setDue` so Skye asks
+whether it was done. The day planner (`mvp-day-planner`) then places it by that due.
+
+| line (sent Mon 17:00) | due |
+|---|---|
+| "…group report before Monday" | Mon 23 Nov 08:00 |
+| "…434 assignment by Friday 5pm" | Fri 20 Nov 17:00 |
+| "…send their part by tonight" | today 21:00 |
+| "Please send me the notes before 5" | Tue 17:00 |
+| "…add the references section then send it back" | none |
+
+`MessageDueTest` (5 tests) ✅ passed here with kotlinc 2.2.21 + JUnit 4 (pure JVM, no Android needed).
