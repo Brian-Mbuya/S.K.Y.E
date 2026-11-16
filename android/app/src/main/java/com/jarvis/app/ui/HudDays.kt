@@ -593,6 +593,7 @@ private fun statusTint(status: String): Color =
 internal fun HudTasks(state: HomeUiState, actions: HomeActions) {
     var week by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     Segmented(listOf("TODAY", "WEEK"), if (week) 1 else 0, Hud.Orange, Modifier.padding(top = 4.dp)) { week = it == 1 }
+    TasksProgress(state.progress)
     if (week) HudWeek(state, withMoney = false) else HudToday(state, actions)
 }
 
