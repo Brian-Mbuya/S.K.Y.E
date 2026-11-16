@@ -792,14 +792,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
                 keptTasks = com.jarvis.app.notifications.KeptTasks.ids(container.appContext),
                 coursework = withSources(courseworkRows(ctx)),
-                oneDay =
-                    runCatching {
-                        OneDay.of(
-                            commitments, ctx.tasks, ctx.coursework, now,
-                            com.jarvis.app.brain.DayPlan.dayEnd(now, null, ctx.bedtime),
-                            asked = com.jarvis.app.brain.CheckIns.answered(container.appContext),
-                        )
-                    }.getOrDefault(OneDay.EMPTY),
+                // The same day the worker pins and rings (DayTick), so HOME never shows a time the alarm does not.
+                oneDay = runCatching { com.jarvis.app.brain.DayTick.build(container.appContext, ctx) }.getOrDefault(OneDay.EMPTY),
                 courseworkLine = com.jarvis.app.brain.CourseworkBook.homeLine(ctx.coursework, now.toLocalDateTime()).orEmpty(),
                 collision = runCatching { com.jarvis.app.brain.Collisions.worst(commitments, now, com.jarvis.app.brain.CollisionsNoted.ids(container.appContext)) }.getOrNull(),
                 hereLabel = if (ctx.place == null) com.jarvis.app.places.PlaceNamer.lastHere(container.appContext).orEmpty() else "",

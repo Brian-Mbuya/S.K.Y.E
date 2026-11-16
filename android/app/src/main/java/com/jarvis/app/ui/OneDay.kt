@@ -34,6 +34,7 @@ data class OneDay(
             asked: Set<String> = emptySet(),
             firstSeen: Map<String, ZonedDateTime> = emptyMap(),
             facts: FollowThrough.Facts = FollowThrough.Facts(),
+            pins: Map<String, Pair<ZonedDateTime, ZonedDateTime>> = emptyMap(),
         ): OneDay {
             val today = now.toLocalDate()
             val fixed =
@@ -69,7 +70,7 @@ data class OneDay(
                             firstSeen = cw.taskId?.let { firstSeen[it] },
                         )
                     }
-            val plan = DayPlan.build(fixed, open, now, until, settled)
+            val plan = DayPlan.build(fixed, open, now, until, settled, pins)
             val deadlines =
                 coursework.mapNotNull { cw ->
                     cw.due?.let { Important.Deadline(cw.taskId ?: "coursework:${cw.assessmentId}", cw.title, it.atZone(now.zone), cw.taskId) }

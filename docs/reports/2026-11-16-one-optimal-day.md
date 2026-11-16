@@ -32,11 +32,24 @@ and tells him the repercussions.
 - `ui/OneDay` — builds all three from what HOME already has; `HomeUiState.oneDay` carries it for the UI thread
   (PR #35 / mvp-ui) to draw. No composable was edited.
 
+## Second commit: the day kept true in the background
+- `brain/DayTick` (worker phase after CalendarMirror): builds the same `OneDay` HOME reads, **pins** each placed task
+  to its slot (`DayPins`, per day) so the plan never slides with the clock, arms an exact local reminder at the slot
+  (Dell off or on), moves the ring when a pin has to move (a class announced over it), and posts each FollowThrough
+  ask once as a notification with Doing it now / Too tired / No time.
+- Answers go through `InterventionReceiver` (`missed:` prefix) to `DayTick.answer`: Now keeps the slot; Tired, No
+  time and Forgot free the task to be placed again; Not needed skips it (on the Dell too). Each answer is logged with
+  its `Lesson` (`UserInterventionResponse`).
+- `InterventionAction` gains DOING_NOW, TIRED, NO_TIME, NOT_NEEDED.
+- HOME reads `DayTick.build`, so the screen and the alarms always agree; the reminder rows armed for pins are hidden
+  from the day so a task is not shown twice.
+
 ## Tests
-`DayPlanTest`: 14 tests, all green, compiled and run with kotlinc 2.2.21 + JUnit 4 in the cloud (Google Maven is
+`DayPlanTest`: 16 tests (2 new for pins), all green, compiled and run with kotlinc 2.2.21 + JUnit 4 in the cloud (Google Maven is
 blocked here, so the full Gradle suite could not run; CI is the gate).
 
 ## Not done yet / honest status
 - Not built into an APK, not on the phone: the Dell was offline and is not polled.
-- The follow-through asks are in state but not yet pushed as notifications; the receiver for their answers
-  (`missed:` prefix) and alarms for placed entries are the next commit.
+- DayTick, OneDay and the receiver branch are Android code: written against the real signatures but compiled only by
+  CI (Gradle can't reach Google Maven from here).
+- Lessons are logged, not yet read back by the placer (next: shorter/earlier slots after "too tired").

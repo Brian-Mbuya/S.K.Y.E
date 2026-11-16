@@ -37,6 +37,11 @@ enum class InterventionAction(val label: String, val response: String) {
     STUDYING("Studying", "studying"),
     BUSY("Busy", "busy"),
     STAYING_IN("Staying in", "staying_in"),
+    // Why a planned slot passed (FollowThrough, 2026-11-16): each answer teaches the planner something different.
+    DOING_NOW("Doing it now", "now"),
+    TIRED("Too tired", "tired"),
+    NO_TIME("No time", "no_time"),
+    NOT_NEEDED("Not needed", "not_needed"),
 }
 
 /**

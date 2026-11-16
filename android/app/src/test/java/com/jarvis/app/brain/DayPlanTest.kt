@@ -150,4 +150,22 @@ class DayPlanTest {
         assertNotNull(DayPlan.dayEnd(at(8), null, null))
         assertNull(DayPlan.Plan(emptyList(), emptyList()).next(at(8)))
     }
+
+    @Test
+    fun aPinnedTaskKeepsItsSlotAsTheClockMoves() {
+        val pins = mapOf("t" to (at(15) to at(15, 30)))
+        val plan = DayPlan.build(emptyList(), listOf(DayPlan.Open("t", "Call mum")), at(9), at(21), pins = pins)
+        assertEquals(at(15), plan.entries.single().start)
+        // Once it is past it stays where it was, so the skipped slot can be asked about.
+        val later = DayPlan.build(emptyList(), listOf(DayPlan.Open("t", "Call mum")), at(16), at(21), pins = pins)
+        assertEquals(at(15), later.entries.single().start)
+        assertEquals(1, FollowThrough.asks(later, at(16), emptySet(), emptySet()).size)
+    }
+
+    @Test
+    fun aPinOverAClassIsPlacedAgain() {
+        val pins = mapOf("t" to (at(10, 30) to at(11)))
+        val plan = DayPlan.build(listOf(cls), listOf(DayPlan.Open("t", "Call mum")), at(9), at(21), pins = pins)
+        assertFalse(plan.entries.first { it.id == "t" }.overlaps(cls))
+    }
 }
