@@ -104,7 +104,7 @@ object Cognition {
                         }
                         Job.HEAD_TRAIN -> {
                             val m = com.jarvis.app.ai.StudentHead.nightly(app, c.labels.labels(), nowMs)
-                            true to (m?.let { "head: ${it.labels} answers, held out head ${it.heldOutRight}/${it.heldOut}, model ${it.modelRight}/${it.heldOut}" } ?: "no new head")
+                            true to (m?.let { "head: ${it.labels} answers + ${it.seeded} seed, seed held out ${it.seedRight}/${it.seedHeldOut}, his held out head ${it.heldOutRight}/${it.heldOut} vs model ${it.modelRight}/${it.heldOut}" } ?: "no new head")
                         }
                         // A Dell that didn't answer is a try used; one that answered (written or refused) is done.
                         Job.BRIEF_DELL ->

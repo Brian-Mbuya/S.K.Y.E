@@ -51,6 +51,11 @@ object StudentHead {
         val modelRight: Int = 0,
         /** Per kind he gave, held out: [lines, head right, model right]. */
         val perKind: Map<String, List<Int>> = emptyMap(),
+        /** Synthetic seed lines trained on beneath his answers (0 before 2026-11-15's seed). */
+        val seeded: Int = 0,
+        /** Seed lines held out of training, and how many the head read right: its own proof it learned. */
+        val seedHeldOut: Int = 0,
+        val seedRight: Int = 0,
     )
 
     /** One labelled line: its words, whether it came in a group, the kind he said it was, and whether the model had it. */
@@ -58,6 +63,15 @@ object StudentHead {
 
     /** At least this many held-out answers before a head can be said to beat the model. */
     const val BEAT_MIN_HELD_OUT = 30
+
+    const val SEED_ASSET = "head-seed.jsonl"
+
+    /** The head's word replaces the model's only this sure (the 2026-10-27 research's override threshold). */
+    const val OVERRIDE_MIN = 0.9
+
+    /** …and only from a head that read at least this share of its own held-out seed lines right, over at least [SEED_MIN_HELD_OUT]. */
+    const val SEED_PASS = 0.85
+    const val SEED_MIN_HELD_OUT = 15
 
     /** How many lines the head may lose to the model on any one kind and still beat it. */
     const val KIND_SLACK = 1
@@ -130,14 +144,22 @@ object StudentHead {
         m.heldOut >= BEAT_MIN_HELD_OUT && m.heldOutRight > m.modelRight && m.perKind.values.none { (_, head, model) -> model - head > KIND_SLACK }
 
     /**
-     * A head trained on [examples] (softmax regression by gradient descent, a fixed order, so the same answers give the
-     * same head), scored on the held-out ones. Null with fewer than [MIN_LABELS] or a single kind.
+     * A head trained on [examples] plus the [seed] (softmax regression by gradient descent, a fixed order, so the same
+     * answers give the same head), scored on the held-out ones. Null with fewer than [MIN_LABELS] lines or a single kind.
+     *
+     * The seed (2026-11-15, Brian: "what about training the models … nothing has been trained"): a few hundred synthetic
+     * lines in the shapes of his chats, shipped in the APK, so the first night trains a working head with no answers of
+     * his yet — the 2026-10-27 research measured such a head at 126/148 on the message slice, above both small models.
+     * His answers always win: a seed line that reads the same as one he answered is dropped before this is called
+     * ([nightly]), and [Manifest.heldOut] scores only his. A fifth of the seed is held out too ([Manifest.seedHeldOut]),
+     * the head's own proof it learned the synthetic lines it never saw; [mayOverride] reads that, never his count.
      */
-    fun train(examples: List<Example>, nowMs: Long): Head? {
-        if (examples.size < MIN_LABELS) return null
-        val kinds = examples.map { it.kind }.distinct().sorted()
+    fun train(examples: List<Example>, nowMs: Long, seed: List<Example> = emptyList()): Head? {
+        if (examples.size + seed.size < MIN_LABELS) return null
+        val kinds = (examples + seed).map { it.kind }.distinct().sorted()
         if (kinds.size < 2) return null
-        val train = examples.filterNot { heldOut(it.text) }.ifEmpty { examples }
+        val seedTest = seed.filter { heldOut(it.text) }
+        val train = (examples.filterNot { heldOut(it.text) } + seed.filterNot { heldOut(it.text) }).ifEmpty { examples + seed }
         val test = examples.filter { heldOut(it.text) }
         val w = Array(kinds.size) { DoubleArray(DIM + 1) }
         val data = train.sortedBy { it.id }.map { features(it.text, it.group) to kinds.indexOf(it.kind) }
@@ -155,10 +177,17 @@ object StudentHead {
                 }
             }
         }
-        val head = Head(kinds, w.map { it.toList() }, Manifest(TAXONOMY, nowMs, examples.size, fingerprint(examples), 0, 0))
+        val head = Head(kinds, w.map { it.toList() }, Manifest(TAXONOMY, nowMs, examples.size, fingerprint(examples + seed), 0, 0))
         val hits = test.map { it to (predict(head, it.text, it.group)?.first == it.kind) }
         val perKind = hits.groupBy { it.first.kind }.mapValues { (_, l) -> listOf(l.size, l.count { it.second }, l.count { it.first.modelRight }) }
-        return head.copy(manifest = head.manifest.copy(heldOut = test.size, heldOutRight = hits.count { it.second }, modelRight = test.count { it.modelRight }, perKind = perKind))
+        val seedHits = seedTest.count { predict(head, it.text, it.group)?.first == it.kind }
+        return head.copy(
+            manifest =
+                head.manifest.copy(
+                    heldOut = test.size, heldOutRight = hits.count { it.second }, modelRight = test.count { it.modelRight }, perKind = perKind,
+                    seeded = seed.size, seedHeldOut = seedTest.size, seedRight = seedHits,
+                ),
+        )
     }
 
     /** The data a head was trained on, as one short string: two heads with the same fingerprint saw the same answers. */
@@ -173,16 +202,55 @@ object StudentHead {
         dir(context).listFiles { f -> f.name.startsWith("head-") && f.name.endsWith(".json") }?.maxByOrNull { it.name }
             ?.let { runCatching { json.decodeFromString(Head.serializer(), it.readText()) }.getOrNull() }
 
-    /** Trains tonight's head from his answers when they changed, keeps it beside the last [KEEP_HEADS]. */
+    /** The shipped seed: synthetic labelled lines in the shapes of his chats, read from the APK's assets. */
+    fun seedExamples(context: Context): List<Example> =
+        runCatching {
+            context.assets.open(SEED_ASSET).bufferedReader().readLines().filter { it.isNotBlank() }.mapNotNull { l ->
+                runCatching { json.decodeFromString(SeedLine.serializer(), l) }.getOrNull()
+            }.filter { it.kind in LabelBook.KINDS }.map { Example("seed:${it.id}", it.text, it.group, it.kind) }
+        }.getOrDefault(emptyList())
+
+    @Serializable
+    private data class SeedLine(val id: String, val text: String, val group: Boolean, val kind: String)
+
+    /**
+     * Trains tonight's head from his answers over the seed when either changed, keeps it beside the last [KEEP_HEADS].
+     * A seed line he has answered himself (the same words, [sameLine]) is dropped: his word wins.
+     */
     fun nightly(context: Context, labels: List<LabelBook.Label>, nowMs: Long): Manifest? {
         val ex = examples(labels)
+        val his = ex.map { sameLine(it.text) }.toSet()
+        val seed = seedExamples(context).filter { sameLine(it.text) !in his }
         val last = current(context)
-        if (last != null && last.manifest.fingerprint == fingerprint(ex)) return null
-        val head = train(ex, nowMs) ?: return null
+        if (last != null && last.manifest.fingerprint == fingerprint(ex + seed)) return null
+        val head = train(ex, nowMs, seed) ?: return null
         val d = dir(context)
         File(d, "head-$nowMs.json").writeText(json.encodeToString(Head.serializer(), head))
         d.listFiles { f -> f.name.startsWith("head-") }?.sortedBy { it.name }?.dropLast(KEEP_HEADS)?.forEach { it.delete() }
         return head.manifest
+    }
+
+    // --- the override: the head's word where it is sure and proven --------------------------
+
+    /**
+     * Whether [m]'s head may overrule the model (2026-11-15): it must have proven itself on seed lines it never
+     * trained on ([SEED_PASS] of at least [SEED_MIN_HELD_OUT]), and, once he has answered enough himself
+     * ([BEAT_MIN_HELD_OUT]), it must also beat the model on his answers — his verdicts outrank the synthetic proof.
+     */
+    fun mayOverride(m: Manifest): Boolean {
+        val seedProven = m.seedHeldOut >= SEED_MIN_HELD_OUT && m.seedRight >= Math.ceil(m.seedHeldOut * SEED_PASS).toInt()
+        return seedProven && (m.heldOut < BEAT_MIN_HELD_OUT || beatsModel(m))
+    }
+
+    /**
+     * The kind the head would put over the model's for this line, or null: a different kind, read at [OVERRIDE_MIN]
+     * or surer, by a head [mayOverride] trusts. The reading built from it still goes through the rules
+     * ([MessageMind.reading]) — an acting kind the line does not back stays at 0.3 and acts on nothing.
+     */
+    fun overrides(head: Head?, text: String, group: Boolean, modelKind: String): String? {
+        if (head == null || !mayOverride(head.manifest)) return null
+        val (kind, sure) = predict(head, text, group) ?: return null
+        return kind.takeIf { sure >= OVERRIDE_MIN && it != modelKind.lowercase(Locale.ROOT) }
     }
 
     // --- shadow: how often it agrees with the phone's model ---------------------------------
