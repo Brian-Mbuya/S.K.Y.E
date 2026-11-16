@@ -119,23 +119,29 @@ object MessageMind {
             Log.i(TAG, "no reading for ${m.id} (try ${m.phoneTries + 1} of ${ReadState.PHONE_TRIES})")
             return false
         }
-        // What the model saw, kept with the reading for his answer (roadmap M1): the line before, the choices, the prompt.
+        // The student head's word over the model's (2026-11-15, the trained head goes live): a head proven on lines it
+        // never trained on, sure at 0.9+, relabels the line; the rules then back the kind or keep it at 0.3 as ever.
+        // The 2026-10-27 research measured this override at ~141/148 on the message slice against the model's 137.
+        val headKind = runCatching { StudentHead.overrides(StudentHead.current(app), m.text, m.group, out.kind) }.getOrNull()
+        val applied = if (headKind != null) reading(headKind, m, slots) else out
+        if (headKind != null) Log.i(TAG, "head overrides ${m.id}: ${out.kind} -> $headKind")
+        // What was read, kept with the reading for his answer (roadmap M1): the line before, the choices, the prompt.
         val seen =
             LabelBook.Pending(
-                messageId = m.id, text = m.text.take(300), chat = m.convoTitle, group = m.group, kind = out.kind.lowercase(), readBy = MessageIntake.READ_BY_PHONE,
+                messageId = m.id, text = m.text.take(300), chat = m.convoTitle, group = m.group, kind = applied.kind.lowercase(), readBy = MessageIntake.READ_BY_PHONE,
                 at = nowMs, before = before?.text?.take(300), choices = candidates(m, slots),
                 taxonomy = if (candidates(m, slots) == ACTS) TAXONOMY_ACTS else TAXONOMY_KINDS, prompt = PROMPT_VERSION,
-                model = c.brainModel.modelId ?: c.brainModel.loadedFile, teacher = LessonBook.same(lessons, m.text)?.kind,
+                model = (c.brainModel.modelId ?: c.brainModel.loadedFile).let { if (headKind != null) "$it+head" else it }, teacher = LessonBook.same(lessons, m.text)?.kind,
             )
         runCatching { c.labels.reading(seen, nowMs) }
-        runCatching { MessageIntake.applyModel(app, m, out, by = "Skye on the phone", readBy = MessageIntake.READ_BY_PHONE) }
-        // The student head reads it too, in shadow: only whether it agrees is kept (roadmap M4).
+        runCatching { MessageIntake.applyModel(app, m, applied, by = "Skye on the phone", readBy = MessageIntake.READ_BY_PHONE) }
+        // The student head reads it too, in shadow: only whether it agrees with the model is kept (roadmap M4).
         runCatching { StudentHead.shadow(app, m.id, m.text, m.group, out.kind, nowMs) }
         c.messages.update(m.id) { ReadState.phoneAnswered(it, read = true) }
         // For the P4 to check (2026-10-15, the teacher): the line and the phone's kind, only while he lets the Dell
         // read his messages (Settings → Privacy) — the same line the Dell's own reader would have been given.
-        if (com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) runCatching { c.outbox.queuePhoneReading(toTeacher(m, out.kind)) }
-        Log.i(TAG, "read ${m.id}: ${out.kind} (${out.confidence})")
+        if (com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) runCatching { c.outbox.queuePhoneReading(toTeacher(m, applied.kind)) }
+        Log.i(TAG, "read ${m.id}: ${applied.kind} (${applied.confidence})")
         return true
     }
 

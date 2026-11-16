@@ -502,7 +502,7 @@ object MessageIntake {
      */
     private suspend fun offerTask(app: JarvisApp, said: String, convo: String, text: String, chat: String, group: Boolean, sender: String?, at: Long): Boolean {
         val detail = "Asked in $chat"
-        if (!com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) return addTaskOnce(app, said, detail, "asked_of_him")
+        if (!com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) return addTaskOnce(app, said, detail, "asked_of_him", text, at)
         val nowMs = System.currentTimeMillis()
         val id = MessageMemory.idOf(convo, sender, text, at)
         com.jarvis.app.ai.TaskMind.hold(app, com.jarvis.app.ai.TaskMind.Held(id, convo, text, chat, group, sender, at, said, detail, "asked_of_him", nowMs))
@@ -512,7 +512,7 @@ object MessageIntake {
 
     /** The P4 said yes: the task, and a reading waiting for his word, so "Not a task" or a delete teaches it. */
     suspend fun addFromP4(app: JarvisApp, title: String, held: com.jarvis.app.ai.TaskMind.Held) {
-        if (!addTaskOnce(app, title, held.detail, held.what)) return
+        if (!addTaskOnce(app, title, held.detail, held.what, held.text, held.at)) return
         runCatching {
             val nowMs = System.currentTimeMillis()
             val p = com.jarvis.app.ai.LabelBook.Pending(
@@ -528,7 +528,7 @@ object MessageIntake {
         }
     }
 
-    private suspend fun addTaskOnce(app: JarvisApp, said: String, detail: String, what: String): Boolean {
+    private suspend fun addTaskOnce(app: JarvisApp, said: String, detail: String, what: String, text: String? = null, at: Long? = null): Boolean {
         // A name, never a number or a link from the message (2026-11-03).
         val title = TaskTitles.clean(said)
         val db = app.container.database
@@ -537,8 +537,16 @@ object MessageIntake {
         if ((pending + queued).any { com.jarvis.app.ai.MessageMind.sameWords(it, title) }) return false
         // What the world adds (2026-10-20): the day it names is a holiday, or a weekend for an office.
         val note = com.jarvis.app.ai.WorldNow.taskNote(title, LocalDate.now())
-        app.container.outbox.queueTask(title, listOfNotNull(detail, note).joinToString(" · "))
-        EventLog.record(db, EventType.TASK_CREATED, null, mapOf("title" to title, "from" to "message", "what" to what))
+        // When it is due, read from the line it came from in exact code ([MessageDue], 2026-11-16): a task from a chat had
+        // no due, so the day planner could only place it by age and no "did you do it?" ever came.
+        val origin = kotlin.coroutines.coroutineContext[com.jarvis.app.notifications.TaskOrigin]?.source
+        val line = text ?: origin?.excerpt
+        val sent = at ?: origin?.at ?: System.currentTimeMillis()
+        val due = line?.let { l -> runCatching { MessageDue.of(l, sent, units = unitsOf(app)) }.getOrNull() }
+        val dueWords = due?.let { "due " + it.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM HH:mm", Locale.ENGLISH)) }
+        app.container.outbox.queueTask(title, listOfNotNull(detail, dueWords, note).joinToString(" · "), due?.toOffsetDateTime()?.toString())
+        if (due != null) runCatching { CheckIns.setDue(app, title, due.toInstant().toEpochMilli()) }
+        EventLog.record(db, EventType.TASK_CREATED, null, listOfNotNull("title" to title, "from" to "message", "what" to what, due?.let { "due" to it.toString() }).toMap())
         return true
     }
 
