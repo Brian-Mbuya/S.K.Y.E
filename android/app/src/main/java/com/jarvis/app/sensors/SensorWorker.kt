@@ -537,7 +537,16 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 quietHere?.let { "you're ${it.kind.at.replaceFirstChar { c -> c.lowercase() }}" },
             )
         }
-        runCatching { com.jarvis.app.notifications.ClassMode.apply(applicationContext, inClass) }
+        runCatching {
+            // The ringer is hers to switch in class; she says so on the one list of what she did (SkyeLog).
+            val line =
+                when (com.jarvis.app.notifications.ClassMode.apply(applicationContext, inClass)) {
+                    com.jarvis.app.notifications.ClassMode.Switched.TO_VIBRATE -> com.jarvis.app.brain.SkyeLog.SILENCED
+                    com.jarvis.app.notifications.ClassMode.Switched.BACK_TO_RING -> com.jarvis.app.brain.SkyeLog.RINGING
+                    null -> null
+                }
+            if (line != null) EventLog.record(container.database, EventType.SKYE_ACTED, "ringer", mapOf("line" to line, "from" to com.jarvis.app.brain.SkyeLog.FROM_PLACE), outcome = "acted")
+        }
         // The wrist's status line, from the same context as the screen.
         runCatching { container.wrist.onTick(ctx) }
         // The watch he wears, linked without a tap once Bluetooth is granted; the

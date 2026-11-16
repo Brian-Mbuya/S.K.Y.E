@@ -64,6 +64,16 @@ object SkyeLog {
         }
     }
 
+    /** Class mode ([com.jarvis.app.notifications.ClassMode]): the ringer is hers to switch, and she says so. */
+    const val SILENCED = "I put your phone on vibrate. You're in class."
+    const val RINGING = "Your phone rings again. Class is over."
+
+    /** "Cap today" taken: the day's spending limit she worked out, now in force. */
+    fun capped(kes: Double): String = "I capped today at KSh ${kes.toInt()}, as you asked. The pace alerts follow it."
+
+    /** "Bed early" taken: tonight's bed pulled forward, wind-down with it. */
+    fun bedEarlier(at: java.time.LocalTime): String = "I pulled tonight's bed to %02d:%02d, as you asked. Wind-down moves with it.".format(at.hour, at.minute)
+
     // --- the list ---------------------------------------------------------------------------------------------------
 
     /**
