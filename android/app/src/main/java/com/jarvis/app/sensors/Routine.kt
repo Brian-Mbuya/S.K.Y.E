@@ -233,21 +233,6 @@ data class Routine(
          * centres on each day's first class. He accepts it in one tap and
          * edits any of it; nothing is assumed behind his back.
          */
-        /**
-         * The normal gym week (2026-11-15, Brian: "just give me the normal gym work out for a week, this is the only thing
-         * you load in it and i don't know how"): Push / Pull / Legs + Core twice, Sunday rest — the standard 6-day split
-         * for hypertrophy at 8–12 reps (each muscle twice a week, as the ACSM/Schoenfeld volume work recommends). Used for
-         * any day his own split or cycle does not cover, so a gym session always opens with its exercises.
-         */
-        val STANDARD_WEEK: Map<DayOfWeek, Workout> by lazy {
-            val plan = jarvisPlan().gymCycle
-            val (push, pull, legs) = Triple(plan[0], plan[1], plan[2])
-            mapOf(
-                DayOfWeek.MONDAY to push, DayOfWeek.TUESDAY to pull, DayOfWeek.WEDNESDAY to legs,
-                DayOfWeek.THURSDAY to push, DayOfWeek.FRIDAY to pull, DayOfWeek.SATURDAY to legs,
-            )
-        }
-
         fun jarvisPlan(): Routine {
             val push =
                 Workout(
@@ -1247,8 +1232,7 @@ object RoutinePlanner {
      */
     fun workoutOn(routine: Routine, date: LocalDate, doneDates: Set<LocalDate>, today: LocalDate): Pair<Workout, Boolean>? {
         val cycle = routine.gymCycle
-        // No split of his for that day: the normal week's session, so the gym never opens empty (2026-11-15).
-        if (cycle.isEmpty()) return (routine.gymSplit[date.dayOfWeek] ?: Routine.STANDARD_WEEK[date.dayOfWeek])?.let { it to false }
+        if (cycle.isEmpty()) return routine.gymSplit[date.dayOfWeek]?.let { it to false }
         if (date.dayOfWeek !in routine.gymDays) return null
         val monday = date.with(DayOfWeek.MONDAY)
         val gymDates = (0L..6L).map { monday.plusDays(it) }.filter { it.dayOfWeek in routine.gymDays }
