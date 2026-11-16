@@ -121,4 +121,17 @@ class MilestoneGapsTest {
         assertFalse(Links.online("BSR 401"))
         assertFalse("a room called Teamsville is not a call", Links.online("Teamsville Hall"))
     }
+
+    @Test
+    fun aLateChatMeetingWithNoPlaceGetsNoTrip() {
+        val z = java.time.ZoneId.of("Africa/Nairobi")
+        fun t(h: Int) = java.time.LocalDate.of(2026, 11, 16).atTime(h, 0).atZone(z)
+        // "COSC 482 group meeting 22:00" had "leave 21:47 for campus" (2026-11-16).
+        assertTrue(Links.noTrip(null, t(22), optional = true))
+        assertTrue(Links.noTrip("", t(5), optional = true))
+        assertTrue(Links.noTrip("Zoom", t(10), optional = false))
+        assertFalse("a daytime event may well be somewhere", Links.noTrip(null, t(14), optional = true))
+        assertFalse("a class is never guessed at", Links.noTrip(null, t(22), optional = false))
+        assertFalse("a named place is a place", Links.noTrip("Hillside", t(22), optional = true))
+    }
 }

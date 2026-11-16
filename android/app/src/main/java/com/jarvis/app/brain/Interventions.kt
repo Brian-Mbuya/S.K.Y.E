@@ -206,11 +206,14 @@ object InterventionEngine {
             // An event from a chat: a heads-up he can take or leave, once, never a nag (2026-10-09: a club's
             // fellowship and movie night said "running late" and "missed" for things he never said he would attend).
             val online = Links.online(event.venue)
+            val noTrip = Links.noTrip(event.venue, event.start, optional = true)
             return when (event.state) {
                 ClassState.PREPARE, ClassState.LEAVE_NOW ->
                     make(
                         event.state, 1, Urgency.NORMAL, "${event.code} at $at",
-                        if (online) "Online — join at $at if you're going.$said" else "Leave by ${event.leaveAt.format(CLOCK)} if you're going — $trip, $where.$said",
+                        if (online) "Online — join at $at if you're going.$said"
+                        else if (noTrip) "At $at, if you're joining. No place was named, so there is no leave time.$said"
+                        else "Leave by ${event.leaveAt.format(CLOCK)} if you're going — $trip, $where.$said",
                         going,
                     )
                 ClassState.TRAVELLING -> make(event.state, 5, Urgency.NONE, "On the way", "${event.code} at $at, $where.", listOf(InterventionAction.SKIP))

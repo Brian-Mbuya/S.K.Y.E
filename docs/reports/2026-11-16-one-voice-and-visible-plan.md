@@ -38,6 +38,6 @@ Also removed: `HomeUiState.doneToday` (dead since `TaskProgress` replaced the de
 task; no-time leaves room; an old lesson and a neutral answer change nothing.
 
 ## Still open (next, in order)
-1. A late or linked chat meeting is still given travel to campus (seen 2026-11-16: "group meeting 22:00, leave 21:47").
+1. ~~Late chat meeting given travel to campus~~ fixed in the next commit (`Links.noTrip`).
 2. One ledger for every time-bound thing (design first, for Brian's OK).
 3. One record of what Skye did (`SkyeLog`) → the "What I changed" feed with Undo.

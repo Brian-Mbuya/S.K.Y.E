@@ -21,4 +21,12 @@ object Links {
 
     /** A venue that is a call, not a room (repair notes M4, 2026-10-08: "online means no travel"). */
     fun online(venue: String?): Boolean = venue != null && ONLINE.containsMatchIn(venue)
+
+    /**
+     * Nothing to travel to (2026-11-16: "COSC 482 group meeting 22:00, leave 21:47 for campus" — a call). A call, or
+     * an event from a chat that names no place and starts when campus is shut (20:00–06:00): Skye does not invent a
+     * trip for it. A class, or anything with a room, is never guessed at.
+     */
+    fun noTrip(venue: String?, start: java.time.ZonedDateTime, optional: Boolean): Boolean =
+        online(venue) || (optional && venue.isNullOrBlank() && (start.hour >= 20 || start.hour < 6))
 }
