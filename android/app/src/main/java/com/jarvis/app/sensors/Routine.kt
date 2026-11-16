@@ -527,6 +527,78 @@ object RoutineSeeds {
         return routine.copy(gymDays = emptySet(), sleepHours = 6.0, wakeTarget = null, bedtimeLatest = null, windDown = null)
             .takeIf { it != routine }
     }
+
+    const val KEY_2026_11_15 = "stated_2026_11_15"
+
+    /**
+     * The week he asked for on 2026-11-15 ("just give me the normal gym workout for a week — this
+     * is the only thing you load in it"): a standard four-day upper/lower rotation, every muscle
+     * twice a week — the shape the training literature keeps landing on for someone past the first
+     * months. Loaded once, as a [Routine.gymCycle] so a missed day carries forward; a split or
+     * cycle he has set himself is never touched, and a day he marked no-gym (Friday) stays out.
+     */
+    fun weeklyGymPlan(): List<Workout> {
+        val upperA =
+            Workout(
+                "Upper A",
+                listOf("Bench press", "Seated row", "Seated shoulder press", "Lat pulldown", "Barbell curl", "Triceps pushdown"),
+                mapOf(
+                    "Bench press" to "4 × 8", "Seated row" to "4 × 8", "Seated shoulder press" to "3 × 10",
+                    "Lat pulldown" to "3 × 10", "Barbell curl" to "3 × 12", "Triceps pushdown" to "3 × 12",
+                ),
+            )
+        val lowerA =
+            Workout(
+                "Lower A",
+                listOf("Squat", "Romanian deadlift", "Leg press", "Calf raise", "Plank"),
+                mapOf("Squat" to "4 × 8", "Romanian deadlift" to "3 × 10", "Leg press" to "3 × 12", "Calf raise" to "4 × 15", "Plank" to "3 × 45 s"),
+            )
+        val upperB =
+            Workout(
+                "Upper B",
+                listOf("Overhead press", "Incline dumbbell press", "One-arm dumbbell row", "Lat pulldown", "Lateral raises", "Hammer curl"),
+                mapOf(
+                    "Overhead press" to "4 × 8", "Incline dumbbell press" to "3 × 10", "One-arm dumbbell row" to "3 × 10",
+                    "Lat pulldown" to "3 × 10", "Lateral raises" to "3 × 15", "Hammer curl" to "3 × 12",
+                ),
+            )
+        val lowerB =
+            Workout(
+                "Lower B",
+                listOf("Deadlift", "Bulgarian split squat", "Leg curl", "Calf raise", "Hanging knee raise"),
+                mapOf("Deadlift" to "3 × 6", "Bulgarian split squat" to "3 × 10", "Leg curl" to "3 × 12", "Calf raise" to "4 × 15", "Hanging knee raise" to "3 × 12"),
+            )
+        return listOf(upperA, lowerA, upperB, lowerB)
+    }
+
+    /**
+     * [routine] with the 2026-11-15 week loaded, or null when he already keeps a plan of his own
+     * (a split or cycle he typed stands; Skye's own 09-22 Push/Pull/Legs proposal is replaced). Days only where he has none: Mon, Tue, Thu and
+     * Saturday — Friday is his no-gym day and Sunday is church — four sessions, each half of the
+     * body twice. The hour stays his: a stated or learned start is kept; only when there is none
+     * does 17:00 stand in (the gym closes at 19:00, his word on 2026-11-04), an hour the planner
+     * still moves around classes and never plants before Saturday's 09:00 opening.
+     */
+    fun stated20261115(routine: Routine): Routine? {
+        if (!routine.enabled) return null
+        // Skye's own 2026-09-22 proposal (Push / Pull / Legs + Core, Mon–Fri at 06:00, an hour he never
+        // rose for) is hers to replace; a split or cycle he typed himself stands untouched.
+        val proposal = Routine.jarvisPlan()
+        val hers = routine.gymSplit.isEmpty() && routine.gymCycle.map { it.name } == proposal.gymCycle.map { it.name }
+        if (!hers && (routine.gymCycle.isNotEmpty() || routine.gymSplit.isNotEmpty())) return null
+        val ownDays = routine.gymDays.takeIf { !(hers && it == proposal.gymDays) } ?: emptySet()
+        val ownStart = routine.gymStart.takeIf { !(hers && it == proposal.gymStart) }
+        val days =
+            ownDays.ifEmpty { setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SATURDAY) }
+                .filterNot { routine.dayRules[it]?.noGym == true }.toSet()
+        if (days.isEmpty()) return null
+        return routine.copy(
+            gymDays = days,
+            gymCycle = weeklyGymPlan(),
+            gymStart = ownStart ?: LocalTime.of(17, 0),
+            gymMinutes = routine.gymMinutes ?: 70,
+        )
+    }
 }
 
 /** What the day's plan reads besides the routine: what revision is for, and when each chore was last done. */
@@ -766,7 +838,10 @@ object RoutinePlanner {
         val wanted = stated?.let { if (keeps(it.minusMinutes(20), usual) || usual == null) it else usual.plusMinutes(30) }
         val start = wanted?.let { s -> if (open != null && s < open.first) open.first else s } ?: return null
         val minutes = routine.gymMinutes ?: return null
-        val early = start to start.plusMinutes(minutes.toLong())
+        // An hour outside the gym's own hours moves into them (2026-11-15: a 17:00 start on a
+        // Saturday open 9–13 had dropped the day entirely): never before opening, done by closing.
+        val fits = if (open != null && start.plusMinutes(minutes.toLong()) > open.second) maxOf(open.first, open.second.minusMinutes(minutes.toLong())) else start
+        val early = fits to fits.plusMinutes(minutes.toLong())
         val closes = open?.second ?: LocalTime.of(12, 0)
 
         val busy = classes(routine.withWeekly(slots), day, zone)
