@@ -205,6 +205,8 @@ data class HomeUiState(
     val newPlace: NewPlace? = null,
     /** What is left of today, in order, then every pending task. */
     val today: List<Row> = emptyList(),
+    /** Tasks ticked since midnight (the event log): TASKS' progress bar reads it (2026-11-15). */
+    val doneToday: Int = 0,
     /** Tasks read off a message he has kept: no longer asked about on HOME (2026-10-28). */
     val keptTasks: Set<String> = emptySet(),
     /** "Missed COSC 434 — it started at 13:00." The outcome, once there is one. */
@@ -783,7 +785,18 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 battery = ctx.battery,
                 // Telemetry shows a pulse only while it still describes him (≤20 min old).
                 watchHr = ctx.freshHeartRate,
-                nextUp = hero(ctx, commitments.filterNot { it.kind == Commitment.Kind.DEADLINE && it.start.toLocalTime() == java.time.LocalTime.of(23, 59) }),
+                nextUp = hero(ctx, commitments.filterNot { it.kind == Commitment.Kind.DEADLINE && it.start.toLocalTime() == java.time.LocalTime.of(23, 59) }).let { card ->
+                    // Nothing timed ahead but something due today: the deadline takes the ring (2026-11-13, Brian:
+                    // a task due today shows on the HOME circle, not only in a list).
+                    val due = commitments.firstOrNull { it.kind == Commitment.Kind.DEADLINE && it.start.withZoneSameInstant(now.zone).toLocalDate() == now.toLocalDate() && it.start.isAfter(now) }
+                    if (card.title == "Nothing planned" && due != null) {
+                        val at = due.start.withZoneSameInstant(now.zone)
+                        card.copy(label = "DUE TODAY", title = due.title, whenText = "by %02d:%02d".format(at.hour, at.minute), meta = "", consequence = "Tick it on TODAY when it's done.", kind = Commitment.Kind.DEADLINE)
+                    } else {
+                        card
+                    }
+                },
+                doneToday = runCatching { container.database.eventDao().ofType(com.jarvis.app.brain.EventType.TASK_COMPLETED, now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()).size }.getOrDefault(0),
                 alerts = buildAlerts(ctx),
                 newPlace = candidate?.let { NewPlace(it.ssid, (it.lastSeenAt - it.firstSeenAt) / 60_000L, it.lat != null) },
                 today = withStatus(withSources(todayRows(ctx, commitments)), statuses),

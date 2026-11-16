@@ -695,7 +695,11 @@ private fun FullBrief(state: HomeUiState) {
  */
 @Composable
 private fun CoachLine(state: HomeUiState, onAlarm: () -> Unit, onTasks: () -> Unit) {
-    val tips = state.body.coach
+    // Body and money recommendations join the SKYE line (2026-11-15, Brian: "the recommendations are hidden on their
+    // pages and they never come up on the home screen"): the top two by score after the coach's own tips, so what
+    // the tabs learned reaches HOME without another section.
+    val recs = state.recs?.tabs?.let { t -> t[com.jarvis.app.brain.RecScope.BODY].orEmpty() + t[com.jarvis.app.brain.RecScope.MONEY].orEmpty() }.orEmpty().sortedByDescending { it.score }
+    val tips = state.body.coach + recs.take(2).map { r -> listOf(r.title, r.why).filter { it.isNotBlank() }.joinToString(" — ") }
     if (tips.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     if (open) {
