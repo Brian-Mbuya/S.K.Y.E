@@ -24,6 +24,8 @@ class JarvisApp : Application() {
         ReminderSyncWorker.enqueue(this)
         // Observed motion (§25): a no-op without the ACTIVITY_RECOGNITION grant or Play Services.
         MotionSensor.register(this)
+        // Every fix another app pays for is kept (2026-11-15): free accuracy between ticks.
+        com.jarvis.app.sensors.Flp.registerPassive(this)
         // The phone's pedometer, listened to while the process lives (2026-10-09): it only speaks on a step.
         com.jarvis.app.sensors.PhoneSteps.start(this)
         // The watch's buttons become Jarvis's the moment the process is up.
