@@ -259,6 +259,14 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 prefs.edit().putBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_10_19, true).apply()
                 EventLog.record(container.database, EventType.RHYTHM_ADJUST, "seed:2026-10-19", mapOf("changed" to "sleep need 7.5 h (guidance 7–9 h for 18–25), floor 7 h"), outcome = "adjusted", at = nowMs)
             }
+            // The week he asked for (2026-11-15): a standard four-day upper/lower loaded once, only
+            // into a routine with no plan of its own; his no-gym Friday and his own hours stand.
+            val routineWeek = store.routine.first()
+            if (!prefs.getBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_11_15, false) && routineWeek.enabled) {
+                com.jarvis.app.sensors.RoutineSeeds.stated20261115(routineWeek)?.let { store.setRoutineJson(it.toJson()) }
+                prefs.edit().putBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_11_15, true).apply()
+                EventLog.record(container.database, EventType.RHYTHM_ADJUST, "seed:2026-11-15", mapOf("added" to "weekly gym plan: Upper/Lower x2 (Mon, Tue, Thu, Sat), carries missed days"), outcome = "adjusted", at = nowMs)
+            }
             val routineLib = store.routine.first()
             if (!prefs.getBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_10_10, false) && routineLib.enabled) {
                 com.jarvis.app.sensors.RoutineSeeds.stated20261010(routineLib)?.let { store.setRoutineJson(it.toJson()) }
