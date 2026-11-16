@@ -1,0 +1,153 @@
+package com.jarvis.app.brain
+
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * One optimal day (2026-11-15): every open task gets a time, nothing overlaps, deadlines win the early slots, and a
+ * skipped slot asks why and says what it costs.
+ */
+class DayPlanTest {
+    private val zone = ZoneId.of("Africa/Nairobi")
+    private val day = LocalDate.of(2026, 11, 16) // a Monday
+    private fun at(h: Int, m: Int = 0): ZonedDateTime = day.atTime(h, m).atZone(zone)
+
+    private val cls = DayPlan.of("class:COSC 464:$day", DayPlan.Kind.CLASS, "COSC 464", at(10), at(12), "CAMPUS")
+    private val gym = DayPlan.Entry("routine:gym:$day", DayPlan.Kind.ROUTINE, "Gym", at(17), at(18))
+
+    @Test
+    fun everyOpenTaskGetsATimeAndNothingOverlaps() {
+        val open = listOf(
+            DayPlan.Open("t1", "Email the lecturer"),
+            DayPlan.Open("t2", "Buy rice", place = "TOWN"),
+            DayPlan.Open("t3", "COSC 434 — assignment", due = at(23, 59), minutes = 90, coursework = true),
+        )
+        val plan = DayPlan.build(listOf(cls, gym), open, at(8), at(21, 30))
+        assertTrue(plan.unplaced.isEmpty())
+        assertEquals(5, plan.entries.size)
+        val sorted = plan.entries.sortedBy { it.start }
+        for (i in 0 until sorted.size - 1) assertFalse("${sorted[i].title} overlaps ${sorted[i + 1].title}", sorted[i].overlaps(sorted[i + 1]))
+        assertTrue(plan.entries.filter { it.placed }.all { it.why.isNotBlank() })
+    }
+
+    @Test
+    fun theDeadlineTakesTheFirstFreeStretch() {
+        val open = listOf(
+            DayPlan.Open("chore", "Laundry", minutes = 60),
+            DayPlan.Open("cat", "COSC 434 — CAT prep", due = at(23), minutes = 60, coursework = true),
+        )
+        val plan = DayPlan.build(listOf(cls), open, at(8), at(21))
+        val cat = plan.entries.first { it.id == "cat" }
+        val chore = plan.entries.first { it.id == "chore" }
+        assertTrue(cat.start < chore.start)
+        assertEquals(DayPlan.Kind.DEADLINE, cat.kind)
+        assertTrue("a deadline today rings", cat.alarm)
+        assertTrue(cat.why.contains("due today"))
+    }
+
+    @Test
+    fun nothingIsPlacedInThePastOrOverAClass() {
+        val plan = DayPlan.build(listOf(cls), listOf(DayPlan.Open("t", "Read notes", minutes = 120)), at(9, 30), at(21))
+        val t = plan.entries.first { it.id == "t" }
+        assertFalse(t.start.isBefore(at(9, 30)))
+        assertFalse(t.overlaps(cls))
+        assertEquals(at(12), t.start)
+    }
+
+    @Test
+    fun aFullDaySaysWhyInsteadOfDroppingIt() {
+        val wall = DayPlan.Entry("wall", DayPlan.Kind.EVENT, "Workshop", at(8), at(21))
+        val plan = DayPlan.build(listOf(wall), listOf(DayPlan.Open("t", "Call mum")), at(8), at(21))
+        assertEquals(1, plan.unplaced.size)
+        assertTrue(plan.unplaced[0].why.isNotBlank())
+    }
+
+    @Test
+    fun aSettledTaskIsNotPlacedAgain() {
+        val plan = DayPlan.build(emptyList(), listOf(DayPlan.Open("t", "Call mum")), at(8), at(21), settled = setOf("t"))
+        assertTrue(plan.entries.isEmpty())
+        assertTrue(plan.unplaced.isEmpty())
+    }
+
+    @Test
+    fun gamingHoursAreKeptFree() {
+        val plan = DayPlan.build(emptyList(), listOf(DayPlan.Open("t", "Notes", avoidHours = setOf(8, 9))), at(8), at(21))
+        assertEquals(10, plan.entries.single().start.hour)
+    }
+
+    @Test
+    fun aClassInTwoHoursAndADeadlineTomorrowReachHome() {
+        val plan = DayPlan.build(listOf(cls), emptyList(), at(8, 30), at(21))
+        val items = Important.of(plan, listOf(Important.Deadline("cat", "COSC 472 — CAT", at(9).plusDays(1), "task-472")), at(8, 30))
+        assertEquals(2, items.size)
+        assertEquals("COSC 464", items.first().title)
+        assertTrue(items.any { it.taskId == "task-472" })
+        assertEquals(2, Important.marks(items, at(8, 30)).size + 1) // tomorrow's deadline is not on today's circle
+    }
+
+    @Test
+    fun aDeadlineNextWeekStaysOffHome() {
+        val items = Important.of(DayPlan.Plan(emptyList(), emptyList()), listOf(Important.Deadline("x", "Project", at(9).plusDays(6))), at(8))
+        assertTrue(items.isEmpty())
+    }
+
+    @Test
+    fun neverMoreThanThreeOnHome() {
+        val ds = (1..6).map { Important.Deadline("d$it", "Thing $it", at(12 + it)) }
+        assertEquals(Important.MAX, Important.of(DayPlan.Plan(emptyList(), emptyList()), ds, at(8)).size)
+    }
+
+    @Test
+    fun aMissedSlotAsksWhyAndSaysTheCost() {
+        val plan = DayPlan.build(listOf(cls), listOf(DayPlan.Open("cat", "COSC 434 — CAT prep", due = at(23), minutes = 60, coursework = true)), at(8), at(21))
+        val slot = plan.entries.first { it.id == "cat" }
+        val asks = FollowThrough.asks(plan, slot.end.plusMinutes(20), done = emptySet(), asked = emptySet(), facts = FollowThrough.Facts(freeBefore = mapOf("cat" to 30L)))
+        val ask = asks.single()
+        assertTrue(ask.title.contains("COSC 434"))
+        assertTrue(ask.repercussion, ask.repercussion.contains("at risk"))
+        assertEquals(FollowThrough.Why.entries.size, ask.answers.size)
+    }
+
+    @Test
+    fun aDoneOrAnsweredSlotIsNotAskedAgain() {
+        val plan = DayPlan.build(emptyList(), listOf(DayPlan.Open("t", "Notes")), at(8), at(21))
+        val after = plan.entries.single().end.plusMinutes(10)
+        assertTrue(FollowThrough.asks(plan, after, done = setOf("t"), asked = emptySet()).isEmpty())
+        val id = FollowThrough.asks(plan, after, emptySet(), emptySet()).single().id
+        assertTrue(FollowThrough.asks(plan, after, emptySet(), setOf(id)).isEmpty())
+    }
+
+    @Test
+    fun nothingIsAskedAtNightOrInClassOrAboutAMeal() {
+        val meal = DayPlan.Entry("routine:lunch:$day", DayPlan.Kind.ROUTINE, "Lunch", at(13), at(13, 30))
+        val plan = DayPlan.Plan(listOf(meal, gym), emptyList())
+        assertTrue(FollowThrough.asks(plan, at(13, 45), emptySet(), emptySet()).isEmpty())
+        assertTrue(FollowThrough.asks(plan, at(18, 30), emptySet(), emptySet(), FollowThrough.Facts(quiet = true)).isEmpty())
+        val g = FollowThrough.asks(plan, at(18, 30), emptySet(), emptySet(), FollowThrough.Facts(daysSinceGym = 5)).single()
+        assertTrue(g.repercussion.contains("5 days"))
+    }
+
+    @Test
+    fun anOverdueTaskOutranksAnOldOne() {
+        val now = at(8)
+        val overdue = DayPlan.Open("a", "A", due = now.minusHours(2))
+        val old = DayPlan.Open("b", "B", firstSeen = now.minusDays(20))
+        assertTrue(DayPlan.score(overdue, now) > DayPlan.score(old, now))
+    }
+
+    @Test
+    fun theDayEndsAtWindDownEvenAfterMidnight() {
+        assertEquals(at(21, 30), DayPlan.dayEnd(at(8), LocalTime.of(21, 30), null))
+        assertEquals(at(0, 30).plusDays(1), DayPlan.dayEnd(at(8), LocalTime.of(0, 30), null))
+        assertNotNull(DayPlan.dayEnd(at(8), null, null))
+        assertNull(DayPlan.Plan(emptyList(), emptyList()).next(at(8)))
+    }
+}
