@@ -45,7 +45,43 @@ object FollowThrough {
         /** What it costs, concrete: "CAT Thu — 2 h of the 4 it needs are left in your free time before then." */
         val repercussion: String,
         val answers: List<Why> = Why.entries.toList(),
+        /** How much is at stake, lowest first: 0 a deadline's work, 1 revision, 2 the gym, 3 any other task. */
+        val stake: Int = 3,
     )
+
+    /** At most this many "Skipped: X?" a day: past that Skye is nagging, and he stops answering. */
+    const val MAX_ASKS_PER_DAY = 3
+
+    /**
+     * The one ask that may be said now, or none: never more than one a tick, never more than [MAX_ASKS_PER_DAY] a day,
+     * the costliest first. The rest stay owed and are weighed again at the next tick, while their slot is still fresh.
+     */
+    fun gate(asks: List<Ask>, askedToday: Int): Ask? =
+        if (askedToday >= MAX_ASKS_PER_DAY) null else asks.sortedWith(compareBy<Ask> { it.stake }.thenBy { it.id }).firstOrNull()
+
+    /** What he said about a task the last time its slot passed: the answer, the hour the slot started, the day. */
+    data class Learned(val why: Why, val hour: Int, val day: java.time.LocalDate)
+
+    /** Lessons older than this are forgotten: a tired Tuesday is not a rule for life. */
+    const val LESSON_DAYS = 7L
+
+    /**
+     * [t] as the planner should now see it. "Too tired" at 20:00 → ten minutes shorter and tried before 18:00;
+     * "no time" → a quarter hour of room after it. Other answers change nothing. Only ever a nudge: [DayPlan.build]
+     * falls back to any free stretch, so a lesson cannot push a task out of the day.
+     */
+    fun adjust(t: DayPlan.Open, l: Learned?, today: java.time.LocalDate): DayPlan.Open {
+        if (l == null || l.day.isAfter(today) || java.time.temporal.ChronoUnit.DAYS.between(l.day, today) > LESSON_DAYS) return t
+        val lesson = lesson(l.why)
+        if (lesson.minutesDelta == 0L && lesson.hourDelta == 0 && lesson.slackMin == 0L) return t
+        val at = "%02d:00".format(l.hour)
+        return t.copy(
+            minutes = (t.minutes + lesson.minutesDelta).coerceAtLeast(DayPlan.MIN_SLOT_MIN),
+            preferBefore = if (lesson.hourDelta != 0) (l.hour + lesson.hourDelta).coerceIn(7, 22) else t.preferBefore,
+            slackMin = maxOf(t.slackMin, lesson.slackMin),
+            learned = if (lesson.hourDelta != 0) "earlier — you were too tired at $at" else "more room — no time at $at",
+        )
+    }
 
     /** Facts the consequence is worked out from; all optional, all from things the engine already knows. */
     data class Facts(
@@ -84,6 +120,13 @@ object FollowThrough {
                     title = "Skipped: ${e.title}?",
                     question = "It was planned for %02d:%02d–%02d:%02d. What happened?".format(e.start.hour, e.start.minute, e.end.hour, e.end.minute),
                     repercussion = repercussion(e, now, facts),
+                    stake =
+                        when {
+                            e.kind == DayPlan.Kind.DEADLINE -> 0
+                            e.id.startsWith("routine:revision:") -> 1
+                            e.id.startsWith("routine:gym:") -> 2
+                            else -> 3
+                        },
                 )
             }
     }

@@ -59,6 +59,21 @@ object DayTick {
     private fun markAsked(context: Context, id: String) =
         context.getSharedPreferences(ASKED, Context.MODE_PRIVATE).edit().putLong(id, System.currentTimeMillis()).apply()
 
+    /** How many slots he has been asked about today (an ask's id ends with its day). */
+    fun askedToday(context: Context, day: LocalDate): Int = asked(context).count { it.endsWith(":$day") }
+
+    private const val LESSONS = "skye_followthrough_lessons"
+
+    /** What he answered about each task: "why|hour|day" under the task's id, read back by [build]. */
+    fun lessons(context: Context, today: LocalDate): Map<String, FollowThrough.Learned> =
+        context.getSharedPreferences(LESSONS, Context.MODE_PRIVATE).all.mapNotNull { (id, v) ->
+            val bits = (v as? String)?.split('|') ?: return@mapNotNull null
+            val why = FollowThrough.Why.entries.firstOrNull { it.response == bits.getOrNull(0) } ?: return@mapNotNull null
+            val hour = bits.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
+            val day = runCatching { LocalDate.parse(bits.getOrNull(2)) }.getOrNull() ?: return@mapNotNull null
+            if (java.time.temporal.ChronoUnit.DAYS.between(day, today) > FollowThrough.LESSON_DAYS) null else id to FollowThrough.Learned(why, hour, day)
+        }.toMap()
+
     /** The day as HOME and the worker both see it. */
     fun build(context: Context, ctx: JarvisContext): OneDay {
         val now = ctx.now
@@ -70,10 +85,18 @@ object DayTick {
             DayPlan.dayEnd(now, null, ctx.bedtime),
             asked = asked(context),
             pins = DayPins.slots(context, now),
+            lessons = lessons(context, now.toLocalDate()),
         )
     }
 
-    suspend fun tick(container: AppContainer, context: Context, ctx: JarvisContext, inClass: Boolean) {
+    suspend fun tick(
+        container: AppContainer,
+        context: Context,
+        ctx: JarvisContext,
+        inClass: Boolean,
+        /** The one decision about interrupting ([Policy]); the worker passes its own, with density and what he lets pass. */
+        weigh: (Proposal) -> PolicyVerdict = { Policy.decide(it, ctx.attention) },
+    ) {
         val now = ctx.now
         val day = now.toLocalDate()
         val oneDay = build(context, ctx)
@@ -91,12 +114,15 @@ object DayTick {
             EventLog.record(container.database, EventType.RHYTHM_ADJUST, e.id, mapOf("placed" to e.start.toString(), "why" to e.why), outcome = "placed")
         }
         // 2. A slot he let pass: asked once, with what it costs. Never in class (FollowThrough already keeps nights quiet).
+        // One voice (ADR 0013): an ask is an interruption like any other, so it waits for a good moment, is said one
+        // at a time and at most FollowThrough.MAX_ASKS_PER_DAY a day. Held, it is still owed while its slot is fresh.
         if (inClass) return
-        for (a in oneDay.asks) {
-            markAsked(context, a.id)
-            InterventionNotifier.show(context, intervention(a, now))
-            EventLog.record(container.database, EventType.INTERVENTION_STATE, a.id, mapOf("entry" to a.entryId, "cost" to a.repercussion), outcome = "asked")
-        }
+        val a = FollowThrough.gate(oneDay.asks, askedToday(context, day)) ?: return
+        val verdict = weigh(Proposal(Intervention.TYPE_TASK, Urgency.NORMAL))
+        if (!verdict.acts) return
+        markAsked(context, a.id)
+        InterventionNotifier.show(context, intervention(a, now))
+        EventLog.record(container.database, EventType.INTERVENTION_STATE, a.id, mapOf("entry" to a.entryId, "cost" to a.repercussion, "policy" to verdict.reason), outcome = "asked")
     }
 
     /** The ask as a notification: the cost is the body, his three likeliest answers are the buttons. */
@@ -129,6 +155,11 @@ object DayTick {
         val entryId = id.removePrefix(FollowThrough.PREFIX).substringBeforeLast(':')
         val day = LocalDate.now()
         val db = container.database
+        // The lesson is kept under the task, with the hour its slot started, so the next placing can use it.
+        if (!entryId.startsWith("routine:")) {
+            val hour = DayPins.all(context, day)[entryId]?.start?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).hour }
+            if (hour != null) context.getSharedPreferences(LESSONS, Context.MODE_PRIVATE).edit().putString(entryId, "${why.response}|$hour|$day").apply()
+        }
         when (why) {
             FollowThrough.Why.NOW -> Unit
             FollowThrough.Why.NOT_NEEDED -> {

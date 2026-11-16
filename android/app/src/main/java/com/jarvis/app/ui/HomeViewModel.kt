@@ -205,8 +205,6 @@ data class HomeUiState(
     val newPlace: NewPlace? = null,
     /** What is left of today, in order, then every pending task. */
     val today: List<Row> = emptyList(),
-    /** Tasks ticked since midnight (the event log): TASKS' progress bar reads it (2026-11-15). */
-    val doneToday: Int = 0,
     /** Tasks read off a message he has kept: no longer asked about on HOME (2026-10-28). */
     val keptTasks: Set<String> = emptySet(),
     /** "Missed COSC 434 — it started at 13:00." The outcome, once there is one. */
@@ -778,6 +776,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val candidate = candidates.firstOrNull()
         val weather = runCatching { com.jarvis.app.ai.WeatherBook.cached(container.appContext) }.getOrNull()
         val rumours = runCatching { container.database.scheduleChangeDao().proposed() }.getOrDefault(emptyList())
+        // The same day the worker pins and rings (DayTick), so HOME never shows a time the alarm does not.
+        val oneDay = runCatching { com.jarvis.app.brain.DayTick.build(container.appContext, ctx) }.getOrDefault(OneDay.EMPTY)
         _state.value =
             _state.value.copy(
                 clock = now.format(DateTimeFormatter.ofPattern("HH:mm")),
@@ -800,15 +800,14 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                         card
                     }
                 },
-                doneToday = runCatching { container.database.eventDao().ofType(com.jarvis.app.brain.EventType.TASK_COMPLETED, now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()).size }.getOrDefault(0),
                 alerts = buildAlerts(ctx),
                 newPlace = candidate?.let { NewPlace(it.ssid, (it.lastSeenAt - it.firstSeenAt) / 60_000L, it.lat != null) },
-                today = withStatus(withSources(todayRows(ctx, commitments)), statuses),
+                // Every task says where Skye put it today ("PLANNED 14:15–14:45"), on every page that lists it.
+                today = oneDay.planned(withStatus(withSources(todayRows(ctx, commitments)), statuses)),
 
                 keptTasks = com.jarvis.app.notifications.KeptTasks.ids(container.appContext),
-                coursework = withSources(courseworkRows(ctx)),
-                // The same day the worker pins and rings (DayTick), so HOME never shows a time the alarm does not.
-                oneDay = runCatching { com.jarvis.app.brain.DayTick.build(container.appContext, ctx) }.getOrDefault(OneDay.EMPTY),
+                coursework = oneDay.planned(withSources(courseworkRows(ctx)), sort = true),
+                oneDay = oneDay,
                 courseworkLine = com.jarvis.app.brain.CourseworkBook.homeLine(ctx.coursework, now.toLocalDateTime()).orEmpty(),
                 collision = runCatching { com.jarvis.app.brain.Collisions.worst(commitments, now, com.jarvis.app.brain.CollisionsNoted.ids(container.appContext)) }.getOrNull(),
                 hereLabel = if (ctx.place == null) com.jarvis.app.places.PlaceNamer.lastHere(container.appContext).orEmpty() else "",

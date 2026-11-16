@@ -129,9 +129,10 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         runCatching { com.jarvis.app.ai.FilmBook.tick(applicationContext as com.jarvis.app.JarvisApp, ctx, nowMs, inClass) }
         // His classes and coursework kept in his own Google calendar, months ahead (2026-11-05).
         runCatching { com.jarvis.app.control.CalendarMirror.tick(applicationContext, ctx, nowMs) }
-        // One optimal day (2026-11-16): every task pinned to a slot and rung there; a slot he let pass asked about once.
-        runCatching { com.jarvis.app.brain.DayTick.tick(container, applicationContext, ctx, inClass) }
         val policy = policy(container, ctx, zoned, nowMs)
+        // One optimal day (2026-11-16): every task pinned to a slot and rung there; a slot he let pass asked about once,
+        // through the same policy as everything else Skye says.
+        runCatching { com.jarvis.app.brain.DayTick.tick(container, applicationContext, ctx, inClass) { policy.weigh(it) } }
         val (decision, heldNudge) = nudge(container, ctx, situation, policy, nowMs)
         val spoke = interventions(container, ctx, zoned, nowMs, policy, inClass, sensed.previousPlace)
         // Proposals whose class came and went unanswered are history, not cards; words about days
