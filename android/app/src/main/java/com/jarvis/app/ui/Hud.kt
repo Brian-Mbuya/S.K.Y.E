@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.draw.rotate
@@ -382,3 +383,30 @@ internal fun WeatherGlyph(kind: String, rain: Boolean, modifier: Modifier = Modi
     }
 }
 
+
+/**
+ * The techy ground (2026-11-16, Brian: "the techy background instead of just plain black"): the HUD's near-black with
+ * a faint blueprint grid, a soft signal-orange glow from the top and a teal one from the bottom corner, drawn once
+ * behind the page. Faint on purpose: text contrast is set against [Hud.Ground] and stays above 4.5:1 over it.
+ */
+fun Modifier.hudGround(): Modifier = this.drawBehind {
+    drawRect(Hud.Ground)
+    val step = 28.dp.toPx()
+    val grid = Color(0xFFFF791A).copy(alpha = 0.045f)
+    var x = 0f
+    while (x < size.width) { drawLine(grid, Offset(x, 0f), Offset(x, size.height), 1f); x += step }
+    var y = 0f
+    while (y < size.height) { drawLine(grid, Offset(0f, y), Offset(size.width, y), 1f); y += step }
+    drawRect(
+        androidx.compose.ui.graphics.Brush.radialGradient(
+            listOf(Color(0xFFFF791A).copy(alpha = 0.14f), Color.Transparent),
+            center = Offset(size.width / 2f, 0f), radius = size.width * 0.9f,
+        ),
+    )
+    drawRect(
+        androidx.compose.ui.graphics.Brush.radialGradient(
+            listOf(Color(0xFF3FD6C6).copy(alpha = 0.07f), Color.Transparent),
+            center = Offset(size.width, size.height), radius = size.width * 0.8f,
+        ),
+    )
+}
