@@ -1,0 +1,296 @@
+package com.jarvis.app.brain
+
+import com.jarvis.app.sensors.RoutineItem
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZonedDateTime
+
+/**
+ * ONE OPTIMAL DAY (2026-11-15, Brian: "please remove those to do checklist stuff, just put them in one section so that
+ * is just one optimized day, except deadlines, and THOSE that are TRULY important").
+ *
+ * Until now a thing he had to do lived in one of three places and only one of them had a time: the routine (wake, gym,
+ * revision, wind-down), the day's commitments (classes, timed tasks, events) and a flat TO DO list at the bottom of
+ * TODAY that nothing ever scheduled. Thirteen tasks piled up there unseen (2026-11-13). A task with no time was a task
+ * that never happened.
+ *
+ * This is the one list. Everything he has to do today is an entry with a start and an end:
+ *
+ *  - **fixed** — a class, an event, a task with its own time, a block he moved by hand. It is where it is.
+ *  - **placed** — a task with no time of its own, put in the best free stretch left, by [score]: how soon it is due,
+ *    how long it has been waiting, and whether its unit has a CAT coming. Each one says why it is there.
+ *  - **unplaced** — what the day had no room for, and the reason, so it is never silently dropped.
+ *
+ * A deadline is not an entry: it is a line in the sand ([Important]), and the *work* for it is placed like any task.
+ *
+ * Pure: the same day, tasks and clock always give the same plan. Nothing here writes, rings or nags — [DayAlarms] arms
+ * what this returns, and [FollowThrough] judges it afterwards.
+ */
+object DayPlan {
+    /** A stretch shorter than this is not worth placing anything in. */
+    const val MIN_SLOT_MIN = 20L
+
+    /** A placed task runs this long when nothing says otherwise. */
+    const val DEFAULT_MIN = 30L
+
+    /** At most this many placed in one day: a plan, not a wall. */
+    const val MAX_PLACED = 6
+
+    /** What an entry is, which decides how it is said, edited and rung (2026-11-12: a Task has a type). */
+    enum class Kind {
+        /** A class, lecture or lab. */
+        CLASS,
+
+        /** Something at a time with other people in it: a meeting, church, Rotaract, an online call. */
+        EVENT,
+
+        /** Work with a due date: coursework, an assignment, a CAT to sit. */
+        DEADLINE,
+
+        /** A thing to do, placed or timed. */
+        TASK,
+
+        /** A nudge at a moment, nothing to do after it. */
+        REMINDER,
+
+        /** His own rhythm: wake, meals, gym, revision, wind-down, sleep. */
+        ROUTINE,
+    }
+
+    /** One thing in the day. */
+    data class Entry(
+        val id: String,
+        val kind: Kind,
+        val title: String,
+        val start: ZonedDateTime,
+        val end: ZonedDateTime,
+        val place: String? = null,
+        /** Why it is at this time, in a few words. Empty for something that was always at this time. */
+        val why: String = "",
+        /** True when Skye chose this time (so it may be moved again); false for a time he or the world set. */
+        val placed: Boolean = false,
+        /** It rings. A class, a deadline's last sitting and anything he asked to be rung for. */
+        val alarm: Boolean = false,
+        /** The task this stands for, when there is one: what Done ticks. */
+        val taskId: String? = null,
+        /** How important, 0..1 — [Important] reads this to decide what reaches HOME. */
+        val weight: Double = 0.0,
+    ) {
+        val minutes: Long get() = Duration.between(start, end).toMinutes()
+
+        fun overlaps(other: Entry): Boolean = start < other.end && other.start < end
+    }
+
+    /** Something the day had no room for, and why. */
+    data class Unplaced(val id: String, val title: String, val why: String)
+
+    /** A task with no time of its own, waiting to be placed. */
+    data class Open(
+        val id: String,
+        val title: String,
+        /** When it must be done by, if that is known. */
+        val due: ZonedDateTime? = null,
+        /** How long it takes; [DEFAULT_MIN] when unknown. */
+        val minutes: Long = DEFAULT_MIN,
+        /** Where it has to happen ("LIBRARY", "TOWN"); null for anywhere. */
+        val place: String? = null,
+        /** It is coursework — a CAT, an assignment, a project. */
+        val coursework: Boolean = false,
+        /** When it was first seen, for the age part of the score. */
+        val firstSeen: ZonedDateTime? = null,
+        /** He marked it important himself. */
+        val starred: Boolean = false,
+        /** Hours it must not be placed in (his gaming hours, a protected morning). */
+        val avoidHours: Set<Int> = emptySet(),
+    )
+
+    data class Plan(
+        val entries: List<Entry>,
+        val unplaced: List<Unplaced>,
+    ) {
+        /** What is on now. */
+        fun now(at: ZonedDateTime): Entry? = entries.firstOrNull { !it.start.isAfter(at) && it.end.isAfter(at) }
+
+        /** What is next after [at]. */
+        fun next(at: ZonedDateTime): Entry? = entries.firstOrNull { it.start.isAfter(at) }
+
+        /** The day's shape for the ring on HOME: each entry as a fraction of the waking day. */
+        fun done(at: ZonedDateTime): Int = entries.count { !it.end.isAfter(at) }
+    }
+
+    /**
+     * How much a task wants the next free stretch, 0..1. Deliberately a few named parts, each capped, so a reason can
+     * be read back off it ("due tomorrow · waiting 6 days") — no weights nobody can explain.
+     */
+    fun score(t: Open, now: ZonedDateTime): Double {
+        val hours = t.due?.let { Duration.between(now, it).toHours() }
+        val urgency =
+            when {
+                hours == null -> 0.30
+                hours < 0 -> 1.00 // overdue
+                hours <= 6 -> 0.95
+                hours <= 24 -> 0.85
+                hours <= 72 -> 0.65
+                hours <= 24 * 7 -> 0.45
+                else -> 0.30
+            }
+        val age = t.firstSeen?.let { (Duration.between(it, now).toDays().coerceAtLeast(0) * 0.03).coerceAtMost(0.15) } ?: 0.0
+        val weight = (if (t.coursework) 0.12 else 0.0) + (if (t.starred) 0.20 else 0.0)
+        return (urgency + age + weight).coerceIn(0.0, 1.0)
+    }
+
+    /** Why it was placed where it was, in his words. */
+    fun reason(t: Open, now: ZonedDateTime): String {
+        val bits = mutableListOf<String>()
+        val hours = t.due?.let { Duration.between(now, it).toHours() }
+        when {
+            hours == null -> Unit
+            hours < 0 -> bits += "overdue"
+            hours <= 24 -> bits += "due today"
+            hours <= 48 -> bits += "due tomorrow"
+            else -> bits += "due in ${hours / 24} days"
+        }
+        t.firstSeen?.let { seen ->
+            val days = Duration.between(seen, now).toDays()
+            if (days >= 3) bits += "waiting $days days"
+        }
+        if (t.starred) bits += "you marked it important"
+        if (bits.isEmpty()) bits += "the day had room"
+        return bits.joinToString(" · ")
+    }
+
+    /**
+     * The day, as one list.
+     *
+     * [fixed] is everything already pinned to a time — classes, events, routine blocks, timed tasks, taken offers.
+     * [open] is everything else he has to do. [from] is now (nothing is placed in the past), [until] the end of the
+     * usable day (wind-down).
+     */
+    fun build(
+        fixed: List<Entry>,
+        open: List<Open>,
+        from: ZonedDateTime,
+        until: ZonedDateTime,
+        /** Ids he has already dealt with today: done, skipped, or put off. */
+        settled: Set<String> = emptySet(),
+        /**
+         * Times already given today ([DayPins]): a placed task keeps its slot, so the plan does not slide every tick and
+         * the alarm armed for it stays true. A pin that now clashes with something fixed is placed again.
+         */
+        pins: Map<String, Pair<ZonedDateTime, ZonedDateTime>> = emptyMap(),
+    ): Plan {
+        val pinned = fixed.filterNot { it.id in settled }.sortedBy { it.start }
+        val unplaced = mutableListOf<Unplaced>()
+        if (!until.isAfter(from)) {
+            return Plan(pinned, open.filterNot { it.id in settled }.map { Unplaced(it.id, it.title, "the day is over — it moves to tomorrow") })
+        }
+        val taken = pinned.map { it.start to it.end }.toMutableList()
+        val placed = mutableListOf<Entry>()
+        val pinnedOpen = mutableSetOf<String>()
+        for (t in open.filterNot { it.id in settled }) {
+            val pin = pins[t.id] ?: continue
+            if (taken.any { (s, e) -> pin.first < e && s < pin.second }) continue
+            taken += pin
+            pinnedOpen += t.id
+            placed += entryFor(t, pin, from)
+        }
+        val wanted = open.filterNot { it.id in settled || it.id in pinnedOpen }.sortedWith(compareByDescending<Open> { score(it, from) }.thenBy { it.title })
+        for (t in wanted) {
+            if (placed.size >= MAX_PLACED) {
+                unplaced += Unplaced(t.id, t.title, "today is full — it is first in line tomorrow")
+                continue
+            }
+            val slot = fit(t, from, until, taken)
+            if (slot == null) {
+                unplaced += Unplaced(t.id, t.title, if (t.due != null && t.due.isBefore(until)) "no free stretch before it is due" else "no free stretch left today")
+                continue
+            }
+            taken += slot
+            placed += entryFor(t, slot, from)
+        }
+        return Plan((pinned + placed).sortedBy { it.start }, unplaced)
+    }
+
+    private fun entryFor(t: Open, slot: Pair<ZonedDateTime, ZonedDateTime>, from: ZonedDateTime): Entry =
+        Entry(
+            id = t.id,
+            kind = if (t.coursework) Kind.DEADLINE else Kind.TASK,
+            title = t.title,
+            start = slot.first,
+            end = slot.second,
+            place = t.place,
+            why = reason(t, from),
+            placed = true,
+            // Every placed task rings at its slot (2026-11-13: "every task needs a reminder"); it is his only cue.
+            alarm = true,
+            taskId = t.id,
+            weight = score(t, from),
+        )
+
+    /** The first stretch [t] fits in, clear of everything taken; quarter-hour aligned. */
+    private fun fit(t: Open, from: ZonedDateTime, until: ZonedDateTime, taken: List<Pair<ZonedDateTime, ZonedDateTime>>): Pair<ZonedDateTime, ZonedDateTime>? {
+        val length = t.minutes.coerceAtLeast(MIN_SLOT_MIN)
+        var cursor = align(from.plusMinutes(5))
+        var guard = 0
+        while (cursor.plusMinutes(length) <= until && guard++ < 200) {
+            val end = cursor.plusMinutes(length)
+            val clash = taken.firstOrNull { (s, e) -> cursor < e && s < end }
+            if (clash != null) {
+                cursor = align(clash.second)
+                continue
+            }
+            if (cursor.hour in t.avoidHours) {
+                cursor = align(cursor.toLocalDate().atTime(cursor.hour, 0).atZone(cursor.zone).plusHours(1))
+                continue
+            }
+            // Never past the day's end, and never over a due time it is meant to beat.
+            if (t.due != null && end.isAfter(t.due) && t.due.isAfter(from)) return null
+            return cursor to end
+        }
+        return null
+    }
+
+    /** 14:07 reads worse than 14:15. */
+    private fun align(t: ZonedDateTime): ZonedDateTime =
+        t.plusMinutes(((15 - t.minute % 15) % 15).toLong()).withSecond(0).withNano(0)
+
+    // --- turning what the engine already has into entries ------------------------------------------
+
+    /** A routine block ([RoutineItem]) as an entry. */
+    fun of(item: RoutineItem, date: LocalDate): Entry =
+        Entry(
+            id = "routine:${item.key}:$date",
+            kind = if (item.key.startsWith("pick:")) Kind.TASK else Kind.ROUTINE,
+            title = item.title,
+            start = item.start,
+            end = item.end ?: item.start.plusMinutes(30),
+            place = item.place,
+            why = item.note.orEmpty(),
+            // The wake alarm and the gym are the routine's own rings; the rest is quiet.
+            alarm = item.key == "wake" || item.key == "gym",
+            weight = if (item.key == "sleep" || item.key == "wake") 0.5 else 0.2,
+        )
+
+    /** A commitment with a clock (a class, an event, a timed task) as an entry. */
+    fun of(id: String, kind: Kind, title: String, start: ZonedDateTime, end: ZonedDateTime?, place: String? = null, taskId: String? = null): Entry =
+        Entry(
+            id = id,
+            kind = kind,
+            title = title,
+            start = start,
+            end = end ?: start.plusMinutes(if (kind == Kind.CLASS) 60 else 30),
+            place = place,
+            // A class and a meeting are not optional: they ring.
+            alarm = kind == Kind.CLASS || kind == Kind.EVENT,
+            taskId = taskId,
+            weight = if (kind == Kind.CLASS) 0.8 else 0.6,
+        )
+
+    /** The usable end of the day: wind-down, else bedtime, else 22:00 — and never before [from]. */
+    fun dayEnd(from: ZonedDateTime, windDown: LocalTime?, bedtime: LocalTime?): ZonedDateTime {
+        val t = windDown ?: bedtime ?: LocalTime.of(22, 0)
+        val day = if (t < LocalTime.NOON) from.toLocalDate().plusDays(1) else from.toLocalDate()
+        return day.atTime(t).atZone(from.zone)
+    }
+}
