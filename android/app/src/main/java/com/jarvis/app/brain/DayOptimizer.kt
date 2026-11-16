@@ -183,7 +183,10 @@ object DayOptimizer {
         // The offer is a trip to the gym: what matters is that nothing holds him (a class, church), not whether his
         // current place "allows" gym — home never does, so until 2026-10-10 the gym was never offered from home,
         // the only place he decides from ("five days, no mention of it").
-        if (!noGymToday && (sinceGym == null || sinceGym >= 2) && ctx.situation?.occupiedBy == null) {
+        // A very short night (LifeSignals, 2026-11-15) takes the gym off the day: training on under 4h30 of sleep is the
+        // injury and the skipped class tomorrow; a walk is offered in its place below.
+        val tooTired = ctx.life.veryShortNight
+        if (!noGymToday && !tooTired && (sinceGym == null || sinceGym >= 2) && ctx.situation?.occupiedBy == null) {
             val rate = gym?.let { it.started.toDouble() / it.decided.coerceAtLeast(1) } ?: 0.0
             val mins = (gym?.durationMinutes?.toLong() ?: 60L).coerceIn(40L, 90L)
             val why =
@@ -210,8 +213,8 @@ object DayOptimizer {
 
         // 3. Out of the house: home most of the day, or few steps by the afternoon, and dry — a walk.
         val steps = extra.steps
-        if (dry && (housebound || (steps != null && steps < 3_000 && now.hour >= 14))) {
-            val why = listOfNotNull(homeHours?.takeIf { housebound }?.let { "home $it h" }, steps?.let { "%,d steps so far".format(it) }).joinToString(" · ")
+        if (dry && (housebound || tooTired || (steps != null && steps < 3_000 && now.hour >= 14))) {
+            val why = listOfNotNull(ctx.life.sleptMin?.takeIf { tooTired }?.let { "short night, so a walk not the gym" }, homeHours?.takeIf { housebound }?.let { "home $it h" }, steps?.let { "%,d steps so far".format(it) }).joinToString(" · ")
             candidates += Candidate("walk", "Walk 30 min", null, 30, if (housebound) 0.5 else 0.4, why, null, afterHour = if (housebound) 10 else 15)
         }
 
@@ -219,7 +222,8 @@ object DayOptimizer {
         // Only a guess about this part of the day, from a predictor that has earned it: the place guess was right
         // 32 times in 109 on his phone (2026-10-09), and "about now" rested on all his moves at any hour.
         val placeTrusted = ctx.predictionAccuracy.firstOrNull { it.kind == PredictionKind.PLACE }?.let { it.total < 20 || it.rate >= 0.5 } ?: true
-        ctx.nextPlace?.takeIf { it.when_ != null && placeTrusted && PredictionKind.PLACE !in ctx.probation && it.confidence >= 0.4 && !PlaceCapabilities.samePlace(it.place, "HOME") && PlaceCapabilities.samePlace(ctx.place, "HOME") }?.let { p ->
+        // Thin money (LifeSignals): no trip offered to a place where money goes (the market, town, eating out).
+        ctx.nextPlace?.takeIf { !(ctx.life.lowMoney && LifeSignals.spendy(it.place)) }?.takeIf { it.when_ != null && placeTrusted && PredictionKind.PLACE !in ctx.probation && it.confidence >= 0.4 && !PlaceCapabilities.samePlace(it.place, "HOME") && PlaceCapabilities.samePlace(ctx.place, "HOME") }?.let { p ->
             val name = p.place.lowercase().replace('_', ' ')
             if (candidates.none { c -> c.place?.let { PlaceCapabilities.samePlace(it, p.place) } == true }) {
                 candidates += Candidate("place", "Off to the $name", p.place, 60, 0.35 + p.confidence * 0.2, "you often go ${p.when_} (${(p.confidence * 100).toInt()}%)", p.place.lowercase())

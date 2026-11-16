@@ -531,7 +531,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
 
     private suspend fun money(now: ZonedDateTime, nowMs: Long): MoneyRead {
         val store = container.sensors
-        val budgets = store.budgets.first()
+        // His "Cap today" (LifeActions) is today's budget: the bands, the runway and HOME all go by it.
+        val budgets = LifeActions.capped(store.budgets.first(), runCatching { LifeActions.capFor(appContext, now.toLocalDate()) }.getOrNull())
         val ledger = if (store.isEnabled(Sensor.MPESA)) runCatching { container.database.ledgerDao().since(nowMs - 60L * 24 * 60 * 60_000L) }.getOrDefault(emptyList()) else null
         return MoneyRead(budgets, ledger, ledger?.takeIf { it.isNotEmpty() }?.let { Money.summary(it, now, budgets) })
     }
@@ -626,7 +627,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             drainHistory = emptyList(), knownSockets = emptyList(), screenOn = sig.screenOn, screenOnMinutes = sig.screenOnMinutes, lastInteractiveAt = sig.lastInteractive,
             slots = com.slots, deadlines = com.deadlines, reminders = com.reminders, tasks = com.tasks, routine = inputs.routine, plan = day.plan,
             wake = RoutinePlanner.wakeTime(inputs.routine, com.todaySlots, now.toLocalDate(), now.zone, day.plan.alarms[now.toLocalDate()], day.plan.usualOn(now.toLocalDate())),
-            bedtime = RoutinePlanner.bedtime(inputs.routine, com.slots, day.night, now.zone, day.plan.alarms, day.plan.usualOn(day.night.plusDays(1))),
+            // His "Earlier bed" (LifeActions) only ever pulls tonight's bed forward.
+            bedtime = LifeActions.earlier(RoutinePlanner.bedtime(inputs.routine, com.slots, day.night, now.zone, day.plan.alarms, day.plan.usualOn(day.night.plusDays(1))), runCatching { LifeActions.bedFor(appContext, day.night) }.getOrNull()),
             wakeFirm = RoutinePlanner.wakeFirm(inputs.routine, com.todaySlots, now.toLocalDate(), now.zone, day.plan.alarms[now.toLocalDate()]),
             routineToday = day.routineToday, workout = day.workout, gymTicks = day.ticks, gymSkips = day.skips, gymSession = inputs.session, money = money.money, budgets = money.budgets,
             changes = com.changes, travelHistory = cls.travel, nextClass = cls.nextClass, interventions = emptyList(), watch = WatchState(), nagsEnabled = true,
@@ -1134,7 +1136,10 @@ class ContextEngine(private val container: AppContainer, private val appContext:
     }
 
     /** The free time, offered a use ([DayOptimizer]); the first, as it comes up, said once ([InterventionEngine.forSuggestion]). */
-    private suspend fun withSuggestions(ctx: JarvisContext, now: ZonedDateTime): JarvisContext {
+    private suspend fun withSuggestions(raw: JarvisContext, now: ZonedDateTime): JarvisContext {
+        // Body and money first (2026-11-15): the day's offers are planned by them, and their alerts get acts.
+        val life = runCatching { lifeOf(raw, now) }.getOrDefault(LifeSignals.Effects.NONE)
+        val ctx = raw.copy(life = life, interventions = runCatching { LifeSignals.attach(raw.interventions, life) }.getOrDefault(raw.interventions))
         val weather = runCatching { com.jarvis.app.ai.WeatherBook.cached(appContext) }.getOrNull()
         // Only errands to go and do today: not "as I leave home" ones, not ones whose window opens tomorrow.
         val endOfToday = now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant().toEpochMilli()
@@ -1182,6 +1187,21 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             }.getOrDefault(emptyList())
         val nudge = runCatching { InterventionEngine.forSuggestion(s.firstOrNull(), ctx) }.getOrNull()
         return ctx.copy(suggestions = s, interventions = ctx.interventions + listOfNotNull(nudge))
+    }
+
+    private fun lifeOf(ctx: JarvisContext, now: ZonedDateTime): LifeSignals.Effects {
+        val today = now.toLocalDate()
+        val usual = BodySense.median(ctx.sleepNights.filter { it.date.isBefore(today) }.takeLast(14).map { it.minutes })
+        return LifeSignals.of(
+            night = ctx.sleepNights.lastOrNull(),
+            usualMin = usual,
+            today = today,
+            summary = ctx.money,
+            budgets = ctx.budgets,
+            statedBed = ctx.bedtime,
+            capAlready = LifeActions.capFor(appContext, today),
+            bedAlready = LifeActions.bedFor(appContext, today),
+        )
     }
 
     private fun context(

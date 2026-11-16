@@ -37,6 +37,10 @@ enum class InterventionAction(val label: String, val response: String) {
     STUDYING("Studying", "studying"),
     BUSY("Busy", "busy"),
     STAYING_IN("Staying in", "staying_in"),
+
+    // What body and money DO (2026-11-15, [LifeSignals]): each changes the day, not just the screen.
+    CAP_TODAY("Cap today", "cap_today"),
+    EARLY_BED("Bed early", "early_bed"),
 }
 
 /**
