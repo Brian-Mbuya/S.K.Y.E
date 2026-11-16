@@ -13,7 +13,7 @@ Quick path:
 3. Download the `skye-reader-gguf/` output, copy the `.gguf` to the Dell,
    `ollama create skye-reader -f Modelfile` (fix the FROM path).
 4. Judge before adopting: `server/evals/messages` on the held-out lines.
-   Adopt only if held-out kind beats the serving 4B (32/40) without raising
+   Adopt only if held-out kind beats the serving p4-instruct (34/40) without raising
    wrong-and-confident (1).
 
 Never train on the P4 (Pascal, passive cooling, BSOD history).
