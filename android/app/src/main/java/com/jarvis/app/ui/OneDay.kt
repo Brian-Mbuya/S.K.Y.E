@@ -1,0 +1,93 @@
+package com.jarvis.app.ui
+
+import com.jarvis.app.brain.Coursework
+import com.jarvis.app.brain.DayPlan
+import com.jarvis.app.brain.FollowThrough
+import com.jarvis.app.brain.Important
+import com.jarvis.app.data.local.CachedTask
+import java.time.ZonedDateTime
+
+/**
+ * The one optimal day, read off what HOME already has (2026-11-15). [HomeViewModel] passes the day's commitments (classes,
+ * events, routine, timed tasks — the same list the timeline and NEXT read), the open tasks and the coursework; this turns
+ * them into [DayPlan]'s single list, the few [Important] things for NEEDS YOU and the circle, and the [FollowThrough]
+ * questions for anything he let pass. Pure, so the screen can be drawn from it in a test.
+ */
+data class OneDay(
+    val plan: DayPlan.Plan,
+    val important: List<Important.Item>,
+    /** Angles on HOME's 24 h circle for today's important items. */
+    val marks: List<Pair<Float, String>>,
+    val asks: List<FollowThrough.Ask>,
+) {
+    companion object {
+        val EMPTY = OneDay(DayPlan.Plan(emptyList(), emptyList()), emptyList(), emptyList(), emptyList())
+
+        fun of(
+            commitments: List<Commitment>,
+            tasks: List<CachedTask>,
+            coursework: List<Coursework>,
+            now: ZonedDateTime,
+            until: ZonedDateTime,
+            /** Ids done, skipped or answered today: not placed or asked again. */
+            settled: Set<String> = emptySet(),
+            asked: Set<String> = emptySet(),
+            firstSeen: Map<String, ZonedDateTime> = emptyMap(),
+            facts: FollowThrough.Facts = FollowThrough.Facts(),
+        ): OneDay {
+            val today = now.toLocalDate()
+            val fixed =
+                commitments
+                    .filter { it.start.toLocalDate() == today && !it.allDay && it.kind != Commitment.Kind.DEADLINE }
+                    .map { c ->
+                        val kind =
+                            when (c.kind) {
+                                Commitment.Kind.CLASS -> DayPlan.Kind.CLASS
+                                Commitment.Kind.EVENT -> DayPlan.Kind.EVENT
+                                Commitment.Kind.ROUTINE -> DayPlan.Kind.ROUTINE
+                                Commitment.Kind.REMINDER -> if (c.key?.startsWith("task:") == true) DayPlan.Kind.TASK else DayPlan.Kind.REMINDER
+                                Commitment.Kind.DEADLINE -> DayPlan.Kind.DEADLINE
+                            }
+                        val id = if (c.kind == Commitment.Kind.ROUTINE) "routine:${c.key ?: c.title}:$today" else c.key ?: "${c.kind}:${c.title}:${c.start}"
+                        DayPlan.of(id, kind, c.title, c.start, c.end, c.venue, c.key?.takeIf { it.startsWith("task:") }?.removePrefix("task:"))
+                            .let { e -> if (kind == DayPlan.Kind.ROUTINE) e.copy(alarm = c.key == "wake" || c.key == "gym", weight = 0.2) else e }
+                    }
+            val timedIds = fixed.mapNotNull { it.taskId }.toSet()
+            val cwTaskIds = coursework.mapNotNull { it.taskId }.toSet()
+            val open =
+                tasks.filter { it.status == "pending" && it.id !in timedIds && it.id !in cwTaskIds }.map { t ->
+                    DayPlan.Open(t.id, t.title, firstSeen = firstSeen[t.id], place = com.jarvis.app.brain.TaskWhere.infer(t.title, t.detail).place)
+                } +
+                    coursework.map { cw ->
+                        DayPlan.Open(
+                            id = cw.taskId ?: "coursework:${cw.assessmentId}",
+                            title = "Work on ${cw.title}",
+                            due = cw.due?.atZone(now.zone),
+                            // A CAT is revision, an assignment is writing: an hour either way, the planner splits nothing yet.
+                            minutes = 60,
+                            coursework = true,
+                            firstSeen = cw.taskId?.let { firstSeen[it] },
+                        )
+                    }
+            val plan = DayPlan.build(fixed, open, now, until, settled)
+            val deadlines =
+                coursework.mapNotNull { cw ->
+                    cw.due?.let { Important.Deadline(cw.taskId ?: "coursework:${cw.assessmentId}", cw.title, it.atZone(now.zone), cw.taskId) }
+                }
+            val important = Important.of(plan, deadlines, now)
+            val free = freeBefore(plan, deadlines, now, until)
+            return OneDay(plan, important, Important.marks(important, now), FollowThrough.asks(plan, now, settled, asked, facts.copy(freeBefore = free, firstSeen = firstSeen + facts.firstSeen)))
+        }
+
+        /** Free minutes left today between now and each deadline — what a skip of its work really costs. */
+        private fun freeBefore(plan: DayPlan.Plan, deadlines: List<Important.Deadline>, now: ZonedDateTime, until: ZonedDateTime): Map<String, Long> =
+            deadlines.associate { d ->
+                val end = minOf(d.due, until)
+                var free = java.time.Duration.between(now, end).toMinutes().coerceAtLeast(0)
+                plan.entries.filter { !it.placed && it.end.isAfter(now) && it.start.isBefore(end) }.forEach { e ->
+                    free -= java.time.Duration.between(maxOf(e.start, now), minOf(e.end, end)).toMinutes().coerceAtLeast(0)
+                }
+                d.id to free.coerceAtLeast(0)
+            }
+    }
+}
