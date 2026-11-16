@@ -1599,7 +1599,7 @@ private fun LauncherPage(state: HomeUiState, systems: List<SystemItem>, actions:
     val scope = when (page) { JarvisPage.BODY -> com.jarvis.app.brain.RecScope.BODY; JarvisPage.MONEY -> com.jarvis.app.brain.RecScope.MONEY; JarvisPage.TASKS, JarvisPage.TODAY, JarvisPage.WEEK -> com.jarvis.app.brain.RecScope.TASKS; else -> null }
     val line = scope?.let { state.recs?.tabs?.get(it) }.orEmpty()
     val up = scope?.let { state.recs?.promoted?.get(it) } ?: 0
-    Box(Modifier.fillMaxSize().background(if (translucent) Color.Transparent else if (hud) Hud.Ground else JarvisColors.Background)) {
+    Box(Modifier.fillMaxSize().then(if (translucent) Modifier else if (hud) Modifier.hudGround() else Modifier.background(JarvisColors.Background))) {
         // In the frame (roadmap M2): clear of its side rails, fading out where the page scrolls under the dock.
         // BODY fits one screen and never scrolls (2026-11-05): on the launcher a swipe up is the drawer, so a page that
         // runs past the dock cannot be read. The other pages still scroll.
