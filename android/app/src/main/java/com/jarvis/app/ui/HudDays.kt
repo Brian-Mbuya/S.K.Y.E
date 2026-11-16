@@ -577,26 +577,7 @@ private fun statusTint(status: String): Color =
 internal fun HudTasks(state: HomeUiState, actions: HomeActions) {
     var week by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     Segmented(listOf("TODAY", "WEEK"), if (week) 1 else 0, Hud.Orange, Modifier.padding(top = 4.dp)) { week = it == 1 }
-    // How the day is going (2026-11-15, Brian: "in tasks section, just put something that shows progress"): what
-    // is done — ticked tasks plus everything timed already past — against what is still ahead, from his own day.
-    if (!week) {
-        val now = ZonedDateTime.now()
-        val timed = state.today.filter { it.at != null && !it.tentative && it.at.toLocalDate() == now.toLocalDate() }
-        val past = timed.count { (it.end ?: it.at)!!.isBefore(now) }
-        val left = (timed.size - past) + state.today.count { it.at == null && !it.fixed } + state.coursework.size
-        val done = state.doneToday + past
-        if (done + left > 0) {
-            val f = done.toFloat() / (done + left)
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                HudLabel("THROUGH THE DAY")
-                Spacer(Modifier.weight(1f))
-                Text("$done DONE · $left LEFT", style = Hud.mono(11.sp, if (left == 0) Hud.Teal else Hud.Muted))
-            }
-            Box(Modifier.fillMaxWidth().padding(top = 6.dp).height(6.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF1E1813))) {
-                if (f > 0f) Box(Modifier.fillMaxWidth(f.coerceIn(0.02f, 1f)).fillMaxHeight().background(if (left == 0) Hud.Teal else Hud.Orange))
-            }
-        }
-    }
+    TasksProgress(state.progress)
     if (week) HudWeek(state, withMoney = false) else HudToday(state, actions)
 }
 
