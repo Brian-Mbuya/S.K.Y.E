@@ -247,5 +247,53 @@
       },
       "notes": "reflection (Brief v2): the default model, one model for every P4 role; waits for live work"
     }
+  },
+  "p4-skye-reader": {
+    "_": "P4 with the Skye-specialist reader (QLoRA of qwen3 4B Instruct 2507 on Skye's own lines, research/mvp-model). Only the extraction role (message reading) changes; everything else stays p4-instruct. Apply ONLY after server/evals/messages held-out beats p4-instruct (34/40, 1 wrong-and-confident).",
+    "default": {
+      "model_string": "ollama_chat/qwen3:4b-instruct-2507-q4_K_M",
+      "params": {
+        "api_base": "${OLLAMA_BASE_URL}",
+        "think": false,
+        "timeout": 60,
+        "instructor_mode": "json_mode"
+      },
+      "notes": "P4: no thinking turn; the reader"
+    },
+    "cheap": {
+      "model_string": "ollama_chat/qwen3:1.7b",
+      "params": {
+        "api_base": "${OLLAMA_BASE_URL}",
+        "think": false,
+        "timeout": 30,
+        "instructor_mode": "json_mode"
+      },
+      "notes": "P4: near-instant; routing, tagging"
+    },
+    "extraction": {
+      "model_string": "ollama_chat/skye-reader",
+      "params": {
+        "api_base": "${OLLAMA_BASE_URL}",
+        "think": false,
+        "timeout": 300,
+        "instructor_mode": "json_schema_mode"
+      },
+      "notes": "the tuned reader (ollama create skye-reader -f research/mvp-model/Modelfile)"
+    },
+    "multimodal_ocr": {
+      "model_string": "gemini/gemini-3.8-flash",
+      "params": {},
+      "notes": "a text model cannot read a photograph"
+    },
+    "reflect": {
+      "model_string": "ollama_chat/qwen3:4b-instruct-2507-q4_K_M",
+      "params": {
+        "api_base": "${OLLAMA_BASE_URL}",
+        "think": false,
+        "timeout": 600,
+        "instructor_mode": "json_mode"
+      },
+      "notes": "reflection (Brief v2): the default model, one model for every P4 role; waits for live work"
+    }
   }
 }

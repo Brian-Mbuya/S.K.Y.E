@@ -123,7 +123,7 @@ def label_row(d: dict) -> dict:
         "sender": d.get("sender"),
         "text": d["text"],
         "before": d.get("before"),
-        "now": d.get("now", "2026-11-15T12:00:00+03:00"),
+        "now": d.get("now") or "2026-11-15T12:00:00+03:00",
         "expect": {k: d.get(k) for k in ("kind", "unit", "date", "time", "venue")},
     }
 
@@ -156,8 +156,12 @@ def main() -> None:
             if line.strip():
                 rows.append(label_row(json.loads(line)))
 
+    heldout_texts = {r["text"].strip().lower() for r in rows if r.get("split") in HELDOUT_SPLITS}
     for row in rows:
         split = row.get("split", "")
+        if split == "labels" and row["text"].strip().lower() in heldout_texts:
+            skipped_heldout += 1
+            continue
         if split in HELDOUT_SPLITS:
             skipped_heldout += 1
             continue
