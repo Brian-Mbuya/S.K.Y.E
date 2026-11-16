@@ -174,6 +174,11 @@ object DayPlan {
         until: ZonedDateTime,
         /** Ids he has already dealt with today: done, skipped, or put off. */
         settled: Set<String> = emptySet(),
+        /**
+         * Times already given today ([DayPins]): a placed task keeps its slot, so the plan does not slide every tick and
+         * the alarm armed for it stays true. A pin that now clashes with something fixed is placed again.
+         */
+        pins: Map<String, Pair<ZonedDateTime, ZonedDateTime>> = emptyMap(),
     ): Plan {
         val pinned = fixed.filterNot { it.id in settled }.sortedBy { it.start }
         val unplaced = mutableListOf<Unplaced>()
@@ -182,7 +187,15 @@ object DayPlan {
         }
         val taken = pinned.map { it.start to it.end }.toMutableList()
         val placed = mutableListOf<Entry>()
-        val wanted = open.filterNot { it.id in settled }.sortedWith(compareByDescending<Open> { score(it, from) }.thenBy { it.title })
+        val pinnedOpen = mutableSetOf<String>()
+        for (t in open.filterNot { it.id in settled }) {
+            val pin = pins[t.id] ?: continue
+            if (taken.any { (s, e) -> pin.first < e && s < pin.second }) continue
+            taken += pin
+            pinnedOpen += t.id
+            placed += entryFor(t, pin, from)
+        }
+        val wanted = open.filterNot { it.id in settled || it.id in pinnedOpen }.sortedWith(compareByDescending<Open> { score(it, from) }.thenBy { it.title })
         for (t in wanted) {
             if (placed.size >= MAX_PLACED) {
                 unplaced += Unplaced(t.id, t.title, "today is full — it is first in line tomorrow")
@@ -194,24 +207,26 @@ object DayPlan {
                 continue
             }
             taken += slot
-            placed +=
-                Entry(
-                    id = t.id,
-                    kind = if (t.coursework) Kind.DEADLINE else Kind.TASK,
-                    title = t.title,
-                    start = slot.first,
-                    end = slot.second,
-                    place = t.place,
-                    why = reason(t, from),
-                    placed = true,
-                    // A placed piece of work rings only when its due is close enough that missing it costs him.
-                    alarm = t.due != null && Duration.between(from, t.due).toHours() <= 48,
-                    taskId = t.id,
-                    weight = score(t, from),
-                )
+            placed += entryFor(t, slot, from)
         }
         return Plan((pinned + placed).sortedBy { it.start }, unplaced)
     }
+
+    private fun entryFor(t: Open, slot: Pair<ZonedDateTime, ZonedDateTime>, from: ZonedDateTime): Entry =
+        Entry(
+            id = t.id,
+            kind = if (t.coursework) Kind.DEADLINE else Kind.TASK,
+            title = t.title,
+            start = slot.first,
+            end = slot.second,
+            place = t.place,
+            why = reason(t, from),
+            placed = true,
+            // Every placed task rings at its slot (2026-11-13: "every task needs a reminder"); it is his only cue.
+            alarm = true,
+            taskId = t.id,
+            weight = score(t, from),
+        )
 
     /** The first stretch [t] fits in, clear of everything taken; quarter-hour aligned. */
     private fun fit(t: Open, from: ZonedDateTime, until: ZonedDateTime, taken: List<Pair<ZonedDateTime, ZonedDateTime>>): Pair<ZonedDateTime, ZonedDateTime>? {
