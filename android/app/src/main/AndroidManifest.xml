@@ -118,6 +118,11 @@
             android:name=".places.GeofenceReceiver"
             android:exported="false" />
 
+        <!-- Other apps' fixes, heard for free (sensors/Flp, 2026-11-15). -->
+        <receiver
+            android:name=".sensors.PassiveFixReceiver"
+            android:exported="false" />
+
         <!-- Where Jarvis's own install session reports (updates/SessionInstaller, 2026-09-29). -->
         <receiver
             android:name=".updates.InstallResultReceiver"
