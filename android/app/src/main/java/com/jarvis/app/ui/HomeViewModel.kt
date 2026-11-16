@@ -228,6 +228,8 @@ data class HomeUiState(
     val moneyInsight: com.jarvis.app.sensors.MoneyInsight? = null,
     /** Skye's recommendations, placed (spec §8): the critical ones for HOME, the rest per tab for its Comms Line. */
     val recs: com.jarvis.app.brain.Recommendations.Placed? = null,
+    /** The one optimal day (2026-11-15): every task placed, the few things that matter for NEEDS YOU and the circle, and the skipped-slot questions. */
+    val oneDay: OneDay = OneDay.EMPTY,
     /** The morning's headlines, for HOME's news line (2026-10-29). */
     val news: List<com.jarvis.app.ai.NewsBrief.Line> = emptyList(),
     /** The band line under each budget bar — the same words the notification used. */
@@ -803,6 +805,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
                 keptTasks = com.jarvis.app.notifications.KeptTasks.ids(container.appContext),
                 coursework = withSources(courseworkRows(ctx)),
+                // The same day the worker pins and rings (DayTick), so HOME never shows a time the alarm does not.
+                oneDay = runCatching { com.jarvis.app.brain.DayTick.build(container.appContext, ctx) }.getOrDefault(OneDay.EMPTY),
                 courseworkLine = com.jarvis.app.brain.CourseworkBook.homeLine(ctx.coursework, now.toLocalDateTime()).orEmpty(),
                 collision = runCatching { com.jarvis.app.brain.Collisions.worst(commitments, now, com.jarvis.app.brain.CollisionsNoted.ids(container.appContext)) }.getOrNull(),
                 hereLabel = if (ctx.place == null) com.jarvis.app.places.PlaceNamer.lastHere(container.appContext).orEmpty() else "",

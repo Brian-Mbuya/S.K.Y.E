@@ -237,6 +237,13 @@ class InterventionReceiver : BroadcastReceiver() {
                 SensorWorker.enqueue(app)
                 return
             }
+            // A planned slot he let pass (FollowThrough, 2026-11-16): his reason frees, keeps or drops the task.
+            if (id.startsWith(com.jarvis.app.brain.FollowThrough.PREFIX)) {
+                runCatching { com.jarvis.app.brain.DayTick.answer(app.container, app, id, response) }
+                InterventionNotifier.cancel(app, id)
+                SensorWorker.enqueue(app)
+                return
+            }
             // "Did you do it?": Done ticks the task (on the Dell too) or the habit; Not yet moves a task's due a day on.
             if (id.startsWith(com.jarvis.app.brain.CheckIns.PREFIX)) {
                 com.jarvis.app.brain.CheckIns.answer(app, id)
