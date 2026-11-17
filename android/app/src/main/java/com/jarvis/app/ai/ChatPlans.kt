@@ -56,6 +56,9 @@ object ChatPlans {
     /** After a line in a one-to-one chat: read the thread for a plan, and make the task once. */
     suspend fun onLine(app: JarvisApp, line: HeardMessage, now: ZonedDateTime = ZonedDateTime.now()) {
         if (line.group) return
+        // A unit's chat is a group even when the notification doesn't say so (2026-11-12: "See COSC 434 GRO" with
+        // "COSC 434 GRO" as the person). Plans there are the class's, read by the class readers.
+        if (UNIT_CHAT.containsMatchIn(line.convoTitle)) return
         val c = app.container
         val thread = c.messages.conversation(line.convo, now.toInstant().toEpochMilli() - THREAD_MS).takeLast(WINDOW)
         if (thread.none { hoursSaid(it.text).isNotEmpty() }) return
@@ -118,6 +121,9 @@ object ChatPlans {
             parse(raw)
         }.getOrNull()
     }
+
+    /** A unit code in a chat's name ("COSC 434"): a class chat, never a one-to-one. */
+    val UNIT_CHAT = Regex("""\b[A-Z]{3,4}\s?\d{3}\b""")
 
     private const val DELL_WAIT_MS = 120_000L
     private const val PHONE_WAIT_MS = 60_000L

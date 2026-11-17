@@ -230,7 +230,7 @@ object MessageIntake {
                         // A file that may be work is the one time to open the chat: said as a task, so he knows when.
                         kind = MessageReader.Kind.TASK
                         val task = "${posted.unit ?: MessageReader.shortName(line.convoTitle).ifBlank { line.convoTitle }} — open the ${posted.what} (posted in ${line.convoTitle.take(30)})"
-                        if (addTaskOnce(app, task, "It may be work to do; it was posted as a file.", "posted_file")) done += summary else notes += summary
+                        if (addTaskOnce(app, task, "Posted as a file; I read it as work for you.", "posted_file")) done += summary else notes += summary
                     } else {
                         notes += summary
                     }
