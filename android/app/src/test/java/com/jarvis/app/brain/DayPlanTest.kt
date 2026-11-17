@@ -221,4 +221,39 @@ class DayPlanTest {
         assertEquals(t, FollowThrough.adjust(t, FollowThrough.Learned(FollowThrough.Why.FORGOT, 20, day), day))
         assertEquals(t, FollowThrough.adjust(t, null, day))
     }
+
+    // 691, Tuesday evening (Brian: "the tasks left for today are so illogical"): after the gym, three hours of coursework
+    // nothing was due for, at home, up to wind-down.
+    private val project = DayPlan.Open("p", "Work on COSC 482 — open the computer system project 1", minutes = 60, coursework = true)
+    private val group = DayPlan.Open("g", "Work on COSC 482 — group work", minutes = 60, coursework = true)
+    private val assignment = DayPlan.Open("a", "Work on COSC 428 — assignment", due = at(23, 59).plusDays(9), minutes = 60, coursework = true)
+
+    @Test
+    fun anEveningIsNotFilledWithCourseworkThatCanWait() {
+        val supper = DayPlan.Entry("routine:supper:$day", DayPlan.Kind.ROUTINE, "Supper", at(19), at(19, 30))
+        val plan = DayPlan.build(listOf(supper), listOf(project, group, assignment), at(19, 27), at(21, 30))
+        assertTrue(plan.entries.none { it.placed })
+        assertEquals(3, plan.unplaced.size)
+        assertTrue(plan.unplaced.all { it.why.isNotBlank() })
+        // An old evening slot from before is let go, not kept.
+        val kept = DayPlan.build(listOf(supper), listOf(assignment), at(19, 27), at(21, 30), pins = mapOf("a" to (at(20, 30) to at(21, 30))))
+        assertTrue(kept.entries.none { it.placed })
+    }
+
+    @Test
+    fun oneNotUrgentPieceADayInTheDaytimeAndTheNearestFirst() {
+        val plan = DayPlan.build(listOf(cls), listOf(project, group, assignment), at(8), at(21, 30))
+        val placed = plan.entries.filter { it.placed }
+        assertEquals(1, placed.size)
+        assertEquals("a", placed.single().id) // the dated one before the undated ones
+        assertFalse(placed.single().end.isAfter(at(19)))
+        assertEquals(2, plan.unplaced.size)
+    }
+
+    @Test
+    fun workDueTomorrowStillGetsTheEvening() {
+        val soon = DayPlan.Open("s", "Work on COSC 464 — assignment", due = at(9).plusDays(1), minutes = 60, coursework = true)
+        val plan = DayPlan.build(emptyList(), listOf(soon, group), at(19, 30), at(21, 30))
+        assertEquals(listOf("s"), plan.entries.filter { it.placed }.map { it.id })
+    }
 }

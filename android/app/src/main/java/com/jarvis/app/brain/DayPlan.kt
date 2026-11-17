@@ -37,6 +37,21 @@ object DayPlan {
     /** At most this many placed in one day: a plan, not a wall. */
     const val MAX_PLACED = 6
 
+    /**
+     * Coursework due further off than this is "not urgent": one piece of it a day, in the daytime (2026-11-17, Brian on
+     * 691's evening: three hours of undated group work and a 9-days-off assignment stacked after the gym, "illogical").
+     */
+    const val URGENT_HOURS = 72L
+
+    /** Not-urgent pieces of coursework placed in one day. */
+    const val NOT_URGENT_PER_DAY = 1
+
+    /**
+     * Study is a daytime trip to the library or Hillside, the only places he studies (2026-10-11): coursework that is not
+     * due within a day ends by this hour, never the evening at home.
+     */
+    val STUDY_UNTIL: LocalTime = LocalTime.of(19, 0)
+
     /** What an entry is, which decides how it is said, edited and rung (2026-11-12: a Task has a type). */
     enum class Kind {
         /** A class, lecture or lab. */
@@ -109,7 +124,13 @@ object DayPlan {
         val slackMin: Long = 0,
         /** What his last answer about it changed, for the row: "earlier — you were too tired at 20:00". */
         val learned: String = "",
-    )
+    ) {
+        /** Due soon enough that tonight counts. */
+        fun urgent(now: ZonedDateTime): Boolean = due != null && Duration.between(now, due).toHours() <= URGENT_HOURS
+
+        /** Coursework not due within a day is study: daytime only ([STUDY_UNTIL]). */
+        fun daytimeOnly(now: ZonedDateTime): Boolean = coursework && (due == null || Duration.between(now, due).toHours() > 24)
+    }
 
     data class Plan(
         val entries: List<Entry>,
@@ -198,23 +219,40 @@ object DayPlan {
         for (t in open.filterNot { it.id in settled }) {
             val pin = pins[t.id] ?: continue
             if (taken.any { (s, e) -> pin.first < e && s < pin.second }) continue
+            // A slot given before these rules (691 and earlier) that breaks them is placed again, or let go.
+            if (t.daytimeOnly(from) && pin.second.isAfter(from.toLocalDate().atTime(STUDY_UNTIL).atZone(from.zone))) continue
+            if (t.coursework && !t.urgent(from) && open.any { it.id in pinnedOpen && it.coursework && !it.urgent(from) }) continue
             taken += pin
             pinnedOpen += t.id
             placed += entryFor(t, pin, from)
         }
         val wanted = open.filterNot { it.id in settled || it.id in pinnedOpen }.sortedWith(compareByDescending<Open> { score(it, from) }.thenBy { it.title })
+        // Not-urgent coursework already given a slot today (a pin counts): one piece a day, so the day is not a wall of it.
+        var notUrgent = open.count { it.id in pinnedOpen && it.coursework && !it.urgent(from) }
         for (t in wanted) {
             if (placed.size >= MAX_PLACED) {
                 unplaced += Unplaced(t.id, t.title, "today is full — it is first in line tomorrow")
                 continue
             }
-            // What he taught last time is tried first; a lesson never costs a task its place in the day.
-            val early = t.preferBefore?.let { h -> from.toLocalDate().atTime(h.coerceIn(0, 23), 0).atZone(from.zone) }?.takeIf { it.isAfter(from) && it.isBefore(until) }
-            val slot = early?.let { fit(t, from, it, taken) } ?: fit(t, from, until, taken) ?: if (t.slackMin > 0) fit(t.copy(slackMin = 0), from, until, taken) else null
-            if (slot == null) {
-                unplaced += Unplaced(t.id, t.title, if (t.due != null && t.due.isBefore(until)) "no free stretch before it is due" else "no free stretch left today")
+            val light = t.coursework && !t.urgent(from)
+            if (light && notUrgent >= NOT_URGENT_PER_DAY) {
+                unplaced += Unplaced(t.id, t.title, if (t.due == null) "no date yet — one piece of coursework a day, another day" else "not due for days — one piece of coursework a day")
                 continue
             }
+            // Study is in the day, at the library or Hillside; the evening is not for work that can wait.
+            val end = if (t.daytimeOnly(from)) minOf(until, from.toLocalDate().atTime(STUDY_UNTIL).atZone(from.zone)) else until
+            if (!end.isAfter(from)) {
+                unplaced += Unplaced(t.id, t.title, "study is for the day — tomorrow, at the library or Hillside")
+                continue
+            }
+            // What he taught last time is tried first; a lesson never costs a task its place in the day.
+            val early = t.preferBefore?.let { h -> from.toLocalDate().atTime(h.coerceIn(0, 23), 0).atZone(from.zone) }?.takeIf { it.isAfter(from) && it.isBefore(end) }
+            val slot = early?.let { fit(t, from, it, taken) } ?: fit(t, from, end, taken) ?: if (t.slackMin > 0) fit(t.copy(slackMin = 0), from, end, taken) else null
+            if (slot == null) {
+                unplaced += Unplaced(t.id, t.title, if (t.due != null && t.due.isBefore(end)) "no free stretch before it is due" else if (end < until) "no free stretch left in the day — tomorrow" else "no free stretch left today")
+                continue
+            }
+            if (light) notUrgent++
             taken += slot
             placed += entryFor(t, slot, from)
         }

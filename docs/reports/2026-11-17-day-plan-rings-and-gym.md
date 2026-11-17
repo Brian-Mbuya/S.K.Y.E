@@ -97,3 +97,28 @@ untimed task. Skye placed it as work and armed a ring for it each time the slot 
     only.
 - Note: the week's plan carries a missed session forward. Tuesday shows Lower A only if Monday's Upper A was done. If
   not, Tuesday is Upper A.
+
+## Third pass: the planner's own logic (Brian, 19:27: "the tasks left for today are so illogical")
+
+The alarm bug aside, the planner was doing what it was written to do, and that was wrong. It placed every open
+piece of coursework, an hour each, in the first free stretches before wind-down, whatever the time of day and however
+far off it was due. After the gym on a Tuesday evening, that meant two pieces with no date (COSC 482 project 1, group
+work) and an assignment due in 9 days (COSC 428), back to back at home until 21:30. That breaks his own rule that he
+studies only at the library or Hillside, in the day (2026-10-11).
+
+`DayPlan` rules now:
+- **Urgent** coursework (due within 72 h) is placed as before. If it is due within 24 h it may take the evening.
+- **Not urgent** coursework (no date, or due further off) gets **one piece a day**, the best scored, and only in the
+  **day: it ends by 19:00** (`STUDY_UNTIL`). The rest go unplaced with a reason ("no date yet — one piece of coursework
+  a day, another day").
+- A slot given before these rules that breaks them (an evening pin from 691) is let go, and DayTick's stray-ring pass
+  removes its ring.
+- Tasks that are not coursework (errands, calls) are unchanged.
+
+So tonight (19:27) nothing more is placed: all three are listed with why. Tomorrow one piece goes in the day, the
+dated assignment first.
+
+Tests (`DayPlanTest`, 24 of 24 locally, with a stub for `RoutineItem`):
+- an evening is not filled with coursework that can wait, and an old evening pin is let go;
+- one not-urgent piece a day, in the daytime, the dated one first;
+- work due tomorrow still gets the evening.
