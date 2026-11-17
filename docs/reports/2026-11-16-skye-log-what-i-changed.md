@@ -33,3 +33,13 @@ acts again; the two-hour line.
   (`DayOptimizer` dropping the gym after a short night), alarms she arms.
 - The ring's six states and the touch patterns from the Expression board are design only.
 - Undo taps are recorded but nothing learns from them yet.
+
+## Added 2026-11-17: the ring shows her state
+
+- `brain/SkyeMood` (in `SkyeLog.kt`): CALM, ACTED, NEEDS_YOU, UNSURE. One rule, in order: a decision or a pressing
+  thing waits (amber) > she acted in the last two hours (teal) > what is next is unconfirmed or predicted (dashed
+  violet) > calm (nothing drawn, as before).
+- `launcher/HomePage.kt`: `NowRing` draws that as a second, thin ring just outside the countdown. Settings that are
+  off do not colour it.
+- Test: `SkyeLogTest.theRingSaysWhatToLookAtFirst`.
+- Not driven on the phone yet. CI is the only check so far.
