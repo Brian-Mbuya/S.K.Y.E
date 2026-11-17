@@ -24,7 +24,16 @@ object NotificationChannels {
     // Suffixed: a channel's sound is fixed the day it is created, so a new
     // sound is a new channel. The old ones are deleted below.
     const val ALARMS = "alarms_v2"
-    const val JARVIS = "jarvis_v2"
+    /**
+     * Her three buzzes (2026-11-17, [com.jarvis.app.brain.Buzz]): one meaning each, felt without looking. Brian agreed
+     * to the reset this costs: his per-channel choices on the old "Skye says" channel do not carry over.
+     */
+    const val GO = "skye_go"
+    const val HEADS_UP = "skye_heads_up"
+    const val DONE = "skye_done"
+
+    /** Everything that is not a leave-now or a done-for-you is a heads-up. */
+    const val JARVIS = HEADS_UP
     const val URGENT = "urgent_v2"
     /** The watch link and a worker's brief foreground moment: present, silent, out of the way. */
     const val QUIET = "jarvis_quiet"
@@ -40,11 +49,11 @@ object NotificationChannels {
 
     /** In class: shown, never heard — the wrist buzzes instead (2026-09-25). */
     const val IN_CLASS = "in_class"
-    private val RETIRED = listOf("alarms", "jarvis", "urgent", "study_plan", "daily_brief", "reviews")
+    private val RETIRED = listOf("alarms", "jarvis", "jarvis_v2", "urgent", "study_plan", "daily_brief", "reviews")
 
-    private enum class Sound { NONE, CHIME, SILENT, SILENT_NO_BYPASS }
+    private enum class Sound { NONE, CHIME, SILENT, SILENT_NO_BYPASS, BUZZ_ONLY }
 
-    private data class Def(val id: String, val name: String, val importance: Int, val sound: Sound = Sound.NONE)
+    private data class Def(val id: String, val name: String, val importance: Int, val sound: Sound = Sound.NONE, val buzz: com.jarvis.app.brain.Buzz = com.jarvis.app.brain.Buzz.HEADS_UP)
 
     private val definitions =
         listOf(
@@ -52,7 +61,9 @@ object NotificationChannels {
             // silent so the two never sound together.
             Def(ALARMS, "Alarms", NotificationManager.IMPORTANCE_HIGH, Sound.SILENT),
             Def(URGENT, "Urgent — phone about to die", NotificationManager.IMPORTANCE_HIGH, Sound.CHIME),
-            Def(JARVIS, "Skye says", NotificationManager.IMPORTANCE_HIGH, Sound.CHIME),
+            Def(GO, "Skye — time to go (three long buzzes)", NotificationManager.IMPORTANCE_HIGH, Sound.CHIME, com.jarvis.app.brain.Buzz.GO),
+            Def(HEADS_UP, "Skye — heads-up (two short buzzes)", NotificationManager.IMPORTANCE_HIGH, Sound.CHIME, com.jarvis.app.brain.Buzz.HEADS_UP),
+            Def(DONE, "Skye — done for you (one soft tap)", NotificationManager.IMPORTANCE_DEFAULT, Sound.BUZZ_ONLY, com.jarvis.app.brain.Buzz.DONE),
             Def(NIGHT, "Skye at night — silent", NotificationManager.IMPORTANCE_HIGH, Sound.SILENT_NO_BYPASS),
             Def(CLASSES, "Classes", NotificationManager.IMPORTANCE_HIGH),
             Def(REMINDERS, "Reminders", NotificationManager.IMPORTANCE_HIGH),
@@ -80,8 +91,13 @@ object NotificationChannels {
                             .build(),
                     )
                     channel.enableVibration(true)
-                    channel.vibrationPattern = longArrayOf(0, 120, 80, 120)
+                    channel.vibrationPattern = def.buzz.pattern
                     if (def.id == URGENT) channel.setBypassDnd(true)
+                }
+                Sound.BUZZ_ONLY -> {
+                    channel.setSound(null, null)
+                    channel.enableVibration(true)
+                    channel.vibrationPattern = def.buzz.pattern
                 }
                 Sound.SILENT -> {
                     channel.setSound(null, null)

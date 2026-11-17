@@ -47,11 +47,15 @@ object InterventionNotifier {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         val loud = !quiet && (intervention.urgency == Urgency.HIGH || intervention.urgency == Urgency.URGENT)
+        // One meaning per buzz ([com.jarvis.app.brain.Buzz]): leave now, know this, done for you. Class keeps the wrist.
+        val buzz = com.jarvis.app.brain.Buzz.of(intervention, java.time.ZonedDateTime.now())
         val channel =
             when {
                 quiet -> NotificationChannels.IN_CLASS
+                buzz == com.jarvis.app.brain.Buzz.GO -> NotificationChannels.GO
                 loud -> NotificationChannels.URGENT
-                else -> NotificationChannels.JARVIS
+                buzz == com.jarvis.app.brain.Buzz.DONE -> NotificationChannels.DONE
+                else -> NotificationChannels.HEADS_UP
             }
         val builder =
             NotificationCompat.Builder(context, channel)
