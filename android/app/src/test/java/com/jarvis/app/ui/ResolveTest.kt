@@ -93,7 +93,7 @@ class ResolveTest {
         assertTrue(blocks.toString(), blocks.isNotEmpty() && blocks.all { it.category == Category.ROUTINE })
         // Ahead is predicted; gone by with nothing to show is unconfirmed (breakfast 07:15 at 08:00).
         assertTrue(blocks.all { if (it.start.toLocalTime().hour >= 8 || it.start.toLocalDate() != wednesday) it.status == CommitStatus.PREDICTED else it.status == CommitStatus.UNCONFIRMED })
-        // Thursday has no class: no gym or revision block, only offers.
-        assertTrue(r.none { it.id.startsWith("routine:gym:2026-10-29") || it.id.startsWith("routine:revision:2026-10-29") })
+        // Thursday has no class: no revision block, only an offer (his gym days stand, 2026-11-17).
+        assertTrue(r.none { it.id.startsWith("routine:revision:2026-10-29") })
     }
 }

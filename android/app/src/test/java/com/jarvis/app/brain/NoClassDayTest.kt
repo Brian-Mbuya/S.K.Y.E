@@ -17,7 +17,9 @@ import org.robolectric.annotation.Config
 
 /**
  * Brian, 2026-10-28: "after i said no classes the day should be rescheduled without any classes only recommendations and
- * stuff i need to approve". His Wednesday, every class off: the gym and revision are not blocks in his day.
+ * stuff i need to approve". His Wednesday, every class off: revision is not a block in his day. The gym is: since the
+ * week's gym plan (2026-11-16) his gym days are his word, and with no timetable since 11-03 every day counted as "no
+ * class", so the plan he asked for never showed (2026-11-17).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = android.app.Application::class)
@@ -50,15 +52,15 @@ class NoClassDayTest {
     }
 
     @Test
-    fun `with every class off they are offers, not blocks`() {
+    fun `with every class off revision is an offer, not a block`() {
         val keys = day(cancel = true)
-        assertTrue(keys.toString(), "gym" !in keys && "revision" !in keys)
+        assertTrue(keys.toString(), "revision" !in keys)
     }
 
     @Test
     fun `a timetable day the group never announced is a free day too`() {
         // 2026-11-03: no fixed timetable; the rows alone are no classes, so nothing is planned round them.
         val keys = day(cancel = false, announced = false)
-        assertTrue(keys.toString(), "gym" !in keys && "revision" !in keys)
+        assertTrue(keys.toString(), "revision" !in keys)
     }
 }
