@@ -127,6 +127,9 @@ object EventType {
 
     /** He took one of her acts back: the plainest label, "that was wrong". */
     const val SKYE_UNDONE = "SkyeUndone"
+
+    /** The one ledger's hourly self-check found something new, or found the old places agreeing ([ThingsShadow]). */
+    const val LEDGER_CHECK = "LedgerCheck"
 }
 
 /**
