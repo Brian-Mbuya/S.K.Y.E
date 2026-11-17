@@ -63,4 +63,22 @@ class NoClassDayTest {
         val keys = day(cancel = false, announced = false)
         assertTrue(keys.toString(), "revision" !in keys)
     }
+
+    @Test
+    fun `his gym plan shows on a day with no class, with its workout`() {
+        // 2026-11-17, a Tuesday with no class: the week's plan has a session at 17:00 (Lower A, or Monday's Upper A carried
+        // when Monday was missed). On 686 there was no block at all.
+        val tuesday = LocalDate.of(2026, 11, 17)
+        val gym =
+            runBlocking {
+                val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+                val c = AppContainer(app)
+                c.sensors.setRoutineJson(com.jarvis.app.sensors.RoutineSeeds.stated20261115(Routine.jarvisPlan())!!.toJson())
+                c.context.build(tuesday.atTime(8, 0).atZone(zone)).routineToday.firstOrNull { it.key == "gym" }
+            }
+        assertTrue("no gym block", gym != null)
+        assertTrue(gym!!.title, gym.title.contains("Upper A") || gym.title.contains("Lower A"))
+        assertTrue(gym.start.toString(), gym.start.hour == 17)
+        assertTrue(gym.exercises.toString(), gym.exercises.isNotEmpty())
+    }
 }

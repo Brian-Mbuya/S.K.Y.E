@@ -78,3 +78,22 @@ Two tests pinned the 10-28 rule that a day with no class has no gym block: `NoCl
 `ResolveTest` ("nothing defaults to school"). They now pin only revision as the offer on such a day. The gym on his
 gym days is his own plan (11-16), and with no timetable every day counted as "no class", so keeping the old assertion
 would keep the bug. CI caught both on the first run (1222 tests, 3 failed).
+
+## Second pass, after 691 went on the phone (19:04)
+
+691 was installed over USB. The first dump was taken before its first worker tick, so the rings 686 had left were still
+there. It showed a new case: his task "going to the gym right now" (its own 17:15 reminder had passed) had become an
+untimed task. Skye placed it as work and armed a ring for it each time the slot moved: 20:00, 21:00, 23:00 and 00:00.
+686 armed those rings, so 691's written list of the rings it made doesn't have them.
+
+- `OneDay`: a task in gym words is never placed as work. The gym is the routine's block, with its workout.
+- `DayTick`: a future pin for something no longer in the plan is dropped (done, or never hers to place), and its ring
+  then counts as stray. A ring whose words are a task she pinned today counts as hers, which covers rings from before
+  691.
+- Tests:
+  - `SkyeRingsTest`: rings from before 691 for a task she pinned are found by its title, and his own reminders are left
+    alone. Locally 6 of 6 pass.
+  - `NoClassDayTest`: his plan's gym block is on a Tuesday with no class, at 17:00, with its exercises. This runs in CI
+    only.
+- Note: the week's plan carries a missed session forward. Tuesday shows Lower A only if Monday's Upper A was done. If
+  not, Tuesday is Upper A.

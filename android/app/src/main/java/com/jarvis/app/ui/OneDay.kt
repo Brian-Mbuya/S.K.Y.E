@@ -82,7 +82,9 @@ data class OneDay(
             val timedIds = fixed.mapNotNull { it.taskId }.toSet()
             val cwTaskIds = coursework.mapNotNull { it.taskId }.toSet()
             val open =
-                tasks.filter { it.status == "pending" && it.id !in timedIds && it.id !in cwTaskIds }.map { t ->
+                // "going to the gym right now" is the gym, which the routine holds with its workout: never a work block
+                // of its own (2026-11-17, 691: it was placed at 00:00 and rung hourly).
+                tasks.filter { it.status == "pending" && it.id !in timedIds && it.id !in cwTaskIds && !com.jarvis.app.brain.SkyeRings.gym(it.title) }.map { t ->
                     DayPlan.Open(t.id, com.jarvis.app.brain.SkyeRings.short(t.title), firstSeen = firstSeen[t.id], place = com.jarvis.app.brain.TaskWhere.infer(t.title, t.detail).place)
                 } +
                     coursework.map { cw ->

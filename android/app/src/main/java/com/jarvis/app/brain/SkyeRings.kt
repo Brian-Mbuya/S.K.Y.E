@@ -60,8 +60,9 @@ object SkyeRings {
     fun made(title: String, at: Long): String = "${at / SAME_MINUTE_MS}|${key(title)}"
 
     /** Skye's own ring: one she wrote down when she armed it, or her coursework wording (rings armed before 687). */
-    fun isSkyes(r: Ring, made: Set<String>): Boolean =
+    fun isSkyes(r: Ring, made: Set<String>, titles: Set<String> = emptySet()): Boolean =
         (r.title.startsWith(WORK_ON) && Things.unitOf(r.title) != null) ||
+            key(r.title) in titles ||
             listOf(0L, -SAME_MINUTE_MS / 2, SAME_MINUTE_MS / 2).any { made(r.title, r.at + it) in made }
 
     /** The slot [r] rings for, if any: one at its minute, with its words when the slot says what it is. */
@@ -72,9 +73,16 @@ object SkyeRings {
      * Skye's rings that ring for nothing: not at a slot she planned, or a second ring for one slot. These are taken off
      * the phone (and the Dell). His own reminders are never in here.
      */
-    fun orphans(rings: List<Ring>, slots: List<Slot>, made: Set<String>): List<Ring> {
+    fun orphans(
+        rings: List<Ring>,
+        slots: List<Slot>,
+        made: Set<String>,
+        /** Titles of tasks she pinned today: a ring with one of these words is hers (rings armed before 691 were not written down). */
+        titles: Set<String> = emptySet(),
+    ): List<Ring> {
         val kept = mutableSetOf<Slot>()
-        return rings.filter { isSkyes(it, made) }.sortedWith(compareBy<Ring> { !it.id.startsWith("local:") }.thenBy { it.id }).filter { r ->
+        val mine = titles.map { key(it) }.toSet()
+        return rings.filter { isSkyes(it, made, mine) }.sortedWith(compareBy<Ring> { !it.id.startsWith("local:") }.thenBy { it.id }).filter { r ->
             val s = slotOf(r, slots)
             if (s == null || s in kept) true else { kept += s; false }
         }

@@ -197,8 +197,13 @@ object DayTick {
         // 2. Her rings that ring for nothing (a slot that moved after the Dell's copy took the row's place, a second
         // ring for one slot) come off the phone and the Dell. His own reminders are never touched.
         runCatching {
+            // A pin ahead for something no longer in the plan (done, or never hers to place) is let go, and its ring with it.
+            val placedIds = oneDay.plan.entries.filter { it.placed }.map { it.id }.toSet()
+            val before = DayPins.all(context, day)
+            val pinnedTitles = ctx.tasks.filter { it.id in before.keys }.flatMap { listOf(it.title, SkyeRings.short(it.title)) }.toSet()
+            before.filter { (id, p) -> id !in placedIds && p.start > nowMs }.keys.forEach { DayPins.drop(context, day, it) }
             val rows = dao.all()
-            val stray = SkyeRings.orphans(DayPins.rings(rows), DayPins.ringSlots(context, day), DayPins.made(context)).map { it.id }.toSet()
+            val stray = SkyeRings.orphans(DayPins.rings(rows), DayPins.ringSlots(context, day), DayPins.made(context), pinnedTitles).map { it.id }.toSet()
             rows.filter { it.id in stray }.forEach { LocalReminders.remove(container, context, it) }
         }
         // 3. A slot he let pass: asked once, with what it costs. Never in class (FollowThrough already keeps nights quiet).

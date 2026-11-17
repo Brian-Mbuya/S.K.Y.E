@@ -83,6 +83,16 @@ class SkyeRingsTest {
     }
 
     @Test
+    fun ringsArmedBefore691ForATaskSheHadPinnedAreFoundByItsTitle() {
+        // 691's first evening: "going to the gym right now" had rings at 20:00, 21:00, 23:00 and 00:00 from 686.
+        val gym = "going to the gym right now"
+        val rings = listOf(at(20), at(21), at(23), at(0, 0, day.plusDays(1))).mapIndexed { i, t -> SkyeRings.Ring("reminder:$i:t", gym, t) } +
+            SkyeRings.Ring("local:his", "Call mum", at(21))
+        val gone = SkyeRings.orphans(rings, emptyList(), emptySet(), titles = setOf(gym)).map { it.id }
+        assertEquals(listOf("reminder:0:t", "reminder:1:t", "reminder:2:t", "reminder:3:t"), gone.sorted())
+    }
+
+    @Test
     fun workStopsAtWindDownNotAtALateBedtime() {
         val now = day.atTime(15, 59).atZone(zone)
         assertEquals(day.atTime(21, 30).atZone(zone), DayPlan.dayEnd(now, java.time.LocalTime.of(21, 30), java.time.LocalTime.of(2, 30)))
