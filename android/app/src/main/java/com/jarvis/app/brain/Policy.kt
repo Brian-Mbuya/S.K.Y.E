@@ -62,6 +62,12 @@ object Policy {
     /** More than this many ordinary interruptions in the window, and the next ordinary one waits. */
     const val DENSITY_LIMIT = 2
 
+    /**
+     * Pushes in a day before an ordinary one becomes a card only (2026-11-17, "quieter Skye": about six a day).
+     * Pressing and urgent things, and nags he asked for, are never counted out.
+     */
+    const val DAY_BUDGET = 6
+
     /** Below this learned landing rate, an ordinary interruption waits for a better moment. */
     const val POOR_LANDING = 0.25
 
@@ -76,6 +82,8 @@ object Policy {
         neverLands: String? = null,
         /** When he next wakes, if Jarvis knows: an unconfirmed word that can wait for it, waits. */
         wakeAt: java.time.ZonedDateTime? = null,
+        /** Pushes already made today, of any kind. */
+        saidToday: Int = 0,
     ): PolicyVerdict {
         val trail = mutableListOf("attention ${ResponseModel.label(attention.value)} (${pct(attention.confidence)}): ${attention.why.joinToString("; ").ifBlank { "no detail" }}")
         landRate?.let { trail += "landing ${pct(it.value)}: ${it.why.joinToString("; ")}" }
@@ -106,6 +114,9 @@ object Policy {
         }
         if (!high && !p.nag && recentInterruptions >= DENSITY_LIMIT) {
             return v(Verdict.WAIT, "said enough lately — $recentInterruptions interruptions in ${DENSITY_WINDOW_MS / 60_000L} min")
+        }
+        if (!high && !p.nag && saidToday >= DAY_BUDGET) {
+            return v(Verdict.SUPPRESS, "said enough today — $saidToday pushes; shown, not pushed")
         }
         if (!high && !p.nag && landRate != null && (landRate.samples ?: 0) >= LEARNED_MIN_SAMPLES && landRate.value < POOR_LANDING) {
             return v(Verdict.WAIT, "usually lands badly now — ${landRate.why.firstOrNull() ?: ""}".trimEnd(' ', '—'))

@@ -614,6 +614,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         private val hour: Int,
         private val daypart: com.jarvis.app.brain.Predictor.Daypart,
         private val recentInterruptions: Int,
+        private val saidToday: Int = 0,
     ) {
         val attentionName: String = ctx.attention.value.name
 
@@ -625,6 +626,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 recentInterruptions,
                 neverLands = com.jarvis.app.brain.ResponseModel.neverLands(episodes, p.kind),
                 wakeAt = ctx.wake?.let { w -> ctx.now.toLocalDate().atTime(w).atZone(ctx.now.zone).let { if (it.isAfter(ctx.now)) it else it.plusDays(1) } },
+                saidToday = saidToday,
             )
     }
 
@@ -637,7 +639,10 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val episodes = com.jarvis.app.brain.ResponseModel.episodes(learning, zoned.zone, nowMs)
         val recentInterruptions =
             learning.count { (it.type == EventType.INTERVENTION_SHOWN || it.type == EventType.JARVIS_SPOKE) && nowMs - it.at in 0..com.jarvis.app.brain.Policy.DENSITY_WINDOW_MS }
-        return TickPolicy(episodes, ctx, zoned.hour, com.jarvis.app.brain.Predictor.daypart(zoned.toLocalTime()), recentInterruptions)
+        // The day's budget (Policy.DAY_BUDGET): every push since midnight counts, whatever it was about.
+        val dayStart = zoned.toLocalDate().atStartOfDay(zoned.zone).toInstant().toEpochMilli()
+        val saidToday = learning.count { (it.type == EventType.INTERVENTION_SHOWN || it.type == EventType.JARVIS_SPOKE) && it.at in dayStart..nowMs }
+        return TickPolicy(episodes, ctx, zoned.hour, com.jarvis.app.brain.Predictor.daypart(zoned.toLocalTime()), recentInterruptions, saidToday)
     }
 
     /**
