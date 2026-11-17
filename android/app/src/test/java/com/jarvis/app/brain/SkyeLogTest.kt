@@ -63,4 +63,13 @@ class SkyeLogTest {
         assertNull(SkyeLog.recent(log, ms(11, 30)))
         assertNull(SkyeLog.recent(emptyList(), ms(10)))
     }
+
+    @Test
+    fun theRingSaysWhatToLookAtFirst() {
+        assertEquals(SkyeMood.CALM, SkyeMood.of(0, pressing = false, actedRecently = false, nextUnconfirmed = false))
+        assertEquals(SkyeMood.UNSURE, SkyeMood.of(0, pressing = false, actedRecently = false, nextUnconfirmed = true))
+        assertEquals(SkyeMood.ACTED, SkyeMood.of(0, pressing = false, actedRecently = true, nextUnconfirmed = true))
+        assertEquals(SkyeMood.NEEDS_YOU, SkyeMood.of(1, pressing = false, actedRecently = true, nextUnconfirmed = true))
+        assertEquals(SkyeMood.NEEDS_YOU, SkyeMood.of(0, pressing = true, actedRecently = false, nextUnconfirmed = false))
+    }
 }

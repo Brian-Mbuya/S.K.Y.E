@@ -98,3 +98,33 @@ object SkyeLog {
     /** The act that is still her line on HOME, if she did something in the last two hours. */
     fun recent(entries: List<Entry>, nowMs: Long): Entry? = entries.firstOrNull { nowMs - it.at in 0..RECENT_MS }
 }
+
+/**
+ * How Skye is, shown on the ring (2026-11-16, the Expression board: "the ring is her face"). Four states he can tell
+ * apart at a glance, each one changing what he would do: nothing; glance at what she did; answer her; treat what is
+ * next as a guess. Drawn still — a looping ring cost a fifth of a core in September.
+ */
+enum class SkyeMood {
+    /** Nothing needs him and she has done nothing lately. */
+    CALM,
+
+    /** She did something in the last two hours ([SkyeLog.recent]): teal. */
+    ACTED,
+
+    /** A decision is waiting on him: amber. */
+    NEEDS_YOU,
+
+    /** What is next is not confirmed: a dashed violet ring. */
+    UNSURE;
+
+    companion object {
+        /** A decision outranks an act, an act outranks doubt: the ring says the thing he should look at first. */
+        fun of(decisions: Int, pressing: Boolean, actedRecently: Boolean, nextUnconfirmed: Boolean): SkyeMood =
+            when {
+                pressing || decisions > 0 -> NEEDS_YOU
+                actedRecently -> ACTED
+                nextUnconfirmed -> UNSURE
+                else -> CALM
+            }
+    }
+}

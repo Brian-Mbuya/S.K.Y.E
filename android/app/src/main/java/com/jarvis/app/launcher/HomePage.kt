@@ -119,6 +119,16 @@ fun HomePage(
 ) {
     val context = LocalContext.current
     val waiting = needs(state, systems)
+    // The ring is her face (Expression board): amber when a decision waits, teal when she just acted, dashed when what
+    // is next is a guess. Settings that are off do not colour it, or it would be amber for weeks.
+    val nextStatus = state.nextUp?.let { n -> state.today.firstOrNull { it.title == n.title }?.status }
+    val mood =
+        com.jarvis.app.brain.SkyeMood.of(
+            decisions = waiting.decisions.size,
+            pressing = waiting.pressing.isNotEmpty(),
+            actedRecently = com.jarvis.app.brain.SkyeLog.recent(state.skyeLog, System.currentTimeMillis()) != null,
+            nextUnconfirmed = nextStatus == com.jarvis.app.ui.CommitStatus.UNCONFIRMED || nextStatus == com.jarvis.app.ui.CommitStatus.PREDICTED,
+        )
     var noted by remember { mutableStateOf(setOf<String>()) }
     val entries = recEntries(state, onRecAct, onRecHide) + briefEntry(state, onBrief) + collisionEntry(state, noted) { id -> com.jarvis.app.brain.CollisionsNoted.note(context, id); noted = noted + id } + needEntries(state, waiting, context, onAlert, onDismissAlert, onTake, onSkip, onAnswerQuestion, onLaterQuestion, onOpenSettings, onJarvis, onOpenPerson, onPersonDone, onKeepTask, onNotTask, onFix)
     var open by remember { mutableStateOf<String?>(null) }
@@ -151,7 +161,7 @@ fun HomePage(
                         onClick = { nextRow?.let(onEditRow) ?: onJarvis(false) },
                     ),
                 contentAlignment = Alignment.Center,
-            ) { NowRing(state) }
+            ) { NowRing(state, mood) }
             Box(Modifier.layoutId(com.jarvis.app.ui.FitSlot(90)).fillMaxWidth()) { Answers(state, onAnswer) }
             Box(Modifier.layoutId(com.jarvis.app.ui.FitSlot(85)).fillMaxWidth()) { Cancelled(state, onUndo) }
             Box(Modifier.layoutId(com.jarvis.app.ui.FitSlot(60)).fillMaxWidth()) { ThenLine(state) }
@@ -275,7 +285,7 @@ private val RING = 184.dp
 
 /** The ring around what is on: how much of it is gone, NOW or NEXT UP, the thing, its room and end, what is left. */
 @Composable
-private fun NowRing(state: HomeUiState) {
+private fun NowRing(state: HomeUiState, mood: com.jarvis.app.brain.SkyeMood = com.jarvis.app.brain.SkyeMood.CALM) {
     val next = state.nextUp
     val ring = state.ring
     Box(Modifier.size(RING), contentAlignment = Alignment.Center) {
@@ -284,6 +294,18 @@ private fun NowRing(state: HomeUiState) {
             val r = size.minDimension / 2f - 8.dp.toPx()
             val c = Offset(size.width / 2f, size.height / 2f)
             drawCircle(Hud.Line, r, c, style = Stroke(stroke))
+            // Her mood, as a second ring just outside the countdown (calm draws nothing, as before).
+            val tint =
+                when (mood) {
+                    com.jarvis.app.brain.SkyeMood.CALM -> null
+                    com.jarvis.app.brain.SkyeMood.ACTED -> Hud.Teal
+                    com.jarvis.app.brain.SkyeMood.NEEDS_YOU -> Hud.Amber
+                    com.jarvis.app.brain.SkyeMood.UNSURE -> Hud.Violet
+                }
+            if (tint != null) {
+                val dash = if (mood == com.jarvis.app.brain.SkyeMood.UNSURE) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 8.dp.toPx())) else null
+                drawCircle(tint.copy(alpha = 0.85f), r + 5.dp.toPx(), c, style = Stroke(if (mood == com.jarvis.app.brain.SkyeMood.NEEDS_YOU) 3.dp.toPx() else 2.dp.toPx(), pathEffect = dash))
+            }
             // The four marks.
             val m = 6.dp.toPx()
             listOf(0f, 90f, 180f, 270f).forEach { a ->
