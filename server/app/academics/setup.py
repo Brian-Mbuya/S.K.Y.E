@@ -8,6 +8,7 @@ identical code with identical rules.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, time
 from typing import Annotated, Any
 
@@ -383,6 +384,8 @@ class TimetableImportOut(BaseModel):
     reader: str
     unparsed: list[str]
     slots: list[TimetableOut]
+    # Old slots of the file's units that the file replaced.
+    retired: int = 0
 
 
 MAX_TIMETABLE_PDF_BYTES = 10 * 1024 * 1024
@@ -408,7 +411,9 @@ async def import_timetable_pdf(
     profile = await svc.get_profile(session, user_id)
     active = await svc.current_semester(session, user_id)
     try:
-        parsed = parse_timetable_pdf(
+        # A pictured timetable is read by OCR, seconds of CPU: off the loop.
+        parsed = await asyncio.to_thread(
+            parse_timetable_pdf,
             data,
             semester=active.label if active is not None else "Unspecified",
             tz=profile.tz if profile is not None else svc.DEFAULT_TIMEZONE,
@@ -446,6 +451,7 @@ async def import_timetable_pdf(
         reader=result.reader,
         unparsed=result.unparsed,
         slots=slots,
+        retired=len(result.retired),
     )
 
 
