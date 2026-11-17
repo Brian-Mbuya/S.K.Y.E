@@ -165,7 +165,7 @@ fun HomePage(
             Box(Modifier.layoutId(com.jarvis.app.ui.FitSlot(90)).fillMaxWidth()) { Answers(state, onAnswer) }
             Box(Modifier.layoutId(com.jarvis.app.ui.FitSlot(85)).fillMaxWidth()) { Cancelled(state, onUndo) }
             Box(Modifier.layoutId(com.jarvis.app.ui.FitSlot(60)).fillMaxWidth()) { ThenLine(state) }
-            Box(Modifier.layoutId(com.jarvis.app.ui.FitSlot(55)).fillMaxWidth()) { CoachLine(state, onCoachAlarm, onUndoAct) { onJarvis(false) } }
+            Box(Modifier.layoutId(com.jarvis.app.ui.FitSlot(55)).fillMaxWidth()) { CoachLine(state, onCoachAlarm) { onJarvis(false) } }
             Box(Modifier.layoutId(com.jarvis.app.ui.FitSlot(50)).fillMaxWidth()) { com.jarvis.app.ui.FilmHomeLine() }
             // NEEDS YOU: the top item as a card with its answers when there is room, else as one row, else its header alone.
             Box(Modifier.layoutId(com.jarvis.app.ui.FitSlot(70, "needs")).fillMaxWidth()) { NeedsFull(entries, onOpen = { open = it }, onAll = { all = true }) }
@@ -173,6 +173,8 @@ fun HomePage(
             Box(Modifier.layoutId(com.jarvis.app.ui.FitSlot(68, "needs")).fillMaxWidth()) { NeedsHeader(entries) { all = true } }
             Box(Modifier.layoutId(com.jarvis.app.ui.FitSlot(20)).fillMaxWidth()) { if (entries.isEmpty()) Noticed(waiting) { onJarvis(false) } }
             Box(Modifier.layoutId(com.jarvis.app.ui.FitSlot(40)).fillMaxWidth()) { TodoLine(state) { onJarvis(false) } }
+            // What she did on her own today, with her DID face (expression design §3): quiet, never asks.
+            Box(Modifier.layoutId(com.jarvis.app.ui.FitSlot(25)).fillMaxWidth()) { com.jarvis.app.ui.ReceiptsLine(state.clock.take(4), state.skyeLog, onUndoAct) }
             Box(Modifier.layoutId(com.jarvis.app.ui.FitSlot(30)).fillMaxWidth()) { NewsLine(state.news) }
         }
         ForNow(suggestions, actions)
@@ -422,7 +424,13 @@ private fun NeedsCompact(entries: List<com.jarvis.app.ui.NeedEntry>, onOpen: (St
 @Composable
 private fun Noticed(waiting: com.jarvis.app.ui.Waiting, onOpen: () -> Unit) {
     val h = waiting.hunches.firstOrNull() ?: return
-    Text("Noticed: ${h.title}", style = Hud.words(13.sp, Hud.Faint), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().clickable { onOpen() })
+    // Her own words and her unsure face (2026-11-17 expression design): a hunch is hers, said as one, not the app's "Noticed:".
+    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable { onOpen() }, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.width(52.dp), verticalAlignment = Alignment.CenterVertically) {
+            com.jarvis.app.ui.SkyeMark(com.jarvis.app.ui.SkyeState.UNSURE, Hud.Teal)
+        }
+        Text("I noticed: ${h.title}", style = Hud.words(13.sp, Hud.Muted), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    }
 }
 
 /**
@@ -718,18 +726,16 @@ private fun FullBrief(state: HomeUiState) {
  * button leaves the sheet.
  */
 @Composable
-private fun CoachLine(state: HomeUiState, onAlarm: () -> Unit, onUndo: (com.jarvis.app.brain.SkyeLog.Entry) -> Unit = {}, onTasks: () -> Unit) {
+private fun CoachLine(state: HomeUiState, onAlarm: () -> Unit, onTasks: () -> Unit) {
     // Body and money recommendations join the SKYE line (2026-11-15, Brian: "the recommendations are hidden on their
     // pages and they never come up on the home screen"): the top two by score after the coach's own tips, so what
     // the tabs learned reaches HOME without another section.
     val recs = state.recs?.tabs?.let { t -> t[com.jarvis.app.brain.RecScope.BODY].orEmpty() + t[com.jarvis.app.brain.RecScope.MONEY].orEmpty() }.orEmpty().sortedByDescending { it.score }
     val tips = state.body.coach + recs.take(2).map { r -> listOf(r.title, r.why).filter { it.isNotBlank() }.joinToString(" — ") }
-    // What she did comes first, in her words (2026-11-16): an act of the last two hours is her line; the sheet lists
-    // the day's acts, each with its Undo, above what she recommends.
-    val did = state.skyeLog
-    val zone = java.time.ZoneId.systemDefault()
-    val fresh = com.jarvis.app.brain.SkyeLog.recent(did, System.currentTimeMillis())
-    if (tips.isEmpty() && did.isEmpty()) return
+    // What she did comes first, in her words (2026-11-16): an act of the last two hours is her line. The day's acts,
+    // each with its Undo, are one list under "I did N things today" ([com.jarvis.app.ui.ReceiptsLine]).
+    val fresh = com.jarvis.app.brain.SkyeLog.recent(state.skyeLog, System.currentTimeMillis())
+    val line = fresh?.line ?: tips.firstOrNull() ?: return
     var open by remember { mutableStateOf(false) }
     if (open) {
         val e =
@@ -738,25 +744,6 @@ private fun CoachLine(state: HomeUiState, onAlarm: () -> Unit, onUndo: (com.jarv
                 onAction = {},
                 extra = { close ->
                     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                        if (did.isNotEmpty()) {
-                            Text("WHAT I CHANGED TODAY", style = Hud.label(10.sp, Hud.Teal))
-                            did.take(8).forEach { d ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(d.line, style = Hud.words(15.sp, Hud.Text).copy(lineHeight = 21.sp))
-                                        Text("${d.clock(zone)} · FROM ${d.from}", style = Hud.mono(10.sp, Hud.Faint, 1.sp))
-                                    }
-                                    if (d.undo != null) {
-                                        Text(
-                                            "UNDO",
-                                            style = Hud.mono(12.sp, Hud.Teal, 1.sp),
-                                            modifier = Modifier.padding(start = 8.dp).clickable { close(); onUndo(d) }.heightIn(min = 44.dp).padding(horizontal = 10.dp, vertical = 14.dp),
-                                        )
-                                    }
-                                }
-                            }
-                            if (tips.isNotEmpty()) Text("WHAT I RECOMMEND", style = Hud.label(10.sp, Hud.Teal))
-                        }
                         tips.forEach { tip ->
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(tip, style = Hud.words(16.sp, Hud.Text).copy(lineHeight = 23.sp))
@@ -783,9 +770,13 @@ private fun CoachLine(state: HomeUiState, onAlarm: () -> Unit, onUndo: (com.jarv
             )
         com.jarvis.app.ui.NeedsYouSheet(e) { open = false }
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable { open = true }, verticalAlignment = Alignment.CenterVertically) {
-        Text("SKYE", style = Hud.label(10.sp, Hud.Teal), modifier = Modifier.width(52.dp))
-        Text(fresh?.line ?: tips.firstOrNull() ?: did.first().line, style = Hud.words(14.sp, Hud.Text), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable(enabled = tips.isNotEmpty()) { open = true }, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.width(52.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Her face says which kind of line this is: teal tick when she just did something, calm for advice.
+            com.jarvis.app.ui.SkyeMark(if (fresh != null) com.jarvis.app.ui.SkyeState.DID else com.jarvis.app.ui.SkyeState.CALM, Hud.Teal)
+            Text(" SKYE", style = Hud.label(10.sp, Hud.Teal), maxLines = 1)
+        }
+        Text(line, style = Hud.words(14.sp, Hud.Text), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         // Still up: the plan's wake as one tap, an exact alarm Skye rings (never set without his tap).
         if (state.body.coachAlarm.isNotBlank()) {
             Text(
@@ -793,8 +784,8 @@ private fun CoachLine(state: HomeUiState, onAlarm: () -> Unit, onUndo: (com.jarv
                 style = Hud.mono(11.sp, Hud.Ground, 1.sp),
                 modifier = Modifier.padding(start = 8.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).background(Hud.Teal).clickable { onAlarm() }.padding(horizontal = 8.dp, vertical = 6.dp),
             )
-        } else if (tips.size + did.size > 1) {
-            Text("  +${tips.size + did.size - 1} ›", style = Hud.mono(11.sp, Hud.Faint))
+        } else if (tips.size - (if (fresh == null) 1 else 0) > 0) {
+            Text("  +${tips.size - (if (fresh == null) 1 else 0)} ›", style = Hud.mono(11.sp, Hud.Faint))
         }
     }
 }
