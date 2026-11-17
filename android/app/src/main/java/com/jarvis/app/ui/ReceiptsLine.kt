@@ -55,7 +55,8 @@ fun ReceiptsLine(
         val n = items.size
         Text(
             if (n == 1) "I did one thing: ${items[0].text}" else "I did $n things today",
-            style = Hud.words(13.sp, Hud.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            // One act is said whole (2026-11-17: "Made a task from a …" was cut on his phone); a count fits one line anyway.
+            style = Hud.words(13.sp, Hud.Muted), maxLines = if (n == 1) 3 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )
         if (n > 1) Text("  ›", style = Hud.mono(11.sp, Hud.Faint))
     }
