@@ -234,9 +234,10 @@ object Headlines {
                     assessments = plan.assessments, busyExtra = plan.busy[date].orEmpty(), revisionAt = plan.revisionAt,
                     alarms = plan.alarms, usualWake = plan.usualWake, lateWake = plan.lateWake,
                 ).let { planned ->
-                    // A day ahead with no class holds the gym and revision as offers, as today does (ContextEngine, 2026-10-28).
+                    // A day ahead with no class holds revision as an offer, as today does (ContextEngine, 2026-10-28); his gym
+                    // days stand (2026-11-17).
                     val classDay = daySlots.any { it.weekday == date.dayOfWeek.value - 1 && !it.id.startsWith("event:") && !it.id.startsWith("weekly:") }
-                    if (classDay) planned else planned.filterNot { it.key == "gym" || it.key == "revision" }
+                    if (classDay) planned else planned.filterNot { it.key == "revision" }
                 }
             // Yesterday counts only for its night: after midnight the sleep he is in (or about to be
             // in) is yesterday's, and without it the screen skipped straight to the morning (2026-10-01).
@@ -261,8 +262,21 @@ object Headlines {
     /** His reminders less the ones that only ring a taken offer already on the day as a block ("two gym", 2026-10-10). */
     private fun withoutPickCopies(ctx: com.jarvis.app.brain.JarvisContext) =
         ctx.reminders.filterNot { r ->
-            ctx.routineToday.any { it.key.startsWith("pick:") && com.jarvis.app.brain.DayOptimizer.madeFor(r, it.title, it.start.toInstant().toEpochMilli()) }
+            ctx.routineToday.any { it.key.startsWith("pick:") && com.jarvis.app.brain.DayOptimizer.madeFor(r, it.title, it.start.toInstant().toEpochMilli()) } ||
+                gymSaid(ctx, r.title, r.fireAt)
         }
+
+    /** How near his own "going to the gym" must be to today's session to be that session, not a thing of its own. */
+    private const val GYM_SAID_MS = 3 * 60 * 60_000L
+
+    /**
+     * His own words for today's session ("going to the gym", a task "gym right now"): the session's block already holds
+     * it, with the workout, so the bare line is not shown beside it (2026-11-17, Brian: "wtf will I be doing with
+     * 'going to the gym'"). The reminder still rings; only the row goes.
+     */
+    fun gymSaid(ctx: com.jarvis.app.brain.JarvisContext, title: String, atMs: Long): Boolean =
+        com.jarvis.app.brain.SkyeRings.gym(title) &&
+            ctx.routineToday.any { (it.key == "gym" || it.key.startsWith("pick:gym")) && kotlin.math.abs(it.start.toInstant().toEpochMilli() - atMs) <= GYM_SAID_MS }
 
     /**
      * Fuliza owed, on the day Safaricom's own message says it is due: a deadline

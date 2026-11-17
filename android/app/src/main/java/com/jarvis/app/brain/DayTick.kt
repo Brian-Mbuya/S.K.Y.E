@@ -17,15 +17,16 @@ import java.time.ZonedDateTime
 object DayPins {
     private const val PREFS = "skye_day_pins"
 
-    data class Pin(val start: Long, val end: Long, val reminderId: String?)
+    /** [title] is what the slot's ring says, so the ring is found again after the Dell's copy replaces the phone's row. */
+    data class Pin(val start: Long, val end: Long, val reminderId: String?, val title: String? = null)
 
     fun all(context: Context, day: LocalDate): Map<String, Pin> =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all.mapNotNull { (k, v) ->
             if (!k.startsWith("$day|")) return@mapNotNull null
-            val parts = (v as? String)?.split('|') ?: return@mapNotNull null
+            val parts = (v as? String)?.split('|', limit = 4) ?: return@mapNotNull null
             val s = parts.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
             val e = parts.getOrNull(1)?.toLongOrNull() ?: return@mapNotNull null
-            k.removePrefix("$day|") to Pin(s, e, parts.getOrNull(2)?.ifBlank { null })
+            k.removePrefix("$day|") to Pin(s, e, parts.getOrNull(2)?.ifBlank { null }, parts.getOrNull(3)?.ifBlank { null })
         }.toMap()
 
     fun slots(context: Context, now: ZonedDateTime): Map<String, Pair<ZonedDateTime, ZonedDateTime>> =
@@ -35,7 +36,7 @@ object DayPins {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val e = p.edit()
         p.all.keys.filter { k -> runCatching { LocalDate.parse(k.substringBefore('|')) }.getOrNull()?.isBefore(day.minusDays(1)) == true }.forEach { e.remove(it) }
-        e.putString("$day|$id", "${pin.start}|${pin.end}|${pin.reminderId.orEmpty()}").apply()
+        e.putString("$day|$id", "${pin.start}|${pin.end}|${pin.reminderId.orEmpty()}|${pin.title.orEmpty()}").apply()
     }
 
     fun drop(context: Context, day: LocalDate, id: String) {
@@ -44,6 +45,36 @@ object DayPins {
 
     /** The reminder rows armed for pins: the day must not show them twice (once as the task, once as its ring). */
     fun reminderIds(context: Context, day: LocalDate): Set<String> = all(context, day).values.mapNotNull { it.reminderId }.toSet()
+
+    /** Today's slots, as [SkyeRings] matches rings to them. */
+    fun ringSlots(context: Context, day: LocalDate): List<SkyeRings.Slot> = all(context, day).values.map { SkyeRings.Slot(it.start, it.title) }
+
+    private const val MADE = "skye_day_rings"
+
+    /** Every ring Skye armed in the last two days, by words and minute ([SkyeRings.made]). */
+    fun made(context: Context): Set<String> = context.getSharedPreferences(MADE, Context.MODE_PRIVATE).all.keys
+
+    fun noteMade(context: Context, title: String, at: Long) {
+        val p = context.getSharedPreferences(MADE, Context.MODE_PRIVATE)
+        val e = p.edit()
+        val old = at / SkyeRings.SAME_MINUTE_MS - 2 * 24 * 60
+        p.all.keys.filter { (it.substringBefore('|').toLongOrNull() ?: 0L) < old }.forEach { e.remove(it) }
+        e.putBoolean(SkyeRings.made(title, at), true).apply()
+    }
+
+    /** The phone's reminders as rings: the Dell's copies too, whatever their ids. */
+    fun rings(rows: List<com.jarvis.app.data.local.ReminderEventEntity>): List<SkyeRings.Ring> =
+        rows.filter { it.kind == "reminder" }.map { SkyeRings.Ring(it.id, LocalReminders.displayTitle(it.title), it.fireAt) }
+
+    /** Of [commitments], the reminders that are Skye's own rings: the plan already holds what they ring for. */
+    fun isSkyeRing(c: com.jarvis.app.ui.Commitment, made: Set<String>): Boolean =
+        c.kind == com.jarvis.app.ui.Commitment.Kind.REMINDER && SkyeRings.isSkyes(SkyeRings.Ring(c.key.orEmpty(), c.title, c.start.toInstant().toEpochMilli()), made)
+
+    /** Of [commitments], Skye's rings that ring for no slot of hers today (left behind), for a screen to leave out. */
+    fun strayRings(context: Context, commitments: List<com.jarvis.app.ui.Commitment>, day: LocalDate): Set<String> {
+        val rings = commitments.filter { it.kind == com.jarvis.app.ui.Commitment.Kind.REMINDER }.map { SkyeRings.Ring(it.key.orEmpty(), it.title, it.start.toInstant().toEpochMilli()) }
+        return SkyeRings.orphans(rings, ringSlots(context, day), made(context)).map { it.id }.toSet()
+    }
 }
 
 /**
@@ -101,11 +132,17 @@ object DayTick {
     fun build(context: Context, ctx: JarvisContext): OneDay {
         val now = ctx.now
         val armed = DayPins.reminderIds(context, now.toLocalDate())
+        val made = DayPins.made(context)
         val timed = com.jarvis.app.ui.TaskTimes.commitments(ctx.tasks, CheckIns.dueTasks(context), now) { CourseworkBook.isCoursework(it) }
-        val commitments = (com.jarvis.app.ui.Headlines.upcoming(ctx) + timed).filterNot { it.kind == com.jarvis.app.ui.Commitment.Kind.REMINDER && it.key in armed }
+        // Her own rings are not things in his day: the plan holds what they ring for (2026-11-17, four copies of one task).
+        val commitments = (com.jarvis.app.ui.Headlines.upcoming(ctx) + timed.filterNot { com.jarvis.app.ui.Headlines.gymSaid(ctx, it.title, it.start.toInstant().toEpochMilli()) }).filterNot { it.kind == com.jarvis.app.ui.Commitment.Kind.REMINDER && (it.key in armed || DayPins.isSkyeRing(it, made)) }
+        // Work stops at wind-down, never at a late bedtime (2026-11-17: his stored 02:30 had work placed at 23:30 and 00:30).
+        val windDown =
+            ctx.routineToday.firstOrNull { it.key == "wind_down" && it.start.toLocalDate() == now.toLocalDate() }?.start?.toLocalTime()
+                ?: com.jarvis.app.sensors.RoutinePlanner.windDown(ctx.routine, ctx.bedtime)
         return OneDay.of(
             commitments, ctx.tasks, ctx.coursework, now,
-            DayPlan.dayEnd(now, null, ctx.bedtime),
+            DayPlan.dayEnd(now, windDown, ctx.bedtime),
             settled = notToday(context, now.toLocalDate()),
             asked = asked(context),
             pins = DayPins.slots(context, now),
@@ -126,15 +163,27 @@ object DayTick {
         val oneDay = build(context, ctx)
         val pins = DayPins.all(context, day)
         val nowMs = now.toInstant().toEpochMilli()
+        val dao = container.database.reminderDao()
         // 1. Pin and ring every placed task; a slot that moved takes its ring with it.
         for (e in oneDay.plan.entries.filter { it.placed }) {
             val startMs = e.start.toInstant().toEpochMilli()
             val old = pins[e.id]
-            if (old != null && old.start == startMs) continue
-            old?.reminderId?.let { rid -> container.database.reminderDao().byId(rid)?.let { LocalReminders.remove(container, context, it) } }
+            if (old != null && old.start == startMs) {
+                // A pin from before 687 learns its words, so its ring is found once the Dell's copy replaces the row.
+                if (old.title == null) DayPins.put(context, day, e.id, old.copy(title = e.title))
+                continue
+            }
+            old?.reminderId?.let { rid -> dao.byId(rid)?.let { LocalReminders.remove(container, context, it) } }
+            // A ring already at this minute with these words (the Dell's copy of one she armed) is this slot's ring.
+            val existing = runCatching { SkyeRings.ringFor(DayPins.rings(dao.all()), SkyeRings.Slot(startMs, e.title)) }.getOrNull()
             val rid =
-                if (e.alarm && startMs > nowMs + 5 * 60_000L) runCatching { LocalReminders.add(container, context, e.title, e.start).id }.getOrNull() else null
-            DayPins.put(context, day, e.id, DayPins.Pin(startMs, e.end.toInstant().toEpochMilli(), rid))
+                existing?.id
+                    ?: if (e.alarm && startMs > nowMs + 5 * 60_000L) {
+                        runCatching { LocalReminders.add(container, context, e.title, e.start).id.also { DayPins.noteMade(context, e.title, startMs) } }.getOrNull()
+                    } else {
+                        null
+                    }
+            DayPins.put(context, day, e.id, DayPins.Pin(startMs, e.end.toInstant().toEpochMilli(), rid, e.title))
             EventLog.record(container.database, EventType.RHYTHM_ADJUST, e.id, mapOf("placed" to e.start.toString(), "why" to e.why), outcome = "placed")
             // Said once, in her words, where he can take it back ([SkyeLog]). Only a slot still ahead is news.
             if (startMs > nowMs) {
@@ -145,7 +194,14 @@ object DayTick {
                 )
             }
         }
-        // 2. A slot he let pass: asked once, with what it costs. Never in class (FollowThrough already keeps nights quiet).
+        // 2. Her rings that ring for nothing (a slot that moved after the Dell's copy took the row's place, a second
+        // ring for one slot) come off the phone and the Dell. His own reminders are never touched.
+        runCatching {
+            val rows = dao.all()
+            val stray = SkyeRings.orphans(DayPins.rings(rows), DayPins.ringSlots(context, day), DayPins.made(context)).map { it.id }.toSet()
+            rows.filter { it.id in stray }.forEach { LocalReminders.remove(container, context, it) }
+        }
+        // 3. A slot he let pass: asked once, with what it costs. Never in class (FollowThrough already keeps nights quiet).
         // One voice (ADR 0013): an ask is an interruption like any other, so it waits for a good moment, is said one
         // at a time and at most FollowThrough.MAX_ASKS_PER_DAY a day. Held, it is still owed while its slot is fresh.
         if (inClass) return
