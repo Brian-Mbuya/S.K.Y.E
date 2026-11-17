@@ -161,6 +161,8 @@ fun HomePage(
             Box(Modifier.layoutId(com.jarvis.app.ui.FitSlot(68, "needs")).fillMaxWidth()) { NeedsHeader(entries) { all = true } }
             Box(Modifier.layoutId(com.jarvis.app.ui.FitSlot(20)).fillMaxWidth()) { if (entries.isEmpty()) Noticed(waiting) { onJarvis(false) } }
             Box(Modifier.layoutId(com.jarvis.app.ui.FitSlot(40)).fillMaxWidth()) { TodoLine(state) { onJarvis(false) } }
+            // What she did on her own today, with her DID face (expression design §3): quiet, never asks.
+            Box(Modifier.layoutId(com.jarvis.app.ui.FitSlot(25)).fillMaxWidth()) { com.jarvis.app.ui.ReceiptsLine(state.clock.take(4)) }
             Box(Modifier.layoutId(com.jarvis.app.ui.FitSlot(30)).fillMaxWidth()) { NewsLine(state.news) }
         }
         ForNow(suggestions, actions)
@@ -398,7 +400,13 @@ private fun NeedsCompact(entries: List<com.jarvis.app.ui.NeedEntry>, onOpen: (St
 @Composable
 private fun Noticed(waiting: com.jarvis.app.ui.Waiting, onOpen: () -> Unit) {
     val h = waiting.hunches.firstOrNull() ?: return
-    Text("Noticed: ${h.title}", style = Hud.words(13.sp, Hud.Faint), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().clickable { onOpen() })
+    // Her own words and her unsure face (2026-11-17 expression design): a hunch is hers, said as one, not the app's "Noticed:".
+    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable { onOpen() }, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.width(52.dp), verticalAlignment = Alignment.CenterVertically) {
+            com.jarvis.app.ui.SkyeMark(com.jarvis.app.ui.SkyeState.UNSURE, Hud.Teal)
+        }
+        Text("I noticed: ${h.title}", style = Hud.words(13.sp, Hud.Muted), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    }
 }
 
 /**
@@ -732,7 +740,10 @@ private fun CoachLine(state: HomeUiState, onAlarm: () -> Unit, onTasks: () -> Un
         com.jarvis.app.ui.NeedsYouSheet(e) { open = false }
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable { open = true }, verticalAlignment = Alignment.CenterVertically) {
-        Text("SKYE", style = Hud.label(10.sp, Hud.Teal), modifier = Modifier.width(52.dp))
+        Row(Modifier.width(52.dp), verticalAlignment = Alignment.CenterVertically) {
+            com.jarvis.app.ui.SkyeMark(com.jarvis.app.ui.SkyeState.CALM, Hud.Teal)
+            Text(" SKYE", style = Hud.label(10.sp, Hud.Teal), maxLines = 1)
+        }
         Text(tips.first(), style = Hud.words(14.sp, Hud.Text), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         // Still up: the plan's wake as one tap, an exact alarm Skye rings (never set without his tap).
         if (state.body.coachAlarm.isNotBlank()) {

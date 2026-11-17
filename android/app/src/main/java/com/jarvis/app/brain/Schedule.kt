@@ -219,7 +219,7 @@ object ScheduleEngine {
         // learned, ten minutes until then. From off campus, his own trips.
         // An online class is joined from wherever he is: no trip, no margin, never "missed" for
         // not being in a room (repair notes M4, 2026-10-08).
-        val online = Links.online(slot.venue)
+        val online = Links.online(slot.venue) || remote(slot.code, slot.venue, slot.start, slot.optional)
         val travel =
             if (online) TravelEstimate(0, 0, "online")
             else if (PlaceAreas.onCampus(from)) VenueBook.walk(room, fix, from, spots, nowMs)
@@ -289,6 +289,19 @@ object ScheduleEngine {
     private fun left(place: String?, placeAt: Long?, from: String, leaveAt: ZonedDateTime): Boolean {
         if (place == null) return placeAt != null && placeAt >= leaveAt.minusMinutes(20).toInstant().toEpochMilli()
         return place.uppercase() != from.uppercase()
+    }
+
+    private val REMOTE_WORDS = Regex("""\b(online|virtual|zoom|g?meet|google meet|teams|webinar|call|link)\b""", RegexOption.IGNORE_CASE)
+
+    /**
+     * A meeting with no room that is held on a screen (2026-11-16: "COSC 482 group meeting" at 22:00, roomless, had him
+     * leaving for campus at 21:47). Its own words say so ("virtual debate", "zoom"), or it is a roomless event from a chat
+     * set for the night (21:00 to 06:00), when nobody meets on campus. A timetabled class keeps its room and its trip.
+     */
+    fun remote(title: String, venue: String?, start: ZonedDateTime, optional: Boolean): Boolean {
+        if (REMOTE_WORDS.containsMatchIn(title)) return true
+        if (!venue.isNullOrBlank()) return false
+        return optional && (start.hour >= 21 || start.hour < 6)
     }
 
     /** When to be out of the door for a class at [start], from [place] (or home), by his travel history. */
