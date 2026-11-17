@@ -38,11 +38,12 @@ fun ReceiptsLine(
     acts: List<SkyeLog.Entry> = emptyList(),
     onUndo: (SkyeLog.Entry) -> Unit = {},
 ) {
-    val app = LocalContext.current.applicationContext as JarvisApp
+    // A preview or a screen test has no JarvisApp: then only her own acts are listed.
+    val app = LocalContext.current.applicationContext as? JarvisApp
     var receipts by remember { mutableStateOf(emptyList<Receipts.Receipt>()) }
     LaunchedEffect(refreshKey) {
         val since = java.time.LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val dao = app.container.database.eventDao()
+        val dao = app?.container?.database?.eventDao() ?: return@LaunchedEffect
         receipts = runCatching { Receipts.of(Receipts.TYPES.flatMap { dao.ofType(it, since) }) }.getOrDefault(emptyList())
     }
     // One list, newest first: an act she can take back carries its entry.
