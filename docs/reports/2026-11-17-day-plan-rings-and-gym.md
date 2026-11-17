@@ -71,3 +71,10 @@ going to the gym like that, I thought u made gym checklists".
   not touch it.
 - Proof is on the phone: after install, TODAY should show three "Work on" rows before 21:30, one each, and a
   "Gym — Lower A" block on Tue/Mon/Thu/Sat with its exercises.
+
+## Tests changed
+
+Two tests pinned the 10-28 rule that a day with no class has no gym block: `NoClassDayTest` (two cases) and
+`ResolveTest` ("nothing defaults to school"). They now pin only revision as the offer on such a day. The gym on his
+gym days is his own plan (11-16), and with no timetable every day counted as "no class", so keeping the old assertion
+would keep the bug. CI caught both on the first run (1222 tests, 3 failed).
