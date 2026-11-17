@@ -98,7 +98,7 @@ internal fun CommsLine(items: List<Recommendation>, onHome: Int, scope: RecScope
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(7.dp).rotate(45f).background(accent))
+        SkyeMark(SkyeState.of(rec.certainty), accent)
         Spacer(Modifier.width(8.dp))
         Text("SKYE", style = Hud.label(10.sp, accent))
         Spacer(Modifier.width(10.dp))

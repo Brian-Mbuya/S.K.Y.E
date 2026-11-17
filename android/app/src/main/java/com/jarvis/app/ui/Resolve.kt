@@ -66,7 +66,49 @@ object Resolve {
         }
         out += reminders(ctx, from, to)
         out += calendar(ctx, from, to)
-        return out.sortedBy { it.start }
+        return oneEach(out).sortedBy { it.start }
+    }
+
+    private val STOP = setOf("the", "a", "an", "at", "on", "in", "of", "for", "to", "and", "with", "my", "our", "pm", "am", "reminder", "due")
+
+    private fun words(title: String): Set<String> =
+        Regex("""[a-z0-9]+""").findAll(title.lowercase()).map { it.value }.filter { it !in STOP && it.length > 1 }.toSet()
+
+    /** The same thing, heard twice: the same day, within 45 minutes, and most of the shorter title's words in the other. */
+    internal fun same(a: ResolvedCommitment, b: ResolvedCommitment): Boolean {
+        if (a.start.toLocalDate() != b.start.toLocalDate()) return false
+        if (kotlin.math.abs(java.time.Duration.between(a.start, b.start).toMinutes()) > 45) return false
+        val wa = words(a.title)
+        val wb = words(b.title)
+        val small = if (wa.size <= wb.size) wa else wb
+        if (small.isEmpty()) return false
+        val shared = wa.intersect(wb).size
+        return shared * 10 >= small.size * 6
+    }
+
+    /** Which copy speaks for both: his own word first, then the calendar, the timetable, a reminder, a chat's event, the routine. */
+    private fun rank(c: ResolvedCommitment): Int =
+        when {
+            c.status == CommitStatus.CANCELLED || c.status == CommitStatus.COMPLETED -> 0
+            c.id.startsWith("calendar:") -> 1
+            c.kind == Commitment.Kind.CLASS -> 2
+            c.kind == Commitment.Kind.REMINDER -> 3
+            c.kind == Commitment.Kind.EVENT -> 4
+            else -> 5
+        }
+
+    /**
+     * One row per thing (2026-11-17, the "one list" step): a chat's event, his reminder for it and the calendar entry were three
+     * rows for one debate. The best-ranked copy stays and takes a place from the others when it has none.
+     */
+    fun oneEach(items: List<ResolvedCommitment>): List<ResolvedCommitment> {
+        val kept = mutableListOf<ResolvedCommitment>()
+        for (c in items.sortedBy(::rank)) {
+            val i = kept.indexOfFirst { same(it, c) }
+            if (i < 0) kept += c
+            else if (kept[i].place.isNullOrBlank() && !c.place.isNullOrBlank()) kept[i] = kept[i].copy(place = c.place)
+        }
+        return kept
     }
 
     /** A class or a chat's event on [date], resolved. */
