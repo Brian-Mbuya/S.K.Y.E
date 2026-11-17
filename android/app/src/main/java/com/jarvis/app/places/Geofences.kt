@@ -43,9 +43,15 @@ object Geofences {
         return (errands + if (everyPlace) spots else emptyList()).distinctBy { it.label }.take(MAX)
     }
 
-    /** One stable string for the set, so the fences are re-registered only when it changes. */
+    /** How long Play Services may sit on a crossing. A minute, not its lazy default of several. */
+    const val RESPONSIVENESS_MS = 60_000
+
+    /** A stay Play Services confirms itself ([com.jarvis.app.brain.PlaceDwell.DWELL_MS]): a wake even when the ticks slept. */
+    const val LOITER_MS = 5 * 60_000
+
+    /** One stable string for the set, so the fences are re-registered only when it changes. The v2 marks the dwell fences. */
     fun signature(spots: List<NamedSpot>): String =
-        spots.sortedBy { it.label }.joinToString("|") { "${it.label}@${"%.4f".format(it.lat)},${"%.4f".format(it.lon)}:${maxOf(it.radiusM, MIN_RADIUS_M)}" }
+        "v2|" + spots.sortedBy { it.label }.joinToString("|") { "${it.label}@${"%.4f".format(it.lat)},${"%.4f".format(it.lon)}:${maxOf(it.radiusM, MIN_RADIUS_M)}" }
 
     private fun granted(context: Context): Boolean {
         val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -83,12 +89,20 @@ object Geofences {
                             .setRequestId(s.label)
                             .setCircularRegion(s.lat, s.lon, maxOf(s.radiusM, MIN_RADIUS_M).toFloat())
                             .setExpirationDuration(Geofence.NEVER_EXPIRE)
-                            .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER or Geofence.GEOFENCE_TRANSITION_EXIT)
+                            // DWELL too (2026-11-15): Play Services itself confirms a five-minute stay, so an
+                            // arrival still lands when the quarter-hour ticks were asleep in Doze.
+                            .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER or Geofence.GEOFENCE_TRANSITION_EXIT or Geofence.GEOFENCE_TRANSITION_DWELL)
+                            .setLoiteringDelay(LOITER_MS)
+                            // A crossing within a minute, not within Play's lazy several (2026-10-22: "takes
+                            // quite a while to notice location").
+                            .setNotificationResponsiveness(RESPONSIVENESS_MS)
                             .build()
                     }
                 val request =
                     GeofencingRequest.Builder()
-                        .setInitialTrigger(0)
+                        // The place he is already in fires at once after a re-register or a reboot,
+                        // instead of waiting for him to leave and come back.
+                        .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_ENTER or GeofencingRequest.INITIAL_TRIGGER_DWELL)
                         .addGeofences(fences)
                         .build()
                 runCatching {

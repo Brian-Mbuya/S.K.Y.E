@@ -1,0 +1,10 @@
+# Ollama Modelfile for the Skye-specialist reader (after the Kaggle tune).
+# On the Dell:  ollama create skye-reader -f research/mvp-model/Modelfile
+# Point FROM at wherever the downloaded GGUF was copied.
+FROM ./skye-reader-q4_k_m.gguf
+
+PARAMETER temperature 0.1
+PARAMETER num_ctx 4096
+
+# The serving prompt stays in server/app/messages/understand.py and is sent
+# per-call; nothing is baked in here so prompt fixes never need a new model.

@@ -226,6 +226,10 @@ data class HomeUiState(
     val moneyInsight: com.jarvis.app.sensors.MoneyInsight? = null,
     /** Skye's recommendations, placed (spec §8): the critical ones for HOME, the rest per tab for its Comms Line. */
     val recs: com.jarvis.app.brain.Recommendations.Placed? = null,
+    /** The one optimal day (2026-11-15): every task placed, the few things that matter for NEEDS YOU and the circle, and the skipped-slot questions. */
+    val oneDay: OneDay = OneDay.EMPTY,
+    /** What Skye did today, newest first, in her words ([com.jarvis.app.brain.SkyeLog]). */
+    val skyeLog: List<com.jarvis.app.brain.SkyeLog.Entry> = emptyList(),
     /** The morning's headlines, for HOME's news line (2026-10-29). */
     val news: List<com.jarvis.app.ai.NewsBrief.Line> = emptyList(),
     /** The band line under each budget bar — the same words the notification used. */
@@ -294,6 +298,8 @@ data class HomeUiState(
     /** HOME under the ring: "13:00 COSC 435" and its leave time, the thing after what is now. */
     val thenAt: String = "",
     val thenLeave: String = "",
+    /** TASKS' progress strip: today's ring, the week's dots, his level ([com.jarvis.app.brain.TaskProgress], 2026-11-15). */
+    val progress: com.jarvis.app.brain.TaskProgress.Ui? = null,
 )
 
 /** The body and the devices, at a glance (2026-10-08): the BODY page's tiles. */
@@ -772,6 +778,14 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val candidate = candidates.firstOrNull()
         val weather = runCatching { com.jarvis.app.ai.WeatherBook.cached(container.appContext) }.getOrNull()
         val rumours = runCatching { container.database.scheduleChangeDao().proposed() }.getOrDefault(emptyList())
+        // The same day the worker pins and rings (DayTick), so HOME never shows a time the alarm does not.
+        val oneDay = runCatching { com.jarvis.app.brain.DayTick.build(container.appContext, ctx) }.getOrDefault(OneDay.EMPTY)
+        val skyeLog =
+            runCatching {
+                val since = now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()
+                val rows = container.database.eventDao().ofType(com.jarvis.app.brain.EventType.SKYE_ACTED, since) + container.database.eventDao().ofType(com.jarvis.app.brain.EventType.SKYE_UNDONE, since)
+                com.jarvis.app.brain.SkyeLog.of(rows, now.toLocalDate(), now.zone)
+            }.getOrDefault(emptyList())
         _state.value =
             _state.value.copy(
                 clock = now.format(DateTimeFormatter.ofPattern("HH:mm")),
@@ -783,13 +797,26 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 battery = ctx.battery,
                 // Telemetry shows a pulse only while it still describes him (≤20 min old).
                 watchHr = ctx.freshHeartRate,
-                nextUp = hero(ctx, commitments.filterNot { it.kind == Commitment.Kind.DEADLINE && it.start.toLocalTime() == java.time.LocalTime.of(23, 59) }),
+                nextUp = hero(ctx, commitments.filterNot { it.kind == Commitment.Kind.DEADLINE && it.start.toLocalTime() == java.time.LocalTime.of(23, 59) }).let { card ->
+                    // Nothing timed ahead but something due today: the deadline takes the ring (2026-11-13, Brian:
+                    // a task due today shows on the HOME circle, not only in a list).
+                    val due = commitments.firstOrNull { it.kind == Commitment.Kind.DEADLINE && it.start.withZoneSameInstant(now.zone).toLocalDate() == now.toLocalDate() && it.start.isAfter(now) }
+                    if (card.title == "Nothing planned" && due != null) {
+                        val at = due.start.withZoneSameInstant(now.zone)
+                        card.copy(label = "DUE TODAY", title = due.title, whenText = "by %02d:%02d".format(at.hour, at.minute), meta = "", consequence = "Tick it on TODAY when it's done.", kind = Commitment.Kind.DEADLINE)
+                    } else {
+                        card
+                    }
+                },
                 alerts = buildAlerts(ctx),
                 newPlace = candidate?.let { NewPlace(it.ssid, (it.lastSeenAt - it.firstSeenAt) / 60_000L, it.lat != null) },
-                today = withStatus(withSources(todayRows(ctx, commitments)), statuses),
+                // Every task says where Skye put it today ("PLANNED 14:15–14:45"), on every page that lists it.
+                today = oneDay.planned(withStatus(withSources(todayRows(ctx, commitments)), statuses)),
 
                 keptTasks = com.jarvis.app.notifications.KeptTasks.ids(container.appContext),
-                coursework = withSources(courseworkRows(ctx)),
+                coursework = oneDay.planned(withSources(courseworkRows(ctx)), sort = true),
+                oneDay = oneDay,
+                skyeLog = skyeLog,
                 courseworkLine = com.jarvis.app.brain.CourseworkBook.homeLine(ctx.coursework, now.toLocalDateTime()).orEmpty(),
                 collision = runCatching { com.jarvis.app.brain.Collisions.worst(commitments, now, com.jarvis.app.brain.CollisionsNoted.ids(container.appContext)) }.getOrNull(),
                 hereLabel = if (ctx.place == null) com.jarvis.app.places.PlaceNamer.lastHere(container.appContext).orEmpty() else "",
@@ -855,6 +882,22 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                         pendingWrites = pending,
                     ),
             )
+        _state.value = _state.value.copy(progress = runCatching { progress(now, _state.value) }.getOrNull())
+    }
+
+    /**
+     * Wins only (2026-11-15, Brian: "something that shows progress … reward system"): the last seven days of events, what
+     * TODAY still lists open, and the lifetime bank. A day that ends cleared is written down so its bonus is banked.
+     */
+    private suspend fun progress(now: ZonedDateTime, s: HomeUiState): com.jarvis.app.brain.TaskProgress.Ui {
+        val day = now.toLocalDate()
+        val week = runCatching { container.database.eventDao().since(day.minusDays(6).atStartOfDay(now.zone).toInstant().toEpochMilli()) }.getOrDefault(emptyList())
+        val all = runCatching { container.database.eventDao().since(day.minusDays(120).atStartOfDay(now.zone).toInstant().toEpochMilli()) }.getOrDefault(week)
+        val open = s.today.count { it.at == null && !it.fixed } + s.coursework.size
+        val banked = com.jarvis.app.brain.TaskProgress.bank(container.appContext, all, day, now.zone)
+        val ui = com.jarvis.app.brain.TaskProgress.compute(week, day, now.zone, open, banked)
+        com.jarvis.app.brain.TaskProgress.markCleared(container.appContext, day, ui.cleared)
+        return ui
     }
 
     /**
@@ -1378,6 +1421,27 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
      * Undo on a class or event that is off (roadmap M2): the change is taken back, and the ring, TODAY, WEEK and the
      * alarms read the timetable again at once (the worker re-arms what it rings).
      */
+    /** Undo on a line of what Skye did: the slot she gave a task, or a class change she applied by herself. */
+    fun undoAct(entry: com.jarvis.app.brain.SkyeLog.Entry) {
+        val undo = entry.undo ?: return
+        _state.value = _state.value.copy(skyeLog = _state.value.skyeLog.filterNot { it.id == entry.id }, toast = "Undone.")
+        when {
+            undo.startsWith("change:") -> undo.removePrefix("change:").toLongOrNull()?.let { id ->
+                viewModelScope.launch {
+                    runCatching { com.jarvis.app.brain.ClassChangeIntake.undo(container.database, id, System.currentTimeMillis()) }
+                    EventLog.record(container.database, EventType.SKYE_UNDONE, entry.id, mapOf("what" to "change"), outcome = "undone")
+                    SensorWorker.enqueue(container.appContext)
+                    readAndRender(ZonedDateTime.now())
+                }
+            }
+            undo.startsWith("plan:") ->
+                viewModelScope.launch {
+                    runCatching { com.jarvis.app.brain.DayTick.unplan(container, container.appContext, undo.removePrefix("plan:")) }
+                    readAndRender(ZonedDateTime.now())
+                }
+        }
+    }
+
     fun undoChange(changeId: Long, title: String) {
         _state.value = _state.value.copy(cancelledToday = _state.value.cancelledToday.filterNot { it.changeId == changeId }, toast = "$title is back on.")
         viewModelScope.launch {

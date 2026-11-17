@@ -115,6 +115,28 @@ class InterventionReceiver : BroadcastReceiver() {
         suspend fun respond(app: JarvisApp, id: String, response: String, snapshot: com.jarvis.app.brain.DayOptimizer.Suggestion? = null) {
             val db = app.container.database
             val now = System.currentTimeMillis()
+            // Body and money acting (2026-11-15, LifeSignals): the cap or the earlier bed Skye worked out is kept for today,
+            // and the next build plans by it — the pace bands, wind-down and the day's offers all move.
+            if (response == InterventionAction.CAP_TODAY.response || response == InterventionAction.EARLY_BED.response) {
+                val today = java.time.LocalDate.now()
+                val life = runCatching { app.container.context.build().life }.getOrNull()
+                if (response == InterventionAction.CAP_TODAY.response) {
+                    life?.dayCapKes?.let {
+                        com.jarvis.app.brain.LifeActions.setCap(app, today, it)
+                        EventLog.record(db, EventType.SKYE_ACTED, "cap:$today", mapOf("line" to com.jarvis.app.brain.SkyeLog.capped(it), "from" to com.jarvis.app.brain.SkyeLog.FROM_MONEY), outcome = "acted", at = now)
+                    }
+                } else {
+                    life?.bedTonight?.let {
+                        com.jarvis.app.brain.LifeActions.setBed(app, today, it)
+                        EventLog.record(db, EventType.SKYE_ACTED, "bed:$today", mapOf("line" to com.jarvis.app.brain.SkyeLog.bedEarlier(it), "from" to com.jarvis.app.brain.SkyeLog.FROM_BODY), outcome = "acted", at = now)
+                    }
+                }
+                EventLog.record(db, EventType.REC_FEEDBACK, id, mapOf("action" to response, "why" to life?.why.orEmpty().joinToString("; ")), outcome = response, at = now)
+                runCatching { db.interventionDao().respond(id, response, now) }
+                InterventionNotifier.cancel(app, id)
+                SensorWorker.enqueue(app)
+                return
+            }
             // A timetable change: Accept bends the timetable for that day; Ignore forgets it.
             if (id.startsWith("adjust:")) {
                 val parts = id.split(":")
@@ -233,6 +255,13 @@ class InterventionReceiver : BroadcastReceiver() {
                     com.jarvis.app.brain.ClassChangeIntake.closeTwins(db, rowId, now)
                     EventLog.record(db, EventType.SCHEDULE_CHANGE, id, mapOf("status" to status), outcome = status, at = now)
                 }
+                InterventionNotifier.cancel(app, id)
+                SensorWorker.enqueue(app)
+                return
+            }
+            // A planned slot he let pass (FollowThrough, 2026-11-16): his reason frees, keeps or drops the task.
+            if (id.startsWith(com.jarvis.app.brain.FollowThrough.PREFIX)) {
+                runCatching { com.jarvis.app.brain.DayTick.answer(app.container, app, id, response) }
                 InterventionNotifier.cancel(app, id)
                 SensorWorker.enqueue(app)
                 return

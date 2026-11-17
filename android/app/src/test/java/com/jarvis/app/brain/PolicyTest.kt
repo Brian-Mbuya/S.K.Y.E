@@ -103,4 +103,18 @@ class PolicyTest {
         assertEquals(null, ResponseModel.neverLands(ignored + ep(28, Outcome.ACTED), "BUDGET"))
         assertEquals(null, ResponseModel.neverLands(ignored.take(10), "BUDGET"))
     }
+
+    @Test
+    fun `after six pushes in a day an ordinary one is a card only`() {
+        fun said(n: Int, urgency: Urgency = Urgency.NORMAL, nag: Boolean = false) =
+            Policy.decide(Proposal("NUDGE:X", urgency, nag = nag), att(AttentionState.AVAILABLE), saidToday = n)
+        assertEquals(Verdict.ACT, said(Policy.DAY_BUDGET - 1).verdict)
+        val over = said(Policy.DAY_BUDGET)
+        assertEquals(Verdict.SUPPRESS, over.verdict)
+        assertTrue(over.reason, over.reason.startsWith("said enough today"))
+        // What presses, what is urgent and what he asked to be nagged about are never counted out.
+        assertEquals(Verdict.ACT, said(20, Urgency.HIGH).verdict)
+        assertEquals(Verdict.ACT, said(20, Urgency.URGENT).verdict)
+        assertEquals(Verdict.ACT, said(20, nag = true).verdict)
+    }
 }

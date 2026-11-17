@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.app.JarvisApp
 import com.jarvis.app.brain.Receipts
+import com.jarvis.app.brain.SkyeLog
 import java.time.Instant
 import java.time.ZoneId
 
@@ -30,14 +32,21 @@ import java.time.ZoneId
  * never a card that asks anything: a quiet line that proves she is working. A tap lists them, newest first.
  */
 @Composable
-fun ReceiptsLine(refreshKey: Any? = null) {
+fun ReceiptsLine(
+    refreshKey: Any? = null,
+    /** Her own record of the day ([SkyeLog]): plans, applied changes, the ringer, a cap. These can be taken back. */
+    acts: List<SkyeLog.Entry> = emptyList(),
+    onUndo: (SkyeLog.Entry) -> Unit = {},
+) {
     val app = LocalContext.current.applicationContext as JarvisApp
-    var items by remember { mutableStateOf(emptyList<Receipts.Receipt>()) }
+    var receipts by remember { mutableStateOf(emptyList<Receipts.Receipt>()) }
     LaunchedEffect(refreshKey) {
         val since = java.time.LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val dao = app.container.database.eventDao()
-        items = runCatching { Receipts.of(Receipts.TYPES.flatMap { dao.ofType(it, since) }) }.getOrDefault(emptyList())
+        receipts = runCatching { Receipts.of(Receipts.TYPES.flatMap { dao.ofType(it, since) }) }.getOrDefault(emptyList())
     }
+    // One list, newest first: an act she can take back carries its entry.
+    val items = (acts.map { Did(it.at, it.line, it.takeIf { e -> e.undo != null }) } + receipts.map { Did(it.at, it.text, null) }).sortedByDescending { it.at }
     if (items.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable { open = true }, verticalAlignment = Alignment.CenterVertically) {
@@ -55,13 +64,20 @@ fun ReceiptsLine(refreshKey: Any? = null) {
             NeedEntry(
                 NeedsYouItem.of("receipts", NeedsYouItem.Kind.SYSTEM, "What I did today", source = "SKYE"),
                 onAction = {},
-                extra = { _ ->
+                extra = { close ->
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         items.forEach { r ->
                             Row(verticalAlignment = Alignment.Top) {
                                 val t = Instant.ofEpochMilli(r.at).atZone(zone)
                                 Text("%02d:%02d".format(t.hour, t.minute), style = Hud.mono(12.sp, Hud.Faint), modifier = Modifier.width(52.dp))
-                                Text(r.text, style = Hud.words(15.sp, Hud.Text))
+                                Text(r.text, style = Hud.words(15.sp, Hud.Text), modifier = Modifier.weight(1f))
+                                r.undo?.let { act ->
+                                    Text(
+                                        "UNDO",
+                                        style = Hud.mono(12.sp, Hud.Teal, 1.sp),
+                                        modifier = Modifier.clickable { close(); onUndo(act) }.heightIn(min = 44.dp).padding(horizontal = 10.dp, vertical = 14.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -70,3 +86,6 @@ fun ReceiptsLine(refreshKey: Any? = null) {
         NeedsYouSheet(e) { open = false }
     }
 }
+
+/** One thing she did, from either record; [undo] is set when it can be taken back. */
+private data class Did(val at: Long, val text: String, val undo: SkyeLog.Entry?)

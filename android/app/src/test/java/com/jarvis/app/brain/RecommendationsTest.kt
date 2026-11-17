@@ -54,4 +54,15 @@ class RecommendationsTest {
         val placed = Recommendations.place(recs, setOf("rec:a"), ms)
         assertTrue(placed.tabs.values.flatten().isEmpty())
     }
+
+    @Test
+    fun `body or money with an act gets its own seat on HOME, beside the critical`() {
+        val cap = i("runway:x", Intervention.TYPE_BUDGET, 2, Urgency.HIGH, status = "LOW").copy(actions = listOf(InterventionAction.CAP_TODAY, InterventionAction.DISMISS))
+        val tip = i("steps-low", Intervention.TYPE_BODY, 1, Urgency.LOW, status = "RAISED").copy(actions = listOf(InterventionAction.DISMISS))
+        val recs = Recommendations.of(listOf(i("a", Intervention.TYPE_CLASS, 4, Urgency.URGENT), i("b", Intervention.TYPE_CLASS, 4, Urgency.HIGH), cap, tip), null, ms)
+        val placed = Recommendations.place(recs, emptySet(), ms)
+        assertEquals(listOf("rec:a", "rec:b", "rec:runway:x"), placed.home.map { it.id })
+        // A dismiss-only, low notice stays in its tab.
+        assertTrue(placed.tabs.getValue(RecScope.BODY).any { it.id == "rec:steps-low" })
+    }
 }

@@ -130,6 +130,11 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // His classes and coursework kept in his own Google calendar, months ahead (2026-11-05).
         runCatching { com.jarvis.app.control.CalendarMirror.tick(applicationContext, ctx, nowMs) }
         val policy = policy(container, ctx, zoned, nowMs)
+        // One optimal day (2026-11-16): every task pinned to a slot and rung there; a slot he let pass asked about once,
+        // through the same policy as everything else Skye says.
+        runCatching { com.jarvis.app.brain.DayTick.tick(container, applicationContext, ctx, inClass) { policy.weigh(it) } }
+        // The one ledger, in the shadow: read and checked once an hour, read by nothing yet.
+        runCatching { com.jarvis.app.brain.ThingsShadow.tick(container, applicationContext, ctx) }
         val (decision, heldNudge) = nudge(container, ctx, situation, policy, nowMs)
         val spoke = interventions(container, ctx, zoned, nowMs, policy, inClass, sensed.previousPlace)
         // Proposals whose class came and went unanswered are history, not cards; words about days
@@ -256,6 +261,14 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 com.jarvis.app.sensors.RoutineSeeds.stated20261019(routineSleep)?.let { store.setRoutineJson(it.toJson()) }
                 prefs.edit().putBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_10_19, true).apply()
                 EventLog.record(container.database, EventType.RHYTHM_ADJUST, "seed:2026-10-19", mapOf("changed" to "sleep need 7.5 h (guidance 7–9 h for 18–25), floor 7 h"), outcome = "adjusted", at = nowMs)
+            }
+            // The week he asked for (2026-11-15): a standard four-day upper/lower loaded once, only
+            // into a routine with no plan of its own; his no-gym Friday and his own hours stand.
+            val routineWeek = store.routine.first()
+            if (!prefs.getBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_11_15, false) && routineWeek.enabled) {
+                com.jarvis.app.sensors.RoutineSeeds.stated20261115(routineWeek)?.let { store.setRoutineJson(it.toJson()) }
+                prefs.edit().putBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_11_15, true).apply()
+                EventLog.record(container.database, EventType.RHYTHM_ADJUST, "seed:2026-11-15", mapOf("added" to "weekly gym plan: Upper/Lower x2 (Mon, Tue, Thu, Sat), carries missed days"), outcome = "adjusted", at = nowMs)
             }
             val routineLib = store.routine.first()
             if (!prefs.getBoolean(com.jarvis.app.sensors.RoutineSeeds.KEY_2026_10_10, false) && routineLib.enabled) {
@@ -526,7 +539,16 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 quietHere?.let { "you're ${it.kind.at.replaceFirstChar { c -> c.lowercase() }}" },
             )
         }
-        runCatching { com.jarvis.app.notifications.ClassMode.apply(applicationContext, inClass) }
+        runCatching {
+            // The ringer is hers to switch in class; she says so on the one list of what she did (SkyeLog).
+            val line =
+                when (com.jarvis.app.notifications.ClassMode.apply(applicationContext, inClass)) {
+                    com.jarvis.app.notifications.ClassMode.Switched.TO_VIBRATE -> com.jarvis.app.brain.SkyeLog.SILENCED
+                    com.jarvis.app.notifications.ClassMode.Switched.BACK_TO_RING -> com.jarvis.app.brain.SkyeLog.RINGING
+                    null -> null
+                }
+            if (line != null) EventLog.record(container.database, EventType.SKYE_ACTED, "ringer", mapOf("line" to line, "from" to com.jarvis.app.brain.SkyeLog.FROM_PLACE), outcome = "acted")
+        }
         // The wrist's status line, from the same context as the screen.
         runCatching { container.wrist.onTick(ctx) }
         // The watch he wears, linked without a tap once Bluetooth is granted; the
@@ -592,6 +614,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         private val hour: Int,
         private val daypart: com.jarvis.app.brain.Predictor.Daypart,
         private val recentInterruptions: Int,
+        private val saidToday: Int = 0,
     ) {
         val attentionName: String = ctx.attention.value.name
 
@@ -603,6 +626,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 recentInterruptions,
                 neverLands = com.jarvis.app.brain.ResponseModel.neverLands(episodes, p.kind),
                 wakeAt = ctx.wake?.let { w -> ctx.now.toLocalDate().atTime(w).atZone(ctx.now.zone).let { if (it.isAfter(ctx.now)) it else it.plusDays(1) } },
+                saidToday = saidToday,
             )
     }
 
@@ -615,7 +639,10 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val episodes = com.jarvis.app.brain.ResponseModel.episodes(learning, zoned.zone, nowMs)
         val recentInterruptions =
             learning.count { (it.type == EventType.INTERVENTION_SHOWN || it.type == EventType.JARVIS_SPOKE) && nowMs - it.at in 0..com.jarvis.app.brain.Policy.DENSITY_WINDOW_MS }
-        return TickPolicy(episodes, ctx, zoned.hour, com.jarvis.app.brain.Predictor.daypart(zoned.toLocalTime()), recentInterruptions)
+        // The day's budget (Policy.DAY_BUDGET): every push since midnight counts, whatever it was about.
+        val dayStart = zoned.toLocalDate().atStartOfDay(zoned.zone).toInstant().toEpochMilli()
+        val saidToday = learning.count { (it.type == EventType.INTERVENTION_SHOWN || it.type == EventType.JARVIS_SPOKE) && it.at in dayStart..nowMs }
+        return TickPolicy(episodes, ctx, zoned.hour, com.jarvis.app.brain.Predictor.daypart(zoned.toLocalTime()), recentInterruptions, saidToday)
     }
 
     /**

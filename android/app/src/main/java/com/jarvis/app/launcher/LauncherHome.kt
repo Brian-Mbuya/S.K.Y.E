@@ -493,6 +493,7 @@ fun LauncherHome(capture: CaptureViewModel, onOpenSettings: () -> Unit, homePres
                         onNotSure = { homeVm.notSureWhere() },
                         onBrief = { id, read -> if (read) homeVm.briefRead(id) else homeVm.briefPopped(id) },
                         onCoachAlarm = { homeVm.setCoachAlarm() },
+                        onUndoAct = { homeVm.undoAct(it) },
                         onOpenSettings = onOpenSettings,
                         onSpeak = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
