@@ -88,6 +88,13 @@ object Dump {
         ctx.deadlines.forEach { out.println("  deadline ${it.assessmentDate} ${it.dueTime ?: ""} ${it.courseCode} ${it.kind} ${it.title ?: ""}") }
         safe(out, "errands") { db.errandDao().open() }?.forEach { out.println("  errand ${it.id.take(8)} «${it.title}» place=${it.place} window=${it.windowStart}–${it.windowEnd}") }
 
+        section("ONE LEDGER (shadow: nothing reads it yet)")
+        safe(out, "ledger") { ThingsShadow.build(c, c.appContext, ctx) }?.let { l ->
+            out.println("  ${l.things.size} things · ${l.findings.size} disagreements · ${ThingsShadow.cleanSince(c.appContext)?.let { "clean since $it" } ?: "not clean yet"}")
+            l.findings.forEach { out.println("  ! ${it.kind} ${it.line}") }
+            l.things.forEach { th -> out.println("  ${th.type} ${th.status} ${th.at?.let { a -> t(a) } ?: "no time"} «${th.title.take(50)}» from=${th.from.sorted().joinToString("+")} alarms=${th.alarms.size}${if (th.slot != null) " slot" else ""}") }
+        }
+
         section("PLACES (24 h of readings, changes only)")
         safe(out, "wifi prints") {
             val book = WifiPrints.read(c.appContext)

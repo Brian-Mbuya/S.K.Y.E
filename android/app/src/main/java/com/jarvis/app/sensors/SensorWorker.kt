@@ -133,6 +133,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // One optimal day (2026-11-16): every task pinned to a slot and rung there; a slot he let pass asked about once,
         // through the same policy as everything else Skye says.
         runCatching { com.jarvis.app.brain.DayTick.tick(container, applicationContext, ctx, inClass) { policy.weigh(it) } }
+        // The one ledger, in the shadow: read and checked once an hour, read by nothing yet.
+        runCatching { com.jarvis.app.brain.ThingsShadow.tick(container, applicationContext, ctx) }
         val (decision, heldNudge) = nudge(container, ctx, situation, policy, nowMs)
         val spoke = interventions(container, ctx, zoned, nowMs, policy, inClass, sensed.previousPlace)
         // Proposals whose class came and went unanswered are history, not cards; words about days
