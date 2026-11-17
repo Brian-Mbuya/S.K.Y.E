@@ -776,7 +776,8 @@ private fun CoachLine(state: HomeUiState, onAlarm: () -> Unit, onTasks: () -> Un
             com.jarvis.app.ui.SkyeMark(if (fresh != null) com.jarvis.app.ui.SkyeState.DID else com.jarvis.app.ui.SkyeState.CALM, Hud.Teal)
             Text(" SKYE", style = Hud.label(10.sp, Hud.Teal), maxLines = 1)
         }
-        Text(line, style = Hud.words(14.sp, Hud.Text), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        // One whole sentence (expression design §2): three lines hold her longest, so it is not cut mid-word.
+        Text(line, style = Hud.words(14.sp, Hud.Text), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         // Still up: the plan's wake as one tap, an exact alarm Skye rings (never set without his tap).
         if (state.body.coachAlarm.isNotBlank()) {
             Text(
