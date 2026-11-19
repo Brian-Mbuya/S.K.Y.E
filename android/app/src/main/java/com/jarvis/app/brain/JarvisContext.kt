@@ -67,6 +67,8 @@ data class JarvisContext(
     val gymTicks: Set<Int>,
     val gymSkips: Set<Int>,
     val gymSession: WorkoutRow?,
+    /** The days this fortnight he trained (a ticked session or a held gym visit): BODY's week strip (2026-11-19). */
+    val gymDoneDates: Set<java.time.LocalDate> = emptySet(),
     // --- money ----------------------------------------------------------------------
     val money: MoneySummary?,
     val budgets: Budgets,

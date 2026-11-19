@@ -639,7 +639,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             // His "Earlier bed" (LifeActions) only ever pulls tonight's bed forward.
             bedtime = LifeActions.earlier(RoutinePlanner.bedtime(inputs.routine, com.slots, day.night, now.zone, day.plan.alarms, day.plan.usualOn(day.night.plusDays(1))), runCatching { LifeActions.bedFor(appContext, day.night) }.getOrNull()),
             wakeFirm = RoutinePlanner.wakeFirm(inputs.routine, com.todaySlots, now.toLocalDate(), now.zone, day.plan.alarms[now.toLocalDate()]),
-            routineToday = day.routineToday, workout = day.workout, gymTicks = day.ticks, gymSkips = day.skips, gymSession = inputs.session, money = money.money, budgets = money.budgets,
+            routineToday = day.routineToday, workout = day.workout, gymTicks = day.ticks, gymSkips = day.skips, gymSession = inputs.session, gymDoneDates = inputs.gymDoneDates, money = money.money, budgets = money.budgets,
             changes = com.changes, travelHistory = cls.travel, nextClass = cls.nextClass, interventions = emptyList(), watch = WatchState(), nagsEnabled = true,
             coursework = com.coursework, unreadable = com.unreadable, upNow = upNow(sig, now.toInstant().toEpochMilli()),
             weather = runCatching { WeatherBook.cached(appContext) }.getOrNull(),
@@ -1255,6 +1255,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             gymTicks = day.ticks,
             gymSkips = day.skips,
             gymSession = inputs.session,
+            gymDoneDates = inputs.gymDoneDates,
             money = money.money,
             budgets = money.budgets,
             changes = com.changes,

@@ -367,7 +367,45 @@ data class Body(
     val watchSyncedMinutes: Long? = null,
     /** The chance of rain today, when it is worth a drop on the icon. */
     val rainToday: Int? = null,
+    /** BODY's last seven days, oldest first, today last (redesign 2026-11-19): only what was read, never filled in. */
+    val week: List<BodyDay> = emptyList(),
+    /** Today's session when today is a gym day ([com.jarvis.app.sensors.Workout]), with his ticks. */
+    val gym: GymToday? = null,
+    /** Today's pulse readings from the watch's log, oldest first, for the HEART tile's line. */
+    val pulseLine: List<Int> = emptyList(),
 )
+
+/** One day on BODY's week strip: the night that ended that morning, the day's steps, whether he trained. */
+data class BodyDay(
+    val date: java.time.LocalDate,
+    /** "T". */
+    val letter: String,
+    /** "THU 19 NOV", "THU 19 NOV · TODAY". */
+    val full: String,
+    /** Bed and wake as minutes after 20:00 the evening before; null with no night read. */
+    val bedMin: Int? = null,
+    val wakeMin: Int? = null,
+    val sleptMin: Int? = null,
+    /** "02:34 → 09:48". */
+    val range: String = "",
+    /** Steps both counters saw; null when neither kept that day. */
+    val steps: Int? = null,
+    /** "done", "planned" (today, not yet) or "" (no session). */
+    val gym: String = "",
+    val today: Boolean = false,
+)
+
+/** Today's gym session as BODY's card shows it. */
+data class GymToday(
+    val name: String,
+    /** "16:45", or "" when the plan has no block for it today. */
+    val at: String,
+    val moves: List<GymMove>,
+) {
+    val done: Int get() = moves.count { it.done }
+}
+
+data class GymMove(val name: String, val target: String, val done: Boolean, val skipped: Boolean)
 
 /** The week in one line ("Classes 9/10 · Gym 2/3 · …"), the review a tap under it, and the week ahead. */
 data class WeekCard(val headline: String, val lines: List<String>, val ahead: List<String> = emptyList())
@@ -709,7 +747,54 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             screen = ctx.device.screenTodayMinutes?.let { hm(it) }.orEmpty(),
             place = ctx.place?.lowercase()?.replace('_', ' ')?.replaceFirstChar { it.uppercase() }.orEmpty(),
             weather = weather?.line().orEmpty(),
+            week = runCatching { bodyWeek(ctx) }.getOrDefault(emptyList()),
+            gym = ctx.workout?.takeIf { w -> w.exercises.isNotEmpty() && (ctx.routineToday.any { it.key == "gym" } || ctx.gymSession != null) }?.let { w ->
+                GymToday(
+                    name = w.name,
+                    at = ctx.routineToday.firstOrNull { it.key == "gym" }?.start?.format(clock).orEmpty(),
+                    moves = w.exercises.mapIndexed { i, e -> GymMove(e, w.targets[e].orEmpty(), i in ctx.gymTicks, i in ctx.gymSkips) },
+                )
+            },
+            pulseLine = logged.map { it.second },
         )
+    }
+
+    /**
+     * BODY's week (redesign 2026-11-19): for each of the last seven days, the night that ended that morning (the watch's or
+     * the phone's, as [JarvisContext.sleepNights] keeps them), the steps both counters kept ([com.jarvis.app.sensors.BodyLog],
+     * 14 days), and whether he trained. A day with nothing read stays empty.
+     */
+    private fun bodyWeek(ctx: JarvisContext): List<BodyDay> {
+        val app = container.appContext
+        val zone = ctx.now.zone
+        val today = ctx.now.toLocalDate()
+        val clock = DateTimeFormatter.ofPattern("HH:mm")
+        val phone = runCatching { com.jarvis.app.sensors.BodyLog.phoneSamples(app) }.getOrDefault(emptyList())
+        val gymToday = ctx.routineToday.any { it.key == "gym" }
+        return (6 downTo 0).map { back ->
+            val d = today.minusDays(back.toLong())
+            val night = ctx.sleepNights.lastOrNull { it.date == d }
+            val steps =
+                if (back == 0) ctx.bodySteps?.total ?: ctx.watch.stepsToday
+                else runCatching { com.jarvis.app.brain.BodySense.steps(com.jarvis.app.sensors.BodyLog.watchSteps(app, d), com.jarvis.app.brain.BodySense.phoneHourly(phone, d, zone))?.total }.getOrNull()
+            val dow = d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).uppercase()
+            BodyDay(
+                date = d,
+                letter = dow.take(1),
+                full = "$dow ${d.dayOfMonth} ${d.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).uppercase()}" + if (back == 0) " · TODAY" else "",
+                bedMin = night?.let { sinceEight(it.bed) },
+                wakeMin = night?.let { sinceEight(it.wake) },
+                sleptMin = night?.minutes,
+                range = night?.let { "${it.bed.format(clock)} → ${it.wake.format(clock)}" }.orEmpty(),
+                steps = steps?.takeIf { it > 0 },
+                gym = when {
+                    d in ctx.gymDoneDates -> "done"
+                    back == 0 && gymToday -> "planned"
+                    else -> ""
+                },
+                today = back == 0,
+            )
+        }
     }
 
     /** Minutes after 20:00 the evening before: the sleep bar runs 20:00 → 12:00. */

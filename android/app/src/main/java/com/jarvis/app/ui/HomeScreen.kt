@@ -362,6 +362,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 hold = hold,
                 maybe = { if (it.id.startsWith("suggest:")) vm.takeSuggestion(it) else maybe = it },
                 gym = gym,
+                notToday = { vm.blockNotToday(it) },
                 where = { where = true },
                 findWatch = { vm.findWatch() },
                 pulse = { vm.pulse() },
@@ -427,6 +428,8 @@ class HomeActions(
     val addStep: (Row, String) -> Unit = { _, _ -> },
     val later: (Row) -> Unit = {},
     val skip: (Row) -> Unit = {},
+    /** A plan block (BODY's gym card): not today. */
+    val notToday: (Row) -> Unit = {},
 )
 
 /** The home screen as a picture of [state]: no view model, no services — the same UI the launcher shows. */
@@ -1607,7 +1610,7 @@ private fun LauncherPage(state: HomeUiState, systems: List<SystemItem>, actions:
         Column(Modifier.fillMaxSize().padding(bottom = if (line.isNotEmpty() && !fits) CommsLineRoom else 0.dp).then(if (hud && !fits) Modifier.fadeBottom() else Modifier).then(if (fits) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(horizontal = if (hud) SafeArea.Side else 18.dp)) {
             when (page) {
                 JarvisPage.INBOX -> HudInbox(state, actions)
-                JarvisPage.BODY -> HudBody(state, actions, Modifier.weight(1f))
+                JarvisPage.BODY -> BodyToday(state, actions, Modifier.weight(1f))
                 JarvisPage.TODAY -> HudToday(state, actions)
                 JarvisPage.WEEK -> HudWeek(state)
                 JarvisPage.TASKS -> HudTasks(state, actions)
