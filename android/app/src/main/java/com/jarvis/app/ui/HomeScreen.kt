@@ -366,6 +366,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 gym = gym,
                 notToday = { vm.blockNotToday(it) },
                 quickAdd = { k, t, d, tm, m -> vm.quickAdd(k, t, d, tm, m) },
+                labelTx = { c, who, cat, always -> vm.labelTx(c, who, cat, always) },
                 where = { where = true },
                 findWatch = { vm.findWatch() },
                 pulse = { vm.pulse() },
@@ -435,6 +436,8 @@ class HomeActions(
     val notToday: (Row) -> Unit = {},
     /** TASKS' quick add: kind (EVENT / TASK / REMINDER), words, day, time, minutes. */
     val quickAdd: (String, String, java.time.LocalDate, java.time.LocalTime?, Int) -> Unit = { _, _, _, _, _ -> },
+    /** MONEY: label a payment (code, payee, category, for every payment to that payee). */
+    val labelTx: (String, String?, String, Boolean) -> Unit = { _, _, _, _ -> },
 )
 
 /** The home screen as a picture of [state]: no view model, no services — the same UI the launcher shows. */
@@ -1608,6 +1611,7 @@ private fun LauncherPage(state: HomeUiState, systems: List<SystemItem>, actions:
     val line = scope?.let { state.recs?.tabs?.get(it) }.orEmpty()
     val up = scope?.let { state.recs?.promoted?.get(it) } ?: 0
     var adding by remember { mutableStateOf<java.time.ZonedDateTime?>(null) }
+    var labelling by remember { mutableStateOf<com.jarvis.app.data.local.LedgerRow?>(null) }
     Box(Modifier.fillMaxSize().then(if (translucent) Modifier else if (hud) Modifier.hudGround() else Modifier.background(JarvisColors.Background))) {
         // In the frame (roadmap M2): clear of its side rails, fading out where the page scrolls under the dock.
         // BODY fits one screen and never scrolls (2026-11-05): on the launcher a swipe up is the drawer, so a page that
@@ -1620,7 +1624,7 @@ private fun LauncherPage(state: HomeUiState, systems: List<SystemItem>, actions:
                 JarvisPage.TODAY -> HudToday(state, actions)
                 JarvisPage.WEEK -> HudWeek(state)
                 JarvisPage.TASKS -> HudTasks(state, actions, onAdd = { adding = it ?: java.time.ZonedDateTime.now() })
-                JarvisPage.MONEY -> HudMoney(state)
+                JarvisPage.MONEY -> MoneyTabs(state, actions, onLabel = { labelling = it })
                 JarvisPage.ALL -> Unit
             }
             // Room above the Comms Line, so it never covers the page (spec §8).
@@ -1637,6 +1641,7 @@ private fun LauncherPage(state: HomeUiState, systems: List<SystemItem>, actions:
             ) { Text("+", fontSize = 28.sp, color = Color(0xFF0B0907)) }
             adding?.let { at -> QuickAddSheet(at, state.freeGaps, onSave = actions.quickAdd, onClose = { adding = null }) }
         }
+        if (page == JarvisPage.MONEY) labelling?.let { row -> LabelSheet(row, state, onSave = actions.labelTx, onClose = { labelling = null }) }
         // In the launcher the one shared toast shows over the dock (redesign v2); a page draws none of its own.
         if (!translucent) state.toast?.let { message ->
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) {

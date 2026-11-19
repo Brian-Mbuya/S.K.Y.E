@@ -295,6 +295,9 @@ data class HomeUiState(
     val weekDue: List<Triple<String, String, String>> = emptyList(),
     /** COMING UP on WEEK (2026-11-05): past Saturday, his calendar's events and dated coursework, as (date, title, detail). */
     val comingUp: List<Triple<String, String, String>> = emptyList(),
+    /** MONEY (redesign 2026-11-19): this month's M-Pesa ledger, oldest first, and his labels for it. */
+    val ledgerMonth: List<com.jarvis.app.data.local.LedgerRow> = emptyList(),
+    val moneyBook: com.jarvis.app.sensors.MoneyLabels.Book = com.jarvis.app.sensors.MoneyLabels.Book(),
     /** TASKS' calendar (redesign 2026-11-19): this month and the next three weeks, day by day, from what Skye knows. */
     val calendar: Map<java.time.LocalDate, List<CalItem>> = emptyMap(),
     /** Today's free stretches from now to bed ([com.jarvis.app.ai.Advisor.freeWindows]): DAY's gaps and quick add's suggestion. */
@@ -962,6 +965,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 weekDue = runCatching { weekDue(ctx) }.getOrDefault(emptyList()),
                 comingUp = runCatching { comingUp(ctx) }.getOrDefault(emptyList()),
                 calendar = runCatching { calendar(ctx) }.getOrDefault(emptyMap()),
+                ledgerMonth = runCatching { container.database.ledgerDao().since(now.toLocalDate().withDayOfMonth(1).atStartOfDay(now.zone).toInstant().toEpochMilli()) }.getOrDefault(emptyList()),
+                moneyBook = runCatching { com.jarvis.app.sensors.MoneyLabels.load(container.appContext) }.getOrDefault(com.jarvis.app.sensors.MoneyLabels.Book()),
                 freeGaps = runCatching { com.jarvis.app.ai.Advisor.freeWindows(ctx).filter { it.minutes >= 30 }.map { it.start to it.end } }.getOrDefault(emptyList()),
                 thenAt = runCatching { thenOf(ctx, commitments)?.first }.getOrNull().orEmpty(),
                 thenLeave = runCatching { thenOf(ctx, commitments)?.second }.getOrNull().orEmpty(),
@@ -1276,6 +1281,14 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             _state.value = _state.value.copy(toast = said)
             readAndRender(ZonedDateTime.now())
         }
+    }
+
+    /** MONEY's "Help Skye learn": what a payment was for, once or for every payment to that payee. */
+    fun labelTx(code: String, counterparty: String?, category: String, always: Boolean) {
+        val app = container.appContext
+        com.jarvis.app.sensors.MoneyLabels.put(app, code, counterparty, category, always)
+        _state.value = _state.value.copy(moneyBook = com.jarvis.app.sensors.MoneyLabels.load(app), toast = if (always && counterparty != null) "${counterparty.trim()} is $category from now on." else "Labelled $category.")
+        viewModelScope.launch { runCatching { EventLog.record(container.database, EventType.RHYTHM_ADJUST, "money:label", mapOf("category" to category, "always" to always), outcome = "labelled") } }
     }
 
     private fun weekClasses(ctx: JarvisContext): List<WeekClassDay> {

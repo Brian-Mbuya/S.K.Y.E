@@ -675,7 +675,7 @@ private fun MoneySpending(state: HomeUiState, m: com.jarvis.app.sensors.MoneySum
  * Each block stays hidden until there is enough data (spec §6). Nothing here is invented: every number is his ledger's.
  */
 @Composable
-private fun MoneyHabits(state: HomeUiState) {
+internal fun MoneyHabits(state: HomeUiState) {
     fun kes(x: Double) = com.jarvis.app.sensors.MoneyInsights.kes(x)
     val i = state.moneyInsight
     if (i == null) {
