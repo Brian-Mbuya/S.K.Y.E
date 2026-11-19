@@ -295,6 +295,10 @@ data class HomeUiState(
     val weekDue: List<Triple<String, String, String>> = emptyList(),
     /** COMING UP on WEEK (2026-11-05): past Saturday, his calendar's events and dated coursework, as (date, title, detail). */
     val comingUp: List<Triple<String, String, String>> = emptyList(),
+    /** TASKS' calendar (redesign 2026-11-19): this month and the next three weeks, day by day, from what Skye knows. */
+    val calendar: Map<java.time.LocalDate, List<CalItem>> = emptyMap(),
+    /** Today's free stretches from now to bed ([com.jarvis.app.ai.Advisor.freeWindows]): DAY's gaps and quick add's suggestion. */
+    val freeGaps: List<Pair<java.time.ZonedDateTime, java.time.ZonedDateTime>> = emptyList(),
     /** HOME under the ring: "13:00 COSC 435" and its leave time, the thing after what is now. */
     val thenAt: String = "",
     val thenLeave: String = "",
@@ -404,6 +408,19 @@ data class GymToday(
 ) {
     val done: Int get() = moves.count { it.done }
 }
+
+/**
+ * One thing on a day of TASKS' calendar. [kind]: "school" (a class), "event" (his calendar, a chat's event), "health"
+ * (the gym), "task" (a due date), "holiday". [time] is "" for a due date or an all-day thing.
+ */
+data class CalItem(
+    val time: String,
+    val end: String,
+    val title: String,
+    val kind: String,
+    val detail: String = "",
+    val cancelled: Boolean = false,
+)
 
 data class GymMove(val name: String, val target: String, val done: Boolean, val skipped: Boolean)
 
@@ -944,6 +961,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 weekClasses = runCatching { weekClasses(ctx) }.getOrDefault(emptyList()),
                 weekDue = runCatching { weekDue(ctx) }.getOrDefault(emptyList()),
                 comingUp = runCatching { comingUp(ctx) }.getOrDefault(emptyList()),
+                calendar = runCatching { calendar(ctx) }.getOrDefault(emptyMap()),
+                freeGaps = runCatching { com.jarvis.app.ai.Advisor.freeWindows(ctx).filter { it.minutes >= 30 }.map { it.start to it.end } }.getOrDefault(emptyList()),
                 thenAt = runCatching { thenOf(ctx, commitments)?.first }.getOrNull().orEmpty(),
                 thenLeave = runCatching { thenOf(ctx, commitments)?.second }.getOrNull().orEmpty(),
                 watch =
@@ -1157,6 +1176,106 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 if (at.isBefore(from) || !at.isBefore(to)) null else Triple(at, cw.title, if (cw.isCat) "CAT" else "due")
             }
         return (events + work).sortedBy { it.first }.take(6).map { (at, title, detail) -> Triple(at.format(fmt).uppercase(), title, detail) }
+    }
+
+    /**
+     * TASKS' calendar (redesign 2026-11-19): from the 1st of this month to the later of its end and three weeks ahead, each
+     * day's classes as the changes leave them (a cancelled one kept, struck), his calendar's events (Skye's own copies are
+     * not read, as [comingUp]), dated coursework and tasks, gym days (done on the record, planned from his routine), and
+     * Kenya's holidays. Nothing is guessed: a day with nothing known is empty.
+     */
+    private suspend fun calendar(ctx: JarvisContext): Map<java.time.LocalDate, List<CalItem>> {
+        val zone = ctx.now.zone
+        val today = ctx.now.toLocalDate()
+        val first = today.withDayOfMonth(1)
+        val last = maxOf(today.withDayOfMonth(today.lengthOfMonth()), today.plusDays(21))
+        val clock = DateTimeFormatter.ofPattern("HH:mm")
+        val out = HashMap<java.time.LocalDate, MutableList<CalItem>>()
+        fun add(d: java.time.LocalDate, item: CalItem) { out.getOrPut(d) { mutableListOf() } += item }
+        var d = first
+        while (!d.isAfter(last)) {
+            val day = d
+            val resolved = runCatching { com.jarvis.app.brain.ClassChanges.resolveDay(ctx.slots, day, ctx.changes) }.getOrDefault(emptyList())
+            val planned = runCatching { com.jarvis.app.brain.ScheduleEngine.today(resolved.filterNot { it.cancelled }.map { it.slot }, day.atTime(12, 0).atZone(zone)) }.getOrDefault(emptyList())
+            planned.forEach { s -> add(day, CalItem(s.start.format(clock), s.end.format(clock), s.code, if (s.optional) "event" else "school", s.venue.orEmpty())) }
+            resolved.filter { it.cancelled && !it.slot.id.startsWith("event:") }.forEach { r -> add(day, CalItem(r.slot.startTime.take(5), r.slot.endTime.take(5), r.slot.courseCode, "school", r.slot.venue.orEmpty(), cancelled = true)) }
+            com.jarvis.app.brain.KenyaHolidays.on(day)?.let { h -> add(day, CalItem("", "", h.name, "holiday")) }
+            val gymPlanned = day.dayOfWeek in ctx.routine.gymDays
+            when {
+                day in ctx.gymDoneDates -> add(day, CalItem("", "", "Gym", "health", "done"))
+                day == today -> ctx.routineToday.firstOrNull { it.key == "gym" }?.let { g -> add(day, CalItem(g.start.format(clock), g.end?.format(clock).orEmpty(), g.title.ifBlank { "Gym" }, "health", ctx.workout?.name.orEmpty())) }
+                day.isAfter(today) && gymPlanned -> add(day, CalItem(ctx.routine.gymStart?.format(clock).orEmpty(), "", "Gym", "health", "planned"))
+            }
+            d = d.plusDays(1)
+        }
+        val events =
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.jarvis.app.sensors.Calendars.read(container.appContext, first.atStartOfDay(zone).toInstant().toEpochMilli(), last.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), zone)
+            }
+        events.forEach { e ->
+            val at = e.start.withZoneSameInstant(zone)
+            add(at.toLocalDate(), CalItem(if (e.allDay) "" else at.format(clock), if (e.allDay) "" else e.end.withZoneSameInstant(zone).format(clock), e.title, "event", e.location?.substringBefore(',').orEmpty()))
+        }
+        ctx.coursework.forEach { cw ->
+            val due = cw.due ?: return@forEach
+            val dd = due.toLocalDate()
+            if (!dd.isBefore(first) && !dd.isAfter(last)) add(dd, CalItem("", "", "${cw.unit} — ${cw.label}", "task", if (cw.isCat) "CAT" else "DUE"))
+        }
+        val open = ctx.tasks.map { it.title }.toSet()
+        runCatching { com.jarvis.app.brain.CheckIns.dueTasks(container.appContext) }.getOrDefault(emptyMap()).filterKeys { it in open }.forEach { (title, ms) ->
+            val dd = java.time.Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+            if (!dd.isBefore(first) && !dd.isAfter(last)) add(dd, CalItem("", "", title, "task", if (container.taskSources.latest(title) != null) "MSG" else "YOU"))
+        }
+        return out.mapValues { (_, v) -> v.sortedWith(compareBy<CalItem> { it.time.isBlank() }.thenBy { it.time }) }
+    }
+
+    /**
+     * Quick add (TASKS' +, redesign 2026-11-19), the same writes the bar makes: a TASK goes to the outbox and his list at
+     * once with its due date and a check-in; a REMINDER is armed on the phone; an EVENT goes into his phone's calendar
+     * (Skye's own), which TASKS reads back. Nothing here waits on the Dell.
+     */
+    fun quickAdd(kind: String, title: String, date: java.time.LocalDate, time: java.time.LocalTime?, minutes: Int) {
+        val words = title.trim()
+        if (words.isBlank()) return
+        val zone = ZoneId.systemDefault()
+        val app = container.appContext
+        viewModelScope.launch {
+            val now = ZonedDateTime.now(zone)
+            val at = date.atTime(time ?: java.time.LocalTime.of(9, 0)).atZone(zone)
+            val said =
+                runCatching {
+                    when (kind) {
+                        "EVENT" -> {
+                            if (!com.jarvis.app.control.CalendarWriter.allowed(app)) {
+                                "Calendar access is off: allow it in Settings to add events."
+                            } else {
+                                val id = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.jarvis.app.control.CalendarWriter.add(app, words, at, at.plusMinutes(minutes.toLong().coerceAtLeast(15))) }
+                                if (id != null) "Event added — ${at.format(DateTimeFormatter.ofPattern("EEE d MMM HH:mm", java.util.Locale.ENGLISH))}" else "Couldn't add it to your calendar."
+                            }
+                        }
+                        "REMINDER" -> {
+                            if (!at.isAfter(now)) {
+                                "That time has passed."
+                            } else {
+                                LocalReminders.add(container, app, words, at)
+                                com.jarvis.app.notifications.ReminderSyncWorker.enqueue(app)
+                                "Reminder set — ${at.format(DateTimeFormatter.ofPattern("EEE HH:mm", java.util.Locale.ENGLISH))}"
+                            }
+                        }
+                        else -> {
+                            val due = date.atTime(time ?: java.time.LocalTime.of(23, 59)).atZone(zone)
+                            val dueLabel = "due " + due.format(DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH)) + (time?.let { " " + it.format(DateTimeFormatter.ofPattern("HH:mm")) } ?: "")
+                            val queued = container.outbox.queueTask(words, dueLabel, due.toOffsetDateTime().toString())
+                            com.jarvis.app.brain.CheckIns.setDue(app, words, due.toInstant().toEpochMilli())
+                            container.database.taskDao().put(listOf(com.jarvis.app.data.local.CachedTask(com.jarvis.app.data.sync.Outbox.localId(queued), words, dueLabel, "pending", System.currentTimeMillis())))
+                            EventLog.record(container.database, EventType.TASK_CREATED, null, mapOf("title" to words, "due" to due.toString(), "via" to "quick add"))
+                            "Task saved — $dueLabel"
+                        }
+                    }
+                }.getOrElse { "Couldn't save that: ${it.message ?: "error"}" }
+            _state.value = _state.value.copy(toast = said)
+            readAndRender(ZonedDateTime.now())
+        }
     }
 
     private fun weekClasses(ctx: JarvisContext): List<WeekClassDay> {

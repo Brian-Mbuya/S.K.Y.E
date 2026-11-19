@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,6 +69,29 @@ private fun clashes(rows: List<Row>): List<Pair<Row, Row>> {
     return out
 }
 
+/** A free stretch on today's schedule. */
+private data class FreeGap(val start: ZonedDateTime, val end: ZonedDateTime)
+
+/** "16:00 · 45m free · + ADD": a dashed row; the tap opens quick add at its start. */
+@Composable
+private fun FreeGapRow(g: FreeGap, onAdd: () -> Unit) {
+    val m = java.time.Duration.between(g.start, g.end).toMinutes()
+    val len = if (m >= 60) "${m / 60}h${if (m % 60 > 0) " ${m % 60}m" else ""}" else "${m}m"
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).heightIn(min = 40.dp).clickable(onClick = onAdd), verticalAlignment = Alignment.CenterVertically) {
+        Text(hm(g.start), style = Hud.mono(12.sp, Hud.Disabled), modifier = Modifier.width(56.dp))
+        Row(
+            Modifier.weight(1f).heightIn(min = 34.dp).drawBehind {
+                drawRect(Hud.Orange.copy(alpha = 0.5f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f))))
+            }.padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(6.dp).rotate(45f).background(Hud.Orange))
+            Text("  $len free · till ${hm(g.end)}", style = Hud.words(13.sp, Hud.Muted), modifier = Modifier.weight(1f), maxLines = 1)
+            Text("+ ADD", style = Hud.mono(10.sp, Hud.Orange, 1.sp))
+        }
+    }
+}
+
 private fun hm(t: ZonedDateTime?) = t?.let { "%02d:%02d".format(it.hour, it.minute) }.orEmpty()
 
 /**
@@ -75,7 +100,7 @@ private fun hm(t: ZonedDateTime?) = t?.let { "%02d:%02d".format(it.hour, it.minu
  * card that asks him to keep one; then TO DO, ticked from here. A tap on a thing opens it.
  */
 @Composable
-internal fun HudToday(state: HomeUiState, actions: HomeActions) {
+internal fun HudToday(state: HomeUiState, actions: HomeActions, onAdd: (ZonedDateTime?) -> Unit = {}) {
     val now = ZonedDateTime.now()
     val timed = state.today.filter { it.at != null && !it.tentative && it.at.toLocalDate() == now.toLocalDate() }.sortedBy { it.at }
     // The day rolls over (spec §5): once the last thing has ended and it is 20:00, or at 22:00 at the latest, TODAY shows
@@ -95,12 +120,18 @@ internal fun HudToday(state: HomeUiState, actions: HomeActions) {
     // Only the next class gets NEXT (the canvas): the first class not yet started.
     val next = timed.firstOrNull { it.classId != null && !it.live && it.at!!.isAfter(now) }
     // What is off today sits in its place on the day, struck through, with Undo (roadmap M2).
-    val items: List<Pair<String, Any>> = (timed.map { hm(it.at) to it } + state.cancelledToday.map { it.time to it }).sortedBy { it.first }
+    // His free stretches from now to bed (redesign 2026-11-19): each one a row with + ADD, so something can go in it.
+    val gaps = state.freeGaps.filter { (a, _) -> a.toLocalDate() == now.toLocalDate() }.map { (a, b) -> hm(a) to FreeGap(a, b) }
+    val items: List<Pair<String, Any>> = (timed.map { hm(it.at) to it } + state.cancelledToday.map { it.time to it } + gaps).sortedBy { it.first }
     Column(Modifier.padding(top = 10.dp)) {
         if (items.isEmpty()) Text("Nothing on the clock today.", style = Hud.words(14.sp, Hud.Muted), modifier = Modifier.padding(vertical = 10.dp))
         items.forEach { (_, item) ->
             if (item is Cancelled) {
                 CancelledRow(item, onUndo = { actions.undo(item.changeId, item.title) })
+                return@forEach
+            }
+            if (item is FreeGap) {
+                FreeGapRow(item, onAdd = { onAdd(item.start) })
                 return@forEach
             }
             val row = item as Row
@@ -573,13 +604,6 @@ private fun statusTint(status: String): Color =
  * TASKS (Brian's four-tab spec, step 2, 2026-10-27): TODAY and WEEK as two views of one tab, a 36dp switch on top. The
  * two pages are moved in as they were; WEEK's money card now lives on MONEY.
  */
-@Composable
-internal fun HudTasks(state: HomeUiState, actions: HomeActions) {
-    var week by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    Segmented(listOf("TODAY", "WEEK"), if (week) 1 else 0, Hud.Orange, Modifier.padding(top = 4.dp)) { week = it == 1 }
-    TasksProgress(state.progress)
-    if (week) HudWeek(state, withMoney = false) else HudToday(state, actions)
-}
 
 /**
  * MONEY (2026-10-28, Brian: "where are the spending range, time, hour, tips for better spending"): what is on M-Pesa and
