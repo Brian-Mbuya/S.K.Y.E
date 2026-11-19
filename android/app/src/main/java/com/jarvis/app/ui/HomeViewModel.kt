@@ -805,7 +805,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 bedMin = night?.let { sinceEight(it.bed) },
                 wakeMin = night?.let { sinceEight(it.wake) },
                 sleptMin = night?.minutes,
-                range = night?.let { "${it.bed.format(clock)} → ${it.wake.format(clock)}" }.orEmpty(),
+                range = night?.let { "${it.bed.format(clock)} – ${it.wake.format(clock)}" }.orEmpty(),
                 steps = steps?.takeIf { it > 0 },
                 gym = when {
                     d in ctx.gymDoneDates -> "done"

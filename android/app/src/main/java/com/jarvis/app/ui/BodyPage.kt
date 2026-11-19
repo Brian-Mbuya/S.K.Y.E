@@ -147,7 +147,7 @@ private fun NightTile(b: Body, modifier: Modifier) {
             }
         }
         if (b.sleepFrom != null && b.sleepTo != null) {
-            Text("${b.sleepBed} → ${b.sleepWake}", style = Hud.words(13.sp, Hud.Text, FontWeight.SemiBold), maxLines = 1)
+            Text("${b.sleepBed} – ${b.sleepWake}", style = Hud.words(13.sp, Hud.Text, FontWeight.SemiBold), maxLines = 1)
             // Past 23:00 by how much, or the card's own verdict when he was on time.
             val late = b.sleepFrom - 180
             Text(if (late > 30) "+${hm(late)} past 23:00" else b.sleepVerdict.ifBlank { "On time" }, style = Hud.words(11.sp, if (late > 30) Color(0xFFFFB27A) else Hud.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis)

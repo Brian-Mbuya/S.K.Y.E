@@ -749,7 +749,8 @@ internal fun Segmented(labels: List<String>, selected: Int, accent: Color, modif
                 Modifier.weight(1f).fillMaxHeight().background(if (on) accent.copy(alpha = 0.12f) else Color.Transparent).clickable { onSelect(i) },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, style = Hud.mono(10.sp, if (on) accent else Hud.Faint, 2.sp))
+                // A long label (TRANSACTIONS) tightens rather than wrapping onto two lines.
+                Text(label, style = Hud.mono(if (label.length > 8) 9.sp else 10.sp, if (on) accent else Hud.Faint, if (label.length > 8) 0.5.sp else 2.sp), maxLines = 1, softWrap = false)
             }
         }
     }

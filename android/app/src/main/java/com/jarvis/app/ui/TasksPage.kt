@@ -75,10 +75,10 @@ internal fun HudTasks(state: HomeUiState, actions: HomeActions, onAdd: (ZonedDat
     val day = runCatching { LocalDate.parse(picked) }.getOrDefault(today)
     Row(Modifier.fillMaxWidth().padding(top = 4.dp).height(36.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).clickable { view = 2 }, verticalAlignment = Alignment.CenterVertically) {
-            Text(day.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH).uppercase(), style = Hud.display(13.sp, Hud.Text, 1.sp))
+            Text(day.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH).uppercase(), style = Hud.display(13.sp, Hud.Text, 1.sp), maxLines = 1, softWrap = false)
             Text("  ▾", style = Hud.mono(10.sp, Hud.Orange))
         }
-        Segmented(listOf("DAY", "WEEK", "MONTH"), view, Hud.Orange, Modifier.width(168.dp)) { view = it }
+        Segmented(listOf("DAY", "WEEK", "MONTH"), view, Hud.Orange, Modifier.width(156.dp)) { view = it }
     }
     when (view) {
         1 -> CalWeek(state.calendar, today, onOpen = { picked = it.toString(); view = 0 })
@@ -89,6 +89,8 @@ internal fun HudTasks(state: HomeUiState, actions: HomeActions, onAdd: (ZonedDat
             if (day == today) HudToday(state, actions, onAdd = onAdd) else CalDayList(state.calendar[day].orEmpty(), day, onAdd = { onAdd(day.atTime(9, 0).atZone(java.time.ZoneId.systemDefault())) })
         }
     }
+    // Room under the last row for the + button (52dp + its 12dp margin), so it never covers a row (on-phone check 11-19).
+    Spacer(Modifier.height(72.dp))
 }
 
 /** Sunday to Saturday of this week, today in a block; a dot under a day that holds anything. */

@@ -261,7 +261,7 @@ private fun TxRow(r: LedgerRow, state: HomeUiState, onLabel: (LedgerRow) -> Unit
             Text(r.counterparty?.trim()?.takeIf { it.isNotBlank() } ?: r.kind.replace('_', ' ').replaceFirstChar { it.uppercase() }, style = Hud.words(14.sp, Hud.Text, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${if (cat == "Unlabelled") "Needs a label" else cat} · ${"%02d:%02d".format(t.hour, t.minute)}" + ((r.feeKes ?: 0.0).takeIf { it > 0 }?.let { " · fee ${kes(it)}" } ?: ""), style = Hud.words(11.sp, if (cat == "Unlabelled") Hud.Amber else Hud.Muted), maxLines = 1)
         }
-        Text((if (r.direction == "in") "+" else "−") + kes(r.amountKes), style = Hud.mono(13.sp, if (r.direction == "in") Hud.Teal else Hud.Text))
+        Text((if (r.direction == "in") "+" else "−") + kes(r.amountKes), style = Hud.mono(13.sp, if (r.direction == "in") Hud.Teal else Hud.Text), modifier = Modifier.padding(start = 10.dp), maxLines = 1, softWrap = false)
     }
 }
 
