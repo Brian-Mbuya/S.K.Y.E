@@ -432,7 +432,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val tonightBed = RoutinePlanner.bedtime(routine, com.slots, today, now.zone, alarms, usualOn(today.plusDays(1)))
         val dayEnd =
             (RoutinePlanner.windDown(routine, tonightBed) ?: tonightBed ?: routine.bedtimeLatest ?: LocalTime.of(22, 0))
-                .let { if (it < LocalTime.NOON) LocalTime.of(23, 59) else it }
+                // …and never past 22:30 (2026-11-19: a missed revision block was moved to midnight under his stored 02:30 bed).
+                .let { if (it < LocalTime.NOON || it > DayPlan.LATEST_END) DayPlan.LATEST_END else it }
         val occupied = occupied(now, nowMs, sig, com, inputs) + SituationReader.occupied(situation)
         // Today's sittings, observed (study apps, a long library stay): a revision block
         // that was sat is done — the replan stops chasing it round the evening.

@@ -27,7 +27,7 @@ import kotlinx.serialization.json.Json
 object BarPlan {
     private const val TAG = "jarvis.barplan"
 
-    val KINDS = setOf("alarm", "reminder", "task", "event", "skip_classes", "fact", "note", "question")
+    val KINDS = setOf("alarm", "reminder", "task", "event", "skip_classes", "fact", "note", "question", "doing", "film")
 
     /** How long he waits on the model before the rules decide. Measured on his phone 2026-11-04: ~17 s a line, 47 s with the load; a shorter wait lost the first line after an unload to the rules. */
     const val WAIT_MS = 90_000L
@@ -54,13 +54,16 @@ object BarPlan {
             "choir practice is on fridays" to """{"actions":[{"kind":"fact","title":"Choir practice on Fridays"}]}""",
             "remind me the form closes at 5pm" to """{"actions":[{"kind":"reminder","title":"Form closes","time":"17:00"}]}""",
             "how much did I spend this week" to """{"actions":[{"kind":"question","title":"How much did I spend this week"}]}""",
+            // 2026-11-19: what he is doing now is not a task; a film he wants is not a task.
+            "playing fifa with the guys" to """{"actions":[{"kind":"doing","title":"Playing fifa"}]}""",
+            "I feel like watching something sad" to """{"actions":[{"kind":"film","title":"Watch something sad"}]}""",
         )
 
     fun system(): String =
         "You read one line Brian typed to his assistant Skye and list what he wants done. Answer with one JSON object only: " +
             "{\"actions\":[{\"kind\":one of ${KINDS.joinToString("|")},\"title\":2 to 6 words,\"time\":\"HH:MM\" 24-hour or \"\",\"day\":\"today\"," +
             "\"tomorrow\", a weekday or \"\"}]}. alarm = a wake-up alarm; reminder = ring at a time; task = something to do, no ring; " +
-            "event = something happening at a time; skip_classes = he will not attend classes; fact = how his life or a place in it works: opening hours, habits, what he does and does not do, nothing to do and nothing to ring (a time in a fact is part of the fact, not an alarm); note = anything else to keep; question = he asks. " +
+            "event = something happening at a time; skip_classes = he will not attend classes; fact = how his life or a place in it works: opening hours, habits, what he does and does not do, nothing to do and nothing to ring (a time in a fact is part of the fact, not an alarm); note = anything else to keep; question = he asks; doing = he is telling Skye what he is doing right now (gym, gaming, cooking, resting), not something to do later; film = he wants a film or series to watch now. " +
             "One action per thing he asked for. Use only times he wrote. Examples:\n" +
             EXAMPLES.joinToString("\n") { (t, a) -> "\"$t\" -> $a" }
 
@@ -124,7 +127,7 @@ object BarPlan {
             if ((kind == "alarm" || kind == "reminder") && time == null) return null
             val title = a.title.trim().take(60).ifEmpty { if (kind == "alarm") "Wake up" else return null }
             // A title from his words, not invented (an alarm is "Wake up" whatever he wrote).
-            if (kind !in setOf("alarm", "question", "skip_classes")) {
+            if (kind !in setOf("alarm", "question", "skip_classes", "doing", "film")) {
                 val tw = title.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9']+""")).filter { it.length > 2 && it !in STOP }
                 if (tw.none { w -> words.any { it.startsWith(w.take(4)) } }) return null
             }

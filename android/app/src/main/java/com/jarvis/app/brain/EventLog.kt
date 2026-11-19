@@ -125,6 +125,9 @@ object EventType {
     /** Something Skye did by herself, with the sentence she says about it ([SkyeLog], 2026-11-16). */
     const val SKYE_ACTED = "SkyeActed"
 
+    /** He told Skye what he is doing ("gym", "gaming", "cooking"), from the bar ([com.jarvis.app.ai.BarHead], 2026-11-19). */
+    const val SAID_DOING = "SaidDoing"
+
     /** He took one of her acts back: the plainest label, "that was wrong". */
     const val SKYE_UNDONE = "SkyeUndone"
 

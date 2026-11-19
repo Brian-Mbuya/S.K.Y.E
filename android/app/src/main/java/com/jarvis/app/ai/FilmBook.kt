@@ -309,12 +309,76 @@ object FilmBook {
                 return Questions.Question(VERDICT + w.imdbId, "How was ${w.title}?", "Your answer is what teaches Skye your taste.", Questions.Kind.ONE, VERDICTS.keys.toList() + DIDNT)
             }
         }
-        val slot = due(context, now) ?: return null
+        val slot = onDemand(context, now) ?: due(context, now) ?: return null
         if (titles(context).isEmpty() || MOOD + slot.id in answered && PICK + slot.id in answered) return null
         val mood = prefs(context).getString("mood:${slot.id}", null)?.let { FilmPick.Mood.of(it) }
         if (mood != null) return pickQuestion(context, slot, mood)
         if (MOOD + slot.id in answered) return null
         return Questions.Question(MOOD + slot.id, "Time to watch something. How are you?", "You've got ${hours(slot.minutes)} free. Skye picks for the mood you're in.", Questions.Kind.ONE, FilmPick.Mood.entries.map { it.said } + NOT_NOW)
+    }
+
+    // --- a film when he asks for one ---------------------------------------------------------------------------------
+
+    private const val NOW_SLOT = "now_slot"
+
+    /** He asked for a film (the bar, or [com.jarvis.app.brain.Adapt] easing the day off): a slot of its own, now. */
+    fun askNow(context: Context, now: ZonedDateTime, minutes: Int = minutesUntilBed(now), mood: FilmPick.Mood? = null): FilmSlots.Slot {
+        val slot = FilmSlots.Slot(now.toLocalDate(), now.toLocalTime().withSecond(0).withNano(0), minutes, false)
+        prefs(context).edit().putString(NOW_SLOT, json.encodeToString(Saved.serializer(), Saved(slot.date.toString(), slot.start.toString(), minutes, false))).apply()
+        if (mood != null) prefs(context).edit().putString("mood:${slot.id}", mood.said).apply()
+        return slot
+    }
+
+    /** The slot he asked for, while it is fresh (an hour and a half) and not yet answered. */
+    private fun onDemand(context: Context, now: ZonedDateTime): FilmSlots.Slot? {
+        val slot = runCatching { prefs(context).getString(NOW_SLOT, null)?.let { json.decodeFromString(Saved.serializer(), it).slot } }.getOrNull() ?: return null
+        val at = slot.date.atTime(slot.start).atZone(now.zone)
+        return slot.takeIf { now.isBefore(at.plusMinutes(ASK_AFTER_MIN)) && PICK + it.id !in Questions.answers(context).keys }
+    }
+
+    /** Minutes from [now] until a film must end for his 23:00 bed (2026-11-03 target): 45 to 180. */
+    fun minutesUntilBed(now: ZonedDateTime): Int {
+        val bed = now.toLocalDate().atTime(23, 0).atZone(now.zone)
+        val left = java.time.Duration.between(now, bed).toMinutes().toInt() - 10
+        return left.coerceIn(45, 180)
+    }
+
+    /** A mood in his words ("sad", "wreck me", "I'm happy"), or null. */
+    fun moodIn(text: String): FilmPick.Mood? {
+        val low = text.lowercase(java.util.Locale.ROOT)
+        FilmPick.Mood.entries.firstOrNull { low.contains(it.said.lowercase(java.util.Locale.ROOT)) }?.let { return it }
+        return when {
+            Regex("""\b(cry|wreck|devastat|emotional|heartbreak)""").containsMatchIn(low) -> FilmPick.Mood.WRECK_ME
+            Regex("""\b(sad|down|depress|low)\b""").containsMatchIn(low) -> FilmPick.Mood.DEPRESSED
+            Regex("""\b(lonely|alone)\b""").containsMatchIn(low) -> FilmPick.Mood.LONELY
+            Regex("""\b(happy|good mood|great)\b""").containsMatchIn(low) -> FilmPick.Mood.HAPPY
+            Regex("""\b(motivat|inspir|pumped)""").containsMatchIn(low) -> FilmPick.Mood.MOTIVATED
+            else -> null
+        }
+    }
+
+    /**
+     * "I want to watch a movie", at any hour (2026-11-19: it was saved as the task "Watch a movie"). The picks for his mood
+     * and the time he has before bed, said at once; the same picks wait on HOME to be tapped, which starts it and later asks
+     * how it was (his verdict teaches the slate).
+     */
+    fun onDemandAnswer(context: Context, now: ZonedDateTime, text: String): String {
+        val mood = moodIn(text)
+        val minutes = minutesUntilBed(now)
+        val late = now.hour >= 22 || now.hour < 5
+        if (titles(context).isEmpty()) {
+            val synced = prefs(context).getLong("ok_at", 0L)
+            return "I can't pick yet: your film list hasn't reached the phone" + (if (synced == 0L) " (the Dell has never sent it)." else ".") +
+                " It comes from the Dell, so it needs Tailscale on. I'll ask again when it lands."
+        }
+        askNow(context, now, minutes, mood)
+        val picks = picks(context, mood ?: FilmPick.Mood.OKAY, minutes).take(3)
+        if (picks.isEmpty()) return "Nothing on your list fits ${hours(minutes)} before bed. Try a shorter one tomorrow evening."
+        val head =
+            if (late) "It's late, so something short (${hours(minutes)}) before you sleep:"
+            else "You've got ${hours(minutes)} before bed. " + (mood?.let { "For ${it.said.lowercase(java.util.Locale.ROOT)}:" } ?: "Here's what I'd put on:")
+        return head + "\n" + picks.joinToString("\n") { p -> "- **${p.title.title}**" + listOfNotNull(p.title.year?.toString(), p.fits, "%.1f".format(p.title.rating)).joinToString(" · ", " · ") } +
+            "\n^ Tap one on HOME to start it. Say a mood (\"wreck me\", \"I'm down\") for different picks."
     }
 
     private fun hours(minutes: Int) = if (minutes >= 60) "${minutes / 60} h" + (if (minutes % 60 >= 10) " ${minutes % 60} min" else "") else "$minutes min"

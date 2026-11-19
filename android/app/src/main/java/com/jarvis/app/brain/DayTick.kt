@@ -206,6 +206,9 @@ object DayTick {
             val stray = SkyeRings.orphans(DayPins.rings(rows), DayPins.ringSlots(context, day), DayPins.made(context), pinnedTitles).map { it.id }.toSet()
             rows.filter { it.id in stray }.forEach { LocalReminders.remove(container, context, it) }
         }
+        // 2b. The day he is actually having (2026-11-19, [Adapt]): slots let pass at home, what he said he's doing, a short
+        // night. Once a day: the work that can wait goes to tomorrow, an evening film is offered, one line with Undo.
+        if (!inClass) runCatching { adapt(container, context, ctx, oneDay, pins) }
         // 3. A slot he let pass: asked once, with what it costs. Never in class (FollowThrough already keeps nights quiet).
         // One voice (ADR 0013): an ask is an interruption like any other, so it waits for a good moment, is said one
         // at a time and at most FollowThrough.MAX_ASKS_PER_DAY a day. Held, it is still owed while its slot is fresh.
@@ -216,6 +219,48 @@ object DayTick {
         markAsked(context, a.id)
         InterventionNotifier.show(context, intervention(a, now))
         EventLog.record(container.database, EventType.INTERVENTION_STATE, a.id, mapOf("entry" to a.entryId, "cost" to a.repercussion, "policy" to verdict.reason), outcome = "asked")
+    }
+
+    private const val ADAPTED = "skye_adapted"
+
+    /** [Adapt] read once a day; what it eases off is "not today" like his own Undo, so tomorrow's plan takes it. */
+    private suspend fun adapt(container: AppContainer, context: Context, ctx: JarvisContext, oneDay: OneDay, pins: Map<String, DayPins.Pin>) {
+        val now = ctx.now
+        val day = now.toLocalDate()
+        val prefs = context.getSharedPreferences(ADAPTED, Context.MODE_PRIVATE)
+        if (prefs.getString("day", null) == day.toString()) return
+        val nowMs = now.toInstant().toEpochMilli()
+        val open = ctx.tasks.filter { it.status == "pending" || it.status == "open" }.map { it.id }.toSet()
+        val due = CheckIns.dueTasks(context)
+        fun zoned(ms: Long) = Instant.ofEpochMilli(ms).atZone(now.zone)
+        fun study(title: String) = CourseworkBook.isCoursework(title) || Regex("""(?i)\b(revise|revision|study|read|assignment|report|cat|exam)\b""").containsMatchIn(title)
+        val entries = oneDay.plan.entries.filter { it.placed }
+        val passed =
+            pins.filter { (id, p) -> p.end < nowMs && (entries.firstOrNull { it.id == id }?.taskId ?: id).let { it in open || id.startsWith("coursework:") } }
+                .map { (id, p) -> Adapt.Slot(id, p.title ?: id, zoned(p.start), zoned(p.end), study(p.title ?: id)) }
+        val ahead = entries.filter { it.start.isAfter(now) }.map { e -> Adapt.Slot(e.id, e.title, e.start, e.end, study(e.title), due[e.title]?.let(::zoned)) }
+        val mood =
+            when (HomeWhy.today(HomeWhy.answers(context), day)?.why) {
+                HomeWhy.Reason.RESTING -> Adapt.Mood.RESTING
+                HomeWhy.Reason.GAMING -> Adapt.Mood.GAMING
+                HomeWhy.Reason.UNWELL -> Adapt.Mood.UNWELL
+                HomeWhy.Reason.STUDYING -> Adapt.Mood.STUDYING
+                HomeWhy.Reason.BUSY -> Adapt.Mood.BUSY
+                else -> Adapt.Mood.NONE
+            }
+        val filmReady = runCatching { com.jarvis.app.ai.FilmBook.titles(context).isNotEmpty() }.getOrDefault(false)
+        val r = Adapt.read(Adapt.Inputs(now, passed, ahead, ctx.place, ctx.homeSince, mood, ctx.life.veryShortNight, filmReady)) ?: return
+        prefs.edit().putString("day", day.toString()).apply()
+        r.easeOff.forEach { s ->
+            unplan(container, context, s.id, day)
+            EventLog.record(container.database, EventType.RHYTHM_ADJUST, s.id, mapOf("moved" to "tomorrow", "why" to r.because), outcome = "eased")
+        }
+        if (r.offerFilm) com.jarvis.app.ai.FilmBook.askNow(context, now, minutes = com.jarvis.app.ai.FilmBook.minutesUntilBed(now))
+        EventLog.record(
+            container.database, EventType.SKYE_ACTED, "adapt:$day",
+            mapOf("line" to r.line, "from" to SkyeLog.FROM_PLAN, "why" to r.because),
+            outcome = "acted",
+        )
     }
 
     /** The ask as a notification: the cost is the body, his three likeliest answers are the buttons. */
