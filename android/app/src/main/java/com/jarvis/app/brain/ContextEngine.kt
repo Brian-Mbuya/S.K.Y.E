@@ -801,7 +801,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             // Errands: here where it can be done, or its window closing.
             errands +
             listOfNotNull(
-                InterventionEngine.forBrief(partial),
+                // No morning brief (2026-11-21, Brian: "the weekly reports and morning briefs i never use those").
                 cls.nextClass?.let { InterventionEngine.forClass(it, sig.resolved?.place, now, classWord(it), unconfirmed = it.id !in confirmedAt && com.changes.none { c -> "class:${c.unit}:${c.date}" == it.id }) },
                 gymItem?.let { InterventionEngine.forRoutine(it, sig.resolved?.place, now, started = gymStarted, finished = gymFinished) },
                 // Revision at the library, a gym he took: when he is not there, said as a trip with its leave time.

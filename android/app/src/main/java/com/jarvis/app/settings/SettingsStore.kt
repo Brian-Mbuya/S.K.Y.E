@@ -7,7 +7,11 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-private val Context.dataStore by preferencesDataStore(name = "settings")
+private val Context.dataStore by preferencesDataStore(
+    name = "settings",
+    // A file half-written when the phone died (seen 2026-11-23: "invalid tag (zero)") starts fresh; never a crash at every open.
+    corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler { androidx.datastore.preferences.core.emptyPreferences() },
+)
 
 /** Persistent app settings: the runtime-configurable backend URL and the JWT. */
 class SettingsStore(private val context: Context) {

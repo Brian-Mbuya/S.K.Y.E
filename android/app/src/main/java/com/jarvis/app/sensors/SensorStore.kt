@@ -15,7 +15,11 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val Context.sensorStore by preferencesDataStore(name = "sensors")
+private val Context.sensorStore by preferencesDataStore(
+    name = "sensors",
+    // A file half-written when the phone died (seen 2026-11-23: "invalid tag (zero)") starts fresh; never a crash at every open.
+    corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler { androidx.datastore.preferences.core.emptyPreferences() },
+)
 
 /**
  * The signals the phone can observe (v5 phase 3, widened 2026-09-20). Each

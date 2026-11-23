@@ -166,7 +166,7 @@ object Dump {
 
         section("BACKGROUND THINKING")
         // The voice and the P4 as the phone sees them (2026-10-19).
-        out.println("  voice " + (if (com.jarvis.app.speech.Voice.enabled(c.appContext)) "on" else "off") + " · last brief " + (com.jarvis.app.speech.MorningBrief.last(c.appContext)?.let { "${it.day} ${it.state}${it.why?.let { w -> " ($w)" } ?: ""}" } ?: "none yet"))
+        out.println("  voice none · brief none (removed 2026-11-21)")
         out.println("  p4 " + (com.jarvis.app.ai.P4State.read(c.appContext)?.let { com.jarvis.app.ai.P4State.line(it) } ?: "not read yet"))
         // The phone's model: there or not, where it ran; each job with why it has or has not run (15 Oct brief).
         out.println("  model file " + (if (c.brainModel.present) "present (${c.brainModel.file.length() / 1_000_000} MB)" else "MISSING: model jobs wait, never fail") + (c.brainModel.backend?.let { " · loaded on $it from ${c.brainModel.loadedFile}" } ?: " · not loaded now"))
@@ -177,7 +177,6 @@ object Dump {
         safe(out, "student head") { com.jarvis.app.ai.StudentHead.current(c.appContext)?.manifest }.let { m ->
             out.println("  student head " + (m?.let { "${it.labels} answers + ${it.seeded} seed · seed held out ${it.seedRight}/${it.seedHeldOut} · his held out: head ${it.heldOutRight}/${it.heldOut}, model ${it.modelRight}/${it.heldOut}${if (com.jarvis.app.ai.StudentHead.mayOverride(it)) " (may override)" else ""} · " } ?: "not trained yet · ") + (com.jarvis.app.ai.StudentHead.agreement(c.appContext) ?: "no shadow reads"))
         }
-        out.println("  brief writer " + (com.jarvis.app.ai.BriefWriter.lastNote(c.appContext) ?: "not run yet"))
         safe(out, "lessons") { c.lessons.all() }?.let { ls -> out.println("  lessons from the P4 ${ls.size}" + (ls.lastOrNull()?.let { " · newest ${it.checkedAt.take(16)}: ${it.phoneKind} → ${it.kind}" } ?: "")) }
         safe(out, "heard") { c.messages.since(nowMs - 24 * 60 * 60_000L) }?.filter { it.kind != "NOISE" }?.takeLast(25)
             ?.forEach { out.println("  heard ${t(it.at)} [${it.kind}/${it.via}] dell=${it.dellOutcome} phone=${it.phoneOutcome} ${it.summary.take(110)}") }

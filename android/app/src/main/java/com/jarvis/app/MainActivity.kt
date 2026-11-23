@@ -29,10 +29,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.jarvis.app.capture.CaptureBar
 import com.jarvis.app.capture.CaptureViewModel
 import com.jarvis.app.sensors.SensorWorker
-import com.jarvis.app.ui.HomeScreen
 import com.jarvis.app.ui.SettingsSheet
 import com.jarvis.app.ui.theme.JarvisColors
 import com.jarvis.app.ui.theme.JarvisTheme
@@ -151,24 +149,8 @@ fun JarvisRoot(launcher: Boolean = false, homePress: com.jarvis.app.launcher.Hom
         )
     }
 
-    if (launcher) {
-        com.jarvis.app.launcher.LauncherHome(capture = capture, onOpenSettings = { settingsOpen = true }, homePress = homePress)
-    } else {
-        Scaffold(
-            containerColor = JarvisColors.Background,
-            // One field, fixed. Parsed on the phone as you type.
-            bottomBar = { CaptureBar(capture) },
-        ) { padding ->
-            Box(Modifier.fillMaxSize().padding(padding)) {
-                HomeScreen(
-                    onOpenSettings = { settingsOpen = true },
-                    // A message worth a deadline: one tap types it into the bar,
-                    // the parser shows what it made of it, Enter saves.
-                    onCapture = { text -> capture.onTextChange(text) },
-                )
-            }
-        }
-    }
+    // One screen, the final design, as the phone's home or as the app (2026-11-21).
+    com.jarvis.app.launcher.SkyeLauncher(capture = capture, onAllSettings = { settingsOpen = true }, homePress = homePress, launcher = launcher)
 
     if (settingsOpen) SettingsSheet(onDismiss = { settingsOpen = false })
 }

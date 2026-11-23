@@ -249,36 +249,15 @@ fun SettingsSheet(onDismiss: () -> Unit) {
             }
 
             // --- alarms ----------------------------------------------------------------
-            Group("ALARMS", (state.ringtone?.let { uri -> runCatching { RingtoneManager.getRingtone(context, Uri.parse(uri))?.getTitle(context) }.getOrNull() } ?: "the phone's alarm sound"), open = open["ALARMS"] == true, onToggle = { open["ALARMS"] = open["ALARMS"] != true }) {
+            // Alarms are the Clock app's (2026-11-21): Skye sets them there and the phone rings them; no sound of Skye's own.
+            Group("REMINDERS & QUIET", "alarms ring from your Clock app", open = open["ALARMS"] == true, onToggle = { open["ALARMS"] = open["ALARMS"] != true }) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Reminder sound", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
-                        Text(
-                            state.ringtone?.let { uri -> runCatching { RingtoneManager.getRingtone(context, Uri.parse(uri))?.getTitle(context) }.getOrNull() ?: "Chosen" }
-                                ?: "The phone's alarm sound",
-                            fontSize = 12.5.sp,
-                            color = JarvisColors.TextFaint,
-                        )
+                        Text("Alarms", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = JarvisColors.Text)
+                        Text("“Wake me at 6:30” sets it in your Clock app. Reminders are notifications you can snooze.", fontSize = 12.5.sp, lineHeight = 17.sp, color = JarvisColors.TextFaint)
                     }
-                    SmallButton("Choose", accent = false) {
-                        val intent =
-                            Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
-                                .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM or RingtoneManager.TYPE_RINGTONE)
-                                .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Reminder sound")
-                                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                                .putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
-                                .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, state.ringtone?.let { Uri.parse(it) })
-                        pickRingtone.launch(intent)
-                    }
+                    SmallButton("Clock", accent = false) { com.jarvis.app.control.PhoneApps.open(context, com.jarvis.app.control.PhoneApps.Role.CLOCK) }
                 }
-                Text(
-                    "Rings over the lock screen at ¾ volume for 10 min, then snoozes itself, three times. Hold a reminder on the screen to remove it.",
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.sp,
-                    color = JarvisColors.TextFaint,
-                )
-                AlarmChecks(app, grantList)
                 // Class mode (2026-09-25): nothing rings in class; the wrist buzzes instead.
                 var classMode by remember { mutableStateOf(com.jarvis.app.notifications.ClassMode.enabled(context)) }
                 ToggleRow(
@@ -310,14 +289,6 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 }
             }
 
-            // --- the voice (2026-10-19, Brian's pack, brief 02) -----------------------------------
-            // Stripped for now (2026-10-22): no switch to show; the briefs are a sheet on HOME.
-            if (!com.jarvis.app.speech.Voice.STRIPPED) {
-                var speaks by remember { mutableStateOf(com.jarvis.app.speech.Voice.enabled(context)) }
-                Group("VOICE", if (speaks) "on · the morning brief" else "off", open = open["VOICE"] == true, onToggle = { open["VOICE"] = open["VOICE"] != true }) {
-                    VoiceSettings(app, speaks) { speaks = it }
-                }
-            }
 
             // --- places ----------------------------------------------------------------
             Group("PLACES", "${state.places.size} Wi-Fi · ${state.spots.size} spot${if (state.spots.size == 1) "" else "s"}", open = open["PLACES"] == true, onToggle = { open["PLACES"] = open["PLACES"] != true }) {
@@ -541,25 +512,6 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 state.report?.let { report ->
                     Text(report.headline, fontSize = 13.sp, color = if (report.ok) JarvisColors.Ok else JarvisColors.Danger, modifier = Modifier.padding(top = 8.dp))
                     report.detail?.let { Text(it, fontSize = 12.sp, color = JarvisColors.TextFaint) }
-                }
-            }
-
-            // --- the week: the one just gone against its plan, and this one so far ----------
-            Group("WEEK", state.lastWeekLabel.ifBlank { "not enough yet" }, open = open["WEEK"] == true, onToggle = { open["WEEK"] = open["WEEK"] != true }) {
-                if (state.lastWeek.isEmpty() && state.thisWeek.isEmpty()) {
-                    Text("Nothing seen yet — the review fills in from the classes, gym, revision, M-Pesa and nights the phone keeps.", fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextFaint)
-                }
-                if (state.lastWeek.isNotEmpty()) {
-                    Text("LAST WEEK", fontSize = 11.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 2.dp, bottom = 2.dp))
-                    state.lastWeek.forEach { line -> Text(line, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 3.dp)) }
-                }
-                if (state.weekAhead.isNotEmpty()) {
-                    Text("THE WEEK AHEAD", fontSize = 11.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
-                    state.weekAhead.forEach { line -> Text(line, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.Text, modifier = Modifier.padding(vertical = 3.dp)) }
-                }
-                if (state.thisWeek.isNotEmpty()) {
-                    Text("THIS WEEK SO FAR", fontSize = 11.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, letterSpacing = 2.sp, color = JarvisColors.Accent, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
-                    state.thisWeek.forEach { line -> Text(line, fontSize = 13.sp, lineHeight = 19.sp, color = JarvisColors.TextMuted, modifier = Modifier.padding(vertical = 3.dp)) }
                 }
             }
 
@@ -1413,52 +1365,6 @@ private fun SmallButton(label: String, accent: Boolean, enabled: Boolean = true,
  * sideloaded app's notification access is a "restricted setting" until the
  * owner allows it from the app's own info page.
  */
-/**
- * The voice, its switch and its proof (2026-10-19, Brian's pack, brief 02): what the last morning brief did — spoken,
- * failed and why, or skipped because the voice is off — which engine and voice speak, a test line, and a preview of the
- * brief that never marks the morning as briefed.
- */
-@Composable
-private fun VoiceSettings(app: JarvisApp, speaks: Boolean, onSpeaks: (Boolean) -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var heard by remember { mutableStateOf<String?>(null) }
-    var tick by remember { mutableStateOf(0) }
-    ToggleRow(
-        "Skye speaks",
-        if (speaks) "A morning brief when you turn the wake alarm off, a status report when you hold the ring or type \"status\", and pressing alerts in your earbuds — never in class" else "Off — Skye stays silent, and the morning brief is skipped",
-        speaks,
-    ) {
-        onSpeaks(!speaks)
-        com.jarvis.app.speech.Voice.setEnabled(context, !speaks)
-        tick += 1
-    }
-    val last = remember(tick, heard) { com.jarvis.app.speech.MorningBrief.last(context) }
-    val zone = java.time.ZoneId.systemDefault()
-    val lastLine =
-        last?.let { l ->
-            val at = java.time.Instant.ofEpochMilli(l.at).atZone(zone).format(java.time.format.DateTimeFormatter.ofPattern("EEE HH:mm", java.util.Locale.ENGLISH))
-            "Last morning brief (${l.day}): ${l.state.replace('_', ' ')} at $at" + (l.why?.let { " — $it" } ?: "")
-        } ?: "No morning brief yet: it comes when you turn the wake alarm off."
-    Text(lastLine, fontSize = 13.sp, lineHeight = 18.sp, color = JarvisColors.Text, modifier = Modifier.padding(top = 6.dp))
-    Text("Engine: " + (com.jarvis.app.speech.Voice.engineLine() ?: "starts on the first line"), fontSize = 12.5.sp, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 2.dp))
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SmallButton("Test voice", accent = true) {
-            heard = "Saying a test line…"
-            com.jarvis.app.speech.Voice.say(context, "This is Skye. If you can hear this, the voice works.") { state, why -> heard = "Test line: ${state.name.lowercase()}" + (why?.let { " — $it" } ?: "") }
-        }
-        SmallButton("Preview brief", accent = false) {
-            heard = "Reading this morning's brief…"
-            scope.launch {
-                val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { com.jarvis.app.brain.Briefing.morning(app.container.context.build()) }.getOrNull() } ?: com.jarvis.app.speech.MorningBrief.FALLBACK
-                // A preview: said, never counted as this morning's brief.
-                com.jarvis.app.speech.Voice.say(context, text) { state, why -> heard = "Preview: ${state.name.lowercase()}" + (why?.let { " — $it" } ?: "") }
-            }
-        }
-    }
-    heard?.let { Text(it, fontSize = 12.5.sp, color = JarvisColors.TextFaint) }
-}
-
 /**
  * Is the alarm armed, and will it ring? (2026-10-19, Brian's pack, brief 01 B): the next alarm the phone itself holds,
  * a test alarm two minutes ahead through the same path as his own, the grants an alarm needs, and each recent alarm's

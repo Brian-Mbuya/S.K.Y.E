@@ -68,8 +68,12 @@ class ReminderReceiver : BroadcastReceiver() {
                 AlarmTrail.note(context, id, AlarmTrail.HELD_QUIET)
                 return
             }
-            AlarmService.ring(context, id, title, said, AlarmService.MODE_ALARM)
-            return
+            // Only a wake-up rings, and only when the Clock app did not hold it (2026-11-21, Brian: "strip features we can
+            // get from the phone like the alarm"): the Clock app is his alarm clock; a reminder is a notification.
+            if (title == "Wake up" || id.contains("backup:") || title.endsWith("(back-up)")) {
+                AlarmService.ring(context, id, title, said, AlarmService.MODE_ALARM)
+                return
+            }
         }
         // The Dell arms a class alarm an hour before; the phone's schedule
         // engine already says get ready / leave / late from the place and his
@@ -109,6 +113,11 @@ class ReminderReceiver : BroadcastReceiver() {
                     snoozeIntent(context, intent, id))
             }
             "deadline" -> builder.addAction(0, "Open", open)
+            // A reminder he set: a notification that can be pushed back, never a page that rings (2026-11-21).
+            "reminder" -> {
+                builder.setCategory(NotificationCompat.CATEGORY_REMINDER)
+                builder.addAction(0, "Snooze ${ReminderScheduler.SNOOZE_MINUTES} min", snoozeIntent(context, intent, id))
+            }
         }
 
         val notification = builder.build()

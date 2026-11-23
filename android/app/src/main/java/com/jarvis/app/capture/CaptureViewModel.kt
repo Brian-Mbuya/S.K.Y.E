@@ -180,18 +180,6 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             _state.value = CaptureUiState(text = typed)
             return
         }
-        // "brief", "today's brief": the day's brief at any hour (Brian, 2026-10-27).
-        if (com.jarvis.app.ai.TodayBrief.ASK.matches(text)) {
-            val said =
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        val b = com.jarvis.app.ai.TodayBrief.morning(container.appContext, container.context.build(ZonedDateTime.now(zone)))
-                        b.text + "\n— " + com.jarvis.app.ai.TodayBrief.byLine(b.by)
-                    }.getOrElse { "No brief could be made just now (${it.javaClass.simpleName})." }
-                }
-            _state.value = CaptureUiState(text = typed, asked = text, answer = said)
-            return
-        }
         // A social line — thanks, how are you, I'm tired, good night — answered at once in J.A.R.V.I.S.'s manner, from his own
         // day (2026-10-22, the JARVIS bench: "thanks" had been saved as a note, "I'm tired" as a statement).
         com.jarvis.app.ai.Manner.kind(text)?.let { k ->

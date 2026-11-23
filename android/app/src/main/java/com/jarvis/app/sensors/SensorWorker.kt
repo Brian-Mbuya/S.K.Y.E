@@ -795,33 +795,13 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val owed = result.intervention.speaks && !result.notify && com.jarvis.app.brain.Deliveries.owed(db.eventDao().about(intervention.id), intervention.status)
         val delivery =
             com.jarvis.app.brain.Deliveries.decide(result, owed) { policy.weigh(com.jarvis.app.brain.Deliveries.proposal(result.intervention, ctx.assessment)) }
-        // The morning brief is shown once, the first tick he is up (2026-10-15, Brian: "not even a morning brief"): it
-        // was a quiet card the attention policy could hold all morning. Never in class, never while he sleeps.
-        val briefDay = ctx.now.toLocalDate().toString()
-        val briefPrefs = applicationContext.getSharedPreferences("skye_brief", android.content.Context.MODE_PRIVATE)
-        val brief =
-            intervention.type == com.jarvis.app.brain.Intervention.TYPE_BRIEF && !inClass &&
-                ctx.assessment.sleep.value == com.jarvis.app.brain.SleepState.AWAKE && !briefPrefs.getBoolean(briefDay, false)
-        if (brief) briefPrefs.edit().putBoolean(briefDay, true).apply()
-        if (delivery.notify || brief) {
+        // No morning brief and no voice (2026-11-21, the final design): what earns a push is shown, quietly, and buzzes the wrist.
+        if (delivery.notify) {
             // In class the phone stays silent and the wrist carries it (2026-09-25).
             InterventionNotifier.show(applicationContext, result.intervention, quiet = inClass)
             runCatching {
                 val iv = result.intervention
                 container.wrist.onIntervention(iv.title, iv.body, buzz = iv.urgency >= com.jarvis.app.brain.Urgency.NORMAL)
-                // Said out loud (2026-10-20, Brian: "sound out the notifications otherwise what's the voice for"): what needs him,
-                // never in class or a quiet place, never at night. In his earbuds the whole alert; on the speaker its title
-                // only, so a message's words are not read out to the room.
-                val voiceOn = com.jarvis.app.speech.Voice.enabled(applicationContext)
-                val night = ctx.now.hour !in 7..21 || ctx.assessment.sleep.value != com.jarvis.app.brain.SleepState.AWAKE
-                val quiet = inClass || runCatching { com.jarvis.app.notifications.ClassMode.quietNow(applicationContext) }.getOrDefault(false)
-                if (voiceOn && !night && !quiet && iv.urgency >= com.jarvis.app.brain.Urgency.NORMAL && iv.type != com.jarvis.app.brain.Intervention.TYPE_BRIEF) {
-                    val ears = com.jarvis.app.speech.Voice.inEars(applicationContext)
-                    com.jarvis.app.speech.Voice.say(applicationContext, if (ears) com.jarvis.app.brain.Briefing.alert(iv.title, iv.body) else com.jarvis.app.brain.Briefing.alert(iv.title, ""))
-                }
-                // The morning brief, said the first time he is up, whichever alarm woke him (2026-10-20: the Clock app rang
-                // and Skye's brief never spoke). MorningBrief keeps it to once a day and records what was heard.
-                if (brief && voiceOn && !quiet) com.jarvis.app.speech.MorningBrief.deliver(applicationContext as JarvisApp)
             }
         }
         delivery.record?.let { type ->

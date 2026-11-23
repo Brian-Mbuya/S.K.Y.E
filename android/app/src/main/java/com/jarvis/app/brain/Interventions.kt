@@ -650,47 +650,6 @@ object InterventionEngine {
         )
     }
 
-    // --- the morning brief ------------------------------------------------------------------
-
-    /** The brief goes out at the stated wake, else 45 min before the first leave, else seven; never after noon. */
-    fun briefAt(ctx: JarvisContext): ZonedDateTime? {
-        val day = ctx.now.toLocalDate()
-        val first = ScheduleEngine.today(ctx.slots, ctx.now).firstOrNull()
-        val at =
-            ctx.routine.wakeTarget?.let { day.atTime(it).atZone(ctx.now.zone) }
-                ?: first?.let { ScheduleEngine.leaveAt(it.start, ctx.place, ctx.travelHistory, ctx.travelPriors).minusMinutes(45) }
-                ?: day.atTime(7, 0).atZone(ctx.now.zone)
-        return at.takeIf { it.toLocalTime() < java.time.LocalTime.of(12, 0) }
-    }
-
-    /**
-     * The day in one notification, once, when he is up: the classes with
-     * their leave times, what the routine puts around them, the budget.
-     * Nothing he did not state or commit to appears in it.
-     */
-    fun forBrief(ctx: JarvisContext): Intervention? {
-        val at = briefAt(ctx) ?: return null
-        if (ctx.now.isBefore(at) || ctx.now.toLocalTime() >= java.time.LocalTime.of(12, 0)) return null
-        val body = Guidance.brief(ctx) ?: return null
-        val day = ctx.now.toLocalDate()
-        return Intervention(
-            id = "brief:$day",
-            type = Intervention.TYPE_BRIEF,
-            eventId = day.toString(),
-            status = "MORNING",
-            level = 1,
-            urgency = Urgency.NORMAL,
-            // Said as Jarvis would (2026-10-09: "make jarvis seem like a real person"): a greeting, then the day.
-            title = "Good morning, Brian — ${day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)} ${day.dayOfMonth} ${day.month.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)}",
-            body = body,
-            startsAt = null,
-            leaveAt = null,
-            destination = null,
-            currentPlace = ctx.place,
-            actions = emptyList(),
-            outcome = null,
-        )
-    }
 
     // --- budgets --------------------------------------------------------------------------
 

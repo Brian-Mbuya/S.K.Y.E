@@ -1,0 +1,326 @@
+package com.jarvis.app.ui.skye
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.jarvis.app.control.PhoneApps
+import com.jarvis.app.ui.HomeUiState
+import com.jarvis.app.ui.NeedEntry
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** The three readings around the ring and in its centre: worked out from the state, drawn by [SkyeHome]. */
+data class HomeRing(
+    val tasks: Float,
+    val money: Float,
+    val body: Float,
+    val tasksLabel: String,
+    val moneyLabel: String,
+    val bodyLabel: String,
+    val views: List<RingView>,
+)
+
+data class RingView(val kicker: String, val big: String, val sub: String, val which: Int)
+
+fun homeRing(state: HomeUiState, money: MoneyView?): HomeRing {
+    val p = state.progress
+    val done = p?.done ?: 0
+    val total = done + (p?.open ?: 0)
+    val b = state.body
+    val sleepFrac = b.slept.takeIf { it.isNotBlank() }?.let { minutesOf(it) }?.let { it / 480f }
+    val stepsFrac = b.steps?.let { it.toFloat() / b.stepsGoal.coerceAtLeast(1) }
+    val body = listOfNotNull(sleepFrac, stepsFrac).takeIf { it.isNotEmpty() }?.let { it.sum() / it.size } ?: 0f
+    val next = state.nextUp
+    val day =
+        when {
+            state.freeLine.isNotBlank() -> RingView("YOUR DAY", state.freeLine.substringBefore(" — ").substringBefore(" · ").take(18), next?.let { "then ${it.title} ${it.whenText}" } ?: "nothing else booked", 0)
+            next != null -> RingView(if (next.live) "NOW" else "YOUR DAY", next.title.take(16), next.whenText, 0)
+            else -> RingView("YOUR DAY", "All clear", "nothing booked", 0)
+        }
+    val moneyView =
+        money?.safeToday?.let { RingView("YOUR MONEY", "KSh ${MoneyView.fmt(it)}", "safe to spend today", 1) }
+            ?: RingView("YOUR MONEY", "—", "no M-Pesa alerts yet", 1)
+    val bodyView =
+        RingView(
+            "YOUR BODY",
+            b.slept.ifBlank { b.steps?.let { MoneyView.fmt(it) } ?: "—" },
+            listOfNotNull(if (b.slept.isNotBlank()) "slept" else null, b.steps?.let { "${MoneyView.fmt(it)} steps so far" }).joinToString(" · ").ifBlank { "nothing read yet" },
+            2,
+        )
+    return HomeRing(
+        tasks = if (total == 0) 0f else done.toFloat() / total,
+        money = money?.monthFraction ?: 0f,
+        body = body.coerceIn(0f, 1f),
+        tasksLabel = if (total == 0) "clear" else "$done of $total",
+        moneyLabel = money?.safeToday?.let { "KSh ${MoneyView.fmt(it)}" } ?: "—",
+        bodyLabel = b.slept.ifBlank { b.steps?.let { MoneyView.fmt(it) } ?: "—" },
+        views = listOf(day, moneyView, bodyView),
+    )
+}
+
+/** "7h11", "7h 11m", "45 min" → minutes. */
+internal fun minutesOf(s: String): Int? {
+    Regex("""(\d+)h\s*(\d+)?""").find(s)?.let { m -> return m.groupValues[1].toInt() * 60 + (m.groupValues[2].toIntOrNull() ?: 0) }
+    Regex("""(\d+)\s*min""").find(s)?.let { return it.groupValues[1].toInt() }
+    return null
+}
+
+/**
+ * HOME (canvas "Home"): the time, the ring of his day (tasks, money, body), one thing that needs him, the Tell Skye bar
+ * and the five apps he uses most often. Never scrolls.
+ */
+@Composable
+fun SkyeHome(
+    state: HomeUiState,
+    money: MoneyView?,
+    entries: List<NeedEntry>,
+    learningDay: Int?,
+    now: ZonedDateTime,
+    onSettings: () -> Unit,
+    onTell: () -> Unit,
+    onBody: () -> Unit,
+    onTasks: () -> Unit,
+    onMoney: () -> Unit,
+    onHide: (NeedEntry) -> Unit,
+    insets: PageInsets,
+) {
+    val t = T
+    val ring = remember(state, money) { homeRing(state, money) }
+    var view by remember { mutableIntStateOf(0) }
+    PageColumn(insets, gap = 14.dp) {
+        // the time, the date and the sky
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(now.format(DateTimeFormatter.ofPattern("HH:mm")), style = words(46f, t.text, FontWeight.SemiBold).copy(letterSpacing = androidx.compose.ui.unit.TextUnit(0.02f, androidx.compose.ui.unit.TextUnitType.Em)), maxLines = 1)
+                Text(dateLine(state, now), style = mono(12f, t.sub, 0.08f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            IconBox(SkyeIcons.Sliders, "Settings", onSettings)
+        }
+        // the ring
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+            val w = maxWidth
+            val k = (w.value / 310f)
+            val h = (252f * k).dp
+            Box(Modifier.fillMaxWidth().height(h)) {
+                Ring(ring, learningDay, Modifier.fillMaxSize())
+                if (learningDay == null) {
+                    Callout("BODY", ring.bodyLabel, t.k3, Alignment.Start, onBody, "Body: ${ring.bodyLabel}. Open Body", Modifier.offset(0.dp, (6 * k).dp).width((84 * k).dp))
+                    Callout("TASKS", ring.tasksLabel, t.k1, Alignment.End, onTasks, "Tasks: ${ring.tasksLabel} done. Open Tasks", Modifier.align(Alignment.TopEnd).offset(0.dp, (6 * k).dp).width((84 * k).dp))
+                    Row(
+                        Modifier.align(Alignment.BottomCenter).heightIn(min = 30.dp).clip(cut(4.dp)).clickable(role = Role.Button, onClick = onMoney).semantics { contentDescription = "Money: ${ring.moneyLabel} safe today. Open Money" }.padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("MONEY", style = mono(10f, t.k2, 0.12f))
+                        Text(ring.moneyLabel, style = words(16f, t.text, FontWeight.SemiBold))
+                    }
+                }
+                // the centre: tap for the next reading
+                val v = if (learningDay != null) RingView("SKYE IS LEARNING", "Day $learningDay", "of your first week", 3) else ring.views[view % ring.views.size]
+                Column(
+                    Modifier.align(Alignment.TopCenter).offset(0.dp, (48 * k).dp).size((140 * k).dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        .clickable(role = Role.Button) { view = (view + 1) % ring.views.size }
+                        .semantics { contentDescription = "${v.kicker.lowercase()}: ${v.big}, ${v.sub}. Tap for the next one." },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    val kick = when (v.which) { 0 -> t.k1; 1 -> t.k2; 2 -> t.k3; else -> t.skyeText }
+                    Text(v.kicker, style = mono(10f, kick, 0.16f), maxLines = 1)
+                    Text(v.big, style = words(22f, t.text, FontWeight.SemiBold, 1.1f), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp))
+                    Text(v.sub, style = words(12f, t.sub, lineHeight = 1.3f), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = (118 * k).dp))
+                    if (learningDay == null) {
+                        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            ring.views.indices.forEach { i ->
+                                val c = when (i) { 0 -> t.c1; 1 -> t.c2; else -> t.c3 }
+                                Box(Modifier.width(if (i == view % ring.views.size) 14.dp else 5.dp).height(3.dp).background(if (i == view % ring.views.size) c else t.dotOff))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (learningDay != null) LearningCard(learningDay)
+        // one thing that needs him
+        val top = entries.firstOrNull()
+        if (top != null) NeedsCard(top, index = 1, of = entries.size, onHide = { onHide(top) })
+        else if (learningDay == null) CalmLine(state)
+        Spacer(Modifier.weight(1f))
+        TellBar(onTell)
+        Dock()
+    }
+}
+
+private fun dateLine(state: HomeUiState, now: ZonedDateTime): String {
+    val d = now.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)).uppercase()
+    val sky = listOf(state.body.temp, state.body.skyKind.ifBlank { state.body.sky.substringBefore(" · ") }.uppercase().take(10)).filter { it.isNotBlank() }.joinToString(" ")
+    return listOf(d, sky).filter { it.isNotBlank() }.joinToString(" · ")
+}
+
+@Composable
+private fun Callout(kicker: String, value: String, color: androidx.compose.ui.graphics.Color, align: Alignment.Horizontal, onClick: () -> Unit, label: String, modifier: Modifier) {
+    Column(
+        modifier.heightIn(min = 46.dp).clip(cut(4.dp)).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+        horizontalAlignment = align,
+        verticalArrangement = Arrangement.Bottom,
+    ) {
+        Text(kicker, style = mono(10f, color, 0.12f), maxLines = 1)
+        Text(value, style = words(16f, T.text, FontWeight.SemiBold, 1.2f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The canvas's ring on its 310 × 252 grid: ticks, the dashed inner circle, three arcs and their leader lines. */
+@Composable
+private fun Ring(r: HomeRing, learningDay: Int?, modifier: Modifier) {
+    val t = T
+    Canvas(modifier) {
+        val k = size.width / 310f
+        val c = Offset(155f * k, 118f * k)
+        drawCircle(t.tick, 96f * k, c, style = Stroke(4f * k, pathEffect = PathEffect.dashPathEffect(floatArrayOf(1f * k, 9.05f * k))))
+        drawCircle(t.tick, 66f * k, c, style = Stroke(1f * k, pathEffect = PathEffect.dashPathEffect(floatArrayOf(2f * k, 5f * k))))
+        val rr = 82f * k
+        val tl = Offset(c.x - rr, c.y - rr)
+        val sz = Size(rr * 2, rr * 2)
+        val seg = 112f // each arc: 160.3 / (2π·82) of the circle
+        val starts = listOf(-86f, 34f, 154f)
+        starts.forEach { s -> drawArc(t.track, s, seg, false, tl, sz, style = Stroke(4f * k)) }
+        if (learningDay == null) {
+            val fr = listOf(r.tasks, r.money, r.body)
+            val cs = listOf(t.c1, t.c2, t.c3)
+            starts.forEachIndexed { i, s -> if (fr[i] > 0.005f) drawArc(cs[i], s, seg * fr[i].coerceIn(0.03f, 1f), false, tl, sz, style = Stroke(4f * k)) }
+            // leader lines to the callouts
+            fun line(a: Offset, b: Offset, col: androidx.compose.ui.graphics.Color) = drawLine(col.copy(alpha = 0.7f), a, b, 1f * k)
+            line(Offset(226f * k, 77f * k), Offset(248f * k, 55f * k), t.c1); line(Offset(248f * k, 55f * k), Offset(306f * k, 55f * k), t.c1)
+            line(Offset(84f * k, 77f * k), Offset(62f * k, 55f * k), t.c3); line(Offset(62f * k, 55f * k), Offset(4f * k, 55f * k), t.c3)
+            line(Offset(155f * k, 200f * k), Offset(155f * k, 222f * k), t.c2)
+            drawRect(t.c1, Offset(223f * k, 74f * k), Size(6f * k, 6f * k))
+            drawRect(t.c3, Offset(81f * k, 74f * k), Size(6f * k, 6f * k))
+            drawRect(t.c2, Offset(152f * k, 197f * k), Size(6f * k, 6f * k))
+        } else {
+            val ro = 89f * k
+            rotate(0f, c) { drawArc(t.skye, -90f, 360f * (learningDay / 7f), false, Offset(c.x - ro, c.y - ro), Size(ro * 2, ro * 2), style = Stroke(2f * k)) }
+        }
+    }
+}
+
+@Composable
+private fun LearningCard(day: Int) {
+    Panel {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Diamond()
+                Kicker("SKYE · LEARNING", T.skyeText)
+            }
+            Text("Watching quietly for ${7 - day} more day${if (7 - day == 1) "" else "s"}", style = words(16f, T.text, FontWeight.SemiBold))
+            Text("Clashes, deadlines and money are already on. Suggestions start once Skye knows your usual week.", style = words(14f, T.sub, lineHeight = 1.45f))
+        }
+    }
+}
+
+@Composable
+private fun CalmLine(state: HomeUiState) {
+    val next = state.nextUp
+    val words =
+        buildString {
+            append("Nothing needs you.")
+            if (state.freeLine.isNotBlank()) append(" ").append(state.freeLine.trimEnd('.')).append(".")
+            if (next != null) append(" ").append(next.title).append(" ").append(next.whenText).append(next.meta.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()).append(".")
+        }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Diamond(T.skye, 7.dp, Modifier.padding(top = 7.dp))
+        Text(words, style = words(15f, T.text, lineHeight = 1.45f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The bar that opens Tell Skye. */
+@Composable
+fun TellBar(onTell: () -> Unit) {
+    Panel(Modifier.fillMaxWidth(), onClick = onTell) {
+        Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 14.dp, end = 4.dp).semantics { contentDescription = "Tell Skye about a change in your plans" }, verticalAlignment = Alignment.CenterVertically) {
+            Text("Tell Skye about a change…", style = words(15f, T.sub), modifier = Modifier.weight(1f), maxLines = 1)
+            Box(Modifier.size(40.dp).clip(cut(8.dp)).background(T.skye), contentAlignment = Alignment.Center) {
+                Image(SkyeIcons.Arrow, null, Modifier.size(18.dp), colorFilter = ColorFilter.tint(T.onSkye))
+            }
+        }
+    }
+}
+
+/** The five apps of the canvas's dock, each the phone's own default for that job. */
+@Composable
+private fun Dock() {
+    val context = LocalContext.current
+    val apps = listOf(
+        Triple("Phone", SkyeIcons.Phone, PhoneApps.Role.PHONE),
+        Triple("Messages", SkyeIcons.Messages, PhoneApps.Role.MESSAGES),
+        Triple("Camera", SkyeIcons.Camera, PhoneApps.Role.CAMERA),
+        Triple("Browser", SkyeIcons.Browser, PhoneApps.Role.BROWSER),
+        Triple("Files", SkyeIcons.Files, PhoneApps.Role.FILES),
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        apps.forEach { (name, icon, role) ->
+            Column(
+                Modifier.width(56.dp).clip(cut(6.dp)).clickable(role = Role.Button) { PhoneApps.open(context, role) }.semantics { contentDescription = name },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box(Modifier.size(48.dp).clip(cut(9.dp)).background(T.iconBg), contentAlignment = Alignment.Center) {
+                    Image(icon, null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(T.iconFg))
+                }
+                Text(name, style = words(11f, T.sub), maxLines = 1)
+            }
+        }
+    }
+}
+
+/** Where a page's content may sit: clear of the frame, the status bar and the gesture bar. */
+data class PageInsets(val top: Dp, val bottom: Dp, val side: Dp)
+
+@Composable
+fun PageColumn(insets: PageInsets, gap: Dp, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(start = insets.side, end = insets.side, top = insets.top, bottom = insets.bottom),
+        verticalArrangement = Arrangement.spacedBy(gap),
+        content = content,
+    )
+}
