@@ -29,6 +29,8 @@ data class MoneyView(
     val groups: List<DayGroup>,
     val known: Boolean,
     val explain: String,
+    /** When the balance was last read; "" when it is from the last day. */
+    val balanceAsOf: String = "",
 ) {
     data class Coming(val what: String, val note: String, val amount: String)
 
@@ -64,7 +66,10 @@ data class MoneyView(
             val left = days - today.dayOfMonth + 1
             // Today's budget, less what today already took; never more than what he has, spread over the days left.
             val byBudget = (budgets.dailyKes - spentToday).toInt()
-            val byBalance = effective?.let { (it / left).toInt() }
+            // A balance from more than a day ago is old news (M-Pesa alerts missed): it no longer drives today.
+            val stale = position.balanceAt?.let { now.toInstant().toEpochMilli() - it > 24 * 3_600_000L } ?: false
+            val asOf = position.balanceAt?.takeIf { stale }?.let { "as of " + Instant.ofEpochMilli(it).atZone(zone).format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)) }.orEmpty()
+            val byBalance = effective?.takeIf { !stale }?.let { (it / left).toInt() }
             val safe = if (rows.isEmpty()) null else listOfNotNull(byBudget, byBalance).minOrNull()?.coerceAtLeast(0)
             val coming = buildList {
                 if (position.fulizaOutstandingKes > 0.5) add(Coming("Fuliza repay", position.fulizaDue?.let { "· due $it" } ?: "· when money comes in", fmt(position.fulizaOutstandingKes.toInt())))
@@ -95,7 +100,8 @@ data class MoneyView(
                     if (effective != null) append("What you have after Fuliza (${fmt(effective.toInt())}) spread over the $left days left is ${fmt(effective.toInt() / left)} a day. ")
                     append("Safe to spend is the smaller. Read from M-Pesa alerts on this phone.")
                 }
-            return MoneyView(safe, position.balanceKes?.toInt(), position.fulizaOutstandingKes.toInt(), monthSpent, monthBudget, daily, today.dayOfMonth, days, coming, groups, rows.isNotEmpty(), explain)
+            val said = if (stale) explain + " No M-Pesa alert has been read since the balance was; the next one corrects it." else explain
+            return MoneyView(safe, position.balanceKes?.toInt(), position.fulizaOutstandingKes.toInt(), monthSpent, monthBudget, daily, today.dayOfMonth, days, coming, groups, rows.isNotEmpty(), said, asOf)
         }
 
         /** Who or what, as he would say it: the till's name, the person, "Airtime". */

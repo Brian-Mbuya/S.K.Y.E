@@ -98,7 +98,7 @@ fun SkyeMoney(
                         Hairline(Modifier.padding(top = 6.dp))
                         Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("M-Pesa balance", style = words(12f, t.sub))
+                                Text("M-Pesa balance" + money.balanceAsOf.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(), style = words(12f, if (money.balanceAsOf.isNotBlank()) t.warn else t.sub))
                                 Text(money.balance?.let { MoneyView.fmt(it) } ?: "—", style = mono(16f, t.text))
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -117,7 +117,7 @@ fun SkyeMoney(
                         Canvas(Modifier.fillMaxSize()) {
                             val y = 4.dp.toPx()
                             drawRect(t.off, Offset(0f, y), Size(size.width, 8.dp.toPx()))
-                            drawRect(t.c1, Offset(0f, y), Size(size.width * money.monthFraction, 8.dp.toPx()))
+                            drawRect(if (money.monthSpent > money.monthBudget) t.warn else t.c1, Offset(0f, y), Size(size.width * money.monthFraction, 8.dp.toPx()))
                             drawRect(t.text, Offset(size.width * money.todayFraction - 1f, 0f), Size(2.dp.toPx(), size.height))
                         }
                     }
@@ -147,7 +147,7 @@ fun SkyeMoney(
                         }
                     }
                 }
-                state.moneyInsight?.tips?.firstOrNull()?.let { tip ->
+                state.moneyInsight?.tips?.firstOrNull()?.takeIf { state.recs?.tabs?.get(RecScope.MONEY).isNullOrEmpty() }?.let { tip ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Diamond(t.skye, 7.dp, Modifier.padding(top = 7.dp))
                         Text(tip, style = words(14f, t.text, lineHeight = 1.45f))

@@ -250,7 +250,9 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
         var query by remember { mutableStateOf("") }
         val search = remember { FocusRequester() }
 
-        var overlay by remember { mutableStateOf(Overlay.NONE) }
+        var overlay by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Overlay.NONE) }
+        var dockKeys by remember { mutableStateOf(AppCatalog.dock(context)) }
+        val dockApps = remember(apps, dockKeys, hiddenApps) { AppCatalog.dockApps(apps, dockKeys, hiddenApps) }
         val pager = rememberPagerState(initialPage = HOME) { 4 }
         LaunchedEffect(homePress) {
             if (homePress.count == 0) return@LaunchedEffect
@@ -292,13 +294,14 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                     onDragStarted = { pull = 0f },
                     onDragStopped = { v ->
                         val far = with(density) { 60.dp.toPx() }
-                        if (pull < -far || v < -1400f) openDrawer()
-                        else if ((pull > far || v > 1400f) && pager.currentPage == HOME) HomeSystem.expandShade(context)
+                        if (pull < -far) openDrawer()
+                        else if (pull > far * 1.5f && pager.currentPage == HOME) HomeSystem.expandShade(context)
                         pull = 0f
                     },
                 )
-            HorizontalPager(pager, Modifier.fillMaxSize().then(swipe), beyondViewportPageCount = 1) { p ->
-                Box(Modifier.fillMaxSize()) {
+            HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { p ->
+                // HOME and BODY never scroll, so a vertical swipe there is a gesture; TASKS and MONEY keep it for their lists.
+                Box(Modifier.fillMaxSize().then(if (p == HOME || p == BODY) swipe else Modifier)) {
                     when (p) {
                         BODY -> SkyeBody(home, insets, onConnect = { connectHealth() }, onGymMark = { i, d -> homeVm.gymMark(i, d) }, onCoachAlarm = { homeVm.setCoachAlarm() })
                         HOME ->
@@ -311,6 +314,16 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                                 onMoney = { go(MONEY) },
                                 onHide = { e -> hidden = hidden + e.item.id },
                                 insets = insets,
+                                dock =
+                                    com.jarvis.app.ui.skye.DockActions(
+                                        apps = dockApps,
+                                        open = { a -> AppCatalog.launch(context, a, null, view) },
+                                        unpin = { a ->
+                                            dockKeys = dockApps.map { it.key } - a.key
+                                            AppCatalog.setDock(context, dockKeys)
+                                        },
+                                        info = { a -> AppCatalog.details(context, a) },
+                                    ),
                             )
                         TASKS ->
                             SkyeTasks(
@@ -338,11 +351,12 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                     }
                 }
             }
-            // The chevron at the bottom of the frame opens the apps too.
+            // The side names and the chevron at the bottom are doors, above the pages.
+            if (overlay == Overlay.NONE) com.jarvis.app.ui.skye.SkyeDoors(NAMES.getOrNull(page - 1), NAMES.getOrNull(page + 1), { go(page - 1) }, { go(page + 1) })
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = nav).fillMaxWidth(0.3f).height(36.dp).clickable { openDrawer() })
 
             AnimatedVisibility(overlay == Overlay.DRAWER, enter = fadeIn() + slideInVertically { it / 6 }, exit = fadeOut() + slideOutVertically { it / 6 }) {
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().blockTouches()) {
                     SkyeFrame()
                     val close = { overlay = Overlay.NONE; keyboard?.hide(); query = "" }
                     Box(
@@ -360,6 +374,10 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                                 info = { a -> AppCatalog.details(context, a) },
                                 uninstall = { a -> AppCatalog.uninstall(context, a) },
                                 hide = { a -> hiddenApps = hiddenApps + a.key; AppCatalog.setHidden(context, hiddenApps) },
+                                pin = { a ->
+                                    dockKeys = (dockApps.map { it.key } - a.key + a.key).takeLast(AppCatalog.DOCK_SIZE)
+                                    AppCatalog.setDock(context, dockKeys)
+                                },
                             ),
                             onClose = close,
                             onTell = { text -> capture.onTextChange(text); overlay = Overlay.TELL },
@@ -370,13 +388,13 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                 }
             }
             AnimatedVisibility(overlay == Overlay.TELL, enter = fadeIn() + slideInVertically { it / 8 }, exit = fadeOut()) {
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().blockTouches()) {
                     SkyeFrame()
                     SkyeTell(home, capture, onClose = { overlay = Overlay.NONE; keyboard?.hide(); capture.onTextChange("") }, insets = insets.copy(bottom = maxOf(insets.bottom, WindowInsets.ime.asPaddingValues().calculateBottomPadding() + 12.dp)))
                 }
             }
             AnimatedVisibility(overlay == Overlay.SETTINGS, enter = fadeIn(), exit = fadeOut()) {
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().blockTouches()) {
                     SkyeFrame()
                     SkyeSettings(
                         insets,
@@ -389,7 +407,7 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                 }
             }
             if (!SkyePrefs.welcomed) {
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().blockTouches()) {
                     SkyeFrame()
                     SkyeWelcome(
                         insets,
@@ -405,7 +423,7 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                         },
                         onHomeApp = { if (!launcher) HomeSystem.chooseHomeApp(context) },
                         onWidget = { pinWidget(context) },
-                        onDone = { SkyePrefs.setWelcomed(context) },
+                        onDone = { SkyePrefs.setWelcomed(context); go(HOME) },
                     )
                 }
             }
@@ -469,3 +487,8 @@ private fun WatchPackages(onChange: () -> Unit) {
         onDispose { runCatching { launcher?.unregisterCallback(callback) } }
     }
 }
+
+/** What is over the pages takes every touch: nothing reaches the page under it. */
+@Composable
+private fun Modifier.blockTouches(): Modifier =
+    this.clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}

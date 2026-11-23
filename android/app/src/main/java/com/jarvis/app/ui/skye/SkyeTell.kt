@@ -189,7 +189,7 @@ private fun willSay(p: TellLine): String {
     return when (p.kind) {
         "ALARM" -> "Set an alarm in your Clock app · $d"
         "ALARMS" -> "Open your Clock app's alarms"
-        "REMINDER" -> "Remind you · $d"
+        "REMINDER" -> if (d.contains("“Wake up”")) "Set an alarm in your Clock app · " + d.substringBefore(" · “Wake up”") else "Remind you · $d"
         "TASK" -> "Add a task · $d"
         "DEADLINE" -> "Add a deadline · $d"
         "EVENT" -> "Add to your calendar · $d"

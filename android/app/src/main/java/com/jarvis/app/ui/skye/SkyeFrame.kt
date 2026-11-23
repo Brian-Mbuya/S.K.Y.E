@@ -139,3 +139,18 @@ private fun DrawScope.dots(color: androidx.compose.ui.graphics.Color, at: Offset
         }
     }
 }
+
+/** The frame's side names as doors (a tap is the swipe), drawn above the pages so the pages cannot take the tap. */
+@Composable
+fun SkyeDoors(left: String?, right: String?, onLeft: () -> Unit, onRight: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val w = maxWidth
+        val h = maxHeight
+        if (left != null) {
+            Box(Modifier.offset(0.dp, h * (356f / 844f)).size(w * (36f / 390f), h * (132f / 844f)).clickable(role = Role.Button, onClick = onLeft).semantics { contentDescription = "Go to ${left.lowercase()}" })
+        }
+        if (right != null) {
+            Box(Modifier.offset(w - w * (36f / 390f), h * (356f / 844f)).size(w * (36f / 390f), h * (132f / 844f)).clickable(role = Role.Button, onClick = onRight).semantics { contentDescription = "Go to ${right.lowercase()}" })
+        }
+    }
+}

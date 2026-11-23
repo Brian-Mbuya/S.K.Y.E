@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -76,7 +77,7 @@ fun homeRing(state: HomeUiState, money: MoneyView?): HomeRing {
     val day =
         when {
             state.freeLine.isNotBlank() -> RingView("YOUR DAY", state.freeLine.substringBefore(" — ").substringBefore(" · ").take(18), next?.let { "then ${it.title} ${it.whenText}" } ?: "nothing else booked", 0)
-            next != null -> RingView(if (next.live) "NOW" else "YOUR DAY", next.title.take(16), next.whenText, 0)
+            next != null -> next.title.trim('“', '”', '"').let { title -> RingView(if (next.live) "NOW" else "YOUR DAY", title.substringBefore(" — ").take(16), listOf(title.substringAfter(" — ", ""), next.whenText).filter { it.isNotBlank() }.joinToString(" · "), 0) }
             else -> RingView("YOUR DAY", "All clear", "nothing booked", 0)
         }
     val moneyView =
@@ -125,6 +126,7 @@ fun SkyeHome(
     onMoney: () -> Unit,
     onHide: (NeedEntry) -> Unit,
     insets: PageInsets,
+    dock: DockActions,
 ) {
     val t = T
     val ring = remember(state, money) { homeRing(state, money) }
@@ -168,7 +170,7 @@ fun SkyeHome(
                 ) {
                     val kick = when (v.which) { 0 -> t.k1; 1 -> t.k2; 2 -> t.k3; else -> t.skyeText }
                     Text(v.kicker, style = mono(10f, kick, 0.16f), maxLines = 1)
-                    Text(v.big, style = words(22f, t.text, FontWeight.SemiBold, 1.1f), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp))
+                    Text(v.big, style = words(if (v.big.length <= 11) 22f else if (v.big.length <= 15) 18f else 15f, t.text, FontWeight.SemiBold, 1.1f), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp))
                     Text(v.sub, style = words(12f, t.sub, lineHeight = 1.3f), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = (118 * k).dp))
                     if (learningDay == null) {
                         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -188,13 +190,16 @@ fun SkyeHome(
         else if (learningDay == null) CalmLine(state)
         Spacer(Modifier.weight(1f))
         TellBar(onTell)
-        Dock()
+        Dock(dock)
     }
 }
 
 private fun dateLine(state: HomeUiState, now: ZonedDateTime): String {
     val d = now.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)).uppercase()
-    val sky = listOf(state.body.temp, state.body.skyKind.ifBlank { state.body.sky.substringBefore(" · ") }.uppercase().take(10)).filter { it.isNotBlank() }.joinToString(" ")
+    val kind = state.body.skyKind.ifBlank { state.body.sky.substringBefore(" · ") }.uppercase().take(10)
+    // A clear sky after dark is "CLEAR", not "SUN".
+    val night = now.hour >= 19 || now.hour < 6
+    val sky = listOf(state.body.temp, if (night && kind.startsWith("SUN")) "CLEAR" else kind).filter { it.isNotBlank() }.joinToString(" ")
     return listOf(d, sky).filter { it.isNotBlank() }.joinToString(" · ")
 }
 
@@ -265,7 +270,7 @@ private fun CalmLine(state: HomeUiState) {
         buildString {
             append("Nothing needs you.")
             if (state.freeLine.isNotBlank()) append(" ").append(state.freeLine.trimEnd('.')).append(".")
-            if (next != null) append(" ").append(next.title).append(" ").append(next.whenText).append(next.meta.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()).append(".")
+            if (next != null) append(" Next: ").append(next.title.trim('“', '”', '"').take(40)).append(" · ").append(next.whenText).append(".")
         }
     Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Diamond(T.skye, 7.dp, Modifier.padding(top = 7.dp))
@@ -286,32 +291,64 @@ fun TellBar(onTell: () -> Unit) {
     }
 }
 
-/** The five apps of the canvas's dock, each the phone's own default for that job. */
+/**
+ * The dock: his real apps with their own icons (2026-11-23, Brian: "make the bottom drawer of the home screen have real
+ * apps not just images"). The five he pinned, else the five he uses most; a hold takes one off or shows its info. Until
+ * the phone's apps are read, the phone's own Phone, Messages, Camera, Browser and Files stand in.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun Dock() {
+private fun Dock(dock: DockActions) {
     val context = LocalContext.current
-    val apps = listOf(
-        Triple("Phone", SkyeIcons.Phone, PhoneApps.Role.PHONE),
-        Triple("Messages", SkyeIcons.Messages, PhoneApps.Role.MESSAGES),
-        Triple("Camera", SkyeIcons.Camera, PhoneApps.Role.CAMERA),
-        Triple("Browser", SkyeIcons.Browser, PhoneApps.Role.BROWSER),
-        Triple("Files", SkyeIcons.Files, PhoneApps.Role.FILES),
-    )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        apps.forEach { (name, icon, role) ->
-            Column(
-                Modifier.width(56.dp).clip(cut(6.dp)).clickable(role = Role.Button) { PhoneApps.open(context, role) }.semantics { contentDescription = name },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Box(Modifier.size(48.dp).clip(cut(9.dp)).background(T.iconBg), contentAlignment = Alignment.Center) {
-                    Image(icon, null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(T.iconFg))
-                }
-                Text(name, style = words(11f, T.sub), maxLines = 1)
+        if (dock.apps.isEmpty()) {
+            listOf(
+                Triple("Phone", SkyeIcons.Phone, PhoneApps.Role.PHONE),
+                Triple("Messages", SkyeIcons.Messages, PhoneApps.Role.MESSAGES),
+                Triple("Camera", SkyeIcons.Camera, PhoneApps.Role.CAMERA),
+                Triple("Browser", SkyeIcons.Browser, PhoneApps.Role.BROWSER),
+                Triple("Files", SkyeIcons.Files, PhoneApps.Role.FILES),
+            ).forEach { (name, icon, role) ->
+                DockCell(name, { PhoneApps.open(context, role) }, null) { Image(icon, null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(T.iconFg)) }
             }
+        } else {
+            dock.apps.take(5).forEach { a ->
+                var menu by remember(a.key) { mutableStateOf(false) }
+                Box {
+                    DockCell(a.label, { dock.open(a) }, { menu = true }) {
+                        if (a.icon != null) Image(a.icon, null, Modifier.size(38.dp)) else Text(a.label.take(1), style = words(18f, T.iconFg, FontWeight.SemiBold))
+                    }
+                    androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
+                        androidx.compose.material3.DropdownMenuItem({ Text("Remove from Home") }, { menu = false; dock.unpin(a) })
+                        androidx.compose.material3.DropdownMenuItem({ Text("App info") }, { menu = false; dock.info(a) })
+                    }
+                }
+            }
+            repeat(5 - dock.apps.take(5).size) { Box(Modifier.width(56.dp)) }
         }
     }
 }
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun DockCell(name: String, onClick: () -> Unit, onLong: (() -> Unit)?, icon: @Composable () -> Unit) {
+    Column(
+        Modifier.width(60.dp).clip(cut(6.dp)).combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLong).semantics { contentDescription = name },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(Modifier.size(52.dp).clip(cut(9.dp)).background(T.iconBg), contentAlignment = Alignment.Center) { icon() }
+        Text(name, style = words(11f, T.sub), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The dock's apps and what a tap or hold on one does. */
+class DockActions(
+    val apps: List<com.jarvis.app.launcher.AppEntry>,
+    val open: (com.jarvis.app.launcher.AppEntry) -> Unit,
+    val unpin: (com.jarvis.app.launcher.AppEntry) -> Unit,
+    val info: (com.jarvis.app.launcher.AppEntry) -> Unit,
+)
 
 /** Where a page's content may sit: clear of the frame, the status bar and the gesture bar. */
 data class PageInsets(val top: Dp, val bottom: Dp, val side: Dp)

@@ -185,7 +185,7 @@ fun ToggleRow(label: String, sub: String, on: Boolean, onToggle: () -> Unit, las
 @Composable
 fun Switch(on: Boolean) {
     Box(Modifier.width(44.dp).height(24.dp).clip(cut(5.dp)).background(if (on) T.accent else T.off).padding(3.dp), contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart) {
-        Box(Modifier.size(18.dp).clip(cut(4.dp)).background(if (on) T.onAccent else T.sub))
+        Box(Modifier.size(18.dp).clip(cut(4.dp)).background(if (on) androidx.compose.ui.graphics.Color.White else T.sub))
     }
 }
 

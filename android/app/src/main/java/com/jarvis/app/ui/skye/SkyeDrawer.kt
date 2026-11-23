@@ -54,6 +54,7 @@ class DrawerActions(
     val info: (AppEntry) -> Unit,
     val uninstall: (AppEntry) -> Unit,
     val hide: (AppEntry) -> Unit,
+    val pin: (AppEntry) -> Unit = {},
 )
 
 /**
@@ -164,6 +165,7 @@ private fun AppCell(a: AppEntry, actions: DrawerActions, modifier: Modifier) {
             Text(a.label, style = words(12f, t.text), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 2.dp))
         }
         DropdownMenu(menu, { menu = false }) {
+            DropdownMenuItem({ Text("Add to Home") }, { menu = false; actions.pin(a) })
             DropdownMenuItem({ Text("App info") }, { menu = false; actions.info(a) })
             DropdownMenuItem({ Text("Hide from apps") }, { menu = false; actions.hide(a) })
             if (!a.system) DropdownMenuItem({ Text("Uninstall") }, { menu = false; actions.uninstall(a) })

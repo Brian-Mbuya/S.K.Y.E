@@ -68,7 +68,7 @@ fun SkyeTasks(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("TASKS", style = words(28f, t.text, FontWeight.SemiBold).copy(letterSpacing = androidx.compose.ui.unit.TextUnit(0.04f, androidx.compose.ui.unit.TextUnitType.Em)))
-                Text(now.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)).uppercase() + " · ${rows.size} TODAY", style = mono(12f, t.sub, 0.06f), maxLines = 1)
+                Text(now.format(DateTimeFormatter.ofPattern("EEE d", Locale.ENGLISH)).uppercase() + " · ${rows.size} TODAY", style = mono(12f, t.sub, 0.06f), maxLines = 1)
             }
             Segmented(listOf("Today", "Week"), view, { view = it }, Modifier.width(140.dp))
         }
@@ -246,9 +246,9 @@ private fun PlanCard(state: HomeUiState, onAct: (Recommendation, InterventionAct
             Column(Modifier.padding(start = 14.dp, top = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Kicker("SKYE PLAN · ${rec.certainty.name}", t.skyeText)
                 Text(rec.title, style = words(16f, t.text, FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(rec.why, style = words(14f, t.sub, lineHeight = 1.4f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(rec.why, style = words(14f, t.sub, lineHeight = 1.4f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rec.actions.lastOrNull()?.let { a -> SkyeButton(a.label, { onAct(rec, a) }, height = 42.dp) }
+                    rec.actions.lastOrNull { it != InterventionAction.DISMISS && it.name != "IGNORE" }?.let { a -> SkyeButton(a.label, { onAct(rec, a) }, height = 42.dp) }
                     QuietButton("Not now", { onHide(rec, false) })
                 }
             }

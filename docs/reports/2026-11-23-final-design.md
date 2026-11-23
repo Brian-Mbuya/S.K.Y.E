@@ -64,3 +64,13 @@ that the release unit-test variant does not get as assets; they do not touch any
 is gone were deleted: the old screen renders (`ScreensTest`, `LauncherScreensTest`, `RedesignScreensTest`), the brief and
 voice tests (`BriefCheckTest`, `WeeklyBriefTest`, `SayFormTest`, the "brief" bar line), `CommandMenuTest`,
 `FormattedTest`, `TaskCardsTest`. The new screens have no render test yet.
+
+## On the phone (builds 698–701, 2026-11-23)
+Driven over USB on the TECNO, dark and light. Screenshots: `B:\Skye\shots\2026-11-23-final` (not in the repo).
+Fixed from what the phone showed:
+- Overlays (drawer, Tell Skye, Settings, Welcome) let taps through to the page under them; they now take every touch.
+- The frame's side names (BODY ‹ / › TASKS) were under the pager and never got a tap; they are doors above it now.
+- A vertical fling anywhere could pull the notification shade; the swipe now lives only on HOME and BODY and needs distance.
+- The dock shows his real apps with their own icons (pinned, else most used); hold to remove, "Add to Home" in the drawer (Brian, 2026-11-23).
+- Ring centre and calm line shortened; "SUN" at night reads "CLEAR"; Tasks header no longer cut; plan card never offers Ignore as its main button; month bar turns red over budget; duplicate money tip removed; switch knobs readable; widget in the new colours.
+- A balance more than a day old is labelled "as of …" and no longer drives safe-to-spend: the crash loop since Thu 19 Nov meant no M-Pesa alert was read until 23 Nov, and they cannot be read back (no SMS access, by design).

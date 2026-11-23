@@ -152,7 +152,7 @@ fun SkyeBody(
                 Row(Modifier.padding(start = 14.dp, top = 12.dp, end = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Kicker("SKYE · TONIGHT", t.skyeText)
-                        Text(tip, style = words(15f, t.text, FontWeight.SemiBold, 1.3f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(tip, style = words(15f, t.text, FontWeight.SemiBold, 1.3f), maxLines = 3, overflow = TextOverflow.Ellipsis)
                     }
                     if (b.coachAlarm.isNotBlank()) SkyeButton("Alarm ${b.coachAlarm}", onCoachAlarm)
                     Box(Modifier.size(40.dp).clickable(role = Role.Button) { tipShown = false }.semantics { contentDescription = "Dismiss" }, contentAlignment = Alignment.Center) {
