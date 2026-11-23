@@ -57,3 +57,10 @@ crashing. Cost: whatever was in that file (sensor switches or the Dell address/t
 - The canvas's "Delete everything Skye knows" and cash spending have no backing feature in Skye; not added.
 - The lock-screen board is Android's own lock screen; notifications keep their existing channels.
 - The edit sheet still offers a task's checklist (existing feature, not redrawn).
+
+## Tests (2026-11-23)
+`testReleaseUnitTest`: 1228 run, 3 failed, 1 skipped. The 3 are `MigrationTest` looking for Room schema JSONs (9–11)
+that the release unit-test variant does not get as assets; they do not touch anything changed here. Tests for code that
+is gone were deleted: the old screen renders (`ScreensTest`, `LauncherScreensTest`, `RedesignScreensTest`), the brief and
+voice tests (`BriefCheckTest`, `WeeklyBriefTest`, `SayFormTest`, the "brief" bar line), `CommandMenuTest`,
+`FormattedTest`, `TaskCardsTest`. The new screens have no render test yet.
