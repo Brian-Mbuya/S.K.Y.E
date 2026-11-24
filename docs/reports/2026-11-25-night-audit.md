@@ -29,3 +29,14 @@ Read off his phone (Skye 0.2.local.735–737, dumpsys WatchLinkService, dumpsys 
 - **Gym on Body vs Tasks**: Body's gym card needs a gym session with exercises (his routine has no gym days); Tasks' gym is
   a plan block. Not connected yet.
 - **Today's plan misses COSC 435 (13:00) and COSC 464 (16:00)** although their rings exist — to trace next.
+
+## Teacher–student, traced (01:00)
+- The phone reaches the Dell: 2,295 context events in the last 24 h, the newest at 00:52.
+- The Dell's teacher **is grading**: phone_readings checked per day 100 / 60 / 80 / 60 / 81 (20–24 Nov), lessons 6–12 a
+  day, and it disagrees with the phone's model on ~70% of the lines it checks (56 of 81 yesterday). 264 wait unchecked.
+- The phone has **0 lessons**: lessons are fetched only in `Nightly.run`, and none has landed. Next: trace why (gate on
+  Nightly, or every fetched lesson filtered as "silver"; 28 of the last 109 lessons are ≥0.7, CANDIDATE_AT = 0.6).
+- The Dell never reads a message first any more: `MessageIntake` asks it only when the phone has no model
+  (`!brainModel.present`), contrary to CLAUDE.md's "the Dell reads first". So "dell 0 reads" is by code, not an outage.
+- The 435/464 "missing" classes follow his rule (2026-10-30: a class is on only when the group announces it); the
+  Dell's fixed-timetable rings for them still fire — asked him whether the phone should drop those.
