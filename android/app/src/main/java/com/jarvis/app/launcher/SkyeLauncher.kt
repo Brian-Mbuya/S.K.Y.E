@@ -361,8 +361,8 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = nav).fillMaxWidth(0.3f).height(36.dp).clickable { openDrawer() })
 
             AnimatedVisibility(overlay == Overlay.DRAWER, enter = fadeIn() + slideInVertically { it / 6 }, exit = fadeOut() + slideOutVertically { it / 6 }) {
+                // Full screen, no frame (v3 D1): the drawer draws its own background.
                 Box(Modifier.fillMaxSize().blockTouches()) {
-                    SkyeFrame()
                     val close = { overlay = Overlay.NONE; keyboard?.hide(); query = "" }
                     Box(
                         Modifier.fillMaxSize().draggable(
