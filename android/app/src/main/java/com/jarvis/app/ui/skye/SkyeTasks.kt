@@ -63,7 +63,9 @@ fun SkyeTasks(
 ) {
     val t = T
     var view by rememberSaveable { mutableIntStateOf(0) }
-    val rows = state.today
+    val rows = tidy(state.today)
+    // The one thing that is on now, else the next one still ahead: lit, as the board's current row (v3 K1).
+    val focus = rows.firstOrNull { liveAt(it, now) } ?: rows.firstOrNull { it.at != null && it.at.isAfter(now) && it.status != CommitStatus.COMPLETED && it.status != CommitStatus.CANCELLED }
     PageColumn(insets, gap = 14.dp) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -77,38 +79,34 @@ fun SkyeTasks(
                 if (rows.isEmpty()) {
                     Text(state.todayNote.ifBlank { "Nothing on today. Tell Skye what you're doing and it lands here." }, style = words(15f, t.sub, lineHeight = 1.45f), modifier = Modifier.padding(4.dp))
                 }
+                val ctx = androidx.compose.ui.platform.LocalContext.current
                 val clash = state.collision?.takeIf { it.id !in notedClash && it.at.toLocalDate() == now.toLocalDate() }
+                val clashEntry = clash?.let { com.jarvis.app.ui.collisionEntry(state, notedClash, onNoted, ctx).firstOrNull() }
                 val free = state.suggestions.firstOrNull()
                 var freeShown = false
+                var clashShown = false
                 rows.forEach { r ->
                     if (!freeShown && free != null && r.at != null && free.at != null && free.at.isBefore(r.at)) {
-                        FreeLine(free, onTake, onSkip)
+                        FreeLine(free, rows, onTake, onSkip)
                         freeShown = true
                     }
-                    TaskLine(r, now, onRow, onBody, onKeepTask, onNotTask, kept = (r.taskId ?: r.id) in state.keptTasks)
-                }
-                if (!freeShown && free != null) FreeLine(free, onTake, onSkip)
-                if (clash != null) {
-                    Panel(edge = t.warn, fill = t.warnBg, left = 3.dp) {
-                        Column(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text(clash.at.format(DateTimeFormatter.ofPattern("HH:mm")), style = mono(13f, t.warn), modifier = Modifier.width(46.dp))
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(clash.title, style = words(16f, t.text, FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text(clash.detail, style = words(13f, t.sub, lineHeight = 1.35f), maxLines = 3, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                            Row(Modifier.padding(start = 58.dp)) { LinkText("Noted", { onNoted(clash.id) }) }
-                        }
+                    if (!clashShown && clash != null && clashEntry != null && r.at != null && clash.at.isBefore(r.at)) {
+                        ClashCard(clash, clashEntry)
+                        clashShown = true
                     }
+                    val kept = (r.taskId ?: r.id) in state.keptTasks
+                    if (r !== focus && plain(r, now, kept)) PlainLine(r, now, onRow) else TaskLine(r, now, onRow, onBody, onKeepTask, onNotTask, kept = kept, lit = r === focus)
                 }
-                if (state.coursework.isNotEmpty()) {
-                    Kicker("COURSEWORK · OPEN", modifier = Modifier.padding(top = 6.dp, start = 2.dp))
-                    state.coursework.take(4).forEach { c -> TaskLine(c, now, onRow, onBody, onKeepTask, onNotTask, kept = true) }
-                }
+                if (!freeShown && free != null) FreeLine(free, rows, onTake, onSkip)
+                if (!clashShown && clash != null && clashEntry != null) ClashCard(clash, clashEntry)
                 if (state.heard.isNotEmpty()) Heard(state.heard, onLabel)
             } else {
                 WeekView(state)
+                // Coursework lives with the week (v3 K2): open work is about days ahead, not today's timeline.
+                if (state.coursework.isNotEmpty()) {
+                    Kicker("COURSEWORK · OPEN", modifier = Modifier.padding(top = 6.dp, start = 2.dp))
+                    state.coursework.forEach { c -> TaskLine(c, now, onRow, onBody, onKeepTask, onNotTask, kept = true, lit = false) }
+                }
             }
         }
         PlanCard(state, onRecAct, onRecHide)
@@ -117,22 +115,25 @@ fun SkyeTasks(
 
 /** One thing on his day: its time, what it is and what kind, and a chip for the next one. */
 @Composable
-private fun TaskLine(r: DayRow, now: ZonedDateTime, onRow: (DayRow) -> Unit, onBody: () -> Unit, onKeep: (DayRow) -> Unit, onNot: (DayRow) -> Unit, kept: Boolean) {
+private fun TaskLine(r: DayRow, now: ZonedDateTime, onRow: (DayRow) -> Unit, onBody: () -> Unit, onKeep: (DayRow) -> Unit, onNot: (DayRow) -> Unit, kept: Boolean, lit: Boolean) {
     val t = T
     val isClass = r.classId != null
     val gym = r.exercises.isNotEmpty()
     val soon = r.at?.let { java.time.Duration.between(now, it).toMinutes() }?.takeIf { it in 0..120 }
-    val live = r.live || (r.at != null && r.end != null && !now.isBefore(r.at) && now.isBefore(r.end))
+    val live = liveAt(r, now)
     val chip = when { live -> "NOW"; soon != null -> "IN $soon MIN"; else -> null }
     val fromMessage = r.taskId != null && r.origin != null && !kept
     val kind = kindOf(r)
-    val sub = listOf(kind, r.where.ifBlank { r.meta }.takeIf { it.isNotBlank() && it != kind }, r.progress.takeIf { gym && it.isNotBlank() }?.let { "$it exercises · opens Body" })
-        .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
+    val sub = listOf(
+        kind.takeIf { !gym },
+        r.where.ifBlank { shortMeta(r.meta, kind) }.takeIf { it.isNotBlank() && it != kind },
+        r.end?.takeIf { live && !isClass }?.let { "until " + it.format(DateTimeFormatter.ofPattern("HH:mm")) },
+        r.progress.takeIf { gym && it.isNotBlank() }?.let { "${it.replace("/", " of ")} exercises · opens Body" },
+    ).filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
     val faded = r.status == CommitStatus.COMPLETED || r.status == CommitStatus.CANCELLED
-    val highlight = isClass && (chip != null)
     Panel(
-        edge = if (highlight) t.c1 else t.edge,
-        left = if (highlight) 3.dp else 1.dp,
+        edge = if (lit) t.text else t.edge,
+        left = if (lit) 2.dp else 1.dp,
         onClick = { if (gym) onBody() else onRow(r) },
     ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -143,8 +144,9 @@ private fun TaskLine(r: DayRow, now: ZonedDateTime, onRow: (DayRow) -> Unit, onB
                     if (sub.isNotBlank()) Text(sub, style = words(13f, t.sub), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 when {
-                    chip != null -> Box(Modifier.height(26.dp).clip(cut(6.dp)).background(if (isClass) t.c1 else t.skye).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-                        Text(chip, style = mono(11f, if (t.dark || !isClass) t.onSkye else Color.White))
+                    // The lit row's chip is light on dark, as the board's "IN 33 MIN"; any other is quiet.
+                    chip != null -> Box(Modifier.height(26.dp).clip(cut(6.dp)).background(if (lit) t.text else t.track).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                        Text(chip, style = mono(11f, if (lit) t.bg else t.sub))
                     }
                     gym -> Box(Modifier.size(8.dp).background(t.c3))
                     r.status == CommitStatus.UNCONFIRMED || r.tentative -> Text("?", style = mono(13f, t.sub))
@@ -154,6 +156,72 @@ private fun TaskLine(r: DayRow, now: ZonedDateTime, onRow: (DayRow) -> Unit, onB
                 Row(Modifier.padding(start = 58.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChoiceButton("Keep", { onKeep(r) })
                     ChoiceButton("Not a task", { onNot(r) })
+                }
+            }
+        }
+    }
+}
+
+/** On now: his word that it is live, or now falls inside its start and end. */
+private fun liveAt(r: DayRow, now: ZonedDateTime): Boolean = r.live || (r.at != null && r.end != null && !now.isBefore(r.at) && now.isBefore(r.end))
+
+/**
+ * Today's rows once each: the same thing twice (a task at 21:00 and the same task undated, "See Tracy" on 24 Nov) is
+ * one row, the timed one; two rows at the same time with the same title are one.
+ */
+internal fun tidy(rows: List<DayRow>): List<DayRow> {
+    val timed = rows.filter { it.at != null }.map { it.title.trim().lowercase(Locale.ROOT) }.toSet()
+    return rows.filterNot { it.at == null && it.title.trim().lowercase(Locale.ROOT) in timed }
+        .distinctBy { it.title.trim().lowercase(Locale.ROOT) to it.at?.toLocalTime() }
+}
+
+/** The meta word worth keeping under a title: one short part, never the planner's "PLANNED …" note. */
+internal fun shortMeta(meta: String, kind: String): String =
+    meta.split(" · ").map { it.trim() }.firstOrNull { it.isNotBlank() && it.length <= 22 && !it.uppercase(Locale.ROOT).startsWith("PLANNED") && !it.startsWith("until") && !it.equals(kind, true) } ?: ""
+
+/** A row that needs no box: his routine (supper, a habit) that is not on now, not soon and not the gym. */
+private fun plain(r: DayRow, now: ZonedDateTime, kept: Boolean): Boolean {
+    if (!r.routine || r.exercises.isNotEmpty() || liveAt(r, now)) return false
+    val fromMessage = r.taskId != null && r.origin != null && !kept
+    val soon = r.at?.let { java.time.Duration.between(now, it).toMinutes() }?.takeIf { it in 0..120 }
+    return soon == null && !fromMessage
+}
+
+/** A light row, time and title only (the board's "21:15 Supper"). */
+@Composable
+private fun PlainLine(r: DayRow, now: ZonedDateTime, onRow: (DayRow) -> Unit) {
+    val t = T
+    val past = r.end?.isBefore(now) ?: r.at?.isBefore(now) ?: false
+    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable(role = Role.Button) { onRow(r) }.padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(r.time.ifBlank { "—" }, style = mono(13f, t.sub), modifier = Modifier.width(46.dp))
+        Text(r.title, style = words(15f, if (past) t.sub else t.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Two events at once, in the timeline at their time: pick the one he is going to; the other leaves his day, Undo puts it back. */
+@Composable
+private fun ClashCard(c: com.jarvis.app.brain.Collisions.Collision, e: com.jarvis.app.ui.NeedEntry) {
+    val t = T
+    var chosen by rememberSaveable(c.id) { mutableStateOf<String?>(null) }
+    Panel(edge = t.warn, fill = t.warnBg, left = 3.dp) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(c.at.format(DateTimeFormatter.ofPattern("HH:mm")), style = mono(13f, t.warn), modifier = Modifier.width(46.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    val pick = chosen
+                    Text(if (pick == null) "Two events clash" else e.doneTitle(pick), style = words(16f, t.text, FontWeight.SemiBold), maxLines = 1)
+                    Text(if (pick != null) e.doneText(pick) else if (e.choices.isEmpty()) c.detail else "Pick the one you are going to", style = words(13f, t.sub, lineHeight = 1.35f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Column(Modifier.padding(start = 58.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val pick = chosen
+                when {
+                    e.choices.isEmpty() -> LinkText("Noted", { e.onAction("noted") })
+                    pick == null -> e.choices.forEach { a -> ChoiceButton(a.label.removePrefix("Go to ").trim('\u201C', '\u201D'), { chosen = a.id; e.onAction(a.id) }) }
+                    else -> Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        LinkText("Undo", { e.onAction("undo:$pick"); chosen = null })
+                        LinkText("Done", { e.onAction("next") })
+                    }
                 }
             }
         }
@@ -174,11 +242,13 @@ private fun kindOf(r: DayRow): String =
     }
 
 @Composable
-private fun FreeLine(s: DayRow, onTake: (DayRow) -> Unit, onSkip: (DayRow) -> Unit) {
+private fun FreeLine(s: DayRow, rows: List<DayRow>, onTake: (DayRow) -> Unit, onSkip: (DayRow) -> Unit) {
     val t = T
+    // How long the gap is: to the next thing on his day after it ("45 min free").
+    val gap = s.at?.let { a -> rows.mapNotNull { it.at }.filter { it.isAfter(a) }.minOrNull()?.let { java.time.Duration.between(a, it).toMinutes() } }?.takeIf { it in 15..240 }
     Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(s.time, style = mono(13f, t.sub), modifier = Modifier.width(46.dp))
-        Text("Free — Skye suggests ${s.title}", style = words(14f, t.skyeText), modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text((gap?.let { "$it min free" } ?: "Free") + " — Skye suggests ${s.title}", style = words(14f, t.skyeText), modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         LinkText("Add", { onTake(s) }, color = t.skyeText)
         LinkText("Skip", { onSkip(s) }, color = t.sub)
     }
