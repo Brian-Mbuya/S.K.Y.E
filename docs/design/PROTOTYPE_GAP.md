@@ -8,107 +8,107 @@ A ✅ row needs all three: **code** (repo path, optionally `:line`; several comm
 
 | id | status | code | test | screenshot | note | prototype says |
 |---|---|---|---|---|---|---|
-| T1 | ❌ |  |  |  |  | see prompt T1 |
-| T2 | ❌ |  |  |  |  | see prompt T2 |
-| T3 | ❌ |  |  |  |  | see prompt T3 |
-| T4 | ❌ |  |  |  |  | see prompt T4 |
-| T5 | ❌ |  |  |  |  | see prompt T5 |
-| T6 | ❌ |  |  |  |  | see prompt T6 |
-| T7 | ❌ |  |  |  |  | see prompt T7 |
+| T1 | 🟡 |  |  |  | Now: Home reads a reminder's title ('due tomorrow · Wednesday'), Tasks reads CourseworkBook ('Thu · in 3 days'): two sources, two formatters (the 23 Nov bug). Backend: yes, one DueLabel over CourseworkBook. | see prompt T1 |
+| T2 | 🟡 |  |  |  | Now: brain/Watchdog + SelfHealing check worker/notifications/location/usage/Health Connect/Dell; no per-source lastEventAt or usual-gap line; no requestRebind; no TECNO battery step; 'as of' only on Money balance (build 701). Backend: yes, phone-side. | see prompt T2 |
+| T3 | 🟡 |  |  |  | Now: daily 150 / weekly 1,000 budgets in SensorStore, edited in the old sheet; no period choice, quick picks, target or 4-period suggestion; safe-to-spend formula differs. Backend: yes (DataStore keys + pure formula). | see prompt T3 |
+| T4 | 🟡 |  |  |  | Now: Fuliza parsed in sensors/Mpesa.kt and not counted as spend; UI still says Fuliza; M-Shwari/KCB/digital-lender loans not parsed; no single rule table. Backend: yes, needs sample messages per lender. | see prompt T4 |
+| T5 | 🟡 |  |  |  | Now: Money.runway + 'Money runs out <day> at this pace' intervention exist; no CAP AT n/DAY + Undo, no cap-crossed private notification, no pre-loan 'left until Friday'. Backend: yes. | see prompt T5 |
+| T6 | 🟡 |  |  |  | Now: M-Shwari deposits not counted as spend; Lock Savings, Ziidi, KCB, bank deposits not detected; no Saved +X; no ask-once per unknown paybill. Backend: yes, notification rules. | see prompt T6 |
+| T7 | ❌ |  |  |  | Now: a send counts by Brian's fixed rule (>KSh 100, or 3+ to one person in 7 days); no ask-once per person. Needs Brian's call on which wins. Backend: yes. | see prompt T7 |
 
 ## Requirements · Global
 
 | id | status | code | test | screenshot | note | prototype says |
 |---|---|---|---|---|---|---|
-| G1 | ❌ |  |  |  |  | see prompt G1 |
-| G2 | ❌ |  |  |  |  | see prompt G2 |
-| G3 | ❌ |  |  |  |  | see prompt G3 |
-| G4 | ❌ |  |  |  |  | see prompt G4 |
-| G5 | ❌ |  |  |  |  | see prompt G5 |
-| G6 | ❌ |  |  |  |  | see prompt G6 |
-| G7 | ❌ |  |  |  |  | see prompt G7 |
+| G1 | 🟡 |  |  |  | Now: frame inside status/gesture insets and scaled to the window (launcher/SkyeLauncher.kt, ui/skye/SkyeFrame.kt); no test. | see prompt G1 |
+| G2 | 🟡 |  |  |  | Now: several TextOverflow.Ellipsis remain (ring centre, payees, drawer labels). | see prompt G2 |
+| G3 | 🟡 |  |  |  | Now: M-Pesa payees arrive in CAPS; courseworkLine footer is caps. | see prompt G3 |
+| G4 | ❌ |  |  |  | Now: 4-step text size setting only; no WindowSizeClass, no font-scale/width tests. | see prompt G4 |
+| G5 | ❌ |  |  |  | Now: build 701 draws a tile behind real app icons in dock and drawer. | see prompt G5 |
+| G6 | 🟡 |  |  |  | Now: Home ring centre and calm line both state the next item. | see prompt G6 |
+| G7 | 🟡 |  |  |  | Now: Home shows one card with Why; Body/Money/Tasks can show a tip and a card together; source line not on every card. | see prompt G7 |
 
 ## Requirements · Home
 
 | id | status | code | test | screenshot | note | prototype says |
 |---|---|---|---|---|---|---|
-| H1 | ❌ |  |  |  |  | see prompt H1 |
-| H2 | ❌ |  |  |  |  | see prompt H2 |
-| H3 | ❌ |  |  |  |  | see prompt H3 |
-| H4 | ❌ |  |  |  |  | see prompt H4 |
-| H5 | ❌ |  |  |  |  | see prompt H5 |
-| H6 | ❌ |  |  |  |  | see prompt H6 |
+| H1 | ❌ |  |  |  | Now: no place / P4 chips on Home; data exists (ctx.place, ai/P4State). | see prompt H1 |
+| H2 | 🟡 |  |  |  | Now: ring, callouts, cycling centre built (ui/skye/SkyeHome.kt); no 'Leave 12:48 · 12 min walk · rain' though leaveAt, travel and weather exist. | see prompt H2 |
+| H3 | ❌ |  |  |  | Now: briefs removed 20 Nov at Brian's word; v3 asks for 3 code-composed briefs a day. Needs Brian's call. | see prompt H3 |
+| H4 | 🟡 |  |  |  | Now: NEEDS YOU card with one action and ×; no inline PICK ONE (no calendar decline), no CAP action, no › next. | see prompt H4 |
+| H5 | 🟡 |  |  |  | Now: one calm line; no UP NEXT list (class, gym progress, next money). | see prompt H5 |
+| H6 | 🟡 |  |  |  | Now: Tell bar, 5-app dock with real apps (pinned or most used), first-week learning state; dock draws tiles (see G5). | see prompt H6 |
 
 ## Requirements · Tasks
 
 | id | status | code | test | screenshot | note | prototype says |
 |---|---|---|---|---|---|---|
-| K1 | ❌ |  |  |  |  | see prompt K1 |
-| K2 | ❌ |  |  |  |  | see prompt K2 |
-| K3 | ❌ |  |  |  |  | see prompt K3 |
-| K4 | ❌ |  |  |  |  | see prompt K4 |
-| K5 | ❌ |  |  |  |  | see prompt K5 |
+| K1 | 🟡 |  |  |  | Now: today rows with type/time chips, free-time suggestion, today's clash card; not a timeline with gap rows. | see prompt K1 |
+| K2 | 🟡 |  |  |  | Now: week load cells per day, today bold, selected-day summary; counts classes only. | see prompt K2 |
+| K3 | 🟡 |  |  |  | Now: plan card shows the TASKS recommendation; block hours not learned from past sessions; no ADD BOTH → calendar + Undo. | see prompt K3 |
+| K4 | 🟡 |  |  |  | Now: brain/CheckIns asks about due tasks; not about yesterday's study block; answers don't feed pace. | see prompt K4 |
+| K5 | 🟡 |  |  |  | Now: coursework rows exist; ALL-CAPS footer present. | see prompt K5 |
 
 ## Requirements · Money
 
 | id | status | code | test | screenshot | note | prototype says |
 |---|---|---|---|---|---|---|
-| M1 | ❌ |  |  |  |  | see prompt M1 |
-| M2 | ❌ |  |  |  |  | see prompt M2 |
-| M3 | ❌ |  |  |  |  | see prompt M3 |
-| M4 | ❌ |  |  |  |  | see prompt M4 |
-| M5 | ❌ |  |  |  |  | see prompt M5 |
-| M6 | ❌ |  |  |  |  | see prompt M6 |
-| M7 | ❌ |  |  |  |  | see prompt M7 |
+| M1 | 🟡 |  |  |  | Now: Overview/Activity toggle (equal cells); no NEXT MONEY day (income pattern not computed yet). | see prompt M1 |
+| M2 | 🟡 |  |  |  | Now: safe to spend, How does Skye know?, M-Pesa and Fuliza; no target, no Saved, wording differs. | see prompt M2 |
+| M3 | 🟡 |  |  |  | Now: month total vs budget; no 'This week x of y ✎' or run-out line. | see prompt M3 |
+| M4 | 🟡 |  |  |  | Now: daily bars for the month; no 7-day view, target line or dashed future days. | see prompt M4 |
+| M5 | 🟡 |  |  |  | Now: Coming up has Fuliza only; data-bundle and M-Shwari not detected. | see prompt M5 |
+| M6 | 🟡 |  |  |  | Now: Activity day groups with spending / not spending; no asked-once question, no WHO YOU PAY. | see prompt M6 |
+| M7 | 🟡 |  |  |  | Now: one Money tip from recommendations; no SET ASIDE + Undo; MoneyOff built without the cash-only link (no cash entry). | see prompt M7 |
 
 ## Requirements · Body
 
 | id | status | code | test | screenshot | note | prototype says |
 |---|---|---|---|---|---|---|
-| B1 | ❌ |  |  |  |  | see prompt B1 |
-| B2 | ❌ |  |  |  |  | see prompt B2 |
-| B3 | ❌ |  |  |  |  | see prompt B3 |
-| B4 | ❌ |  |  |  |  | see prompt B4 |
-| B5 | ❌ |  |  |  |  | see prompt B5 |
+| B1 | 🟡 |  |  |  | Now: 'WATCH LINKED · 68% · 1M AGO' / Health Connect line; wording and dot differ. | see prompt B1 |
+| B2 | 🟡 |  |  |  | Now: verdict + SLEEP/MOVE gauges; third gauge is HEART without gym; goal texts differ. | see prompt B2 |
+| B3 | 🟡 |  |  |  | Now: 22:00→10:00 bar and bed→wake times; usual marker uses tonight's plan; no 'Phone until'. | see prompt B3 |
+| B4 | 🟡 |  |  |  | Now: 7-day sleep/steps bars, tap shows a day; empty days blank, not dashed. | see prompt B4 |
+| B5 | 🟡 |  |  |  | Now: gym card with tickable exercises only on a gym day; no 'Skipped twice · Move to Sat' nudge (skip counts exist in GymSession). | see prompt B5 |
 
 ## Requirements · App drawer
 
 | id | status | code | test | screenshot | note | prototype says |
 |---|---|---|---|---|---|---|
-| D1 | ❌ |  |  |  |  | see prompt D1 |
-| D2 | ❌ |  |  |  |  | see prompt D2 |
-| D3 | ❌ |  |  |  |  | see prompt D3 |
+| D1 | 🟡 |  |  |  | Now: drawer inside the frame with a close button; not frameless, no top handle. | see prompt D1 |
+| D2 | 🟡 |  |  |  | Now: 4 columns, rows by height; no 3×5 large-text or 5-column wide layout. | see prompt D2 |
+| D3 | ❌ |  |  |  | Now: search at top, ‹ › buttons present. | see prompt D3 |
 
 ## Requirements · Tell Skye
 
 | id | status | code | test | screenshot | note | prototype says |
 |---|---|---|---|---|---|---|
-| S1 | ❌ |  |  |  |  | see prompt S1 |
-| S2 | ❌ |  |  |  |  | see prompt S2 |
+| S1 | 🟡 |  |  |  | Now: moves, not-going and errands by place with geofences work; cash spends not built. | see prompt S1 |
+| S2 | 🟡 |  |  |  | Now: SKYE WILL → CONFIRM / Not now; no Undo after confirming. | see prompt S2 |
 
 ## Requirements · Lock screen
 
 | id | status | code | test | screenshot | note | prototype says |
 |---|---|---|---|---|---|---|
-| L1 | ❌ |  |  |  |  | see prompt L1 |
-| L2 | ❌ |  |  |  |  | see prompt L2 |
+| L1 | 🟡 |  |  |  | Now: class mode holds alerts to the wrist; no '1 more held' line, no private money note, actions differ from the board. | see prompt L1 |
+| L2 | ❌ |  |  |  | Now: lengths and action counts not enforced; 'stop this' only on the Dell. | see prompt L2 |
 
 ## Requirements · Settings/Welcome/Widget
 
 | id | status | code | test | screenshot | note | prototype says |
 |---|---|---|---|---|---|---|
-| X1 | ❌ |  |  |  |  | see prompt X1 |
+| X1 | 🟡 |  |  |  | Now: Settings has look/text size/switches but no Devices or delete-with-confirm; Welcome 4 steps built; Widget recoloured, not the drawn ring layout. | see prompt X1 |
 
 ## Requirements · States the prototype does not draw
 
 | id | status | code | test | screenshot | note | prototype says |
 |---|---|---|---|---|---|---|
-| U1 | ❌ |  |  |  |  | see prompt U1 |
-| U2 | ❌ |  |  |  |  | see prompt U2 |
-| U3 | ❌ |  |  |  |  | see prompt U3 |
-| U4 | ❌ |  |  |  |  | see prompt U4 |
-| U5 | ❌ |  |  |  |  | see prompt U5 |
-| U6 | ❌ |  |  |  |  | see prompt U6 |
+| U1 | ❌ |  |  |  | Now: no 'No gym today · next …' line. | see prompt U1 |
+| U2 | 🟡 |  |  |  | Now: Body works from phone data when no watch; header wording differs. | see prompt U2 |
+| U3 | ❌ |  |  |  | Now: no 'still learning your pace' state for new money data. | see prompt U3 |
+| U4 | 🟡 |  |  |  | Now: safe to spend floors at 0 and the month bar turns red; no plain 'over by' line. | see prompt U4 |
+| U5 | 🟡 |  |  |  | Now: brain/Coach gives bedtime advice, not gated on an early commitment. | see prompt U5 |
+| U6 | 🟡 |  |  |  | Now: Tasks has an empty line; payees, deadlines and others not all covered. | see prompt U6 |
 
 ## Board · Main
 
