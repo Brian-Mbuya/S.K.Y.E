@@ -67,6 +67,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
     override suspend fun doWork(): Result {
         val startedAt = System.currentTimeMillis()
+        // Every tick: a listener Android unbound (TECNO's battery manager) is asked back (v3 T2).
+        JarvisNotificationListener.rebind(applicationContext)
         return try {
             TICK.withLock { tick() }
         } finally {

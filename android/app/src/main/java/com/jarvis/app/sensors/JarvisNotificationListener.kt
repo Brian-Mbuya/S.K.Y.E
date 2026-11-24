@@ -161,6 +161,21 @@ class JarvisNotificationListener : NotificationListenerService() {
         // in the shade are read now. Each line's id is stable, so one already read is skipped, never doubled. What
         // Android no longer shows cannot be recovered, and is not claimed.
         val app = applicationContext as? JarvisApp ?: return
+        // Money that came while it was down and is still in the shade: read now; the ledger keeps each code once.
+        val moneyWaiting = runCatching { activeNotifications?.toList() }.getOrNull().orEmpty()
+        scope.launch {
+            if (!app.container.sensors.isEnabled(Sensor.MPESA)) return@launch
+            var n = 0
+            for (sbn in moneyWaiting) {
+                val extras = sbn.notification.extras ?: continue
+                val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+                val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
+                val money = Mpesa.parse(sbn.packageName, title, text) ?: continue
+                if (app.container.database.ledgerDao().byCode(money.code) == null && app.container.database.ledgerDao().record(Money.row(money, sbn.postTime))) n++
+            }
+            if (n > 0) runCatching { com.jarvis.app.notifications.CapWatch.check(app) }
+            android.util.Log.i("jarvis.listener", "reconnected: $n M-Pesa messages caught up")
+        }
         scope.launch {
             if (!app.container.sensors.isEnabled(Sensor.MESSAGES)) return@launch
             for (sbn in waiting) {
@@ -204,6 +219,9 @@ class JarvisNotificationListener : NotificationListenerService() {
     override fun onListenerDisconnected() {
         com.jarvis.app.launcher.Badges.clear()
         super.onListenerDisconnected()
+        // Ask Android to bind it again at once (v3 T2, 2026-11-24: no M-Pesa read since Thu 19 while he spent): a
+        // disconnected listener hears nothing, and TECNO's battery manager does not always bring it back by itself.
+        rebind(applicationContext)
     }
 
     private fun badges() {
@@ -227,6 +245,11 @@ class JarvisNotificationListener : NotificationListenerService() {
     }
 
     companion object {
+        /** Ask Android to bind the listener again; harmless when it is bound or access is off. */
+        fun rebind(context: android.content.Context) {
+            runCatching { requestRebind(android.content.ComponentName(context, JarvisNotificationListener::class.java)) }
+        }
+
         /** The same list the Dell's triage reads. */
         val MESSAGING_PACKAGES =
             setOf(
