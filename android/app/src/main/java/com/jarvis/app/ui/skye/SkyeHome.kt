@@ -77,8 +77,8 @@ fun homeRing(state: HomeUiState, money: MoneyView?): HomeRing {
     val day =
         when {
             state.leaveAt.isNotBlank() -> RingView("YOUR DAY", "Leave ${state.leaveAt}", listOfNotNull("for ${state.leaveFor}", state.leaveWalk?.let { "$it min walk" }, "rain".takeIf { (state.body.rainToday ?: 0) >= 50 || state.body.skyKind.contains("rain", ignoreCase = true) }).joinToString(" · "), 0)
-            state.freeLine.isNotBlank() -> RingView("YOUR DAY", state.freeLine.substringBefore(" — ").substringBefore(" · ").take(18), next?.let { "then ${it.title} ${it.whenText}" } ?: "nothing else booked", 0)
-            next != null -> next.title.trim('“', '”', '"').let { title -> RingView(if (next.live) "NOW" else "YOUR DAY", title.substringBefore(" — ").take(16), listOf(title.substringAfter(" — ", ""), next.whenText).filter { it.isNotBlank() }.joinToString(" · "), 0) }
+            state.freeLine.isNotBlank() -> RingView("YOUR DAY", state.freeLine.substringBefore(" — ").substringBefore(" · "), next?.let { "then ${it.title} ${it.whenText}" } ?: "nothing else booked", 0)
+            next != null -> next.title.trim('“', '”', '"').let { title -> RingView(if (next.live) "NOW" else "YOUR DAY", title.substringBefore(" — "), listOf(title.substringAfter(" — ", ""), next.whenText).filter { it.isNotBlank() }.joinToString(" · "), 0) }
             else -> RingView("YOUR DAY", "All clear", "nothing booked", 0)
         }
     val moneyView =
@@ -172,7 +172,7 @@ fun SkyeHome(
                 ) {
                     val kick = when (v.which) { 0 -> t.k1; 1 -> t.k2; 2 -> t.k3; else -> t.skyeText }
                     Text(v.kicker, style = mono(10f, kick, 0.16f), maxLines = 1)
-                    Text(v.big, style = words(if (v.big.length <= 11) 22f else if (v.big.length <= 15) 18f else 15f, t.text, FontWeight.SemiBold, 1.1f), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp))
+                    Text(v.big, style = words(if (v.big.length <= 11) 22f else if (v.big.length <= 15) 18f else 15f, t.text, FontWeight.SemiBold, 1.1f), textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.padding(horizontal = 6.dp))
                     Text(v.sub, style = words(12f, t.sub, lineHeight = 1.3f), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = (118 * k).dp))
                     if (learningDay == null) {
                         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -402,14 +402,15 @@ private fun UpNext(state: HomeUiState, money: MoneyView?, now: ZonedDateTime, on
             cls?.let { Triple(it.at!!.format(clock), listOf(it.title, it.where).filter { s -> s.isNotBlank() }.joinToString(" · "), t.c1 to onTasks) },
             gym?.let { Triple(it.time.ifBlank { "TODAY" }, "${it.title} · ${it.exercises.count { e -> e.done }} of ${it.exercises.size} done", t.c3 to onBody) },
             money?.let { Triple("MONEY", if (it.fuliza > 0) "Next money in · loan repays itself" else "Safe to spend · KSh ${it.safeToday?.let { s -> MoneyView.fmt(s) } ?: "—"} left", t.c2 to onMoney) },
-            state.nextUp?.takeIf { cls == null }?.let { n -> Triple(n.whenText.take(10).uppercase(), n.title.trim('“', '”', '"'), t.c1 to onTasks) },
+            state.nextUp?.takeIf { cls == null }?.let { n -> Triple(n.whenText.uppercase(), n.title.trim('“', '”', '"'), t.c1 to onTasks) },
         )
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Kicker("UP NEXT")
         if (rows.isEmpty()) Text("Nothing ahead today.", style = words(15f, t.sub))
         rows.forEach { (time, what, go) ->
             Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(cut(4.dp)).clickable(role = Role.Button, onClick = go.second), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(time, style = mono(12f, t.sub), modifier = Modifier.width(52.dp), maxLines = 1)
+                // No cut words (G2): "UNTIL 20:00" wraps in its column.
+                Text(time, style = mono(12f, t.sub), modifier = Modifier.width(64.dp), maxLines = 2)
                 Box(Modifier.size(7.dp).background(go.first))
                 Text(what, style = words(15f, t.text), maxLines = 2)
             }
