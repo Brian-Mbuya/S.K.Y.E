@@ -201,11 +201,12 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
         var noted by remember { mutableStateOf(setOf<String>()) }
         var hidden by remember { mutableStateOf(setOf<String>()) }
         val entries: List<NeedEntry> =
-            remember(home, systems, noted, hidden) {
+            remember(home, systems, noted, hidden, money, moneyEpoch) {
                 val waiting = needs(home, systems)
                 (
                     recEntries(home, { r, a -> homeVm.recAct(r, a) }, { r, n -> homeVm.recHide(r, n) }) +
                         collisionEntry(home, noted, { id -> com.jarvis.app.brain.CollisionsNoted.note(context, id); noted = noted + id; homeVm.load() }, context) +
+                        com.jarvis.app.ui.moneyHeadsUp(money, now, context) { moneyEpoch++ } +
                         needEntries(
                             home, waiting, context,
                             onAlert = { a, act -> homeVm.answer(a, act) },
@@ -231,7 +232,7 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                                 }
                             },
                         )
-                    ).filter { it.item.id !in hidden }.sortedByDescending { it.item.priority }
+                    ).filter { it.item.id !in hidden }.let { all -> if (all.any { it.item.id.startsWith("money:runout") }) all.filterNot { it.item.id.contains("runway") } else all }.sortedByDescending { it.item.priority }
             }
         val learningDay =
             remember {

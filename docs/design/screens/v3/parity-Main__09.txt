@@ -7,7 +7,6 @@ Main: 15/47 literal items on screen (4 icon paths not text)
   missing Main-39 At this pace, money runs out Saturday
   missing Main-40 CAP AT 210/DAY
   missing Main-41 COSC 435 · BSL303
-  missing Main-42 Clash solved
   missing Main-43 Daily cap on: KSh 210
   missing Main-44 From M-Pesa messages · 1,760 of 2,600 spent by Thursday
   missing Main-46 Gym · Upper A · 1 of 6 done
@@ -22,10 +21,11 @@ Main: 15/47 literal items on screen (4 icon paths not text)
   missing Main-62 Rain on the walk — take an umbrella. Gym after class.
   missing Main-63 SKYE IS LEARNING
   missing Main-64 SKYE · MONEY HEADS-UP · 2 OF 2
-  missing Main-66 SKYE · NEEDS YOU · 1 OF 2
   missing Main-67 Skye is learning, day 3 of 7
   missing Main-68 Skye warns you when today passes 210.
   missing Main-70 Today: tasks 2 of 6 done, 68 percent of this week’s budget spent, body goals 64 percent
+  missing Main-71 Two events clash at 19:00
+  missing Main-72 Why am I seeing this?
   missing Main-73 YOUR BODY
   missing Main-75 YOUR MONEY
   missing Main-76 You have 840 left for 4 days. At your usual pace Saturday and Sunday would go on a loan.

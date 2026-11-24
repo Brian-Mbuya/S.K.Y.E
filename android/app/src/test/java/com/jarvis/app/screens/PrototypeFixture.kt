@@ -94,9 +94,14 @@ object PrototypeFixture {
 
     @Composable
     fun home(insets: PageInsets) =
-        SkyeHome(state, money, com.jarvis.app.ui.collisionEntry(state, emptySet(), {}, androidx.compose.ui.platform.LocalContext.current), null, now, {}, {}, {}, {}, {}, {}, insets, DockActions(emptyList(), {}, {}, {}))
+        SkyeHome(state, money, com.jarvis.app.ui.collisionEntry(state, emptySet(), {}, androidx.compose.ui.platform.LocalContext.current) + com.jarvis.app.ui.moneyHeadsUp(money, now, androidx.compose.ui.platform.LocalContext.current) {}, null, now, {}, {}, {}, {}, {}, {}, insets, DockActions(emptyList(), {}, {}, {}))
 
     @Composable
     fun tasks(insets: PageInsets) =
         SkyeTasks(state, now, insets, {}, {}, {}, {}, {}, emptySet(), { _, _ -> }, { _, _ -> }, {}, {}, { _, _, _ -> })
 }
+
+/** Home with only the money heads-up showing: the clash already answered (reference Main__11 starts there). */
+@Composable
+fun PrototypeFixture.homeMoney(insets: PageInsets) =
+    SkyeHome(state, money, com.jarvis.app.ui.moneyHeadsUp(money, now, androidx.compose.ui.platform.LocalContext.current) {}, null, now, {}, {}, {}, {}, {}, {}, insets, DockActions(emptyList(), {}, {}, {}))

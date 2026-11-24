@@ -1,4 +1,4 @@
-Main: 18/47 literal items on screen (4 icon paths not text)
+Main: 19/47 literal items on screen (4 icon paths not text)
   missing Main-08 TASKS 2 of 6
   missing Main-13 SKYE · MIDDAY · NEXT 17:00
   missing Main-27 Undo
@@ -19,7 +19,6 @@ Main: 18/47 literal items on screen (4 icon paths not text)
   missing Main-62 Rain on the walk — take an umbrella. Gym after class.
   missing Main-63 SKYE IS LEARNING
   missing Main-64 SKYE · MONEY HEADS-UP · 2 OF 2
-  missing Main-66 SKYE · NEEDS YOU · 1 OF 2
   missing Main-67 Skye is learning, day 3 of 7
   missing Main-68 Skye warns you when today passes 210.
   missing Main-70 Today: tasks 2 of 6 done, 68 percent of this week’s budget spent, body goals 64 percent

@@ -53,6 +53,8 @@ class JarvisNotificationListener : NotificationListenerService() {
                 // A second message under the same code (the purchase after its
                 // Fuliza notice) merges into the row instead of being dropped.
                 if (!app.container.database.ledgerDao().record(Money.row(money, sbn.postTime))) return@launch
+                // His daily cap (v3 T5): passed today, one private note — the amount only after unlocking.
+                runCatching { com.jarvis.app.notifications.CapWatch.check(app) }
                 com.jarvis.app.brain.EventLog.record(
                     app.container.database,
                     com.jarvis.app.brain.EventType.MONEY_TRANSACTION,

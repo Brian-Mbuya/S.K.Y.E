@@ -111,6 +111,8 @@ class NeedEntry(
     /** Choices the primary action opens on the card itself (v3 H4: PICK ONE), and what a choice says once made. */
     val choices: List<NeedAction> = emptyList(),
     val doneText: (String) -> String = { "" },
+    /** The card's title once a choice is made ("Clash solved", "Daily cap on: KSh 210"). */
+    val doneTitle: (String) -> String = { "" },
 ) {
     /** What a tap on [a] does outside the sheet: open it, or answer. */
     fun tap(a: NeedAction, onOpen: () -> Unit) = if (a.id == opens) onOpen() else onAction(a.id)
@@ -288,6 +290,7 @@ internal fun collisionEntry(state: HomeUiState, noted: Set<String>, onNoted: (St
                 },
                 choices = listOf(com.jarvis.app.ui.NeedAction("a", "Go to “${c.aTitle}”"), com.jarvis.app.ui.NeedAction("b", "Go to “${c.bTitle}”")),
                 doneText = { id -> "Kept “${if (id == "a") c.aTitle else c.bTitle}”. Skye declined the other." },
+                doneTitle = { "Clash solved" },
             ),
         )
     }
@@ -434,3 +437,40 @@ internal val KIND_WORDS =
         "fyi" to "Just news",
         "noise" to "Noise",
     )
+
+/**
+ * The money heads-up (v3 T5, board Main card 2): when the period's money runs out before it ends at this pace. CAP AT
+ * n/DAY sets his daily cap (n = his daily target) and Skye warns when today passes it; Undo takes the cap off. Exact
+ * code: the run-out day comes from [com.jarvis.app.ui.skye.MoneyView.of].
+ */
+internal fun moneyHeadsUp(money: com.jarvis.app.ui.skye.MoneyView?, now: java.time.ZonedDateTime, context: android.content.Context, onChanged: () -> Unit): List<NeedEntry> {
+    val m = money?.takeIf { it.runsOut.isNotBlank() } ?: return emptyList()
+    val plan = com.jarvis.app.sensors.MoneyPlan.load(context)
+    // The cap is what keeps the period on course: today's safe amount (the board's 210), never above his target.
+    val cap = (m.safeToday ?: m.target).coerceAtMost(m.target).coerceAtLeast(0)
+    val fmt = com.jarvis.app.ui.skye.MoneyView.Companion::fmt
+    val day = now.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
+    return listOf(
+        NeedEntry(
+            NeedsYouItem.of(
+                "money:runout:${now.toLocalDate()}", NeedsYouItem.Kind.ALERT,
+                if (plan.dailyCap != null) "Daily cap on: KSh ${fmt(plan.dailyCap)}" else "At this pace, money runs out ${m.runsOut}",
+                "From M-Pesa messages · ${fmt(m.monthSpent)} of ${fmt(m.monthBudget)} spent by $day",
+                body = "You have ${fmt((m.monthBudget - m.monthSpent).coerceAtLeast(0))} left. At your usual pace ${m.runsOut} would run out.",
+                actions = if (plan.dailyCap != null) emptyList() else listOf(NeedAction("cap", "CAP AT ${fmt(cap)}/DAY", primary = true)),
+                priority = 2,
+                source = "SKYE · MONEY HEADS-UP",
+            ),
+            onAction = { id ->
+                val p = com.jarvis.app.sensors.MoneyPlan.load(context)
+                when (id) {
+                    "cap" -> com.jarvis.app.sensors.MoneyPlan.save(context, p.copy(dailyCap = cap))
+                    "undo:cap" -> com.jarvis.app.sensors.MoneyPlan.save(context, p.copy(dailyCap = null))
+                }
+                onChanged()
+            },
+            doneText = { "Skye warns you when today passes ${fmt(cap)}." },
+            doneTitle = { "Daily cap on: KSh ${fmt(cap)}" },
+        ),
+    )
+}

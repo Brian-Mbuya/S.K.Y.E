@@ -119,6 +119,9 @@ class PrototypeParityTest {
 
     @Test fun mainWhy() = check("Main", scene("Main", file = "Main__04", taps = listOf("Why am I seeing this?")) { PrototypeFixture.home(insets) }, "__04")
 
+    /** Main__11: the money heads-up, CAP AT 210/DAY → "Daily cap on", with Undo. */
+    @Test fun mainCap() = check("Main", scene("Main", file = "Main__11", taps = listOf("CAP AT")) { PrototypeFixture.homeMoney(insets) }, "__11")
+
     @Test fun mainDark() = check("Main", scene("Main", dark = true) { PrototypeFixture.home(insets) }, "Dark")
 
     @Test fun body() = check("Body", scene("Body") { SkyeBody(PrototypeFixture.state, insets, {}, { _, _ -> }, {}) })

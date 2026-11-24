@@ -49,13 +49,13 @@ fun NeedsCard(e: NeedEntry, index: Int, of: Int, onHide: () -> Unit, modifier: M
     val primary = e.item.actions.firstOrNull { it.primary } ?: e.item.actions.lastOrNull()
     val aside = SET_ASIDE.firstNotNullOfOrNull { id -> e.item.actions.firstOrNull { it.id == id && it != primary } }
     val others = e.item.actions.filter { it != primary && it != aside }
-    val kicker = listOfNotNull(e.item.source.ifBlank { "SKYE" }.let { if (it.startsWith("SKYE")) "SKYE · NEEDS YOU" else it }, if (of > 1) "$index OF $of" else null).joinToString(" · ")
+    val kicker = listOfNotNull(e.item.source.ifBlank { "SKYE" }.let { if (it == "SKYE" || it == "SKYE · NOW") "SKYE · NEEDS YOU" else it }, if (of > 1) "$index OF $of" else null).joinToString(" · ")
     TipPanel(modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 14.dp, top = 12.dp, end = 8.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Kicker(kicker, t.skyeText)
-                    Text(if (chosen != null && e.choices.isNotEmpty()) "Clash solved" else e.item.title, style = words(16f, t.text, FontWeight.SemiBold, 1.25f), maxLines = 2)
+                    Text(chosen?.let { e.doneTitle(it) }?.takeIf { it.isNotBlank() } ?: e.item.title, style = words(16f, t.text, FontWeight.SemiBold, 1.25f), maxLines = 2)
                     if (e.item.detail.isNotBlank()) Text(e.item.detail, style = words(12f, t.sub, lineHeight = 1.35f), maxLines = 2)
                 }
                 if (primary != null && !answering && chosen == null) {
@@ -63,6 +63,8 @@ fun NeedsCard(e: NeedEntry, index: Int, of: Int, onHide: () -> Unit, modifier: M
                         when {
                             e.choices.isNotEmpty() -> choosing = !choosing
                             primary.id == e.opens -> answering = true
+                            // An action with a said-back state (CAP AT 210/DAY): done here, with Undo.
+                            e.doneTitle(primary.id).isNotBlank() -> { e.onAction(primary.id); chosen = primary.id }
                             else -> e.onAction(primary.id)
                         }
                     })

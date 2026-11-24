@@ -19,6 +19,8 @@ data class MoneyPlan(
     val dailyOverride: Int? = null,
     /** Money he set aside this period (e.g. 250 for Monday's data): not his to spend. */
     val setAside: Int = 0,
+    /** A daily cap he set from the money heads-up (v3 T5); Skye warns when today passes it. Null = no cap. */
+    val dailyCap: Int? = null,
     /** He saved the plan at least once (MoneySetup's START TRACKING). */
     val chosen: Boolean = false,
 ) {
@@ -88,13 +90,13 @@ data class MoneyPlan(
         fun load(context: Context): MoneyPlan {
             val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val period = runCatching { Period.valueOf(p.getString("period", Period.WEEK.name)!!) }.getOrDefault(Period.WEEK)
-            return MoneyPlan(period, p.getInt("budget", defaultBudget(period)), p.getInt("daily", -1).takeIf { it > 0 }, p.getInt("aside", 0), p.getBoolean("chosen", false))
+            return MoneyPlan(period, p.getInt("budget", defaultBudget(period)), p.getInt("daily", -1).takeIf { it > 0 }, p.getInt("aside", 0), p.getInt("cap", -1).takeIf { it > 0 }, p.getBoolean("chosen", false))
         }
 
         fun save(context: Context, plan: MoneyPlan) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString("period", plan.period.name).putInt("budget", plan.budget).putInt("daily", plan.dailyOverride ?: -1)
-                .putInt("aside", plan.setAside).putBoolean("chosen", plan.chosen).apply()
+                .putInt("aside", plan.setAside).putInt("cap", plan.dailyCap ?: -1).putBoolean("chosen", plan.chosen).apply()
         }
     }
 }
