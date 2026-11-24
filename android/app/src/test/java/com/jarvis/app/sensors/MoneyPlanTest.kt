@@ -32,6 +32,13 @@ class MoneyPlanTest {
     }
 
     /** The board: 1,760 of 2,600 spent by Thursday, 3 days left → 280 a day. */
+    /** Brian, 2026-11-24: safe to spend is what is left of the budget; 1,200 with 170 spent is 1,030. */
+    @Test fun safeIsWhatIsLeft() {
+        assertEquals(1030, MoneyPlan.left(MoneyPlan(Period.WEEK, 1200), 170))
+        assertEquals(780, MoneyPlan.left(MoneyPlan(Period.WEEK, 1200, setAside = 250), 170))
+        assertEquals(0, MoneyPlan.left(MoneyPlan(Period.WEEK, 1200), 1500))
+    }
+
     @Test fun safeMidPeriod() = assertEquals(280, MoneyPlan.safeToday(MoneyPlan(Period.WEEK, 2600), 1760, 3))
 
     @Test fun setAsideIsNotSpendable() = assertEquals(196, MoneyPlan.safeToday(MoneyPlan(Period.WEEK, 2600, setAside = 250), 1760, 3))

@@ -1,0 +1,21 @@
+# 2026-11-24 evening — class chat reader, library vs campus, safe to spend, Tasks plan
+
+Brian's reports (15:56–16:20) and what changed:
+
+1. **"We might have cosc 434 physically at 4pm, stay tuned"** never became anything: `ClassChanges.detect` had no rule
+   for "we (might) have <unit> … at <time>" / "physically" / "in person". New `HAVE_CLASS` rule: a move when the unit
+   meets that day, an extra class when it does not; "might" keeps it unconfirmed (Consequence's hedge).
+   Test: `ClassChangesTest#we might have a class physically at a time is that class, today`.
+2. **At the library, Skye said free / campus**: 15:59 LIBRARY (wifi print), 16:18 CAMPUS (GPS spot), 17:42 LIBRARY. His
+   library spot (r=150) sits inside campus (r=150); a ±20 m fix nearer campus's centre won. `PlaceResolver.resolve`
+   now prefers a place whose centre lies inside another of his places when the fix is within it.
+   Test: `HardPlacesTest#a fix inside the library on campus is the library, not campus`.
+3. **Safe to spend** (his ruling): every payment counts, small sends included (`Money.isSpend`; the KSh 100 / third-send
+   rule is gone), and safe to spend is what is left of the period's budget: budget − spent − set aside
+   (`MoneyPlan.left`). On his phone: KSh 1,200 − 170 = KSh 1,030. Hero reads "SAFE TO SPEND · KSh 1,030 · LEFT OF 1,200";
+   "How does Skye know?" says so. The daily cap still uses the daily target.
+4. **Tasks Today**: SCHEDULE now includes the blocks he took (offers, gym, revision), and Today shows one Skye card: the
+   TASKS plan, else Skye's next free-stretch offer (ADD / Not now, then Undo).
+
+Not done yet (next): task-slot rings (the ledger shows coursework placed this morning with alarms=0), trigger-based
+advice converging on Home (body, money, day), "Google Meet Meet" cut off in the ring.

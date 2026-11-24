@@ -152,4 +152,18 @@ class ClassChangesTest {
         // No clock known: the old card.
         assertEquals(Urgency.NORMAL, InterventionEngine.forChange(venue).urgency)
     }
+
+    /** 2026-11-24, his class chat at 15:29: "We might have cosc 434 physically at 4pm, stay tuned for details!" */
+    @Test
+    fun `we might have a class physically at a time is that class, today`() {
+        val tue = ClassChanges.detect("EB1/CS/23", "We might have cosc 434 physically at 4pm, stay tuned for details!", slots, monday.plusDays(1))!!
+        assertEquals(ScheduleChange.Kind.EXTRA, tue.kind)
+        assertEquals("COSC 434", tue.unit)
+        assertEquals(LocalTime.of(16, 0), tue.time)
+        assertEquals(monday.plusDays(1), tue.date)
+        // On its own day it is the class moved to that time.
+        val mon = detect("We might have cosc 434 physically at 4pm, stay tuned for details!")!!
+        assertEquals(ScheduleChange.Kind.MOVED, mon.kind)
+        assertEquals(monday, mon.date)
+    }
 }

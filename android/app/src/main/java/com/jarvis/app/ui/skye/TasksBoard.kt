@@ -69,13 +69,22 @@ object TasksBoard {
         tidy(rows).filter { r ->
             val at = r.at ?: return@filter false
             at.toLocalDate() == now.toLocalDate() && !isTodo(r) && !isTaskRing(r) && !r.id.startsWith("suggest:") &&
-                (r.classId != null || r.exercises.isNotEmpty() || !r.routine)
+                (r.classId != null || r.exercises.isNotEmpty() || !r.routine || planned(r))
         }.sortedBy { it.at }
 
     /** The row SCHEDULE marks: on now, else the first still ahead. */
     fun next(schedule: List<DayRow>, now: ZonedDateTime): DayRow? =
         schedule.firstOrNull { r -> r.live || (r.at != null && r.end != null && !now.isBefore(r.at) && now.isBefore(r.end)) }
             ?: schedule.firstOrNull { it.at != null && it.at.isAfter(now) && open(it) }
+
+    /**
+     * A block of his day Skye planned and he took (2026-11-24, "where's gym, sleep, revise"): an offer he took, the gym,
+     * revision. Sleep, meals and habits stay off the schedule.
+     */
+    fun planned(r: DayRow): Boolean {
+        val key = r.id.takeIf { it.startsWith("ROUTINE:") }?.removePrefix("ROUTINE:")?.substringBeforeLast(':') ?: return false
+        return key.startsWith("pick:") || key == "gym" || key == "revision" || key.startsWith("revision")
+    }
 
     /** "in 33 min", "in 2 h", "now". */
     fun inWords(at: ZonedDateTime, now: ZonedDateTime): String {

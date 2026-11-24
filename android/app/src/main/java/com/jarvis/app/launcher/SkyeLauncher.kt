@@ -342,6 +342,9 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                                 onAdd = { text -> capture.onTextChange(text); capture.commit(context) },
                                 onNotGoing = { homeVm.notGoing(it) },
                                 onGoing = { homeVm.decideMaybe(it, add = true) },
+                                onTake = { homeVm.takeSuggestion(it) },
+                                onSkip = { homeVm.declineSuggestion(it) },
+                                onUndoTake = { homeVm.undoTake(it) },
                                 onTell = { text -> capture.onTextChange(text); overlay = Overlay.TELL },
                             )
                         else ->

@@ -80,6 +80,13 @@ data class MoneyPlan(
          * Safe to spend today = max(0, (budget − spent this period − set aside) ÷ days left including today). Over budget it
          * is 0, never a misleading positive number; [over] says by how much.
          */
+        /**
+         * Safe to spend: what is left of the period's budget before it is done (Brian, 2026-11-24: "safe spend is what is
+         * left to spend before your budget is done"), budget − spent this period − set aside, never below 0.
+         */
+        fun left(plan: MoneyPlan, spentThisPeriod: Int): Int = (plan.budget - spentThisPeriod - plan.setAside).coerceAtLeast(0)
+
+        /** Today's even share of what is left (the daily cap's ceiling). */
         fun safeToday(plan: MoneyPlan, spentThisPeriod: Int, daysLeft: Int): Int =
             ((plan.budget - spentThisPeriod - plan.setAside).toDouble() / daysLeft.coerceAtLeast(1)).toInt().coerceAtLeast(0)
 

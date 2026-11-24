@@ -114,6 +114,9 @@ object ClassChanges {
     /** "moved from Friday to Monday": the day it was is not the day it is. */
     private val FROM_DAY = Regex("""\bfrom\s+(?:today|tomorrow|kesho|leo|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""", RegexOption.IGNORE_CASE)
     private val VENUE = Regex("""\b(venue|room|hall|lab|meet in|(?:we(?:'ll| will)|will|now) be in|shifted to|is in)\b""")
+    /** "We (might) have COSC 434 …", "COSC 434 physically", "in person": a class being held, said by the class. */
+    private val HAVE_CLASS = Regex("""\b(?:we|you|there)(?:'ll|\s+(?:will|might|may|shall|could|should|would))?\s+(?:have|be having|be)\b|\b(?:physical(?:ly)?|in[- ]person|face[- ]to[- ]face)\b""")
+
     private val EXTRA = Regex("""\b(make[- ]?up|extra (?:class|lecture|session)|additional (?:class|lecture)|double (?:class|lecture)|recovery (?:class|lecture))\b""")
     private val ASSESS = Regex("""\b(cat\s?\d?|test|quiz|exam|assignment)\b""")
 
@@ -224,6 +227,11 @@ object ClassChanges {
                 time != null && unitIn(low, units) != null && bare(low) -> ScheduleChange.Kind.MOVED
                 // "Cosc 451 tomorrow we use this link from 7:30" (2026-11-13): the unit, a time, and the link to join by.
                 time != null && unitIn(low, units) != null && LINK_CUE.containsMatchIn(low) -> ScheduleChange.Kind.MOVED
+                // "We might have cosc 434 physically at 4pm, stay tuned" (2026-11-24, never read): the class at that time
+                // today, a move when it meets today, an extra when it does not. "might" keeps it unconfirmed (Consequence).
+                time != null && unitIn(low, units) != null && HAVE_CLASS.containsMatchIn(low) ->
+                    if (slots.any { it.courseCode.equals(unitIn(low, units), ignoreCase = true) && it.weekday == (parsed?.date ?: today).dayOfWeek.value - 1 }) ScheduleChange.Kind.MOVED
+                    else ScheduleChange.Kind.EXTRA
                 else -> return null
             }
         val date = resolveDate(parsed?.date ?: inferred?.second, unit, slots, today, kind)

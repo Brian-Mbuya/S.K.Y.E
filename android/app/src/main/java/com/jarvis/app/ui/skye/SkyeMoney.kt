@@ -94,10 +94,10 @@ fun SkyeMoney(
             if (view == 0) {
                 Panel {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Kicker("SAFE TO SPEND TODAY")
+                        Kicker("SAFE TO SPEND")
                         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("KSh " + (money.safeToday?.let { MoneyView.fmt(it) } ?: "—"), style = words(38f, t.text, FontWeight.SemiBold, 1.05f), maxLines = 1)
-                            Text("/ ${MoneyView.fmt(money.target)} TARGET", style = mono(11f, t.sub, 0.06f), modifier = Modifier.padding(bottom = 8.dp), maxLines = 1)
+                            Text("LEFT OF ${MoneyView.fmt(money.monthBudget)}", style = mono(11f, t.sub, 0.06f), modifier = Modifier.padding(bottom = 8.dp), maxLines = 1)
                         }
                         // Over the period's budget, said plainly (U4).
                         if (money.over > 0) Text("Over this ${money.periodLabel.lowercase().removePrefix("this ")} by KSh ${MoneyView.fmt(money.over)}.", style = words(14f, t.warn, FontWeight.SemiBold))

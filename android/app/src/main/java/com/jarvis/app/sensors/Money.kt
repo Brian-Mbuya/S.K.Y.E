@@ -90,11 +90,9 @@ object Money {
      */
     fun isSpend(row: LedgerRow, rows: List<LedgerRow> = emptyList()): Boolean {
         if (row.direction != "out" || row.kind in NOT_SPEND) return false
-        if (row.kind != "send") return true
-        if (row.amountKes > SEND_COUNTS_ABOVE) return true
-        val who = row.counterparty?.trim()?.lowercase() ?: return false
-        val week = 7L * 86_400_000L
-        return rows.count { it.kind == "send" && it.counterparty?.trim()?.lowercase() == who && kotlin.math.abs(it.at - row.at) <= week } >= SEND_OFTEN
+        // Every payment eats the budget, small sends to people too (Brian, 2026-11-24: "everything even small payments
+        // eat up the budget"; replaces "only sends above KSh 100, or a third to the same person in a week").
+        return true
     }
 
     const val SEND_COUNTS_ABOVE = 100.0

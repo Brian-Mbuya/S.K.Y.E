@@ -307,7 +307,12 @@ object PlaceResolver {
                     spots
                         .map { it to Geo.distanceM(fix!!.lat, fix.lon, it.lat, it.lon) }
                         .filter { (spot, d) -> d <= spot.radiusM + fix!!.accuracyM.coerceAtMost(50) }
-                val nearest = hits.minByOrNull { it.second }
+                // A fix inside two of his places, one within the other (the library inside campus), is in the smaller one:
+                // the nearest centre is not enough, campus's centre can be nearer than the library's (2026-11-24, 16:18:
+                // at the library, the spot said CAMPUS for an hour and a half, and Skye called him free).
+                // A place whose centre lies inside another of his places is inside it (his library on campus, both r=150).
+                val inner = hits.filter { (sp, d) -> d <= sp.radiusM && hits.any { (o, _) -> o.place != sp.place && Geo.distanceM(sp.lat, sp.lon, o.lat, o.lon) <= o.radiusM } }
+                val nearest = inner.minByOrNull { it.second } ?: hits.minByOrNull { it.second }
                 // Where he already is holds while the fix cannot tell it from the nearer one: his library and gym are
                 // 120 m apart, and a ±50 m fix wandering 70 m made a gym visit out of an afternoon of reading (2026-10-12).
                 val stay = lastPlace?.let { (p, _) -> hits.filter { it.first.place.equals(p, ignoreCase = true) }.minByOrNull { it.second } }

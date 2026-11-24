@@ -447,7 +447,7 @@ internal fun moneyHeadsUp(money: com.jarvis.app.ui.skye.MoneyView?, now: java.ti
     val m = money?.takeIf { it.runsOut.isNotBlank() } ?: return emptyList()
     val plan = com.jarvis.app.sensors.MoneyPlan.load(context)
     // The cap is what keeps the period on course: today's safe amount (the board's 210), never above his target.
-    val cap = (m.safeToday ?: m.target).coerceAtMost(m.target).coerceAtLeast(0)
+    val cap = m.target.coerceAtLeast(0)
     val fmt = com.jarvis.app.ui.skye.MoneyView.Companion::fmt
     val day = now.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
     return listOf(

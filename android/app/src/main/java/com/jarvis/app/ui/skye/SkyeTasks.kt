@@ -77,6 +77,9 @@ fun SkyeTasks(
     onNotGoing: (DayRow) -> Unit,
     onGoing: (DayRow) -> Unit = {},
     onTell: (String) -> Unit = {},
+    onTake: (DayRow) -> Unit = {},
+    onSkip: (DayRow) -> Unit = {},
+    onUndoTake: (DayRow) -> Unit = {},
 ) {
     val t = T
     var view by rememberSaveable { mutableIntStateOf(0) }
@@ -105,7 +108,9 @@ fun SkyeTasks(
             if (view == 0) Today(state, now, todos, ticked, tick, onRow, onBody, onNoted, notedClash, onAdd, onNotGoing, onGoing, onTell)
             else Week(state, now, ticked, tick)
         }
-        if (view == 0) PlanCard(state, onRecAct, onRecHide)
+        // One Skye card on Today (G7): the TASKS plan when there is one, else the next free stretch Skye has filled.
+        if (view == 0 && state.recs?.tabs?.get(RecScope.TASKS)?.firstOrNull() != null) PlanCard(state, onRecAct, onRecHide)
+        else if (view == 0) OfferCard(state, onTake, onSkip, onUndoTake)
     }
 }
 
@@ -348,6 +353,38 @@ private fun PlanCard(state: HomeUiState, onAct: (Recommendation, InterventionAct
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 rec.actions.lastOrNull { it != InterventionAction.DISMISS && it.name != "IGNORE" }?.let { a -> SkyeButton(a.label.uppercase(Locale.ROOT), { onAct(rec, a) }, height = 42.dp) }
                 QuietButton("Not now", { onHide(rec, false) })
+            }
+        }
+    }
+}
+
+/**
+ * Skye's next plan for a free stretch today (2026-11-24, "Skye is supposed to optimize … yet tasks are empty"): the gym,
+ * revision, an outing, a film; ADD takes it (a block in his day, its ring set), Not now declines it, Undo hands it back.
+ */
+@Composable
+private fun OfferCard(state: HomeUiState, onTake: (DayRow) -> Unit, onSkip: (DayRow) -> Unit, onUndo: (DayRow) -> Unit) {
+    val t = T
+    var taken by rememberSaveable { mutableStateOf<String?>(null) }
+    val offer = state.suggestions.firstOrNull { it.at != null && (taken == null || it.id == taken) } ?: return
+    val clock = DateTimeFormatter.ofPattern("HH:mm")
+    val span = offer.at!!.format(clock) + (offer.end?.let { "–" + it.format(clock) } ?: "")
+    if (taken == offer.id) {
+        Panel(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Added ${offer.title} · $span", style = words(14f, t.text), modifier = Modifier.weight(1f), maxLines = 2)
+                LinkText("Undo", { taken = null; onUndo(offer) }, size = 14f)
+            }
+        }
+        return
+    }
+    TipPanel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(start = 14.dp, top = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Kicker("SKYE · FREE $span", t.skyeText)
+            Text("${offer.title}?" + offer.meta.takeIf { it.isNotBlank() && it.length <= 40 }?.let { " $it." }.orEmpty(), style = words(15f, t.text), maxLines = 2)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SkyeButton("ADD", { taken = offer.id; onTake(offer) }, height = 42.dp)
+                QuietButton("Not now", { onSkip(offer) })
             }
         }
     }

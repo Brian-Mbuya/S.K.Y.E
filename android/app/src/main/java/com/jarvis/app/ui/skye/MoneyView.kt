@@ -64,7 +64,7 @@ data class MoneyView(
             fun dateOf(r: LedgerRow): LocalDate = Instant.ofEpochMilli(r.at).atZone(zone).toLocalDate()
             val reversed = Money.reversedCodes(rows)
             val oneOff = budgets.dailyKes * Money.ONE_OFF_MULTIPLE
-            val counted = rows.filter { it.code !in reversed && Money.isSpend(it, rows) && it.amountKes < oneOff }
+            val counted = rows.filter { it.code !in reversed && Money.isSpend(it, rows) }
             // His plan's period (v3 T3): what it has spent, what is left, and today's safe amount, all from MoneyPlan's sums.
             val window = com.jarvis.app.sensors.MoneyPlan.window(plan.period, today)
             val inPeriod = counted.filter { val d = dateOf(it); !d.isBefore(window.start) && !d.isAfter(today) }
@@ -78,7 +78,7 @@ data class MoneyView(
             // A balance from more than a day ago is old news (M-Pesa alerts missed): it is said with its age (T2).
             val stale = position.balanceAt?.let { now.toInstant().toEpochMilli() - it > 24 * 3_600_000L } ?: false
             val asOf = position.balanceAt?.takeIf { stale }?.let { "as of " + Instant.ofEpochMilli(it).atZone(zone).format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)) }.orEmpty()
-            val safe = if (rows.isEmpty()) null else com.jarvis.app.sensors.MoneyPlan.safeToday(plan, periodSpent, daysLeft)
+            val safe = if (rows.isEmpty()) null else com.jarvis.app.sensors.MoneyPlan.left(plan, periodSpent)
             val over = com.jarvis.app.sensors.MoneyPlan.over(plan, periodSpent)
             // Runs out at this pace (T5): the day the period's money is gone at what the days so far averaged. Only with
             // three days of data (U3).
@@ -121,8 +121,8 @@ data class MoneyView(
                 buildString {
                     append("You set KSh ${fmt(plan.budget)} a $unit. ${fmt(periodSpent)} is spent so far")
                     if (plan.setAside > 0) append(" and ${fmt(plan.setAside)} is set aside")
-                    append(", spread over the $daysLeft day${if (daysLeft == 1) "" else "s"} left including today. ")
-                    append("Read from M-Pesa alerts on this phone; savings and loans don't count as spending.")
+                    append(". What is left is yours to spend until the $unit ends, $daysLeft day${if (daysLeft == 1) "" else "s"} with today. ")
+                    append("Every payment counts, small sends too. Read from M-Pesa alerts on this phone; savings and loans don't count as spending.")
                     if (stale) append(" No M-Pesa alert has been read since the balance was; the next one corrects it.")
                 }
             return MoneyView(
