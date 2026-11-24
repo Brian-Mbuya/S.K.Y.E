@@ -1338,6 +1338,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
      * its key, with Undo. The chat and the calendar are not touched.
      */
     fun notGoing(row: Row) {
+        // A "maybe" read from a chat is a proposal: not going is its Ignore (it never joins his day).
+        if (row.id.startsWith("maybe:")) return decideMaybe(row, add = false)
         val key = if (row.id.startsWith("EVENT:")) row.id.removePrefix("EVENT:").substringBeforeLast(':') else return
         com.jarvis.app.brain.EventDrops.drop(container.appContext, key)
         viewModelScope.launch { runCatching { com.jarvis.app.brain.EventLog.record(container.database, com.jarvis.app.brain.EventType.EVENT_DROPPED, key, mapOf("via" to "not going")) } }

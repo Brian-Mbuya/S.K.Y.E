@@ -44,9 +44,16 @@ object TasksBoard {
      */
     fun shortName(title: String): String {
         val words = title.split(Regex("""\s+""")).filter { it.isNotBlank() }
-        if (words.size <= 2) return title.trim()
+        if (words.size <= 3) return title.trim()
         val pick = words.filter { it.lowercase(Locale.ROOT).trim(',', '.', '!') !in FILLER }.maxByOrNull { it.length } ?: words.first()
         return pick.trim(',', '.', '!').lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() }
+    }
+
+    /** [r] is one of the two events [c] is about: at its time, with its title (either way round). */
+    fun inClash(r: DayRow, c: com.jarvis.app.brain.Collisions.Collision): Boolean {
+        if (r.at == null || r.at.toLocalTime() != c.at.toLocalTime() || r.at.toLocalDate() != c.at.toLocalDate()) return false
+        val t = r.title.trim().lowercase(Locale.ROOT)
+        return listOf(c.aTitle, c.bTitle).any { o -> o.isNotBlank() && (o.trim().lowercase(Locale.ROOT).startsWith(t) || t.startsWith(o.trim().lowercase(Locale.ROOT))) }
     }
 
     /** A thing to tick: a task, a piece of coursework, an errand. */
@@ -104,7 +111,7 @@ object TasksBoard {
 
     /** ANYTIME: no date ("NO DATE") or a place ("AT NAIVAS"); a place wins over no date. */
     fun anytime(state: HomeUiState): List<Todo> =
-        allTodos(state).filter { it.at == null }.map { r -> todo(r, r.where.takeIf { it.isNotBlank() }?.let { "AT " + it.uppercase(Locale.ROOT) } ?: "NO DATE", false) }
+        allTodos(state).filter { it.at == null }.map { r -> todo(r, r.where.takeIf { it.isNotBlank() }?.let { "AT " + it.trim().replace(Regex("""^at\s+""", RegexOption.IGNORE_CASE), "").uppercase(Locale.ROOT) } ?: "NO DATE", false) }
 
     /** The header's count: today's to-dos still open. */
     fun left(state: HomeUiState, now: ZonedDateTime): Int = todo(state, now).size

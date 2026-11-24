@@ -341,6 +341,8 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                                 // "+ Add task": the same reader as Tell Skye ("print notes by Fri" gets its day).
                                 onAdd = { text -> capture.onTextChange(text); capture.commit(context) },
                                 onNotGoing = { homeVm.notGoing(it) },
+                                onGoing = { homeVm.decideMaybe(it, add = true) },
+                                onTell = { text -> capture.onTextChange(text); overlay = Overlay.TELL },
                             )
                         else ->
                             SkyeMoney(

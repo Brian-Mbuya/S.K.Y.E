@@ -144,6 +144,13 @@ object LocalReminders {
         }
         if (serverId != null || eventId != null) container.outbox.queueReminderDelete(serverId, eventId)
         EventLog.record(container.database, EventType.REMINDER_CANCELLED, row.id, mapOf("title" to row.title), outcome = "cancelled")
+        // The ring of an offer he took (the gym at 06:15): cancelling it hands the offer back, so Skye can offer it again in
+        // a free stretch later that day (2026-11-24: "i did cancel it in the morning … why wasn't it suggested for another
+        // time"). Before, the pick stayed taken and the day counted the gym as done.
+        runCatching {
+            val day = java.time.Instant.ofEpochMilli(row.fireAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            com.jarvis.app.brain.DayOptimizer.pickFor(com.jarvis.app.brain.DayOptimizer.picks(context, day), row)?.let { com.jarvis.app.brain.DayOptimizer.untake(context, day, it.id) }
+        }
         Log.i(TAG, "removed ${row.id} (${rows.size} row(s))")
     }
 }

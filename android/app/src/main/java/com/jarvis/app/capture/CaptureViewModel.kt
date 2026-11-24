@@ -902,11 +902,14 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         }
         val day = e.fromDate ?: e.date ?: now.toLocalDate()
         val event =
-            runCatching { db.scheduleChangeDao().accepted(day.toString()) }.getOrDefault(emptyList())
+            // His accepted events, and a "maybe" still waiting (2026-11-24, "i can't edit the with Tracy at 2pm"): moving a
+            // maybe is his yes to it at the new time.
+            (runCatching { db.scheduleChangeDao().accepted(day.toString()) }.getOrDefault(emptyList()) + runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList()))
                 .filter { it.kind == com.jarvis.app.brain.ScheduleChange.Kind.EVENT.name && it.date == day.toString() }
                 .firstOrNull { c -> words.any { w -> com.jarvis.app.brain.ClassChanges.eventName(c).lowercase(Locale.ROOT).contains(w) || c.unit.lowercase(Locale.ROOT).contains(w) } }
         if (event != null) {
             val at = System.currentTimeMillis()
+            if (event.status != com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED) db.scheduleChangeDao().decide(event.id, com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED, at)
             val id =
                 db.scheduleChangeDao().put(
                     com.jarvis.app.data.local.ScheduleChangeRow(

@@ -67,7 +67,11 @@ object ChatPlans {
         val plan = vouch(read, who, thread, now) ?: return
         // Once: the same plan read again on the next line is not a second task.
         val pending = runCatching { c.database.taskDao().pending().map { it.title } }.getOrDefault(emptyList()) + runCatching { c.outbox.queuedTaskTitles() }.getOrDefault(emptyList())
-        if (pending.any { MessageMind.sameWords(it, plan.title) }) return
+        if (pending.any { MessageMind.sameWords(it, plan.title) }) return remember(app, line.convo, plan.title)
+        // Once ever, not once while pending (2026-11-24, "why are there like 3 of them"): a plan he cancelled, moved or
+        // ticked is not made again when the chat is read again (each new build re-reads the last 18 h of chats).
+        if (made(app, line.convo, plan.title)) return
+        remember(app, line.convo, plan.title)
         val source = thread.lastOrNull { plan.evidence.isNotBlank() && it.text.contains(plan.evidence.take(40), ignoreCase = true) } ?: line
         val dueLabel = "with ${plan.with} · " + plan.at.format(java.time.format.DateTimeFormatter.ofPattern("EEE HH:mm", Locale.ENGLISH))
         withContext(TaskOrigin(Source(source.convoTitle, source.sender, source.at, source.text.take(400)))) {
@@ -120,6 +124,26 @@ object ChatPlans {
                 } ?: return null
             parse(raw)
         }.getOrNull()
+    }
+
+    private const val MADE = "jarvis_chat_plans_made"
+    private const val MADE_KEEP_MS = 14L * 24 * 60 * 60_000L
+
+    private fun madeKey(convo: String, title: String) = convo + "|" + title.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
+
+    /** A plan from this chat with these words was made before (kept two weeks). */
+    fun made(context: android.content.Context, convo: String, title: String): Boolean {
+        val p = context.getSharedPreferences(MADE, android.content.Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        return p.all.any { (k, v) -> now - ((v as? Long) ?: 0L) < MADE_KEEP_MS && k.substringBefore('|') == convo && MessageMind.sameWords(k.substringAfter('|'), title) }
+    }
+
+    fun remember(context: android.content.Context, convo: String, title: String) {
+        val p = context.getSharedPreferences(MADE, android.content.Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val e = p.edit().putLong(madeKey(convo, title), now)
+        p.all.forEach { (k, v) -> if (now - ((v as? Long) ?: 0L) > MADE_KEEP_MS) e.remove(k) }
+        e.apply()
     }
 
     /** A unit code in a chat's name ("COSC 434"): a class chat, never a one-to-one. */

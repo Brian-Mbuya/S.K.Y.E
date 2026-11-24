@@ -36,3 +36,17 @@ Tests updated: MoneyPlanTest, MoneyTest.
 ## Checked
 TasksBoardTest (6), PrototypeParityTest render: Tasks 18/49 literal items on the default scene (rest are tap scenes,
 the check-in and the plan card). Phone: not installed, the phone is off USB.
+
+## Later the same day (builds 715–719, driven on his phone)
+- **"See Tracy" kept coming back**: `ChatPlans.catchUp` re-reads the last 18 h of one-to-one chats once per build, and the
+  "once" check only looked at pending tasks, so a plan he had cancelled or moved was made again on every install (his
+  times: 10:45, 21:00, Wed 08:00). Now a plan from a chat is remembered by chat and words for two weeks and made once.
+- **"With Tracy" (a maybe from his chat)**: a tap opens Going / Not going / Move. Going and Not going answer the
+  proposal (decideMaybe); Move opens Tell Skye with "move With Tracy to " and the move now reaches a maybe too (his yes
+  at the new time). Checked on the phone that the row opens its three choices.
+- **Clash**: the two clashing events are no longer rows of their own beside the clash row (G6).
+- **Gym cancelled in the morning**: cancelling the ring of a taken offer now hands the offer back
+  (`DayOptimizer.untake`), so the day can offer it again in a later free stretch. Before, the pick stayed taken and the
+  day counted the gym as done.
+- **Money**: the listener is bound and heard today's M-Pesa (KSh 20 paybill, KSh 35 send); the week's bars show nothing
+  Fri 20 – Mon 23, which is when it was not hearing. Rebind-on-disconnect and catch-up are in.

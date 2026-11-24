@@ -362,6 +362,12 @@ object DayOptimizer {
     /** The pick a reminder was made for (its words, within a minute of its start), if any. */
     fun pickFor(picks: List<Pick>, r: com.jarvis.app.data.local.ReminderEventEntity): Pick? = picks.firstOrNull { madeFor(r, it.title, it.startMs) }
 
+    /** A taken offer handed back (its ring cancelled): no longer in his day, and free to be offered again at another time. */
+    fun untake(context: Context, day: LocalDate, id: String) {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        p.edit().putString(day.toString(), json.encodeToString(ser, picks(context, day).filterNot { it.id == id })).apply()
+    }
+
     fun decline(context: Context, id: String, day: LocalDate) {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         p.edit().putStringSet("no:$day", p.getStringSet("no:$day", emptySet()).orEmpty() + id).apply()

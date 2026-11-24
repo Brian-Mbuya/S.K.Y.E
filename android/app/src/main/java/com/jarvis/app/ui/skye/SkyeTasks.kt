@@ -75,6 +75,8 @@ fun SkyeTasks(
     onTick: (DayRow) -> Unit,
     onAdd: (String) -> Unit,
     onNotGoing: (DayRow) -> Unit,
+    onGoing: (DayRow) -> Unit = {},
+    onTell: (String) -> Unit = {},
 ) {
     val t = T
     var view by rememberSaveable { mutableIntStateOf(0) }
@@ -87,12 +89,20 @@ fun SkyeTasks(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("TASKS", style = words(28f, t.text, FontWeight.SemiBold).copy(letterSpacing = androidx.compose.ui.unit.TextUnit(0.04f, androidx.compose.ui.unit.TextUnitType.Em)))
-                Text(now.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)).uppercase(Locale.ROOT) + " · $left LEFT", style = mono(12f, t.sub, 0.06f), maxLines = 1)
+                // The board's "THU 19 NOV · 1 LEFT"; when that does not fit one line (large text or display size) the month
+                // goes, never the count (G2).
+                var short by remember { mutableStateOf(false) }
+                Text(
+                    now.format(DateTimeFormatter.ofPattern(if (short) "EEE d" else "EEE d MMM", Locale.ENGLISH)).uppercase(Locale.ROOT) + " · $left LEFT",
+                    style = mono(12f, t.sub, 0.06f), maxLines = 2,
+                    onTextLayout = { if (!short && it.lineCount > 1) short = true },
+                )
             }
+            Spacer(Modifier.width(8.dp))
             Segmented(listOf("Today", "Week"), view, { view = it }, Modifier.width(140.dp))
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            if (view == 0) Today(state, now, todos, ticked, tick, onRow, onBody, onNoted, notedClash, onAdd, onNotGoing)
+            if (view == 0) Today(state, now, todos, ticked, tick, onRow, onBody, onNoted, notedClash, onAdd, onNotGoing, onGoing, onTell)
             else Week(state, now, ticked, tick)
         }
         if (view == 0) PlanCard(state, onRecAct, onRecHide)
@@ -119,12 +129,15 @@ private fun Today(
     notedClash: Set<String>,
     onAdd: (String) -> Unit,
     onNotGoing: (DayRow) -> Unit,
+    onGoing: (DayRow) -> Unit,
+    onTell: (String) -> Unit,
 ) {
     val t = T
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val sched = TasksBoard.schedule(state.today, now)
-    val next = TasksBoard.next(sched, now)
     val clash = state.collision?.takeIf { it.id !in notedClash && it.at.toLocalDate() == now.toLocalDate() }
+    // The clash is one row (board): the two events in it are not rows of their own as well (G6).
+    val sched = TasksBoard.schedule(state.today, now).filterNot { r -> clash != null && TasksBoard.inClash(r, clash) }
+    val next = TasksBoard.next(sched, now)
     val clashEntry = clash?.let { com.jarvis.app.ui.collisionEntry(state, notedClash, onNoted, ctx).firstOrNull() }
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     Column {
@@ -143,7 +156,7 @@ private fun Today(
                     // An event with no sheet of its own (a "maybe" from a chat): a tap opens Not going under it.
                     r.classId == null -> opened = if (opened == r.id) null else r.id
                 }
-            }, onNotGoing = { opened = null; onNotGoing(r) })
+            }, onNotGoing = { opened = null; onNotGoing(r) }, onGoing = { opened = null; onGoing(r) }, onChange = { opened = null; onTell("move ${r.title} to ") })
         }
         if (!clashShown && clash != null && clashEntry != null) ClashRow(clash, clashEntry)
 
@@ -155,7 +168,7 @@ private fun Today(
 }
 
 @Composable
-private fun ScheduleRow(r: DayRow, isNext: Boolean, now: ZonedDateTime, open: Boolean, onTap: () -> Unit, onNotGoing: () -> Unit) {
+private fun ScheduleRow(r: DayRow, isNext: Boolean, now: ZonedDateTime, open: Boolean, onTap: () -> Unit, onNotGoing: () -> Unit, onGoing: () -> Unit, onChange: () -> Unit) {
     val t = T
     val gym = r.exercises.isNotEmpty()
     val nowBg = if (t.dark) t.accent.copy(alpha = 0.08f) else t.panel
@@ -182,8 +195,12 @@ private fun ScheduleRow(r: DayRow, isNext: Boolean, now: ZonedDateTime, open: Bo
             }
         }
         if (open) {
-            Row(Modifier.padding(start = 56.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChoiceButton("Not going", onNotGoing)
+            // An event with no sheet of its own: a "maybe" from a chat (Going adds it to his day) or one on his calendar.
+            // Change time opens Tell Skye with "move <it> to " for him to finish (2026-11-24: "i can't edit the with Tracy").
+            Row(Modifier.padding(start = 56.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (r.tentative) ChoiceButton("Going", onGoing, Modifier.weight(1f), compact = true)
+                ChoiceButton("Not going", onNotGoing, Modifier.weight(1.4f), compact = true)
+                ChoiceButton("Move", onChange, Modifier.weight(1f), compact = true)
             }
         }
     }
