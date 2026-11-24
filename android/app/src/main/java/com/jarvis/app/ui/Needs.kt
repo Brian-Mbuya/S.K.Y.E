@@ -108,6 +108,9 @@ class NeedEntry(
     /** A question with more answers than fit as buttons: the card draws its options and sends them here. */
     val question: com.jarvis.app.brain.Questions.Question? = null,
     val onAnswer: ((List<String>) -> Unit)? = null,
+    /** Choices the primary action opens on the card itself (v3 H4: PICK ONE), and what a choice says once made. */
+    val choices: List<NeedAction> = emptyList(),
+    val doneText: (String) -> String = { "" },
 ) {
     /** What a tap on [a] does outside the sheet: open it, or answer. */
     fun tap(a: NeedAction, onOpen: () -> Unit) = if (a.id == opens) onOpen() else onAction(a.id)
@@ -264,8 +267,30 @@ internal fun recEntries(
  * Two things in his next three days that cannot both happen (2026-11-12, [com.jarvis.app.brain.Collisions]): one card,
  * never a push. "Noted" keeps it quiet until the day itself changes.
  */
-internal fun collisionEntry(state: HomeUiState, noted: Set<String>, onNoted: (String) -> Unit): List<com.jarvis.app.ui.NeedEntry> {
+internal fun collisionEntry(state: HomeUiState, noted: Set<String>, onNoted: (String) -> Unit, context: android.content.Context? = null, onUnnoted: (String) -> Unit = {}): List<com.jarvis.app.ui.NeedEntry> {
     val c = state.collision?.takeIf { it.id !in noted } ?: return emptyList()
+    // Two events at once: pick one here (v3 H4). The other occurrence leaves his day ([com.jarvis.app.brain.EventDrops]:
+    // calendar events only, by key, never deleted from his calendar), and Undo puts it back.
+    if (c.aTitle.isNotBlank() && c.bTitle.isNotBlank() && context != null) {
+        return listOf(
+            com.jarvis.app.ui.NeedEntry(
+                com.jarvis.app.ui.NeedsYouItem.of(c.id, com.jarvis.app.ui.NeedsYouItem.Kind.ALERT, c.title, "From your calendar · 2 events at ${c.at.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))}", body = c.detail, actions = listOf(com.jarvis.app.ui.NeedAction("pick", "PICK ONE", primary = true)), priority = 3, source = "SKYE"),
+                onAction = { id ->
+                    fun drop(key: String) { if (key.startsWith("calendar:")) com.jarvis.app.brain.EventDrops.drop(context, key) }
+                    fun undrop(key: String) { if (key.startsWith("calendar:")) com.jarvis.app.brain.EventDrops.undo(context, key) }
+                    when (id) {
+                        "a" -> drop(c.bKey)
+                        "b" -> drop(c.aKey)
+                        "undo:a" -> undrop(c.bKey)
+                        "undo:b" -> undrop(c.aKey)
+                        "next" -> onNoted(c.id)
+                    }
+                },
+                choices = listOf(com.jarvis.app.ui.NeedAction("a", "Go to “${c.aTitle}”"), com.jarvis.app.ui.NeedAction("b", "Go to “${c.bTitle}”")),
+                doneText = { id -> "Kept “${if (id == "a") c.aTitle else c.bTitle}”. Skye declined the other." },
+            ),
+        )
+    }
     return listOf(
         com.jarvis.app.ui.NeedEntry(
             com.jarvis.app.ui.NeedsYouItem.of(c.id, com.jarvis.app.ui.NeedsYouItem.Kind.ALERT, c.title, c.detail, body = c.detail, actions = listOf(com.jarvis.app.ui.NeedAction("noted", "Noted", primary = true)), priority = 2, source = "SKYE · AHEAD"),

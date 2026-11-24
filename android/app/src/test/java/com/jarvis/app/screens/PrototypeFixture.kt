@@ -44,6 +44,12 @@ object PrototypeFixture {
                     Row(id = "g1", time = "16:45", title = "Gym · Upper A", meta = "", pill = "", fixed = true, at = at(16, 45), routine = true, exercises = gym, progress = "1/6"),
                     Row(id = "s1", time = "21:15", title = "Supper", meta = "", pill = "", fixed = true, at = at(21, 15), routine = true),
                 ),
+            collision =
+                com.jarvis.app.brain.Collisions.Collision(
+                    "collide:overlap:proto", com.jarvis.app.brain.Collisions.Kind.OVERLAP, 2, at(19, 0), "Two events clash at 19:00",
+                    "Thu 19 Nov: They GRADUATED with impact 19:00–21:00, Join us this fellowship 19:00–21:00. You can't be at both.",
+                    aTitle = "They GRADUATED with impact", bTitle = "Join us this fellowship", aKey = "calendar:1:1", bKey = "calendar:2:1",
+                ),
             leaveAt = "12:48",
             leaveFor = "COSC 435",
             leaveWalk = 12,
@@ -88,7 +94,7 @@ object PrototypeFixture {
 
     @Composable
     fun home(insets: PageInsets) =
-        SkyeHome(state, money, emptyList(), null, now, {}, {}, {}, {}, {}, {}, insets, DockActions(emptyList(), {}, {}, {}))
+        SkyeHome(state, money, com.jarvis.app.ui.collisionEntry(state, emptySet(), {}, androidx.compose.ui.platform.LocalContext.current), null, now, {}, {}, {}, {}, {}, {}, insets, DockActions(emptyList(), {}, {}, {}))
 
     @Composable
     fun tasks(insets: PageInsets) =

@@ -205,7 +205,7 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                 val waiting = needs(home, systems)
                 (
                     recEntries(home, { r, a -> homeVm.recAct(r, a) }, { r, n -> homeVm.recHide(r, n) }) +
-                        collisionEntry(home, noted) { id -> com.jarvis.app.brain.CollisionsNoted.note(context, id); noted = noted + id } +
+                        collisionEntry(home, noted, { id -> com.jarvis.app.brain.CollisionsNoted.note(context, id); noted = noted + id; homeVm.load() }, context) +
                         needEntries(
                             home, waiting, context,
                             onAlert = { a, act -> homeVm.answer(a, act) },

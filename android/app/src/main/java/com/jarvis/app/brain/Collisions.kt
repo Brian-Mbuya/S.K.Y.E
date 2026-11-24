@@ -45,6 +45,11 @@ object Collisions {
         val at: ZonedDateTime,
         val title: String,
         val detail: String,
+        /** An overlap's two sides, to pick one on Home (v3 H4): titles and the commitments' keys. */
+        val aTitle: String = "",
+        val bTitle: String = "",
+        val aKey: String = "",
+        val bKey: String = "",
     )
 
     private val DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
@@ -94,8 +99,10 @@ object Collisions {
                     out +=
                         Collision(
                             "collide:overlap:" + key(a.title, b.title, b.start.toLocalDate().toString()), Kind.OVERLAP, stake, b.start,
-                            "${a.title} and ${b.title} overlap",
+                            // The prototype's words (v3 Main): "Two events clash at 19:00"; the two names are its choices.
+                            if (b.start.toLocalDate() == now.toLocalDate()) "Two events clash at ${b.start.format(CLOCK)}" else "Two events clash ${b.start.format(DAY)} ${b.start.format(CLOCK)}",
                             "${b.start.format(DAY)}: ${span(a)}, ${span(b)}. You can't be at both.",
+                            aTitle = a.title, bTitle = b.title, aKey = a.key.orEmpty(), bKey = b.key.orEmpty(),
                         )
                 } else if (gap >= 0 && !online(a) && !online(b)) {
                     val from = place(a)

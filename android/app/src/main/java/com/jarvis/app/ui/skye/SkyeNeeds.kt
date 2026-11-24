@@ -43,6 +43,9 @@ fun NeedsCard(e: NeedEntry, index: Int, of: Int, onHide: () -> Unit, modifier: M
     var why by remember(e.item.id) { mutableStateOf(false) }
     var answering by remember(e.item.id) { mutableStateOf(false) }
     var picked by remember(e.item.id) { mutableStateOf(listOf<String>()) }
+    // v3 H4: PICK ONE opens its choices on the card; a choice is said back with Undo, and › moves on.
+    var choosing by remember(e.item.id) { mutableStateOf(false) }
+    var chosen by remember(e.item.id) { mutableStateOf<String?>(null) }
     val primary = e.item.actions.firstOrNull { it.primary } ?: e.item.actions.lastOrNull()
     val aside = SET_ASIDE.firstNotNullOfOrNull { id -> e.item.actions.firstOrNull { it.id == id && it != primary } }
     val others = e.item.actions.filter { it != primary && it != aside }
@@ -52,16 +55,39 @@ fun NeedsCard(e: NeedEntry, index: Int, of: Int, onHide: () -> Unit, modifier: M
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Kicker(kicker, t.skyeText)
-                    Text(e.item.title, style = words(16f, t.text, FontWeight.SemiBold, 1.25f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(if (chosen != null && e.choices.isNotEmpty()) "Clash solved" else e.item.title, style = words(16f, t.text, FontWeight.SemiBold, 1.25f), maxLines = 2)
                     if (e.item.detail.isNotBlank()) Text(e.item.detail, style = words(12f, t.sub, lineHeight = 1.35f), maxLines = 2)
                 }
-                if (primary != null && !answering) {
-                    SkyeButton(primary.label, onClick = { if (primary.id == e.opens) answering = true else e.onAction(primary.id) })
+                if (primary != null && !answering && chosen == null) {
+                    SkyeButton(if (choosing) "CLOSE" else primary.label, onClick = {
+                        when {
+                            e.choices.isNotEmpty() -> choosing = !choosing
+                            primary.id == e.opens -> answering = true
+                            else -> e.onAction(primary.id)
+                        }
+                    })
                 }
                 Box(
-                    Modifier.size(40.dp).clip(cut(6.dp)).clickable(role = Role.Button) { if (aside != null) e.onAction(aside.id) else onHide() }.semantics { contentDescription = aside?.label ?: "Dismiss this" },
+                    Modifier.size(40.dp).clip(cut(6.dp)).clickable(role = Role.Button) {
+                        when {
+                            chosen != null -> { e.onAction("next"); onHide() }
+                            aside != null -> e.onAction(aside.id)
+                            else -> onHide()
+                        }
+                    }.semantics { contentDescription = if (chosen != null) "Next" else aside?.label ?: "Not now" },
                     contentAlignment = Alignment.Center,
-                ) { Text("×", style = words(20f, t.skyeText)) }
+                ) { Text(if (chosen != null) "›" else "×", style = words(20f, t.skyeText)) }
+            }
+            if (choosing && chosen == null) {
+                Column(Modifier.padding(top = 4.dp, end = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    e.choices.forEach { c -> ChoiceButton(c.label, onClick = { e.onAction(c.id); chosen = c.id; choosing = false }, modifier = Modifier.fillMaxWidth()) }
+                }
+            }
+            chosen?.let { id ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(e.doneText(id), style = words(14f, t.text, lineHeight = 1.35f), modifier = Modifier.weight(1f))
+                    LinkText("Undo", { e.onAction("undo:$id"); chosen = null })
+                }
             }
             val q = e.question
             if (answering && q != null) {
@@ -82,7 +108,7 @@ fun NeedsCard(e: NeedEntry, index: Int, of: Int, onHide: () -> Unit, modifier: M
             }
             // The detail is the source line under the title (v3 G7); Why holds only what is not already on the card (G6).
             val more = e.item.body?.takeIf { it.isNotBlank() && it != e.item.detail }.orEmpty()
-            if (more.isNotBlank() || others.isNotEmpty()) {
+            if (chosen == null && (more.isNotBlank() || others.isNotEmpty())) {
                 LinkText(if (why) "Hide why" else "Why am I seeing this?", { why = !why }, color = t.skyeText)
             }
             if (why) {

@@ -10,6 +10,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.jarvis.app.ui.skye.Look
 import com.jarvis.app.ui.skye.PageInsets
 import com.jarvis.app.ui.skye.SkyeBody
@@ -81,16 +83,18 @@ class PrototypeParityTest {
     }
 
     /** Draw [board] light and dark, save both, and return every text seen. */
-    private fun scene(board: String, dark: Boolean = false, content: @Composable () -> Unit): List<String> {
+    private fun scene(board: String, dark: Boolean = false, file: String? = null, taps: List<String> = emptyList(), content: @Composable () -> Unit): List<String> {
         val ctx = compose.activity
         SkyePrefs.load(ctx)
         SkyePrefs.setLook(ctx, if (dark) Look.DARK else Look.LIGHT)
         compose.setContent { SkyeTheme { SkyeFrame(); content() } }
         compose.waitForIdle()
+        // Replay the reference's taps (reference/INDEX.md), by the words on the control.
+        taps.forEach { label -> compose.onNodeWithText(label, substring = true, useUnmergedTree = true).performClick(); compose.waitForIdle() }
         val seen = mutableListOf<String>()
         collect(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode(), seen)
         val bmp = draw(compose.activity.window.decorView)
-        File(out, board + (if (dark) "Dark" else "") + ".png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        File(out, (file ?: board + (if (dark) "Dark" else "")) + ".png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         return seen
     }
 
@@ -107,6 +111,13 @@ class PrototypeParityTest {
     }
 
     @Test fun main() = check("Main", scene("Main") { PrototypeFixture.home(insets) })
+
+    /** Main__02: PICK ONE opens the two choices; Main__15: one kept, with Undo. */
+    @Test fun mainPickOne() = check("Main", scene("Main", file = "Main__02", taps = listOf("PICK ONE")) { PrototypeFixture.home(insets) }, "__02")
+
+    @Test fun mainKept() = check("Main", scene("Main", file = "Main__09", taps = listOf("PICK ONE", "Go to “They GRADUATED")) { PrototypeFixture.home(insets) }, "__09")
+
+    @Test fun mainWhy() = check("Main", scene("Main", file = "Main__04", taps = listOf("Why am I seeing this?")) { PrototypeFixture.home(insets) }, "__04")
 
     @Test fun mainDark() = check("Main", scene("Main", dark = true) { PrototypeFixture.home(insets) }, "Dark")
 
