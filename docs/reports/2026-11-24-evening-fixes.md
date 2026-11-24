@@ -45,3 +45,7 @@ advice converging on Home (body, money, day), "Google Meet Meet" cut off in the 
 
 Not done: COSC 464's CAT tomorrow has no time, so the planner placed no revision for it; gym/leisure offers depend on
 the offers engine finding a free stretch.
+10. **COSC 464's CAT tomorrow got no revision**: a CAT with no date was handed to the planner with no due, so it ranked
+    nowhere. Now its weekday words give its day (`CourseworkBook.inferredDay`, "…Wednesday" → the next Wednesday) and a
+    CAT is a two-hour "Revise <unit> for the CAT" block (an assignment stays one hour of work). Known risk: a CAT never
+    ticked off would be read as next week's too; tick it off when it's done.

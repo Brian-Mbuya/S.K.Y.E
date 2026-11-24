@@ -45,6 +45,8 @@ data class OneDay(
     }
 
     companion object {
+        private val CAT_WORD = Regex("""(?i)\b(cat|test|quiz|exam)\b""")
+
         val EMPTY = OneDay(DayPlan.Plan(emptyList(), emptyList()), emptyList(), emptyList(), emptyList())
 
         fun of(
@@ -91,10 +93,12 @@ data class OneDay(
                         DayPlan.Open(
                             id = cw.taskId ?: "coursework:${cw.assessmentId}",
                             // Short, in Skye's words: never a chat's whole line with where it was posted (2026-11-17).
-                            title = com.jarvis.app.brain.SkyeRings.work(cw.title),
-                            due = cw.due?.atZone(now.zone),
-                            // A CAT is revision, an assignment is writing: an hour either way, the planner splits nothing yet.
-                            minutes = 60,
+                            // A CAT is revision (2026-11-24: "COSC 464 — CAT/test Wednesday" got no block the day before it).
+                            title = if (CAT_WORD.containsMatchIn(cw.title)) "Revise ${cw.unit} for the CAT" else com.jarvis.app.brain.SkyeRings.work(cw.title),
+                            // With no date, the weekday its words say ("…Wednesday"): due then, so the planner ranks it.
+                            due = cw.due?.atZone(now.zone) ?: com.jarvis.app.brain.CourseworkBook.inferredDay(cw, today)?.first?.atTime(8, 0)?.atZone(now.zone),
+                            // Revision for a CAT is two hours; writing an assignment one; the planner splits nothing yet.
+                            minutes = if (CAT_WORD.containsMatchIn(cw.title)) 120 else 60,
                             coursework = true,
                             firstSeen = cw.taskId?.let { firstSeen[it] },
                         )
