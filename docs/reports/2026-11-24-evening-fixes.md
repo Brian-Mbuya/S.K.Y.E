@@ -19,3 +19,12 @@ Brian's reports (15:56–16:20) and what changed:
 
 Not done yet (next): task-slot rings (the ledger shows coursework placed this morning with alarms=0), trigger-based
 advice converging on Home (body, money, day), "Google Meet Meet" cut off in the ring.
+
+## Later (builds 723–724)
+5. **"1200 till Saturday"**: `MoneyPlan.endsOn` — a weekly budget can last until a chosen day (period = the 7 days
+   ending on it). MoneySetup has "LASTS UNTIL" chips (Sunday = none). Test `MoneyPlanTest#aWeekCanEndOnSaturday`.
+6. **Skye quiet all day** (his ruling: advice only when triggered, and everything converges on Home): the advice the
+   triggers already raised today (body:phone-long, body:rain-ahead, budget:day APPROACHING, body:day) never reached Home
+   because it was too quiet to push (`speaks` needs an urgency) and Home showed only pressing items and decisions.
+   Now quiet BODY / BUDGET / RAIN / WATCH / SUGGEST / ADJUST interventions are Home cards (`QUIET_ON_HOME`), hunches
+   included, after anything pressing, one at a time, kicker "SKYE · BODY / MONEY / WEATHER / …". No new pushes.

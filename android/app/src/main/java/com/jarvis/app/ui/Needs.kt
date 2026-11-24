@@ -156,6 +156,17 @@ internal data class Waiting(
 /** Tailscale's Android app: its own switch is the fix for the Dell being out of reach. */
 internal const val TAILSCALE_APP = "com.tailscale.ipn"
 
+/** The card's kicker word for Skye's advice: what it is about. */
+internal fun adviceKind(action: String): String =
+    when (action) {
+        com.jarvis.app.brain.Intervention.TYPE_BODY -> "BODY"
+        com.jarvis.app.brain.Intervention.TYPE_BUDGET -> "MONEY"
+        com.jarvis.app.brain.Intervention.TYPE_RAIN -> "WEATHER"
+        com.jarvis.app.brain.Intervention.TYPE_WATCH -> "WATCH"
+        com.jarvis.app.brain.Intervention.TYPE_SUGGEST -> "FREE TIME"
+        else -> "YOUR DAY"
+    }
+
 /** NEEDS YOU, worked out once for every surface that shows it: the JARVIS page and the launcher's HOME. */
 internal fun needs(state: HomeUiState, systems: List<SystemItem>): Waiting {
     val (pressing, rest) = state.alerts.partition { it.pressing }
@@ -323,7 +334,9 @@ internal fun needEntries(
 ): List<com.jarvis.app.ui.NeedEntry> {
     val items = com.jarvis.app.ui.NeedsYouItem
     val out = mutableListOf<com.jarvis.app.ui.NeedEntry>()
-    (waiting.pressing + waiting.decisions).forEach { a ->
+    // Hunches too (2026-11-24, "everything converges at the home screen"): Skye's body, money and day advice that needs
+    // no decision is a card on HOME, after anything pressing or waiting on him (priority 1, one card at a time).
+    (waiting.pressing + waiting.decisions + waiting.hunches).forEach { a ->
         // The main answer second, so the card's two buttons always hold it (on the right, filled); dismiss last.
         val main = a.actions.firstOrNull { it != InterventionAction.DISMISS }
         val others = a.actions.filter { it != InterventionAction.DISMISS && it != main }.map { com.jarvis.app.ui.NeedAction(it.name, it.label) }
@@ -331,7 +344,7 @@ internal fun needEntries(
         val answers = if (main == null) listOf(com.jarvis.app.ui.NeedAction("OK", "OK", primary = true)) else listOfNotNull(others.firstOrNull(), com.jarvis.app.ui.NeedAction(main.name, main.label, primary = true)) + others.drop(1) + dismiss
         out +=
             com.jarvis.app.ui.NeedEntry(
-                items.of("alert:${a.id}", com.jarvis.app.ui.NeedsYouItem.Kind.ALERT, a.title, a.detail, body = a.why.takeIf { it.isNotEmpty() }?.let { "Why: " + it.joinToString("; ") }, actions = answers, priority = if (a.pressing) 3 else 2, source = if (a.warn || a.pressing) "SKYE · NOW" else "SKYE"),
+                items.of("alert:${a.id}", com.jarvis.app.ui.NeedsYouItem.Kind.ALERT, a.title, a.detail, body = a.why.takeIf { it.isNotEmpty() }?.let { "Why: " + it.joinToString("; ") }, actions = answers, priority = if (a.pressing) 3 else if (a in waiting.hunches) 1 else 2, source = if (a.warn || a.pressing) "SKYE · NOW" else "SKYE · " + adviceKind(a.action)),
                 onAction = { id -> if (id == "OK") onDismissAlert(a) else runCatching { InterventionAction.valueOf(id) }.getOrNull()?.let { onAlert(a, it) } },
             )
     }

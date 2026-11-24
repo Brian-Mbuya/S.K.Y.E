@@ -1585,7 +1585,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val maybeToday = maybes.filter { it.date == today }.map { "change:${it.id}" }.toSet()
         val interventions =
             ctx.interventions
-                .filter { it.speaks && it.type != Intervention.TYPE_BRIEF && it.id !in dismissed && answered[it.id] == null && !(it.type == Intervention.TYPE_CLASS && it.status in HERO_STATES.map { s -> s.name }) && !(it.type == Intervention.TYPE_ROUTINE && it.level < 3) }
+                // Advice raised by what he did, did not do or keeps doing (body, money, rain, the watch) is on HOME even when it
+                // is too quiet to push (2026-11-24, Brian: "the whole of today Skye has been so quiet … everything converges
+                // at the home screen"): the triggers decide that it is said, HOME is where it is said.
+                .filter { (it.speaks || (it.level in 1..4 && it.outcome == null && it.type in QUIET_ON_HOME)) && it.type != Intervention.TYPE_BRIEF && it.id !in dismissed && answered[it.id] == null && !(it.type == Intervention.TYPE_CLASS && it.status in HERO_STATES.map { s -> s.name }) && !(it.type == Intervention.TYPE_ROUTINE && it.level < 3) }
                 .filter { it.id !in maybeToday }
                 // An errand here is its TODAY row, marked HERE: the push said it; a card would say it twice.
                 .filter { it.type != Intervention.TYPE_ERRAND }
@@ -2392,6 +2395,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         /** The most AHEAD rows shown at once; the rest are a quiet "+N more". */
         const val AHEAD_SHOWN = 4
         const val DISMISSALS_TO_STOP = 3
+        val QUIET_ON_HOME = setOf(Intervention.TYPE_BODY, Intervention.TYPE_BUDGET, Intervention.TYPE_RAIN, Intervention.TYPE_WATCH, Intervention.TYPE_SUGGEST, Intervention.TYPE_ADJUST)
         val WARN_ACTIONS = setOf("CHARGE_NOW", "UNUSUAL_DRAIN", "FINANCIAL_WARNING")
         val HERO_STATES = setOf(ClassState.PREPARE, ClassState.LEAVE_NOW, ClassState.RUNNING_LATE, ClassState.TRAVELLING, ClassState.ARRIVED, ClassState.IN_CLASS)
     }
