@@ -171,6 +171,11 @@ object DayTick {
             if (old != null && old.start == startMs) {
                 // A pin from before 687 learns its words, so its ring is found once the Dell's copy replaces the row.
                 if (old.title == null) DayPins.put(context, day, e.id, old.copy(title = e.title))
+                // A pin left with no ring (placed too close to its start to arm one) gets it while the slot is still ahead.
+                if (old.reminderId == null && e.alarm && startMs > nowMs + 60_000L) {
+                    val rid = runCatching { LocalReminders.add(container, context, e.title, e.start).id.also { DayPins.noteMade(context, e.title, startMs) } }.getOrNull()
+                    if (rid != null) DayPins.put(context, day, e.id, old.copy(reminderId = rid, title = e.title))
+                }
                 continue
             }
             old?.reminderId?.let { rid -> dao.byId(rid)?.let { LocalReminders.remove(container, context, it) } }
@@ -178,7 +183,11 @@ object DayTick {
             val existing = runCatching { SkyeRings.ringFor(DayPins.rings(dao.all()), SkyeRings.Slot(startMs, e.title)) }.getOrNull()
             val rid =
                 existing?.id
-                    ?: if (e.alarm && startMs > nowMs + 5 * 60_000L) {
+                    // A slot placed to start right now rings in a minute, not never (2026-11-24: "I don't get reminders anymore
+                    // for tasks" — the plan put his coursework at the next quarter hour, within the old 5-minute cut, so it
+                    // was pinned with no ring and never armed again).
+                    ?: if (e.alarm && e.end.toInstant().toEpochMilli() > nowMs + 10 * 60_000L) {
+                        // Armed at the slot's own minute (the stray-ring sweep matches rings by it); a minute just passed rings at once.
                         runCatching { LocalReminders.add(container, context, e.title, e.start).id.also { DayPins.noteMade(context, e.title, startMs) } }.getOrNull()
                     } else {
                         null

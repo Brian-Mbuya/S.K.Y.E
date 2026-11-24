@@ -28,3 +28,7 @@ advice converging on Home (body, money, day), "Google Meet Meet" cut off in the 
    because it was too quiet to push (`speaks` needs an urgency) and Home showed only pressing items and decisions.
    Now quiet BODY / BUDGET / RAIN / WATCH / SUGGEST / ADJUST interventions are Home cards (`QUIET_ON_HOME`), hunches
    included, after anything pressing, one at a time, kicker "SKYE · BODY / MONEY / WEATHER / …". No new pushes.
+7. **Task rings stopped** (ledger: coursework slots placed with alarms=0): `DayTick.tick` armed a slot's ring only when
+   it started more than 5 minutes ahead, and the planner places work at the next quarter hour, so many slots were pinned
+   with no ring and never armed again. Now a slot still running ≥10 min gets its ring at its own minute (a minute just
+   passed rings at once), and a pin left without a ring is armed on a later tick while the slot is ahead.
