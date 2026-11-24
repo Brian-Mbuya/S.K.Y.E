@@ -166,7 +166,8 @@ object Headlines {
                 Commitment(
                     kind = Commitment.Kind.REMINDER,
                     // An online class's Meet link rides in the words; the row shows the words.
-                    title = com.jarvis.app.brain.Links.strip(it.title),
+                    // "due tomorrow" in a reminder's words is said as its date, the way Tasks says it (v3 T1).
+                    title = com.jarvis.app.brain.DueLabel.absolutise(com.jarvis.app.brain.Links.strip(it.title), Instant.ofEpochMilli(it.fireAt).atZone(now.zone), now),
                     start = Instant.ofEpochMilli(it.fireAt).atZone(now.zone),
                     end = null,
                     venue = null,

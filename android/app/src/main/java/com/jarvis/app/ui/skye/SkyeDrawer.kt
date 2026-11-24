@@ -158,8 +158,8 @@ private fun AppCell(a: AppEntry, actions: DrawerActions, modifier: Modifier) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Box(Modifier.size(56.dp).clip(cut(10.dp)).background(t.iconBg), contentAlignment = Alignment.Center) {
-                if (a.icon != null) Image(a.icon, null, Modifier.size(44.dp))
+            Box(Modifier.size(56.dp).then(if (a.icon == null) Modifier.clip(cut(10.dp)).background(t.iconBg) else Modifier), contentAlignment = Alignment.Center) {
+                if (a.icon != null) Image(a.icon, null, Modifier.size(52.dp))
                 else Text(a.label.take(1).uppercase(), style = words(20f, t.iconFg, FontWeight.SemiBold))
             }
             Text(a.label, style = words(12f, t.text), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 2.dp))

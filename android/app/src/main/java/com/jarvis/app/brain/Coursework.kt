@@ -187,16 +187,8 @@ object CourseworkBook {
 
     fun dueText(c: Coursework, now: LocalDateTime): String {
         val due = c.due ?: return if (WEEKDAY_SAID.containsMatchIn("${c.title} ${c.brief}".lowercase(Locale.ROOT))) "" else "no due date yet"
-        val days = ChronoUnit.DAYS.between(now.toLocalDate(), due.toLocalDate())
-        val clock = if (due.toLocalTime() == LocalTime.of(23, 59)) "" else " " + "%02d:%02d".format(due.hour, due.minute)
-        val day = due.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
-        return when {
-            days < 0 -> "was due $day"
-            days == 0L -> "due today$clock"
-            days == 1L -> "due tomorrow$clock"
-            days < 7 -> "due $day$clock · in $days days"
-            else -> "due $day ${due.dayOfMonth} ${due.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)} · in $days days"
-        }
+        // The one formatter every surface uses (v3 T1).
+        return DueLabel.of(due, now)
     }
 
     /**

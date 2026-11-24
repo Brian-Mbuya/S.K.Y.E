@@ -85,19 +85,19 @@ object SkyeColors {
     val Light =
         SkyePalette(
             dark = false,
-            bg = Color(0xFFF6F8FC), text = Color(0xFF0E1B2C), sub = Color(0xFF4A5A70), edge = Color(0xFFD5E0F0),
-            panel = Color(0xF2FFFFFF), accent = Color(0xFF1F5EFF), accentText = Color(0xFF1747C2), onAccent = Color.White,
+            bg = Color(0xFFEBF0F7), text = Color(0xFF0E1B2C), sub = Color(0xFF4A5A70), edge = Color(0xFFC6D2E4),
+            panel = Color(0xFFFFFFFF), accent = Color(0xFF1F5EFF), accentText = Color(0xFF1747C2), onAccent = Color.White,
             skye = Color(0xFFFF6A13), skyeText = Color(0xFFA54200), onSkye = Color(0xFF0E1B2C),
-            c1 = Color(0xFF1F5EFF), c2 = Color(0xFFFF6A13), c3 = Color(0xFF0A9396),
-            k1 = Color(0xFF1747C2), k2 = Color(0xFFA54200), k3 = Color(0xFF08696B),
-            track = Color(0xFFE1E8F3), tick = Color(0x331F5EFF), tipEdge = Color(0xBFFF6A13), tipBg = Color(0xFFFFF6EF),
+            c1 = Color(0xFF1F5EFF), c2 = Color(0xFFFF6A13), c3 = Color(0xFF253B66),
+            k1 = Color(0xFF1747C2), k2 = Color(0xFFA54200), k3 = Color(0xFF253B66),
+            track = Color(0xFFDCE4F0), tick = Color(0x331F5EFF), tipEdge = Color(0xBFFF6A13), tipBg = Color(0xFFFFFFFF),
             iconBg = Color(0xFFE8EFFC), iconFg = Color(0xFF1747C2), dotOff = Color(0xFFC9D6EA),
-            warn = Color(0xFFC62828), warnBg = Color(0xFFFDEEEE), good = Color(0xFF08696B), off = Color(0xFFE1E8F3),
+            warn = Color(0xFFC62828), warnBg = Color(0xFFFDEEEE), good = Color(0xFF253B66), off = Color(0xFFE1E8F3),
             sel = Color(0xFFE4ECFF), choice = Color.White,
-            sleep = Color(0xFF6B4EFF), sleepOff = Color(0xFFD6CFFF), steps = Color(0xFF0A9396), stepsOff = Color(0xFFBFE5E5),
+            sleep = Color(0xFF1F5EFF), sleepOff = Color(0xFFC7D6FF), steps = Color(0xFF253B66), stepsOff = Color(0xFFC9D1DE),
             bar = Color(0xFFB8CDF5),
-            glow = Color(0x0F1F5EFF), grid = Color(0x0A1F5EFF), line = Color(0xFF1F5EFF), lineOp = 0.22f, accentOp = 0.38f,
-            dotOp = 0.2f, hi = Color(0xFFFF6A13), label = Color(0xFF4566AD), frameOff = Color(0xFFD5E0F0),
+            glow = Color(0x1A1F5EFF), grid = Color(0x121F5EFF), line = Color(0xFF1F5EFF), lineOp = 0.42f, accentOp = 0.7f,
+            dotOp = 0.35f, hi = Color(0xFFFF6A13), label = Color(0xFF4566AD), frameOff = Color(0xFFD5E0F0),
         )
     val Dark =
         SkyePalette(

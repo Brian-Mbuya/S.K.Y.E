@@ -309,14 +309,14 @@ private fun Dock(dock: DockActions) {
                 Triple("Browser", SkyeIcons.Browser, PhoneApps.Role.BROWSER),
                 Triple("Files", SkyeIcons.Files, PhoneApps.Role.FILES),
             ).forEach { (name, icon, role) ->
-                DockCell(name, { PhoneApps.open(context, role) }, null) { Image(icon, null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(T.iconFg)) }
+                DockCell(name, { PhoneApps.open(context, role) }, null, tile = true) { Image(icon, null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(T.iconFg)) }
             }
         } else {
             dock.apps.take(5).forEach { a ->
                 var menu by remember(a.key) { mutableStateOf(false) }
                 Box {
                     DockCell(a.label, { dock.open(a) }, { menu = true }) {
-                        if (a.icon != null) Image(a.icon, null, Modifier.size(38.dp)) else Text(a.label.take(1), style = words(18f, T.iconFg, FontWeight.SemiBold))
+                        if (a.icon != null) Image(a.icon, null, Modifier.size(48.dp)) else Text(a.label.take(1), style = words(18f, T.iconFg, FontWeight.SemiBold))
                     }
                     androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
                         androidx.compose.material3.DropdownMenuItem({ Text("Remove from Home") }, { menu = false; dock.unpin(a) })
@@ -331,13 +331,14 @@ private fun Dock(dock: DockActions) {
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun DockCell(name: String, onClick: () -> Unit, onLong: (() -> Unit)?, icon: @Composable () -> Unit) {
+private fun DockCell(name: String, onClick: () -> Unit, onLong: (() -> Unit)?, tile: Boolean = false, icon: @Composable () -> Unit) {
     Column(
         Modifier.width(60.dp).clip(cut(6.dp)).combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLong).semantics { contentDescription = name },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Box(Modifier.size(52.dp).clip(cut(9.dp)).background(T.iconBg), contentAlignment = Alignment.Center) { icon() }
+        // A real app icon stands on its own (G5): the tile is only for Skye's own glyphs.
+        Box(Modifier.size(52.dp).then(if (tile) Modifier.clip(cut(9.dp)).background(T.iconBg) else Modifier), contentAlignment = Alignment.Center) { icon() }
         Text(name, style = words(11f, T.sub), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
