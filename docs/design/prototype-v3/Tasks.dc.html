@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skye tasks</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: {{T.bg}}; color: {{T.text}}; font-family: 'Chakra Petch', sans-serif;">
+<div style="position: absolute; inset: 0;"><dc-import name="Frame" theme="{{theme}}" left="HOME" left-href="{{L.home}}" right="MONEY" right-href="{{L.money}}" apps-href="{{L.drawer}}" page="{{pageNo}}" hint-size="390px,844px"></dc-import></div>
+
+<div style="position: absolute; left: 40px; right: 40px; top: 40px; bottom: 58px; display: flex; flex-direction: column; gap: 14px;">
+
+<div style="display: flex; justify-content: space-between; align-items: flex-end;">
+<div style="display: flex; flex-direction: column; gap: 2px;">
+<span style="font-size: 28px; font-weight: 600; letter-spacing: 0.04em;">TASKS</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.06em; color: {{T.sub}};">THU 19 NOV · 6 TODAY</span>
+</div>
+<div role="group" aria-label="View" style="{{S.edge}} display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; width: 140px; flex-shrink: 0;">
+<button onClick="{{showDay}}" aria-pressed="{{isDay}}" style="{{segDay}}">TODAY</button>
+<button onClick="{{showWeek}}" aria-pressed="{{isWeek}}" style="{{segWeek}}">WEEK</button>
+</div>
+</div>
+
+<sc-if value="{{isDay}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-direction: column; gap: 8px;">
+
+<div style="{{S.edgeC1}}"><div style="display: flex; gap: 12px; padding: 11px 12px; {{S.fill}}">
+<span style="width: 46px; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: {{T.sub}};">13:00<br>16:00</span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 3px;"><span style="font-size: 16px; font-weight: 600;">COSC 435</span><span style="font-size: 13px; color: {{T.sub}};">Class · BSL303</span></span>
+<span style="align-self: center; height: 26px; padding: 0 8px; display: flex; align-items: center; font-family: 'JetBrains Mono', monospace; font-size: 11px; {{S.chipC1}}">IN 33 MIN</span>
+</div></div>
+
+<div style="display: flex; gap: 12px; padding: 4px 13px;">
+<span style="width: 46px; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: {{T.sub}};">16:00</span>
+<span style="flex: 1; font-size: 14px; color: {{T.skyeText}};">45 min free — Skye suggests COSC 428</span>
+</div>
+
+<a href="{{L.body}}" style="text-decoration: none; color: inherit; {{S.edge}}"><span style="display: flex; gap: 12px; padding: 11px 12px; {{S.fill}}">
+<span style="width: 46px; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: {{T.sub}};">16:45</span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 3px;"><span style="font-size: 16px; font-weight: 600;">Gym · Upper A</span><span style="font-size: 13px; color: {{T.sub}};">1 of 6 exercises · opens Body</span></span>
+<span style="align-self: center; width: 8px; height: 8px; background: {{T.c3}};"></span>
+</span></a>
+
+<div style="{{S.warnEdge}}"><div style="display: flex; flex-direction: column; gap: 8px; padding: 11px 12px; {{S.warnFill}}">
+<div style="display: flex; gap: 12px;">
+<span style="width: 46px; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: {{T.warn}};">19:00</span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 3px;"><span style="font-size: 16px; font-weight: 600;">{{clashTitle}}</span><span style="font-size: 13px; color: {{T.sub}};">{{clashSub}}</span></span>
+</div>
+<sc-if value="{{clashOpen}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-direction: column; gap: 6px; padding-left: 58px;">
+<button onClick="{{pickA}}" style="min-height: 44px; padding: 0 12px; border: 0; cursor: pointer; text-align: left; font-family: 'Chakra Petch', sans-serif; font-size: 14px; {{S.choice}}">They GRADUATED with impact</button>
+<button onClick="{{pickB}}" style="min-height: 44px; padding: 0 12px; border: 0; cursor: pointer; text-align: left; font-family: 'Chakra Petch', sans-serif; font-size: 14px; {{S.choice}}">Join us this fellowship</button>
+</div>
+</sc-if>
+<sc-if value="{{clashDone}}" hint-placeholder-val="{{false}}"><button onClick="{{undoClash}}" style="align-self: flex-start; margin-left: 58px; height: 32px; padding: 0; border: 0; background: transparent; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; font-weight: 600; text-decoration: underline; color: {{T.accentText}};">Undo</button></sc-if>
+</div></div>
+
+<div style="display: flex; gap: 12px; padding: 4px 13px;">
+<span style="width: 46px; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: {{T.sub}};">21:15</span>
+<span style="flex: 1; font-size: 15px;">Supper</span>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isWeek}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 6px;">
+<sc-for list="{{week}}" as="d" hint-placeholder-count="7">
+<button onClick="{{d.pick}}" aria-pressed="{{d.on}}" style="{{d.row}}">
+<span style="width: 52px; text-align: left; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: {{d.labColor}};">{{d.day}}</span>
+<span style="flex: 1; display: flex; gap: 3px;"><sc-for list="{{d.cells}}" as="c" hint-placeholder-count="6"><span style="{{c}}"></span></sc-for></span>
+</button>
+</sc-for>
+<div style="{{S.edge}}"><div style="padding: 11px 12px; font-size: 14px; line-height: 1.45; {{S.fill}}"><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.1em; color: {{T.sub}};">{{selDay}}</span><br>{{selText}}</div></div>
+</div>
+</sc-if>
+
+<div style="flex: 1;"></div>
+
+
+<sc-if value="{{checkOpen}}" hint-placeholder-val="{{false}}">
+<div style="{{S.tipEdge}}"><div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; {{S.tipFill}}">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.12em; color: {{T.skyeText}};">SKYE · QUICK CHECK-IN</span>
+<span style="font-size: 15px; line-height: 1.4;">Did yesterday's COSC 434 block happen?</span>
+<div style="display: flex; gap: 6px;">
+<button onClick="{{chkYes}}" style="height: 44px; flex: 1; border: 0; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; {{S.choice}}">Yes</button>
+<button onClick="{{chkPart}}" style="height: 44px; flex: 1; border: 0; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; {{S.choice}}">Partly</button>
+<button onClick="{{chkNo}}" style="height: 44px; flex: 1; border: 0; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; {{S.choice}}">No</button>
+</div>
+</div></div>
+</sc-if>
+<sc-if value="{{planOpen}}" hint-placeholder-val="{{true}}">
+<div style="{{S.tipEdge}}"><div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 12px 14px; {{S.tipFill}}">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.12em; color: {{T.skyeText}};">SKYE PLAN · START BY SAT · DUE THU</span>
+<span style="font-size: 16px; font-weight: 600;">COSC 428 assignment · Thu 26 Nov</span><sc-if value="{{checkNote}}" hint-placeholder-val="{{false}}"><span style="font-size: 13px; color: {{T.skyeText}};">{{checkMsg}}</span></sc-if>
+<span style="font-size: 14px; line-height: 1.4; color: {{T.sub}};">Needs ~4 h. Block Fri 10–12 and Sun 15–17?</span>
+<div style="display: flex; gap: 8px;">
+<button onClick="{{addPlan}}" style="height: 42px; padding: 0 16px; border: 0; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 0.04em; {{S.skyeBtn}}">ADD BOTH</button>
+<button onClick="{{closePlan}}" style="height: 42px; padding: 0 14px; border: 0; background: transparent; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; font-weight: 600; color: {{T.skyeText}};">Not now</button>
+</div>
+</div></div>
+</sc-if>
+<sc-if value="{{planDone}}" hint-placeholder-val="{{false}}">
+<div style="{{S.edge}}"><div style="display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 8px 0 12px; font-size: 14px; {{S.fill}}"><span style="flex: 1;">{{planMsg}}</span><button onClick="{{undoPlan}}" style="height: 40px; border: 0; background: transparent; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; font-weight: 600; text-decoration: underline; color: {{T.accentText}};">Undo</button></div></div>
+</sc-if>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+constructor(props) { super(props); this.state = { view: 'day', clash: null, plan: 'open', sel: 4, check: null }; }
+renderVals() {
+const theme = this.props.theme ?? 'light';
+const dark = theme === 'dark';
+const T = dark
+? { bg: '#060709', text: '#F2F4F7', sub: '#A2AAB5', edge: '#25282E', panel: 'rgba(16,18,23,0.94)', accent: '#FF6A13', accentText: '#FF8A3D', onAccent: '#0B0B0D', skye: '#FF6A13', skyeText: '#FF8A3D', onSkye: '#0B0B0D', c1: '#E9EDF2', c1Text: '#E9EDF2', c3: '#FFB26B', warn: '#FF6B6B', warnBg: 'rgba(42,10,12,0.95)', tipBg: 'rgba(36,16,5,0.96)', off: '#23272E', choice: '#1B1F26' }
+: { bg: '#EBF0F7', text: '#0E1B2C', sub: '#4A5A70', edge: '#C6D2E4', panel: '#FFFFFF', accent: '#1F5EFF', accentText: '#1747C2', onAccent: '#FFFFFF', skye: '#FF6A13', skyeText: '#A54200', onSkye: '#0E1B2C', c1: '#1F5EFF', c1Text: '#1747C2', c3: '#253B66', warn: '#C62828', warnBg: '#FDEEEE', tipBg: '#FFF4EC', off: '#DCE5F2', choice: '#FFFFFF' };
+const cut = (n) => 'clip-path: polygon(' + n + 'px 0, 100% 0, 100% calc(100% - ' + n + 'px), calc(100% - ' + n + 'px) 100%, 0 100%, 0 ' + n + 'px);';
+const S = {
+edge: 'display: block; padding: 1px; background: ' + T.edge + '; ' + cut(10),
+edgeC1: 'padding: 1px 1px 1px 3px; background: ' + T.c1 + '; ' + cut(10),
+fill: 'background: ' + T.panel + '; ' + cut(10),
+warnEdge: 'padding: 1px 1px 1px 3px; background: ' + T.warn + '; ' + cut(10),
+warnFill: 'background: ' + T.warnBg + '; ' + cut(10),
+tipEdge: 'padding: 1px; background: ' + T.skye + '; ' + cut(12),
+tipFill: 'background: ' + T.tipBg + '; ' + cut(12),
+skyeBtn: 'background: ' + T.skye + '; color: ' + T.onSkye + '; ' + cut(8),
+chipC1: 'background: ' + T.c1 + '; color: ' + (dark ? '#0B0B0D' : '#FFFFFF') + '; ' + cut(6),
+chipSkye: 'background: ' + T.skye + '; color: ' + T.onSkye + '; ' + cut(6),
+choice: 'background: ' + T.choice + '; color: ' + T.text + '; box-shadow: inset 0 0 0 1px ' + T.edge + '; ' + cut(8)
+};
+const seg = (on) => 'height: 40px; border: 0; cursor: pointer; font-family: JetBrains Mono, monospace; font-size: 12px; letter-spacing: 0.08em; ' + (on ? 'background: ' + T.accent + '; color: ' + T.onAccent + ';' : 'background: ' + T.panel + '; color: ' + T.sub + ';');
+const sfx = dark ? 'Dark' : '';
+const L = { home: dark ? 'HomeDark.dc.html' : 'Main.dc.html', money: 'Money' + sfx + '.dc.html', body: 'Body' + sfx + '.dc.html', drawer: 'AppDrawer' + sfx + '.dc.html' };
+const c = this.state.clash;
+const raw = [
+['SUN 15', 1, 'Nothing scheduled.'],
+['MON 16', 3, '2 classes.'],
+['TUE 17', 4, '2 classes.'],
+['WED 18', 3, '3 classes.'],
+['THU 19', 6, 'Class 13:00 · gym 16:45 · two events clash at 19:00. Your busiest day.'],
+['FRI 20', 2, 'One task. Lots of free time — good for COSC 428.'],
+['SAT 21', 2, 'GDG Core Team 10:00 · ART 002.']
+];
+const s = this.state.sel;
+const week = raw.map((r, i) => {
+const on = i === s;
+const busy = r[1] >= 5;
+return {
+day: r[0], on: on, pick: () => this.setState({ sel: i }),
+labColor: on ? T.text : T.sub,
+row: 'min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border: 0; cursor: pointer; ' + (on ? 'background: ' + T.panel + '; box-shadow: inset 0 0 0 1px ' + T.edge + ';' : 'background: transparent;') + cut(8),
+cells: [0, 1, 2, 3, 4, 5].map(k => 'flex: 1; height: 10px; background: ' + (k < r[1] ? (busy ? T.warn : T.c1) : T.off) + ';')
+};
+});
+const plan = this.state.plan;
+return {
+theme: theme, pageNo: 2, T: T, S: S, L: L,
+isDay: this.state.view === 'day', isWeek: this.state.view === 'week',
+segDay: seg(this.state.view === 'day'), segWeek: seg(this.state.view === 'week'),
+showDay: () => this.setState({ view: 'day' }), showWeek: () => this.setState({ view: 'week' }),
+clashOpen: !c, clashDone: !!c,
+clashTitle: c ? (c === 'a' ? 'They GRADUATED with impact' : 'Join us this fellowship') : 'Two events clash',
+clashSub: c ? 'Kept. Skye declined the other one.' : 'Pick the one you are going to',
+pickA: () => this.setState({ clash: 'a' }), pickB: () => this.setState({ clash: 'b' }), undoClash: () => this.setState({ clash: null }),
+week: week, selDay: raw[s][0], selText: raw[s][2],
+planOpen: plan === 'open' && this.state.check !== null, checkOpen: this.state.check === null,
+checkNote: this.state.check !== null && plan === 'open',
+checkMsg: this.state.check === 'yes' ? 'Thanks — your pace is noted.' : this.state.check === 'part' ? 'Noted: blocks run short for you, so Skye plans a bit more time.' : 'Noted. Skye moved that work into these blocks.',
+chkYes: () => this.setState({ check: 'yes' }), chkPart: () => this.setState({ check: 'part' }), chkNo: () => this.setState({ check: 'no' }), planDone: plan === 'added' || plan === 'skipped',
+planMsg: plan === 'added' ? 'Added 2 study blocks to your calendar' : 'Okay. Skye will not suggest this again today.',
+addPlan: () => this.setState({ plan: 'added' }), closePlan: () => this.setState({ plan: 'skipped' }), undoPlan: () => this.setState({ plan: 'open' })
+};
+}
+}
+</script>
+</body>
+</html>

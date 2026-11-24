@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Welcome to Skye</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: {{T.bg}}; color: {{T.text}}; font-family: 'Chakra Petch', sans-serif;">
+<div style="position: absolute; inset: 0;"><dc-import name="Frame" theme="{{theme}}" page="{{noPage}}" hint-size="390px,844px"></dc-import></div>
+
+<div style="position: absolute; left: 40px; right: 40px; top: 40px; bottom: 56px; display: flex; flex-direction: column; gap: 18px;">
+
+<div style="display: flex; align-items: center; justify-content: space-between; height: 44px;">
+<sc-if value="{{canBack}}" hint-placeholder-val="{{false}}"><button onClick="{{back}}" aria-label="Back" style="width: 44px; height: 44px; border: 0; cursor: pointer; display: flex; align-items: center; justify-content: center; {{S.icon}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></button></sc-if>
+<sc-if value="{{noBack}}" hint-placeholder-val="{{true}}"><span style="width: 44px;"></span></sc-if>
+<span style="display: flex; flex-direction: column; align-items: center; gap: 6px;"><span style="display: flex; gap: 6px;"><span style="{{d0}}"></span><span style="{{d1}}"></span><span style="{{d2}}"></span><span style="{{d3}}"></span></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.12em; color: {{T.sub}};">{{stepLabel}}</span></span>
+<a href="{{L.home}}" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; text-decoration: none; font-size: 14px; font-weight: 600; color: {{T.accentText}};">Skip</a>
+</div>
+
+<div style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px;">
+
+<sc-if value="{{s0}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; padding-top: 16px;">
+<svg width="150" height="150" viewBox="0 0 150 150" aria-hidden="true">
+<circle cx="75" cy="75" r="72" fill="none" stroke="{{T.ringEdge}}" stroke-width="1"></circle>
+<circle cx="75" cy="75" r="66" fill="none" stroke="{{T.tick}}" stroke-width="5" stroke-dasharray="1 7.6"></circle>
+<circle cx="75" cy="75" r="56" fill="none" stroke="{{T.c1}}" stroke-width="4" stroke-dasharray="105 999" transform="rotate(-90 75 75)"></circle>
+<circle cx="75" cy="75" r="56" fill="none" stroke="{{T.c2}}" stroke-width="4" stroke-dasharray="105 999" transform="rotate(30 75 75)"></circle>
+<circle cx="75" cy="75" r="56" fill="none" stroke="{{T.c3}}" stroke-width="4" stroke-dasharray="105 999" transform="rotate(150 75 75)"></circle>
+<rect x="69" y="62" width="12" height="12" fill="{{T.skye}}" transform="rotate(45 75 68)"></rect>
+<text x="75" y="98" text-anchor="middle" font-family="Chakra Petch, sans-serif" font-size="15" font-weight="700" letter-spacing="3" fill="{{T.text}}">SKYE</text>
+</svg>
+<span style="font-size: 30px; font-weight: 600; line-height: 1.15;">Hi, I'm Skye.</span>
+<span style="font-size: 16px; line-height: 1.5; color: {{T.sub}};">I learn your day, your money and your body from this phone — then tell you only what matters.</span>
+<div style="align-self: stretch; text-align: left; {{S.edge}}"><div style="display: flex; flex-direction: column; padding: 4px 14px; {{S.fill}}">
+<span style="display: flex; align-items: center; gap: 12px; min-height: 42px; font-size: 15px;"><span style="width: 8px; height: 8px; flex-shrink: 0; background: {{T.c1}};"></span>Warns you before plans clash</span>
+<span style="display: flex; align-items: center; gap: 12px; min-height: 42px; font-size: 15px;"><span style="width: 8px; height: 8px; flex-shrink: 0; background: {{T.c2}};"></span>Shows what is safe to spend</span>
+<span style="display: flex; align-items: center; gap: 12px; min-height: 42px; font-size: 15px;"><span style="width: 8px; height: 8px; flex-shrink: 0; background: {{T.c3}};"></span>Tracks sleep and steps</span>
+</div></div>
+<span style="font-size: 13px; color: {{T.sub}};">The first week I mostly watch and learn.</span>
+</div>
+</sc-if>
+
+<sc-if value="{{s1}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 12px;">
+<span style="font-size: 26px; font-weight: 600; line-height: 1.2;">What should Skye help with?</span>
+<span style="font-size: 15px; line-height: 1.45; color: {{T.sub}};">Start small. Turn the rest on any time in Settings.</span>
+<sc-for list="{{helpers}}" as="h" hint-placeholder-count="3">
+<button onClick="{{h.toggle}}" aria-pressed="{{h.on}}" style="border: 0; padding: 0; cursor: pointer; background: transparent; text-align: left; {{h.edge}}"><span style="min-height: 72px; display: flex; align-items: center; gap: 12px; padding: 10px 14px; font-family: 'Chakra Petch', sans-serif; color: {{T.text}}; {{h.fill}}">
+<span style="width: 10px; height: 10px; flex-shrink: 0; background: {{h.color}};"></span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 3px;"><span style="font-size: 16px; font-weight: 600;">{{h.title}}</span><span style="font-size: 13px; line-height: 1.4; color: {{T.sub}};">{{h.desc}}</span></span>
+<span style="{{h.box}}">{{h.mark}}</span>
+</span></button>
+</sc-for>
+<sc-if value="{{none}}" hint-placeholder-val="{{false}}"><span style="font-size: 13px; color: {{T.skyeText}};">Pick at least one to continue.</span></sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{s2}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 12px;">
+<span style="font-size: 26px; font-weight: 600; line-height: 1.2;">Your data stays on this phone</span>
+<div style="{{S.edge}}"><div style="display: flex; flex-direction: column; padding: 4px 14px; {{S.fill}}">
+<span style="display: flex; gap: 12px; padding: 10px 0; font-size: 15px; line-height: 1.4;"><span style="color: {{T.accentText}}; font-weight: 700;">✓</span>Messages are read here and never uploaded.</span>
+<span style="display: flex; gap: 12px; padding: 10px 0; font-size: 15px; line-height: 1.4;"><span style="color: {{T.accentText}}; font-weight: 700;">✓</span>No ads. Your data is never sold.</span>
+<span style="display: flex; gap: 12px; padding: 10px 0; font-size: 15px; line-height: 1.4;"><span style="color: {{T.accentText}}; font-weight: 700;">✓</span>Turn anything off, or delete it all, in Settings.</span>
+</div></div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.12em; color: {{T.sub}};">SKYE WILL ASK FOR</span>
+<div style="display: flex; flex-wrap: wrap; gap: 8px;"><sc-for list="{{perms}}" as="p" hint-placeholder-count="2"><span style="height: 32px; padding: 0 12px; display: flex; align-items: center; font-size: 13px; {{S.chip}}">{{p}}</span></sc-for></div>
+</div>
+</sc-if>
+
+<sc-if value="{{s3}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 12px;">
+<span style="font-size: 26px; font-weight: 600; line-height: 1.2;">How should Skye show up?</span>
+<sc-for list="{{places}}" as="m" hint-placeholder-count="2">
+<button onClick="{{m.pick}}" aria-pressed="{{m.on}}" style="border: 0; padding: 0; cursor: pointer; background: transparent; text-align: left; {{m.edge}}"><span style="display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; font-family: 'Chakra Petch', sans-serif; color: {{T.text}}; {{m.fill}}"><span style="font-size: 16px; font-weight: 600;">{{m.title}}</span><span style="font-size: 13px; line-height: 1.4; color: {{T.sub}};">{{m.desc}}</span></span></button>
+</sc-for>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.12em; color: {{T.sub}}; padding-top: 4px;">LOOK</span>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;">
+<sc-for list="{{looks}}" as="l" hint-placeholder-count="3">
+<button onClick="{{l.pick}}" aria-pressed="{{l.on}}" style="border: 0; padding: 0; cursor: pointer; background: transparent; {{l.edge}}"><span style="min-height: 80px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-family: 'Chakra Petch', sans-serif; font-size: 13px; font-weight: 600; color: {{T.text}}; {{l.fill}}"><span style="{{l.swatch}}"></span>{{l.label}}</span></button>
+</sc-for>
+</div>
+</div>
+</sc-if>
+</div>
+
+<sc-if value="{{notLast}}" hint-placeholder-val="{{true}}"><button onClick="{{next}}" style="{{primary}}">{{primaryLabel}}</button></sc-if>
+<sc-if value="{{isLast}}" hint-placeholder-val="{{false}}"><a href="{{startHref}}" style="height: 56px; display: flex; align-items: center; justify-content: center; text-decoration: none; font-size: 16px; font-weight: 700; letter-spacing: 0.06em; {{S.primary}}">START USING SKYE</a></sc-if>
+<sc-if value="{{s2}}" hint-placeholder-val="{{false}}"><button onClick="{{next}}" style="height: 40px; margin-top: -10px; border: 0; background: transparent; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 15px; font-weight: 600; color: {{T.accentText}};">Not now</button></sc-if>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+constructor(props) { super(props); this.state = { step: 0, tasks: true, money: false, body: false, place: 'home', look: null }; }
+renderVals() {
+const theme = this.props.theme ?? 'light';
+const dark = theme === 'dark';
+const T = dark
+? { bg: '#060709', text: '#F2F4F7', sub: '#A2AAB5', edge: '#25282E', panel: 'rgba(16,18,23,0.94)', accent: '#FF6A13', accentText: '#FF8A3D', onAccent: '#0B0B0D', skye: '#FF6A13', skyeText: '#FF8A3D', c1: '#E9EDF2', c2: '#FF6A13', c3: '#FFB26B', ringEdge: 'rgba(255,106,19,0.45)', tick: 'rgba(255,106,19,0.35)', iconBg: '#14171C', iconFg: '#FF8A3D', off: '#3A3F47', sel: 'rgba(40,18,6,0.96)', disabled: '#2C3038', onDisabled: '#A2AAB5' }
+: { bg: '#EBF0F7', text: '#0E1B2C', sub: '#4A5A70', edge: '#C6D2E4', panel: '#FFFFFF', accent: '#1F5EFF', accentText: '#1747C2', onAccent: '#FFFFFF', skye: '#FF6A13', skyeText: '#A54200', c1: '#1F5EFF', c2: '#FF6A13', c3: '#253B66', ringEdge: 'rgba(31,94,255,0.4)', tick: 'rgba(31,94,255,0.3)', iconBg: '#E4ECFF', iconFg: '#1747C2', off: '#C9D6EA', sel: '#E4ECFF', disabled: '#DCE5F2', onDisabled: '#4A5A70' };
+const cut = (n) => 'clip-path: polygon(' + n + 'px 0, 100% 0, 100% calc(100% - ' + n + 'px), calc(100% - ' + n + 'px) 100%, 0 100%, 0 ' + n + 'px);';
+const S = {
+edge: 'padding: 1px; background: ' + T.edge + '; ' + cut(10),
+fill: 'background: ' + T.panel + '; ' + cut(10),
+icon: 'background: ' + T.iconBg + '; color: ' + T.iconFg + '; ' + cut(9),
+chip: 'background: ' + T.panel + '; color: ' + T.text + '; box-shadow: inset 0 0 0 1px ' + T.edge + '; ' + cut(6),
+primary: 'background: ' + T.accent + '; color: ' + T.onAccent + '; ' + cut(12)
+};
+const optEdge = (on) => 'display: block; padding: ' + (on ? '2px' : '1px') + '; background: ' + (on ? T.accent : T.edge) + '; ' + cut(10);
+const optFill = (on) => 'background: ' + (on ? T.sel : T.panel) + '; ' + cut(10);
+const St = this.state;
+const step = St.step;
+const none = !St.tasks && !St.money && !St.body;
+const go = (k) => this.setState({ step: Math.max(0, Math.min(3, k)) });
+const dot = (k) => 'height: 4px; width: ' + (k === step ? '22px' : '8px') + '; background: ' + (k <= step ? T.accent : T.off) + ';';
+const perms = [];
+if (St.tasks) perms.push('Calendar');
+if (St.money) perms.push('Money notifications');
+if (St.body) perms.push('Health Connect');
+perms.push('Usage access');
+const look = St.look || theme;
+return {
+theme: theme, noPage: -1, T: T, S: S,
+L: { home: dark ? 'HomeDark.dc.html' : 'Main.dc.html' },
+s0: step === 0, s1: step === 1, s2: step === 2, s3: step === 3,
+canBack: step > 0, noBack: step === 0, notLast: step < 3, isLast: step === 3,
+d0: dot(0), d1: dot(1), d2: dot(2), d3: dot(3), stepLabel: 'STEP ' + (step + 1) + ' OF 4',
+back: () => go(step - 1), next: () => { if (!(step === 1 && none)) go(step + 1); },
+none: step === 1 && none,
+primaryLabel: step === 0 ? 'GET STARTED' : (step === 2 ? 'ALLOW AND CONTINUE' : 'NEXT'),
+primary: 'height: 56px; border: 0; cursor: pointer; font-family: Chakra Petch, sans-serif; font-size: 16px; font-weight: 700; letter-spacing: 0.06em; ' + (step === 1 && none ? 'background: ' + T.disabled + '; color: ' + T.onDisabled + '; cursor: not-allowed;' : 'background: ' + T.accent + '; color: ' + T.onAccent + ';') + cut(12),
+helpers: [
+{ k: 'tasks', title: 'Tasks & classes', desc: 'Reads your calendar. Warns about clashes and deadlines.', color: T.c1 },
+{ k: 'money', title: 'Money', desc: 'Reads M-Pesa notifications on this phone. Shows what is safe to spend.', color: T.c2 },
+{ k: 'body', title: 'Body', desc: 'Steps and sleep from your phone or any watch.', color: T.c3 }
+].map(h => ({ ...h, on: St[h.k], toggle: () => this.setState({ [h.k]: !St[h.k] }), edge: optEdge(St[h.k]), fill: optFill(St[h.k]), mark: St[h.k] ? '✓' : '', box: 'width: 24px; height: 24px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-weight: 700; ' + (St[h.k] ? 'background: ' + T.accent + '; color: ' + T.onAccent + ';' : 'box-shadow: inset 0 0 0 2px ' + T.sub + ';') + cut(5) })),
+perms: perms,
+places: [
+{ k: 'home', title: 'Skye home screen (recommended)', desc: 'Replaces your home screen. Everything Skye knows meets on Home.' },
+{ k: 'widget', title: 'Just a widget', desc: 'Keep your home screen. Add Skye as one widget.' }
+].map(m => ({ ...m, on: St.place === m.k, pick: () => this.setState({ place: m.k }), edge: optEdge(St.place === m.k), fill: optFill(St.place === m.k) })),
+looks: [['light', 'Light', 'background: #F4F7FC; box-shadow: inset 0 0 0 2px #1F5EFF;'], ['dark', 'Dark', 'background: #050608; box-shadow: inset 0 0 0 2px #FF6A13;'], ['auto', 'Match phone', 'background: linear-gradient(90deg, #F4F7FC 50%, #050608 50%); box-shadow: inset 0 0 0 2px ' + T.sub + ';']].map(([k, l, sw]) => ({ label: l, on: look === k, pick: () => this.setState({ look: k }), edge: optEdge(look === k), fill: optFill(look === k), swatch: 'width: 30px; height: 30px; ' + sw })),
+startHref: look === 'dark' ? 'HomeDark.dc.html' : 'Main.dc.html'
+};
+}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skye on the lock screen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: {{T.bg}}; color: {{T.text}}; font-family: 'Chakra Petch', sans-serif;">
+<div style="position: absolute; inset: 0;"><dc-import name="Frame" theme="{{theme}}" page="{{noPage}}" hint-size="390px,844px"></dc-import></div>
+
+<div style="position: absolute; left: 32px; right: 32px; top: 70px; bottom: 60px; display: flex; flex-direction: column; gap: 12px;">
+
+<div style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding-bottom: 6px;">
+<span style="font-size: 72px; font-weight: 500; line-height: 1;">12:50</span>
+<span style="font-size: 16px; color: {{T.sub}};">Thursday 19 November · 27° rain</span>
+<span style="margin-top: 8px; height: 28px; padding: 0 12px; display: flex; align-items: center; gap: 8px; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.08em; {{S.chip}}"><span style="width: 6px; height: 6px; background: {{T.skye}};"></span>CLASS MODE 13:00–16:00 · CALLS WILL BUZZ</span>
+</div>
+
+<div style="{{S.hiEdge}}"><div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 8px; {{S.fill}}">
+<span style="display: flex; align-items: center; gap: 8px; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.08em; color: {{T.sub}};"><span style="width: 7px; height: 7px; background: {{T.skye}}; transform: rotate(45deg);"></span>SKYE · NOW<span style="margin-left: auto; color: {{T.skyeText}};">TIME-SENSITIVE</span></span>
+<span style="font-size: 17px; font-weight: 600;">{{n1.title}}</span>
+<span style="font-size: 14px; color: {{T.sub}};">{{n1.text}}</span>
+<sc-if value="{{n1.open}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; gap: 4px; margin-left: -8px;">
+<button onClick="{{go}}" style="height: 44px; padding: 0 10px; border: 0; background: transparent; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 0.04em; color: {{T.accentText}};">ON MY WAY</button>
+<button onClick="{{skip}}" style="height: 44px; padding: 0 10px; border: 0; background: transparent; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 0.04em; color: {{T.accentText}};">SKIPPING TODAY</button>
+</div>
+</sc-if>
+<sc-if value="{{n1.closed}}" hint-placeholder-val="{{false}}"><button onClick="{{undo1}}" style="align-self: flex-start; height: 40px; padding: 0; border: 0; background: transparent; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; font-weight: 600; text-decoration: underline; color: {{T.accentText}};">Undo</button></sc-if>
+</div></div>
+
+<div style="{{S.edge}}"><div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 8px; {{S.fill}}">
+<span style="display: flex; align-items: center; gap: 8px; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.08em; color: {{T.sub}};"><span style="width: 7px; height: 7px; background: {{T.skye}}; transform: rotate(45deg);"></span>SKYE · 4 MIN AGO</span>
+<span style="font-size: 17px; font-weight: 600;">{{n2.title}}</span>
+<span style="font-size: 14px; color: {{T.sub}};">{{n2.text}}</span>
+<sc-if value="{{n2.open}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; gap: 4px; margin-left: -8px;">
+<button onClick="{{upd}}" style="height: 44px; padding: 0 10px; border: 0; background: transparent; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 0.04em; color: {{T.accentText}};">UPDATE MY WEEK</button>
+<button onClick="{{ign}}" style="height: 44px; padding: 0 10px; border: 0; background: transparent; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 0.04em; color: {{T.accentText}};">NOT MINE</button>
+</div>
+</sc-if>
+<sc-if value="{{n2.closed}}" hint-placeholder-val="{{false}}"><button onClick="{{undo2}}" style="align-self: flex-start; height: 40px; padding: 0; border: 0; background: transparent; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; font-weight: 600; text-decoration: underline; color: {{T.accentText}};">Undo</button></sc-if>
+</div></div>
+
+<div style="{{S.edge}}"><div style="display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 14px; {{S.fill}}">
+<span style="width: 7px; height: 7px; background: {{T.skye}}; transform: rotate(45deg);"></span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 2px;"><span style="font-size: 15px; font-weight: 600;">Money heads-up</span><span style="font-size: 13px; color: {{T.sub}};">Near this week's limit · unlock to see</span></span>
+</div></div>
+
+<span style="display: flex; align-items: center; gap: 8px; padding: 0 4px; font-size: 13px; color: {{T.sub}};"><span style="width: 14px; height: 1px; background: {{T.sub}};"></span>1 more held until after class — not urgent</span>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+constructor(props) { super(props); this.state = { a: null, b: null }; }
+renderVals() {
+const theme = this.props.theme ?? 'light';
+const dark = theme === 'dark';
+const T = dark
+? { bg: '#060709', text: '#F2F4F7', sub: '#A2AAB5', edge: '#25282E', panel: 'rgba(14,16,20,0.92)', accentText: '#FF8A3D', skye: '#FF6A13', skyeText: '#FF8A3D', hiEdge: 'rgba(255,106,19,0.7)' }
+: { bg: '#EBF0F7', text: '#0E1B2C', sub: '#4A5A70', edge: '#C6D2E4', panel: '#FFFFFF', accentText: '#1747C2', skye: '#FF6A13', skyeText: '#A54200', hiEdge: 'rgba(255,106,19,0.75)' };
+const cut = (n) => 'clip-path: polygon(' + n + 'px 0, 100% 0, 100% calc(100% - ' + n + 'px), calc(100% - ' + n + 'px) 100%, 0 100%, 0 ' + n + 'px);';
+const S = {
+edge: 'padding: 1px; background: ' + T.edge + '; ' + cut(12),
+hiEdge: 'padding: 1px; background: ' + T.hiEdge + '; ' + cut(12),
+fill: 'background: ' + T.panel + '; ' + cut(12),
+chip: 'background: ' + T.panel + '; color: ' + T.text + '; box-shadow: inset 0 0 0 1px ' + T.edge + '; ' + cut(6)
+};
+const a = this.state.a, b = this.state.b;
+return {
+theme: theme, noPage: -1, T: T, S: S,
+n1: {
+open: !a, closed: !!a,
+title: a === 'go' ? 'Got it — see you at BSL303' : a === 'skip' ? 'Skipped. No more reminders.' : 'Leave in 10 min',
+text: a === 'go' ? 'Class mode turns on at 13:00.' : a === 'skip' ? 'Skye marks COSC 435 as skipped today.' : 'COSC 435 · 13:00 · BSL303 · it’s raining'
+},
+n2: {
+open: !b, closed: !!b,
+title: b === 'upd' ? 'COSC 428 moved to Fri 27' : b === 'ign' ? 'Ignored. Skye will learn from this.' : 'COSC 428 due date changed?',
+text: b === 'upd' ? 'Your study blocks still fit.' : b === 'ign' ? 'Your week stays as it was.' : 'Class group: “deadline moved to Friday 27th”'
+},
+go: () => this.setState({ a: 'go' }), skip: () => this.setState({ a: 'skip' }), undo1: () => this.setState({ a: null }),
+upd: () => this.setState({ b: 'upd' }), ign: () => this.setState({ b: 'ign' }), undo2: () => this.setState({ b: null })
+};
+}
+}
+</script>
+</body>
+</html>

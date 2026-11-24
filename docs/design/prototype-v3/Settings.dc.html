@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skye settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: {{T.bg}}; color: {{T.text}}; font-family: 'Chakra Petch', sans-serif;">
+<div style="position: absolute; inset: 0;"><dc-import name="Frame" theme="{{theme}}" page="{{noPage}}" hint-size="390px,844px"></dc-import></div>
+
+<div style="position: absolute; left: 40px; right: 40px; top: 40px; bottom: 50px; display: flex; flex-direction: column; gap: 14px;">
+
+<div style="display: flex; justify-content: space-between; align-items: center;">
+<span style="font-size: 28px; font-weight: 600; letter-spacing: 0.04em;">SETTINGS</span>
+<a href="{{L.home}}" aria-label="Close settings and go home" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; {{S.icon}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></a>
+</div>
+
+<div style="flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding-bottom: 12px;">
+
+<section style="display: flex; flex-direction: column; gap: 8px;">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: {{T.sub}};">LOOK</span>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;">
+<a href="Settings.dc.html" aria-current="{{lightOn}}" style="text-decoration: none; {{S.optLight}}"><span style="min-height: 84px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; {{S.fill}}"><span style="width: 30px; height: 30px; background: #F4F7FC; box-shadow: inset 0 0 0 2px #1F5EFF;"></span><span style="font-size: 13px; font-weight: 600; color: {{T.text}};">Light</span></span></a>
+<a href="SettingsDark.dc.html" aria-current="{{darkOn}}" style="text-decoration: none; {{S.optDark}}"><span style="min-height: 84px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; {{S.fill}}"><span style="width: 30px; height: 30px; background: #050608; box-shadow: inset 0 0 0 2px #FF6A13;"></span><span style="font-size: 13px; font-weight: 600; color: {{T.text}};">Dark</span></span></a>
+<button onClick="{{toggleAuto}}" aria-pressed="{{auto}}" style="padding: 1px; border: 0; cursor: pointer; {{S.optAuto}}"><span style="min-height: 84px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; {{S.fill}}"><span style="width: 30px; height: 30px; background: linear-gradient(90deg, #F4F7FC 50%, #050608 50%); box-shadow: inset 0 0 0 2px {{T.sub}};"></span><span style="font-family: 'Chakra Petch', sans-serif; font-size: 13px; font-weight: 600; color: {{T.text}};">Match phone</span></span></button>
+</div>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 8px;">
+<span style="display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: {{T.sub}};">TEXT SIZE<span style="color: {{T.accentText}};">{{sizeLabel}}</span></span>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;">
+<sc-for list="{{sizes}}" as="s" hint-placeholder-count="4"><button onClick="{{s.pick}}" aria-label="{{s.aria}}" aria-pressed="{{s.on}}" style="{{s.style}}">A</button></sc-for>
+</div>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 8px;">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: {{T.sub}};">SKYE HELPS WITH</span>
+<div style="{{S.edge}}"><div style="display: flex; flex-direction: column; {{S.fill}}">
+<sc-for list="{{helpers}}" as="r" hint-placeholder-count="3">
+<button onClick="{{r.toggle}}" aria-pressed="{{r.on}}" style="{{S.row}}"><span style="flex: 1; display: flex; flex-direction: column; gap: 2px;"><span style="font-size: 15px; font-weight: 600;">{{r.label}}</span><span style="font-size: 12px; color: {{T.sub}};">{{r.sub}}</span></span><span style="{{r.track}}"><span style="{{S.knob}}"></span></span></button>
+</sc-for>
+</div></div>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 8px;">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: {{T.sub}};">DEVICES</span>
+<div style="{{S.edge}}"><div style="display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 8px 8px 14px; {{S.fill}}">
+<span style="flex: 1; display: flex; flex-direction: column; gap: 2px;"><span style="font-size: 15px; font-weight: 600;">Any watch, through Health Connect</span><span style="font-size: 12px; color: {{T.sub}};">{{watchSub}}</span></span>
+<button onClick="{{toggleWatch}}" style="height: 40px; padding: 0 14px; border: 0; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; font-weight: 700; {{watchBtn}}">{{watchLabel}}</button>
+</div></div>
+<div style="{{S.edge}}"><div style="display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 8px 8px 14px; {{S.fill}}">
+<span style="flex: 1; display: flex; flex-direction: column; gap: 2px;"><span style="font-size: 15px; font-weight: 600;">P4 · home PC brain</span><span style="font-size: 12px; color: {{T.sub}};">{{p4Sub}}</span></span>
+<span style="height: 30px; padding: 0 10px; display: flex; align-items: center; font-family: 'JetBrains Mono', monospace; font-size: 12px; {{p4Btn}}">{{p4Label}}</span>
+</div></div>
+<span style="font-size: 12px; line-height: 1.45; color: {{T.sub}};">Optional. When you switch the PC on, the P4 reads and thinks deeper; Skye keeps working on the phone when it is off.</span>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 8px;">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: {{T.sub}};">PRIVACY · STAYS ON THIS PHONE</span>
+<div style="{{S.edge}}"><div style="display: flex; flex-direction: column; {{S.fill}}">
+<sc-for list="{{perms}}" as="r" hint-placeholder-count="4">
+<button onClick="{{r.toggle}}" aria-pressed="{{r.on}}" style="{{S.row}}"><span style="flex: 1; display: flex; flex-direction: column; gap: 2px;"><span style="font-size: 15px; font-weight: 600;">{{r.label}}</span><span style="font-size: 12px; color: {{T.sub}};">{{r.sub}}</span></span><span style="{{r.track}}"><span style="{{S.knob}}"></span></span></button>
+</sc-for>
+</div></div>
+<sc-if value="{{askDelete}}" hint-placeholder-val="{{false}}">
+<div style="{{S.warnEdge}}"><div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; {{S.warnFill}}">
+<span style="font-size: 15px; font-weight: 600;">Delete everything Skye knows?</span>
+<span style="font-size: 13px; line-height: 1.45; color: {{T.sub}};">Your calendar and messages stay. Skye's learning, budgets and history on this phone are erased. This can't be undone.</span>
+<div style="display: flex; gap: 8px;"><button onClick="{{doDelete}}" style="height: 44px; padding: 0 18px; border: 0; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; font-weight: 700; {{S.warnBtn}}">DELETE</button><button onClick="{{cancelDelete}}" style="height: 44px; padding: 0 14px; border: 0; background: transparent; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; font-weight: 600; color: {{T.text}};">Cancel</button></div>
+</div></div>
+</sc-if>
+<sc-if value="{{showDelete}}" hint-placeholder-val="{{true}}"><button onClick="{{startDelete}}" style="align-self: flex-start; height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; font-weight: 600; color: {{T.warn}};">Delete everything Skye knows</button></sc-if>
+<sc-if value="{{deleted}}" hint-placeholder-val="{{false}}"><span style="font-size: 14px; color: {{T.sub}};">Done. Skye starts learning again from today.</span></sc-if>
+</section>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+constructor(props) { super(props); this.state = { auto: false, size: 1, tasks: true, money: true, body: true, cal: true, money2: true, health: true, loc: true, watch: true, p4: 'off', del: 'idle' }; }
+renderVals() {
+const theme = this.props.theme ?? 'light';
+const dark = theme === 'dark';
+const T = dark
+? { bg: '#060709', text: '#F2F4F7', sub: '#A2AAB5', edge: '#25282E', panel: 'rgba(16,18,23,0.94)', accent: '#FF6A13', accentText: '#FF8A3D', onAccent: '#0B0B0D', warn: '#FF6B6B', warnBg: 'rgba(42,10,12,0.95)', warnBtn: '#FF6B6B', onWarn: '#0B0B0D', iconBg: '#14171C', iconFg: '#FF8A3D', off: '#3A3F47', sel: '#1B1F26' }
+: { bg: '#EBF0F7', text: '#0E1B2C', sub: '#4A5A70', edge: '#C6D2E4', panel: '#FFFFFF', accent: '#1F5EFF', accentText: '#1747C2', onAccent: '#FFFFFF', warn: '#C62828', warnBg: '#FDEEEE', warnBtn: '#C62828', onWarn: '#FFFFFF', iconBg: '#E4ECFF', iconFg: '#1747C2', off: '#C9D6EA', sel: '#E4ECFF' };
+const cut = (n) => 'clip-path: polygon(' + n + 'px 0, 100% 0, 100% calc(100% - ' + n + 'px), calc(100% - ' + n + 'px) 100%, 0 100%, 0 ' + n + 'px);';
+const S = {
+edge: 'padding: 1px; background: ' + T.edge + '; ' + cut(10),
+fill: 'background: ' + T.panel + '; ' + cut(10),
+icon: 'background: ' + T.iconBg + '; color: ' + T.iconFg + '; ' + cut(9),
+warnEdge: 'padding: 1px; background: ' + T.warn + '; ' + cut(10),
+warnFill: 'background: ' + T.warnBg + '; ' + cut(10),
+warnBtn: 'background: ' + T.warnBtn + '; color: ' + T.onWarn + '; ' + cut(8),
+row: 'min-height: 60px; display: flex; align-items: center; gap: 12px; padding: 8px 14px; border: 0; border-bottom: 1px solid ' + T.edge + '; background: transparent; cursor: pointer; text-align: left; font-family: Chakra Petch, sans-serif; color: ' + T.text + ';',
+knob: 'width: 20px; height: 20px; background: #FFFFFF; ' + cut(4)
+};
+const opt = (on) => 'display: block; padding: ' + (on ? '2px' : '1px') + '; background: ' + (on ? T.accent : T.edge) + '; ' + cut(10);
+const S2 = this.state;
+const set = (o) => this.setState(o);
+const track = (on) => 'width: 46px; height: 26px; flex-shrink: 0; display: flex; align-items: center; padding: 3px; box-sizing: border-box; justify-content: ' + (on ? 'flex-end' : 'flex-start') + '; background: ' + (on ? T.accent : T.off) + '; ' + cut(5);
+const row = (k, label, sub) => ({ label: label, sub: sub, on: S2[k], toggle: () => set({ [k]: !S2[k] }), track: track(S2[k]) });
+S.optLight = opt(!S2.auto && !dark);
+S.optDark = opt(!S2.auto && dark);
+S.optAuto = opt(S2.auto);
+return {
+theme: theme, noPage: -1, T: T, S: S,
+L: { home: dark ? 'HomeDark.dc.html' : 'Main.dc.html' },
+lightOn: !dark ? 'page' : 'false', darkOn: dark ? 'page' : 'false',
+auto: S2.auto, toggleAuto: () => set({ auto: !S2.auto }),
+sizeLabel: ['SMALL', 'DEFAULT', 'LARGE', 'LARGEST'][S2.size],
+sizes: [0, 1, 2, 3].map(i => ({ aria: ['Small', 'Default', 'Large', 'Largest'][i] + ' text', on: S2.size === i, pick: () => set({ size: i }), style: 'height: 48px; border: 0; cursor: pointer; font-family: Chakra Petch, sans-serif; font-weight: 700; font-size: ' + [13, 16, 20, 24][i] + 'px; ' + (S2.size === i ? 'background: ' + T.accent + '; color: ' + T.onAccent + ';' : 'background: ' + T.sel + '; color: ' + T.sub + ';') + cut(8) })),
+helpers: [row('tasks', 'Tasks', 'Off hides the Tasks page'), row('money', 'Money', 'Off hides the Money page'), row('body', 'Body', 'Off hides the Body page')],
+watchSub: S2.watch ? 'Linked · synced 3 min ago' : 'Not connected · adds sleep and heart rate',
+p4Sub: 'Last ran 06:10 · read 38 messages · runs when you switch it on',
+p4Label: 'OFF',
+p4Btn: 'background: ' + T.sel + '; color: ' + T.sub + '; ' + cut(6),
+watchLabel: S2.watch ? 'DISCONNECT' : 'CONNECT',
+watchBtn: (S2.watch ? 'background: ' + T.sel + '; color: ' + T.text + ';' : 'background: ' + T.accent + '; color: ' + T.onAccent + ';') + ' ' + cut(8),
+toggleWatch: () => set({ watch: !S2.watch }),
+perms: [row('cal', 'Calendar', 'Classes, clashes and deadlines'), row('money2', 'Money notifications', 'M-Pesa and bank alerts, read on this phone'), row('health', 'Steps & sleep', 'From your phone or watch'), row('loc', 'Places', 'Home, campus, gym — never uploaded')],
+askDelete: S2.del === 'ask', showDelete: S2.del === 'idle', deleted: S2.del === 'done',
+startDelete: () => set({ del: 'ask' }), cancelDelete: () => set({ del: 'idle' }), doDelete: () => set({ del: 'done' })
+};
+}
+}
+</script>
+</body>
+</html>

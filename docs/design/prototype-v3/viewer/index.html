@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Skye prototype</title>
+<style>
+@font-face{font-family:'Chakra Petch';font-weight:400;font-style:normal;src:url(fonts/chakra-petch-latin-400-normal.woff2) format('woff2');}
+@font-face{font-family:'Chakra Petch';font-weight:500;font-style:normal;src:url(fonts/chakra-petch-latin-500-normal.woff2) format('woff2');}
+@font-face{font-family:'Chakra Petch';font-weight:600;font-style:normal;src:url(fonts/chakra-petch-latin-600-normal.woff2) format('woff2');}
+@font-face{font-family:'Chakra Petch';font-weight:700;font-style:normal;src:url(fonts/chakra-petch-latin-700-normal.woff2) format('woff2');}
+@font-face{font-family:'JetBrains Mono';font-weight:400;font-style:normal;src:url(fonts/jetbrains-mono-latin-400-normal.woff2) format('woff2');}
+@font-face{font-family:'JetBrains Mono';font-weight:500;font-style:normal;src:url(fonts/jetbrains-mono-latin-500-normal.woff2) format('woff2');}
+body{margin:0;background:#2a2d33;font-family:'Chakra Petch',sans-serif;display:flex;gap:24px;padding:16px;min-height:100vh;box-sizing:border-box}
+#nav{display:flex;flex-direction:column;gap:2px;min-width:150px}
+#nav a{color:#cfd5de;text-decoration:none;font-size:13px;padding:4px 8px}
+#nav a.on{background:#FF6A13;color:#0B0B0D}
+#board{width:390px;height:844px;flex-shrink:0;overflow:hidden;box-shadow:0 0 0 1px #444}
+body.bare{padding:0;background:transparent} body.bare #nav{display:none} body.bare #board{box-shadow:none}
+</style>
+<script src="boards.js"></script><script src="runtime.js"></script>
+</head><body><nav id="nav"></nav><div id="board"></div>
+<script>if(new URLSearchParams(location.search).has('bare'))document.body.classList.add('bare');</script>
+</body></html>

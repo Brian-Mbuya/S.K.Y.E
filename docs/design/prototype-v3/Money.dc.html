@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skye money</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: {{T.bg}}; color: {{T.text}}; font-family: 'Chakra Petch', sans-serif;">
+<div style="position: absolute; inset: 0;"><dc-import name="Frame" theme="{{theme}}" left="TASKS" left-href="{{L.tasks}}" apps-href="{{L.drawer}}" page="{{pageNo}}" hint-size="390px,844px"></dc-import></div>
+
+<div style="position: absolute; left: 40px; right: 40px; top: 40px; bottom: 58px; display: flex; flex-direction: column; gap: 12px;">
+
+<div style="display: flex; justify-content: space-between; align-items: flex-end;">
+<div style="display: flex; flex-direction: column; gap: 2px;">
+<span style="font-size: 28px; font-weight: 600; letter-spacing: 0.04em;">MONEY</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.06em; color: {{T.sub}};">NEXT MONEY · FRI</span>
+</div>
+<sc-if value="{{on}}" hint-placeholder-val="{{true}}">
+<div role="group" aria-label="View" style="{{S.edge}} display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; width: 156px; flex-shrink: 0;">
+<button onClick="{{showO}}" aria-pressed="{{isO}}" style="{{segO}}">OVERVIEW</button>
+<button onClick="{{showA}}" aria-pressed="{{isA}}" style="{{segA}}">ACTIVITY</button>
+</div>
+</sc-if>
+</div>
+
+<sc-if value="{{off}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 14px;">
+<div style="{{S.edge}}"><div style="display: flex; flex-direction: column; gap: 10px; padding: 16px; {{S.fill}}">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: {{T.skyeText}};">MONEY IS OFF</span>
+<span style="font-size: 20px; font-weight: 600; line-height: 1.25;">Skye can't see your money yet</span>
+<span style="font-size: 14px; line-height: 1.5; color: {{T.sub}};">Turn on money notifications and Skye works out what is safe to spend each day — from M-Pesa and bank alerts, on this phone.</span>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 4px 0;">
+<span style="display: flex; gap: 10px; font-size: 14px;"><span style="color: {{T.accentText}}; font-weight: 700;">✓</span>Reads only money alerts you allow</span>
+<span style="display: flex; gap: 10px; font-size: 14px;"><span style="color: {{T.accentText}}; font-weight: 700;">✓</span>Never your PIN, chats or SMS inbox</span>
+<span style="display: flex; gap: 10px; font-size: 14px;"><span style="color: {{T.accentText}}; font-weight: 700;">✓</span>Nothing leaves this phone</span>
+</div>
+<a href="{{L.settings}}" style="height: 48px; display: flex; align-items: center; justify-content: center; text-decoration: none; font-size: 15px; font-weight: 700; letter-spacing: 0.06em; {{S.primary}}">TURN ON MONEY</a>
+</div></div>
+<a href="{{L.tell}}" style="font-size: 15px; font-weight: 600; color: {{T.accentText}};">Only use cash? Tell Skye what you spend instead</a>
+</div>
+</sc-if>
+
+<sc-if value="{{showOverview}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-direction: column; gap: 12px;">
+<div style="{{S.edge}}"><div style="display: flex; flex-direction: column; gap: 4px; padding: 14px; {{S.fill}}">
+<span style="display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: {{T.sub}};"><span>SAFE TO SPEND TODAY</span></span>
+<span style="display: flex; align-items: baseline; gap: 10px;"><span style="font-size: 40px; font-weight: 600; line-height: 1.05;">{{safe}}</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: {{T.sub}};">/ 370 TARGET</span></span>
+<button onClick="{{toggleHow}}" aria-expanded="{{how}}" style="align-self: flex-start; height: 28px; padding: 0; border: 0; background: transparent; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 13px; font-weight: 600; text-decoration: underline; color: {{T.skyeText}};">{{howLabel}}</button>
+<sc-if value="{{how}}" hint-placeholder-val="{{false}}"><span style="font-size: 13px; line-height: 1.45; color: {{T.sub}};">What is left of your weekly budget, minus anything set aside, split over the 4 days left (today included). Savings and money you moved don't count as spending. A loan that repays itself is taken off your next money, not today's.</span></sc-if>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 10px; margin-top: 4px; border-top: 1px solid {{T.edge}};">
+<span style="display: flex; flex-direction: column; gap: 2px;"><span style="font-size: 12px; color: {{T.sub}};">M-Pesa</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 15px;">1,240</span></span>
+<span style="display: flex; flex-direction: column; gap: 2px;"><span style="font-size: 12px; color: {{T.sub}};">Loan · auto-repays</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 15px; color: {{T.warn}};">300</span></span>
+<span style="display: flex; flex-direction: column; gap: 2px;"><span style="font-size: 12px; color: {{T.sub}};">Saved</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 15px; color: {{T.good}};">+500</span></span>
+</div>
+</div></div>
+
+<a href="{{L.setup}}" aria-label="This week: 1,760 of 2,600 spent. Tap to change your budget" style="display: flex; flex-direction: column; gap: 8px; padding: 0 2px; text-decoration: none; color: {{T.text}};">
+<span style="display: flex; justify-content: space-between; font-size: 14px;"><span>This week</span><span style="font-family: 'JetBrains Mono', monospace;">1,760 of 2,600 <span style="color: {{T.accentText}};">✎</span></span></span>
+<span style="position: relative; height: 8px; background: {{T.off}}; display: flex;"><span style="width: 67.7%; background: {{T.c1}};"></span><span style="position: absolute; left: 57%; top: -4px; width: 2px; height: 16px; background: {{T.text}};"></span></span>
+<span style="font-size: 13px; color: {{T.sub}};">Runs out Saturday at this pace.</span>
+</a>
+
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 0 2px;">
+<div style="position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; align-items: end; height: 56px;">
+<span style="position: absolute; left: 0; right: 0; bottom: 32px; border-top: 1px dashed {{T.sub}}; opacity: 0.6;"></span>
+<sc-for list="{{week}}" as="d" hint-placeholder-count="7"><span style="{{d.bar}}"></span></sc-for>
+</div>
+<div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px;"><sc-for list="{{week}}" as="d" hint-placeholder-count="7"><span style="{{d.lab}}">{{d.l}}</span></sc-for></div>
+</div>
+
+<div style="display: flex; flex-direction: column; padding: 0 2px;">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: {{T.sub}}; padding-bottom: 2px;">COMING UP &amp; SAVINGS</span>
+<span style="display: flex; justify-content: space-between; align-items: center; min-height: 40px; border-bottom: 1px solid {{T.edge}}; font-size: 15px;"><span>Data bundle <span style="font-size: 13px; color: {{T.sub}};">· Mon 23</span></span><span style="font-family: 'JetBrains Mono', monospace;">~250</span></span>
+<span style="display: flex; justify-content: space-between; align-items: center; min-height: 40px; border-bottom: 1px solid {{T.edge}}; font-size: 15px;"><span>Loan auto-repay <span style="font-size: 13px; color: {{T.sub}};">· Fri</span></span><span style="font-family: 'JetBrains Mono', monospace;">−300</span></span>
+<span style="display: flex; justify-content: space-between; align-items: center; min-height: 40px; font-size: 15px;"><span>M-Shwari <span style="font-size: 13px; color: {{T.sub}};">· +500 Tue</span></span><span style="font-family: 'JetBrains Mono', monospace; color: {{T.good}};">6,200</span></span>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{showActivity}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 12px;">
+<sc-if value="{{needAnswer}}" hint-placeholder-val="{{true}}">
+<div style="{{S.tipEdge}}"><div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; {{S.tipFill}}">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.12em; color: {{T.skyeText}};">SKYE · ASKED ONCE, REMEMBERED</span>
+<span style="font-size: 15px; line-height: 1.4;">You sent <b>K. Kamau</b> money twice this week. Is that spending, or moving money?</span>
+<div style="display: flex; gap: 6px;">
+<button onClick="{{ansSpend}}" style="height: 44px; flex: 1; border: 0; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; {{S.choice}}">Spending</button>
+<button onClick="{{ansMove}}" style="height: 44px; flex: 1; border: 0; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; {{S.choice}}">Moving money</button>
+</div>
+</div></div>
+</sc-if>
+<div style="display: flex; flex-direction: column;">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.12em; color: {{T.sub}}; padding: 0 2px 4px;">WHO YOU PAY · THIS WEEK</span>
+<sc-for list="{{payees}}" as="p" hint-placeholder-count="3">
+<div style="display: flex; align-items: center; gap: 10px; min-height: 50px; border-bottom: 1px solid {{T.edge}};">
+<span style="flex: 1; display: flex; flex-direction: column; gap: 1px;"><span style="font-size: 15px;">{{p.name}}</span><span style="font-size: 12px; color: {{T.sub}};">{{p.meta}}</span></span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 14px;">{{p.amt}}</span>
+</div>
+</sc-for>
+</div>
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="2">
+<div style="display: flex; flex-direction: column;">
+<span style="display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.12em; color: {{T.sub}}; padding: 0 2px 4px;"><span>{{g.day}}</span><span>{{g.net}}</span></span>
+<sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3">
+<div style="display: flex; align-items: center; gap: 10px; min-height: 44px; border-bottom: 1px solid {{T.edge}};">
+<span style="flex: 1; display: flex; flex-direction: column; gap: 1px;"><span style="font-size: 15px;">{{r.name}}</span><span style="font-size: 12px; color: {{T.sub}};">{{r.meta}}</span></span>
+<span style="{{r.amtStyle}}">{{r.amt}}</span>
+</div>
+</sc-for>
+</div>
+</sc-for>
+</div>
+</sc-if>
+
+<div style="flex: 1;"></div>
+
+<sc-if value="{{tipOpen}}" hint-placeholder-val="{{true}}">
+<div style="{{S.tipEdge}}"><div style="display: flex; align-items: center; gap: 10px; padding: 12px 10px 12px 14px; {{S.tipFill}}">
+<span style="flex: 1; display: flex; flex-direction: column; gap: 3px;"><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.12em; color: {{T.skyeText}};">SKYE</span><span style="font-size: 15px; font-weight: 600;">Set aside 250 for Monday's data?</span></span>
+<button onClick="{{doSet}}" style="height: 40px; padding: 0 14px; border: 0; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; font-weight: 700; {{S.skyeBtn}}">SET ASIDE</button>
+</div></div>
+</sc-if>
+<sc-if value="{{tipDone}}" hint-placeholder-val="{{false}}">
+<div style="{{S.edge}}"><div style="display: flex; align-items: center; min-height: 48px; padding: 0 8px 0 14px; font-size: 14px; {{S.fill}}"><span style="flex: 1;">250 set aside. Safe to spend is now KSh 190.</span><button onClick="{{undoSet}}" style="height: 40px; border: 0; background: transparent; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; font-weight: 600; text-decoration: underline; color: {{T.accentText}};">Undo</button></div></div>
+</sc-if>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"access":{"editor":"enum","options":["on","off"],"default":"on"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+constructor(props) { super(props); this.state = { view: 'o', set: false, answer: null, how: false }; }
+renderVals() {
+const theme = this.props.theme ?? 'light';
+const dark = theme === 'dark';
+const on = (this.props.access ?? 'on') === 'on';
+const T = dark
+? { bg: '#060709', text: '#F2F4F7', sub: '#A2AAB5', edge: '#25282E', panel: 'rgba(14,16,20,0.9)', accent: '#FF6A13', accentText: '#FF8A3D', onAccent: '#0B0B0D', skye: '#FF6A13', skyeText: '#FF8A3D', onSkye: '#0B0B0D', c1: '#E9EDF2', bar: '#3A3F48', warn: '#FF6B6B', good: '#7FE0C0', tipEdge: 'rgba(255,106,19,0.7)', tipBg: 'rgba(30,14,5,0.94)', off: '#1E2126', choice: '#1B1F26' }
+: { bg: '#EBF0F7', text: '#0E1B2C', sub: '#4A5A70', edge: '#C6D2E4', panel: '#FFFFFF', accent: '#1F5EFF', accentText: '#1747C2', onAccent: '#FFFFFF', skye: '#FF6A13', skyeText: '#A54200', onSkye: '#0E1B2C', c1: '#1F5EFF', bar: '#B8CDF5', warn: '#C62828', good: '#253B66', tipEdge: 'rgba(255,106,19,0.75)', tipBg: '#FFFFFF', off: '#E1E8F3', choice: '#FFFFFF' };
+const cut = (n) => 'clip-path: polygon(' + n + 'px 0, 100% 0, 100% calc(100% - ' + n + 'px), calc(100% - ' + n + 'px) 100%, 0 100%, 0 ' + n + 'px);';
+const S = {
+edge: 'display: block; padding: 1px; background: ' + T.edge + '; ' + cut(10),
+fill: 'background: ' + T.panel + '; ' + cut(10),
+tipEdge: 'padding: 1px; background: ' + T.tipEdge + '; ' + cut(12),
+tipFill: 'background: ' + T.tipBg + '; ' + cut(12),
+skyeBtn: 'background: ' + T.skye + '; color: ' + T.onSkye + '; ' + cut(8),
+primary: 'background: ' + T.accent + '; color: ' + T.onAccent + '; ' + cut(10),
+choice: 'background: ' + T.choice + '; color: ' + T.text + '; box-shadow: inset 0 0 0 1px ' + T.edge + '; ' + cut(8)
+};
+const seg = (sel) => 'height: 40px; border: 0; cursor: pointer; font-family: JetBrains Mono, monospace; font-size: 11px; letter-spacing: 0.06em; ' + (sel ? 'background: ' + T.accent + '; color: ' + T.onAccent + ';' : 'background: ' + T.panel + '; color: ' + T.sub + ';');
+const sfx = dark ? 'Dark' : '';
+const L = { tasks: 'Tasks' + sfx + '.dc.html', drawer: 'AppDrawer' + sfx + '.dc.html', settings: 'Settings' + sfx + '.dc.html', tell: 'TellSkye' + sfx + '.dc.html', setup: 'MoneySetup.dc.html' };
+const days = [['M', 410], ['T', 340], ['W', 650], ['T', 360], ['F', 0], ['S', 0], ['S', 0]];
+const week = days.map((d, i) => ({
+l: d[0],
+bar: i > 3 ? 'height: 2px; border-top: 2px dashed ' + T.off + ';' : 'height: ' + Math.round(d[1] / 650 * 56) + 'px; background: ' + (i === 3 ? T.skye : T.bar) + ';',
+lab: 'text-align: center; font-family: JetBrains Mono, monospace; font-size: 11px; color: ' + (i === 3 ? T.text : T.sub) + ';'
+}));
+const fmt = (n) => n.toLocaleString('en-US');
+const ans = this.state.answer;
+const all = [
+{ day: 'TODAY · THU 19', rows: [['Campus Cafeteria', 'Till · 12:05', -180], ['Jane W.', 'Pochi la Biashara · 09:40', -80], ['Safaricom', 'Data · 08:15', -100]] },
+{ day: 'TUE 17', rows: [['M-Shwari', 'Savings · not spending', -500], ['K. Kamau', ans ? (ans === 'spend' ? 'Sent · spending' : 'Sent · moving money') : 'Sent · Skye will ask', -250]] }
+];
+const groups = all.map(g => {
+const net = g.rows.reduce((a, r) => a + r[2], 0);
+return { day: g.day, net: (net >= 0 ? '+' : '−') + fmt(Math.abs(net)), rows: g.rows.map(r => ({ name: r[0], meta: r[1], amt: (r[2] > 0 ? '+' : '−') + fmt(Math.abs(r[2])), amtStyle: 'font-family: JetBrains Mono, monospace; font-size: 14px; color: ' + (r[1].indexOf('not spending') >= 0 || r[1].indexOf('moving') >= 0 ? T.sub : T.text) + ';' })) };
+});
+const isO = this.state.view === 'o';
+return {
+theme: theme, pageNo: 3, T: T, S: S, L: L,
+on: on, off: !on,
+isO: isO, isA: !isO, segO: seg(isO), segA: seg(!isO),
+showO: () => this.setState({ view: 'o' }), showA: () => this.setState({ view: 'a' }),
+showOverview: on && isO, showActivity: on && !isO,
+safe: this.state.set ? 'KSh 190' : 'KSh 210',
+how: this.state.how, howLabel: this.state.how ? 'Hide how' : 'How does Skye know?', toggleHow: () => this.setState({ how: !this.state.how }),
+week: week, groups: groups,
+payees: [
+{ name: 'Jane W.', meta: 'Pochi la Biashara · 6 times · usually evenings', amt: '−310' },
+{ name: 'Campus Cafeteria', meta: 'Till · 3 times · around lunch', amt: '−420' },
+{ name: 'K. Kamau', meta: ans === 'move' ? 'Sent · moving money, not counted' : 'Sent · 2 times', amt: '−250' }
+],
+needAnswer: !ans, ansSpend: () => this.setState({ answer: 'spend' }), ansMove: () => this.setState({ answer: 'move' }),
+tipOpen: on && isO && !this.state.set, tipDone: on && isO && this.state.set,
+doSet: () => this.setState({ set: true }), undoSet: () => this.setState({ set: false })
+};
+}
+}
+</script>
+</body>
+</html>

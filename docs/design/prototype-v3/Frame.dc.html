@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skye frame</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: {{t.bg}}; font-family: 'Chakra Petch', sans-serif;">
+<svg width="390" height="844" viewBox="0 0 390 844" aria-hidden="true" style="position: absolute; inset: 0;">
+<defs>
+<filter id="skyeSoftGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.6" result="b"></feGaussianBlur><feMerge><feMergeNode in="b"></feMergeNode><feMergeNode in="SourceGraphic"></feMergeNode></feMerge></filter>
+<radialGradient id="skyeTopGlow" cx="50%" cy="0%" r="75%"><stop offset="0%" stop-color="{{t.glow}}"></stop><stop offset="100%" stop-color="{{t.glow}}" stop-opacity="0"></stop></radialGradient>
+<pattern id="skyeGrid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0 L0 0 L0 32" fill="none" stroke="{{t.grid}}" stroke-width="1"></path></pattern>
+<pattern id="skyeDots" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="{{t.line}}"></circle></pattern>
+</defs>
+<rect width="390" height="844" fill="url(#skyeGrid)"></rect>
+<rect width="390" height="420" fill="url(#skyeTopGlow)"></rect>
+
+<g fill="none" stroke="{{t.line}}" stroke-width="1" stroke-opacity="{{t.lineOp}}">
+<path d="M14 64 L14 38 L38 14 L138 14 L148 24 L242 24 L252 14 L352 14 L376 38 L376 356 L360 372 L360 472 L376 488 L376 806 L352 830 L252 830 L242 820 L148 820 L138 830 L38 830 L14 806 L14 488 L30 472 L30 372 L14 356 Z"></path>
+</g>
+<g fill="none" stroke="{{t.line}}" stroke-width="1" stroke-opacity="{{t.accentOp}}">
+<path d="M22 96 L22 44 L44 22 L104 22"></path>
+<path d="M368 96 L368 44 L346 22 L286 22"></path>
+<path d="M22 748 L22 800 L44 822 L104 822"></path>
+<path d="M368 748 L368 800 L346 822 L286 822"></path>
+</g>
+<g fill="{{t.line}}" opacity="{{t.accentOp}}">
+<rect x="6" y="210" width="2" height="36"></rect>
+<rect x="6" y="606" width="2" height="36"></rect>
+<rect x="382" y="210" width="2" height="36"></rect>
+<rect x="382" y="606" width="2" height="36"></rect>
+<circle cx="30" cy="372" r="2"></circle><circle cx="30" cy="472" r="2"></circle>
+<circle cx="360" cy="372" r="2"></circle><circle cx="360" cy="472" r="2"></circle>
+</g>
+<rect x="306" y="46" width="44" height="34" fill="url(#skyeDots)" opacity="{{t.dotOp}}"></rect>
+<rect x="40" y="748" width="44" height="34" fill="url(#skyeDots)" opacity="{{t.dotOp}}"></rect>
+
+<rect x="175" y="7" width="40" height="3" fill="{{t.hi}}" filter="url(#skyeSoftGlow)"><animate attributeName="opacity" values="1;0.45;1" dur="3s" repeatCount="indefinite"></animate></rect>
+<rect x="175" y="834" width="40" height="3" fill="{{t.hi}}"></rect>
+<path d="M188 829 L195 825 L202 829" fill="none" stroke="{{t.label}}" stroke-width="1.5"></path>
+
+<path d="M21 386 L14 392 L21 398" fill="none" stroke="{{t.label}}" stroke-width="1.5" opacity="{{lOp}}"></path>
+<text x="16" y="440" transform="rotate(-90 16 440)" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" font-weight="500" letter-spacing="2" fill="{{t.label}}">{{left}}</text>
+<path d="M369 386 L376 392 L369 398" fill="none" stroke="{{t.label}}" stroke-width="1.5" opacity="{{rOp}}"></path>
+<text x="374" y="440" transform="rotate(90 374 440)" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" font-weight="500" letter-spacing="2" fill="{{t.label}}">{{right}}</text>
+
+<g opacity="{{tickOp}}"><rect x="161" y="806" width="12" height="2" fill="{{tk0}}"></rect><rect x="179" y="806" width="12" height="2" fill="{{tk1}}"></rect><rect x="197" y="806" width="12" height="2" fill="{{tk2}}"></rect><rect x="215" y="806" width="12" height="2" fill="{{tk3}}"></rect></g>
+</svg>
+
+<sc-if value="{{hasLeft}}" hint-placeholder-val="{{false}}"><a href="{{leftHref}}" aria-label="{{leftAria}}" style="position: absolute; left: 0; top: 356px; width: 44px; height: 132px;"></a></sc-if>
+<sc-if value="{{hasRight}}" hint-placeholder-val="{{false}}"><a href="{{rightHref}}" aria-label="{{rightAria}}" style="position: absolute; right: 0; top: 356px; width: 44px; height: 132px;"></a></sc-if>
+<sc-if value="{{hasApps}}" hint-placeholder-val="{{false}}"><a href="{{appsHref}}" aria-label="Open all apps (swipe up)" style="position: absolute; left: 140px; top: 814px; width: 110px; height: 30px;"></a></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"left":{"editor":null},"leftHref":{"editor":null},"right":{"editor":null},"rightHref":{"editor":null},"appsHref":{"editor":null},"page":{"editor":null},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+const dark = (this.props.theme ?? 'light') === 'dark';
+const t = dark
+? { bg: '#060709', glow: 'rgba(255,106,19,0.07)', grid: 'rgba(255,106,19,0.03)', line: '#FF6A13', lineOp: 0.28, accentOp: 0.45, dotOp: 0.22, hi: '#FF6A13', label: '#C9733F', off: '#2B2F36' }
+: { bg: '#EBF0F7', glow: 'rgba(31,94,255,0.10)', grid: 'rgba(31,94,255,0.07)', line: '#1F5EFF', lineOp: 0.42, accentOp: 0.7, dotOp: 0.35, hi: '#FF6A13', label: '#4566AD', off: '#D5E0F0' };
+const left = this.props.left || '';
+const right = this.props.right || '';
+const page = this.props.page ?? -1;
+return {
+t: t, left: left, right: right,
+lOp: left ? 1 : 0, rOp: right ? 1 : 0,
+hasLeft: !!(left && this.props.leftHref), hasRight: !!(right && this.props.rightHref), hasApps: !!this.props.appsHref,
+leftHref: this.props.leftHref, rightHref: this.props.rightHref, appsHref: this.props.appsHref,
+leftAria: 'Go to ' + left.toLowerCase() + ' (swipe right)', rightAria: 'Go to ' + right.toLowerCase() + ' (swipe left)',
+tickOp: page < 0 ? 0 : 1,
+tk0: page === 0 ? t.hi : t.off, tk1: page === 1 ? t.hi : t.off, tk2: page === 2 ? t.hi : t.off, tk3: page === 3 ? t.hi : t.off
+};
+}
+}
+</script>
+</body>
+</html>

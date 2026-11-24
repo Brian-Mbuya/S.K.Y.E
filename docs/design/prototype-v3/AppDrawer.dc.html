@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skye apps</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background-color: {{T.bg}}; background-image: {{T.grid}}; background-size: 32px 32px; color: {{T.text}}; font-family: 'Chakra Petch', sans-serif; display: flex; flex-direction: column; padding: 18px 0 18px; box-sizing: border-box;">
+
+<a href="{{L.home}}" aria-label="Close apps and go home (swipe down)" style="align-self: center; width: 120px; height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none;">
+<span style="width: 40px; height: 3px; background: {{T.hi}};"></span>
+<svg width="16" height="8" viewBox="0 0 16 8" fill="none" stroke="{{T.sub}}" stroke-width="1.6" aria-hidden="true"><path d="M1 1l7 6 7-6"></path></svg>
+</a>
+
+<div style="flex: 1; min-height: 0; overflow: hidden; position: relative; margin-top: 6px;">
+<div style="{{track}}">
+<sc-for list="{{pages}}" as="p" hint-placeholder-count="2">
+<div style="width: 390px; flex-shrink: 0; padding: 8px 12px 0; box-sizing: border-box; display: grid; {{gridStyle}} align-content: start;">
+<sc-for list="{{p.apps}}" as="a" hint-placeholder-count="24">
+<button style="background: transparent; border: 0; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 7px; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: {{labelSize}}; color: {{T.text}};"><span style="{{a.icon}}">{{a.glyph}}</span><span style="max-width: 110px; text-align: center; line-height: 1.2;">{{a.name}}</span></button>
+</sc-for>
+</div>
+</sc-for>
+</div>
+</div>
+
+<div style="display: flex; align-items: center; justify-content: center; gap: 2px; padding: 4px 0 10px;">
+<sc-for list="{{dots}}" as="d" hint-placeholder-count="2"><button onClick="{{d.pick}}" aria-label="{{d.aria}}" aria-current="{{d.cur}}" style="width: 40px; height: 32px; padding: 0; border: 0; background: transparent; cursor: pointer; display: flex; align-items: center; justify-content: center;"><span style="{{d.bar}}"></span></button></sc-for>
+</div>
+
+<label style="margin: 0 16px; {{S.edge}}"><span style="height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 16px; {{S.fill}}">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="{{T.sub}}" stroke-width="2" aria-hidden="true"><path d="M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0M20 20l-4-4"></path></svg>
+<input aria-label="Search apps" placeholder="Search 30 apps" style="flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-family: 'Chakra Petch', sans-serif; font-size: 16px; color: {{T.text}};">
+</span></label>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"textSize":{"editor":"enum","options":["default","large"],"default":"default"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+constructor(props) { super(props); this.state = { page: 0 }; }
+renderVals() {
+const theme = this.props.theme ?? 'light';
+const dark = theme === 'dark';
+const T = dark
+? { bg: '#060709', grid: 'linear-gradient(rgba(255,106,19,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,106,19,0.03) 1px, transparent 1px)', text: '#F2F4F7', sub: '#A2AAB5', edge: '#25282E', panel: 'rgba(14,16,20,0.94)', hi: '#FF6A13', off: '#2B2F36', tones: [['#2A1A10', '#FF9A55'], ['#16202E', '#9DB6FF'], ['#122421', '#6FE3D8'], ['#221A2E', '#C2B5FF']] }
+: { bg: '#EBF0F7', grid: 'linear-gradient(rgba(31,94,255,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(31,94,255,0.04) 1px, transparent 1px)', text: '#0E1B2C', sub: '#4A5A70', edge: '#C6D2E4', panel: '#FFFFFF', hi: '#1F5EFF', off: '#D5E0F0', tones: [['#E4ECFF', '#1747C2'], ['#FFEBDD', '#A54200'], ['#DDE4F0', '#253B66'], ['#ECE8FF', '#5A3FE0']] };
+const cut = (n) => 'clip-path: polygon(' + n + 'px 0, 100% 0, 100% calc(100% - ' + n + 'px), calc(100% - ' + n + 'px) 100%, 0 100%, 0 ' + n + 'px);';
+const S = {
+edge: 'display: block; padding: 1px; background: ' + T.edge + '; ' + cut(10),
+fill: 'background: ' + T.panel + '; ' + cut(10)
+};
+const names = ['Bank', 'Browser', 'Calculator', 'Calendar', 'Camera', 'Clock', 'Contacts', 'Docs', 'Downloads', 'Email', 'Files', 'Fitness', 'Gallery', 'Maps', 'Messages', 'Music', 'News', 'Notes', 'Phone', 'Photos', 'Podcasts', 'Radio', 'Recorder', 'Scanner', 'Settings', 'SIM Toolkit', 'Skye', 'Translate', 'Wallet', 'Weather'];
+const large = (this.props.textSize ?? 'default') === 'large';
+const cols = large ? 3 : 4, rows = large ? 5 : 6, size = large ? 66 : 58;
+const list = names.map((n, i) => ({ name: n, glyph: n.slice(0, 1), icon: 'width: ' + size + 'px; height: ' + size + 'px; display: flex; align-items: center; justify-content: center; font-family: JetBrains Mono, monospace; font-size: 20px; font-weight: 500; background: ' + T.tones[i % 4][0] + '; color: ' + T.tones[i % 4][1] + '; ' + cut(12) }));
+const per = cols * rows;
+const pages = [];
+for (let i = 0; i < list.length; i += per) pages.push({ apps: list.slice(i, i + per) });
+const np = pages.length;
+const p = Math.min(this.state.page, np - 1);
+const go = (k) => this.setState({ page: Math.max(0, Math.min(np - 1, k)) });
+return {
+theme: theme, T: T, S: S,
+gridStyle: 'grid-template-columns: repeat(' + cols + ', minmax(0, 1fr)); grid-auto-rows: ' + (large ? 118 : 98) + 'px;',
+labelSize: large ? '17px' : '13px',
+L: { home: dark ? 'HomeDark.dc.html' : 'Main.dc.html' },
+pages: pages,
+track: 'display: flex; width: ' + (np * 390) + 'px; transform: translateX(-' + (p * 390) + 'px); transition: transform 0.35s cubic-bezier(.2,.8,.2,1);',
+dots: pages.map((x, k) => ({ pick: () => go(k), aria: 'Page ' + (k + 1) + ' of ' + np, cur: k === p ? 'page' : 'false', bar: 'height: 3px; width: ' + (k === p ? '24px' : '12px') + '; background: ' + (k === p ? T.hi : T.off) + ';' }))
+};
+}
+}
+</script>
+</body>
+</html>
