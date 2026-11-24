@@ -369,6 +369,10 @@ data class Body(
     val rainToday: Int? = null,
     /** The last seven days, oldest first: each night's sleep and each day's steps (BODY's week, 2026-11-21). */
     val week: List<BodyDay> = emptyList(),
+    /** Today's pulse from the watch's log, (minute of day, bpm), for BODY's heart chart (v3 B4). */
+    val pulseDay: List<Pair<Int, Int>> = emptyList(),
+    /** His usual bedtime, the middle of the last two weeks' nights ("00:40"), for last night's strip. */
+    val usualBed: String = "",
 )
 
 /** One day of BODY's week: the night that ended that morning, and the day's steps; null where nothing counted. */
@@ -668,6 +672,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             pulseMin = logged.minOfOrNull { it.second },
             pulseMax = logged.maxOfOrNull { it.second },
             sitting = ctx.usualResting ?: ctx.restingPulse,
+            pulseDay = logged,
+            usualBed =
+                ctx.sleepNights.filter { it.date.isBefore(ctx.now.toLocalDate()) }.takeLast(14).map { n -> (n.bed.hour * 60 + n.bed.minute + 360) % 1440 }.sorted()
+                    .takeIf { it.size >= 3 }?.let { it[it.size / 2] }?.let { m -> ((m + 1080) % 1440).let { "%02d:%02d".format(it / 60, it % 60) } }.orEmpty(),
             sleepFrom = lastNight?.let { sinceEight(it.bed) },
             sleepTo = lastNight?.let { sinceEight(it.wake) },
             sleepBed = lastNight?.bed?.format(clock).orEmpty(),
@@ -745,6 +753,22 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             val snapshot = ctx?.suggestions?.firstOrNull { it.id == id }
             runCatching { InterventionReceiver.respond(container.appContext as com.jarvis.app.JarvisApp, "suggest:$id", InterventionAction.ACCEPT.response, snapshot) }
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
+    /** Undo of an offer just taken (BODY's gym ADD → UNDO): the pick handed back and its ring taken down. */
+    fun undoTake(row: Row) {
+        val id = row.id.removePrefix("suggest:")
+        val day = row.at?.toLocalDate() ?: java.time.LocalDate.now()
+        viewModelScope.launch {
+            val pick = com.jarvis.app.brain.DayOptimizer.picks(container.appContext, day).firstOrNull { it.id == id }
+            if (pick != null) {
+                val rings = runCatching { container.database.reminderDao().upcoming(System.currentTimeMillis() - 3_600_000L) }.getOrDefault(emptyList())
+                rings.filter { com.jarvis.app.brain.DayOptimizer.pickFor(listOf(pick), it) != null }.forEach { runCatching { LocalReminders.remove(container, container.appContext, it) } }
+                com.jarvis.app.brain.DayOptimizer.untake(container.appContext, day, id)
+            }
+            _state.value = _state.value.copy(toast = "Undone.")
             readAndRender(ZonedDateTime.now())
         }
     }

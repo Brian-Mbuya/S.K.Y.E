@@ -1,13 +1,10 @@
-Body: 5/33 literal items on screen
+Body: 9/33 literal items on screen
   missing Body-05 BODY IS OFF
   missing Body-06 Let Skye see your steps and sleep
   missing Body-07 Works with your phone alone, or any watch through Health Connect.
   missing Body-08 CONNECT HEALTH CONNECT
-  missing Body-11 Rested, but slept late.
   missing Body-15 HEART + Add a watch
-  missing Body-21 ▲ usual 00:40
   missing Body-23 Phone until 02:20
-  missing Body-26 Last 7 nights
   missing Body-31 00:00
   missing Body-32 - - resting 58
   missing Body-33 NOW
@@ -16,7 +13,6 @@ Body: 5/33 literal items on screen
   missing Body-43 Bicep curl
   missing Body-44 Body is off
   missing Body-45 Heart today
-  missing Body-46 LINKED · 64%
   missing Body-48 Moved to Sat 14:00
   missing Body-49 NOT SEEN 2H
   missing Body-50 No watch. Add one in settings

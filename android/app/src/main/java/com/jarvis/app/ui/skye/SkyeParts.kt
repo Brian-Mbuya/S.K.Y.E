@@ -49,6 +49,8 @@ fun Panel(
     corner: Dp = 10.dp,
     left: Dp = 1.dp,
     onClick: (() -> Unit)? = null,
+    /** The edge all round (a chosen tile's is 2 dp, board Body). */
+    edgeWidth: Dp = 1.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val shape = cut(corner)
@@ -57,7 +59,7 @@ fun Panel(
             .clip(shape)
             .background(edge)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(start = left, top = 1.dp, end = 1.dp, bottom = 1.dp),
+            .padding(start = maxOf(left, edgeWidth), top = edgeWidth, end = edgeWidth, bottom = edgeWidth),
     ) {
         Box(Modifier.matchParentSize().clip(shape).background(fill))
         Box(Modifier.fillMaxWidth(), content = content)

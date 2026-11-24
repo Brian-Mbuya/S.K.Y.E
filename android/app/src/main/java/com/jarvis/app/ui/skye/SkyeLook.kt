@@ -65,6 +65,8 @@ data class SkyePalette(
     val sel: Color,
     val choice: Color,
     val sleep: Color,
+    /** BODY's heart tile and line (board Body: D3164A / FF5C7A). */
+    val heart: Color = Color(0xFFD3164A),
     val sleepOff: Color,
     val steps: Color,
     val stepsOff: Color,
@@ -111,7 +113,7 @@ object SkyeColors {
             iconBg = Color(0xFF121418), iconFg = Color(0xFFFF8A3D), dotOff = Color(0xFF3A3F47),
             warn = Color(0xFFFF6B6B), warnBg = Color(0xF22A0A0C), good = Color(0xFF7FE0C0), off = Color(0xFF1E2126),
             sel = Color(0xFF16191E), choice = Color(0xFF1B1F26),
-            sleep = Color(0xFFC9CFFF), sleepOff = Color(0xFF3B3F5C), steps = Color(0xFFFFB26B), stepsOff = Color(0xFF5A4130),
+            heart = Color(0xFFFF5C7A), sleep = Color(0xFFC9CFFF), sleepOff = Color(0xFF3B3F5C), steps = Color(0xFFFFB26B), stepsOff = Color(0xFF5A4130),
             bar = Color(0xFF3A3F48),
             glow = Color(0x12FF6A13), grid = Color(0x08FF6A13), line = Color(0xFFFF6A13), lineOp = 0.28f, accentOp = 0.45f,
             dotOp = 0.22f, hi = Color(0xFFFF6A13), label = Color(0xFFC9733F), frameOff = Color(0xFF2B2F36),
