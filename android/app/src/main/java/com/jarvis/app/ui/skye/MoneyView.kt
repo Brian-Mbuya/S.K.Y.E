@@ -136,7 +136,8 @@ data class MoneyView(
 
         /** Who or what, as he would say it: the till's name, the person, "Airtime". */
         private fun name(r: LedgerRow): String {
-            val who = r.counterparty?.trim()?.takeIf { it.isNotBlank() }
+            // Names in Title Case (v3 G3): M-Pesa writes payees in capitals.
+            val who = r.counterparty?.trim()?.takeIf { it.isNotBlank() }?.let { n -> if (n == n.uppercase()) n.lowercase().split(" ").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } } else n }
             return when (r.kind) {
                 "airtime" -> "Airtime" + (who?.let { " · $it" } ?: "")
                 "fuliza" -> "Fuliza"

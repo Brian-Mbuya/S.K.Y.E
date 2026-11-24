@@ -253,11 +253,8 @@ private fun PlanCard(state: HomeUiState, onAct: (Recommendation, InterventionAct
                 }
             }
         }
-    } else if (state.courseworkLine.isNotBlank()) {
-        Panel {
-            Text(state.courseworkLine, style = words(14f, t.text, lineHeight = 1.4f), modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp))
-        }
     }
+    // No ALL-CAPS coursework footer (v3 K5): the open coursework is already in the list above.
 }
 
 /**
