@@ -25,7 +25,7 @@ data class MoneyPlan(
     val chosen: Boolean = false,
     /**
      * The day a weekly budget lasts until (Brian, 2026-11-24: "budget was 1200 till Saturday"): the period runs from the
-     * day after it to it. Null: Monday to Sunday, his week.
+     * day after it to it. Null: Monday to Sunday, his week. Never set: Saturday, his word (2026-11-24).
      */
     val endsOn: DayOfWeek? = null,
 ) {
@@ -113,7 +113,7 @@ data class MoneyPlan(
         fun load(context: Context): MoneyPlan {
             val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val period = runCatching { Period.valueOf(p.getString("period", Period.WEEK.name)!!) }.getOrDefault(Period.WEEK)
-            return MoneyPlan(period, p.getInt("budget", defaultBudget(period)), p.getInt("daily", -1).takeIf { it > 0 }, p.getInt("aside", 0), p.getInt("cap", -1).takeIf { it > 0 }, p.getBoolean("chosen", false), p.getInt("ends", 0).takeIf { it in 1..7 }?.let { DayOfWeek.of(it) })
+            return MoneyPlan(period, p.getInt("budget", defaultBudget(period)), p.getInt("daily", -1).takeIf { it > 0 }, p.getInt("aside", 0), p.getInt("cap", -1).takeIf { it > 0 }, p.getBoolean("chosen", false), (if (p.contains("ends")) p.getInt("ends", 0) else DayOfWeek.SATURDAY.value).takeIf { it in 1..7 }?.let { DayOfWeek.of(it) })
         }
 
         fun save(context: Context, plan: MoneyPlan) {
