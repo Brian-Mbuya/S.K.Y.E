@@ -2,6 +2,8 @@ package com.jarvis.app.ui.skye
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +54,7 @@ fun SkyeMoney(
     onTell: () -> Unit,
     onRecAct: (Recommendation, InterventionAction) -> Unit,
     onRecHide: (Recommendation, Boolean) -> Unit,
+    onSetup: () -> Unit = {},
 ) {
     val t = T
     val on = access && money?.known == true
@@ -92,46 +95,69 @@ fun SkyeMoney(
                 Panel {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Kicker("SAFE TO SPEND TODAY")
-                        Text("KSh " + (money.safeToday?.let { MoneyView.fmt(it) } ?: "—"), style = words(42f, t.text, FontWeight.SemiBold, 1.05f))
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("KSh " + (money.safeToday?.let { MoneyView.fmt(it) } ?: "—"), style = words(38f, t.text, FontWeight.SemiBold, 1.05f), maxLines = 1)
+                            Text("/ ${MoneyView.fmt(money.target)} TARGET", style = mono(11f, t.sub, 0.06f), modifier = Modifier.padding(bottom = 8.dp), maxLines = 1)
+                        }
+                        // Over the period's budget, said plainly (U4).
+                        if (money.over > 0) Text("Over this ${money.periodLabel.lowercase().removePrefix("this ")} by KSh ${MoneyView.fmt(money.over)}.", style = words(14f, t.warn, FontWeight.SemiBold))
+                        // A silent source is said, with the fix one tap away (v3 T2): no alert read for over a day.
+                        if (money.balanceAsOf.isNotBlank()) {
+                            val ctx = androidx.compose.ui.platform.LocalContext.current
+                            Text("No M-Pesa alerts since ${money.balanceAsOf.removePrefix("as of ")} — check notification access.", style = words(13f, t.warn, lineHeight = 1.35f))
+                            LinkText("Open notification access", { runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } })
+                        }
                         LinkText(if (how) "Hide how" else "How does Skye know?", { how = !how }, color = t.skyeText)
                         if (how) Text(money.explain, style = words(13f, t.sub, lineHeight = 1.45f))
                         Hairline(Modifier.padding(top = 6.dp))
                         Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("M-Pesa balance" + money.balanceAsOf.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(), style = words(12f, if (money.balanceAsOf.isNotBlank()) t.warn else t.sub))
+                                Text("M-Pesa" + money.balanceAsOf.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(), style = words(12f, if (money.balanceAsOf.isNotBlank()) t.warn else t.sub))
                                 Text(money.balance?.let { MoneyView.fmt(it) } ?: "—", style = mono(16f, t.text))
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Fuliza owed", style = words(12f, t.sub))
-                                Text(MoneyView.fmt(money.fuliza), style = mono(16f, if (money.fuliza > 0) t.warn else t.text))
+                                Text("Loan · auto-repays", style = words(12f, t.sub))
+                                Text(MoneyView.fmt(money.fuliza), style = mono(16f, t.text))
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Saved", style = words(12f, t.sub))
+                                Text((if (money.saved > 0) "+" else "") + MoneyView.fmt(money.saved), style = mono(16f, t.good))
                             }
                         }
                     }
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.fillMaxWidth()) {
-                        Text("This month", style = words(14f, t.text), modifier = Modifier.weight(1f))
-                        Text("${MoneyView.fmt(money.monthSpent)} of ${MoneyView.fmt(money.monthBudget)}", style = mono(14f, t.text))
+                    Row(Modifier.fillMaxWidth().clip(cut(4.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onSetup), verticalAlignment = Alignment.CenterVertically) {
+                        Text(money.periodLabel, style = words(14f, t.text), modifier = Modifier.weight(1f))
+                        Text("${MoneyView.fmt(money.monthSpent)} of ${MoneyView.fmt(money.monthBudget)} ✎", style = mono(14f, t.text))
                     }
                     Box(Modifier.fillMaxWidth().height(16.dp)) {
                         Canvas(Modifier.fillMaxSize()) {
                             val y = 4.dp.toPx()
                             drawRect(t.off, Offset(0f, y), Size(size.width, 8.dp.toPx()))
-                            drawRect(if (money.monthSpent > money.monthBudget) t.warn else t.c1, Offset(0f, y), Size(size.width * money.monthFraction, 8.dp.toPx()))
+                            drawRect(if (money.over > 0) t.warn else t.c1, Offset(0f, y), Size(size.width * money.monthFraction, 8.dp.toPx()))
                             drawRect(t.text, Offset(size.width * money.todayFraction - 1f, 0f), Size(2.dp.toPx(), size.height))
                         }
                     }
                     Text(pace(money), style = words(13f, t.sub))
-                    val max = (money.daily.maxOrNull() ?: 0).coerceAtLeast(1)
-                    Row(Modifier.fillMaxWidth().height(48.dp).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
-                        money.daily.forEachIndexed { i, v ->
-                            Box(Modifier.weight(1f).height((v.toFloat() / max * 44f).coerceAtLeast(if (v > 0) 2f else 1f).dp).background(if (i == money.daily.lastIndex) t.skye else t.bar))
+                    // The last seven days with the daily-target line (M4).
+                    val max = maxOf(money.daily.maxOrNull() ?: 0, money.target, 1)
+                    Box(Modifier.fillMaxWidth().height(52.dp).padding(top = 4.dp)) {
+                        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                            money.daily.forEachIndexed { i, v ->
+                                Box(Modifier.weight(1f).height((v.toFloat() / max * 46f).coerceAtLeast(if (v > 0) 2f else 1f).dp).background(if (i == money.daily.lastIndex) t.skye else t.bar))
+                            }
+                        }
+                        Canvas(Modifier.fillMaxSize()) {
+                            val y = size.height * (1f - money.target.toFloat() / max)
+                            drawLine(t.text.copy(alpha = 0.6f), Offset(0f, y), Offset(size.width, y), 1.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
                         }
                     }
-                    Row(Modifier.fillMaxWidth()) {
-                        Text("1 ${now.format(DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)).uppercase()}", style = mono(11f, t.sub))
-                        Text("EACH DAY", style = mono(11f, t.sub), modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                        Text("TODAY", style = mono(11f, t.sub))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        (6 downTo 0).forEach { back ->
+                            val d = now.toLocalDate().minusDays(back.toLong())
+                            Text(if (back == 0) "TODAY" else d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH).uppercase(), style = mono(10f, t.sub), modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1)
+                        }
                     }
                 }
                 if (money.comingUp.isNotEmpty()) {
@@ -192,12 +218,12 @@ fun SkyeMoney(
 }
 
 private fun pace(m: MoneyView): String {
-    val f = m.monthFraction
-    val d = m.todayFraction
+    // Pace claims need three days of data (U3); the run-out day comes from MoneyView (T5).
     return when {
-        m.monthSpent == 0 -> "Nothing counted as spending this month yet. The line marks today."
-        f > d + 0.08f -> "Spending faster than the month. The line marks today."
-        f < d - 0.08f -> "Spending slower than the month — good. The line marks today."
-        else -> "Spending about with the month. The line marks today."
+        m.learning -> "Skye is still learning your pace."
+        m.over > 0 -> "Over budget. The line marks today."
+        m.runsOut.isNotBlank() -> "Runs out ${m.runsOut} at this pace."
+        m.monthSpent == 0 -> "Nothing counted as spending yet. The line marks today."
+        else -> "On pace to last the ${m.periodLabel.lowercase().removePrefix("this ").removePrefix("these ")}. The line marks today."
     }
 }

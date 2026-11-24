@@ -76,6 +76,7 @@ fun homeRing(state: HomeUiState, money: MoneyView?): HomeRing {
     val next = state.nextUp
     val day =
         when {
+            state.leaveAt.isNotBlank() -> RingView("YOUR DAY", "Leave ${state.leaveAt}", listOfNotNull("for ${state.leaveFor}", state.leaveWalk?.let { "$it min walk" }, "rain".takeIf { (state.body.rainToday ?: 0) >= 50 || state.body.skyKind.contains("rain", ignoreCase = true) }).joinToString(" · "), 0)
             state.freeLine.isNotBlank() -> RingView("YOUR DAY", state.freeLine.substringBefore(" — ").substringBefore(" · ").take(18), next?.let { "then ${it.title} ${it.whenText}" } ?: "nothing else booked", 0)
             next != null -> next.title.trim('“', '”', '"').let { title -> RingView(if (next.live) "NOW" else "YOUR DAY", title.substringBefore(" — ").take(16), listOf(title.substringAfter(" — ", ""), next.whenText).filter { it.isNotBlank() }.joinToString(" · "), 0) }
             else -> RingView("YOUR DAY", "All clear", "nothing booked", 0)
@@ -136,7 +137,8 @@ fun SkyeHome(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(now.format(DateTimeFormatter.ofPattern("HH:mm")), style = words(46f, t.text, FontWeight.SemiBold).copy(letterSpacing = androidx.compose.ui.unit.TextUnit(0.02f, androidx.compose.ui.unit.TextUnitType.Em)), maxLines = 1)
-                Text(dateLine(state, now), style = mono(12f, t.sub, 0.08f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(dateLine(state, now), style = mono(12f, t.sub, 0.08f), maxLines = 1)
+                StatusChips(state, onSettings)
             }
             IconBox(SkyeIcons.Sliders, "Settings", onSettings)
         }
@@ -187,7 +189,7 @@ fun SkyeHome(
         // one thing that needs him
         val top = entries.firstOrNull()
         if (top != null) NeedsCard(top, index = 1, of = entries.size, onHide = { onHide(top) })
-        else if (learningDay == null) CalmLine(state)
+        else if (learningDay == null) UpNext(state, money, onTasks, onBody, onMoney)
         Spacer(Modifier.weight(1f))
         TellBar(onTell)
         Dock(dock)
@@ -361,4 +363,57 @@ fun PageColumn(insets: PageInsets, gap: Dp, content: @Composable androidx.compos
         verticalArrangement = Arrangement.spacedBy(gap),
         content = content,
     )
+}
+
+/**
+ * Where he is and whether the P4 is running (v3 H1): status only. The P4 is switched on by hand on the Dell, so there is
+ * no button to wake it here; a tap opens Settings, where both are explained.
+ */
+@Composable
+private fun StatusChips(state: HomeUiState, onSettings: () -> Unit) {
+    val t = T
+    val context = LocalContext.current
+    val place = state.body.place.uppercase().ifBlank { "PLACE UNKNOWN" }
+    val p4 = remember(state.clock) { com.jarvis.app.ai.P4State.read(context) }
+    val p4On = p4 != null && p4.verdict in setOf("idle", "work-waiting") && System.currentTimeMillis() - p4.at < 6 * 3_600_000L
+    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(Triple(place, state.body.place.isNotBlank(), "Location: ${state.body.place.ifBlank { "not known yet" }}"), Triple(if (p4On) "P4 · ON" else "P4 · OFF", p4On, p4?.let { com.jarvis.app.ai.P4State.line(it) } ?: "P4 deep brain has not reported. Skye still works on the phone.")).forEach { (label, on, aria) ->
+            Row(
+                Modifier.clip(cut(6.dp)).background(t.panel).clickable(role = Role.Button, onClick = onSettings).semantics { contentDescription = aria }.padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(Modifier.size(6.dp).background(if (on) t.c3 else t.dotOff))
+                Text(label, style = mono(11f, if (on) t.text else t.sub, 0.08f), maxLines = 1)
+            }
+        }
+    }
+}
+
+/** When nothing needs him (v3 H5): the next class, the gym with its progress, and when money comes in next. */
+@Composable
+private fun UpNext(state: HomeUiState, money: MoneyView?, onTasks: () -> Unit, onBody: () -> Unit, onMoney: () -> Unit) {
+    val t = T
+    val clock = DateTimeFormatter.ofPattern("HH:mm")
+    val now = ZonedDateTime.now()
+    val cls = state.today.firstOrNull { it.classId != null && it.at?.isAfter(now) == true }
+    val gym = state.today.firstOrNull { it.exercises.isNotEmpty() }
+    val rows =
+        listOfNotNull(
+            cls?.let { Triple(it.at!!.format(clock), listOf(it.title, it.where).filter { s -> s.isNotBlank() }.joinToString(" · "), t.c1 to onTasks) },
+            gym?.let { Triple(it.time.ifBlank { "TODAY" }, "${it.title} · ${it.exercises.count { e -> e.done }} of ${it.exercises.size} done", t.c3 to onBody) },
+            money?.let { Triple("MONEY", if (it.fuliza > 0) "Next money in · loan repays itself" else "Safe to spend today · KSh ${it.safeToday?.let { s -> MoneyView.fmt(s) } ?: "—"}", t.c2 to onMoney) },
+            state.nextUp?.takeIf { cls == null }?.let { n -> Triple(n.whenText.take(10).uppercase(), n.title.trim('“', '”', '"'), t.c1 to onTasks) },
+        )
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Kicker("UP NEXT")
+        if (rows.isEmpty()) Text("Nothing ahead today.", style = words(15f, t.sub))
+        rows.forEach { (time, what, go) ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(cut(4.dp)).clickable(role = Role.Button, onClick = go.second), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(time, style = mono(12f, t.sub), modifier = Modifier.width(52.dp), maxLines = 1)
+                Box(Modifier.size(7.dp).background(go.first))
+                Text(what, style = words(15f, t.text), maxLines = 2)
+            }
+        }
+    }
 }

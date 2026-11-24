@@ -292,6 +292,10 @@ data class HomeUiState(
     /** HOME under the ring: "13:00 COSC 435" and its leave time, the thing after what is now. */
     val thenAt: String = "",
     val thenLeave: String = "",
+    /** Within 30 min of leaving for the next class (v3 H2): when, for what, and how long the walk is. */
+    val leaveAt: String = "",
+    val leaveFor: String = "",
+    val leaveWalk: Int? = null,
     /** TASKS' progress strip: today's ring, the week's dots, his level ([com.jarvis.app.brain.TaskProgress], 2026-11-15). */
     val progress: com.jarvis.app.brain.TaskProgress.Ui? = null,
 )
@@ -867,6 +871,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 comingUp = runCatching { comingUp(ctx) }.getOrDefault(emptyList()),
                 thenAt = runCatching { thenOf(ctx, commitments)?.first }.getOrNull().orEmpty(),
                 thenLeave = runCatching { thenOf(ctx, commitments)?.second }.getOrNull().orEmpty(),
+                leaveAt = runCatching { leaveSoon(ctx)?.format(DateTimeFormatter.ofPattern("HH:mm")) }.getOrNull().orEmpty(),
+                leaveFor = runCatching { if (leaveSoon(ctx) != null) listOfNotNull(ctx.nextClass?.code, ctx.nextClass?.venue).joinToString(" ") else "" }.getOrDefault(""),
+                leaveWalk = runCatching { if (leaveSoon(ctx) != null) ctx.nextClass?.travel?.minutes else null }.getOrNull(),
                 watch =
                     WatchTile(
                         chosen = container.watch.configured(),
@@ -1377,6 +1384,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /** HOME under the ring: what comes after the thing on the ring today, and when to leave for it if it is a class. */
+    /** The next class's leave time, when it is at most 30 minutes away and still ahead (v3 H2); null otherwise. */
+    private fun leaveSoon(ctx: JarvisContext): ZonedDateTime? =
+        ctx.nextClass?.leaveAt?.takeIf { it.isAfter(ctx.now) && java.time.Duration.between(ctx.now, it).toMinutes() <= 30 }
+
     private fun thenOf(ctx: JarvisContext, commitments: List<Commitment>): Pair<String, String>? {
         val now = ctx.now
         val hero = hero(ctx, commitments)

@@ -31,6 +31,17 @@ data class MoneyView(
     val explain: String,
     /** When the balance was last read; "" when it is from the last day. */
     val balanceAsOf: String = "",
+    /** The daily target from his plan (v3 T3). */
+    val target: Int = 0,
+    /** How far over the period's budget, when it is (U4). */
+    val over: Int = 0,
+    /** "Saturday": the day the money runs out at this pace, or "" (T5). */
+    val runsOut: String = "",
+    /** Fewer than three days of money data: no pace claims yet (U3). */
+    val learning: Boolean = false,
+    val periodLabel: String = "This week",
+    /** Saved this period (T6). */
+    val saved: Int = 0,
 ) {
     data class Coming(val what: String, val note: String, val amount: String)
 
@@ -47,32 +58,42 @@ data class MoneyView(
 
         fun fmt(n: Number): String = "%,d".format(Locale.US, n.toLong())
 
-        fun of(rows: List<LedgerRow>, budgets: Budgets, now: ZonedDateTime, comingExtra: List<Coming> = emptyList()): MoneyView {
+        fun of(rows: List<LedgerRow>, budgets: Budgets, now: ZonedDateTime, comingExtra: List<Coming> = emptyList(), plan: com.jarvis.app.sensors.MoneyPlan = com.jarvis.app.sensors.MoneyPlan()): MoneyView {
             val zone = now.zone
             val today = now.toLocalDate()
             fun dateOf(r: LedgerRow): LocalDate = Instant.ofEpochMilli(r.at).atZone(zone).toLocalDate()
             val reversed = Money.reversedCodes(rows)
             val oneOff = budgets.dailyKes * Money.ONE_OFF_MULTIPLE
             val counted = rows.filter { it.code !in reversed && Money.isSpend(it, rows) && it.amountKes < oneOff }
-            val monthStart = today.withDayOfMonth(1)
-            val inMonth = counted.filter { !dateOf(it).isBefore(monthStart) }
-            val daily = (1..today.dayOfMonth).map { d -> inMonth.filter { dateOf(it).dayOfMonth == d }.sumOf { it.amountKes }.toInt() }
-            val monthSpent = daily.sum()
-            val days = today.lengthOfMonth()
-            val monthBudget = (budgets.dailyKes * days).toInt()
+            // His plan's period (v3 T3): what it has spent, what is left, and today's safe amount, all from MoneyPlan's sums.
+            val window = com.jarvis.app.sensors.MoneyPlan.window(plan.period, today)
+            val inPeriod = counted.filter { val d = dateOf(it); !d.isBefore(window.start) && !d.isAfter(today) }
+            val periodSpent = inPeriod.sumOf { it.amountKes }.toInt()
+            val daysLeft = com.jarvis.app.sensors.MoneyPlan.daysLeft(plan.period, today)
+            val periodDays = (java.time.temporal.ChronoUnit.DAYS.between(window.start, window.endInclusive) + 1).toInt()
+            val periodDay = (java.time.temporal.ChronoUnit.DAYS.between(window.start, today) + 1).toInt()
+            // The last seven days, oldest first (M4).
+            val daily = (6 downTo 0).map { back -> val d = today.minusDays(back.toLong()); counted.filter { dateOf(it) == d }.sumOf { it.amountKes }.toInt() }
             val position = Money.position(rows)
-            val spentToday = daily.lastOrNull() ?: 0
-            val effective = position.effectiveKes
-            val left = days - today.dayOfMonth + 1
-            // Today's budget, less what today already took; never more than what he has, spread over the days left.
-            val byBudget = (budgets.dailyKes - spentToday).toInt()
-            // A balance from more than a day ago is old news (M-Pesa alerts missed): it no longer drives today.
+            // A balance from more than a day ago is old news (M-Pesa alerts missed): it is said with its age (T2).
             val stale = position.balanceAt?.let { now.toInstant().toEpochMilli() - it > 24 * 3_600_000L } ?: false
             val asOf = position.balanceAt?.takeIf { stale }?.let { "as of " + Instant.ofEpochMilli(it).atZone(zone).format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)) }.orEmpty()
-            val byBalance = effective?.takeIf { !stale }?.let { (it / left).toInt() }
-            val safe = if (rows.isEmpty()) null else listOfNotNull(byBudget, byBalance).minOrNull()?.coerceAtLeast(0)
+            val safe = if (rows.isEmpty()) null else com.jarvis.app.sensors.MoneyPlan.safeToday(plan, periodSpent, daysLeft)
+            val over = com.jarvis.app.sensors.MoneyPlan.over(plan, periodSpent)
+            // Runs out at this pace (T5): the day the period's money is gone at what the days so far averaged. Only with
+            // three days of data (U3).
+            val heardDays = rows.map(::dateOf).toSet().size
+            val learning = heardDays < 3
+            val pace = if (periodDay > 0) periodSpent.toDouble() / periodDay else 0.0
+            val runsOut =
+                if (learning || pace <= 0.0 || over > 0) "" else {
+                    val leftKes = plan.budget - plan.setAside - periodSpent
+                    val day = today.plusDays((leftKes / pace).toLong())
+                    if (day.isAfter(window.endInclusive)) "" else day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)
+                }
             val coming = buildList {
-                if (position.fulizaOutstandingKes > 0.5) add(Coming("Fuliza repay", position.fulizaDue?.let { "· due $it" } ?: "· when money comes in", fmt(position.fulizaOutstandingKes.toInt())))
+                // An overdraft loan repays itself from the next money in (T4): said, never a reminder to repay.
+                if (position.fulizaOutstandingKes > 0.5) add(Coming("Loan auto-repay", "· when money comes in", "−" + fmt(position.fulizaOutstandingKes.toInt())))
                 addAll(comingExtra)
             }
             val recent = rows.filter { !dateOf(it).isBefore(today.minusDays(6)) }.sortedByDescending { it.at }
@@ -85,8 +106,9 @@ data class MoneyView(
                                 when {
                                     r.code in reversed -> "Reversed"
                                     inc -> "Received"
+                                    r.kind == "mshwari" -> "Savings · not spending"
                                     Money.isSpend(r, rows) -> "Spending"
-                                    r.kind == "fuliza" || r.kind == "fuliza_repay" -> "Fuliza · not spending"
+                                    r.kind == "fuliza" || r.kind == "fuliza_repay" -> "Loan · not spending"
                                     else -> "Moved money · not spending"
                                 }
                             Line(name(r), "$kind · " + Instant.ofEpochMilli(r.at).atZone(zone).format(CLOCK), (if (inc) "+" else "−") + fmt(r.amountKes.toInt()), inc)
@@ -94,14 +116,22 @@ data class MoneyView(
                     val net = list.filter { it.code !in reversed }.sumOf { if (it.direction == "in") it.amountKes else -it.amountKes - (it.feeKes ?: 0.0) }.toInt()
                     DayGroup(if (d == today) "TODAY" else d.format(DAY).uppercase(), (if (net >= 0) "+" else "−") + fmt(kotlin.math.abs(net)), lines)
                 }
+            val unit = plan.period.unit
             val explain =
                 buildString {
-                    append("Your daily budget is KSh ${fmt(budgets.dailyKes.toInt())}; today has taken ${fmt(spentToday)}. ")
-                    if (effective != null) append("What you have after Fuliza (${fmt(effective.toInt())}) spread over the $left days left is ${fmt(effective.toInt() / left)} a day. ")
-                    append("Safe to spend is the smaller. Read from M-Pesa alerts on this phone.")
+                    append("You set KSh ${fmt(plan.budget)} a $unit. ${fmt(periodSpent)} is spent so far")
+                    if (plan.setAside > 0) append(" and ${fmt(plan.setAside)} is set aside")
+                    append(", spread over the $daysLeft day${if (daysLeft == 1) "" else "s"} left including today. ")
+                    append("Read from M-Pesa alerts on this phone; savings and loans don't count as spending.")
+                    if (stale) append(" No M-Pesa alert has been read since the balance was; the next one corrects it.")
                 }
-            val said = if (stale) explain + " No M-Pesa alert has been read since the balance was; the next one corrects it." else explain
-            return MoneyView(safe, position.balanceKes?.toInt(), position.fulizaOutstandingKes.toInt(), monthSpent, monthBudget, daily, today.dayOfMonth, days, coming, groups, rows.isNotEmpty(), said, asOf)
+            return MoneyView(
+                safe, position.balanceKes?.toInt(), position.fulizaOutstandingKes.toInt(), periodSpent, plan.budget, daily, periodDay, periodDays,
+                coming, groups, rows.isNotEmpty(), explain, asOf,
+                target = plan.dailyTarget, over = over, runsOut = runsOut, learning = learning,
+                periodLabel = when (plan.period) { com.jarvis.app.sensors.MoneyPlan.Period.DAY -> "Today"; com.jarvis.app.sensors.MoneyPlan.Period.MONTH -> "This month"; com.jarvis.app.sensors.MoneyPlan.Period.FORTNIGHT -> "These 2 weeks"; else -> "This week" },
+                saved = rows.filter { it.kind == "mshwari" && it.direction == "out" && !dateOf(it).isBefore(window.start) }.sumOf { it.amountKes }.toInt(),
+            )
         }
 
         /** Who or what, as he would say it: the till's name, the person, "Airtime". */

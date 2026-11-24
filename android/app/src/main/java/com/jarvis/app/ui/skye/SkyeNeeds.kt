@@ -53,6 +53,7 @@ fun NeedsCard(e: NeedEntry, index: Int, of: Int, onHide: () -> Unit, modifier: M
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Kicker(kicker, t.skyeText)
                     Text(e.item.title, style = words(16f, t.text, FontWeight.SemiBold, 1.25f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (e.item.detail.isNotBlank()) Text(e.item.detail, style = words(12f, t.sub, lineHeight = 1.35f), maxLines = 2)
                 }
                 if (primary != null && !answering) {
                     SkyeButton(primary.label, onClick = { if (primary.id == e.opens) answering = true else e.onAction(primary.id) })
@@ -79,7 +80,8 @@ fun NeedsCard(e: NeedEntry, index: Int, of: Int, onHide: () -> Unit, modifier: M
                 }
                 if (many) SkyeButton(if (picked.isEmpty()) "Pick up to ${q.max}" else "Answer · ${picked.size}", onClick = { if (picked.isNotEmpty()) e.onAnswer?.invoke(picked) }, modifier = Modifier.padding(top = 4.dp))
             }
-            val more = listOfNotNull(e.item.detail.takeIf { it.isNotBlank() }, e.item.body?.takeIf { it.isNotBlank() && it != e.item.detail }).joinToString("\n\n")
+            // The detail is the source line under the title (v3 G7); Why holds only what is not already on the card (G6).
+            val more = e.item.body?.takeIf { it.isNotBlank() && it != e.item.detail }.orEmpty()
             if (more.isNotBlank() || others.isNotEmpty()) {
                 LinkText(if (why) "Hide why" else "Why am I seeing this?", { why = !why }, color = t.skyeText)
             }

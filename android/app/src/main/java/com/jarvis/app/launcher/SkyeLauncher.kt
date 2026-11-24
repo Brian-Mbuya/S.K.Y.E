@@ -115,7 +115,7 @@ private const val TASKS = 2
 private const val MONEY = 3
 private val NAMES = listOf("BODY", "HOME", "TASKS", "MONEY")
 
-private enum class Overlay { NONE, DRAWER, TELL, SETTINGS }
+private enum class Overlay { NONE, DRAWER, TELL, SETTINGS, MONEY_SETUP }
 
 /**
  * Skye, the final design (2026-11-21, Brian's canvas "Skye Final Prototype"): BODY ‹ HOME › TASKS ›› MONEY inside the
@@ -161,7 +161,9 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
             }
         }
         // money, from the ledger on the phone, read again whenever the state moves on
-        val money by produceState<MoneyView?>(null, home.clock, resumes) {
+        // Bumped when MoneySetup closes, so the plan he just chose is read at once.
+        var moneyEpoch by remember { mutableIntStateOf(0) }
+        val money by produceState<MoneyView?>(null, home.clock, resumes, moneyEpoch) {
             value =
                 withContext(Dispatchers.IO) {
                     runCatching {
@@ -169,7 +171,7 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                         val from = n.toLocalDate().withDayOfMonth(1).minusDays(35).atStartOfDay(n.zone).toInstant().toEpochMilli()
                         val rows = app.container.database.ledgerDao().since(from)
                         val budgets = app.container.sensors.budgets.first()
-                        MoneyView.of(rows, budgets, n)
+                        MoneyView.of(rows, budgets, n, plan = com.jarvis.app.sensors.MoneyPlan.load(context))
                     }.getOrNull()
                 }
         }
@@ -347,6 +349,7 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                                 onTell = { overlay = Overlay.TELL },
                                 onRecAct = { r, a -> homeVm.recAct(r, a) },
                                 onRecHide = { r, n -> homeVm.recHide(r, n) },
+                                onSetup = { overlay = Overlay.MONEY_SETUP },
                             )
                     }
                 }
@@ -391,6 +394,12 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                 Box(Modifier.fillMaxSize().blockTouches()) {
                     SkyeFrame()
                     SkyeTell(home, capture, onClose = { overlay = Overlay.NONE; keyboard?.hide(); capture.onTextChange("") }, insets = insets.copy(bottom = maxOf(insets.bottom, WindowInsets.ime.asPaddingValues().calculateBottomPadding() + 12.dp)))
+                }
+            }
+            AnimatedVisibility(overlay == Overlay.MONEY_SETUP, enter = fadeIn(), exit = fadeOut()) {
+                Box(Modifier.fillMaxSize().blockTouches()) {
+                    SkyeFrame()
+                    com.jarvis.app.ui.skye.SkyeMoneySetup(insets, onClose = { overlay = Overlay.NONE; moneyEpoch++ })
                 }
             }
             AnimatedVisibility(overlay == Overlay.SETTINGS, enter = fadeIn(), exit = fadeOut()) {
