@@ -80,6 +80,9 @@ class HardLinesTest {
         assertEquals(LocalTime.of(17, 40), p("remind me in 2 hours to call dad").time)
         assertEquals(LocalTime.of(16, 40), p("in an hour remind me to leave").time)
         assertEquals(LocalTime.of(16, 10), p("remind me in half an hour to stretch").time)
+        // 2026-11-25, 00:18: "alarm 5 mins from now" became his 08:45 wake alarm.
+        assertEquals(LocalTime.of(15, 45), p("set an alarm 5 mins from now").time)
+        assertEquals(LocalTime.of(15, 45), p("alarm 5 minutes from now").time)
         // Past midnight is tomorrow.
         val late = CaptureParser.parse("remind me in 3 hours to sleep", monday, clock = monday.atTime(22, 30))!!
         assertEquals(monday.plusDays(1), late.date)

@@ -69,6 +69,9 @@ object CaptureParser {
     private val NEXT_WEEK = Regex("""\bnext\s+week\b""")
     private val IN_SPAN =
         Regex("""\b(?:in|after|baada ya)\s+(\d{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|half an?)\s*(minutes?|mins?|hours?|hrs?|h|dakika|masaa|saa)(\s+and a half)?\b""")
+    /** "5 mins from now", "an hour from now" (2026-11-25: "alarm 5 mins from now" became his 08:45 wake alarm). */
+    private val FROM_NOW =
+        Regex("""\b(\d{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|half an?)\s*(minutes?|mins?|hours?|hrs?|h|dakika|masaa|saa)(\s+and a half)?\s+from\s+now\b""")
     private val NOON = Regex("""\b(?:at\s+)?(noon|midday|midnight)\b""")
     private val ORDINAL_DAY =Regex("""\b(?:on|by|to|till|until|before|due)\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b(?!\s+(?:floor|year|time|place|edition|anniversary))""")
     /** "Wednesday next week", "next week Wednesday": that day of the week after this one (2026-10-12: read as next Monday). */
@@ -188,7 +191,7 @@ object CaptureParser {
         var time: LocalTime? = null
         var relDate: LocalDate? = null
         // "in 30 minutes", "in 2 hours", "in an hour", "baada ya dakika 20": from now (2026-10-12: all were saved with no time).
-        IN_SPAN.find(low)?.let { m ->
+        (IN_SPAN.find(low) ?: FROM_NOW.find(low))?.let { m ->
             val n = m.groupValues[1].let { w -> if (w.startsWith("half")) 0 else w.toIntOrNull() ?: NUMBER_WORDS[w] ?: 1 }
             val unitWord = m.groupValues[2]
             val minutes = when {

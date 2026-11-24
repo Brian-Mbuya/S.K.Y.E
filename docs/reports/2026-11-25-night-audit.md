@@ -1,0 +1,31 @@
+# 2026-11-25 00:20–01:00 — Brian's audit request: alarms, input bar, plan, learning
+
+Read off his phone (Skye 0.2.local.735–737, dumpsys WatchLinkService, dumpsys alarm, the Clock app).
+
+## Fixed and checked on the phone
+- **Wake for the 08:00 COSC 428 presentation**: the "07:00 ring" reported earlier was a Skye notification (setAlarmClock),
+  not a Clock alarm. A Clock alarm was set through the Clock app's own SET_ALARM: 06:45 "Skye - COSC 428 presentation
+  8am", on (screenshot of the Clock app). His Clock also has "08:45 Skye" from the bar bug below; left as is.
+- **"alarm 5 mins from now" → 08:45**: CaptureParser read "in 5 mins" but not "5 mins from now"; with no time, an alarm
+  fell back to his usual wake (08:45). New FROM_NOW rule. Test `HardLinesTest#from now, at noon, …`.
+- **Work after the class where it is handed in**: `DayTick.build` now drops, for a unit delivered at a moved/extra class
+  (the change's words or a task of that unit say present/project/submit/CAT…), its coursework due within 3 days and
+  any block of that unit after the class. Today's plan read back: COSC 428 class 08:00, Gym 17:00, fellowship 19:00 — no
+  more "Revise COSC 428" at 11:00 or 428 work.
+
+## The audit, as the phone shows it
+- **Alarms**: Skye's own reminders are armed with setAlarmClock (they ring as notifications); Clock-app alarms only for
+  his wake. Class rings come from the Dell's timetable; phone-read changes now add their own ring (MovedClassRings) but
+  the Dell re-adds its old ring each sync and the phone removes it again (12 times in a day) — works, wasteful.
+- **Prediction**: running. Last 24 h: 7 made, 3 confirmed, 2 wrong. Accuracy: activity 25/64, place 20/65, arrival
+  0/3, departure 4/6; place and arrival on probation (made, judged, steering nothing). Weak, honest.
+- **Learning from his answers**: SuggestionDecided 2, RecFeedback 11, PredictionConfirmed/Wrong logged; the student head
+  trained tonight (17 of his answers + 138 seed). Thin data: 287 readings wait for his answer.
+- **Teacher–student**: the student head scores 0/3 on his held-out lines vs the phone model's 2/3, agrees with the model
+  on 131/295. The P4 teacher read 0 lines in 24 h (idle since 2026-11-23), lessons from the P4: 0. So the teacher is
+  not teaching right now.
+- **Steps**: no step reading after midnight ("steps null") — a new day with no count yet; the merge (higher of phone and
+  watch each hour) is in ContextEngine. Watch linked (battery 51%, HR 71); last night's sleep not read yet (still up).
+- **Gym on Body vs Tasks**: Body's gym card needs a gym session with exercises (his routine has no gym days); Tasks' gym is
+  a plan block. Not connected yet.
+- **Today's plan misses COSC 435 (13:00) and COSC 464 (16:00)** although their rings exist — to trace next.

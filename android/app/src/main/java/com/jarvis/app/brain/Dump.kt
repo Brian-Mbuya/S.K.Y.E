@@ -58,6 +58,14 @@ object Dump {
         section("UPCOMING (what HOME reads)")
         safe(out, "upcoming") { com.jarvis.app.ui.Headlines.upcoming(ctx) }?.take(14)?.forEach { out.println("  ${it.kind} ${it.key ?: ""} ${t(it.start)}–${it.end?.toLocalTime()} «${it.title}» ${it.venue ?: ""}") }
 
+        section("TODAY (Skye's plan)")
+        safe(out, "today") { DayTick.build(c.appContext, ctx).plan.entries }?.forEach { e ->
+            out.println("  ${e.start.toLocalTime()}–${e.end.toLocalTime()} ${e.kind} «${e.title}»${if (e.placed) " · Skye · ${e.why}" else ""}")
+        }
+        section("TOMORROW (Skye's plan, as Tasks shows it)")
+        safe(out, "tomorrow") { DayTick.tomorrow(c.appContext, ctx).plan.entries }?.forEach { e ->
+            out.println("  ${e.start.toLocalTime()}–${e.end.toLocalTime()} ${e.kind} «${e.title}»${if (e.placed) " · Skye · ${e.why}" else ""}")
+        }
         section("AHEAD (two things that cannot both happen, next 72 h)")
         safe(out, "collisions") { Collisions.find(com.jarvis.app.ui.Headlines.upcoming(ctx), now) }?.let { found ->
             val noted = CollisionsNoted.ids(c.appContext)

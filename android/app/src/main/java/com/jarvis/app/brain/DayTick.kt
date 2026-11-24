@@ -134,19 +134,37 @@ object DayTick {
      */
     fun tomorrow(context: Context, ctx: JarvisContext): OneDay {
         val day = ctx.now.toLocalDate().plusDays(1)
-        val wake = runCatching { com.jarvis.app.sensors.RoutinePlanner.wakeTime(ctx.routine, ctx.slots, day, ctx.now.zone) }.getOrNull() ?: java.time.LocalTime.of(7, 0)
-        val from = day.atTime(wake).atZone(ctx.now.zone)
+        val zone = ctx.now.zone
+        val wake = runCatching { com.jarvis.app.sensors.RoutinePlanner.wakeTime(ctx.routine, ctx.slots, day, zone) }.getOrNull() ?: java.time.LocalTime.of(7, 0)
+        val from = day.atTime(wake).atZone(zone)
         // Tomorrow's classes as the timetable and accepted changes have them: the plan works around them and shows them.
         val classes =
-            runCatching { ScheduleEngine.today(ClassChanges.apply(ctx.slots, day, ctx.changes), day.atTime(12, 0).atZone(ctx.now.zone)) }.getOrDefault(emptyList())
+            runCatching { ScheduleEngine.today(ClassChanges.apply(ctx.slots, day, ctx.changes), day.atTime(12, 0).atZone(zone)) }.getOrDefault(emptyList())
                 .filterNot { it.optional }
                 .map { com.jarvis.app.ui.Commitment(com.jarvis.app.ui.Commitment.Kind.CLASS, it.code, it.start, it.end, it.venue, key = "class:${it.code}") }
-        return build(context, ctx, from, classes)
+        val planned = build(context, ctx, from, classes)
+        // The rest of his day, in the gaps the work left: the gym, time out, as Skye's plan, never over a class.
+        val end = DayPlan.dayEnd(from, null, ctx.bedtime)
+        return planned.copy(plan = planned.plan.copy(entries = TomorrowPlan.fill(planned.plan.entries, from, end)))
     }
 
     /** The day as HOME and the worker both see it. */
-    fun build(context: Context, ctx: JarvisContext, from: java.time.ZonedDateTime = ctx.now, extra: List<com.jarvis.app.ui.Commitment> = emptyList()): OneDay {
+    fun build(
+        context: Context,
+        ctx: JarvisContext,
+        from: java.time.ZonedDateTime = ctx.now,
+        extra: List<com.jarvis.app.ui.Commitment> = emptyList(),
+        tasks: List<com.jarvis.app.data.local.CachedTask> = ctx.tasks,
+        coursework: List<Coursework> = ctx.coursework,
+    ): OneDay {
         val now = from
+        // Work handed in at a class (2026-11-24: "COSC 428 Kesho 8am. Get ready to present your group project"): from that
+        // class on, the unit's coursework due within three days is done, so no block, no ring and no revision is planned
+        // for it after the class, on that day or the days after (his Wednesday had "Revise COSC 428" at 11:00 and "COSC 428
+        // assignment due tomorrow" at 19:00 after the 08:00 presentation).
+        val deliveries = TomorrowPlan.deliveries(ctx.changes, ctx.tasks.map { it.title }, ctx.now.toLocalDate().minusDays(1), now.toLocalDate(), now.zone)
+        val deliveredTasks = tasks.filterNot { t -> deliveries.keys.any { u -> t.title.startsWith(u, ignoreCase = true) && TomorrowPlan.DELIVER.containsMatchIn(t.title.lowercase()) } }
+        val deliveredWork = coursework.filterNot { cw -> deliveries[cw.unit.uppercase()]?.let { at -> cw.due == null || !cw.due.toLocalDate().isAfter(at.toLocalDate().plusDays(3)) } == true }
         val armed = DayPins.reminderIds(context, now.toLocalDate())
         val made = DayPins.made(context)
         val timed = com.jarvis.app.ui.TaskTimes.commitments(ctx.tasks, CheckIns.dueTasks(context), now) { CourseworkBook.isCoursework(it) }
@@ -156,14 +174,17 @@ object DayTick {
         val windDown =
             ctx.routineToday.firstOrNull { it.key == "wind_down" && it.start.toLocalDate() == now.toLocalDate() }?.start?.toLocalTime()
                 ?: com.jarvis.app.sensors.RoutinePlanner.windDown(ctx.routine, ctx.bedtime)
-        return OneDay.of(
-            commitments, ctx.tasks, ctx.coursework, now,
-            DayPlan.dayEnd(now, windDown, ctx.bedtime),
-            settled = notToday(context, now.toLocalDate()),
-            asked = asked(context),
-            pins = DayPins.slots(context, now),
-            lessons = lessons(context, now.toLocalDate()),
-        )
+        val day =
+            OneDay.of(
+                commitments, deliveredTasks, deliveredWork, now,
+                DayPlan.dayEnd(now, windDown, ctx.bedtime),
+                settled = notToday(context, now.toLocalDate()),
+                asked = asked(context),
+                pins = DayPins.slots(context, now),
+                lessons = lessons(context, now.toLocalDate()),
+            )
+        if (deliveries.isEmpty()) return day
+        return day.copy(plan = day.plan.copy(entries = day.plan.entries.filterNot { e -> deliveries.any { (u, at) -> e.kind != DayPlan.Kind.CLASS && e.title.uppercase().contains(u) && e.start.isAfter(at) } }))
     }
 
     suspend fun tick(
