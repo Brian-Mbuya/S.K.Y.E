@@ -34,7 +34,7 @@
   }
   const HOLE = /\{\{([^}]+)\}\}/g;
   function value(str, scope) {
-    const whole = str.match(/^\s*\{\{([^}]+)\}\}\s*$/);
+    const whole = str.match(/^\{\{([^}]+)\}\}$/);
     if (whole) return lookup(whole[1], scope);
     return str.replace(HOLE, (_, e) => { const v = lookup(e, scope); return v == null ? '' : String(v); });
   }

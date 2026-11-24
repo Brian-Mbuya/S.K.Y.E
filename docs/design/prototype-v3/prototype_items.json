@@ -1,6 +1,6 @@
 {
  "generatedFrom": "docs/design/prototype-v3/*.dc.html",
- "count": 506,
+ "count": 538,
  "items": [
   {
    "id": "Main-01",
@@ -46,7 +46,7 @@
    "id": "Main-06",
    "board": "Main",
    "kind": "control",
-   "item": "[link] {{s.label}} (label: {{s.aria}}) — opens L.settings",
+   "item": "[link] {{s.label}} (label: {{s.aria}}) — opens s.href",
    "literal": false,
    "mustShow": null
   },
@@ -326,12 +326,20 @@
    "id": "Main-41",
    "board": "Main",
    "kind": "copy",
+   "item": "\"COSC 435 · 12 min walk\"",
+   "literal": true,
+   "mustShow": "COSC 435 · 12 min walk"
+  },
+  {
+   "id": "Main-42",
+   "board": "Main",
+   "kind": "copy",
    "item": "\"COSC 435 · BSL303\"",
    "literal": true,
    "mustShow": "COSC 435 · BSL303"
   },
   {
-   "id": "Main-42",
+   "id": "Main-43",
    "board": "Main",
    "kind": "copy",
    "item": "\"Clash solved\"",
@@ -339,7 +347,7 @@
    "mustShow": "Clash solved"
   },
   {
-   "id": "Main-43",
+   "id": "Main-44",
    "board": "Main",
    "kind": "copy",
    "item": "\"Daily cap on: KSh 210\"",
@@ -347,36 +355,28 @@
    "mustShow": "Daily cap on: KSh 210"
   },
   {
-   "id": "Main-44",
-   "board": "Main",
-   "kind": "copy",
-   "item": "\"From M-Pesa messages · 1,760 of 2,600 spent by Thursday\"",
-   "literal": true,
-   "mustShow": "From M-Pesa messages · 1,760 of 2,600 spent by Thursday"
-  },
-  {
    "id": "Main-45",
    "board": "Main",
    "kind": "copy",
-   "item": "\"From your calendar · 2 events at 19:00\"",
+   "item": "\"From M-Pesa · 1,760 of 2,600 spent\"",
    "literal": true,
-   "mustShow": "From your calendar · 2 events at 19:00"
+   "mustShow": "From M-Pesa · 1,760 of 2,600 spent"
   },
   {
    "id": "Main-46",
    "board": "Main",
    "kind": "copy",
-   "item": "\"Gym · Upper A · 1 of 6 done\"",
+   "item": "\"From your calendar\"",
    "literal": true,
-   "mustShow": "Gym · Upper A · 1 of 6 done"
+   "mustShow": "From your calendar"
   },
   {
    "id": "Main-47",
    "board": "Main",
    "kind": "copy",
-   "item": "\"Hide why\"",
+   "item": "\"Gym · Upper A · 1 of 6 done\"",
    "literal": true,
-   "mustShow": "Hide why"
+   "mustShow": "Gym · Upper A · 1 of 6 done"
   },
   {
    "id": "Main-48",
@@ -574,20 +574,12 @@
    "id": "Main-72",
    "board": "Main",
    "kind": "copy",
-   "item": "\"Why am I seeing this?\"",
-   "literal": true,
-   "mustShow": "Why am I seeing this?"
-  },
-  {
-   "id": "Main-73",
-   "board": "Main",
-   "kind": "copy",
    "item": "\"YOUR BODY\"",
    "literal": true,
    "mustShow": "YOUR BODY"
   },
   {
-   "id": "Main-74",
+   "id": "Main-73",
    "board": "Main",
    "kind": "copy",
    "item": "\"YOUR DAY\"",
@@ -595,7 +587,7 @@
    "mustShow": "YOUR DAY"
   },
   {
-   "id": "Main-75",
+   "id": "Main-74",
    "board": "Main",
    "kind": "copy",
    "item": "\"YOUR MONEY\"",
@@ -603,7 +595,7 @@
    "mustShow": "YOUR MONEY"
   },
   {
-   "id": "Main-76",
+   "id": "Main-75",
    "board": "Main",
    "kind": "copy",
    "item": "\"You have 840 left for 4 days. At your usual pace Saturday and Sunday would go on a loan.\"",
@@ -611,7 +603,7 @@
    "mustShow": "You have 840 left for 4 days. At your usual pace Saturday and Sunday would go on a loan."
   },
   {
-   "id": "Main-77",
+   "id": "Main-76",
    "board": "Main",
    "kind": "copy",
    "item": "\"Your calendar has two events at 19:00 today. Pick one here — no need to open Tasks.\"",
@@ -619,7 +611,7 @@
    "mustShow": "Your calendar has two events at 19:00 today. Pick one here — no need to open Tasks."
   },
   {
-   "id": "Main-78",
+   "id": "Main-77",
    "board": "Main",
    "kind": "copy",
    "item": "\"You’re clear. Rain on the walk — take an umbrella.\"",
@@ -645,8 +637,8 @@
   {
    "id": "Body-03",
    "board": "Body",
-   "kind": "text",
-   "item": "{{subhead}}",
+   "kind": "control",
+   "item": "[link] {{watchLabel}} (label: {{watchAria}}) — opens L.settings",
    "literal": false,
    "mustShow": null
   },
@@ -678,9 +670,9 @@
    "id": "Body-07",
    "board": "Body",
    "kind": "text",
-   "item": "Skye uses Health Connect, so it works with your phone alone or any watch you already have. Skye then plans your day around how you slept.",
+   "item": "Works with your phone alone, or any watch through Health Connect.",
    "literal": true,
-   "mustShow": "Skye uses Health Connect, so it works with your phone alone or any watch you already have. Skye then plans your day around how you slept."
+   "mustShow": "Works with your phone alone, or any watch through Health Connect."
   },
   {
    "id": "Body-08",
@@ -693,21 +685,13 @@
   {
    "id": "Body-09",
    "board": "Body",
-   "kind": "text",
-   "item": "No watch? Your phone counts steps and Skye guesses sleep from when you stop using it.",
-   "literal": true,
-   "mustShow": "No watch? Your phone counts steps and Skye guesses sleep from when you stop using it."
-  },
-  {
-   "id": "Body-10",
-   "board": "Body",
    "kind": "state",
    "item": "shown when: on",
    "literal": false,
    "mustShow": null
   },
   {
-   "id": "Body-11",
+   "id": "Body-10",
    "board": "Body",
    "kind": "text",
    "item": "SKYE",
@@ -715,42 +699,50 @@
    "mustShow": "SKYE"
   },
   {
-   "id": "Body-12",
+   "id": "Body-11",
    "board": "Body",
    "kind": "text",
-   "item": "Rested, but slept late",
+   "item": "Rested, but slept late.",
    "literal": true,
-   "mustShow": "Rested, but slept late"
+   "mustShow": "Rested, but slept late."
+  },
+  {
+   "id": "Body-12",
+   "board": "Body",
+   "kind": "list",
+   "item": "repeats over: tiles",
+   "literal": false,
+   "mustShow": null
   },
   {
    "id": "Body-13",
    "board": "Body",
-   "kind": "text",
-   "item": "Resting heart 72 · normal for you",
-   "literal": true,
-   "mustShow": "Resting heart 72 · normal for you"
+   "kind": "control",
+   "item": "[button] {{t.label}} {{t.value}} {{t.unit}} {{t.note}} — on tap → t.pick",
+   "literal": false,
+   "mustShow": null
   },
   {
    "id": "Body-14",
    "board": "Body",
-   "kind": "list",
-   "item": "repeats over: gauges",
+   "kind": "state",
+   "item": "shown when: noWatch",
    "literal": false,
    "mustShow": null
   },
   {
    "id": "Body-15",
    "board": "Body",
-   "kind": "text",
-   "item": "{{g.value}}",
-   "literal": false,
-   "mustShow": null
+   "kind": "control",
+   "item": "[link] HEART + Add a watch — opens L.settings",
+   "literal": true,
+   "mustShow": "HEART + Add a watch"
   },
   {
    "id": "Body-16",
    "board": "Body",
-   "kind": "text",
-   "item": "{{g.label}}",
+   "kind": "state",
+   "item": "shown when: showChart",
    "literal": false,
    "mustShow": null
   },
@@ -758,36 +750,28 @@
    "id": "Body-17",
    "board": "Body",
    "kind": "text",
-   "item": "{{g.goal}}",
+   "item": "{{chart.title}}",
    "literal": false,
    "mustShow": null
   },
   {
    "id": "Body-18",
    "board": "Body",
-   "kind": "state",
-   "item": "shown when: showNight",
+   "kind": "text",
+   "item": "{{chart.side}}",
    "literal": false,
    "mustShow": null
   },
   {
    "id": "Body-19",
    "board": "Body",
-   "kind": "text",
-   "item": "Last night",
-   "literal": true,
-   "mustShow": "Last night"
+   "kind": "state",
+   "item": "shown when: chart.isNight",
+   "literal": false,
+   "mustShow": null
   },
   {
    "id": "Body-20",
-   "board": "Body",
-   "kind": "text",
-   "item": "02:34 → 09:48",
-   "literal": true,
-   "mustShow": "02:34 → 09:48"
-  },
-  {
-   "id": "Body-21",
    "board": "Body",
    "kind": "text",
    "item": "22:00",
@@ -795,7 +779,7 @@
    "mustShow": "22:00"
   },
   {
-   "id": "Body-22",
+   "id": "Body-21",
    "board": "Body",
    "kind": "text",
    "item": "▲ usual 00:40",
@@ -803,7 +787,7 @@
    "mustShow": "▲ usual 00:40"
   },
   {
-   "id": "Body-23",
+   "id": "Body-22",
    "board": "Body",
    "kind": "text",
    "item": "10:00",
@@ -811,7 +795,7 @@
    "mustShow": "10:00"
   },
   {
-   "id": "Body-24",
+   "id": "Body-23",
    "board": "Body",
    "kind": "text",
    "item": "Phone until 02:20",
@@ -819,10 +803,18 @@
    "mustShow": "Phone until 02:20"
   },
   {
+   "id": "Body-24",
+   "board": "Body",
+   "kind": "state",
+   "item": "shown when: chart.isBars",
+   "literal": false,
+   "mustShow": null
+  },
+  {
    "id": "Body-25",
    "board": "Body",
    "kind": "state",
-   "item": "shown when: showWeek",
+   "item": "shown when: chart.barsTitle",
    "literal": false,
    "mustShow": null
   },
@@ -830,65 +822,65 @@
    "id": "Body-26",
    "board": "Body",
    "kind": "text",
-   "item": "Last 7 days",
+   "item": "Last 7 nights",
    "literal": true,
-   "mustShow": "Last 7 days"
+   "mustShow": "Last 7 nights"
   },
   {
    "id": "Body-27",
    "board": "Body",
    "kind": "text",
-   "item": "Sleep",
-   "literal": true,
-   "mustShow": "Sleep"
+   "item": "{{chart.barsTitle}}",
+   "literal": false,
+   "mustShow": null
   },
   {
    "id": "Body-28",
    "board": "Body",
-   "kind": "text",
-   "item": "Steps",
-   "literal": true,
-   "mustShow": "Steps"
+   "kind": "list",
+   "item": "repeats over: chart.bars",
+   "literal": false,
+   "mustShow": null
   },
   {
    "id": "Body-29",
    "board": "Body",
-   "kind": "list",
-   "item": "repeats over: days",
+   "kind": "text",
+   "item": "{{b.label}}",
    "literal": false,
    "mustShow": null
   },
   {
    "id": "Body-30",
    "board": "Body",
-   "kind": "control",
-   "item": "[button] {{d.label}} (label: {{d.aria}}) — on tap → d.pick",
+   "kind": "state",
+   "item": "shown when: chart.isHeart",
    "literal": false,
    "mustShow": null
   },
   {
    "id": "Body-31",
    "board": "Body",
-   "kind": "state",
-   "item": "shown when: showSel",
-   "literal": false,
-   "mustShow": null
+   "kind": "text",
+   "item": "00:00",
+   "literal": true,
+   "mustShow": "00:00"
   },
   {
    "id": "Body-32",
    "board": "Body",
    "kind": "text",
-   "item": "{{sel.day}}",
-   "literal": false,
-   "mustShow": null
+   "item": "- - resting 58",
+   "literal": true,
+   "mustShow": "- - resting 58"
   },
   {
    "id": "Body-33",
    "board": "Body",
    "kind": "text",
-   "item": "{{sel.dur}} sleep · {{sel.steps}} steps",
-   "literal": false,
-   "mustShow": null
+   "item": "NOW",
+   "literal": true,
+   "mustShow": "NOW"
   },
   {
    "id": "Body-34",
@@ -974,20 +966,68 @@
    "id": "Body-44",
    "board": "Body",
    "kind": "copy",
-   "item": "\"Moved to Sat 14:00 · \"",
+   "item": "\"Body is off\"",
    "literal": true,
-   "mustShow": "Moved to Sat 14:00"
+   "mustShow": "Body is off"
   },
   {
    "id": "Body-45",
    "board": "Body",
    "kind": "copy",
-   "item": "\"NO WATCH · PHONE ONLY\"",
+   "item": "\"Heart today\"",
    "literal": true,
-   "mustShow": "NO WATCH · PHONE ONLY"
+   "mustShow": "Heart today"
   },
   {
    "id": "Body-46",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"LINKED · 64%\"",
+   "literal": true,
+   "mustShow": "LINKED · 64%"
+  },
+  {
+   "id": "Body-47",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"Last night\"",
+   "literal": true,
+   "mustShow": "Last night"
+  },
+  {
+   "id": "Body-48",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"Moved to Sat 14:00 · \"",
+   "literal": true,
+   "mustShow": "Moved to Sat 14:00"
+  },
+  {
+   "id": "Body-49",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"NOT SEEN 2H\"",
+   "literal": true,
+   "mustShow": "NOT SEEN 2H"
+  },
+  {
+   "id": "Body-50",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"No watch. Add one in settings\"",
+   "literal": true,
+   "mustShow": "No watch. Add one in settings"
+  },
+  {
+   "id": "Body-51",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"PHONE ONLY\"",
+   "literal": true,
+   "mustShow": "PHONE ONLY"
+  },
+  {
+   "id": "Body-52",
    "board": "Body",
    "kind": "copy",
    "item": "\"Shoulder press\"",
@@ -995,7 +1035,7 @@
    "mustShow": "Shoulder press"
   },
   {
-   "id": "Body-47",
+   "id": "Body-53",
    "board": "Body",
    "kind": "copy",
    "item": "\"Skipped twice. Move to Sat 14:00?\"",
@@ -1003,7 +1043,15 @@
    "mustShow": "Skipped twice. Move to Sat 14:00?"
   },
   {
-   "id": "Body-48",
+   "id": "Body-54",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"Steps · 7 days\"",
+   "literal": true,
+   "mustShow": "Steps · 7 days"
+  },
+  {
+   "id": "Body-55",
    "board": "Body",
    "kind": "copy",
    "item": "\"Tricep dips\"",
@@ -1011,12 +1059,20 @@
    "mustShow": "Tricep dips"
   },
   {
-   "id": "Body-49",
+   "id": "Body-56",
    "board": "Body",
    "kind": "copy",
-   "item": "\"WATCH LINKED · SYNCED 3M AGO\"",
+   "item": "\"Watch linked, battery 64 percent, synced 3 minutes ago\"",
    "literal": true,
-   "mustShow": "WATCH LINKED · SYNCED 3M AGO"
+   "mustShow": "Watch linked, battery 64 percent, synced 3 minutes ago"
+  },
+  {
+   "id": "Body-57",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"Watch not seen for 2 hours. Open settings\"",
+   "literal": true,
+   "mustShow": "Watch not seen for 2 hours. Open settings"
   },
   {
    "id": "Tasks-01",
@@ -1038,9 +1094,9 @@
    "id": "Tasks-03",
    "board": "Tasks",
    "kind": "text",
-   "item": "THU 19 NOV · 6 TODAY",
-   "literal": true,
-   "mustShow": "THU 19 NOV · 6 TODAY"
+   "item": "THU 19 NOV · {{leftLabel}}",
+   "literal": false,
+   "mustShow": null
   },
   {
    "id": "Tasks-04",
@@ -1070,17 +1126,17 @@
    "id": "Tasks-07",
    "board": "Tasks",
    "kind": "text",
-   "item": "13:00",
+   "item": "SCHEDULE",
    "literal": true,
-   "mustShow": "13:00"
+   "mustShow": "SCHEDULE"
   },
   {
    "id": "Tasks-08",
    "board": "Tasks",
    "kind": "text",
-   "item": "16:00",
+   "item": "13:00",
    "literal": true,
-   "mustShow": "16:00"
+   "mustShow": "13:00"
   },
   {
    "id": "Tasks-09",
@@ -1094,44 +1150,28 @@
    "id": "Tasks-10",
    "board": "Tasks",
    "kind": "text",
-   "item": "Class · BSL303",
+   "item": "· BSL303",
    "literal": true,
-   "mustShow": "Class · BSL303"
+   "mustShow": "· BSL303"
   },
   {
    "id": "Tasks-11",
    "board": "Tasks",
    "kind": "text",
-   "item": "IN 33 MIN",
+   "item": "in 33 min",
    "literal": true,
-   "mustShow": "IN 33 MIN"
+   "mustShow": "in 33 min"
   },
   {
    "id": "Tasks-12",
    "board": "Tasks",
-   "kind": "text",
-   "item": "16:00",
+   "kind": "control",
+   "item": "[link] 16:45 Gym · Upper A 1/6 › — opens L.body",
    "literal": true,
-   "mustShow": "16:00"
+   "mustShow": "16:45 Gym · Upper A 1/6 ›"
   },
   {
    "id": "Tasks-13",
-   "board": "Tasks",
-   "kind": "text",
-   "item": "45 min free — Skye suggests COSC 428",
-   "literal": true,
-   "mustShow": "45 min free — Skye suggests COSC 428"
-  },
-  {
-   "id": "Tasks-14",
-   "board": "Tasks",
-   "kind": "control",
-   "item": "[link] 16:45 Gym · Upper A 1 of 6 exercises · opens Body — opens L.body",
-   "literal": true,
-   "mustShow": "16:45 Gym · Upper A 1 of 6 exercises · opens Body"
-  },
-  {
-   "id": "Tasks-15",
    "board": "Tasks",
    "kind": "text",
    "item": "19:00",
@@ -1139,7 +1179,7 @@
    "mustShow": "19:00"
   },
   {
-   "id": "Tasks-16",
+   "id": "Tasks-14",
    "board": "Tasks",
    "kind": "text",
    "item": "{{clashTitle}}",
@@ -1147,39 +1187,7 @@
    "mustShow": null
   },
   {
-   "id": "Tasks-17",
-   "board": "Tasks",
-   "kind": "text",
-   "item": "{{clashSub}}",
-   "literal": false,
-   "mustShow": null
-  },
-  {
-   "id": "Tasks-18",
-   "board": "Tasks",
-   "kind": "state",
-   "item": "shown when: clashOpen",
-   "literal": false,
-   "mustShow": null
-  },
-  {
-   "id": "Tasks-19",
-   "board": "Tasks",
-   "kind": "control",
-   "item": "[button] They GRADUATED with impact — on tap → pickA",
-   "literal": true,
-   "mustShow": "They GRADUATED with impact"
-  },
-  {
-   "id": "Tasks-20",
-   "board": "Tasks",
-   "kind": "control",
-   "item": "[button] Join us this fellowship — on tap → pickB",
-   "literal": true,
-   "mustShow": "Join us this fellowship"
-  },
-  {
-   "id": "Tasks-21",
+   "id": "Tasks-15",
    "board": "Tasks",
    "kind": "state",
    "item": "shown when: clashDone",
@@ -1187,7 +1195,7 @@
    "mustShow": null
   },
   {
-   "id": "Tasks-22",
+   "id": "Tasks-16",
    "board": "Tasks",
    "kind": "control",
    "item": "[button] Undo — on tap → undoClash",
@@ -1195,42 +1203,90 @@
    "mustShow": "Undo"
   },
   {
+   "id": "Tasks-17",
+   "board": "Tasks",
+   "kind": "state",
+   "item": "shown when: clashOpen",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-18",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] Graduation — on tap → pickA",
+   "literal": true,
+   "mustShow": "Graduation"
+  },
+  {
+   "id": "Tasks-19",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] Fellowship — on tap → pickB",
+   "literal": true,
+   "mustShow": "Fellowship"
+  },
+  {
+   "id": "Tasks-20",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "TO DO",
+   "literal": true,
+   "mustShow": "TO DO"
+  },
+  {
+   "id": "Tasks-21",
+   "board": "Tasks",
+   "kind": "list",
+   "item": "repeats over: todos",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-22",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] {{t.mark}} (label: {{t.aria}}) — on tap → t.tick",
+   "literal": false,
+   "mustShow": null
+  },
+  {
    "id": "Tasks-23",
    "board": "Tasks",
    "kind": "text",
-   "item": "21:15",
-   "literal": true,
-   "mustShow": "21:15"
+   "item": "{{t.unit}}",
+   "literal": false,
+   "mustShow": null
   },
   {
    "id": "Tasks-24",
    "board": "Tasks",
    "kind": "text",
-   "item": "Supper",
-   "literal": true,
-   "mustShow": "Supper"
+   "item": "{{t.title}}",
+   "literal": false,
+   "mustShow": null
   },
   {
    "id": "Tasks-25",
    "board": "Tasks",
-   "kind": "state",
-   "item": "shown when: isWeek",
+   "kind": "text",
+   "item": "{{t.due}}",
    "literal": false,
    "mustShow": null
   },
   {
    "id": "Tasks-26",
    "board": "Tasks",
-   "kind": "list",
-   "item": "repeats over: week",
+   "kind": "state",
+   "item": "shown when: adding",
    "literal": false,
    "mustShow": null
   },
   {
    "id": "Tasks-27",
    "board": "Tasks",
-   "kind": "list",
-   "item": "repeats over: d.cells",
+   "kind": "text",
+   "item": "+",
    "literal": false,
    "mustShow": null
   },
@@ -1238,103 +1294,103 @@
    "id": "Tasks-28",
    "board": "Tasks",
    "kind": "control",
-   "item": "[button] {{d.day}} — on tap → d.pick",
-   "literal": false,
-   "mustShow": null
+   "item": "[input] New task",
+   "literal": true,
+   "mustShow": "New task"
   },
   {
    "id": "Tasks-29",
    "board": "Tasks",
-   "kind": "text",
-   "item": "{{selDay}}",
+   "kind": "state",
+   "item": "shown when: notAdding",
    "literal": false,
    "mustShow": null
   },
   {
    "id": "Tasks-30",
    "board": "Tasks",
-   "kind": "text",
-   "item": "{{selText}}",
-   "literal": false,
-   "mustShow": null
+   "kind": "control",
+   "item": "[button] + Add task — on tap → startAdd",
+   "literal": true,
+   "mustShow": "+ Add task"
   },
   {
    "id": "Tasks-31",
    "board": "Tasks",
    "kind": "state",
-   "item": "shown when: checkOpen",
+   "item": "shown when: isWeek",
    "literal": false,
    "mustShow": null
   },
   {
    "id": "Tasks-32",
    "board": "Tasks",
-   "kind": "text",
-   "item": "SKYE · QUICK CHECK-IN",
-   "literal": true,
-   "mustShow": "SKYE · QUICK CHECK-IN"
+   "kind": "list",
+   "item": "repeats over: week",
+   "literal": false,
+   "mustShow": null
   },
   {
    "id": "Tasks-33",
    "board": "Tasks",
-   "kind": "text",
-   "item": "Did yesterday's COSC 434 block happen?",
-   "literal": true,
-   "mustShow": "Did yesterday's COSC 434 block happen?"
+   "kind": "list",
+   "item": "repeats over: d.dots",
+   "literal": false,
+   "mustShow": null
   },
   {
    "id": "Tasks-34",
    "board": "Tasks",
-   "kind": "control",
-   "item": "[button] Yes — on tap → chkYes",
-   "literal": true,
-   "mustShow": "Yes"
+   "kind": "state",
+   "item": "shown when: d.on",
+   "literal": false,
+   "mustShow": null
   },
   {
    "id": "Tasks-35",
    "board": "Tasks",
-   "kind": "control",
-   "item": "[button] Partly — on tap → chkPart",
-   "literal": true,
-   "mustShow": "Partly"
+   "kind": "list",
+   "item": "repeats over: d.items",
+   "literal": false,
+   "mustShow": null
   },
   {
    "id": "Tasks-36",
    "board": "Tasks",
    "kind": "control",
-   "item": "[button] No — on tap → chkNo",
-   "literal": true,
-   "mustShow": "No"
-  },
-  {
-   "id": "Tasks-37",
-   "board": "Tasks",
-   "kind": "state",
-   "item": "shown when: planOpen",
+   "item": "[button] {{d.day}} {{d.sum}} {{i}} — on tap → d.pick",
    "literal": false,
    "mustShow": null
   },
   {
-   "id": "Tasks-38",
+   "id": "Tasks-37",
    "board": "Tasks",
    "kind": "text",
-   "item": "SKYE PLAN · START BY SAT · DUE THU",
+   "item": "ANYTIME",
    "literal": true,
-   "mustShow": "SKYE PLAN · START BY SAT · DUE THU"
+   "mustShow": "ANYTIME"
+  },
+  {
+   "id": "Tasks-38",
+   "board": "Tasks",
+   "kind": "list",
+   "item": "repeats over: anytime",
+   "literal": false,
+   "mustShow": null
   },
   {
    "id": "Tasks-39",
    "board": "Tasks",
-   "kind": "text",
-   "item": "COSC 428 assignment · Thu 26 Nov",
-   "literal": true,
-   "mustShow": "COSC 428 assignment · Thu 26 Nov"
+   "kind": "control",
+   "item": "[button] {{t.mark}} (label: {{t.aria}}) — on tap → t.tick",
+   "literal": false,
+   "mustShow": null
   },
   {
    "id": "Tasks-40",
    "board": "Tasks",
-   "kind": "state",
-   "item": "shown when: checkNote",
+   "kind": "text",
+   "item": "{{t.unit}}",
    "literal": false,
    "mustShow": null
   },
@@ -1342,7 +1398,7 @@
    "id": "Tasks-41",
    "board": "Tasks",
    "kind": "text",
-   "item": "{{checkMsg}}",
+   "item": "{{t.title}}",
    "literal": false,
    "mustShow": null
   },
@@ -1350,12 +1406,84 @@
    "id": "Tasks-42",
    "board": "Tasks",
    "kind": "text",
+   "item": "{{t.due}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-43",
+   "board": "Tasks",
+   "kind": "state",
+   "item": "shown when: checkOpen",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-44",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "SKYE · CHECK-IN",
+   "literal": true,
+   "mustShow": "SKYE · CHECK-IN"
+  },
+  {
+   "id": "Tasks-45",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "Yesterday's COSC 434 block — done?",
+   "literal": true,
+   "mustShow": "Yesterday's COSC 434 block — done?"
+  },
+  {
+   "id": "Tasks-46",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] Yes — on tap → chkYes",
+   "literal": true,
+   "mustShow": "Yes"
+  },
+  {
+   "id": "Tasks-47",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] Partly — on tap → chkPart",
+   "literal": true,
+   "mustShow": "Partly"
+  },
+  {
+   "id": "Tasks-48",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] No — on tap → chkNo",
+   "literal": true,
+   "mustShow": "No"
+  },
+  {
+   "id": "Tasks-49",
+   "board": "Tasks",
+   "kind": "state",
+   "item": "shown when: planOpen",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-50",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "SKYE · COSC 428 DUE THU 26",
+   "literal": true,
+   "mustShow": "SKYE · COSC 428 DUE THU 26"
+  },
+  {
+   "id": "Tasks-51",
+   "board": "Tasks",
+   "kind": "text",
    "item": "Needs ~4 h. Block Fri 10–12 and Sun 15–17?",
    "literal": true,
    "mustShow": "Needs ~4 h. Block Fri 10–12 and Sun 15–17?"
   },
   {
-   "id": "Tasks-43",
+   "id": "Tasks-52",
    "board": "Tasks",
    "kind": "control",
    "item": "[button] ADD BOTH — on tap → addPlan",
@@ -1363,7 +1491,7 @@
    "mustShow": "ADD BOTH"
   },
   {
-   "id": "Tasks-44",
+   "id": "Tasks-53",
    "board": "Tasks",
    "kind": "control",
    "item": "[button] Not now — on tap → closePlan",
@@ -1371,7 +1499,7 @@
    "mustShow": "Not now"
   },
   {
-   "id": "Tasks-45",
+   "id": "Tasks-54",
    "board": "Tasks",
    "kind": "state",
    "item": "shown when: planDone",
@@ -1379,7 +1507,7 @@
    "mustShow": null
   },
   {
-   "id": "Tasks-46",
+   "id": "Tasks-55",
    "board": "Tasks",
    "kind": "text",
    "item": "{{planMsg}}",
@@ -1387,7 +1515,7 @@
    "mustShow": null
   },
   {
-   "id": "Tasks-47",
+   "id": "Tasks-56",
    "board": "Tasks",
    "kind": "control",
    "item": "[button] Undo — on tap → undoPlan",
@@ -1395,116 +1523,180 @@
    "mustShow": "Undo"
   },
   {
-   "id": "Tasks-48",
-   "board": "Tasks",
-   "kind": "copy",
-   "item": "\"Added 2 study blocks to your calendar\"",
-   "literal": true,
-   "mustShow": "Added 2 study blocks to your calendar"
-  },
-  {
-   "id": "Tasks-49",
-   "board": "Tasks",
-   "kind": "copy",
-   "item": "\"Class 13:00 · gym 16:45 · two events clash at 19:00. Your busiest day.\"",
-   "literal": true,
-   "mustShow": "Class 13:00 · gym 16:45 · two events clash at 19:00. Your busiest day."
-  },
-  {
-   "id": "Tasks-50",
-   "board": "Tasks",
-   "kind": "copy",
-   "item": "\"GDG Core Team 10:00 · ART 002.\"",
-   "literal": true,
-   "mustShow": "GDG Core Team 10:00 · ART 002."
-  },
-  {
-   "id": "Tasks-51",
-   "board": "Tasks",
-   "kind": "copy",
-   "item": "\"Join us this fellowship\"",
-   "literal": true,
-   "mustShow": "Join us this fellowship"
-  },
-  {
-   "id": "Tasks-52",
-   "board": "Tasks",
-   "kind": "copy",
-   "item": "\"Kept. Skye declined the other one.\"",
-   "literal": true,
-   "mustShow": "Kept. Skye declined the other one."
-  },
-  {
-   "id": "Tasks-53",
-   "board": "Tasks",
-   "kind": "copy",
-   "item": "\"Noted. Skye moved that work into these blocks.\"",
-   "literal": true,
-   "mustShow": "Noted. Skye moved that work into these blocks."
-  },
-  {
-   "id": "Tasks-54",
-   "board": "Tasks",
-   "kind": "copy",
-   "item": "\"Noted: blocks run short for you, so Skye plans a bit more time.\"",
-   "literal": true,
-   "mustShow": "Noted: blocks run short for you, so Skye plans a bit more time."
-  },
-  {
-   "id": "Tasks-55",
-   "board": "Tasks",
-   "kind": "copy",
-   "item": "\"Nothing scheduled.\"",
-   "literal": true,
-   "mustShow": "Nothing scheduled."
-  },
-  {
-   "id": "Tasks-56",
-   "board": "Tasks",
-   "kind": "copy",
-   "item": "\"Okay. Skye will not suggest this again today.\"",
-   "literal": true,
-   "mustShow": "Okay. Skye will not suggest this again today."
-  },
-  {
    "id": "Tasks-57",
    "board": "Tasks",
    "kind": "copy",
-   "item": "\"One task. Lots of free time — good for COSC 428.\"",
+   "item": "\"AT NAIVAS\"",
    "literal": true,
-   "mustShow": "One task. Lots of free time — good for COSC 428."
+   "mustShow": "AT NAIVAS"
   },
   {
    "id": "Tasks-58",
    "board": "Tasks",
    "kind": "copy",
-   "item": "\"Pick the one you are going to\"",
+   "item": "\"Added Fri 10–12 and Sun 15–17\"",
    "literal": true,
-   "mustShow": "Pick the one you are going to"
+   "mustShow": "Added Fri 10–12 and Sun 15–17"
   },
   {
    "id": "Tasks-59",
    "board": "Tasks",
    "kind": "copy",
-   "item": "\"Thanks — your pace is noted.\"",
+   "item": "\"BY 13:00\"",
    "literal": true,
-   "mustShow": "Thanks — your pace is noted."
+   "mustShow": "BY 13:00"
   },
   {
    "id": "Tasks-60",
    "board": "Tasks",
    "kind": "copy",
-   "item": "\"They GRADUATED with impact\"",
+   "item": "\"Buy a charger\"",
    "literal": true,
-   "mustShow": "They GRADUATED with impact"
+   "mustShow": "Buy a charger"
   },
   {
    "id": "Tasks-61",
    "board": "Tasks",
    "kind": "copy",
-   "item": "\"Two events clash\"",
+   "item": "\"COSC 428 due\"",
    "literal": true,
-   "mustShow": "Two events clash"
+   "mustShow": "COSC 428 due"
+  },
+  {
+   "id": "Tasks-62",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"COSC 434 due\"",
+   "literal": true,
+   "mustShow": "COSC 434 due"
+  },
+  {
+   "id": "Tasks-63",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"COSC 435\"",
+   "literal": true,
+   "mustShow": "COSC 435"
+  },
+  {
+   "id": "Tasks-64",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"COSC 482\"",
+   "literal": true,
+   "mustShow": "COSC 482"
+  },
+  {
+   "id": "Tasks-65",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Church 10:00\"",
+   "literal": true,
+   "mustShow": "Church 10:00"
+  },
+  {
+   "id": "Tasks-66",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Class · gym · clash\"",
+   "literal": true,
+   "mustShow": "Class · gym · clash"
+  },
+  {
+   "id": "Tasks-67",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Due: COSC 428 assignment\"",
+   "literal": true,
+   "mustShow": "Due: COSC 428 assignment"
+  },
+  {
+   "id": "Tasks-68",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Due: COSC 434 assignment\"",
+   "literal": true,
+   "mustShow": "Due: COSC 434 assignment"
+  },
+  {
+   "id": "Tasks-69",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"GDG Core Team 10:00\"",
+   "literal": true,
+   "mustShow": "GDG Core Team 10:00"
+  },
+  {
+   "id": "Tasks-70",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Good day for COSC 428\"",
+   "literal": true,
+   "mustShow": "Good day for COSC 428"
+  },
+  {
+   "id": "Tasks-71",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Group work\"",
+   "literal": true,
+   "mustShow": "Group work"
+  },
+  {
+   "id": "Tasks-72",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Mark done: \"",
+   "literal": true,
+   "mustShow": "Mark done:"
+  },
+  {
+   "id": "Tasks-73",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Mark not done: \"",
+   "literal": true,
+   "mustShow": "Mark not done:"
+  },
+  {
+   "id": "Tasks-74",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"NO DATE\"",
+   "literal": true,
+   "mustShow": "NO DATE"
+  },
+  {
+   "id": "Tasks-75",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Okay, not today.\"",
+   "literal": true,
+   "mustShow": "Okay, not today."
+  },
+  {
+   "id": "Tasks-76",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Print lab notes\"",
+   "literal": true,
+   "mustShow": "Print lab notes"
+  },
+  {
+   "id": "Tasks-77",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Send GDG slides\"",
+   "literal": true,
+   "mustShow": "Send GDG slides"
+  },
+  {
+   "id": "Tasks-78",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Two events clash — pick one\"",
+   "literal": true,
+   "mustShow": "Two events clash — pick one"
   },
   {
    "id": "Money-01",
@@ -2446,12 +2638,44 @@
    "id": "AppDrawer-01",
    "board": "AppDrawer",
    "kind": "control",
-   "item": "[link] Close apps and go home (swipe down) — opens L.home",
+   "item": "[input] Search apps",
    "literal": true,
-   "mustShow": "Close apps and go home (swipe down)"
+   "mustShow": "Search apps"
   },
   {
    "id": "AppDrawer-02",
+   "board": "AppDrawer",
+   "kind": "control",
+   "item": "[button] App options — on tap → toggleMenu",
+   "literal": true,
+   "mustShow": "App options"
+  },
+  {
+   "id": "AppDrawer-03",
+   "board": "AppDrawer",
+   "kind": "state",
+   "item": "shown when: menuOpen",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "AppDrawer-04",
+   "board": "AppDrawer",
+   "kind": "list",
+   "item": "repeats over: menu",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "AppDrawer-05",
+   "board": "AppDrawer",
+   "kind": "control",
+   "item": "[button] {{m.label}} — on tap → m.pick",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "AppDrawer-06",
    "board": "AppDrawer",
    "kind": "list",
    "item": "repeats over: pages",
@@ -2459,7 +2683,7 @@
    "mustShow": null
   },
   {
-   "id": "AppDrawer-03",
+   "id": "AppDrawer-07",
    "board": "AppDrawer",
    "kind": "list",
    "item": "repeats over: p.apps",
@@ -2467,15 +2691,31 @@
    "mustShow": null
   },
   {
-   "id": "AppDrawer-04",
+   "id": "AppDrawer-08",
    "board": "AppDrawer",
    "kind": "control",
-   "item": "[button] {{a.glyph}} {{a.name}}",
+   "item": "[button] {{a.glyph}} {{a.name}} (label: {{a.name}})",
    "literal": false,
    "mustShow": null
   },
   {
-   "id": "AppDrawer-05",
+   "id": "AppDrawer-09",
+   "board": "AppDrawer",
+   "kind": "state",
+   "item": "shown when: noMatch",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "AppDrawer-10",
+   "board": "AppDrawer",
+   "kind": "text",
+   "item": "No app called “{{query}}”",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "AppDrawer-11",
    "board": "AppDrawer",
    "kind": "list",
    "item": "repeats over: dots",
@@ -2483,7 +2723,7 @@
    "mustShow": null
   },
   {
-   "id": "AppDrawer-06",
+   "id": "AppDrawer-12",
    "board": "AppDrawer",
    "kind": "control",
    "item": "[button] {{d.aria}} — on tap → d.pick",
@@ -2491,20 +2731,36 @@
    "mustShow": null
   },
   {
-   "id": "AppDrawer-07",
-   "board": "AppDrawer",
-   "kind": "control",
-   "item": "[input] Search apps",
-   "literal": true,
-   "mustShow": "Search apps"
-  },
-  {
-   "id": "AppDrawer-08",
+   "id": "AppDrawer-13",
    "board": "AppDrawer",
    "kind": "copy",
-   "item": "\"SIM Toolkit\"",
+   "item": "\"Hide apps\"",
    "literal": true,
-   "mustShow": "SIM Toolkit"
+   "mustShow": "Hide apps"
+  },
+  {
+   "id": "AppDrawer-14",
+   "board": "AppDrawer",
+   "kind": "copy",
+   "item": "\"KCB M-Pesa\"",
+   "literal": true,
+   "mustShow": "KCB M-Pesa"
+  },
+  {
+   "id": "AppDrawer-15",
+   "board": "AppDrawer",
+   "kind": "copy",
+   "item": "\"Most used\"",
+   "literal": true,
+   "mustShow": "Most used"
+  },
+  {
+   "id": "AppDrawer-16",
+   "board": "AppDrawer",
+   "kind": "copy",
+   "item": "\"Play Store\"",
+   "literal": true,
+   "mustShow": "Play Store"
   },
   {
    "id": "TellSkye-01",

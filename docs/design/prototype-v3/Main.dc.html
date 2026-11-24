@@ -28,7 +28,7 @@
 </div>
 
 <div role="list" aria-label="Where you are and Skye's helpers" style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: -4px;">
-<sc-for list="{{status}}" as="s" hint-placeholder-count="2"><a role="listitem" href="{{L.settings}}" aria-label="{{s.aria}}" style="min-height: 30px; padding: 0 9px; display: flex; align-items: center; gap: 6px; text-decoration: none; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.06em; {{s.style}}"><span style="{{s.dot}}"></span>{{s.label}}</a></sc-for>
+<sc-for list="{{status}}" as="s" hint-placeholder-count="2"><a role="listitem" href="{{s.href}}" aria-label="{{s.aria}}" style="min-height: 30px; padding: 0 9px; display: flex; align-items: center; gap: 6px; text-decoration: none; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.06em; {{s.style}}"><span style="{{s.dot}}"></span>{{s.label}}</a></sc-for>
 </div>
 
 <div style="position: relative; width: 310px; height: 252px; flex-shrink: 0;">
@@ -145,7 +145,7 @@ const safe = 'KSh ' + safeNum;
 const views = learning
 ? [{ kicker: 'SKYE IS LEARNING', big: 'Day 3', sub: 'of your first week', kick: T.skyeText, dot: T.skye }]
 : [
-{ kicker: 'YOUR DAY', big: 'Leave 12:48', sub: 'for COSC 435 · 12 min walk · rain', kick: T.k1, dot: T.c1 },
+{ kicker: 'YOUR DAY', big: 'Leave 12:48', sub: 'COSC 435 · 12 min walk', kick: T.k1, dot: T.c1 },
 { kicker: 'YOUR MONEY', big: safe, sub: 'safe today · 840 left this week', kick: T.k2, dot: T.c2 },
 { kicker: 'YOUR BODY', big: '7h 11m', sub: 'slept · 2,140 steps so far', kick: T.k3, dot: T.c3 }
 ];
@@ -166,13 +166,13 @@ done: St.clash === 'a' || St.clash === 'b',
 doneText: 'Kept “' + keptName + '”. Skye declined the other.',
 showWhy: St.clash === 'closed',
 why: 'Your calendar has two events at 19:00 today. Pick one here — no need to open Tasks.',
-source: 'From your calendar · 2 events at 19:00',
+source: 'From your calendar',
 closeGlyph: St.clash === 'a' || St.clash === 'b' ? '›' : '×', closeAria: St.clash === 'a' || St.clash === 'b' ? 'Next' : 'Not now'
 },
 {
 kicker: 'SKYE · MONEY HEADS-UP · 2 OF 2',
 title: St.aside ? 'Daily cap on: KSh 210' : 'At this pace, money runs out Saturday',
-source: 'From M-Pesa messages · 1,760 of 2,600 spent by Thursday',
+source: 'From M-Pesa · 1,760 of 2,600 spent',
 action: 'CAP AT 210/DAY', canAct: !St.aside, act: () => this.setState({ aside: true }),
 choosing: false, done: St.aside, doneText: 'Skye warns you when today passes 210.',
 showWhy: !St.aside,
@@ -193,7 +193,7 @@ theme: theme, pageNo: 1, T: T, S: S, L: L,
 status: [
 { label: 'HOSTEL', aria: 'Location: at your hostel since 11:40', on: true },
 { label: 'P4 · OFF', aria: 'P4 deep brain is off. Last ran at 06:10. Skye still works on the phone.', on: false }
-].map(s => ({ label: s.label, aria: s.aria, style: 'color: ' + (s.on ? T.text : T.sub) + '; background: ' + T.panel + '; box-shadow: inset 0 0 0 1px ' + T.edge + '; ' + cut(6), dot: 'width: 6px; height: 6px; background: ' + (s.on ? T.c3 : T.dotOff) + ';' })),
+].map(s => ({ label: s.label, aria: s.aria, href: s.href || L.settings, style: 'color: ' + (s.on ? T.text : T.sub) + '; background: ' + T.panel + '; box-shadow: inset 0 0 0 1px ' + T.edge + '; ' + cut(6), dot: 'width: 6px; height: 6px; background: ' + (s.on ? T.c3 : T.dotOff) + ';' })),
 normalOp: learning ? 0 : 1, learnOp: learning ? 1 : 0, showCallouts: !learning,
 moneyDash: 0.68 * 160.3 + ' 999',
 safe: safe, moneyAria: 'Money: ' + safe + ' safe to spend today. Open Money',
@@ -203,7 +203,7 @@ viewAria: view.kicker.toLowerCase() + ': ' + view.big + ', ' + view.sub + (learn
 nextView: () => this.setState({ view: (v + 1) % views.length }),
 brief: brief, showBrief: !(card && card.choosing),
 hasCard: !calm, calm: calm, card: card || cards[0],
-why: St.why, whyOpen: St.why && !!card && card.showWhy, whyLabel: St.why ? 'Hide why' : 'Why am I seeing this?',
+why: St.why, whyOpen: St.why && !!card && card.showWhy, whyLabel: St.why ? 'Hide' : 'Why?',
 toggleWhy: () => this.setState({ why: !St.why }),
 pickA: () => this.setState({ clash: 'a' }), pickB: () => this.setState({ clash: 'b' }),
 undo: () => this.setState(St.step === 0 ? { clash: 'closed' } : { aside: false }),

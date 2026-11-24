@@ -27,6 +27,7 @@ A ✅ row needs all three: **code** (repo path, optionally `:line`; several comm
 | G5 | ❌ |  |  |  | Now: build 701 draws a tile behind real app icons in dock and drawer. | see prompt G5 |
 | G6 | 🟡 |  |  |  | Now: Home ring centre and calm line both state the next item. | see prompt G6 |
 | G7 | 🟡 |  |  |  | Now: Home shows one card with Why; Body/Money/Tasks can show a tip and a card together; source line not on every card. | see prompt G7 |
+| G8 | ❌ |  |  |  |  | see prompt G8 |
 
 ## Requirements · Home
 
@@ -70,6 +71,7 @@ A ✅ row needs all three: **code** (repo path, optionally `:line`; several comm
 | B3 | 🟡 |  |  |  | Now: 22:00→10:00 bar and bed→wake times; usual marker uses tonight's plan; no 'Phone until'. | see prompt B3 |
 | B4 | 🟡 |  |  |  | Now: 7-day sleep/steps bars, tap shows a day; empty days blank, not dashed. | see prompt B4 |
 | B5 | 🟡 |  |  |  | Now: gym card with tickable exercises only on a gym day; no 'Skipped twice · Move to Sat' nudge (skip counts exist in GymSession). | see prompt B5 |
+| B6 | ❌ |  |  |  |  | see prompt B6 |
 
 ## Requirements · App drawer
 
@@ -119,7 +121,7 @@ A ✅ row needs all three: **code** (repo path, optionally `:line`; several comm
 | Main-03 | ❌ |  |  |  |  | text: THU 19 NOV · 27° RAIN |
 | Main-04 | ❌ |  |  |  |  | control: [link] Settings — opens L.settings |
 | Main-05 | ❌ |  |  |  |  | list: repeats over: status |
-| Main-06 | ❌ |  |  |  |  | control: [link] {{s.label}} (label: {{s.aria}}) — opens L.settings |
+| Main-06 | ❌ |  |  |  |  | control: [link] {{s.label}} (label: {{s.aria}}) — opens s.href |
 | Main-07 | ❌ |  |  |  |  | state: shown when: showCallouts |
 | Main-08 | ❌ |  |  |  |  | control: [link] TASKS 2 of 6 (label: Tasks: 2 of 6 done. Open Tasks) — opens L.tasks |
 | Main-09 | ❌ |  |  |  |  | control: [link] BODY 7h 11m (label: Body: 7 hours 11 minutes sleep. Open Body) — opens L.body |
@@ -154,13 +156,13 @@ A ✅ row needs all three: **code** (repo path, optionally `:line`; several comm
 | Main-38 | ❌ |  |  |  |  | control: [button] {{a.name}} |
 | Main-39 | ❌ |  |  |  |  | copy: "At this pace, money runs out Saturday" |
 | Main-40 | ❌ |  |  |  |  | copy: "CAP AT 210/DAY" |
-| Main-41 | ❌ |  |  |  |  | copy: "COSC 435 · BSL303" |
-| Main-42 | ❌ |  |  |  |  | copy: "Clash solved" |
-| Main-43 | ❌ |  |  |  |  | copy: "Daily cap on: KSh 210" |
-| Main-44 | ❌ |  |  |  |  | copy: "From M-Pesa messages · 1,760 of 2,600 spent by Thursday" |
-| Main-45 | ❌ |  |  |  |  | copy: "From your calendar · 2 events at 19:00" |
-| Main-46 | ❌ |  |  |  |  | copy: "Gym · Upper A · 1 of 6 done" |
-| Main-47 | ❌ |  |  |  |  | copy: "Hide why" |
+| Main-41 | ❌ |  |  |  |  | copy: "COSC 435 · 12 min walk" |
+| Main-42 | ❌ |  |  |  |  | copy: "COSC 435 · BSL303" |
+| Main-43 | ❌ |  |  |  |  | copy: "Clash solved" |
+| Main-44 | ❌ |  |  |  |  | copy: "Daily cap on: KSh 210" |
+| Main-45 | ❌ |  |  |  |  | copy: "From M-Pesa · 1,760 of 2,600 spent" |
+| Main-46 | ❌ |  |  |  |  | copy: "From your calendar" |
+| Main-47 | ❌ |  |  |  |  | copy: "Gym · Upper A · 1 of 6 done" |
 | Main-48 | ❌ |  |  |  |  | copy: "I’m still learning your week — day 3 of 7. Clashes and deadlines already work." |
 | Main-49 | ❌ |  |  |  |  | copy: "Join us this fellowship" |
 | Main-50 | ❌ |  |  |  |  | copy: "Leave 12:48" |
@@ -185,13 +187,12 @@ A ✅ row needs all three: **code** (repo path, optionally `:line`; several comm
 | Main-69 | ❌ |  |  |  |  | copy: "They GRADUATED with impact" |
 | Main-70 | ❌ |  |  |  |  | copy: "Today: tasks 2 of 6 done, 68 percent of this week’s budget spent, body goals 64 percent" |
 | Main-71 | ❌ |  |  |  |  | copy: "Two events clash at 19:00" |
-| Main-72 | ❌ |  |  |  |  | copy: "Why am I seeing this?" |
-| Main-73 | ❌ |  |  |  |  | copy: "YOUR BODY" |
-| Main-74 | ❌ |  |  |  |  | copy: "YOUR DAY" |
-| Main-75 | ❌ |  |  |  |  | copy: "YOUR MONEY" |
-| Main-76 | ❌ |  |  |  |  | copy: "You have 840 left for 4 days. At your usual pace Saturday and Sunday would go on a loan." |
-| Main-77 | ❌ |  |  |  |  | copy: "Your calendar has two events at 19:00 today. Pick one here — no need to open Tasks." |
-| Main-78 | ❌ |  |  |  |  | copy: "You’re clear. Rain on the walk — take an umbrella." |
+| Main-72 | ❌ |  |  |  |  | copy: "YOUR BODY" |
+| Main-73 | ❌ |  |  |  |  | copy: "YOUR DAY" |
+| Main-74 | ❌ |  |  |  |  | copy: "YOUR MONEY" |
+| Main-75 | ❌ |  |  |  |  | copy: "You have 840 left for 4 days. At your usual pace Saturday and Sunday would go on a loan." |
+| Main-76 | ❌ |  |  |  |  | copy: "Your calendar has two events at 19:00 today. Pick one here — no need to open Tasks." |
+| Main-77 | ❌ |  |  |  |  | copy: "You’re clear. Rain on the walk — take an umbrella." |
 
 ## Board · Body
 
@@ -199,37 +200,37 @@ A ✅ row needs all three: **code** (repo path, optionally `:line`; several comm
 |---|---|---|---|---|---|---|
 | Body-01 | ❌ |  |  |  |  | component: uses component Frame theme={{theme}} right=HOME right-href={{L.home}} apps-href={{L.drawer}} page={{pageNo}} |
 | Body-02 | ❌ |  |  |  |  | text: BODY |
-| Body-03 | ❌ |  |  |  |  | text: {{subhead}} |
+| Body-03 | ❌ |  |  |  |  | control: [link] {{watchLabel}} (label: {{watchAria}}) — opens L.settings |
 | Body-04 | ❌ |  |  |  |  | state: shown when: off |
 | Body-05 | ❌ |  |  |  |  | text: BODY IS OFF |
 | Body-06 | ❌ |  |  |  |  | text: Let Skye see your steps and sleep |
-| Body-07 | ❌ |  |  |  |  | text: Skye uses Health Connect, so it works with your phone alone or any watch you already have. Skye then plans your day around how you slept. |
+| Body-07 | ❌ |  |  |  |  | text: Works with your phone alone, or any watch through Health Connect. |
 | Body-08 | ❌ |  |  |  |  | control: [link] CONNECT HEALTH CONNECT — opens L.settings |
-| Body-09 | ❌ |  |  |  |  | text: No watch? Your phone counts steps and Skye guesses sleep from when you stop using it. |
-| Body-10 | ❌ |  |  |  |  | state: shown when: on |
-| Body-11 | ❌ |  |  |  |  | text: SKYE |
-| Body-12 | ❌ |  |  |  |  | text: Rested, but slept late |
-| Body-13 | ❌ |  |  |  |  | text: Resting heart 72 · normal for you |
-| Body-14 | ❌ |  |  |  |  | list: repeats over: gauges |
-| Body-15 | ❌ |  |  |  |  | text: {{g.value}} |
-| Body-16 | ❌ |  |  |  |  | text: {{g.label}} |
-| Body-17 | ❌ |  |  |  |  | text: {{g.goal}} |
-| Body-18 | ❌ |  |  |  |  | state: shown when: showNight |
-| Body-19 | ❌ |  |  |  |  | text: Last night |
-| Body-20 | ❌ |  |  |  |  | text: 02:34 → 09:48 |
-| Body-21 | ❌ |  |  |  |  | text: 22:00 |
-| Body-22 | ❌ |  |  |  |  | text: ▲ usual 00:40 |
-| Body-23 | ❌ |  |  |  |  | text: 10:00 |
-| Body-24 | ❌ |  |  |  |  | text: Phone until 02:20 |
-| Body-25 | ❌ |  |  |  |  | state: shown when: showWeek |
-| Body-26 | ❌ |  |  |  |  | text: Last 7 days |
-| Body-27 | ❌ |  |  |  |  | text: Sleep |
-| Body-28 | ❌ |  |  |  |  | text: Steps |
-| Body-29 | ❌ |  |  |  |  | list: repeats over: days |
-| Body-30 | ❌ |  |  |  |  | control: [button] {{d.label}} (label: {{d.aria}}) — on tap → d.pick |
-| Body-31 | ❌ |  |  |  |  | state: shown when: showSel |
-| Body-32 | ❌ |  |  |  |  | text: {{sel.day}} |
-| Body-33 | ❌ |  |  |  |  | text: {{sel.dur}} sleep · {{sel.steps}} steps |
+| Body-09 | ❌ |  |  |  |  | state: shown when: on |
+| Body-10 | ❌ |  |  |  |  | text: SKYE |
+| Body-11 | ❌ |  |  |  |  | text: Rested, but slept late. |
+| Body-12 | ❌ |  |  |  |  | list: repeats over: tiles |
+| Body-13 | ❌ |  |  |  |  | control: [button] {{t.label}} {{t.value}} {{t.unit}} {{t.note}} — on tap → t.pick |
+| Body-14 | ❌ |  |  |  |  | state: shown when: noWatch |
+| Body-15 | ❌ |  |  |  |  | control: [link] HEART + Add a watch — opens L.settings |
+| Body-16 | ❌ |  |  |  |  | state: shown when: showChart |
+| Body-17 | ❌ |  |  |  |  | text: {{chart.title}} |
+| Body-18 | ❌ |  |  |  |  | text: {{chart.side}} |
+| Body-19 | ❌ |  |  |  |  | state: shown when: chart.isNight |
+| Body-20 | ❌ |  |  |  |  | text: 22:00 |
+| Body-21 | ❌ |  |  |  |  | text: ▲ usual 00:40 |
+| Body-22 | ❌ |  |  |  |  | text: 10:00 |
+| Body-23 | ❌ |  |  |  |  | text: Phone until 02:20 |
+| Body-24 | ❌ |  |  |  |  | state: shown when: chart.isBars |
+| Body-25 | ❌ |  |  |  |  | state: shown when: chart.barsTitle |
+| Body-26 | ❌ |  |  |  |  | text: Last 7 nights |
+| Body-27 | ❌ |  |  |  |  | text: {{chart.barsTitle}} |
+| Body-28 | ❌ |  |  |  |  | list: repeats over: chart.bars |
+| Body-29 | ❌ |  |  |  |  | text: {{b.label}} |
+| Body-30 | ❌ |  |  |  |  | state: shown when: chart.isHeart |
+| Body-31 | ❌ |  |  |  |  | text: 00:00 |
+| Body-32 | ❌ |  |  |  |  | text: - - resting 58 |
+| Body-33 | ❌ |  |  |  |  | text: NOW |
 | Body-34 | ❌ |  |  |  |  | control: [button] Gym · Upper A · 16:45 {{doneLabel}} {{chev}} — on tap → toggleGym |
 | Body-35 | ❌ |  |  |  |  | state: shown when: nudgeOn |
 | Body-36 | ❌ |  |  |  |  | text: {{nudge}} |
@@ -240,12 +241,20 @@ A ✅ row needs all three: **code** (repo path, optionally `:line`; several comm
 | Body-41 | ❌ |  |  |  |  | copy: "Bench press" |
 | Body-42 | ❌ |  |  |  |  | copy: "Bent-over row" |
 | Body-43 | ❌ |  |  |  |  | copy: "Bicep curl" |
-| Body-44 | ❌ |  |  |  |  | copy: "Moved to Sat 14:00 · " |
-| Body-45 | ❌ |  |  |  |  | copy: "NO WATCH · PHONE ONLY" |
-| Body-46 | ❌ |  |  |  |  | copy: "Shoulder press" |
-| Body-47 | ❌ |  |  |  |  | copy: "Skipped twice. Move to Sat 14:00?" |
-| Body-48 | ❌ |  |  |  |  | copy: "Tricep dips" |
-| Body-49 | ❌ |  |  |  |  | copy: "WATCH LINKED · SYNCED 3M AGO" |
+| Body-44 | ❌ |  |  |  |  | copy: "Body is off" |
+| Body-45 | ❌ |  |  |  |  | copy: "Heart today" |
+| Body-46 | ❌ |  |  |  |  | copy: "LINKED · 64%" |
+| Body-47 | ❌ |  |  |  |  | copy: "Last night" |
+| Body-48 | ❌ |  |  |  |  | copy: "Moved to Sat 14:00 · " |
+| Body-49 | ❌ |  |  |  |  | copy: "NOT SEEN 2H" |
+| Body-50 | ❌ |  |  |  |  | copy: "No watch. Add one in settings" |
+| Body-51 | ❌ |  |  |  |  | copy: "PHONE ONLY" |
+| Body-52 | ❌ |  |  |  |  | copy: "Shoulder press" |
+| Body-53 | ❌ |  |  |  |  | copy: "Skipped twice. Move to Sat 14:00?" |
+| Body-54 | ❌ |  |  |  |  | copy: "Steps · 7 days" |
+| Body-55 | ❌ |  |  |  |  | copy: "Tricep dips" |
+| Body-56 | ❌ |  |  |  |  | copy: "Watch linked, battery 64 percent, synced 3 minutes ago" |
+| Body-57 | ❌ |  |  |  |  | copy: "Watch not seen for 2 hours. Open settings" |
 
 ## Board · Tasks
 
@@ -253,65 +262,82 @@ A ✅ row needs all three: **code** (repo path, optionally `:line`; several comm
 |---|---|---|---|---|---|---|
 | Tasks-01 | ❌ |  |  |  |  | component: uses component Frame theme={{theme}} left=HOME left-href={{L.home}} right=MONEY right-href={{L.money}} apps-href={{L.drawer}} page={{pageNo}} |
 | Tasks-02 | ❌ |  |  |  |  | text: TASKS |
-| Tasks-03 | ❌ |  |  |  |  | text: THU 19 NOV · 6 TODAY |
+| Tasks-03 | ❌ |  |  |  |  | text: THU 19 NOV · {{leftLabel}} |
 | Tasks-04 | ❌ |  |  |  |  | control: [button] TODAY — on tap → showDay |
 | Tasks-05 | ❌ |  |  |  |  | control: [button] WEEK — on tap → showWeek |
 | Tasks-06 | ❌ |  |  |  |  | state: shown when: isDay |
-| Tasks-07 | ❌ |  |  |  |  | text: 13:00 |
-| Tasks-08 | ❌ |  |  |  |  | text: 16:00 |
+| Tasks-07 | ❌ |  |  |  |  | text: SCHEDULE |
+| Tasks-08 | ❌ |  |  |  |  | text: 13:00 |
 | Tasks-09 | ❌ |  |  |  |  | text: COSC 435 |
-| Tasks-10 | ❌ |  |  |  |  | text: Class · BSL303 |
-| Tasks-11 | ❌ |  |  |  |  | text: IN 33 MIN |
-| Tasks-12 | ❌ |  |  |  |  | text: 16:00 |
-| Tasks-13 | ❌ |  |  |  |  | text: 45 min free — Skye suggests COSC 428 |
-| Tasks-14 | ❌ |  |  |  |  | control: [link] 16:45 Gym · Upper A 1 of 6 exercises · opens Body — opens L.body |
-| Tasks-15 | ❌ |  |  |  |  | text: 19:00 |
-| Tasks-16 | ❌ |  |  |  |  | text: {{clashTitle}} |
-| Tasks-17 | ❌ |  |  |  |  | text: {{clashSub}} |
-| Tasks-18 | ❌ |  |  |  |  | state: shown when: clashOpen |
-| Tasks-19 | ❌ |  |  |  |  | control: [button] They GRADUATED with impact — on tap → pickA |
-| Tasks-20 | ❌ |  |  |  |  | control: [button] Join us this fellowship — on tap → pickB |
-| Tasks-21 | ❌ |  |  |  |  | state: shown when: clashDone |
-| Tasks-22 | ❌ |  |  |  |  | control: [button] Undo — on tap → undoClash |
-| Tasks-23 | ❌ |  |  |  |  | text: 21:15 |
-| Tasks-24 | ❌ |  |  |  |  | text: Supper |
-| Tasks-25 | ❌ |  |  |  |  | state: shown when: isWeek |
-| Tasks-26 | ❌ |  |  |  |  | list: repeats over: week |
-| Tasks-27 | ❌ |  |  |  |  | list: repeats over: d.cells |
-| Tasks-28 | ❌ |  |  |  |  | control: [button] {{d.day}} — on tap → d.pick |
-| Tasks-29 | ❌ |  |  |  |  | text: {{selDay}} |
-| Tasks-30 | ❌ |  |  |  |  | text: {{selText}} |
-| Tasks-31 | ❌ |  |  |  |  | state: shown when: checkOpen |
-| Tasks-32 | ❌ |  |  |  |  | text: SKYE · QUICK CHECK-IN |
-| Tasks-33 | ❌ |  |  |  |  | text: Did yesterday's COSC 434 block happen? |
-| Tasks-34 | ❌ |  |  |  |  | control: [button] Yes — on tap → chkYes |
-| Tasks-35 | ❌ |  |  |  |  | control: [button] Partly — on tap → chkPart |
-| Tasks-36 | ❌ |  |  |  |  | control: [button] No — on tap → chkNo |
-| Tasks-37 | ❌ |  |  |  |  | state: shown when: planOpen |
-| Tasks-38 | ❌ |  |  |  |  | text: SKYE PLAN · START BY SAT · DUE THU |
-| Tasks-39 | ❌ |  |  |  |  | text: COSC 428 assignment · Thu 26 Nov |
-| Tasks-40 | ❌ |  |  |  |  | state: shown when: checkNote |
-| Tasks-41 | ❌ |  |  |  |  | text: {{checkMsg}} |
-| Tasks-42 | ❌ |  |  |  |  | text: Needs ~4 h. Block Fri 10–12 and Sun 15–17? |
-| Tasks-43 | ❌ |  |  |  |  | control: [button] ADD BOTH — on tap → addPlan |
-| Tasks-44 | ❌ |  |  |  |  | control: [button] Not now — on tap → closePlan |
-| Tasks-45 | ❌ |  |  |  |  | state: shown when: planDone |
-| Tasks-46 | ❌ |  |  |  |  | text: {{planMsg}} |
-| Tasks-47 | ❌ |  |  |  |  | control: [button] Undo — on tap → undoPlan |
-| Tasks-48 | ❌ |  |  |  |  | copy: "Added 2 study blocks to your calendar" |
-| Tasks-49 | ❌ |  |  |  |  | copy: "Class 13:00 · gym 16:45 · two events clash at 19:00. Your busiest day." |
-| Tasks-50 | ❌ |  |  |  |  | copy: "GDG Core Team 10:00 · ART 002." |
-| Tasks-51 | ❌ |  |  |  |  | copy: "Join us this fellowship" |
-| Tasks-52 | ❌ |  |  |  |  | copy: "Kept. Skye declined the other one." |
-| Tasks-53 | ❌ |  |  |  |  | copy: "Noted. Skye moved that work into these blocks." |
-| Tasks-54 | ❌ |  |  |  |  | copy: "Noted: blocks run short for you, so Skye plans a bit more time." |
-| Tasks-55 | ❌ |  |  |  |  | copy: "Nothing scheduled." |
-| Tasks-56 | ❌ |  |  |  |  | copy: "Okay. Skye will not suggest this again today." |
-| Tasks-57 | ❌ |  |  |  |  | copy: "One task. Lots of free time — good for COSC 428." |
-| Tasks-58 | ❌ |  |  |  |  | copy: "Pick the one you are going to" |
-| Tasks-59 | ❌ |  |  |  |  | copy: "Thanks — your pace is noted." |
-| Tasks-60 | ❌ |  |  |  |  | copy: "They GRADUATED with impact" |
-| Tasks-61 | ❌ |  |  |  |  | copy: "Two events clash" |
+| Tasks-10 | ❌ |  |  |  |  | text: · BSL303 |
+| Tasks-11 | ❌ |  |  |  |  | text: in 33 min |
+| Tasks-12 | ❌ |  |  |  |  | control: [link] 16:45 Gym · Upper A 1/6 › — opens L.body |
+| Tasks-13 | ❌ |  |  |  |  | text: 19:00 |
+| Tasks-14 | ❌ |  |  |  |  | text: {{clashTitle}} |
+| Tasks-15 | ❌ |  |  |  |  | state: shown when: clashDone |
+| Tasks-16 | ❌ |  |  |  |  | control: [button] Undo — on tap → undoClash |
+| Tasks-17 | ❌ |  |  |  |  | state: shown when: clashOpen |
+| Tasks-18 | ❌ |  |  |  |  | control: [button] Graduation — on tap → pickA |
+| Tasks-19 | ❌ |  |  |  |  | control: [button] Fellowship — on tap → pickB |
+| Tasks-20 | ❌ |  |  |  |  | text: TO DO |
+| Tasks-21 | ❌ |  |  |  |  | list: repeats over: todos |
+| Tasks-22 | ❌ |  |  |  |  | control: [button] {{t.mark}} (label: {{t.aria}}) — on tap → t.tick |
+| Tasks-23 | ❌ |  |  |  |  | text: {{t.unit}} |
+| Tasks-24 | ❌ |  |  |  |  | text: {{t.title}} |
+| Tasks-25 | ❌ |  |  |  |  | text: {{t.due}} |
+| Tasks-26 | ❌ |  |  |  |  | state: shown when: adding |
+| Tasks-27 | ❌ |  |  |  |  | text: + |
+| Tasks-28 | ❌ |  |  |  |  | control: [input] New task |
+| Tasks-29 | ❌ |  |  |  |  | state: shown when: notAdding |
+| Tasks-30 | ❌ |  |  |  |  | control: [button] + Add task — on tap → startAdd |
+| Tasks-31 | ❌ |  |  |  |  | state: shown when: isWeek |
+| Tasks-32 | ❌ |  |  |  |  | list: repeats over: week |
+| Tasks-33 | ❌ |  |  |  |  | list: repeats over: d.dots |
+| Tasks-34 | ❌ |  |  |  |  | state: shown when: d.on |
+| Tasks-35 | ❌ |  |  |  |  | list: repeats over: d.items |
+| Tasks-36 | ❌ |  |  |  |  | control: [button] {{d.day}} {{d.sum}} {{i}} — on tap → d.pick |
+| Tasks-37 | ❌ |  |  |  |  | text: ANYTIME |
+| Tasks-38 | ❌ |  |  |  |  | list: repeats over: anytime |
+| Tasks-39 | ❌ |  |  |  |  | control: [button] {{t.mark}} (label: {{t.aria}}) — on tap → t.tick |
+| Tasks-40 | ❌ |  |  |  |  | text: {{t.unit}} |
+| Tasks-41 | ❌ |  |  |  |  | text: {{t.title}} |
+| Tasks-42 | ❌ |  |  |  |  | text: {{t.due}} |
+| Tasks-43 | ❌ |  |  |  |  | state: shown when: checkOpen |
+| Tasks-44 | ❌ |  |  |  |  | text: SKYE · CHECK-IN |
+| Tasks-45 | ❌ |  |  |  |  | text: Yesterday's COSC 434 block — done? |
+| Tasks-46 | ❌ |  |  |  |  | control: [button] Yes — on tap → chkYes |
+| Tasks-47 | ❌ |  |  |  |  | control: [button] Partly — on tap → chkPart |
+| Tasks-48 | ❌ |  |  |  |  | control: [button] No — on tap → chkNo |
+| Tasks-49 | ❌ |  |  |  |  | state: shown when: planOpen |
+| Tasks-50 | ❌ |  |  |  |  | text: SKYE · COSC 428 DUE THU 26 |
+| Tasks-51 | ❌ |  |  |  |  | text: Needs ~4 h. Block Fri 10–12 and Sun 15–17? |
+| Tasks-52 | ❌ |  |  |  |  | control: [button] ADD BOTH — on tap → addPlan |
+| Tasks-53 | ❌ |  |  |  |  | control: [button] Not now — on tap → closePlan |
+| Tasks-54 | ❌ |  |  |  |  | state: shown when: planDone |
+| Tasks-55 | ❌ |  |  |  |  | text: {{planMsg}} |
+| Tasks-56 | ❌ |  |  |  |  | control: [button] Undo — on tap → undoPlan |
+| Tasks-57 | ❌ |  |  |  |  | copy: "AT NAIVAS" |
+| Tasks-58 | ❌ |  |  |  |  | copy: "Added Fri 10–12 and Sun 15–17" |
+| Tasks-59 | ❌ |  |  |  |  | copy: "BY 13:00" |
+| Tasks-60 | ❌ |  |  |  |  | copy: "Buy a charger" |
+| Tasks-61 | ❌ |  |  |  |  | copy: "COSC 428 due" |
+| Tasks-62 | ❌ |  |  |  |  | copy: "COSC 434 due" |
+| Tasks-63 | ❌ |  |  |  |  | copy: "COSC 435" |
+| Tasks-64 | ❌ |  |  |  |  | copy: "COSC 482" |
+| Tasks-65 | ❌ |  |  |  |  | copy: "Church 10:00" |
+| Tasks-66 | ❌ |  |  |  |  | copy: "Class · gym · clash" |
+| Tasks-67 | ❌ |  |  |  |  | copy: "Due: COSC 428 assignment" |
+| Tasks-68 | ❌ |  |  |  |  | copy: "Due: COSC 434 assignment" |
+| Tasks-69 | ❌ |  |  |  |  | copy: "GDG Core Team 10:00" |
+| Tasks-70 | ❌ |  |  |  |  | copy: "Good day for COSC 428" |
+| Tasks-71 | ❌ |  |  |  |  | copy: "Group work" |
+| Tasks-72 | ❌ |  |  |  |  | copy: "Mark done: " |
+| Tasks-73 | ❌ |  |  |  |  | copy: "Mark not done: " |
+| Tasks-74 | ❌ |  |  |  |  | copy: "NO DATE" |
+| Tasks-75 | ❌ |  |  |  |  | copy: "Okay, not today." |
+| Tasks-76 | ❌ |  |  |  |  | copy: "Print lab notes" |
+| Tasks-77 | ❌ |  |  |  |  | copy: "Send GDG slides" |
+| Tasks-78 | ❌ |  |  |  |  | copy: "Two events clash — pick one" |
 
 ## Board · Money
 
@@ -444,14 +470,22 @@ A ✅ row needs all three: **code** (repo path, optionally `:line`; several comm
 
 | id | status | code | test | screenshot | note | prototype says |
 |---|---|---|---|---|---|---|
-| AppDrawer-01 | ❌ |  |  |  |  | control: [link] Close apps and go home (swipe down) — opens L.home |
-| AppDrawer-02 | ❌ |  |  |  |  | list: repeats over: pages |
-| AppDrawer-03 | ❌ |  |  |  |  | list: repeats over: p.apps |
-| AppDrawer-04 | ❌ |  |  |  |  | control: [button] {{a.glyph}} {{a.name}} |
-| AppDrawer-05 | ❌ |  |  |  |  | list: repeats over: dots |
-| AppDrawer-06 | ❌ |  |  |  |  | control: [button] {{d.aria}} — on tap → d.pick |
-| AppDrawer-07 | ❌ |  |  |  |  | control: [input] Search apps |
-| AppDrawer-08 | ❌ |  |  |  |  | copy: "SIM Toolkit" |
+| AppDrawer-01 | ❌ |  |  |  |  | control: [input] Search apps |
+| AppDrawer-02 | ❌ |  |  |  |  | control: [button] App options — on tap → toggleMenu |
+| AppDrawer-03 | ❌ |  |  |  |  | state: shown when: menuOpen |
+| AppDrawer-04 | ❌ |  |  |  |  | list: repeats over: menu |
+| AppDrawer-05 | ❌ |  |  |  |  | control: [button] {{m.label}} — on tap → m.pick |
+| AppDrawer-06 | ❌ |  |  |  |  | list: repeats over: pages |
+| AppDrawer-07 | ❌ |  |  |  |  | list: repeats over: p.apps |
+| AppDrawer-08 | ❌ |  |  |  |  | control: [button] {{a.glyph}} {{a.name}} (label: {{a.name}}) |
+| AppDrawer-09 | ❌ |  |  |  |  | state: shown when: noMatch |
+| AppDrawer-10 | ❌ |  |  |  |  | text: No app called “{{query}}” |
+| AppDrawer-11 | ❌ |  |  |  |  | list: repeats over: dots |
+| AppDrawer-12 | ❌ |  |  |  |  | control: [button] {{d.aria}} — on tap → d.pick |
+| AppDrawer-13 | ❌ |  |  |  |  | copy: "Hide apps" |
+| AppDrawer-14 | ❌ |  |  |  |  | copy: "KCB M-Pesa" |
+| AppDrawer-15 | ❌ |  |  |  |  | copy: "Most used" |
+| AppDrawer-16 | ❌ |  |  |  |  | copy: "Play Store" |
 
 ## Board · TellSkye
 

@@ -22,15 +22,15 @@ GAP = 'docs/design/PROTOTYPE_GAP.md'
 APP_SHOTS = 'docs/design/screens/v3/app'
 PHONE_SHOTS = 'docs/design/screens/v3/phone'
 REQUIREMENTS = (
-    [f'T{i}' for i in range(1, 8)] + [f'G{i}' for i in range(1, 8)] + [f'H{i}' for i in range(1, 7)]
-    + [f'K{i}' for i in range(1, 6)] + [f'M{i}' for i in range(1, 8)] + [f'B{i}' for i in range(1, 6)]
+    [f'T{i}' for i in range(1, 8)] + [f'G{i}' for i in range(1, 9)] + [f'H{i}' for i in range(1, 7)]
+    + [f'K{i}' for i in range(1, 6)] + [f'M{i}' for i in range(1, 8)] + [f'B{i}' for i in range(1, 7)]
     + [f'D{i}' for i in range(1, 4)] + ['S1', 'S2', 'L1', 'L2', 'X1'] + [f'U{i}' for i in range(1, 7)]
 )
 PHONE_BOARDS = ['Main', 'HomeLearning', 'Body', 'BodyOff', 'Tasks', 'Money', 'MoneyOff', 'MoneySetup',
                 'AppDrawer', 'AppDrawerLarge', 'TellSkye', 'Settings', 'Welcome', 'LockScreen', 'Widget',
                 'HomeDark', 'BodyDark', 'TasksDark', 'MoneyDark', 'AppDrawerDark', 'TellSkyeDark',
                 'SettingsDark', 'WelcomeDark', 'LockScreenDark', 'WidgetDark', 'BodyOffDark', 'MoneyOffDark',
-                'MoneySetupDark']
+                'MoneySetupDark', 'BodyNoWatch', 'BodyWatchLost']
 FORBIDDEN = [r'\bTODO\b', r'\bFIXME\b', r'(?i)coming soon', r'NotImplementedError', r'(?i)lorem ipsum']
 
 
