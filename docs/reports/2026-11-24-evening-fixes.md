@@ -32,3 +32,16 @@ advice converging on Home (body, money, day), "Google Meet Meet" cut off in the 
    it started more than 5 minutes ahead, and the planner places work at the next quarter hour, so many slots were pinned
    with no ring and never armed again. Now a slot still running ≥10 min gets its ring at its own minute (a minute just
    passed rings at once), and a pin left without a ring is armed on a later tick while the slot is ahead.
+
+## 20:40–21:10 (builds 727–729): "Home doesn't speak, Tasks still empty"
+8. **Tasks shows Skye's plan**: today's placed blocks still ahead ("SKYE'S PLAN · TODAY", time, until, why); when
+   today's are done (evening), tomorrow as Skye would plan it now (`DayTick.tomorrow`: the same planner from his usual
+   wake, tomorrow's classes from the timetable + accepted changes as fixed commitments), bedtime first. A preview: nothing
+   is pinned or rung from it. Seen on his phone at 21:04: 07:15 COSC 428 work, 08:15 COSC 434, 09:15 a task, 19:00.
+9. **Money pacing on Home**: UP NEXT money reads "KSh 1,030 left · ~N/day to <end>"; a "today's share" card when today's
+   spending reaches three quarters of today's even share of what the period had left this morning (his own spending is
+   the trigger). The old daily-budget alert (KSh 150 a day, from before MoneyPlan) no longer shows once he set a plan:
+   on his phone it said "Over today's budget by KSh 20" beside KSh 1,030 left.
+
+Not done: COSC 464's CAT tomorrow has no time, so the planner placed no revision for it; gym/leisure offers depend on
+the offers engine finding a free stretch.

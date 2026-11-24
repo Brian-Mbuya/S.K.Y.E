@@ -128,14 +128,30 @@ object DayTick {
             if (java.time.temporal.ChronoUnit.DAYS.between(day, today) > FollowThrough.LESSON_DAYS) null else id to FollowThrough.Learned(why, hour, day)
         }.toMap()
 
+    /**
+     * Tomorrow as Skye would plan it now (2026-11-24, "tasks are still empty" at 20:40): the same planner from his usual
+     * wake to wind-down, so the evening shows what tomorrow holds. A preview: nothing is pinned or rung from it.
+     */
+    fun tomorrow(context: Context, ctx: JarvisContext): OneDay {
+        val day = ctx.now.toLocalDate().plusDays(1)
+        val wake = runCatching { com.jarvis.app.sensors.RoutinePlanner.wakeTime(ctx.routine, ctx.slots, day, ctx.now.zone) }.getOrNull() ?: java.time.LocalTime.of(7, 0)
+        val from = day.atTime(wake).atZone(ctx.now.zone)
+        // Tomorrow's classes as the timetable and accepted changes have them: the plan works around them and shows them.
+        val classes =
+            runCatching { ScheduleEngine.today(ClassChanges.apply(ctx.slots, day, ctx.changes), day.atTime(12, 0).atZone(ctx.now.zone)) }.getOrDefault(emptyList())
+                .filterNot { it.optional }
+                .map { com.jarvis.app.ui.Commitment(com.jarvis.app.ui.Commitment.Kind.CLASS, it.code, it.start, it.end, it.venue, key = "class:${it.code}") }
+        return build(context, ctx, from, classes)
+    }
+
     /** The day as HOME and the worker both see it. */
-    fun build(context: Context, ctx: JarvisContext): OneDay {
-        val now = ctx.now
+    fun build(context: Context, ctx: JarvisContext, from: java.time.ZonedDateTime = ctx.now, extra: List<com.jarvis.app.ui.Commitment> = emptyList()): OneDay {
+        val now = from
         val armed = DayPins.reminderIds(context, now.toLocalDate())
         val made = DayPins.made(context)
         val timed = com.jarvis.app.ui.TaskTimes.commitments(ctx.tasks, CheckIns.dueTasks(context), now) { CourseworkBook.isCoursework(it) }
         // Her own rings are not things in his day: the plan holds what they ring for (2026-11-17, four copies of one task).
-        val commitments = (com.jarvis.app.ui.Headlines.upcoming(ctx) + timed.filterNot { com.jarvis.app.ui.Headlines.gymSaid(ctx, it.title, it.start.toInstant().toEpochMilli()) }).filterNot { it.kind == com.jarvis.app.ui.Commitment.Kind.REMINDER && (it.key in armed || DayPins.isSkyeRing(it, made)) }
+        val commitments = (com.jarvis.app.ui.Headlines.upcoming(ctx) + extra + timed.filterNot { com.jarvis.app.ui.Headlines.gymSaid(ctx, it.title, it.start.toInstant().toEpochMilli()) }).filterNot { it.kind == com.jarvis.app.ui.Commitment.Kind.REMINDER && (it.key in armed || DayPins.isSkyeRing(it, made)) }
         // Work stops at wind-down, never at a late bedtime (2026-11-17: his stored 02:30 had work placed at 23:30 and 00:30).
         val windDown =
             ctx.routineToday.firstOrNull { it.key == "wind_down" && it.start.toLocalDate() == now.toLocalDate() }?.start?.toLocalTime()

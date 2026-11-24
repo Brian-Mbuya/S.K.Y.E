@@ -401,7 +401,7 @@ private fun UpNext(state: HomeUiState, money: MoneyView?, now: ZonedDateTime, on
         listOfNotNull(
             cls?.let { Triple(it.at!!.format(clock), listOf(it.title, it.where).filter { s -> s.isNotBlank() }.joinToString(" · "), t.c1 to onTasks) },
             gym?.let { Triple(it.time.ifBlank { "TODAY" }, "${it.title} · ${it.exercises.count { e -> e.done }} of ${it.exercises.size} done", t.c3 to onBody) },
-            money?.let { Triple("MONEY", if (it.fuliza > 0) "Next money in · loan repays itself" else "Safe to spend · KSh ${it.safeToday?.let { s -> MoneyView.fmt(s) } ?: "—"} left", t.c2 to onMoney) },
+            money?.let { Triple("MONEY", if (it.fuliza > 0) "Next money in · loan repays itself" else "KSh ${it.safeToday?.let { s -> MoneyView.fmt(s) } ?: "—"} left" + (it.safeToday?.takeIf { _ -> it.daysLeft > 1 && it.endsLabel.isNotBlank() }?.let { s -> " · ~${MoneyView.fmt(s / (it.daysLeft - 1).coerceAtLeast(1))}/day to ${it.endsLabel}" } ?: ""), t.c2 to onMoney) },
             state.nextUp?.takeIf { cls == null }?.let { n -> Triple(n.whenText.uppercase(), n.title.trim('“', '”', '"'), t.c1 to onTasks) },
         )
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {

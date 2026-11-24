@@ -33,6 +33,11 @@ data class MoneyView(
     val balanceAsOf: String = "",
     /** The daily target from his plan (v3 T3). */
     val target: Int = 0,
+    /** Spent today, every payment (2026-11-24). */
+    val todaySpent: Int = 0,
+    /** Days left in the period with today, and what is left spread over them from tomorrow ("206 a day to Sat"). */
+    val daysLeft: Int = 1,
+    val endsLabel: String = "",
     /** How far over the period's budget, when it is (U4). */
     val over: Int = 0,
     /** "Saturday": the day the money runs out at this pace, or "" (T5). */
@@ -128,7 +133,8 @@ data class MoneyView(
             return MoneyView(
                 safe, position.balanceKes?.toInt(), position.fulizaOutstandingKes.toInt(), periodSpent, plan.budget, daily, periodDay, periodDays,
                 coming, groups, rows.isNotEmpty(), explain, asOf,
-                target = plan.dailyTarget, over = over, runsOut = runsOut, learning = learning,
+                target = plan.dailyTarget, todaySpent = daily.lastOrNull() ?: 0, daysLeft = daysLeft,
+                endsLabel = window.endInclusive.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH), over = over, runsOut = runsOut, learning = learning,
                 periodLabel = when (plan.period) { com.jarvis.app.sensors.MoneyPlan.Period.DAY -> "Today"; com.jarvis.app.sensors.MoneyPlan.Period.MONTH -> "This month"; com.jarvis.app.sensors.MoneyPlan.Period.FORTNIGHT -> "These 2 weeks"; else -> "This week" },
                 saved = rows.filter { it.kind == "mshwari" && it.direction == "out" && !dateOf(it).isBefore(window.start) }.sumOf { it.amountKes }.toInt(),
             )

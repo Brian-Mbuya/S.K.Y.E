@@ -156,6 +156,34 @@ internal data class Waiting(
 /** Tailscale's Android app: its own switch is the fix for the Dell being out of reach. */
 internal const val TAILSCALE_APP = "com.tailscale.ipn"
 
+/**
+ * Today's share spent (2026-11-24, Brian: 170 of a 1,200 week gone in a day and Skye "just says great"): when what he
+ * spent today reaches today's even share of what the period had left this morning, Skye says so on HOME with what is
+ * left a day from tomorrow. Triggered by his own spending, never on a timer. Exact sums, no model.
+ */
+internal fun todaysShare(m: com.jarvis.app.ui.skye.MoneyView?, now: java.time.ZonedDateTime): NeedEntry? {
+    m ?: return null
+    val left = m.safeToday ?: return null
+    if (m.todaySpent <= 0 || m.daysLeft < 2) return null
+    val share = (left + m.todaySpent) / m.daysLeft
+    // Said once most of today's share is gone (three quarters), so he hears it before it is over, not after.
+    if (m.todaySpent * 4 < share * 3) return null
+    val fmt = com.jarvis.app.ui.skye.MoneyView.Companion::fmt
+    val perDay = left / (m.daysLeft - 1)
+    return NeedEntry(
+        NeedsYouItem.of(
+            "money:share:${now.toLocalDate()}", NeedsYouItem.Kind.ALERT,
+            if (m.todaySpent >= share) "Today's share is spent" else "KSh ${fmt(m.todaySpent)} of today's ${fmt(share)} spent",
+            "From M-Pesa messages · KSh ${fmt(m.todaySpent)} today, share was ${fmt(share)}",
+            body = "KSh ${fmt(left)} left for ${m.daysLeft - 1} more day${if (m.daysLeft == 2) "" else "s"} to ${m.endsLabel}: about ${fmt(perDay)} a day from tomorrow.",
+            actions = listOf(NeedAction("ok", "OK", primary = true)),
+            priority = 2,
+            source = "SKYE · MONEY",
+        ),
+        onAction = {},
+    )
+}
+
 /** The card's kicker word for Skye's advice: what it is about. */
 internal fun adviceKind(action: String): String =
     when (action) {
@@ -457,6 +485,7 @@ internal val KIND_WORDS =
  * code: the run-out day comes from [com.jarvis.app.ui.skye.MoneyView.of].
  */
 internal fun moneyHeadsUp(money: com.jarvis.app.ui.skye.MoneyView?, now: java.time.ZonedDateTime, context: android.content.Context, onChanged: () -> Unit): List<NeedEntry> {
+    todaysShare(money, now)?.let { return listOf(it) }
     val m = money?.takeIf { it.runsOut.isNotBlank() } ?: return emptyList()
     val plan = com.jarvis.app.sensors.MoneyPlan.load(context)
     // The cap is what keeps the period on course: today's safe amount (the board's 210), never above his target.

@@ -169,6 +169,7 @@ private fun Today(
         if (todos.isEmpty()) Text("Nothing due today.", style = words(15f, t.sub), modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp))
         todos.sortedBy { it.key in ticked }.forEach { td -> TodoRow(td, td.key in ticked) { onTick(td.key, td.row) } }
         AddTask(onAdd)
+        PlanSection(state, now)
     }
 }
 
@@ -386,6 +387,38 @@ private fun OfferCard(state: HomeUiState, onTake: (DayRow) -> Unit, onSkip: (Day
                 SkyeButton("ADD", { taken = offer.id; onTake(offer) }, height = 42.dp)
                 QuietButton("Not now", { onSkip(offer) })
             }
+        }
+    }
+}
+
+/**
+ * What Skye planned (2026-11-24, "tasks are still empty … Skye is supposed to optimize"): the rest of today's plan, each
+ * block with its time and why; in the evening, when today's is done, tomorrow as she would plan it now, bedtime first.
+ */
+@Composable
+private fun PlanSection(state: HomeUiState, now: ZonedDateTime) {
+    val t = T
+    val clock = DateTimeFormatter.ofPattern("HH:mm")
+    val today = state.oneDay.plan.entries.filter { it.placed && it.end.isAfter(now) }
+    val tomorrow = state.tomorrowPlan.plan.entries
+    val (label, entries) = if (today.isNotEmpty()) "SKYE'S PLAN · TODAY" to today else "TOMORROW · SKYE'S PLAN" to tomorrow
+    if (entries.isEmpty() && state.body.tonight.isBlank()) return
+    Label(label, top = true)
+    if (today.isEmpty() && state.body.tonight.isNotBlank()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).rule(t.line).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(state.body.tonight.substringBefore(" →"), style = mono(13f, t.sub), modifier = Modifier.width(44.dp), maxLines = 1)
+            Text("Bed tonight" + state.body.tonight.substringAfter(" → ", "").takeIf { it.isNotBlank() }?.let { " · up $it" }.orEmpty(), style = words(15f, t.text), modifier = Modifier.weight(1f), maxLines = 2)
+        }
+    }
+    entries.forEach { e ->
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).rule(t.line).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(e.start.format(clock), style = mono(13f, t.sub), modifier = Modifier.width(44.dp), maxLines = 1)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(e.title, style = words(15f, t.text, if (e.placed) FontWeight.Normal else FontWeight.SemiBold), maxLines = 2)
+                val sub = listOfNotNull("until " + e.end.format(clock), e.why.takeIf { it.isNotBlank() && e.placed }).joinToString(" · ")
+                Text(sub, style = words(12f, t.sub), maxLines = 2)
+            }
+            if (e.placed) Text("SKYE", style = mono(10f, t.skyeText, 0.12f))
         }
     }
 }

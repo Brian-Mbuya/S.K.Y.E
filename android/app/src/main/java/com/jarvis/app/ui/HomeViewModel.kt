@@ -228,6 +228,8 @@ data class HomeUiState(
     val recs: com.jarvis.app.brain.Recommendations.Placed? = null,
     /** The one optimal day (2026-11-15): every task placed, the few things that matter for NEEDS YOU and the circle, and the skipped-slot questions. */
     val oneDay: OneDay = OneDay.EMPTY,
+    /** Tomorrow as Skye would plan it now, for Tasks in the evening. */
+    val tomorrowPlan: OneDay = OneDay.EMPTY,
     /** What Skye did today, newest first, in her words ([com.jarvis.app.brain.SkyeLog]). */
     val skyeLog: List<com.jarvis.app.brain.SkyeLog.Entry> = emptyList(),
     /** The morning's headlines, for HOME's news line (2026-10-29). */
@@ -859,6 +861,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 keptTasks = com.jarvis.app.notifications.KeptTasks.ids(container.appContext),
                 coursework = oneDay.planned(withSources(courseworkRows(ctx)), sort = true),
                 oneDay = oneDay,
+                tomorrowPlan = if (ctx.now.hour >= 17) runCatching { com.jarvis.app.brain.DayTick.tomorrow(container.appContext, ctx) }.getOrDefault(OneDay.EMPTY) else OneDay.EMPTY,
                 skyeLog = skyeLog,
                 courseworkLine = com.jarvis.app.brain.CourseworkBook.homeLine(ctx.coursework, now.toLocalDateTime()).orEmpty(),
                 collision = runCatching { com.jarvis.app.brain.Collisions.worst(commitments, now, com.jarvis.app.brain.CollisionsNoted.ids(container.appContext)) }.getOrNull(),
@@ -1590,6 +1593,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 // at the home screen"): the triggers decide that it is said, HOME is where it is said.
                 .filter { (it.speaks || (it.level in 1..4 && it.outcome == null && it.type in QUIET_ON_HOME)) && it.type != Intervention.TYPE_BRIEF && it.id !in dismissed && answered[it.id] == null && !(it.type == Intervention.TYPE_CLASS && it.status in HERO_STATES.map { s -> s.name }) && !(it.type == Intervention.TYPE_ROUTINE && it.level < 3) }
                 .filter { it.id !in maybeToday }
+                // The old daily-budget alert spoke in the old numbers (KSh 150 a day) once he set his own plan; the plan's
+                // own heads-up says it in his numbers (2026-11-24, "Over today's budget by KSh 20" beside KSh 1,030 left).
+                .filterNot { it.type == Intervention.TYPE_BUDGET && com.jarvis.app.sensors.MoneyPlan.load(container.appContext).chosen }
                 // An errand here is its TODAY row, marked HERE: the push said it; a card would say it twice.
                 .filter { it.type != Intervention.TYPE_ERRAND }
                 .map {
