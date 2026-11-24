@@ -785,7 +785,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         // today's session, are not rows of their own.
         val stray = runCatching { com.jarvis.app.brain.DayPins.strayRings(container.appContext, Headlines.upcoming(ctx), now.toLocalDate()) }.getOrDefault(emptySet())
         val commitments =
-            (Headlines.upcoming(ctx).filterNot { it.key in stray } + timedTasks.filterNot { Headlines.gymSaid(ctx, it.title, it.start.toInstant().toEpochMilli()) })
+            // An event he said he is not going to (Tasks › Not going, 2026-11-24: "why can't i cancel with Tracy") is off his day.
+            (Headlines.upcoming(ctx).filterNot { it.key in stray || com.jarvis.app.brain.EventDrops.has(container.appContext, it.key ?: it.title) } + timedTasks.filterNot { Headlines.gymSaid(ctx, it.title, it.start.toInstant().toEpochMilli()) })
                 .sortedBy { it.start }
         val insight = if (ctx.money == null) null else runCatching { com.jarvis.app.sensors.MoneyInsights.of(container.database.ledgerDao().since(now.toInstant().toEpochMilli() - com.jarvis.app.sensors.MoneyInsights.LOOKBACK_DAYS * 86_400_000L), now, ctx.budgets) }.getOrNull()
         // One status per thing on TODAY and tomorrow, from the resolver WEEK and every surface read (step 4, spec §5).
@@ -1095,7 +1096,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             generateSequence(today) { it.plusDays(1) }.takeWhile { !it.isAfter(saturday) }
                 .flatMap { d -> runCatching { com.jarvis.app.brain.ScheduleEngine.today(com.jarvis.app.brain.ClassChanges.apply(ctx.slots, d, ctx.changes), d.atTime(12, 0).atZone(ctx.now.zone)) }.getOrDefault(emptyList()).asSequence() }
                 .firstOrNull { !it.optional && it.start.isAfter(ctx.now) }
-        return generateSequence(today) { it.plusDays(1) }.takeWhile { !it.isAfter(saturday) }.map { day ->
+        // Eight days from today (Tasks › WEEK, v3 K2), not just to Saturday.
+        return generateSequence(today) { it.plusDays(1) }.takeWhile { !it.isAfter(today.plusDays(7)) }.map { day ->
             val noon = day.atTime(12, 0).atZone(ctx.now.zone)
             val resolved = runCatching { com.jarvis.app.brain.ClassChanges.resolveDay(ctx.slots, day, ctx.changes) }.getOrDefault(emptyList())
             val planned = runCatching { com.jarvis.app.brain.ScheduleEngine.today(resolved.filterNot { it.cancelled }.map { it.slot }, noon) }.getOrDefault(emptyList())
@@ -1331,6 +1333,17 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
      * TODAY's clash card (the redesign): he keeps one; the other goes — a block off today, a reminder taken back, a
      * suggestion declined. Anything else opens its own sheet, where he says what happens to it.
      */
+    /**
+     * "Not going" on an event with no sheet of its own (a "maybe" from a chat, an event from his calendar): off his day by
+     * its key, with Undo. The chat and the calendar are not touched.
+     */
+    fun notGoing(row: Row) {
+        val key = if (row.id.startsWith("EVENT:")) row.id.removePrefix("EVENT:").substringBeforeLast(':') else return
+        com.jarvis.app.brain.EventDrops.drop(container.appContext, key)
+        viewModelScope.launch { runCatching { com.jarvis.app.brain.EventLog.record(container.database, com.jarvis.app.brain.EventType.EVENT_DROPPED, key, mapOf("via" to "not going")) } }
+        _state.value = _state.value.copy(today = _state.value.today.filterNot { it.id == row.id }, toast = "Not going — ${row.title} is off your day.", undoDrop = key)
+    }
+
     fun drop(row: Row, open: (Row) -> Unit) {
         val calendar = com.jarvis.app.brain.EventDrops.keyOfRow(row.id)
         when {

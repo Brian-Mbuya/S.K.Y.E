@@ -137,7 +137,7 @@ object Money {
      * Thursday's rent-sized paybills and read 338 %.
      */
     fun weekStart(now: ZonedDateTime): ZonedDateTime =
-        now.toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY)).atStartOfDay(now.zone)
+        now.toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).atStartOfDay(now.zone)
 
     /**
      * The codes a reversal gave back. Safaricom names the original in the

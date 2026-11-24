@@ -110,9 +110,10 @@ fun PrimaryButton(label: String, onClick: () -> Unit, modifier: Modifier = Modif
 
 /** A white (dark: graphite) choice with a hairline: one of two answers. */
 @Composable
-fun ChoiceButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false) {
-    Panel(modifier.heightIn(min = 44.dp), edge = if (selected) T.accent else T.edge, fill = if (selected) T.sel else T.choice, corner = 8.dp, onClick = onClick) {
-        Text(label, style = words(14f, T.text), modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 12.dp, vertical = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+fun ChoiceButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false, compact: Boolean = false) {
+    // Compact: the board's small inline choices (Tasks' clash row: 13 px text, 40 px tall).
+    Panel(modifier.heightIn(min = if (compact) 40.dp else 44.dp), edge = if (selected) T.accent else T.edge, fill = if (selected) T.sel else T.choice, corner = 8.dp, onClick = onClick) {
+        Text(label, style = words(if (compact) 13f else 14f, T.text), modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 10.dp, vertical = if (compact) 4.dp else 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

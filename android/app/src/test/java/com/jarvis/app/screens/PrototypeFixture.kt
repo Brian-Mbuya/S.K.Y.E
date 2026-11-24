@@ -43,6 +43,11 @@ object PrototypeFixture {
                     Row(id = "c1", time = "13:00", title = "COSC 435", meta = "BSL303", pill = "", fixed = true, at = at(13, 0), end = at(16, 0), classId = "class:COSC 435", classUnit = "COSC 435", where = "BSL303"),
                     Row(id = "g1", time = "16:45", title = "Gym · Upper A", meta = "", pill = "", fixed = true, at = at(16, 45), routine = true, exercises = gym, progress = "1/6"),
                     Row(id = "s1", time = "21:15", title = "Supper", meta = "", pill = "", fixed = true, at = at(21, 15), routine = true),
+                    // Tasks › TO DO and ANYTIME (board Tasks: two due today, one undated, one tied to a place).
+                    Row(id = "t1", time = "13:00", title = "COSC 435 — print lab notes", meta = "", pill = "", fixed = false, at = at(13, 0), taskId = "t1"),
+                    Row(id = "t2", time = "", title = "Send GDG slides", meta = "", pill = "", fixed = false, at = at(0, 0), taskId = "t2"),
+                    Row(id = "t3", time = "", title = "COSC 482 — group work", meta = "", pill = "", fixed = false, at = null, taskId = "t3"),
+                    Row(id = "t4", time = "", title = "Buy a charger", meta = "", pill = "", fixed = false, at = null, taskId = "t4", where = "Naivas"),
                 ),
             collision =
                 com.jarvis.app.brain.Collisions.Collision(
@@ -74,17 +79,17 @@ object PrototypeFixture {
 
     /** A week of M-Pesa that comes to 1,760 spent by Thursday, a 300 loan, 1,240 on M-Pesa and 500 saved. */
     private val ledger: List<LedgerRow> by lazy {
-        val sun = LocalDate.of(2026, 11, 15)
+        val mon = LocalDate.of(2026, 11, 16)
         fun row(code: String, day: LocalDate, h: Int, kind: String, dir: String, kes: Double, who: String?, bal: Double? = null, loan: Double? = null) =
             LedgerRow(code, day.atTime(h, 0).atZone(zone).toInstant().toEpochMilli(), kind, dir, kes, null, bal, loan, null, who)
         listOf(
-            row("A1", sun, 12, "till", "out", 320.0, "Naivas"),
-            row("A2", sun.plusDays(1), 13, "till", "out", 410.0, "Campus cafeteria"),
-            row("A3", sun.plusDays(2), 18, "paybill", "out", 450.0, "Safaricom"),
-            row("A4", sun.plusDays(3), 19, "till", "out", 300.0, "Naivas"),
-            row("A5", sun.plusDays(3), 20, "mshwari", "out", 500.0, "M-Shwari"),
-            row("A6", sun.plusDays(4), 9, "till", "out", 100.0, "Boda ride"),
-            row("A7", sun.plusDays(4), 12, "till", "out", 180.0, "Campus cafeteria", bal = 1240.0, loan = 300.0),
+            row("A1", mon, 12, "till", "out", 320.0, "Naivas"),
+            row("A2", mon, 13, "till", "out", 410.0, "Campus cafeteria"),
+            row("A3", mon.plusDays(1), 18, "paybill", "out", 450.0, "Safaricom"),
+            row("A4", mon.plusDays(2), 19, "till", "out", 300.0, "Naivas"),
+            row("A5", mon.plusDays(2), 20, "mshwari", "out", 500.0, "M-Shwari"),
+            row("A6", mon.plusDays(3), 9, "till", "out", 100.0, "Boda ride"),
+            row("A7", mon.plusDays(3), 12, "till", "out", 180.0, "Campus cafeteria", bal = 1240.0, loan = 300.0),
         )
     }
 
@@ -98,7 +103,7 @@ object PrototypeFixture {
 
     @Composable
     fun tasks(insets: PageInsets) =
-        SkyeTasks(state, now, insets, {}, {}, {}, {}, {}, emptySet(), { _, _ -> }, { _, _ -> }, {}, {}, { _, _, _ -> })
+        SkyeTasks(state, now, insets, {}, {}, {}, emptySet(), { _, _ -> }, { _, _ -> }, {}, {}, {})
 }
 
 /** Home with only the money heads-up showing: the clash already answered (reference Main__11 starts there). */

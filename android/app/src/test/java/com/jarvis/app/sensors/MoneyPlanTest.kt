@@ -18,17 +18,17 @@ class MoneyPlanTest {
         assertEquals(250, MoneyPlan(Period.WEEK, 2600, dailyOverride = 250).dailyTarget)
     }
 
-    @Test fun weekStartsSundayAndCountsTodayIn() {
-        assertEquals(LocalDate.of(2026, 11, 15)..LocalDate.of(2026, 11, 21), MoneyPlan.window(Period.WEEK, thu))
-        assertEquals(3, MoneyPlan.daysLeft(Period.WEEK, thu))
+    @Test fun weekStartsMondayAndCountsTodayIn() {
+        assertEquals(LocalDate.of(2026, 11, 16)..LocalDate.of(2026, 11, 22), MoneyPlan.window(Period.WEEK, thu))
+        assertEquals(4, MoneyPlan.daysLeft(Period.WEEK, thu))
         assertEquals(1, MoneyPlan.daysLeft(Period.DAY, thu))
         assertEquals(12, MoneyPlan.daysLeft(Period.MONTH, thu))
     }
 
-    @Test fun fortnightIsTwoWeeksFromAnchorSunday() {
+    @Test fun fortnightIsTwoWeeksFromAnchorMonday() {
         val w = MoneyPlan.window(Period.FORTNIGHT, thu)
         assertEquals(14L, java.time.temporal.ChronoUnit.DAYS.between(w.start, w.endInclusive) + 1)
-        assertEquals(java.time.DayOfWeek.SUNDAY, w.start.dayOfWeek)
+        assertEquals(java.time.DayOfWeek.MONDAY, w.start.dayOfWeek)
     }
 
     /** The board: 1,760 of 2,600 spent by Thursday, 3 days left → 280 a day. */

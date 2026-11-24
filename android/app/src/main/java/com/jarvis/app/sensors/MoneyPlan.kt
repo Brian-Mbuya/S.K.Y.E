@@ -58,15 +58,15 @@ data class MoneyPlan(
             }
 
         /**
-         * The period [today] falls in: a day; a week from Sunday (his week, 2026-09-23); two weeks from a Sunday counted
-         * from 4 Jan 2026; a calendar month.
+         * The period [today] falls in: a day; a week from Monday (his week, Brian 2026-11-24: "my week starts on monday"); two weeks
+         * from a Monday counted from 5 Jan 2026; a calendar month.
          */
         fun window(period: Period, today: LocalDate): ClosedRange<LocalDate> =
             when (period) {
                 Period.DAY -> today..today
-                Period.WEEK, Period.VARIES -> today.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY)).let { it..it.plusDays(6) }
+                Period.WEEK, Period.VARIES -> today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).let { it..it.plusDays(6) }
                 Period.FORTNIGHT -> {
-                    val anchor = LocalDate.of(2026, 1, 4)
+                    val anchor = LocalDate.of(2026, 1, 5)
                     val start = anchor.plusDays(Math.floorDiv(ChronoUnit.DAYS.between(anchor, today), 14L) * 14)
                     start..start.plusDays(13)
                 }

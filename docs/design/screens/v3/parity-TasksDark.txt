@@ -1,27 +1,32 @@
-Tasks: 17/43 literal items on screen
-  missing Tasks-03 THU 19 NOV · 6 TODAY
-  missing Tasks-11 IN 33 MIN
-  missing Tasks-13 45 min free — Skye suggests COSC 428
-  missing Tasks-14 16:45 Gym · Upper A 1 of 6 exercises · opens Body
-  missing Tasks-22 Undo
-  missing Tasks-32 SKYE · QUICK CHECK-IN
-  missing Tasks-33 Did yesterday's COSC 434 block happen?
-  missing Tasks-34 Yes
-  missing Tasks-35 Partly
-  missing Tasks-38 SKYE PLAN · START BY SAT · DUE THU
-  missing Tasks-39 COSC 428 assignment · Thu 26 Nov
-  missing Tasks-42 Needs ~4 h. Block Fri 10–12 and Sun 15–17?
-  missing Tasks-43 ADD BOTH
-  missing Tasks-44 Not now
-  missing Tasks-47 Undo
-  missing Tasks-48 Added 2 study blocks to your calendar
-  missing Tasks-49 Class 13:00 · gym 16:45 · two events clash at 19:00. Your busiest day.
-  missing Tasks-50 GDG Core Team 10:00 · ART 002.
-  missing Tasks-52 Kept. Skye declined the other one.
-  missing Tasks-53 Noted. Skye moved that work into these blocks.
-  missing Tasks-54 Noted: blocks run short for you, so Skye plans a bit more time.
-  missing Tasks-55 Nothing scheduled.
-  missing Tasks-56 Okay. Skye will not suggest this again today.
-  missing Tasks-57 One task. Lots of free time — good for COSC 428.
-  missing Tasks-58 Pick the one you are going to
-  missing Tasks-59 Thanks — your pace is noted.
+Tasks: 18/49 literal items on screen
+  missing Tasks-11 in 33 min
+  missing Tasks-16 Undo
+  missing Tasks-18 Graduation
+  missing Tasks-28 New task
+  missing Tasks-37 ANYTIME
+  missing Tasks-44 SKYE · CHECK-IN
+  missing Tasks-45 Yesterday's COSC 434 block — done?
+  missing Tasks-46 Yes
+  missing Tasks-47 Partly
+  missing Tasks-48 No
+  missing Tasks-50 SKYE · COSC 428 DUE THU 26
+  missing Tasks-51 Needs ~4 h. Block Fri 10–12 and Sun 15–17?
+  missing Tasks-52 ADD BOTH
+  missing Tasks-53 Not now
+  missing Tasks-56 Undo
+  missing Tasks-57 AT NAIVAS
+  missing Tasks-58 Added Fri 10–12 and Sun 15–17
+  missing Tasks-60 Buy a charger
+  missing Tasks-61 COSC 428 due
+  missing Tasks-62 COSC 434 due
+  missing Tasks-64 COSC 482
+  missing Tasks-65 Church 10:00
+  missing Tasks-66 Class · gym · clash
+  missing Tasks-67 Due: COSC 428 assignment
+  missing Tasks-68 Due: COSC 434 assignment
+  missing Tasks-69 GDG Core Team 10:00
+  missing Tasks-70 Good day for COSC 428
+  missing Tasks-71 Group work
+  missing Tasks-73 Mark not done:
+  missing Tasks-74 NO DATE
+  missing Tasks-75 Okay, not today.

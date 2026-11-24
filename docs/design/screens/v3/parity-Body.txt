@@ -1,17 +1,29 @@
-Body: 11/27 literal items on screen
+Body: 5/33 literal items on screen
   missing Body-05 BODY IS OFF
   missing Body-06 Let Skye see your steps and sleep
-  missing Body-07 Skye uses Health Connect, so it works with your phone alone or any watch you already have. Skye then plans your day around how you slept.
+  missing Body-07 Works with your phone alone, or any watch through Health Connect.
   missing Body-08 CONNECT HEALTH CONNECT
-  missing Body-09 No watch? Your phone counts steps and Skye guesses sleep from when you stop using it.
-  missing Body-13 Resting heart 72 · normal for you
-  missing Body-22 ▲ usual 00:40
-  missing Body-24 Phone until 02:20
+  missing Body-11 Rested, but slept late.
+  missing Body-15 HEART + Add a watch
+  missing Body-21 ▲ usual 00:40
+  missing Body-23 Phone until 02:20
+  missing Body-26 Last 7 nights
+  missing Body-31 00:00
+  missing Body-32 - - resting 58
+  missing Body-33 NOW
   missing Body-41 Bench press
   missing Body-42 Bent-over row
   missing Body-43 Bicep curl
-  missing Body-44 Moved to Sat 14:00
-  missing Body-45 NO WATCH · PHONE ONLY
-  missing Body-46 Shoulder press
-  missing Body-47 Skipped twice. Move to Sat 14:00?
-  missing Body-48 Tricep dips
+  missing Body-44 Body is off
+  missing Body-45 Heart today
+  missing Body-46 LINKED · 64%
+  missing Body-48 Moved to Sat 14:00
+  missing Body-49 NOT SEEN 2H
+  missing Body-50 No watch. Add one in settings
+  missing Body-51 PHONE ONLY
+  missing Body-52 Shoulder press
+  missing Body-53 Skipped twice. Move to Sat 14:00?
+  missing Body-54 Steps · 7 days
+  missing Body-55 Tricep dips
+  missing Body-56 Watch linked, battery 64 percent, synced 3 minutes ago
+  missing Body-57 Watch not seen for 2 hours. Open settings

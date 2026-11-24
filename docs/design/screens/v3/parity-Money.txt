@@ -9,6 +9,7 @@ Money: 15/63 literal items on screen
   missing Money-17 TURN ON MONEY
   missing Money-18 Only use cash? Tell Skye what you spend instead
   missing Money-25 What is left of your weekly budget, minus anything set aside, split over the 4 days left (today included). Savings and money you moved don't count as spending. A loan that repays itself is taken off your next money, not today's.
+  missing Money-32 This week 1,760 of 2,600 ✎ Runs out Saturday at this pace.
   missing Money-35 COMING UP & SAVINGS
   missing Money-36 Data bundle
   missing Money-37 · Mon 23
@@ -35,7 +36,6 @@ Money: 15/63 literal items on screen
   missing Money-76 Jane W.
   missing Money-77 K. Kamau
   missing Money-78 KSh 190
-  missing Money-79 KSh 210
   missing Money-80 Pochi la Biashara · 09:40
   missing Money-81 Pochi la Biashara · 6 times · usually evenings
   missing Money-82 Savings · not spending

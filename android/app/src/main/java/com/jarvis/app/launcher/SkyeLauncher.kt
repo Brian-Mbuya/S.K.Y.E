@@ -333,15 +333,14 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                                 home, now, insets,
                                 onRow = { r -> if (r.editKind() != null) focus.editing = r },
                                 onBody = { go(BODY) },
-                                onTake = { homeVm.takeSuggestion(it) },
-                                onSkip = { homeVm.declineSuggestion(it) },
                                 onNoted = { id -> com.jarvis.app.brain.CollisionsNoted.note(context, id); noted = noted + id },
                                 notedClash = noted,
                                 onRecAct = { r, a -> homeVm.recAct(r, a) },
                                 onRecHide = { r, n -> homeVm.recHide(r, n) },
-                                onKeepTask = { homeVm.keepTask(it) },
-                                onNotTask = { homeVm.notATask(it) },
-                                onLabel = { h, o, c -> homeVm.label(h, o, c) },
+                                onTick = { r -> homeVm.completeTask(r.taskId ?: r.id) },
+                                // "+ Add task": the same reader as Tell Skye ("print notes by Fri" gets its day).
+                                onAdd = { text -> capture.onTextChange(text); capture.commit(context) },
+                                onNotGoing = { homeVm.notGoing(it) },
                             )
                         else ->
                             SkyeMoney(
