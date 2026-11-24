@@ -39,6 +39,14 @@ class MoneyPlanTest {
         assertEquals(0, MoneyPlan.left(MoneyPlan(Period.WEEK, 1200), 1500))
     }
 
+    /** "1200 till Saturday": on Tue 24 Nov the period is Sun 22 – Sat 28, five days left with today. */
+    @Test fun aWeekCanEndOnSaturday() {
+        val plan = MoneyPlan(Period.WEEK, 1200, endsOn = java.time.DayOfWeek.SATURDAY)
+        val tue = LocalDate.of(2026, 11, 24)
+        assertEquals(LocalDate.of(2026, 11, 22)..LocalDate.of(2026, 11, 28), MoneyPlan.window(plan, tue))
+        assertEquals(5, MoneyPlan.daysLeft(plan, tue))
+    }
+
     @Test fun safeMidPeriod() = assertEquals(280, MoneyPlan.safeToday(MoneyPlan(Period.WEEK, 2600), 1760, 3))
 
     @Test fun setAsideIsNotSpendable() = assertEquals(196, MoneyPlan.safeToday(MoneyPlan(Period.WEEK, 2600, setAside = 250), 1760, 3))

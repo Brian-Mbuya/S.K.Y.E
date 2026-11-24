@@ -23,6 +23,11 @@ data class MoneyPlan(
     val dailyCap: Int? = null,
     /** He saved the plan at least once (MoneySetup's START TRACKING). */
     val chosen: Boolean = false,
+    /**
+     * The day a weekly budget lasts until (Brian, 2026-11-24: "budget was 1200 till Saturday"): the period runs from the
+     * day after it to it. Null: Monday to Sunday, his week.
+     */
+    val endsOn: DayOfWeek? = null,
 ) {
     enum class Period(val label: String, val unit: String, val days: Int) {
         DAY("Daily", "day", 1),
@@ -61,6 +66,17 @@ data class MoneyPlan(
          * The period [today] falls in: a day; a week from Monday (his week, Brian 2026-11-24: "my week starts on monday"); two weeks
          * from a Monday counted from 5 Jan 2026; a calendar month.
          */
+        fun window(plan: MoneyPlan, today: LocalDate): ClosedRange<LocalDate> {
+            val ends = plan.endsOn
+            if (ends != null && (plan.period == Period.WEEK || plan.period == Period.VARIES)) {
+                val end = today.with(TemporalAdjusters.nextOrSame(ends))
+                return end.minusDays(6)..end
+            }
+            return window(plan.period, today)
+        }
+
+        fun daysLeft(plan: MoneyPlan, today: LocalDate): Int = (ChronoUnit.DAYS.between(today, window(plan, today).endInclusive) + 1).toInt().coerceAtLeast(1)
+
         fun window(period: Period, today: LocalDate): ClosedRange<LocalDate> =
             when (period) {
                 Period.DAY -> today..today
@@ -97,13 +113,13 @@ data class MoneyPlan(
         fun load(context: Context): MoneyPlan {
             val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val period = runCatching { Period.valueOf(p.getString("period", Period.WEEK.name)!!) }.getOrDefault(Period.WEEK)
-            return MoneyPlan(period, p.getInt("budget", defaultBudget(period)), p.getInt("daily", -1).takeIf { it > 0 }, p.getInt("aside", 0), p.getInt("cap", -1).takeIf { it > 0 }, p.getBoolean("chosen", false))
+            return MoneyPlan(period, p.getInt("budget", defaultBudget(period)), p.getInt("daily", -1).takeIf { it > 0 }, p.getInt("aside", 0), p.getInt("cap", -1).takeIf { it > 0 }, p.getBoolean("chosen", false), p.getInt("ends", 0).takeIf { it in 1..7 }?.let { DayOfWeek.of(it) })
         }
 
         fun save(context: Context, plan: MoneyPlan) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString("period", plan.period.name).putInt("budget", plan.budget).putInt("daily", plan.dailyOverride ?: -1)
-                .putInt("aside", plan.setAside).putInt("cap", plan.dailyCap ?: -1).putBoolean("chosen", plan.chosen).apply()
+                .putInt("aside", plan.setAside).putInt("cap", plan.dailyCap ?: -1).putBoolean("chosen", plan.chosen).putInt("ends", plan.endsOn?.value ?: 0).apply()
         }
     }
 }

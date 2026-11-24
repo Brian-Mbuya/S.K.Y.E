@@ -66,6 +66,17 @@ fun SkyeMoneySetup(insets: PageInsets, onClose: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MoneyPlan.quickPicks(plan.period).forEach { q -> Chip(MoneyView.fmt(q), plan.budget == q, Modifier.weight(1f)) { plan = plan.copy(budget = q, dailyOverride = null) } }
         }
+        if (plan.period == MoneyPlan.Period.WEEK || plan.period == MoneyPlan.Period.VARIES) {
+            // The day this week's money lasts until (his "till Saturday"); none chosen is Monday to Sunday.
+            Kicker("LASTS UNTIL")
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                java.time.DayOfWeek.entries.forEach { d ->
+                    Chip(d.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.ENGLISH), (plan.endsOn ?: java.time.DayOfWeek.SUNDAY) == d, Modifier.weight(1f).semantics { contentDescription = "Lasts until " + d.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH) }) {
+                        plan = plan.copy(endsOn = d.takeIf { it != java.time.DayOfWeek.SUNDAY })
+                    }
+                }
+            }
+        }
         Kicker("3 · DAILY TARGET")
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(

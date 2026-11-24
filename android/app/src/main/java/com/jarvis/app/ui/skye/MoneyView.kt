@@ -66,10 +66,10 @@ data class MoneyView(
             val oneOff = budgets.dailyKes * Money.ONE_OFF_MULTIPLE
             val counted = rows.filter { it.code !in reversed && Money.isSpend(it, rows) }
             // His plan's period (v3 T3): what it has spent, what is left, and today's safe amount, all from MoneyPlan's sums.
-            val window = com.jarvis.app.sensors.MoneyPlan.window(plan.period, today)
+            val window = com.jarvis.app.sensors.MoneyPlan.window(plan, today)
             val inPeriod = counted.filter { val d = dateOf(it); !d.isBefore(window.start) && !d.isAfter(today) }
             val periodSpent = inPeriod.sumOf { it.amountKes }.toInt()
-            val daysLeft = com.jarvis.app.sensors.MoneyPlan.daysLeft(plan.period, today)
+            val daysLeft = com.jarvis.app.sensors.MoneyPlan.daysLeft(plan, today)
             val periodDays = (java.time.temporal.ChronoUnit.DAYS.between(window.start, window.endInclusive) + 1).toInt()
             val periodDay = (java.time.temporal.ChronoUnit.DAYS.between(window.start, today) + 1).toInt()
             // The last seven days, oldest first (M4).
