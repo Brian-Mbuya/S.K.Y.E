@@ -225,6 +225,9 @@ object ClassChanges {
                 // The class rep's bare line — "Cosc 451 tomorrow 7am", "Cosc 428 8am" — is the class at that time
                 // (2026-10-08, missed eight times in a week): a move off the timetable's time, an extra on a day it has none.
                 time != null && unitIn(low, units) != null && bare(low) -> ScheduleChange.Kind.MOVED
+                // The rep's line with more after it: "COSC 428 Kesho 8am. Get ready to present your group project"
+                // (2026-11-24, missed: the second sentence made it not bare). The first sentence is the announcement.
+                time != null && unitIn(low, units) != null && bare(low.split(Regex("""[.!?\n]""")).first().trim()) -> ScheduleChange.Kind.MOVED
                 // "Cosc 451 tomorrow we use this link from 7:30" (2026-11-13): the unit, a time, and the link to join by.
                 time != null && unitIn(low, units) != null && LINK_CUE.containsMatchIn(low) -> ScheduleChange.Kind.MOVED
                 // "We might have cosc 434 physically at 4pm, stay tuned" (2026-11-24, never read): the class at that time

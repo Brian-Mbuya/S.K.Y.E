@@ -131,7 +131,10 @@ object MessageIntel {
                 ScheduleChange.Kind.EVENT -> Kind.EXTRA
             }
             val action = if (c.kind == ScheduleChange.Kind.ASSESSMENT) Action.ASSESSMENT else Action.SCHEDULE_CHANGE
-            out += Notice(kind, action, c.unit, c.headline.removeSuffix("?"), c.excerpt, c.time?.let { LocalDateTime.of(c.date, it) }, c.venue, source.take(60), c.confidence)
+            // A CAT with a date and no hour is that day (2026-11-24: "Cosc 464 cat 2nd dec" became "CAT/test Wednesday ·
+            // no due date yet", its date dropped because only a time made an `at`, and the plan read it as tomorrow).
+            val cAt = c.time?.let { LocalDateTime.of(c.date, it) } ?: if (c.kind == ScheduleChange.Kind.ASSESSMENT) LocalDateTime.of(c.date, LocalTime.of(8, 0)) else null
+            out += Notice(kind, action, c.unit, c.headline.removeSuffix("?"), c.excerpt, cAt, c.venue, source.take(60), c.confidence)
         }
 
         // 1b) Every class in a span ("no classes this week"): one card per class, as a listing's are (2026-10-27).

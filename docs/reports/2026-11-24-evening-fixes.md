@@ -49,3 +49,18 @@ the offers engine finding a free stretch.
     nowhere. Now its weekday words give its day (`CourseworkBook.inferredDay`, "…Wednesday" → the next Wednesday) and a
     CAT is a two-hour "Revise <unit> for the CAT" block (an assignment stays one hour of work). Known risk: a CAT never
     ticked off would be read as next week's too; tick it off when it's done.
+
+## 22:50–23:20 (builds 732–733): two class-chat lines missed
+11. **"COSC 428 Kesho 8am. Get ready to present your group project"** (21:59) became only a task: the rep's bare line
+    rule failed because of the second sentence. `ClassChanges.detect` now also reads the first sentence alone.
+    Test `ClassChangesTest#the rep's line with more after it is still the class at that time`.
+12. **"Cosc 464 cat 2nd dec"** (17:30) became "COSC 464 CAT/test Wednesday · no due date yet": the reader had the date,
+    but `MessageIntel` only made an `at` from a time, so the date was dropped and build 730's weekday guess read it as
+    tomorrow. A CAT with a date and no hour is now that day at 08:00. Test `ClassChangesTest#a CAT with a date keeps its date`.
+13. `ClassChangeIntake.catchUp`: once per build, the last day's group lines are read again (each on its own day); what
+    is on record is not proposed twice. On his phone it added #85 ASSESSMENT COSC 464 2026-12-02 and #86 MOVED COSC 428
+    2026-11-25 08:00, both applied (class group, trusted).
+14. `MovedClassRings.reconcile`: class rings come from the Dell's timetable and never hear of a change read on the
+    phone, so an accepted move or extra class today/tomorrow now gets a phone ring an hour before its new start, and the
+    Dell's ring for that unit that day at another time comes down. On his phone: "COSC 428 at 08:00" rings Wed 07:00;
+    "COSC 428 at 10:00" (Wed 09:00) is gone.
