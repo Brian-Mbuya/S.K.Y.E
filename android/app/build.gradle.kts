@@ -88,6 +88,8 @@ android {
     sourceSets.getByName("test").java.srcDir("src/sharedTest/java")
     sourceSets.getByName("androidTest").java.srcDir("src/sharedTest/java")
     sourceSets.getByName("androidTest").assets.srcDir("$rootDir/../shared/evals/messages")
+    // The prototype's item list (v3 A3): the parity test reads the kit's own prototype_items.json, never a copy.
+    sourceSets.getByName("test").resources.srcDir("$rootDir/../docs/design/prototype-v3")
 }
 
 kotlin {

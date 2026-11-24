@@ -1,0 +1,28 @@
+Welcome: 8/35 literal items on screen
+  missing Welcome-03 Back
+  missing Welcome-16 What should Skye help with?
+  missing Welcome-17 Start small. Turn the rest on any time in Settings.
+  missing Welcome-21 Pick at least one to continue.
+  missing Welcome-23 Your data stays on this phone
+  missing Welcome-25 Messages are read here and never uploaded.
+  missing Welcome-27 No ads. Your data is never sold.
+  missing Welcome-29 Turn anything off, or delete it all, in Settings.
+  missing Welcome-30 SKYE WILL ASK FOR
+  missing Welcome-34 How should Skye show up?
+  missing Welcome-37 LOOK
+  missing Welcome-43 START USING SKYE
+  missing Welcome-45 Not now
+  missing Welcome-46 ALLOW AND CONTINUE
+  missing Welcome-47 GET STARTED
+  missing Welcome-48 Health Connect
+  missing Welcome-49 Just a widget
+  missing Welcome-50 Keep your home screen. Add Skye as one widget.
+  missing Welcome-51 Match phone
+  missing Welcome-52 Money notifications
+  missing Welcome-53 Reads M-Pesa notifications on this phone. Shows what is safe to spend.
+  missing Welcome-54 Reads your calendar. Warns about clashes and deadlines.
+  missing Welcome-55 Replaces your home screen. Everything Skye knows meets on Home.
+  missing Welcome-56 Skye home screen (recommended)
+  missing Welcome-57 Steps and sleep from your phone or any watch.
+  missing Welcome-58 Tasks & classes
+  missing Welcome-59 Usage access

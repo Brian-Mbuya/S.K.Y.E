@@ -87,7 +87,7 @@ fun homeRing(state: HomeUiState, money: MoneyView?): HomeRing {
     val bodyView =
         RingView(
             "YOUR BODY",
-            b.slept.ifBlank { b.steps?.let { MoneyView.fmt(it) } ?: "—" },
+            sleptSaid(b.slept).ifBlank { b.steps?.let { MoneyView.fmt(it) } ?: "—" },
             listOfNotNull(if (b.slept.isNotBlank()) "slept" else null, b.steps?.let { "${MoneyView.fmt(it)} steps so far" }).joinToString(" · ").ifBlank { "nothing read yet" },
             2,
         )
@@ -97,7 +97,7 @@ fun homeRing(state: HomeUiState, money: MoneyView?): HomeRing {
         body = body.coerceIn(0f, 1f),
         tasksLabel = if (total == 0) "clear" else "$done of $total",
         moneyLabel = money?.safeToday?.let { "KSh ${MoneyView.fmt(it)}" } ?: "—",
-        bodyLabel = b.slept.ifBlank { b.steps?.let { MoneyView.fmt(it) } ?: "—" },
+        bodyLabel = sleptSaid(b.slept).ifBlank { b.steps?.let { MoneyView.fmt(it) } ?: "—" },
         views = listOf(day, moneyView, bodyView),
     )
 }
@@ -189,7 +189,7 @@ fun SkyeHome(
         // one thing that needs him
         val top = entries.firstOrNull()
         if (top != null) NeedsCard(top, index = 1, of = entries.size, onHide = { onHide(top) })
-        else if (learningDay == null) UpNext(state, money, onTasks, onBody, onMoney)
+        else if (learningDay == null) UpNext(state, money, now, onTasks, onBody, onMoney)
         Spacer(Modifier.weight(1f))
         TellBar(onTell)
         Dock(dock)
@@ -392,10 +392,9 @@ private fun StatusChips(state: HomeUiState, onSettings: () -> Unit) {
 
 /** When nothing needs him (v3 H5): the next class, the gym with its progress, and when money comes in next. */
 @Composable
-private fun UpNext(state: HomeUiState, money: MoneyView?, onTasks: () -> Unit, onBody: () -> Unit, onMoney: () -> Unit) {
+private fun UpNext(state: HomeUiState, money: MoneyView?, now: ZonedDateTime, onTasks: () -> Unit, onBody: () -> Unit, onMoney: () -> Unit) {
     val t = T
     val clock = DateTimeFormatter.ofPattern("HH:mm")
-    val now = ZonedDateTime.now()
     val cls = state.today.firstOrNull { it.classId != null && it.at?.isAfter(now) == true }
     val gym = state.today.firstOrNull { it.exercises.isNotEmpty() }
     val rows =
@@ -417,3 +416,6 @@ private fun UpNext(state: HomeUiState, money: MoneyView?, onTasks: () -> Unit, o
         }
     }
 }
+
+/** "7h11" → "7h 11m", as the boards say a night. */
+internal fun sleptSaid(s: String): String = minutesOf(s)?.let { "${it / 60}h ${it % 60}m" } ?: s

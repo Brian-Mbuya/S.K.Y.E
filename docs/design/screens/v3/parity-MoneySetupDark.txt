@@ -1,0 +1,2 @@
+MoneySetup: 13/14 literal items on screen
+  missing MoneySetup-25 HOW MUCH PER WEEK, ROUGHLY?

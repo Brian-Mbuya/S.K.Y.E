@@ -296,6 +296,8 @@ data class HomeUiState(
     val leaveAt: String = "",
     val leaveFor: String = "",
     val leaveWalk: Int? = null,
+    /** The next gym day after today, from his routine: "Thu 16:45" (v3 U1); "" when he has none. */
+    val nextGym: String = "",
     /** TASKS' progress strip: today's ring, the week's dots, his level ([com.jarvis.app.brain.TaskProgress], 2026-11-15). */
     val progress: com.jarvis.app.brain.TaskProgress.Ui? = null,
 )
@@ -874,6 +876,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 leaveAt = runCatching { leaveSoon(ctx)?.format(DateTimeFormatter.ofPattern("HH:mm")) }.getOrNull().orEmpty(),
                 leaveFor = runCatching { if (leaveSoon(ctx) != null) listOfNotNull(ctx.nextClass?.code, ctx.nextClass?.venue).joinToString(" ") else "" }.getOrDefault(""),
                 leaveWalk = runCatching { if (leaveSoon(ctx) != null) ctx.nextClass?.travel?.minutes else null }.getOrNull(),
+                nextGym = runCatching { (1..7L).map { now.toLocalDate().plusDays(it) }.firstOrNull { it.dayOfWeek in ctx.routine.gymDays }?.let { d -> d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) + (ctx.routine.gymStart?.let { s -> " " + s.format(DateTimeFormatter.ofPattern("HH:mm")) } ?: "") } }.getOrNull().orEmpty(),
                 watch =
                     WatchTile(
                         chosen = container.watch.configured(),

@@ -93,21 +93,31 @@ fun SkyeBody(
                 }
                 Row(Modifier.fillMaxWidth()) {
                     val sleepMin = minutesOf(b.slept)
-                    Gauge("SLEEP", b.slept.ifBlank { "—" }.replace("h", "h "), "of 8h", sleepMin?.let { it / 480f } ?: 0f, t.sleep, Modifier.weight(1f))
-                    Gauge("MOVE", b.steps?.let { MoneyView.fmt(it) } ?: "—", "of ${MoneyView.fmt(b.stepsGoal)} steps", (b.steps ?: 0).toFloat() / b.stepsGoal.coerceAtLeast(1), t.steps, Modifier.weight(1f))
-                    if (gym != null) {
-                        val done = gym.exercises.count { it.done }
-                        Gauge("TRAIN", "$done / ${gym.exercises.size}", "exercises", done.toFloat() / gym.exercises.size, t.skye, Modifier.weight(1f))
-                    } else {
-                        val hr = b.heartRate ?: b.sitting
-                        Gauge("HEART", hr?.toString() ?: "—", if (b.heartRate != null) "bpm · ${b.heartAge}" else "bpm sitting", ((hr ?: 0) / 120f), t.skye, Modifier.weight(1f))
-                    }
+                    Gauge("SLEEP", b.slept.ifBlank { "—" }.replace("h", "h "), "goal 8h", sleepMin?.let { it / 480f } ?: 0f, t.sleep, Modifier.weight(1f))
+                    Gauge("MOVE", b.steps?.let { MoneyView.fmt(it) } ?: "—", "goal ${MoneyView.fmt(b.stepsGoal)}", (b.steps ?: 0).toFloat() / b.stepsGoal.coerceAtLeast(1), t.steps, Modifier.weight(1f))
+                    // TRAIN is always the third ring (v3 B2); heart rate is said as text above, not a gauge.
+                    val done = gym?.exercises?.count { it.done } ?: 0
+                    val total = gym?.exercises?.size ?: 0
+                    Gauge("TRAIN", if (total > 0) "$done / $total" else "—", if (total > 0) "today" else "rest day", if (total > 0) done.toFloat() / total else 0f, t.skye, Modifier.weight(1f))
                 }
             }
         }
         if (!gymOpen) {
             LastNight(state)
             Week(state)
+        }
+        // The gym card is always there (v3 B5): a day with no session says when the next one is (U1).
+        if (gym == null && !gymOpen) {
+            val next = (state.tomorrow + state.ahead).firstOrNull { it.title.contains("gym", ignoreCase = true) && it.at != null }
+            Panel {
+                Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.size(8.dp).background(t.off))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("No gym today", style = words(16f, t.text, FontWeight.SemiBold))
+                        Text(next?.at?.let { "Next · " + it.format(java.time.format.DateTimeFormatter.ofPattern("EEE HH:mm", Locale.ENGLISH)) + " · " + next.title } ?: state.nextGym.takeIf { it.isNotBlank() }?.let { "Next · $it" } ?: "No gym days set. Tell Skye your gym days.", style = words(13f, t.sub), maxLines = 2)
+                    }
+                }
+            }
         }
         if (gym != null) {
             Panel {
@@ -167,13 +177,10 @@ fun SkyeBody(
 private fun subhead(state: HomeUiState, on: Boolean): String {
     if (!on) return "NOT CONNECTED"
     val b = state.body
-    val src = when {
-        b.watchLinked -> "WATCH LINKED" + (b.watchBattery?.let { " · $it%" } ?: "")
-        b.sleepSource == "watch" -> "WATCH"
-        else -> "HEALTH CONNECT · PHONE"
-    }
-    val synced = b.watchSyncedMinutes?.let { if (it < 1) " · NOW" else if (it < 60) " · ${it}M AGO" else " · ${it / 60}H AGO" }.orEmpty()
-    return src + synced
+    // v3 B1: "WATCH LINKED · SYNCED 3M AGO", or "NO WATCH · PHONE ONLY" (U2).
+    if (!b.watchLinked) return "NO WATCH · PHONE ONLY"
+    val synced = b.watchSyncedMinutes?.let { if (it < 1) " · SYNCED NOW" else if (it < 60) " · SYNCED ${it}M AGO" else " · SYNCED ${it / 60}H AGO" }.orEmpty()
+    return "WATCH LINKED$synced"
 }
 
 private fun verdict(state: HomeUiState): String {
