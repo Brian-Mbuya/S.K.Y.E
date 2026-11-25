@@ -66,3 +66,17 @@ Why it feels worse, in order of harm:
   Dell's oldest 100 lessons are all "silver" (confidence < 0.6, checked: 0 of 100 ≥ 0.6), the phone sets silver aside,
   and `LessonBook.add` returned before moving its bookmark when nothing was kept — so every fetch got the same 100 and
   kept 0. The bookmark now moves past everything fetched (build 742), with a log line "fetched N, kept M".
+
+## 15:20–16:00: "they don't seem like one system … too wordy … free at night … add task is just a name" (build 744)
+- One count: Home's TASKS callout is the Tasks header's count ("N left"), from `TasksBoard.left`.
+- One money number on Home: the ring's "KSh 67" (today); the UP NEXT money row is gone (it said "840 left · ~280/day").
+- The class's room on Tasks too ("COSC 464 · LAB 5"); the leave line reads "for COSC 464 · LAB 5".
+- Two things at once: anything in SCHEDULE over a class is marked "· clashes with COSC 464" in red; a tap opens its
+  sheet (move / delete) or Move / Not going.
+- Undated to-dos are in Today's TO DO; dated ones not today are in Week until their day; ANYTIME keeps place errands.
+- "+ Add task": a title, a day (Today, Tomorrow, the next five days), a time of day (morning/afternoon/evening), notes;
+  `HomeViewModel.addTask` queues the task with its due and notes.
+- Sleep back in the day: wind-down and sleep rows in SCHEDULE; Home's ring says "Bed 00:30 · wind down from 22:30" from
+  wind-down to 05:00, and the "Free till …" line never runs past wind-down.
+- Body's "SKYE · TONIGHT" advice is back (the coach's line, with its alarm).
+- Shorter plan card on Tasks: "SKYE", the title, one reason.

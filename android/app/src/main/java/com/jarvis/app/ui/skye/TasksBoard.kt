@@ -83,7 +83,16 @@ object TasksBoard {
      */
     fun planned(r: DayRow): Boolean {
         val key = r.id.takeIf { it.startsWith("ROUTINE:") }?.removePrefix("ROUTINE:")?.substringBeforeLast(':') ?: return false
-        return key.startsWith("pick:") || key == "gym" || key == "revision" || key.startsWith("revision")
+        // Wind-down and sleep too (2026-11-25, Brian: "why does it say I'm free at night … when am I supposed to sleep").
+        return key.startsWith("pick:") || key == "gym" || key == "revision" || key.startsWith("revision") || key == "wind_down" || key == "sleep"
+    }
+
+    /** The class [r] overlaps, when [r] is not itself a class: two things at once. */
+    fun overlapsClass(r: DayRow, schedule: List<DayRow>): String? {
+        val a = r.at ?: return null
+        if (r.classId != null) return null
+        val end = r.end ?: a.plusMinutes(60)
+        return schedule.firstOrNull { c -> c.classId != null && c.at != null && a.isBefore(c.end ?: c.at.plusMinutes(60)) && c.at.isBefore(end) }?.title
     }
 
     /** "in 33 min", "in 2 h", "now". */
@@ -111,16 +120,20 @@ object TasksBoard {
     }
 
     /** TO DO: only what is due today; "BY 13:00" (red within 3 hours, or past), else "TODAY". */
+    /**
+     * TO DO: what is due today, then what has no date and no place (Brian, 2026-11-25: "to-dos with no date put them in
+     * today, those that have dates and aren't today put them in week till it's their day").
+     */
     fun todo(state: HomeUiState, now: ZonedDateTime): List<Todo> =
         allTodos(state).filter { it.at?.toLocalDate() == now.toLocalDate() }.sortedBy { it.at }.map { r ->
             val at = r.at!!
             val timed = at.toLocalTime() != java.time.LocalTime.MIDNIGHT
             todo(r, if (timed) "BY " + at.format(clock) else "TODAY", timed && Duration.between(now, at).toMinutes() <= 180)
-        }
+        } + allTodos(state).filter { it.at == null && it.where.isBlank() }.map { r -> todo(r, "", false) }
 
-    /** ANYTIME: no date ("NO DATE") or a place ("AT NAIVAS"); a place wins over no date. */
+    /** ANYTIME (Week): errands tied to a place ("AT NAIVAS"); undated ones are in Today. */
     fun anytime(state: HomeUiState): List<Todo> =
-        allTodos(state).filter { it.at == null }.map { r -> todo(r, r.where.takeIf { it.isNotBlank() }?.let { "AT " + it.trim().replace(Regex("""^at\s+""", RegexOption.IGNORE_CASE), "").uppercase(Locale.ROOT) } ?: "NO DATE", false) }
+        allTodos(state).filter { it.at == null && it.where.isNotBlank() }.map { r -> todo(r, r.where.takeIf { it.isNotBlank() }?.let { "AT " + it.trim().replace(Regex("""^at\s+""", RegexOption.IGNORE_CASE), "").uppercase(Locale.ROOT) } ?: "NO DATE", false) }
 
     /** The header's count: today's to-dos still open. */
     fun left(state: HomeUiState, now: ZonedDateTime): Int = todo(state, now).size

@@ -65,7 +65,7 @@ data class MoneyView(
         fun todayLine(m: MoneyView): String {
             val share = todayShare(m) ?: return "—"
             val rest = share - m.todaySpent
-            return if (rest >= 0) "KSh ${fmt(rest)} left today" else "KSh ${fmt(-rest)} over today"
+            return if (rest >= 0) "KSh ${fmt(rest)}" else "−KSh ${fmt(-rest)}"
         }
 
         private val CLOCK = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)

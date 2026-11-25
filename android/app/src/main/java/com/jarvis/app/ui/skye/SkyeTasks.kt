@@ -80,6 +80,7 @@ fun SkyeTasks(
     onTake: (DayRow) -> Unit = {},
     onSkip: (DayRow) -> Unit = {},
     onUndoTake: (DayRow) -> Unit = {},
+    onAddDetailed: ((String, java.time.LocalDate?, java.time.LocalTime?, String) -> Unit)? = null,
 ) {
     val t = T
     var view by rememberSaveable { mutableIntStateOf(0) }
@@ -105,7 +106,7 @@ fun SkyeTasks(
             Segmented(listOf("Today", "Week"), view, { view = it }, Modifier.width(140.dp))
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            if (view == 0) Today(state, now, todos, ticked, tick, onRow, onBody, onNoted, notedClash, onAdd, onNotGoing, onGoing, onTell)
+            if (view == 0) Today(state, now, todos, ticked, tick, onRow, onBody, onNoted, notedClash, onAdd, onNotGoing, onGoing, onTell, onAddDetailed)
             else Week(state, now, ticked, tick)
         }
         // One Skye card on Today (G7): the TASKS plan when there is one, else the next free stretch Skye has filled.
@@ -136,6 +137,7 @@ private fun Today(
     onNotGoing: (DayRow) -> Unit,
     onGoing: (DayRow) -> Unit,
     onTell: (String) -> Unit,
+    onAddDetailed: ((String, java.time.LocalDate?, java.time.LocalTime?, String) -> Unit)? = null,
 ) {
     val t = T
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -154,7 +156,11 @@ private fun Today(
                 ClashRow(clash, clashEntry)
                 clashShown = true
             }
-            ScheduleRow(r, r === next, now, open = opened == r.id, onTap = {
+            // Two things at once (2026-11-25: "gym" at 16:00 beside COSC 464 at 16:00): the one that is not the class says so
+            // in red, and a tap opens Move / Not going under it.
+            val over = TasksBoard.overlapsClass(r, sched)
+            ScheduleRow(r, r === next, now, open = opened == r.id, clashWith = over, onTap = {
+                if (over != null && r.editKind() == null) { opened = if (opened == r.id) null else r.id; return@ScheduleRow }
                 when {
                     r.exercises.isNotEmpty() -> onBody()
                     r.editKind() != null -> onRow(r)
@@ -168,13 +174,13 @@ private fun Today(
         Label("TO DO", top = true)
         if (todos.isEmpty()) Text("Nothing due today.", style = words(15f, t.sub), modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp))
         todos.sortedBy { it.key in ticked }.forEach { td -> TodoRow(td, td.key in ticked) { onTick(td.key, td.row) } }
-        AddTask(onAdd)
+        AddTask(onAdd, onAddDetailed)
         PlanSection(state, now)
     }
 }
 
 @Composable
-private fun ScheduleRow(r: DayRow, isNext: Boolean, now: ZonedDateTime, open: Boolean, onTap: () -> Unit, onNotGoing: () -> Unit, onGoing: () -> Unit, onChange: () -> Unit) {
+private fun ScheduleRow(r: DayRow, isNext: Boolean, now: ZonedDateTime, open: Boolean, clashWith: String? = null, onTap: () -> Unit, onNotGoing: () -> Unit, onGoing: () -> Unit, onChange: () -> Unit) {
     val t = T
     val gym = r.exercises.isNotEmpty()
     val nowBg = if (t.dark) t.accent.copy(alpha = 0.08f) else t.panel
@@ -184,12 +190,14 @@ private fun ScheduleRow(r: DayRow, isNext: Boolean, now: ZonedDateTime, open: Bo
         else base.rule(t.line)
     Column(shaped.clickable(role = Role.Button, onClick = onTap).padding(horizontal = 10.dp)) {
         Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(r.time, style = mono(13f, if (isNext) t.text else t.sub), modifier = Modifier.width(44.dp), maxLines = 1)
-            val place = r.where.ifBlank { if (r.classId != null) "" else shortMeta(r.meta, "") }
+            Text(r.time, style = mono(13f, if (clashWith != null) t.warn else if (isNext) t.text else t.sub), modifier = Modifier.width(44.dp), maxLines = 1)
+            // A class's room too (2026-11-25: Home said "COSC 464 · LAB 5", Tasks only "COSC 464").
+            val place = r.where.ifBlank { shortMeta(r.meta, "") }
             Text(
                 buildAnnotatedString {
                     withStyle(SpanStyle(fontWeight = if (isNext) FontWeight.SemiBold else FontWeight.Normal)) { append(r.title) }
-                    if (place.isNotBlank() && !gym) withStyle(SpanStyle(color = t.sub, fontWeight = FontWeight.Normal)) { append(" · $place") }
+                    if (place.isNotBlank() && !gym && clashWith == null) withStyle(SpanStyle(color = t.sub, fontWeight = FontWeight.Normal)) { append(" · $place") }
+                    if (clashWith != null) withStyle(SpanStyle(color = t.warn, fontWeight = FontWeight.Normal)) { append(" · clashes with $clashWith") }
                 },
                 style = words(15f, t.text),
                 maxLines = 2,
@@ -268,38 +276,63 @@ private fun TodoRow(td: TasksBoard.Todo, done: Boolean, onTick: () -> Unit) {
 
 /** "+ Add task": a field in place; the line goes through the same reader as Tell Skye ("print notes by Fri"). */
 @Composable
-private fun AddTask(onAdd: (String) -> Unit) {
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+private fun AddTask(onAdd: (String) -> Unit, onAddDetailed: ((String, java.time.LocalDate?, java.time.LocalTime?, String) -> Unit)? = null) {
     val t = T
     var adding by rememberSaveable { mutableStateOf(false) }
     var text by rememberSaveable { mutableStateOf("") }
+    var notes by rememberSaveable { mutableStateOf("") }
+    // Details (2026-11-25, Brian: "add task is just adding a name, where do I add stuff about the task"): a day, a time
+    // of day, notes. No day keeps it on Today with no date; a later day puts it in Week until then.
+    var dayPick by rememberSaveable { mutableIntStateOf(-1) }
+    var timePick by rememberSaveable { mutableIntStateOf(-1) }
     val focus = remember { FocusRequester() }
+    val today = java.time.LocalDate.now()
+    val days = listOf("Today" to today, "Tomorrow" to today.plusDays(1)) + (2L..6L).map { today.plusDays(it).let { d -> d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH) to d } }
+    val times = listOf("Morning" to java.time.LocalTime.of(9, 0), "Afternoon" to java.time.LocalTime.of(14, 0), "Evening" to java.time.LocalTime.of(19, 0))
+    fun done() {
+        if (text.isNotBlank()) {
+            val d = days.getOrNull(dayPick)?.second
+            val tm = times.getOrNull(timePick)?.second
+            if (onAddDetailed != null) onAddDetailed(text.trim(), d ?: tm?.let { today }, tm, notes.trim()) else onAdd(text.trim())
+        }
+        text = ""; notes = ""; dayPick = -1; timePick = -1; adding = false
+    }
     if (!adding) {
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button) { adding = true }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("+", style = words(20f, t.accentText), modifier = Modifier.width(40.dp), textAlign = TextAlign.Center)
             Text("Add task", style = words(15f, t.accentText))
         }
-    } else {
+        return
+    }
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).drawBehind { drawLine(t.accent, Offset(0f, size.height - 0.5f), Offset(size.width, size.height - 0.5f), 1f) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("+", style = words(20f, t.accentText), modifier = Modifier.width(40.dp), textAlign = TextAlign.Center)
             Box(Modifier.weight(1f)) {
-                if (text.isEmpty()) Text("New task, e.g. print notes by Fri", style = words(15f, t.sub))
+                if (text.isEmpty()) Text("New task", style = words(15f, t.sub))
                 BasicTextField(
-                    text, { text = it },
-                    textStyle = words(15f, t.text),
-                    cursorBrush = SolidColor(t.accent),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = {
-                        if (text.isNotBlank()) onAdd(text.trim())
-                        text = ""
-                        adding = false
-                    }),
+                    text, { text = it }, textStyle = words(15f, t.text), cursorBrush = SolidColor(t.accent), singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { done() }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "New task" },
                 )
             }
         }
-        androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            days.forEachIndexed { i, (label, _) -> ChoiceButton(label, { dayPick = if (dayPick == i) -1 else i }, selected = dayPick == i, compact = true) }
+        }
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            times.forEachIndexed { i, (label, _) -> ChoiceButton(label, { timePick = if (timePick == i) -1 else i }, selected = timePick == i, compact = true) }
+        }
+        Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).drawBehind { drawLine(t.line, Offset(0f, size.height - 0.5f), Offset(size.width, size.height - 0.5f), 1f) }.padding(start = 50.dp), contentAlignment = Alignment.CenterStart) {
+            if (notes.isEmpty()) Text("Notes", style = words(14f, t.sub))
+            BasicTextField(notes, { notes = it }, textStyle = words(14f, t.text), cursorBrush = SolidColor(t.accent), modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Notes" })
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SkyeButton("ADD", { done() }, height = 40.dp)
+            QuietButton("Cancel", { text = ""; notes = ""; dayPick = -1; timePick = -1; adding = false })
+        }
     }
+    androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
 /** WEEK (v3 K2): eight days folded, a tap opens one and a second tap closes it; then ANYTIME. */
@@ -349,8 +382,10 @@ private fun PlanCard(state: HomeUiState, onAct: (Recommendation, InterventionAct
     val rec = state.recs?.tabs?.get(RecScope.TASKS)?.firstOrNull() ?: return
     TipPanel(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 14.dp, top = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Kicker("SKYE · " + rec.title.uppercase(Locale.ROOT), t.skyeText)
-            Text(rec.why, style = words(15f, t.text, lineHeight = 1.4f), maxLines = 2)
+            // The title as the line, a short kicker, the reason under it once (2026-11-25: "stop making it so wordy").
+            Kicker("SKYE", t.skyeText)
+            Text(rec.title, style = words(15f, t.text, FontWeight.SemiBold), maxLines = 2)
+            rec.why.substringBefore(" · ").takeIf { it.isNotBlank() }?.let { Text(it, style = words(13f, t.sub), maxLines = 1) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 rec.actions.lastOrNull { it != InterventionAction.DISMISS && it.name != "IGNORE" }?.let { a -> SkyeButton(a.label.uppercase(Locale.ROOT), { onAct(rec, a) }, height = 42.dp) }
                 QuietButton("Not now", { onHide(rec, false) })

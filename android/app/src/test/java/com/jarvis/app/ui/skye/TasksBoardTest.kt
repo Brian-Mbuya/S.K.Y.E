@@ -20,19 +20,21 @@ class TasksBoardTest {
 
     @Test fun todoIsOnlyTodayWithUnitAndDue() {
         val t = TasksBoard.todo(state, now)
-        assertEquals(listOf("Print lab notes", "Send GDG slides").sorted(), t.map { it.title }.sorted())
+        assertEquals(listOf("Group work", "Print lab notes", "Send GDG slides").sorted(), t.map { it.title }.sorted())
         val lab = t.first { it.title == "Print lab notes" }
         assertEquals("COSC 435", lab.unit)
         assertEquals("BY 13:00", lab.due)
         assertTrue(lab.red)
         assertEquals("TODAY", t.first { it.title == "Send GDG slides" }.due)
-        assertEquals(2, TasksBoard.left(state, now))
+        assertEquals(3, TasksBoard.left(state, now))
     }
 
-    @Test fun anytimeIsUndatedOrAPlace() {
+    /** Brian, 2026-11-25: undated to-dos are on Today; Week's ANYTIME keeps errands tied to a place. */
+    @Test fun undatedIsTodayAPlaceIsAnytime() {
+        assertTrue(TasksBoard.todo(state, now).any { it.title == "Group work" })
         val a = TasksBoard.anytime(state).associate { it.title to it.due }
-        assertEquals("NO DATE", a["Group work"])
         assertEquals("AT NAIVAS", a["Buy a charger"])
+        assertTrue("Group work" !in a)
     }
 
     @Test fun weekIsEightDaysTodayFirst() {

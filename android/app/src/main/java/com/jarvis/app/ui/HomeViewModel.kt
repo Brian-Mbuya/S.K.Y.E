@@ -300,6 +300,8 @@ data class HomeUiState(
     val leaveWalk: Int? = null,
     /** The next gym day after today, from his routine: "Thu 16:45" (v3 U1); "" when he has none. */
     val nextGym: String = "",
+    /** Tonight's wind-down, "22:30"; empty when his routine has none. */
+    val windDownAt: String = "",
     /** TASKS' progress strip: today's ring, the week's dots, his level ([com.jarvis.app.brain.TaskProgress], 2026-11-15). */
     val progress: com.jarvis.app.brain.TaskProgress.Ui? = null,
 )
@@ -766,6 +768,23 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /**
+     * A task he wrote on Tasks with its details (2026-11-25): its title, an optional day and time of day, notes. Kept on
+     * the phone at once and sent through the outbox; dated, it is due then (Week until its day), else it sits in Today.
+     */
+    fun addTask(title: String, day: java.time.LocalDate?, time: java.time.LocalTime?, notes: String) {
+        val app = container.appContext
+        _state.value = _state.value.copy(toast = "Added — $title")
+        viewModelScope.launch {
+            val at = day?.atTime(time ?: java.time.LocalTime.MIDNIGHT)?.atZone(java.time.ZoneId.systemDefault())
+            runCatching { container.outbox.queueTask(title, notes.ifBlank { null }, at?.toOffsetDateTime()?.toString()) }
+            if (at != null) com.jarvis.app.brain.CheckIns.setDue(app, title, at.toInstant().toEpochMilli())
+            EventLog.record(container.database, EventType.TASK_CREATED, null, mapOf("title" to title, "from" to "tasks", "due" to at?.toString()))
+            drainOutbox()
+            readAndRender(ZonedDateTime.now())
+        }
+    }
+
     /** Undo of an offer just taken (BODY's gym ADD → UNDO): the pick handed back and its ring taken down. */
     fun undoTake(row: Row) {
         val id = row.id.removePrefix("suggest:")
@@ -891,7 +910,13 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                         ) ?: com.jarvis.app.ai.HeadAsks.next(container.appContext, now)
                     }.getOrNull(),
                 suggestions = ctx.suggestions.map { s -> Row(id = "suggest:${s.id}", time = s.start.format(DateTimeFormatter.ofPattern("HH:mm")), title = s.title, meta = listOfNotNull(s.place?.lowercase()?.replace('_', ' '), s.why).joinToString(" · "), pill = "suggested", fixed = true, at = s.start, tentative = true) },
-                freeLine = runCatching { com.jarvis.app.brain.DayOptimizer.freeLine(com.jarvis.app.ai.Advisor.freeWindows(ctx), now)?.takeIf { ctx.state != com.jarvis.app.brain.RoutineState.SLEEP_WINDOW } }.getOrNull().orEmpty(),
+                // Never "free" past wind-down: the night is for sleep (2026-11-25, "why does it say I'm free at night").
+                freeLine = runCatching {
+                    val windDown = ctx.routineToday.firstOrNull { it.key == "wind_down" }?.start
+                    if (windDown != null && !now.isBefore(windDown)) null
+                    else com.jarvis.app.brain.DayOptimizer.freeLine(com.jarvis.app.ai.Advisor.freeWindows(ctx).map { w -> if (windDown != null && w.end.isAfter(windDown)) w.copy(end = windDown) else w }.filter { it.end.isAfter(it.start) }, now)?.takeIf { ctx.state != com.jarvis.app.brain.RoutineState.SLEEP_WINDOW }
+                }.getOrNull().orEmpty(),
+                windDownAt = ctx.routineToday.firstOrNull { it.key == "wind_down" }?.start?.format(DateTimeFormatter.ofPattern("HH:mm")).orEmpty(),
                 body = body(ctx, weather),
                 todayNote = ctx.classIntervention?.takeIf { it.outcome == "missed" || it.outcome == "skipped" }?.let { "${it.title} — ${it.body.replaceFirstChar { c -> c.lowercase() }}" } ?: "",
                 tomorrow = withStatus(Headlines.tomorrow(commitments, now).map { row(ctx, it) }, statuses),
@@ -916,7 +941,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 thenAt = runCatching { thenOf(ctx, commitments)?.first }.getOrNull().orEmpty(),
                 thenLeave = runCatching { thenOf(ctx, commitments)?.second }.getOrNull().orEmpty(),
                 leaveAt = runCatching { leaveSoon(ctx)?.format(DateTimeFormatter.ofPattern("HH:mm")) }.getOrNull().orEmpty(),
-                leaveFor = runCatching { if (leaveSoon(ctx) != null) listOfNotNull(ctx.nextClass?.code, ctx.nextClass?.venue).joinToString(" ") else "" }.getOrDefault(""),
+                leaveFor = runCatching { if (leaveSoon(ctx) != null) listOfNotNull(ctx.nextClass?.code, ctx.nextClass?.venue).joinToString(" · ") else "" }.getOrDefault(""),
                 leaveWalk = runCatching { if (leaveSoon(ctx) != null) ctx.nextClass?.travel?.minutes else null }.getOrNull(),
                 nextGym = runCatching { (1..7L).map { now.toLocalDate().plusDays(it) }.firstOrNull { it.dayOfWeek in ctx.routine.gymDays }?.let { d -> d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) + (ctx.routine.gymStart?.let { s -> " " + s.format(DateTimeFormatter.ofPattern("HH:mm")) } ?: "") } }.getOrNull().orEmpty(),
                 watch =

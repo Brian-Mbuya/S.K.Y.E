@@ -62,7 +62,7 @@ object TomorrowPlan {
             }
         }
         gap(day.atTime(18, 0).atZone(from.zone), end.minusMinutes(90), 90)?.let { s ->
-            out += DayPlan.Entry(id = "plan:out:$day", kind = DayPlan.Kind.ROUTINE, title = "Time out · a film or a walk", start = s, end = s.plusMinutes(90), why = "the evening is free", placed = true)
+            out += DayPlan.Entry(id = "plan:out:$day", kind = DayPlan.Kind.ROUTINE, title = "Time out", start = s, end = s.plusMinutes(90), why = "", placed = true)
         }
         return out.sortedBy { it.start }
     }

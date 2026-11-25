@@ -77,6 +77,9 @@ fun homeRing(state: HomeUiState, money: MoneyView?): HomeRing {
     val day =
         when {
             state.leaveAt.isNotBlank() -> RingView("YOUR DAY", "Leave ${state.leaveAt}", listOfNotNull("for ${state.leaveFor}", state.leaveWalk?.let { "$it min walk" }, "rain".takeIf { (state.body.rainToday ?: 0) >= 50 || state.body.skyKind.contains("rain", ignoreCase = true) }).joinToString(" · "), 0)
+            // Evening: wind down, then bed (his own routine's times), not "free".
+            state.windDownAt.isNotBlank() && state.body.tonight.isNotBlank() && java.time.LocalTime.now().let { n -> n >= java.time.LocalTime.parse(state.windDownAt) || n.hour < 5 } ->
+                RingView("TONIGHT", "Bed ${state.body.tonight.substringBefore(" →")}", "wind down from ${state.windDownAt}", 0)
             state.freeLine.isNotBlank() -> RingView("YOUR DAY", state.freeLine.substringBefore(" — ").substringBefore(" · "), next?.let { "then ${it.title} ${it.whenText}" } ?: "nothing else booked", 0)
             next != null -> next.title.trim('“', '”', '"').let { title -> RingView(if (next.live) "NOW" else "YOUR DAY", title.substringBefore(" — "), listOf(title.substringAfter(" — ", ""), next.whenText).filter { it.isNotBlank() }.joinToString(" · "), 0) }
             else -> RingView("YOUR DAY", "All clear", "nothing booked", 0)
@@ -95,10 +98,12 @@ fun homeRing(state: HomeUiState, money: MoneyView?): HomeRing {
         tasks = if (total == 0) 0f else done.toFloat() / total,
         money = money?.monthFraction ?: 0f,
         body = body.coerceIn(0f, 1f),
-        tasksLabel = if (total == 0) "clear" else "$done of $total",
+        // The same count as the Tasks page's header (2026-11-25: Home said "0 of 6", Tasks "0 LEFT").
+        tasksLabel = "${TasksBoard.left(state, java.time.ZonedDateTime.now())} left",
         // What is left of the week, with what that is a day (2026-11-25: "KSh 840" alone read as a day's allowance).
         // Home is today (2026-11-25, Brian: "it should show what to use today, not the whole week"): today's even share of
         // what the period had this morning, less what today already took. The week's sums are on Money.
+        // Today's number only; the callout already says MONEY (2026-11-25: "I obviously know 67 is left today").
         moneyLabel = money?.let { MoneyView.todayLine(it) } ?: "—",
         bodyLabel = sleptSaid(b.slept).ifBlank { b.steps?.let { MoneyView.fmt(it) } ?: "—" },
         views = listOf(day, moneyView, bodyView),
@@ -402,9 +407,10 @@ private fun UpNext(state: HomeUiState, money: MoneyView?, now: ZonedDateTime, on
     val gym = state.today.firstOrNull { it.exercises.isNotEmpty() }
     val rows =
         listOfNotNull(
-            cls?.let { Triple(it.at!!.format(clock), listOf(it.title, it.where).filter { s -> s.isNotBlank() }.joinToString(" · "), t.c1 to onTasks) },
+            // Not the class the ring already says to leave for, and no money row: the ring shows both (one thing said once).
+            cls?.takeIf { c -> state.leaveFor.isBlank() || !state.leaveFor.startsWith(c.title) }?.let { Triple(it.at!!.format(clock), listOf(it.title, it.where).filter { s -> s.isNotBlank() }.joinToString(" · "), t.c1 to onTasks) },
             gym?.let { Triple(it.time.ifBlank { "TODAY" }, "${it.title} · ${it.exercises.count { e -> e.done }} of ${it.exercises.size} done", t.c3 to onBody) },
-            money?.let { Triple("MONEY", if (it.fuliza > 0) "Next money in · loan repays itself" else "KSh ${it.safeToday?.let { s -> MoneyView.fmt(s) } ?: "—"} left" + (it.safeToday?.takeIf { _ -> it.daysLeft > 1 && it.endsLabel.isNotBlank() }?.let { s -> " · ~${MoneyView.fmt(s / (it.daysLeft - 1).coerceAtLeast(1))}/day to ${it.endsLabel}" } ?: ""), t.c2 to onMoney) },
+            money?.takeIf { it.fuliza > 0 }?.let { Triple("MONEY", "Loan repays itself from your next money", t.c2 to onMoney) },
             state.nextUp?.takeIf { cls == null }?.let { n -> Triple(n.whenText.uppercase(), n.title.trim('“', '”', '"'), t.c1 to onTasks) },
         )
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {

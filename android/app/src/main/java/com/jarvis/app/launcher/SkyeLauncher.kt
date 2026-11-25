@@ -307,7 +307,7 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                 // HOME and BODY never scroll, so a vertical swipe there is a gesture; TASKS and MONEY keep it for their lists.
                 Box(Modifier.fillMaxSize().then(if (p == HOME || p == BODY) swipe else Modifier)) {
                     when (p) {
-                        BODY -> SkyeBody(home, insets, onConnect = { connectHealth() }, onGymMark = { i, d -> homeVm.gymMark(i, d) }, onSettings = { overlay = Overlay.SETTINGS }, onMoveGym = { r, t -> homeVm.moveBlock(r, t) }, onTake = { homeVm.takeSuggestion(it) }, onUndoTake = { homeVm.undoTake(it) })
+                        BODY -> SkyeBody(home, insets, onConnect = { connectHealth() }, onGymMark = { i, d -> homeVm.gymMark(i, d) }, onSettings = { overlay = Overlay.SETTINGS }, onMoveGym = { r, t -> homeVm.moveBlock(r, t) }, onTake = { homeVm.takeSuggestion(it) }, onUndoTake = { homeVm.undoTake(it) }, onCoachAlarm = { homeVm.setCoachAlarm() })
                         HOME ->
                             SkyeHome(
                                 home, money, entries, learningDay, now,
@@ -346,6 +346,7 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                                 onTake = { homeVm.takeSuggestion(it) },
                                 onSkip = { homeVm.declineSuggestion(it) },
                                 onUndoTake = { homeVm.undoTake(it) },
+                                onAddDetailed = { title, day, time, notes -> homeVm.addTask(title, day, time, notes) },
                                 onTell = { text -> capture.onTextChange(text); overlay = Overlay.TELL },
                             )
                         else ->

@@ -510,8 +510,8 @@ internal val KIND_WORDS =
  * code: the run-out day comes from [com.jarvis.app.ui.skye.MoneyView.of].
  */
 internal fun moneyHeadsUp(money: com.jarvis.app.ui.skye.MoneyView?, now: java.time.ZonedDateTime, context: android.content.Context, onChanged: () -> Unit): List<NeedEntry> {
-    todaysShare(money, now)?.let { return listOf(it) }
-    val m = money?.takeIf { it.runsOut.isNotBlank() } ?: return emptyList()
+    // Running out before the period ends is the bigger news; today's share only when it is not.
+    val m = money?.takeIf { it.runsOut.isNotBlank() } ?: return listOfNotNull(todaysShare(money, now))
     val plan = com.jarvis.app.sensors.MoneyPlan.load(context)
     // The cap is what keeps the period on course: today's safe amount (the board's 210), never above his target.
     val cap = m.target.coerceAtLeast(0)
