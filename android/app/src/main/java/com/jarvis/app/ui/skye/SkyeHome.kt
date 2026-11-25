@@ -96,7 +96,8 @@ fun homeRing(state: HomeUiState, money: MoneyView?): HomeRing {
         money = money?.monthFraction ?: 0f,
         body = body.coerceIn(0f, 1f),
         tasksLabel = if (total == 0) "clear" else "$done of $total",
-        moneyLabel = money?.safeToday?.let { "KSh ${MoneyView.fmt(it)}" } ?: "—",
+        // What is left of the week, with what that is a day (2026-11-25: "KSh 840" alone read as a day's allowance).
+        moneyLabel = money?.safeToday?.let { "KSh ${MoneyView.fmt(it)} left" + (if (money.daysLeft > 1) " · ${MoneyView.fmt(it / money.daysLeft)}/day" else "") } ?: "—",
         bodyLabel = sleptSaid(b.slept).ifBlank { b.steps?.let { MoneyView.fmt(it) } ?: "—" },
         views = listOf(day, moneyView, bodyView),
     )

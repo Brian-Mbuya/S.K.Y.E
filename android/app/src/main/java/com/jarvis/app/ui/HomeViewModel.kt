@@ -814,6 +814,13 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             // An event he said he is not going to (Tasks › Not going, 2026-11-24: "why can't i cancel with Tracy") is off his day.
             (Headlines.upcoming(ctx).filterNot { it.key in stray || com.jarvis.app.brain.EventDrops.has(container.appContext, it.key ?: it.title) } + timedTasks.filterNot { Headlines.gymSaid(ctx, it.title, it.start.toInstant().toEpochMilli()) })
                 .sortedBy { it.start }
+                // Work handed in at a class today: nothing more of that unit after it (2026-11-25: "Revise COSC 428" was NOW at
+                // 11:25, after the 08:00 presentation).
+                .let { list ->
+                    val handedIn = runCatching { com.jarvis.app.brain.TomorrowPlan.deliveries(ctx.changes, ctx.tasks.map { it.title }, now.toLocalDate().minusDays(1), now.toLocalDate(), now.zone) }.getOrDefault(emptyMap())
+                    if (handedIn.isEmpty()) list
+                    else list.filterNot { c -> c.kind != Commitment.Kind.CLASS && handedIn.any { (u, at) -> c.title.uppercase().contains(u) && c.start.isAfter(at) } }
+                }
         val insight = if (ctx.money == null) null else runCatching { com.jarvis.app.sensors.MoneyInsights.of(container.database.ledgerDao().since(now.toInstant().toEpochMilli() - com.jarvis.app.sensors.MoneyInsights.LOOKBACK_DAYS * 86_400_000L), now, ctx.budgets) }.getOrNull()
         // One status per thing on TODAY and tomorrow, from the resolver WEEK and every surface read (step 4, spec §5).
         val statuses = runCatching { com.jarvis.app.ui.Resolve.range(ctx, now.toLocalDate(), now.toLocalDate().plusDays(1), eventsToday).associateBy { it.id } }.getOrDefault(emptyMap())

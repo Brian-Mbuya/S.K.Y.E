@@ -541,7 +541,12 @@ class ContextEngine(private val container: AppContainer, private val appContext:
     private suspend fun money(now: ZonedDateTime, nowMs: Long): MoneyRead {
         val store = container.sensors
         // His "Cap today" (LifeActions) is today's budget: the bands, the runway and HOME all go by it.
-        val budgets = LifeActions.capped(store.budgets.first(), runCatching { LifeActions.capFor(appContext, now.toLocalDate()) }.getOrNull())
+        // His own plan (MoneySetup) is the budget every part of Skye uses (2026-11-25: an old "KSh 150 a day" card said
+        // "Over today's budget · 126%" beside his KSh 1,200 week). Before he sets one, the stored budgets stand.
+        val plan = runCatching { com.jarvis.app.sensors.MoneyPlan.load(appContext) }.getOrNull()
+        val stored = store.budgets.first()
+        val own = plan?.takeIf { it.chosen }?.let { p -> Budgets(dailyKes = p.dailyTarget.toDouble().coerceAtLeast(1.0), weeklyKes = p.budget.toDouble()) }
+        val budgets = LifeActions.capped(own ?: stored, runCatching { LifeActions.capFor(appContext, now.toLocalDate()) }.getOrNull())
         val ledger = if (store.isEnabled(Sensor.MPESA)) runCatching { container.database.ledgerDao().since(nowMs - 60L * 24 * 60 * 60_000L) }.getOrDefault(emptyList()) else null
         return MoneyRead(budgets, ledger, ledger?.takeIf { it.isNotEmpty() }?.let { Money.summary(it, now, budgets) })
     }

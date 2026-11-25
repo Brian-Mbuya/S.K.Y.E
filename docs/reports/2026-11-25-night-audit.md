@@ -40,3 +40,12 @@ Read off his phone (Skye 0.2.local.735–737, dumpsys WatchLinkService, dumpsys 
   (`!brainModel.present`), contrary to CLAUDE.md's "the Dell reads first". So "dell 0 reads" is by code, not an outage.
 - The 435/464 "missing" classes follow his rule (2026-10-30: a class is on only when the group announces it); the
   Dell's fixed-timetable rings for them still fire — asked him whether the phone should drop those.
+
+## 11:25 screenshot (build 738)
+- Home said "MONEY KSh 840" — read as a day's allowance. It is what is left of the week (1,200 − 170 Tue − 190 Wed).
+  Now "KSh 840 left · 210/day".
+- An old card, "Over today's budget · KSh 190 of KSh 150 · 126%", came from the pre-plan Budgets (KSh 150 a day,
+  KSh 1,000 a week). ContextEngine now builds Budgets from his MoneyPlan once he has set one (daily target, weekly budget),
+  so every surface speaks in his numbers.
+- "Revise COSC 428" was NOW at 11:25, after the 08:00 presentation: Home's commitments now drop a delivered unit's
+  non-class items after the class (same rule as the day plan).
