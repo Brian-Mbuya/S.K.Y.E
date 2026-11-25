@@ -1098,7 +1098,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 val d = cw.due?.toLocalDate() ?: return@mapNotNull null
                 if (d.isAfter(saturday) || d.isBefore(today)) null else Triple(d, "${cw.unit} — ${cw.label}", "SCHOOL")
             }
-        return (tasks + work).sortedBy { it.first }.map { (d, t, s) -> Triple(day(d), t, s) }
+        // Work already handed in at a class (a presentation moved earlier) is not due any more (2026-11-25).
+        val handedIn = runCatching { com.jarvis.app.brain.TomorrowPlan.deliveries(ctx.changes, ctx.tasks.map { it.title }, today.minusDays(3), today, ctx.now.zone).keys }.getOrDefault(emptySet())
+        return (tasks + work).filterNot { (_, t, _) -> handedIn.any { u -> t.uppercase().startsWith(u) } }.sortedBy { it.first }.map { (d, t, s) -> Triple(day(d), t, s) }
     }
 
     /**

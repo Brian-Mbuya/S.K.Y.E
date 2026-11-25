@@ -284,9 +284,10 @@ object MessageIntake {
             // The Dell's model reads first — it is the stronger reader, and the P4's from 2026-10-08. The phone's
             // own model (ai/MessageMind) takes what the Dell has not read after [MessageMind.DELL_FIRST_MS]:
             // offline, asleep, or kept on the phone by his privacy setting.
-            // With the phone's own model on board (Gemma 4 E2B, 2026-10-20) the phone reads first and the Dell checks its
-            // readings afterwards (the teacher); without it, the Dell reads as before.
-            if (kind == MessageReader.Kind.FYI && MessageReader.hasSignal(line) && com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app) && !container.brainModel.present) {
+            // The Dell reads first again (2026-11-25, Brian's "lets do it" on the regression report): since 2026-10-20 it was
+            // asked only when the phone had no model, so with Gemma on board it read nothing ("dell 0") and the stronger
+            // reader sat idle. The phone's model still takes what the Dell has not answered (ReadState).
+            if (kind == MessageReader.Kind.FYI && MessageReader.hasSignal(line) && com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) {
                 container.scope.launch { runCatching { askModel(app, heard, history, slots, units) } }
             }
         }

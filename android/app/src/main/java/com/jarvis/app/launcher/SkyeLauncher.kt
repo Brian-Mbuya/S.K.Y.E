@@ -207,6 +207,7 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                     recEntries(home, { r, a -> homeVm.recAct(r, a) }, { r, n -> homeVm.recHide(r, n) }) +
                         collisionEntry(home, noted, { id -> com.jarvis.app.brain.CollisionsNoted.note(context, id); noted = noted + id; homeVm.load() }, context) +
                         com.jarvis.app.ui.moneyHeadsUp(money, now, context) { moneyEpoch++ } +
+                        com.jarvis.app.ui.awareEntries(home) +
                         needEntries(
                             home, waiting, context,
                             onAlert = { a, act -> homeVm.answer(a, act) },

@@ -51,3 +51,14 @@ Why it feels worse, in order of harm:
   nothing placed over a class or another block; nothing of a unit after it was handed in. Passing now. It caught one
   real problem in the harness itself (state carried between worlds) on the way.
 - Not covered yet: a taken gym displaced by a new class (the 21:00 case) — covered by the replan rule, not this harness.
+
+## "lets do it" (build 741)
+- **The Dell reads first again**: `MessageIntake` asked the Dell only when the phone had no model (since 2026-10-20), so
+  with Gemma on board the Dell read nothing. It is asked again whenever he lets it read messages; the phone's model still
+  takes what it does not answer.
+- **The Dell's old-timetable rings**: `DayTick.tick` takes down a Dell class ring today for a unit his group did not
+  announce for today (his "announced classes only" rule).
+- **A taken gym displaced by a new class**: `GymDisplacedTest` — COSC 464 16–19 over a 17:00 gym, the fellowship 19–21 →
+  the gym is off today, never 21:00.
+- **Back on Home** (`awareEntries`): a class called off today, work due today or tomorrow (handed-in work excluded), the
+  Dell asking him to sign in again. One card each, × to dismiss.

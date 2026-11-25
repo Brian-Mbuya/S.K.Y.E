@@ -221,6 +221,18 @@ object DayTick {
                 }
             }
         }
+        // 0b. The Dell rings his old fixed timetable; on the phone a class is on only when the group announces it (his rule
+        // since 2026-10-30). A Dell class ring today for a unit not announced for today is taken down (2026-11-25: "COSC 435
+        // at 13:00" and "COSC 464 at 16:00" rang for classes nobody announced; Brian: "lets do it").
+        runCatching {
+            val announced = ScheduleEngine.today(ClassChanges.apply(ctx.slots, day, ctx.changes), now).map { it.code.uppercase() }.toSet()
+            val units = (container.database.academicDao().slots().map { it.courseCode.uppercase() } + ctx.slots.map { it.courseCode.uppercase() }).toSet()
+            dao.all().filter { r ->
+                r.id.startsWith("class_start:") && r.fireAt > nowMs &&
+                    java.time.Instant.ofEpochMilli(r.fireAt).atZone(now.zone).toLocalDate() == day &&
+                    units.firstOrNull { u -> r.title.uppercase().startsWith(u) }?.let { u -> u !in announced } == true
+            }.forEach { LocalReminders.remove(container, context, it) }
+        }
         // 1. Pin and ring every placed task; a slot that moved takes its ring with it.
         for (e in oneDay.plan.entries.filter { it.placed }) {
             val startMs = e.start.toInstant().toEpochMilli()

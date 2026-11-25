@@ -184,6 +184,31 @@ internal fun todaysShare(m: com.jarvis.app.ui.skye.MoneyView?, now: java.time.Zo
     )
 }
 
+/**
+ * What the engine knows that the redesign stopped showing (2026-11-25 regression report, Brian: "lets do it"): a class
+ * called off today, work due today or tomorrow, the Dell asking him to sign in again. One card each on HOME, after
+ * anything pressing, each dismissed with × for the session. Words only from what the engine already worked out.
+ */
+internal fun awareEntries(state: HomeUiState): List<NeedEntry> {
+    val out = mutableListOf<NeedEntry>()
+    state.cancelledToday.filterNot { it.byHim }.forEach { c ->
+        out += NeedEntry(
+            NeedsYouItem.of("aware:off:${c.changeId}", NeedsYouItem.Kind.ALERT, "${c.title} is off today", listOf(c.time, c.venue).filter { it.isNotBlank() }.joinToString(" · "), priority = 2, source = "SKYE · FROM YOUR CLASS GROUP"),
+            onAction = {},
+        )
+    }
+    state.weekDue.filter { (day, _, _) -> day == "TODAY" || day == java.time.LocalDate.now().plusDays(1).dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).uppercase() }.take(2).forEach { (day, what, from) ->
+        out += NeedEntry(
+            NeedsYouItem.of("aware:due:$what", NeedsYouItem.Kind.ALERT, "Due ${if (day == "TODAY") "today" else "tomorrow"}: $what", if (from == "SCHOOL") "Coursework" else "", priority = 1, source = "SKYE · YOUR DAY"),
+            onAction = {},
+        )
+    }
+    if (state.needsToken) {
+        out += NeedEntry(NeedsYouItem.of("aware:token", NeedsYouItem.Kind.ALERT, "The Dell needs you to sign in again", "Until then the P4 can't read or teach", priority = 1, source = "SKYE · SYSTEM"), onAction = {})
+    }
+    return out
+}
+
 /** The card's kicker word for Skye's advice: what it is about. */
 internal fun adviceKind(action: String): String =
     when (action) {
