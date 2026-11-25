@@ -49,3 +49,6 @@ Read off his phone (Skye 0.2.local.735–737, dumpsys WatchLinkService, dumpsys 
   so every surface speaks in his numbers.
 - "Revise COSC 428" was NOW at 11:25, after the 08:00 presentation: Home's commitments now drop a delivered unit's
   non-class items after the class (same rule as the day plan).
+- **Teacher's lessons (build 739)**: `Nightly.fetch` fetched lessons only after the reflections call, and returned early
+  when that call failed. Lessons are now fetched first, on their own (`Nightly.fetchLessons`). To confirm on the phone:
+  "lessons from the P4" in the dump above 0 after the next worker tick with the Dell reachable.
