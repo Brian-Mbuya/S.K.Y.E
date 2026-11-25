@@ -70,7 +70,9 @@ object PhoneMemory {
         val token = container.settings.token.first() ?: return false
         val api = container.api(container.settings.baseUrl.first())
         val auth = "Bearer $token"
-        val parts = gather(container, context, nowMs)
+        val parts = gather(container, context, nowMs).toMutableMap()
+        // A phone that lost his week (a corrupt store starts fresh) must not send its empty week over the Dell's copy.
+        if (container.sensors.memory()["routine"] == null) parts.remove("sensors")
         for ((name, body) in parts) api.keepMemory(auth, name, body)
         prefs.edit().putLong("sent_at", nowMs).apply()
         Log.i(TAG, "kept ${parts.size} part(s) on the Dell")
@@ -105,6 +107,43 @@ object PhoneMemory {
         prefs.edit().putBoolean("restored", true).apply()
         Log.i(TAG, "a fresh install took back $n part(s) from the Dell")
         return n
+    }
+
+    /** The phone's own copy of what he told Skye (his week, places, budgets, signals), refreshed whenever his week is there. */
+    private const val KEEP = "memory-keep.json"
+
+    /**
+     * His week went missing (2026-11-23: a store half-written when the phone died started fresh, and Skye said he was
+     * "free at night"): put back what is empty, from the phone's own copy first, else from the Dell. Never over anything
+     * set since. Asks the Dell at most every 6 hours. True when his week is back.
+     */
+    suspend fun restoreMissing(container: AppContainer, context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val mem = container.sensors.memory()
+        val keep = File(context.filesDir, KEEP)
+        if (mem["routine"] != null) {
+            runCatching { keep.writeText(org.json.JSONObject(mem).toString()) }
+            return false
+        }
+        val local = runCatching { org.json.JSONObject(keep.readText()) }.getOrNull()
+        if (local != null && local.has("routine")) {
+            container.sensors.restoreMemory(local.keys().asSequence().associateWith { local.getString(it) })
+            Log.i(TAG, "his week was missing; put back from the phone's copy")
+            return true
+        }
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (nowMs - prefs.getLong("missing_asked_at", 0L) < 6 * 60 * 60_000L) return false
+        prefs.edit().putLong("missing_asked_at", nowMs).apply()
+        val token = container.settings.token.first() ?: return false
+        val saved = container.api(container.settings.baseUrl.first()).phoneMemory("Bearer $token")
+        for (part in listOf("sensors", "routine")) {
+            val d = saved[part]?.dataOf() as? JsonObject ?: continue
+            if (d["routine"] == null) continue
+            container.sensors.restoreMemory(d.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }.toMap())
+            Log.i(TAG, "his week was missing; put back from the Dell's '$part'")
+            return true
+        }
+        Log.i(TAG, "his week is missing here and on the Dell")
+        return false
     }
 
     /** Nothing learned here yet: no stated week, no named places, next to no events. */

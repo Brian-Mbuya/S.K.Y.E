@@ -897,6 +897,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     runCatching { com.jarvis.app.brain.ClassChangeIntake.catchUp(applicationContext as com.jarvis.app.JarvisApp) }
                     runCatching { com.jarvis.app.notifications.MovedClassRings.reconcile(applicationContext as com.jarvis.app.JarvisApp) }
                 }
+                runCatching { com.jarvis.app.data.sync.PhoneMemory.restoreMissing(container, applicationContext, nowMs) }.onFailure { Log.i(TAG, "week not put back: ${it.message}") }
                 runCatching { com.jarvis.app.data.sync.PhoneMemory.backupIfDue(container, applicationContext, nowMs) }.onFailure { Log.i(TAG, "memory not kept: ${it.message}") }
             }
         } catch (e: Exception) {
