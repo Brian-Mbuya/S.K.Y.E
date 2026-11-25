@@ -23,3 +23,31 @@ overdue … gym at 9pm … Home should show what to use today".
 ## Not yet
 - Teacher lessons still 0 on the phone after the fetch fix (next tick with the Dell).
 - Regression comparison with Skye of 2–3 weeks ago, and the simulations (next).
+
+## Skye of 11 Nov vs now — what regressed, and why it feels dumber
+Compared f328c73 (11 Nov) with HEAD: 133 files changed in the app (+9,695 / −7,582); the engine itself (brain, ai,
+sensors) grew (+3,980 / −457: the day planner, SkyeLog, one ledger, offers learning). 21 UI files were deleted by the
+redesign, and the new screens stopped showing about 20 things the engine still computes: predictions and readings,
+Skye's one line (jarvisLine), cancelled classes today, the week ahead and what is due this week, coming up, the news
+lines, the costs, the Dell connection state, "then at / leave by", money day/week/runway lines.
+
+Why it feels worse, in order of harm:
+1. **Engine work hidden**: the redesign showed one card at a time and dropped the surfaces above, so what Skye knows
+   stopped reaching him. (Partly fixed: advice back on Home, Tasks shows Skye's plan.)
+2. **Bugs I introduced while rushing** (24–25 Nov): the weekday guess that made the 464 CAT overdue, money rules
+   changed three times in a day, rings described as alarms. Fixed today.
+3. **Data that stopped**: M-Pesa unheard Fri 20 – Mon 23 (listener dropped; rebind added); the P4 teacher's lessons
+   never reached the phone (fetch fixed, not yet confirmed); the Dell no longer reads messages first (by code since the
+   phone model shipped).
+4. **Rules that disagree**: his "announced classes only" rule on the phone vs the Dell's fixed-timetable rings.
+5. **Learning is thin**: predictions 25/64 activity, 20/65 place; 287 readings wait for his answer; the student head is
+   behind the phone model.
+
+## Simulations
+- Full unit suite: 1,264 tests, 2 failed (SpendRuleTest asserted the small-sends rule he replaced; updated).
+- New `ScenarioSimulationTest`: the real engine hour by hour (07:05–22:05) for his Wed 25 Nov, a brand-new user with
+  nothing stated, and 40 seeded random days (classes, chat events, tasks, coursework, CATs with dates, deliveries).
+  Rules: no gym before 05:00 or after 20:00; nothing placed in the night; no CAT "overdue" when its date is later;
+  nothing placed over a class or another block; nothing of a unit after it was handed in. Passing now. It caught one
+  real problem in the harness itself (state carried between worlds) on the way.
+- Not covered yet: a taken gym displaced by a new class (the 21:00 case) — covered by the replan rule, not this harness.
