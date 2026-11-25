@@ -212,7 +212,10 @@ object MessageIntel {
         // 6) A hard deadline / form — a reminder at the time.
         if (DEADLINE.containsMatchIn(low) && parsed?.time != null && out.none { it.action == Action.REMINDER }) {
             val clock = at?.toLocalTime()?.let { " by " + "%02d:%02d".format(it.hour, it.minute) } ?: ""
-            out += Notice(Kind.DEADLINE, Action.REMINDER, unit, deadlineLabel(low) + clock, trim(text), at, null, source.take(60), 0.6, link = LINK.find(text)?.value, leadMinutes = DEADLINE_LEAD_MINUTES)
+            // Named by its unit or its chat, never a bare "Deadline by 20:00" (2026-11-25: one sat in Tasks with nothing to say what).
+            val label = deadlineLabel(low)
+            val whose = if (label != "Deadline") null else (unit ?: source.trim().take(28).ifBlank { null })
+            out += Notice(Kind.DEADLINE, Action.REMINDER, unit, (whose?.let { "$it — deadline" } ?: label) + clock, trim(text), at, null, source.take(60), 0.6, link = LINK.find(text)?.value, leadMinutes = DEADLINE_LEAD_MINUTES)
         }
 
         return out.distinctBy { it.kind to it.unit }.sortedByDescending { it.confidence }

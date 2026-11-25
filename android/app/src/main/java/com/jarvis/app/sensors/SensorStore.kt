@@ -293,6 +293,45 @@ class SensorStore(private val context: Context) {
     }
 
     /**
+     * Put back what a saved copy has and the phone lost (2026-11-25: a store that started fresh on 23 Nov lost his home,
+     * the gym, Hillside, church and Rotaract, so Skye said "PLACE UNKNOWN" at home and never saw him at the gym). Fills
+     * empty keys as [restoreMemory] does, and adds each saved spot with no spot of the same place within 100 m, and each
+     * saved Wi-Fi name not named here. Nothing he named since is changed. Returns how many places came back.
+     */
+    suspend fun mergeMemory(saved: Map<String, String>): Int {
+        restoreMemory(saved)
+        var added = 0
+        context.sensorStore.edit { p ->
+            saved["spots"]?.let { old ->
+                val have = runCatching { JSONArray(p[spotsKey] ?: "[]") }.getOrElse { JSONArray() }
+                val mine = (0 until have.length()).map { have.getJSONObject(it) }
+                val theirs = runCatching { JSONArray(old) }.getOrElse { JSONArray() }
+                for (i in 0 until theirs.length()) {
+                    val o = theirs.getJSONObject(i)
+                    val near = mine.any { m -> m.optString("place") == o.optString("place") && metres(m.optDouble("lat"), m.optDouble("lon"), o.optDouble("lat"), o.optDouble("lon")) < 100.0 }
+                    val same = mine.any { m -> m.optString("label").equals(o.optString("label"), ignoreCase = true) }
+                    if (!near && !same) { have.put(o); added++ }
+                }
+                if (added > 0) p[spotsKey] = have.toString()
+            }
+            saved["places"]?.let { old ->
+                val have = runCatching { JSONObject(p[placesKey] ?: "{}") }.getOrElse { JSONObject() }
+                val theirs = runCatching { JSONObject(old) }.getOrElse { JSONObject() }
+                var n = 0
+                theirs.keys().forEach { k -> if (!have.has(k)) { have.put(k, theirs.getString(k)); n++ } }
+                if (n > 0) { p[placesKey] = have.toString(); added += n }
+            }
+        }
+        return added
+    }
+
+    private fun metres(a: Double, b: Double, c: Double, d: Double): Double {
+        val x = Math.toRadians(d - b) * Math.cos(Math.toRadians((a + c) / 2))
+        val y = Math.toRadians(c - a)
+        return Math.sqrt(x * x + y * y) * 6_371_000.0
+    }
+
+    /**
      * A fresh install turns every signal on (2026-10-27, Brian: "when you just put it in the phone it can run
      * autonomously"; ADR 0012, Full Context Mode). Only a signal never set is turned on, once: one he turned off stays off.
      */

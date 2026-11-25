@@ -118,6 +118,20 @@ object PhoneMemory {
      * set since. Asks the Dell at most every 6 hours. True when his week is back.
      */
     suspend fun restoreMissing(container: AppContainer, context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // Once: the places lost with his week (home, gym, Hillside, church, Rotaract) come back from the Dell's saved copy.
+        if (!prefs.getBoolean("places_merged_1125", false)) {
+            val token = container.settings.token.first()
+            if (token != null) {
+                val saved = container.api(container.settings.baseUrl.first()).phoneMemory("Bearer $token")
+                for (part in listOf("routine", "sensors")) {
+                    val d = saved[part]?.dataOf() as? JsonObject ?: continue
+                    val n = container.sensors.mergeMemory(d.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }.toMap())
+                    Log.i(TAG, "merged $n lost place(s) back from the Dell's '$part'")
+                }
+                prefs.edit().putBoolean("places_merged_1125", true).apply()
+            }
+        }
         val mem = container.sensors.memory()
         val keep = File(context.filesDir, KEEP)
         if (mem["routine"] != null) {
@@ -130,7 +144,6 @@ object PhoneMemory {
             Log.i(TAG, "his week was missing; put back from the phone's copy")
             return true
         }
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (nowMs - prefs.getLong("missing_asked_at", 0L) < 6 * 60 * 60_000L) return false
         prefs.edit().putLong("missing_asked_at", nowMs).apply()
         val token = container.settings.token.first() ?: return false

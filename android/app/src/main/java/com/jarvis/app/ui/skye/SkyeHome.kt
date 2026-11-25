@@ -70,6 +70,10 @@ fun homeRing(state: HomeUiState, money: MoneyView?): HomeRing {
     val done = p?.done ?: 0
     val total = done + (p?.open ?: 0)
     val b = state.body
+    // Last night matters in the morning; after noon it is the day's steps (2026-11-25, Brian: "wtf would I care about how
+    // many hours I slept in the middle of the day, steps maybe").
+    val morning = java.time.LocalTime.now().hour < 12
+    val sleptNow = if (morning) b.slept else ""
     val sleepFrac = b.slept.takeIf { it.isNotBlank() }?.let { minutesOf(it) }?.let { it / 480f }
     val stepsFrac = b.steps?.let { it.toFloat() / b.stepsGoal.coerceAtLeast(1) }
     val body = listOfNotNull(sleepFrac, stepsFrac).takeIf { it.isNotEmpty() }?.let { it.sum() / it.size } ?: 0f
@@ -85,13 +89,13 @@ fun homeRing(state: HomeUiState, money: MoneyView?): HomeRing {
             else -> RingView("YOUR DAY", "All clear", "nothing booked", 0)
         }
     val moneyView =
-        money?.safeToday?.let { RingView("YOUR MONEY", "KSh ${MoneyView.fmt(it)}", "safe to spend", 1) }
+        money?.safeToday?.let { RingView("YOUR MONEY", MoneyView.todayLine(money), "left today", 1) }
             ?: RingView("YOUR MONEY", "—", "no M-Pesa alerts yet", 1)
     val bodyView =
         RingView(
             "YOUR BODY",
-            sleptSaid(b.slept).ifBlank { b.steps?.let { MoneyView.fmt(it) } ?: "—" },
-            listOfNotNull(if (b.slept.isNotBlank()) "slept" else null, b.steps?.let { "${MoneyView.fmt(it)} steps so far" }).joinToString(" · ").ifBlank { "nothing read yet" },
+            sleptSaid(sleptNow).ifBlank { b.steps?.let { MoneyView.fmt(it) } ?: "—" },
+            (if (sleptNow.isNotBlank()) listOfNotNull("slept", b.steps?.let { "${MoneyView.fmt(it)} steps" }) else listOfNotNull(b.steps?.let { "steps today" })).joinToString(" · ").ifBlank { "nothing read yet" },
             2,
         )
     return HomeRing(
@@ -105,7 +109,7 @@ fun homeRing(state: HomeUiState, money: MoneyView?): HomeRing {
         // what the period had this morning, less what today already took. The week's sums are on Money.
         // Today's number only; the callout already says MONEY (2026-11-25: "I obviously know 67 is left today").
         moneyLabel = money?.let { MoneyView.todayLine(it) } ?: "—",
-        bodyLabel = sleptSaid(b.slept).ifBlank { b.steps?.let { MoneyView.fmt(it) } ?: "—" },
+        bodyLabel = sleptSaid(sleptNow).ifBlank { b.steps?.let { MoneyView.fmt(it) } ?: "—" },
         views = listOf(day, moneyView, bodyView),
     )
 }
