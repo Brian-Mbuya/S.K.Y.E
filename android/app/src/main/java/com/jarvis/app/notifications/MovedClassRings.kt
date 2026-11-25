@@ -16,6 +16,7 @@ import java.time.ZoneId
  */
 object MovedClassRings {
     private const val LEAD_MIN = 60L
+    private val DUE = Regex("""\bdue\b""")
 
     /** "COSC 428 at 08:00 · SRP B01C". */
     fun title(c: ScheduleChangeRow, start: LocalTime): String = "${c.unit} at %02d:%02d".format(start.hour, start.minute) + (c.venue?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
@@ -31,6 +32,15 @@ object MovedClassRings {
                 .filter { runCatching { LocalDate.parse(it.date) }.getOrNull()?.let { d -> !d.isBefore(today) && !d.isAfter(today.plusDays(1)) } == true }
         if (moved.isEmpty()) return
         val rings = runCatching { dao.all() }.getOrDefault(emptyList())
+        // Work handed in at one of these classes: its "due" rings after the class ring for nothing (2026-11-25: "COSC 428 —
+        // assignment is due tomorrow" was still set for 19:00 after the 08:00 presentation, beside the fellowship).
+        runCatching {
+            val tasks = db.taskDao().pending().map { it.title }
+            val handedIn = com.jarvis.app.brain.TomorrowPlan.deliveries(moved, tasks, today, today.plusDays(1), zone)
+            rings.filter { r ->
+                handedIn.any { (u, at) -> r.title.startsWith(u, ignoreCase = true) && DUE.containsMatchIn(r.title.lowercase()) && r.fireAt > at.toInstant().toEpochMilli() }
+            }.forEach { r -> runCatching { LocalReminders.remove(app.container, app, r) } }
+        }
         for (c in moved) {
             val day = LocalDate.parse(c.date)
             val start = runCatching { LocalTime.parse(c.time) }.getOrNull() ?: continue

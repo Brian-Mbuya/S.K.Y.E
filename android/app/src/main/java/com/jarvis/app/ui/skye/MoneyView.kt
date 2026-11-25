@@ -58,6 +58,16 @@ data class MoneyView(
     val todayFraction: Float get() = dayOfMonth.toFloat() / daysInMonth
 
     companion object {
+        /** Today's share of what the period had this morning: (left + spent today) ÷ days left with today. */
+        fun todayShare(m: MoneyView): Int? = m.safeToday?.let { left -> (left + m.todaySpent) / m.daysLeft.coerceAtLeast(1) }
+
+        /** HOME's money line: "KSh 16 left today", or "KSh 40 over today". */
+        fun todayLine(m: MoneyView): String {
+            val share = todayShare(m) ?: return "—"
+            val rest = share - m.todaySpent
+            return if (rest >= 0) "KSh ${fmt(rest)} left today" else "KSh ${fmt(-rest)} over today"
+        }
+
         private val CLOCK = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
         private val DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 

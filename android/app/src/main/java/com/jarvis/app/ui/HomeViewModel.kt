@@ -375,6 +375,10 @@ data class Body(
     val pulseDay: List<Pair<Int, Int>> = emptyList(),
     /** His usual bedtime, the middle of the last two weeks' nights ("00:40"), for last night's strip. */
     val usualBed: String = "",
+    /** His gym days and time as learned from his visits ("Usually Mon, Wed, Fri around 17:30"), and whether today is one. */
+    val gymUsual: String = "",
+    val gymDayToday: Boolean = false,
+    val gymUsualTime: String = "",
 )
 
 /** One day of BODY's week: the night that ended that morning, and the day's steps; null where nothing counted. */
@@ -675,6 +679,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             pulseMax = logged.maxOfOrNull { it.second },
             sitting = ctx.usualResting ?: ctx.restingPulse,
             pulseDay = logged,
+            gymUsual = runCatching { com.jarvis.app.brain.GymPatternBook.read(container.appContext)?.said() }.getOrNull().orEmpty(),
+            gymDayToday = runCatching { com.jarvis.app.brain.GymPatternBook.read(container.appContext)?.let { p -> p.known && ctx.now.dayOfWeek in p.days } }.getOrNull() == true,
+            gymUsualTime = runCatching { com.jarvis.app.brain.GymPatternBook.read(container.appContext)?.usual?.let { "%02d:%02d".format(it.hour, it.minute) } }.getOrNull().orEmpty(),
             usualBed =
                 ctx.sleepNights.filter { it.date.isBefore(ctx.now.toLocalDate()) }.takeLast(14).map { n -> (n.bed.hour * 60 + n.bed.minute + 360) % 1440 }.sorted()
                     .takeIf { it.size >= 3 }?.let { it[it.size / 2] }?.let { m -> ((m + 1080) % 1440).let { "%02d:%02d".format(it / 60, it % 60) } }.orEmpty(),

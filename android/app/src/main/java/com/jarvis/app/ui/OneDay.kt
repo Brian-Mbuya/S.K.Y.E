@@ -96,7 +96,9 @@ data class OneDay(
                             // A CAT is revision (2026-11-24: "COSC 464 — CAT/test Wednesday" got no block the day before it).
                             title = if (CAT_WORD.containsMatchIn(cw.title)) "Revise ${cw.unit} for the CAT" else com.jarvis.app.brain.SkyeRings.work(cw.title),
                             // With no date, the weekday its words say ("…Wednesday"): due then, so the planner ranks it.
-                            due = cw.due?.atZone(now.zone) ?: com.jarvis.app.brain.CourseworkBook.inferredDay(cw, today)?.first?.atTime(8, 0)?.atZone(now.zone),
+                            // Its date as known (the CAT's own date, set by the class's message — DayTick); never a guess from a
+                            // weekday in its words (2026-11-25: "CAT/test Wednesday" read as today made a 2 Dec CAT overdue).
+                            due = cw.due?.atZone(now.zone),
                             // Revision for a CAT is two hours; writing an assignment one; the planner splits nothing yet.
                             minutes = if (CAT_WORD.containsMatchIn(cw.title)) 120 else 60,
                             coursework = true,

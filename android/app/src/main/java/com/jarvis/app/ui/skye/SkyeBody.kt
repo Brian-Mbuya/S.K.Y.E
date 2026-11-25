@@ -383,9 +383,12 @@ private fun GymCard(
                 Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box(Modifier.size(8.dp).background(t.off))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("No gym today", style = words(16f, t.text, FontWeight.SemiBold))
+                        // Learned from where he went (GymPattern), never "set your gym days" over two months of visits.
+                        val b = state.body
+                        Text(if (b.gymDayToday) "Gym day · usually ${b.gymUsualTime}" else "No gym today", style = words(16f, t.text, FontWeight.SemiBold))
                         Text(
-                            next?.at?.let { "Next · " + it.format(DateTimeFormatter.ofPattern("EEE HH:mm", Locale.ENGLISH)) } ?: state.nextGym.takeIf { it.isNotBlank() }?.let { "Next · $it" } ?: "Tell Skye your gym days.",
+                            next?.at?.let { "Next · " + it.format(DateTimeFormatter.ofPattern("EEE HH:mm", Locale.ENGLISH)) + (b.gymUsual.takeIf { u -> u.isNotBlank() }?.let { u -> " · $u" } ?: "") }
+                                ?: b.gymUsual.ifBlank { state.nextGym.takeIf { it.isNotBlank() }?.let { "Next · $it" } ?: "No gym visits seen yet." },
                             style = words(13f, t.sub), maxLines = 2,
                         )
                     }

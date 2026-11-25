@@ -57,10 +57,15 @@ object AdaptivePlan {
         dayEnd: LocalTime,
         /** What reality is visibly running over right now (receding horizon, §23). */
         occupied: List<Occupied> = emptyList(),
+        /** The latest the gym may start (his usual time + 90 min, never after 20:00): later, it is off today instead. */
+        gymLatest: LocalTime = LocalTime.of(20, 0),
     ): Pair<List<RoutineItem>, List<Move>> {
         // Done before its time (three hours in the library this afternoon: the 18:00 revision is
         // done): it leaves the rest of the day, and its slot is free again (repair notes R, 2026-10-08).
-        val items = items.filterNot { it.key in doneKeys && isFlexible(it.key) && it.start.isAfter(now) }
+        val items =
+            items.filterNot { it.key in doneKeys && isFlexible(it.key) && it.start.isAfter(now) }
+                // A gym already put later than he ever goes is off today, not kept there.
+                .filterNot { (it.key == "gym" || it.key.startsWith("pick:gym")) && it.start.toLocalTime().isAfter(gymLatest) && it.start.isAfter(now) }
         val moves = mutableListOf<Move>()
         // Busy = classes + what is overrunning now + every block that keeps its slot (fixed,
         // point events, future/current blocks, and flexible blocks that are done or not yet past).
@@ -119,7 +124,14 @@ object AdaptivePlan {
                     duration = gap
                 }
             }
-            val slot = candidate
+            // The gym is not pushed to an hour he never goes (2026-11-25: COSC 464 took 16:00–19:00, the fellowship
+            // 19:00–21:00, and his 17:00 gym landed at 21:00 — "in 2 months when have i gone to the gym at 9pm").
+            val gymLike = item.key == "gym" || item.key.startsWith("pick:gym")
+            val slot = candidate?.takeUnless { gymLike && it.toLocalTime().isAfter(gymLatest) }
+            if (slot == null && gymLike && candidate != null) {
+                moves += Move(item.key, item.start.toLocalTime(), "off today — a class took its time, and later is past your usual gym time")
+                continue
+            }
             if (slot == null) {
                 // Nowhere left today — keep it where it was, honestly noted. Never over a class: then it leaves the day
                 // (its alarm with it), and the move says so.

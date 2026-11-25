@@ -97,7 +97,9 @@ fun homeRing(state: HomeUiState, money: MoneyView?): HomeRing {
         body = body.coerceIn(0f, 1f),
         tasksLabel = if (total == 0) "clear" else "$done of $total",
         // What is left of the week, with what that is a day (2026-11-25: "KSh 840" alone read as a day's allowance).
-        moneyLabel = money?.safeToday?.let { "KSh ${MoneyView.fmt(it)} left" + (if (money.daysLeft > 1) " · ${MoneyView.fmt(it / money.daysLeft)}/day" else "") } ?: "—",
+        // Home is today (2026-11-25, Brian: "it should show what to use today, not the whole week"): today's even share of
+        // what the period had this morning, less what today already took. The week's sums are on Money.
+        moneyLabel = money?.let { MoneyView.todayLine(it) } ?: "—",
         bodyLabel = sleptSaid(b.slept).ifBlank { b.steps?.let { MoneyView.fmt(it) } ?: "—" },
         views = listOf(day, moneyView, bodyView),
     )

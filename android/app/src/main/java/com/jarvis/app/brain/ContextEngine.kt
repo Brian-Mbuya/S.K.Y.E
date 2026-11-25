@@ -276,6 +276,11 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             runCatching {
                 GymConfirm.visitDays(db.eventDao().ofType(EventType.PLACE_CHANGED, nowMs - 30L * 86_400_000L), now.zone, nowMs, { BodyLog.pulse(appContext, it) }, usualRest)
             }.getOrDefault(emptySet())
+        // His gym days and time from eight weeks of real visits (GymPattern), kept for Body and the replan.
+        runCatching {
+            val visits = GymConfirm.visits(db.eventDao().ofType(EventType.PLACE_CHANGED, nowMs - 56L * 86_400_000L), now.zone, nowMs, { BodyLog.pulse(appContext, it) }, usualRest)
+            GymPatternBook.write(appContext, GymPattern.of(visits, now))
+        }
         return DayInputs(
             routine = routine,
             choreDoneOn = choreDoneDays(choreDone, now),
@@ -458,7 +463,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val gymDone = setOfNotNull("gym".takeIf { today in inputs.gymDoneDates && !gymOpen })
         val doneKeys = choreDoneKeys + gymDone + setOfNotNull(Recurring.KEY_REVISION.takeIf { revision?.seen != null || studiedEnough })
         // Still up inside the night: the sleep block starts now and says what is left of it (2026-10-09).
-        val routineToday = RoutinePlanner.sleepNow(AdaptivePlan.replan(plannedToday, classesToday, now, doneKeys, dayEnd, occupied).first, now, awake)
+        val routineToday = RoutinePlanner.sleepNow(AdaptivePlan.replan(plannedToday, classesToday, now, doneKeys, dayEnd, occupied, GymPatternBook.read(appContext)?.latestStart() ?: java.time.LocalTime.of(20, 0)).first, now, awake)
         val workout = RoutinePlanner.workoutOn(routine, today, inputs.gymDoneDates, today)?.first
         val session = inputs.session
         val ticks = session?.let { csv(it.completed) } ?: inputs.storedTicks

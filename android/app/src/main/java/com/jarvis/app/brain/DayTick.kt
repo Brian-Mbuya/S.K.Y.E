@@ -164,7 +164,13 @@ object DayTick {
         // assignment due tomorrow" at 19:00 after the 08:00 presentation).
         val deliveries = TomorrowPlan.deliveries(ctx.changes, ctx.tasks.map { it.title }, ctx.now.toLocalDate().minusDays(1), now.toLocalDate(), now.zone)
         val deliveredTasks = tasks.filterNot { t -> deliveries.keys.any { u -> t.title.startsWith(u, ignoreCase = true) && TomorrowPlan.DELIVER.containsMatchIn(t.title.lowercase()) } }
-        val deliveredWork = coursework.filterNot { cw -> deliveries[cw.unit.uppercase()]?.let { at -> cw.due == null || !cw.due.toLocalDate().isAfter(at.toLocalDate().plusDays(3)) } == true }
+        // A CAT the class announced with a date (an accepted ASSESSMENT change, "Cosc 464 cat 2nd dec") is due then, even
+        // when its task was written before the date was known.
+        val catDates = ctx.changes.filter { it.kind == ScheduleChange.Kind.ASSESSMENT.name && it.status == com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED }
+            .mapNotNull { c -> runCatching { java.time.LocalDate.parse(c.date) }.getOrNull()?.takeIf { !it.isBefore(ctx.now.toLocalDate()) }?.let { c.unit.uppercase() to it } }
+            .groupBy({ it.first }, { it.second }).mapValues { (_, d) -> d.min() }
+        val dated = coursework.map { cw -> if (cw.due == null && TomorrowPlan.DELIVER.containsMatchIn(cw.title.lowercase())) catDates[cw.unit.uppercase()]?.let { cw.copy(due = it.atTime(8, 0)) } ?: cw else cw }
+        val deliveredWork = dated.filterNot { cw -> deliveries[cw.unit.uppercase()]?.let { at -> cw.due == null || !cw.due.toLocalDate().isAfter(at.toLocalDate().plusDays(3)) } == true }
         val armed = DayPins.reminderIds(context, now.toLocalDate())
         val made = DayPins.made(context)
         val timed = com.jarvis.app.ui.TaskTimes.commitments(ctx.tasks, CheckIns.dueTasks(context), now) { CourseworkBook.isCoursework(it) }
@@ -201,6 +207,20 @@ object DayTick {
         val pins = DayPins.all(context, day)
         val nowMs = now.toInstant().toEpochMilli()
         val dao = container.database.reminderDao()
+        // 0. A gym he took that got pushed past his usual time (a class took its slot) is handed back, ring and all, so it
+        // is offered again at a time he goes, today or another day (2026-11-25: gym landed at 21:00).
+        runCatching {
+            val latest = GymPatternBook.read(context)?.latestStart() ?: java.time.LocalTime.of(20, 0)
+            val late = DayOptimizer.picks(context, day).filter { it.kind == "gym" && java.time.Instant.ofEpochMilli(it.startMs).atZone(now.zone).toLocalTime().isAfter(latest) && it.startMs > nowMs }
+            if (late.isNotEmpty()) {
+                val rows = dao.all()
+                for (p in late) {
+                    rows.filter { DayOptimizer.pickFor(listOf(p), it) != null }.forEach { LocalReminders.remove(container, context, it) }
+                    DayOptimizer.untake(context, day, p.id)
+                    DayOptimizer.decline(context, p.id, day)
+                }
+            }
+        }
         // 1. Pin and ring every placed task; a slot that moved takes its ring with it.
         for (e in oneDay.plan.entries.filter { it.placed }) {
             val startMs = e.start.toInstant().toEpochMilli()
