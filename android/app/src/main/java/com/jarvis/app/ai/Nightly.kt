@@ -268,9 +268,11 @@ object Nightly {
             val got = c.api(c.settings.baseUrl.first()).lessons("Bearer $token", c.lessons.since())
             // Candidates are lessons; every disagreement, silver too, is a question to him, not a verdict (roadmap M5):
             // his answer is gold and outranks the P4 from then on.
-            c.lessons.add(got.filter { it.tier != "silver" }.map { l -> LessonBook.Lesson(l.lineId, l.conversation, l.text, l.phoneKind, l.kind, l.checkedAt) })
+            val kept = got.filter { it.tier != "silver" }
+            c.lessons.add(kept.map { l -> LessonBook.Lesson(l.lineId, l.conversation, l.text, l.phoneKind, l.kind, l.checkedAt) }, got.maxOfOrNull { it.checkedAt })
+            android.util.Log.i("jarvis.lessons", "fetched ${got.size}, kept ${kept.size}")
             got.takeLast(5).forEach { l -> HeadAsks.note(app, HeadAsks.Disagreement(l.lineId, l.text, l.phoneKind, l.kind, isoMs(l.checkedAt).takeIf { it > 0 } ?: System.currentTimeMillis())) }
-        }
+        }.onFailure { android.util.Log.i("jarvis.lessons", "not fetched: ${it.javaClass.simpleName} ${it.message}") }
     }
 
     private fun isoMs(iso: String): Long = runCatching { java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrDefault(0L)

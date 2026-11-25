@@ -62,3 +62,7 @@ Why it feels worse, in order of harm:
   the gym is off today, never 21:00.
 - **Back on Home** (`awareEntries`): a class called off today, work due today or tomorrow (handed-in work excluded), the
   Dell asking him to sign in again. One card each, × to dismiss.
+- **Teacher lessons never reached the phone (root cause)**: the phone fetches lessons since its newest kept one; the
+  Dell's oldest 100 lessons are all "silver" (confidence < 0.6, checked: 0 of 100 ≥ 0.6), the phone sets silver aside,
+  and `LessonBook.add` returned before moving its bookmark when nothing was kept — so every fetch got the same 100 and
+  kept 0. The bookmark now moves past everything fetched (build 742), with a log line "fetched N, kept M".

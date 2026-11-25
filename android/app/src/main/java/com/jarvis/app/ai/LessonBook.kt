@@ -65,12 +65,14 @@ class LessonBook(private val file: File) {
     suspend fun since(): String? = lock.withLock { read().since }
 
     /** Lessons fetched from the Dell: one per line, kept balanced ([keep]). */
-    suspend fun add(got: List<Lesson>) =
+    suspend fun add(got: List<Lesson>, seenUpTo: String? = null) =
         lock.withLock {
-            if (got.isEmpty()) return@withLock
             val b = read()
+            // The bookmark moves past everything fetched, kept or not (2026-11-25: a first batch of 100 low-confidence
+            // lessons was all set aside, the bookmark never moved, and the same 100 came back every fetch — 0 lessons kept).
+            val newest = (got.map { it.checkedAt } + listOfNotNull(seenUpTo)).maxOrNull() ?: return@withLock
             val merged = keep(b.lessons.filterNot { old -> got.any { it.lineId == old.lineId } } + got)
-            write(Book(merged, got.maxOf { it.checkedAt }.let { n -> if (b.since == null || n > b.since) n else b.since }))
+            write(Book(merged, if (b.since == null || newest > b.since) newest else b.since))
         }
 
     companion object {
