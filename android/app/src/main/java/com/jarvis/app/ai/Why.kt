@@ -70,7 +70,7 @@ object Why {
         val w = ctx.wake ?: return "No wake time is set — nothing early needs you."
         // Before noon and the wake still ahead, it is this morning's; otherwise tomorrow's.
         val day = if (ctx.now.toLocalTime() < w && ctx.now.hour < 12) ctx.now.toLocalDate() else ctx.now.toLocalDate().plusDays(1)
-        val at = if (day == ctx.now.toLocalDate()) w else RoutinePlanner.wakeTime(ctx.routine, ctx.slots, day, ctx.now.zone, ctx.plan.alarms[day], ctx.plan.usualWake) ?: w
+        val at = if (day == ctx.now.toLocalDate()) w else RoutinePlanner.wakeTime(ctx.routine, com.jarvis.app.brain.ClassChanges.apply(ctx.slots, day, ctx.changes), day, ctx.now.zone, ctx.plan.alarms[day], ctx.plan.usualWake) ?: w
         val why = RoutinePlanner.wakeReason(ctx.routine, ctx.slots, day, ctx.now.zone, ctx.plan.alarms[day], ctx.plan.usualWake) ?: "nothing early"
         val sleep = ctx.routineToday.firstOrNull { it.key == "sleep" }?.note?.substringBefore(" · ")?.takeIf { "sleep" in it }?.let { " That gives you $it." }.orEmpty()
         return "Up at ${clock(at)} — $why.$sleep"

@@ -135,7 +135,7 @@ object DayTick {
     fun tomorrow(context: Context, ctx: JarvisContext): OneDay {
         val day = ctx.now.toLocalDate().plusDays(1)
         val zone = ctx.now.zone
-        val wake = runCatching { com.jarvis.app.sensors.RoutinePlanner.wakeTime(ctx.routine, ctx.slots, day, zone) }.getOrNull() ?: java.time.LocalTime.of(7, 0)
+        val wake = runCatching { com.jarvis.app.sensors.RoutinePlanner.wakeTime(ctx.routine, ClassChanges.apply(ctx.slots, day, ctx.changes), day, zone) }.getOrNull() ?: java.time.LocalTime.of(7, 0)
         val from = day.atTime(wake).atZone(zone)
         // Tomorrow's classes as the timetable and accepted changes have them: the plan works around them and shows them.
         val classes =

@@ -74,7 +74,8 @@ class LocalJarvisTest {
         assertEquals("nag_backoff", LocalJarvis.decide(s(20, 8), listOf(dismissed)).suppressedBy)
         assertEquals("CHARGE_NOW", LocalJarvis.decide(s(31, 8), listOf(dismissed)).action)
         val twice = listOf(dismissed.copy(id = "a", at = at.minusMinutes(30).toInstant().toEpochMilli()), dismissed)
-        assertEquals("nag_backoff", LocalJarvis.decide(s(45, 8), twice).suppressedBy)
+        // Twice "not now" in six hours holds it even at home until a lower band (2026-12-01: ten charge nags in a day).
+        assertEquals("dismissed_no_socket", LocalJarvis.decide(s(45, 8), twice).suppressedBy)
         // Down to 4 %: a new band, the nag is due again at its own pace.
         assertEquals("CHARGE_NOW", LocalJarvis.decide(s(20, 4), listOf(dismissed)).action)
         // Never past two hours, and a stale run is a new episode.

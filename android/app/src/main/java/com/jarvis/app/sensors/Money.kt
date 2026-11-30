@@ -129,10 +129,9 @@ object Money {
     }
 
     /**
-     * The week he budgets by starts on Sunday (Brian, 2026-09-23 evening: "a
-     * week starts on Sunday, my mistake" — the morning's Monday is corrected).
-     * It was a rolling seven days, so on a Wednesday the "week" still held last
-     * Thursday's rent-sized paybills and read 338 %.
+     * The fallback week, Monday first (Brian, 2026-11-24: "my week starts on monday"), used only until his money
+     * period is learned from his pay-ins ([MoneyPeriods]). It was a rolling seven days once, so on a Wednesday the
+     * "week" still held last Thursday's rent-sized paybills and read 338 %.
      */
     fun weekStart(now: ZonedDateTime): ZonedDateTime =
         now.toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).atStartOfDay(now.zone)
@@ -194,9 +193,15 @@ object Money {
         }
     }
 
-    fun summary(rows: List<LedgerRow>, now: ZonedDateTime, budgets: Budgets): MoneySummary {
+    /**
+     * [period] is his money period ([MoneyPeriods]): when given, "week" is that period, from the day his money came in,
+     * with its budget, so the alerts count the same days as the Money page and HOME (2026-12-01; they had counted a
+     * Monday week while the page counted from Sunday).
+     */
+    fun summary(rows: List<LedgerRow>, now: ZonedDateTime, budgets: Budgets, period: MoneyPeriod? = null): MoneySummary {
         val dayStart = now.toLocalDate().atStartOfDay(now.zone)
-        val weekStart = weekStart(now)
+        val weekStart = period?.start?.atStartOfDay(now.zone) ?: weekStart(now)
+        val periodMs = (period?.days ?: 7) * 86_400_000.0
         val oneOffAbove = budgets.dailyKes * ONE_OFF_MULTIPLE
         val reversed = reversedCodes(rows)
         val spend = rows.filter { isSpend(it, rows) && it.code !in reversed }
@@ -205,13 +210,13 @@ object Money {
         val counted = week.filter { it.amountKes < oneOffAbove }
         val todayRows = counted.filter { it.at >= dayStart.toInstant().toEpochMilli() }
         val dayElapsed = (now.toInstant().toEpochMilli() - dayStart.toInstant().toEpochMilli()) / 86_400_000.0
-        val weekElapsed = (now.toInstant().toEpochMilli() - weekStart.toInstant().toEpochMilli()) / (7 * 86_400_000.0)
+        val weekElapsed = (now.toInstant().toEpochMilli() - weekStart.toInstant().toEpochMilli()) / periodMs
         val byKind = counted.groupBy { it.kind }.mapValues { (_, v) -> v.sumOf { it.amountKes } }
         val position = position(rows)
         return MoneySummary(
             position = position,
             today = Pace(todayRows.sumOf { it.amountKes }, budgets.dailyKes, dayElapsed.coerceIn(0.0, 1.0)),
-            week = Pace(counted.sumOf { it.amountKes }, budgets.weeklyKes, weekElapsed.coerceIn(0.0, 1.0)),
+            week = Pace(counted.sumOf { it.amountKes }, period?.budget?.toDouble() ?: budgets.weeklyKes, weekElapsed.coerceIn(0.0, 1.0)),
             oneOffs = oneOffs.map { Triple(it.kind, it.counterparty, it.amountKes) },
             byKindThisWeek = byKind.entries.sortedByDescending { it.value }.associate { it.key to it.value },
             transactionsKnown = rows.size,

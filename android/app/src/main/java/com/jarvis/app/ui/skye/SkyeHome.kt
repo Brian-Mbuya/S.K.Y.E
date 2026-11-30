@@ -83,7 +83,11 @@ fun homeRing(state: HomeUiState, money: MoneyView?): HomeRing {
             state.leaveAt.isNotBlank() -> RingView("YOUR DAY", "Leave ${state.leaveAt}", listOfNotNull("for ${state.leaveFor}", state.leaveWalk?.let { "$it min walk" }, "rain".takeIf { (state.body.rainToday ?: 0) >= 50 || state.body.skyKind.contains("rain", ignoreCase = true) }).joinToString(" · "), 0)
             // Evening: wind down, then bed (his own routine's times), not "free".
             state.windDownAt.isNotBlank() && state.body.tonight.isNotBlank() && java.time.LocalTime.now().let { n -> n >= java.time.LocalTime.parse(state.windDownAt) || n.hour < 5 } ->
-                RingView("TONIGHT", "Bed ${state.body.tonight.substringBefore(" →")}", "wind down from ${state.windDownAt}", 0)
+                state.body.tonight.substringBefore(" →").trim().let { bed ->
+                    // Past bedtime and still up (2026-12-01: "Bed 01:50" at 01:56): say so, with when he wakes, not a time gone.
+                    if (bedPassed(bed, java.time.LocalTime.now())) RingView("TONIGHT", "Bed now", listOfNotNull("it was $bed", state.body.tonight.substringAfter("→", "").trim().takeIf { it.isNotBlank() }?.let { "up $it" }).joinToString(" · "), 0)
+                    else RingView("TONIGHT", "Bed $bed", "wind down from ${state.windDownAt}", 0)
+                }
             state.freeLine.isNotBlank() -> RingView("YOUR DAY", state.freeLine.substringBefore(" — ").substringBefore(" · "), next?.let { "then ${it.title} ${it.whenText}" } ?: "nothing else booked", 0)
             next != null -> next.title.trim('“', '”', '"').let { title -> RingView(if (next.live) "NOW" else "YOUR DAY", title.substringBefore(" — "), listOf(title.substringAfter(" — ", ""), next.whenText).filter { it.isNotBlank() }.joinToString(" · "), 0) }
             else -> RingView("YOUR DAY", "All clear", "nothing booked", 0)
@@ -433,3 +437,11 @@ private fun UpNext(state: HomeUiState, money: MoneyView?, now: ZonedDateTime, on
 
 /** "7h11" → "7h 11m", as the boards say a night. */
 internal fun sleptSaid(s: String): String = minutesOf(s)?.let { "${it / 60}h ${it % 60}m" } ?: s
+
+
+/** Whether bedtime [bed] ("01:50", "23:30") has passed at [now] tonight: an evening bed from it until 05:00, an after-midnight one until noon. */
+internal fun bedPassed(bed: String, now: java.time.LocalTime): Boolean {
+    val b = runCatching { java.time.LocalTime.parse(bed) }.getOrNull() ?: return false
+    val five = java.time.LocalTime.of(5, 0)
+    return if (b.hour >= 12) now >= b || now < five else now >= b && now < java.time.LocalTime.NOON
+}

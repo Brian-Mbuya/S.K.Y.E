@@ -852,7 +852,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val statuses = runCatching { com.jarvis.app.ui.Resolve.range(ctx, now.toLocalDate(), now.toLocalDate().plusDays(1), eventsToday).associateBy { it.id } }.getOrDefault(emptyMap())
         val statusRows = runCatching { container.database.syncStateDao().all() }.getOrDefault(emptyList())
         val pending = runCatching { container.outbox.pendingCount() }.getOrDefault(0)
-        val wake = RoutinePlanner.wakeTime(ctx.routine, ctx.slots, now.toLocalDate().plusDays(1), now.zone)
+        val wake = RoutinePlanner.wakeTime(ctx.routine, com.jarvis.app.brain.ClassChanges.apply(ctx.slots, now.toLocalDate().plusDays(1), ctx.changes), now.toLocalDate().plusDays(1), now.zone)
         val candidate = candidates.firstOrNull()
         val weather = runCatching { com.jarvis.app.ai.WeatherBook.cached(container.appContext) }.getOrNull()
         val rumours = runCatching { container.database.scheduleChangeDao().proposed() }.getOrDefault(emptyList())

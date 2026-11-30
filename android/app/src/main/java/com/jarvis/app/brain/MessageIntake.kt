@@ -859,6 +859,19 @@ object MessageIntake {
     /** The kinds [applyModel] handles: every kind of shared/contracts/understand.v1.json ("fyi" changes nothing). */
     val MODEL_KINDS = setOf("confirm", "cancel", "move", "venue", "event", "task", "ask", "fyi", "noise")
 
+    /** How far ahead a model's event may be dated before it is read as a wrong year or a misread. */
+    const val EVENT_AHEAD_DAYS = 60L
+
+    /**
+     * Whether a model's event reading is backed by its line, as the Dell's `checked()` asks of its own readings: the line
+     * states a clock time, and the day is from today to [EVENT_AHEAD_DAYS] ahead.
+     */
+    internal fun eventBacked(heard: HeardMessage, day: LocalDate, today: LocalDate): Boolean {
+        val sent = java.time.Instant.ofEpochMilli(heard.at).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+        if (ChatRead.clock(heard.text, sent) == null) return false
+        return !day.isBefore(today) && !day.isAfter(today.plusDays(EVENT_AHEAD_DAYS))
+    }
+
     /** The model's reading, through the same doors the rules use. */
     suspend fun applyModel(app: JarvisApp, heard: HeardMessage, out: UnderstandOut, by: String = "the Dell", readBy: String = READ_BY_DELL) =
         kotlinx.coroutines.withContext(com.jarvis.app.notifications.TaskOrigin(com.jarvis.app.notifications.Source(heard.convoTitle, heard.sender, heard.at, heard.text.take(400)))) {
@@ -899,7 +912,9 @@ object MessageIntake {
                         }
                     }
                 }
-                "event" -> if (time != null) {
+                // An event needs its time in the line itself, and a day that is not past or months off (2026-12-01: an
+                // Instagram link about Ethiopia was read as "Their Coffee Time fellowship" Tue 13:00, a time it never said).
+                "event" -> if (time != null && eventBacked(heard, date ?: today, today)) {
                     val title = out.title?.take(28)?.ifBlank { null } ?: MessageReader.shortName(heard.convoTitle).ifBlank { "Event" }
                     val p = ClassChangeIntake.propose(app, ScheduleChange(ScheduleChange.Kind.EVENT, title, date ?: today, time, out.venue, source, heard.text.take(160), out.confidence.coerceAtMost(0.7)))
                     if (p.carded) p.id?.let { labelLater(app, it, heard, out.kind, readBy) }

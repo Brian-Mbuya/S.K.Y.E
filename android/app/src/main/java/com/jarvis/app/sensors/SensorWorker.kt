@@ -893,16 +893,19 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 if (com.jarvis.app.data.sync.PhoneMemory.settled(applicationContext)) runCatching { container.sensors.signalsOnByDefault() }
                 // Plans made in chats before this build read them (once per build).
                 container.scope.launch { runCatching { com.jarvis.app.ai.ChatPlans.catchUp(applicationContext as com.jarvis.app.JarvisApp) } }
-                container.scope.launch {
-                    runCatching { com.jarvis.app.brain.ClassChangeIntake.catchUp(applicationContext as com.jarvis.app.JarvisApp) }
-                    runCatching { com.jarvis.app.notifications.MovedClassRings.reconcile(applicationContext as com.jarvis.app.JarvisApp) }
-                }
                 runCatching { com.jarvis.app.data.sync.PhoneMemory.restoreMissing(container, applicationContext, nowMs) }.onFailure { Log.i(TAG, "week not put back: ${it.message}") }
                 runCatching { com.jarvis.app.data.sync.PhoneMemory.backupIfDue(container, applicationContext, nowMs) }.onFailure { Log.i(TAG, "memory not kept: ${it.message}") }
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             Log.i(TAG, "readings queued, server unreachable: ${e.message}")
+        }
+        // Phone-only, so outside the Dell's try: a moved class rings at its new time and the old ring comes down every
+        // tick, Dell or no Dell (2026-12-01: with Tailscale off from Sat to Mon the first failed Dell call skipped this,
+        // and "COSC 472 at 07:00" stayed armed for a class moved to 10:30).
+        container.scope.launch {
+            runCatching { com.jarvis.app.brain.ClassChangeIntake.catchUp(applicationContext as com.jarvis.app.JarvisApp) }
+            runCatching { com.jarvis.app.notifications.MovedClassRings.reconcile(applicationContext as com.jarvis.app.JarvisApp) }
         }
     }
 

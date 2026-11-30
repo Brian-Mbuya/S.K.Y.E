@@ -220,7 +220,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         // No fixed timetable (2026-11-03): a timetable slot is a class only on a day the group announced or changed it.
         val confirmed = runCatching { db.eventDao().ofType(EventType.CLASS_CONFIRMED, nowMs - 7L * 86_400_000L) }.getOrDefault(emptyList()).mapNotNull { it.refId }
         val week = Announced.week(slots, today, Announced.heard(confirmed, changes))
-        return Commitments(week, deadlines, reminders, tasks, changes, pastChanges, proposed, words, ClassChanges.apply(week, today, changes), coursework, unreadable, catalogue = slots)
+        return Commitments(week, deadlines, reminders, tasks, changes, pastChanges, proposed, words, ClassChanges.applyWeek(week, today, changes), coursework, unreadable, catalogue = slots)
     }
 
     // --- phase 3: what the day is planned from, then the plan ------------------------------
@@ -541,7 +541,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
 
     // --- phase 4: money -----------------------------------------------------------------
 
-    private class MoneyRead(val budgets: Budgets, val ledger: List<LedgerRow>?, val money: MoneySummary?)
+    private class MoneyRead(val budgets: Budgets, val ledger: List<LedgerRow>?, val money: MoneySummary?, val period: com.jarvis.app.sensors.MoneyPeriod? = null)
 
     private suspend fun money(now: ZonedDateTime, nowMs: Long): MoneyRead {
         val store = container.sensors
@@ -553,7 +553,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val own = plan?.takeIf { it.chosen }?.let { p -> Budgets(dailyKes = p.dailyTarget.toDouble().coerceAtLeast(1.0), weeklyKes = p.budget.toDouble()) }
         val budgets = LifeActions.capped(own ?: stored, runCatching { LifeActions.capFor(appContext, now.toLocalDate()) }.getOrNull())
         val ledger = if (store.isEnabled(Sensor.MPESA)) runCatching { container.database.ledgerDao().since(nowMs - 60L * 24 * 60 * 60_000L) }.getOrDefault(emptyList()) else null
-        return MoneyRead(budgets, ledger, ledger?.takeIf { it.isNotEmpty() }?.let { Money.summary(it, now, budgets) })
+        // His money period, learned from when his money comes in (2026-12-01): the same days the Money page counts.
+        val period = ledger?.takeIf { it.isNotEmpty() }?.let { rows -> runCatching { com.jarvis.app.sensors.MoneyPeriods.of(plan ?: com.jarvis.app.sensors.MoneyPlan(), rows, now.toLocalDate(), now.zone) }.getOrNull() }
+        return MoneyRead(budgets, ledger, ledger?.takeIf { it.isNotEmpty() }?.let { Money.summary(it, now, budgets, period) }, period)
     }
 
     // --- phase 5: the class, from the timetable, the trips and his habits ----------------
@@ -817,8 +819,13 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 // Revision at the library, a gym he took: when he is not there, said as a trip with its leave time.
                 partial.routineToday.filter { it.key == "revision" || it.key.startsWith("pick:") }
                     .firstNotNullOfOrNull { InterventionEngine.forTrip(it, sig.resolved?.place, now, leaveFor(it.start)) },
-                summary?.let { InterventionEngine.forBudget("day", it.today, now.toLocalDate().toString(), InterventionEngine.moneyAdvice(it, now.toLocalDate(), week = false)) },
-                summary?.let { InterventionEngine.forBudget("week", it.week, "from-${Money.weekStart(now).toLocalDate()}", InterventionEngine.moneyAdvice(it, now.toLocalDate(), week = true)) },
+                // One budget card at a time (2026-12-01: a HIGH "over today's budget" card every day of a week is noise he
+                // learns to ignore). The period's card speaks for the money period; a day's card only when the period is fine.
+                summary?.let { s ->
+                    val periodStart = money.period?.start ?: Money.weekStart(now).toLocalDate()
+                    InterventionEngine.forBudget("week", s.week, "from-$periodStart", InterventionEngine.moneyAdvice(s, now.toLocalDate(), week = true))
+                        ?: InterventionEngine.forBudget("day", s.today, now.toLocalDate().toString(), InterventionEngine.moneyAdvice(s, now.toLocalDate(), week = false))
+                },
                 // One large spend, and money about to run out (2026-10-19, Brian's pack, brief 01 E).
                 money.ledger?.let { MoneyAlerts.bigSpend(it, now, money.budgets, summary) },
                 MoneyAlerts.lowRunway(summary, now),
@@ -1059,7 +1066,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             Sensors.activityMarks(app, from, nowMs)?.let { marks -> BodySense.screenNight(marks, today, now.zone, nowMs)?.let { com.jarvis.app.sensors.BodyLog.putNight(app, "phone", it) } }
         }
         val nights =
-            runCatching { BodySense.nights(com.jarvis.app.sensors.BodyLog.nights(app, "watch"), ctx.sleepNights, com.jarvis.app.sensors.BodyLog.nights(app, "phone")) }.getOrDefault(ctx.sleepNights)
+            runCatching { BodySense.nights(com.jarvis.app.sensors.BodyLog.nights(app, "watch"), ctx.sleepNights, com.jarvis.app.sensors.BodyLog.nights(app, "phone"), now.toLocalDateTime()) }.getOrDefault(ctx.sleepNights)
         val pulse = runCatching { com.jarvis.app.sensors.BodyLog.pulse(app, today) }.getOrDefault(emptyList())
         val resting = BodySense.resting(pulse, steps?.hourly)
         resting?.let { r -> runCatching { com.jarvis.app.sensors.BodyLog.putResting(app, today, r) } }

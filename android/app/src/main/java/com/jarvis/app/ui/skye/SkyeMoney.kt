@@ -95,12 +95,16 @@ fun SkyeMoney(
                 Panel {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Kicker("SAFE TO SPEND")
-                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("KSh " + (money.safeToday?.let { MoneyView.fmt(it) } ?: "—"), style = words(38f, t.text, FontWeight.SemiBold, 1.05f), maxLines = 1)
-                            Text("LEFT OF ${MoneyView.fmt(money.monthBudget)}", style = mono(11f, t.sub, 0.06f), modifier = Modifier.padding(bottom = 8.dp), maxLines = 1)
-                        }
+                        Text("KSh " + (money.safeToday?.let { MoneyView.fmt(it) } ?: "—"), style = words(38f, t.text, FontWeight.SemiBold, 1.05f), maxLines = 1)
+                        // Its own line so it is never clipped (30 Nov: "KSh 1,200 LEFT OF" lost its number). When M-Pesa holds less
+                        // than the budget says is left, that is said too: his rule stands, but he can't spend money he doesn't have.
+                        val balanceShort = money.balance?.let { b -> money.safeToday?.takeIf { b < it }?.let { b.coerceAtLeast(0) } }
+                        Text(
+                            "LEFT OF ${MoneyView.fmt(money.monthBudget)}" + (balanceShort?.let { " · M-PESA HAS ${MoneyView.fmt(it)}" } ?: ""),
+                            style = mono(11f, if (balanceShort != null) t.warn else t.sub, 0.06f),
+                        )
                         // Over the period's budget, said plainly (U4).
-                        if (money.over > 0) Text("Over this ${money.periodLabel.lowercase().removePrefix("this ")} by KSh ${MoneyView.fmt(money.over)}.", style = words(14f, t.warn, FontWeight.SemiBold))
+                        if (money.over > 0) Text("Over this ${money.periodNoun} by KSh ${MoneyView.fmt(money.over)}.", style = words(14f, t.warn, FontWeight.SemiBold))
                         // A silent source is said, with the fix one tap away (v3 T2): no alert read for over a day.
                         if (money.balanceAsOf.isNotBlank()) {
                             val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -224,6 +228,6 @@ private fun pace(m: MoneyView): String {
         m.over > 0 -> "Over budget. The line marks today."
         m.runsOut.isNotBlank() -> "Runs out ${m.runsOut} at this pace."
         m.monthSpent == 0 -> "Nothing counted as spending yet. The line marks today."
-        else -> "On pace to last the ${m.periodLabel.lowercase().removePrefix("this ").removePrefix("these ")}. The line marks today."
+        else -> "On pace to last the ${m.periodNoun}. The line marks today."
     }
 }

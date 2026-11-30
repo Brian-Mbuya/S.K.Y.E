@@ -31,7 +31,10 @@ object PlaceDwell {
      */
     fun dwellFor(basis: String?, motion: Pair<String, Long>?): Long =
         when {
-            basis == "print" || basis == "wifi" || basis == "wifi+spot" -> WIFI_DWELL_MS
+            // A network he is joined to is quick; access points only seen (a print) hold like a spot (2026-12-01: prints
+            // flipped HOME between three nearby places in minutes).
+            basis == "wifi" || basis == "wifi+spot" -> WIFI_DWELL_MS
+            basis == "print" -> DWELL_MS
             motion?.first == "STATIONARY" -> STILL_DWELL_MS
             else -> DWELL_MS
         }

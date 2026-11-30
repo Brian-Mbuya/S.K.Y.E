@@ -12,6 +12,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.jarvis.app.JarvisApp
 import com.jarvis.app.brain.InterventionAction
+import kotlinx.coroutines.launch
 
 /*
  * What waits on him, worked out once for every surface (2026-11-21, the final design): Home's NEEDS YOU card, the lock
@@ -155,6 +156,9 @@ internal data class Waiting(
 
 /** Tailscale's Android app: its own switch is the fix for the Dell being out of reach. */
 internal const val TAILSCALE_APP = "com.tailscale.ipn"
+
+/** The watchdog's findings that mean the Dell can't be reached. */
+internal val DELL_LINK = setOf("health:TAILSCALE", "health:SYNC")
 
 /**
  * Today's share spent (2026-11-24, Brian: 170 of a 1,200 week gone in a day and Skye "just says great"): when what he
@@ -340,20 +344,23 @@ internal fun collisionEntry(state: HomeUiState, noted: Set<String>, onNoted: (St
     if (c.aTitle.isNotBlank() && c.bTitle.isNotBlank() && context != null) {
         return listOf(
             com.jarvis.app.ui.NeedEntry(
-                com.jarvis.app.ui.NeedsYouItem.of(c.id, com.jarvis.app.ui.NeedsYouItem.Kind.ALERT, c.title, "From your calendar · 2 events at ${c.at.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))}", body = c.detail, actions = listOf(com.jarvis.app.ui.NeedAction("pick", "PICK ONE", primary = true)), priority = 3, source = "SKYE"),
+                com.jarvis.app.ui.NeedsYouItem.of(c.id, com.jarvis.app.ui.NeedsYouItem.Kind.ALERT, c.title, (if (ClashDrop.droppable(c.aKey) && c.aKey.startsWith("calendar:") && c.bKey.startsWith("calendar:")) "From your calendar · " else "") + "2 events at ${c.at.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))}", body = c.detail, actions = listOf(com.jarvis.app.ui.NeedAction("pick", "PICK ONE", primary = true)), priority = 3, source = "SKYE"),
                 onAction = { id ->
-                    fun drop(key: String) { if (key.startsWith("calendar:")) com.jarvis.app.brain.EventDrops.drop(context, key) }
-                    fun undrop(key: String) { if (key.startsWith("calendar:")) com.jarvis.app.brain.EventDrops.undo(context, key) }
                     when (id) {
-                        "a" -> drop(c.bKey)
-                        "b" -> drop(c.aKey)
-                        "undo:a" -> undrop(c.bKey)
-                        "undo:b" -> undrop(c.aKey)
+                        "a" -> ClashDrop.drop(context, c.bKey)
+                        "b" -> ClashDrop.drop(context, c.aKey)
+                        "undo:a" -> ClashDrop.undo(context, c.bKey)
+                        "undo:b" -> ClashDrop.undo(context, c.aKey)
                         "next" -> onNoted(c.id)
                     }
                 },
                 choices = listOf(com.jarvis.app.ui.NeedAction("a", "Go to “${c.aTitle}”"), com.jarvis.app.ui.NeedAction("b", "Go to “${c.bTitle}”")),
-                doneText = { id -> "Kept “${if (id == "a") c.aTitle else c.bTitle}”. Skye declined the other." },
+                // Says what really happened (2026-12-01: it said "declined the other" when nothing could be dropped).
+                doneText = { id ->
+                    val (kept, other, otherKey) = if (id == "a") Triple(c.aTitle, c.bTitle, c.bKey) else Triple(c.bTitle, c.aTitle, c.aKey)
+                    if (ClashDrop.droppable(otherKey)) "Kept “$kept”. “$other” is off your day."
+                    else "Kept “$kept”. “$other” is a class, so it stays on your timetable."
+                },
                 doneTitle = { "Clash solved" },
             ),
         )
@@ -450,7 +457,9 @@ internal fun needEntries(
         val opens = item.opens?.let { pkg -> context.packageManager.getLaunchIntentForPackage(pkg) }
         out +=
             com.jarvis.app.ui.NeedEntry(
-                items.of("sys:${item.key}", com.jarvis.app.ui.NeedsYouItem.Kind.SYSTEM, item.title, item.detail, actions = listOf(com.jarvis.app.ui.NeedAction("fix", if (opens != null) "Open" else "Fix", primary = true)), source = "SKYE · SETUP"),
+                // The Dell out of reach goes first (2026-12-01: Tailscale was off from Sat to Mon night, 4,379 writes queued,
+                // and the card sat eighth behind a clash; everything the P4 does stops until it is back).
+                items.of("sys:${item.key}", com.jarvis.app.ui.NeedsYouItem.Kind.SYSTEM, item.title, item.detail, actions = listOf(com.jarvis.app.ui.NeedAction("fix", if (opens != null) "Open" else "Fix", primary = true)), priority = if (item.key in DELL_LINK) 3 else 0, source = if (item.key in DELL_LINK) "SKYE · THE DELL" else "SKYE · SETUP"),
                 // A watchdog finding is healed here, not sent to settings (2026-10-29): the Dell's link is diagnosed on the spot.
                 onAction = { if (item.key.startsWith("health:") || item.key in FIXED_HERE) onFix(item) else if (opens != null) runCatching { context.startActivity(opens) } else onOpenSettings() },
             )
@@ -540,4 +549,34 @@ internal fun moneyHeadsUp(money: com.jarvis.app.ui.skye.MoneyView?, now: java.ti
             doneTitle = { "Daily cap on: KSh ${fmt(cap)}" },
         ),
     )
+}
+
+
+/**
+ * Taking the other event of a clash off his day (2026-12-01). A calendar event is dropped by its key (his calendar is never
+ * touched); an event read from a chat ("event:<change id>") is declined at its source, the accepted change, so the plan,
+ * the rings and every tab lose it together, and Undo accepts it again. A timetable class is never dropped this way.
+ */
+internal object ClashDrop {
+    fun droppable(key: String): Boolean = key.startsWith("calendar:") || key.startsWith("event:")
+
+    private fun changeId(key: String): Long? = key.removePrefix("event:").toLongOrNull()
+
+    fun drop(context: android.content.Context, key: String) = set(context, key, dropped = true)
+
+    fun undo(context: android.content.Context, key: String) = set(context, key, dropped = false)
+
+    private fun set(context: android.content.Context, key: String, dropped: Boolean) {
+        if (!droppable(key)) return
+        if (dropped) com.jarvis.app.brain.EventDrops.drop(context, key) else com.jarvis.app.brain.EventDrops.undo(context, key)
+        val id = changeId(key) ?: return
+        val app = context.applicationContext as? com.jarvis.app.JarvisApp ?: return
+        app.container.scope.launch {
+            runCatching {
+                val status = if (dropped) com.jarvis.app.data.local.ScheduleChangeRow.IGNORED else com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED
+                app.container.database.scheduleChangeDao().decide(id, status, System.currentTimeMillis())
+                com.jarvis.app.brain.EventLog.record(app.container.database, com.jarvis.app.brain.EventType.EVENT_DROPPED, key, mapOf("via" to if (dropped) "clash" else "clash undo"))
+            }
+        }
+    }
 }

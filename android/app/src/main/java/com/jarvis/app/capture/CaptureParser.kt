@@ -138,16 +138,23 @@ object CaptureParser {
             else -> raw.toInt()
         }
 
-    /** A day/month with no year means the next time it comes round. */
+    /**
+     * A day/month with no year means the next time it comes round, unless it passed in the last [PAST_DAYS] days: then it
+     * is a post about something already over, read late (2026-12-01: "Saturday, 24th October" seen in November became
+     * an event on 24 Oct 2027, and "27 November" read on the 28th a masterclass in 2027).
+     */
     private fun upcoming(today: LocalDate, month: Int, day: Int, year: Int?): LocalDate? =
         runCatching {
                 if (year != null) LocalDate.of(year, month, day)
                 else {
                     val candidate = LocalDate.of(today.year, month, day)
-                    if (candidate.isBefore(today)) candidate.plusYears(1) else candidate
+                    if (candidate.isBefore(today.minusDays(PAST_DAYS))) candidate.plusYears(1) else candidate
                 }
             }
             .getOrNull()
+
+    /** How far back a yearless date is still read as this year's (a late-read post), not next year's. */
+    const val PAST_DAYS = 90L
 
     /**
      * @param knownUnits unit codes the phone has cached ("COSC 451"), so a bare

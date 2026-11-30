@@ -687,7 +687,7 @@ object InterventionEngine {
     }
 
     /** "day" → "today", "week" → "this week", as a sentence starts. */
-    private fun periodWord(period: String) = if (period == "day") "today" else "this week"
+    private fun periodWord(period: String) = if (period == "day") "today" else "this period"
 
     fun forBudget(period: String, pace: Pace, periodKey: String, advice: String? = null): Intervention? {
         val band = band(pace)

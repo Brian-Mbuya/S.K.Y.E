@@ -124,7 +124,9 @@ object Headlines {
                 // A class that ended earlier today is next week's; one running now is now.
                 if (!endsAt.isAfter(now)) continue
                 seen += slot.id
-                out += Commitment(kind = Commitment.Kind.CLASS, title = slot.courseCode, start = day.atTime(start).atZone(zone), end = endsAt, venue = slot.venue)
+                // An event read from a chat carries its change's id ("event:82"), so a clash card can take it off his day
+                // (2026-12-01: "Kept COSC 472. Skye declined the other." moved nothing, and the clash came back).
+                out += Commitment(kind = Commitment.Kind.CLASS, title = slot.courseCode, start = day.atTime(start).atZone(zone), end = endsAt, venue = slot.venue, key = slot.id.takeIf { it.startsWith("event:") })
             }
         }
         return out

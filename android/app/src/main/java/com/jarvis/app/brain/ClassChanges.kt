@@ -401,6 +401,14 @@ object ClassChanges {
         resolve(slots, date, accepted).filterNot { it.cancelled }.map { it.slot }
 
     /**
+     * The coming week ([today] and the six days after) with every day's accepted changes applied, not only today's
+     * (2026-12-01: COSC 472 moved to Tue 10:30 on Monday, but tomorrow's wake was planned off its old 07:00 slot, so
+     * Skye put him to bed at 22:15 and up at 05:45 for a class that was not then). Each date resolves its own weekday.
+     */
+    fun applyWeek(slots: List<CachedSlot>, today: LocalDate, accepted: List<ScheduleChangeRow>): List<CachedSlot> =
+        (0L..6L).fold(slots) { acc, d -> apply(acc, today.plusDays(d), accepted) }
+
+    /**
      * [date]'s classes and events as they stand (the canvas's `resolveDay`, roadmap M2): the timetable with what he
      * accepted, a cancelled one kept and marked so a screen can strike it through and offer Undo. The ring, TODAY, WEEK,
      * the alarms and the plan all read the day through this ([apply] is it, less what is off).
