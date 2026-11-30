@@ -121,6 +121,9 @@ class ReminderSyncWorker(context: Context, params: WorkerParameters) :
                 runCatching { LocalReminders.remove(container, applicationContext, extra) }
                 Log.i(ReminderScheduler.TAG, "removed a copy: ${extra.id}")
             }
+            // The Dell's window brings back its ring for a class moved on the phone (2026-12-01: "COSC 472 at 07:00" came
+            // back on every sync after the class moved to 10:30): take it down again in the same breath, before it can ring.
+            runCatching { MovedClassRings.reconcile(applicationContext as com.jarvis.app.JarvisApp) }
             Result.success()
         } catch (e: Exception) {
             // The cache and its alarms are untouched on failure — an unreachable

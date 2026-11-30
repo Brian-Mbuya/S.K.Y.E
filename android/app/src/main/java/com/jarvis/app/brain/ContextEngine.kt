@@ -434,7 +434,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val choreDoneKeys = inputs.choreDoneOn.filterValues { it == today }.keys.map { if (it.startsWith("habit:")) it else "chore:$it" }.toSet()
         // A moved block must be over by wind-down (else tonight's bedtime) — and never past midnight:
         // after a late bedtime the wind-down itself falls after midnight (2026-10-01).
-        val tonightBed = RoutinePlanner.bedtime(routine, com.slots, today, now.zone, alarms, usualOn(today.plusDays(1)))
+        val tonightBed = RoutinePlanner.bedtime(routine, com.todaySlots, today, now.zone, alarms, usualOn(today.plusDays(1)))
         val dayEnd =
             (RoutinePlanner.windDown(routine, tonightBed) ?: tonightBed ?: routine.bedtimeLatest ?: LocalTime.of(22, 0))
                 // …and never past 22:30 (2026-11-19: a missed revision block was moved to midnight under his stored 02:30 bed).
@@ -649,7 +649,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             slots = com.slots, deadlines = com.deadlines, reminders = com.reminders, tasks = com.tasks, routine = inputs.routine, plan = day.plan,
             wake = RoutinePlanner.wakeTime(inputs.routine, com.todaySlots, now.toLocalDate(), now.zone, day.plan.alarms[now.toLocalDate()], day.plan.usualOn(now.toLocalDate())),
             // His "Earlier bed" (LifeActions) only ever pulls tonight's bed forward.
-            bedtime = LifeActions.earlier(RoutinePlanner.bedtime(inputs.routine, com.slots, day.night, now.zone, day.plan.alarms, day.plan.usualOn(day.night.plusDays(1))), runCatching { LifeActions.bedFor(appContext, day.night) }.getOrNull()),
+            // Tonight's bed from tomorrow's classes as they now stand (2026-12-01: "Bedtime was 22:15" was worked back from
+            // COSC 472's old 07:00 slot after the class moved to 10:30).
+            bedtime = LifeActions.earlier(RoutinePlanner.bedtime(inputs.routine, com.todaySlots, day.night, now.zone, day.plan.alarms, day.plan.usualOn(day.night.plusDays(1))), runCatching { LifeActions.bedFor(appContext, day.night) }.getOrNull()),
             wakeFirm = RoutinePlanner.wakeFirm(inputs.routine, com.todaySlots, now.toLocalDate(), now.zone, day.plan.alarms[now.toLocalDate()]),
             routineToday = day.routineToday, workout = day.workout, gymTicks = day.ticks, gymSkips = day.skips, gymSession = inputs.session, money = money.money, budgets = money.budgets,
             changes = com.changes, travelHistory = cls.travel, nextClass = cls.nextClass, interventions = emptyList(), watch = WatchState(), nagsEnabled = true,

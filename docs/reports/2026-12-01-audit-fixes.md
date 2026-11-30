@@ -76,3 +76,14 @@ Dell's "COSC 472 at 07:00" ring.
 
 - `MoneyPeriodTest` (8): his real pay-ins, late money, small sends, new arrivals, too little history, loans, monthly plan,
   page and alerts agreeing.
+
+## On the phone (build 747), and what 748 adds
+
+Build 747 on the phone showed tomorrow's wake right (09:15-09:20, no more 05:45), the money period from Sat 28 Nov
+(KSh 3,180 of 1,200 spent since the money came in), and the P4 chip ON again. Two things were still off:
+
+- "bed 22:15" for tonight: `ContextEngine` worked tonight's bedtime from the unresolved slots in two places. Both now
+  read the week with its changes (`com.todaySlots`).
+- "COSC 472 at 07:00" came back after the class moved: the Dell's reminder window re-sends its class ring on every
+  sync. `ReminderSyncWorker` now runs `MovedClassRings.reconcile` right after each sync. The root is on the Dell (its
+  class rings come from the fixed timetable); changing that needs a server redeploy and is left for Brian's go-ahead.
