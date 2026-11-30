@@ -1662,6 +1662,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 // Said, or held by the attention policy: a held nudge is still true, it
                 // just was not pushed — the card is the pull, and it stays.
                 .filter { (it.spoke || it.suppressedBy?.startsWith("held:") == true) && it.response == null && it.id !in dismissed && com.jarvis.app.sensors.LocalJarvis.alertFresh(it.action, it.at, nowMs) }
+                // "Charge your phone" is over once it is charging (2026-12-01: "9% and not charging" sat on HOME while it charged).
+                .filterNot { it.action == "CHARGE_NOW" && ctx.battery?.charging == true }
                 .sortedByDescending { it.at }
                 .distinctBy { it.action }
                 .map { d ->

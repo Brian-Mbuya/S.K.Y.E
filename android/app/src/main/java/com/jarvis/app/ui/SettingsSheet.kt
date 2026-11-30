@@ -152,7 +152,6 @@ fun SettingsSheet(onDismiss: () -> Unit) {
         // Settings as tiles (redesign v2): a status card, then a tile per group; a tile opens its group's content on its
         // own screen with a back arrow. The groups below are unchanged; [Group] either records a tile or draws itself.
         val view = remember { SettingsView() }
-        view.tiles.clear()
         androidx.compose.runtime.CompositionLocalProvider(LocalSettingsView provides view) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp)) {
             Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -221,7 +220,9 @@ fun SettingsSheet(onDismiss: () -> Unit) {
             }
 
             // --- money -----------------------------------------------------------------
-            Group("MONEY", "KSh ${state.budgets.dailyKes.toInt()} a day · ${state.budgets.weeklyKes.toInt()} a week", open = open["MONEY"] == true, onToggle = { open["MONEY"] = open["MONEY"] != true }) {
+            // His plan is the budget everywhere (2026-11-25); the old stored "KSh 150 a day" only before he set one.
+            val moneyPlan = androidx.compose.runtime.remember { com.jarvis.app.sensors.MoneyPlan.load(app) }
+            Group("MONEY", if (moneyPlan.chosen) "KSh ${"%,d".format(moneyPlan.budget)} a ${moneyPlan.period.unit} · period learned from your pay-ins" else "KSh ${state.budgets.dailyKes.toInt()} a day · ${state.budgets.weeklyKes.toInt()} a week", open = open["MONEY"] == true, onToggle = { open["MONEY"] = open["MONEY"] != true }) {
                 var daily by remember(state.budgets) { mutableStateOf(state.budgets.dailyKes.toInt().toString()) }
                 var weekly by remember(state.budgets) { mutableStateOf(state.budgets.weeklyKes.toInt().toString()) }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -831,7 +832,11 @@ private fun Field(label: String, value: String, modifier: Modifier, single: Bool
 /** Which group is open on its own screen, and the tiles the groups recorded this pass (redesign v2). */
 private class SettingsView {
     var selected by mutableStateOf<String?>(null)
-    val tiles = mutableListOf<Pair<String, String>>()
+    /**
+     * Each tile's latest summary, as state (2026-12-01: a plain list was read once, so the tiles kept their first,
+     * not-yet-loaded values — "0 units", "nothing stated", "0 spots", "0 of 6 on" — while everything had loaded).
+     */
+    val tiles = androidx.compose.runtime.mutableStateMapOf<String, String>()
 }
 
 private val LocalSettingsView = androidx.compose.runtime.staticCompositionLocalOf<SettingsView?> { null }
@@ -839,7 +844,7 @@ private val LocalSettingsView = androidx.compose.runtime.staticCompositionLocalO
 /** A section's tiles, two to a row: the label and one short value; a tap opens it. */
 @Composable
 private fun TileGroup(title: String, view: SettingsView, names: List<String>) {
-    val tiles = names.mapNotNull { n -> view.tiles.firstOrNull { it.first == n } }
+    val tiles = names.mapNotNull { n -> view.tiles[n]?.let { n to it } }
     if (tiles.isEmpty()) return
     Text(title, fontSize = 11.sp, letterSpacing = 3.sp, fontFamily = com.jarvis.app.ui.theme.JarvisType.Data, color = JarvisColors.TextFaint, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
     tiles.chunked(2).forEach { row ->
@@ -917,10 +922,8 @@ private fun Group(title: String, summary: String, open: Boolean, onToggle: () ->
         when (view.selected) {
             // The newest summary replaces the old one (device audit D9: a recomposition added a second entry and the tile
             // kept showing the first, "0 classes a week" beside six classes).
-            null -> {
-                view.tiles.removeAll { it.first == title }
-                view.tiles += title to summary
-            }
+            // Written only when it changed, so a recomposition never loops on its own write.
+            null -> if (view.tiles[title] != summary) view.tiles[title] = summary
             title -> content()
             else -> Unit
         }

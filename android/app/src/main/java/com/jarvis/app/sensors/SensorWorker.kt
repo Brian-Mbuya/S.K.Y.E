@@ -906,6 +906,12 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         container.scope.launch {
             runCatching { com.jarvis.app.brain.ClassChangeIntake.catchUp(applicationContext as com.jarvis.app.JarvisApp) }
             runCatching { com.jarvis.app.notifications.MovedClassRings.reconcile(applicationContext as com.jarvis.app.JarvisApp) }
+            // Copies of one reminder go here too, not only after a Dell sync (2026-12-01: one webinar post heard in three
+            // groups rang three times with the Dell unreachable).
+            runCatching {
+                val dao = container.database.reminderDao()
+                com.jarvis.app.notifications.ReminderDedupe.extras(dao.all()).forEach { com.jarvis.app.notifications.LocalReminders.remove(container, applicationContext, it) }
+            }
         }
     }
 

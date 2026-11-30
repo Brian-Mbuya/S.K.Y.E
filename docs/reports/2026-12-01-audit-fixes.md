@@ -87,3 +87,12 @@ Build 747 on the phone showed tomorrow's wake right (09:15-09:20, no more 05:45)
 - "COSC 472 at 07:00" came back after the class moved: the Dell's reminder window re-sends its class ring on every
   sync. `ReminderSyncWorker` now runs `MovedClassRings.reconcile` right after each sync. The root is on the Dell (its
   class rings come from the fixed timetable); changing that needs a server redeploy and is left for Brian's go-ahead.
+
+## Build 749
+
+- All settings tiles now follow the loaded values (they kept their first empty ones: "0 units", "nothing stated", "0 spots", "0 of 6 on"); the MONEY tile shows his plan.
+- "Charge your phone" leaves HOME once the phone is charging.
+- Copies of one reminder are removed every tick, Dell or not.
+- The Money header shows the period's day ("DAY 4 OF 7"), not the cut-off calendar line.
+
+Not driven on the phone after 749 (usage limit).

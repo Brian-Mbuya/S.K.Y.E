@@ -64,7 +64,8 @@ fun SkyeMoney(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("MONEY", style = words(28f, t.text, FontWeight.SemiBold).copy(letterSpacing = androidx.compose.ui.unit.TextUnit(0.04f, androidx.compose.ui.unit.TextUnitType.Em)))
-                Text(now.format(DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)).uppercase() + " · DAY ${now.dayOfMonth} OF ${now.toLocalDate().lengthOfMonth()}", style = mono(12f, t.sub, 0.06f), maxLines = 1)
+                // The money period's day, which is what the page counts (2026-12-01), short enough not to be cut by the tabs.
+                Text(money?.let { "DAY ${it.dayOfMonth} OF ${it.daysInMonth}" } ?: now.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)).uppercase(), style = mono(12f, t.sub, 0.06f), maxLines = 1)
             }
             if (on) Segmented(listOf("Overview", "Activity"), view, { view = it }, Modifier.width(168.dp))
         }
