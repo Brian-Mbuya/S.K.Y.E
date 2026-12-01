@@ -277,6 +277,8 @@ data class HomeUiState(
     val askWhere: Boolean = false,
     /** What the free time could be used for ([com.jarvis.app.brain.DayOptimizer]), as TODAY rows: "suggested", tap to take. */
     val suggestions: List<Row> = emptyList(),
+    /** One task tip for TASKS ([com.jarvis.app.brain.TaskTips]), or null. */
+    val taskTip: String? = null,
     /** What Skye asks him now, one at a time (Questions, 2026-10-13: "should be asked by Jarvis"). */
     val question: com.jarvis.app.brain.Questions.Question? = null,
     /** "Free till 17:40", while he is in a free stretch. */
@@ -579,7 +581,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         ensureTimezone()
         drainOutbox()
         syncTasks()
-        syncMessages()
+        // syncMessages() is gone (2026-12-01): a Dell call every load whose answer no screen showed.
         runCatching { container.survival.refresh(api(), auth()) }
         runCatching { container.recovery.write(container.database) }
         checkServer()
@@ -759,6 +761,17 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     /** He took a suggestion: in his day, with a ring at its start. */
     fun takeSuggestion(row: Row) {
+        // A film or an outing: a ring at its start, and the answer learned (2026-12-01).
+        if (row.id.startsWith("film:") || row.id.startsWith("outing:")) {
+            _state.value = _state.value.copy(suggestions = _state.value.suggestions.filterNot { it.id == row.id }, toast = "Added — ${row.title} at ${row.time}.")
+            viewModelScope.launch {
+                if (row.id.startsWith("film:")) com.jarvis.app.ai.FilmBook.answerOffer(container.appContext, row.id.removePrefix("film:"), taken = true)
+                else com.jarvis.app.places.Outings.answer(container.appContext, row.id, taken = true)
+                row.at?.takeIf { it.isAfter(ZonedDateTime.now()) }?.let { at -> runCatching { com.jarvis.app.notifications.LocalReminders.add(container, container.appContext, row.title, at) } }
+                readAndRender(ZonedDateTime.now())
+            }
+            return
+        }
         val id = row.id.removePrefix("suggest:")
         _state.value = _state.value.copy(suggestions = _state.value.suggestions.filterNot { it.id == row.id }, toast = "Added — ${row.title} at ${row.time}.")
         viewModelScope.launch {
@@ -820,6 +833,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Not this one, today. */
     fun declineSuggestion(row: Row) {
+        if (row.id.startsWith("film:") || row.id.startsWith("outing:")) {
+            _state.value = _state.value.copy(suggestions = _state.value.suggestions.filterNot { it.id == row.id })
+            if (row.id.startsWith("film:")) com.jarvis.app.ai.FilmBook.answerOffer(container.appContext, row.id.removePrefix("film:"), taken = false)
+            else com.jarvis.app.places.Outings.answer(container.appContext, row.id, taken = false)
+            return
+        }
         val id = row.id.removePrefix("suggest:")
         _state.value = _state.value.copy(suggestions = _state.value.suggestions.filterNot { it.id == row.id })
         viewModelScope.launch {
@@ -867,10 +886,6 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         _state.value =
             _state.value.copy(
                 clock = now.format(DateTimeFormatter.ofPattern("HH:mm")),
-                telemetry = runCatching { Telemetry.line(ctx, weather) }.getOrDefault(""),
-                readings = runCatching { Telemetry.readings(ctx, weather) }.getOrDefault(emptyList()),
-                predictions = runCatching { Telemetry.predictions(ctx) }.getOrDefault(emptyList()),
-                weekAhead = runCatching { Telemetry.week(ctx, rumours) }.getOrDefault(emptyList()),
                 kicker = Headlines.kicker(now, ctx.place, RoutineEngine.label(ctx.state)),
                 battery = ctx.battery,
                 // Telemetry shows a pulse only while it still describes him (≤20 min old).
@@ -909,7 +924,17 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                             placeChanges = eventsToday,
                         ) ?: com.jarvis.app.ai.HeadAsks.next(container.appContext, now)
                     }.getOrNull(),
-                suggestions = ctx.suggestions.map { s -> Row(id = "suggest:${s.id}", time = s.start.format(DateTimeFormatter.ofPattern("HH:mm")), title = s.title, meta = listOfNotNull(s.place?.lowercase()?.replace('_', ' '), s.why).joinToString(" · "), pill = "suggested", fixed = true, at = s.start, tentative = true) },
+                taskTip = runCatching { com.jarvis.app.brain.TaskTips.tip(ctx.coursework, com.jarvis.app.ai.Advisor.freeWindows(ctx), ctx.tasks.size, now) }.getOrNull(),
+                suggestions = ctx.suggestions.map { s -> Row(id = "suggest:${s.id}", time = s.start.format(DateTimeFormatter.ofPattern("HH:mm")), title = s.title, meta = listOfNotNull(s.place?.lowercase()?.replace('_', ' '), s.why).joinToString(" · "), pill = "suggested", fixed = true, at = s.start, tentative = true) } +
+                    // Today's film slot, the free-time offer it was built for (2026-12-01: films reached him only as a notice).
+                    listOfNotNull(
+                        runCatching { com.jarvis.app.ai.FilmBook.offerToday(container.appContext, now) }.getOrNull()?.let { (slot, pick) ->
+                            val at = slot.date.atTime(slot.start).atZone(now.zone)
+                            Row(id = "film:${slot.id}", time = slot.start.format(DateTimeFormatter.ofPattern("HH:mm")), title = "Watch ${pick.title.title}", meta = listOf(if (slot.freeDay) "free day" else "free stretch", "up to ${slot.minutes / 60} h", pick.why).filter { it.isNotBlank() }.joinToString(" · "), pill = "suggested", fixed = true, at = at, tentative = true)
+                        },
+                    ) +
+                    // A place to go in a long free stretch, from the map around him ([com.jarvis.app.places.Outings]).
+                    listOfNotNull(runCatching { com.jarvis.app.places.Outings.offer(container.appContext, ctx) }.getOrNull()),
                 // Never "free" past wind-down: the night is for sleep (2026-11-25, "why does it say I'm free at night").
                 freeLine = runCatching {
                     val windDown = ctx.routineToday.firstOrNull { it.key == "wind_down" }?.start
@@ -923,17 +948,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 tomorrowNote = wake?.let { "up at ${it.format(DateTimeFormatter.ofPattern("HH:mm"))}" } ?: "",
                 ahead = Headlines.ahead(commitments, now).take(AHEAD_SHOWN).map { row(ctx, it, dated = true) },
                 aheadMore = (Headlines.ahead(commitments, now).size - AHEAD_SHOWN).coerceAtLeast(0),
-                jarvisLine = Guidance.dayLine(ctx, eventsToday, decisions),
-                readLine = readLine(ctx),
                 money = ctx.money,
                 moneyInsight = insight,
-                news = runCatching { com.jarvis.app.ai.NewsBrief.today(container.appContext, now.toLocalDate())?.let { b -> b.lines + listOfNotNull(b.fact?.let { com.jarvis.app.ai.NewsBrief.Line("Did you know? $it", "Wikipedia, on this day") }) }.orEmpty() }.getOrDefault(emptyList()),
                 recs = runCatching { com.jarvis.app.brain.Recommendations.place(com.jarvis.app.brain.Recommendations.of(ctx.interventions.filterNot { it.type == Intervention.TYPE_BUDGET && com.jarvis.app.sensors.MoneyPlan.load(container.appContext).chosen }, insight, now.toInstant().toEpochMilli()), com.jarvis.app.brain.RecFeedback.hidden(container.appContext, now.toInstant().toEpochMilli()), now.toInstant().toEpochMilli()) }.getOrNull(),
-                moneyDayLine = ctx.money?.let { InterventionEngine.budgetLine("day", it.today) } ?: "",
-                moneyWeekLine = ctx.money?.let { InterventionEngine.budgetLine("week", it.week) } ?: "",
-                moneyRunwayLine = ctx.money?.runway?.let { com.jarvis.app.sensors.Money.runwayLine(it, now.toLocalDate()) } ?: "",
-                messages = messages,
-                heard = heardLines(now),
                 waiting = runCatching { waitingPeople(now, com.jarvis.app.brain.StudyPlan.unitsOf(ctx.slots)) }.getOrDefault(emptyList()),
                 weekClasses = runCatching { weekClasses(ctx) }.getOrDefault(emptyList()),
                 weekDue = runCatching { weekDue(ctx) }.getOrDefault(emptyList()),
@@ -954,8 +971,6 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     ),
                 placeTile = PlaceTile(ctx.place, ctx.fix?.accuracyM, if (ctx.place == null) com.jarvis.app.places.PlaceNamer.lastHere(container.appContext)?.let { "near $it" } ?: "unknown" else ""),
                 knownPlaces = (com.jarvis.app.brain.Errands.CATEGORIES.toList() + ownPlaces).distinct(),
-                costs = costs(ctx),
-                ring = ring(ctx, commitments),
                 cancelledToday = cancelledToday(ctx),
                 health = health,
                 status =

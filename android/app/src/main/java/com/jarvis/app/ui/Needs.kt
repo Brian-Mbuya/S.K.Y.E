@@ -553,6 +553,45 @@ internal fun moneyHeadsUp(money: com.jarvis.app.ui.skye.MoneyView?, now: java.ti
 
 
 /**
+ * Money came in: how much of it to save (Brian, 2026-12-01: "it asks for the amount you want to save and even looks for the
+ * amount you should save based on the amount you [get]"). Asked once per arrival his money period was learned from, with
+ * the 50/30/20 rule's 20 % and a gentler 10 %; his answer is held back from that period's safe-to-spend, Undo clears it.
+ */
+internal fun saveAsk(money: com.jarvis.app.ui.skye.MoneyView?, context: android.content.Context, onChanged: () -> Unit): List<NeedEntry> {
+    val m = money ?: return emptyList()
+    val start = m.periodStart ?: return emptyList()
+    if (m.cameIn <= 0 || m.savedChoice != null) return emptyList()
+    val fmt = com.jarvis.app.ui.skye.MoneyView.Companion::fmt
+    val twenty = com.jarvis.app.sensors.MoneySavings.suggest(m.cameIn)
+    val ten = com.jarvis.app.sensors.MoneySavings.suggest(m.cameIn, com.jarvis.app.sensors.MoneySavings.GENTLE)
+    val when_ = "${start.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)} ${start.dayOfMonth}"
+    return listOf(
+        NeedEntry(
+            NeedsYouItem.of(
+                "money:save:$start", NeedsYouItem.Kind.QUESTION,
+                "KSh ${fmt(m.cameIn)} came in — save some?",
+                "Since $when_" + (m.source?.let { " from $it" } ?: "") + " · the 50/30/20 rule saves 20 %: KSh ${fmt(twenty)}",
+                actions = listOf(NeedAction("pick", "CHOOSE", primary = true)),
+                priority = 2,
+                source = "SKYE · MONEY",
+            ),
+            onAction = { id ->
+                when {
+                    id.startsWith("undo:") -> com.jarvis.app.sensors.MoneySavings.answer(context, start, null)
+                    id == "s20" -> com.jarvis.app.sensors.MoneySavings.answer(context, start, twenty)
+                    id == "s10" -> com.jarvis.app.sensors.MoneySavings.answer(context, start, ten)
+                    id == "none" -> com.jarvis.app.sensors.MoneySavings.answer(context, start, 0)
+                }
+                if (id != "next") onChanged()
+            },
+            choices = listOf(NeedAction("s20", "Save KSh ${fmt(twenty)} (20 %)"), NeedAction("s10", "Save KSh ${fmt(ten)} (10 %)"), NeedAction("none", "Not this time")),
+            doneText = { id -> if (id == "none") "Nothing held back this time." else "KSh ${fmt(if (id == "s20") twenty else ten)} is held back from safe to spend until the next money comes in." },
+            doneTitle = { id -> if (id == "none") "Not saving this time" else "Saving KSh ${fmt(if (id == "s20") twenty else ten)}" },
+        ),
+    )
+}
+
+/**
  * Taking the other event of a clash off his day (2026-12-01). A calendar event is dropped by its key (his calendar is never
  * touched); an event read from a chat ("event:<change id>") is declined at its source, the accepted change, so the plan,
  * the rings and every tab lose it together, and Undo accepts it again. A timetable class is never dropped this way.

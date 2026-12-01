@@ -1059,7 +1059,13 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 BodySense.maxHourly(com.jarvis.app.sensors.BodyLog.watchSteps(app, today), BodySense.phoneHourly(com.jarvis.app.sensors.BodyLog.watchSamples(app), today, now.zone))
             }.getOrNull()
         val phoneHourly = runCatching { BodySense.phoneHourly(com.jarvis.app.sensors.BodyLog.phoneSamples(app), today, now.zone) }.getOrNull()
-        val steps = BodySense.steps(watchHourly, phoneHourly, ctx.watch.stepsToday)
+        // The watch's day total from Health Connect too, when the Bluetooth link is down (2026-12-01: the watch said 17,000,
+        // Skye showed the phone's 10,000 — the Oraimo app's count reached Health Connect but was never read into the day).
+        val healthSteps =
+            runCatching { container.sensors.healthSnapshot.first() }.getOrNull()
+                ?.takeIf { java.time.Instant.ofEpochMilli(it.at).atZone(now.zone).toLocalDate() == today }?.steps
+        val watchTotal = listOfNotNull(ctx.watch.stepsToday, healthSteps).maxOrNull()
+        val steps = BodySense.steps(watchHourly, phoneHourly, watchTotal)
         val stepsToday = steps?.total ?: ctx.watch.stepsToday
         // Last night as the screen saw it, kept once he is up.
         runCatching {

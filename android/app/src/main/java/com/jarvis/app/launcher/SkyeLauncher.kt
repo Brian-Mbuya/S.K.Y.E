@@ -171,7 +171,7 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                         val from = n.toLocalDate().withDayOfMonth(1).minusDays(35).atStartOfDay(n.zone).toInstant().toEpochMilli()
                         val rows = app.container.database.ledgerDao().since(from)
                         val budgets = app.container.sensors.budgets.first()
-                        MoneyView.of(rows, budgets, n, plan = com.jarvis.app.sensors.MoneyPlan.load(context))
+                        MoneyView.of(rows, budgets, n, plan = com.jarvis.app.sensors.MoneyPlan.load(context), saving = { start -> com.jarvis.app.sensors.MoneySavings.amount(context, start) })
                     }.getOrNull()
                 }
         }
@@ -207,6 +207,7 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                     recEntries(home, { r, a -> homeVm.recAct(r, a) }, { r, n -> homeVm.recHide(r, n) }) +
                         collisionEntry(home, noted, { id -> com.jarvis.app.brain.CollisionsNoted.note(context, id); noted = noted + id; homeVm.load() }, context) +
                         com.jarvis.app.ui.moneyHeadsUp(money, now, context) { moneyEpoch++ } +
+                        com.jarvis.app.ui.saveAsk(money, context) { moneyEpoch++ } +
                         com.jarvis.app.ui.awareEntries(home) +
                         needEntries(
                             home, waiting, context,

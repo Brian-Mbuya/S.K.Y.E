@@ -178,7 +178,12 @@ fun SkyeMoney(
                         }
                     }
                 }
-                state.moneyInsight?.tips?.firstOrNull()?.takeIf { state.recs?.tabs?.get(RecScope.MONEY).isNullOrEmpty() }?.let { tip ->
+                // Every money habit Skye found, not only the first (2026-12-01: five of six tips were worked out and never
+                // shown), with the bills it learned to pay on a rhythm.
+                val billTip =
+                    money.bills.takeIf { it.isNotEmpty() }?.take(3)?.joinToString("; ", prefix = "Bills you pay on a rhythm: ", postfix = ". Skye holds them back before they're due.") { b -> "${b.payee} every ${b.everyDays} days (about KSh ${MoneyView.fmt(b.usualKes)})" }
+                val moneyTips = (listOfNotNull(billTip) + state.moneyInsight?.tips.orEmpty()).take(4).takeIf { state.recs?.tabs?.get(RecScope.MONEY).isNullOrEmpty() }.orEmpty()
+                moneyTips.forEach { tip ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Diamond(t.skye, 7.dp, Modifier.padding(top = 7.dp))
                         Text(tip, style = words(14f, t.text, lineHeight = 1.45f))

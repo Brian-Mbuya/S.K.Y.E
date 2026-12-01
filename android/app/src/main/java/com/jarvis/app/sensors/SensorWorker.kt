@@ -374,6 +374,12 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 sensed = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, store.spots.first(), previousPlace)
             }
         }
+        // The leisure places around home, for free-time outings (2026-12-01), fetched at most once a week.
+        runCatching {
+            store.spots.first().firstOrNull { it.place.equals("HOME", ignoreCase = true) }?.let { home ->
+                container.scope.launch { runCatching { com.jarvis.app.places.Outings.refresh(applicationContext, home.lat, home.lon, nowMs) } }
+            }
+        }
         // A spot passed on the way is not an arrival: it counts once held for five minutes (PlaceDwell).
         val dwellMs = com.jarvis.app.brain.PlaceDwell.dwellFor(sensed?.basis, motion)
         val dwell = com.jarvis.app.brain.PlaceDwell.step(previousPlace?.first, runCatching { store.pendingPlace.first() }.getOrNull(), sensed, nowMs, dwellMs)

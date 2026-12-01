@@ -45,6 +45,17 @@ data class MoneyView(
     /** Fewer than three days of money data: no pace claims yet (U3). */
     val learning: Boolean = false,
     val periodLabel: String = "This week",
+    /** The day this money period began (when his money came in, once learned). */
+    val periodStart: LocalDate? = null,
+    /** What came in at the start of the period, and from whom, when learned from his pay-ins. */
+    val cameIn: Int = 0,
+    val source: String? = null,
+    /** What he chose to save from it ([com.jarvis.app.sensors.MoneySavings]); null = not asked yet. */
+    val savedChoice: Int? = null,
+    /** Bills he pays on a rhythm, learned from the ledger ([com.jarvis.app.sensors.RecurringBills]). */
+    val bills: List<com.jarvis.app.sensors.RecurringBill> = emptyList(),
+    /** What is held back from safe-to-spend for bills due before the period ends. */
+    val billsHeld: Int = 0,
     /** What the period is called in a sentence: "week", "2 weeks", or "period" when learned from his pay-ins. */
     val periodNoun: String = "week",
     /** Saved this period (T6). */
@@ -75,7 +86,7 @@ data class MoneyView(
 
         fun fmt(n: Number): String = "%,d".format(Locale.US, n.toLong())
 
-        fun of(rows: List<LedgerRow>, budgets: Budgets, now: ZonedDateTime, comingExtra: List<Coming> = emptyList(), plan: com.jarvis.app.sensors.MoneyPlan = com.jarvis.app.sensors.MoneyPlan()): MoneyView {
+        fun of(rows: List<LedgerRow>, budgets: Budgets, now: ZonedDateTime, comingExtra: List<Coming> = emptyList(), plan: com.jarvis.app.sensors.MoneyPlan = com.jarvis.app.sensors.MoneyPlan(), saving: (LocalDate) -> Int? = { null }): MoneyView {
             val zone = now.zone
             val today = now.toLocalDate()
             fun dateOf(r: LedgerRow): LocalDate = Instant.ofEpochMilli(r.at).atZone(zone).toLocalDate()
@@ -86,7 +97,14 @@ data class MoneyView(
             // ([com.jarvis.app.sensors.MoneyPeriods]); his plan's own window until Skye has seen money come in a few times.
             // The same period the alerts count ([Money.summary]), so the page, HOME and the cards agree.
             val period = com.jarvis.app.sensors.MoneyPeriods.of(plan, rows, today, zone)
-            val budgetPlan = plan.copy(budget = period.budget)
+            // Held back from what is safe: what he chose to save from this money, and the bills he pays on a rhythm that
+            // fall due before the period ends (2026-12-01: "a payment that's usually paid after a certain period … let
+            // Skye learn that").
+            val savedChoice = if (period.learned) saving(period.start) else null
+            val bills = runCatching { com.jarvis.app.sensors.RecurringBills.learn(rows, today, zone) }.getOrDefault(emptyList())
+            val dueBills = com.jarvis.app.sensors.RecurringBills.due(bills, today, period.end)
+            val billsHeld = dueBills.sumOf { it.usualKes }
+            val budgetPlan = plan.copy(budget = period.budget, setAside = plan.setAside + (savedChoice ?: 0) + billsHeld)
             val inPeriod = counted.filter { val d = dateOf(it); !d.isBefore(period.start) && !d.isAfter(today) }
             val periodSpent = inPeriod.sumOf { it.amountKes }.toInt()
             val daysLeft = period.daysLeft(today)
@@ -107,13 +125,15 @@ data class MoneyView(
             val pace = if (periodDay > 0) periodSpent.toDouble() / periodDay else 0.0
             val runsOut =
                 if (learning || pace <= 0.0 || over > 0) "" else {
-                    val leftKes = period.budget - plan.setAside - periodSpent
+                    val leftKes = period.budget - budgetPlan.setAside - periodSpent
                     val day = today.plusDays((leftKes / pace).toLong())
                     if (day.isAfter(period.end)) "" else day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)
                 }
             val coming = buildList {
                 // An overdraft loan repays itself from the next money in (T4): said, never a reminder to repay.
                 if (position.fulizaOutstandingKes > 0.5) add(Coming("Loan auto-repay", "· when money comes in", "−" + fmt(position.fulizaOutstandingKes.toInt())))
+                dueBills.forEach { b -> add(Coming(b.payee, "· every ${b.everyDays} days · due " + if (b.nextDue <= today) "now" else b.nextDue.format(DateTimeFormatter.ofPattern("EEE d", Locale.ENGLISH)), "−" + fmt(b.usualKes))) }
+                if ((savedChoice ?: 0) > 0) add(Coming("Saving", "· your choice from what came in", "−" + fmt(savedChoice ?: 0)))
                 addAll(comingExtra)
             }
             val recent = rows.filter { !dateOf(it).isBefore(today.minusDays(6)) }.sortedByDescending { it.at }
@@ -142,7 +162,7 @@ data class MoneyView(
                     append("You set KSh ${fmt(plan.budget)} a $unit. ")
                     append(period.why())
                     append(" That makes KSh ${fmt(period.budget)} for these days; ${fmt(periodSpent)} is spent so far")
-                    if (plan.setAside > 0) append(" and ${fmt(plan.setAside)} is set aside")
+                    if (budgetPlan.setAside > 0) append(" and ${fmt(budgetPlan.setAside)} is held back (" + listOfNotNull(plan.setAside.takeIf { it > 0 }?.let { "${fmt(it)} you set aside" }, savedChoice?.takeIf { it > 0 }?.let { "${fmt(it)} you chose to save" }, billsHeld.takeIf { it > 0 }?.let { "${fmt(it)} for bills you pay every few days" }).joinToString(", ") + ")")
                     append(". What is left is yours to spend, $daysLeft day${if (daysLeft == 1) "" else "s"} with today. ")
                     append("Every payment counts, small sends too. Read from M-Pesa alerts on this phone; savings and loans don't count as spending.")
                     if (stale) append(" No M-Pesa alert has been read since the balance was; the next one corrects it.")
@@ -153,6 +173,7 @@ data class MoneyView(
                 target = plan.dailyTarget, todaySpent = daily.lastOrNull() ?: 0, daysLeft = daysLeft,
                 endsLabel = period.end.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH), over = over, runsOut = runsOut, learning = learning,
                 periodLabel = if (period.learned) "Since " + period.start.format(DateTimeFormatter.ofPattern("EEE d", Locale.ENGLISH)) else when (plan.period) { com.jarvis.app.sensors.MoneyPlan.Period.DAY -> "Today"; com.jarvis.app.sensors.MoneyPlan.Period.MONTH -> "This month"; com.jarvis.app.sensors.MoneyPlan.Period.FORTNIGHT -> "These 2 weeks"; else -> "This week" },
+                periodStart = period.start.takeIf { period.learned }, cameIn = period.cameIn, source = period.source, savedChoice = savedChoice, bills = bills, billsHeld = billsHeld,
                 periodNoun = if (period.learned) "period" else when (plan.period) { com.jarvis.app.sensors.MoneyPlan.Period.DAY -> "day"; com.jarvis.app.sensors.MoneyPlan.Period.MONTH -> "month"; com.jarvis.app.sensors.MoneyPlan.Period.FORTNIGHT -> "2 weeks"; else -> "week" },
                 saved = rows.filter { it.kind == "mshwari" && it.direction == "out" && !dateOf(it).isBefore(period.start) }.sumOf { it.amountKes }.toInt(),
             )

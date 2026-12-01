@@ -112,6 +112,15 @@ fun SkyeTasks(
         // One Skye card on Today (G7): the TASKS plan when there is one, else the next free stretch Skye has filled.
         if (view == 0 && state.recs?.tabs?.get(RecScope.TASKS)?.firstOrNull() != null) PlanCard(state, onRecAct, onRecHide)
         else if (view == 0) OfferCard(state, onTake, onSkip, onUndoTake)
+        // One task tip, where the tasks are (2026-12-01, "better task tips"): work due soon matched to a free stretch.
+        if (view == 0) state.taskTip?.let { tip ->
+            TipPanel(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Column(Modifier.padding(start = 14.dp, top = 10.dp, end = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Kicker("SKYE · TASKS", T.skyeText)
+                    Text(tip, style = words(14f, T.text, lineHeight = 1.35f), maxLines = 3)
+                }
+            }
+        }
     }
 }
 

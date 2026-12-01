@@ -131,14 +131,18 @@ fun SkyeBody(
         GymCard(state, gym, gymOpen, { gymOpen = !gymOpen }, onGymMark, onMoveGym, onTake, onUndoTake)
         // Skye's one body advice, back (2026-11-25, "where are the healthy life choices … when am I supposed to sleep"):
         // the coach's line for tonight (bed by, after a short night, before an early class), with its alarm when it has one.
-        val tip = b.coach.firstOrNull()?.takeIf { it.isNotBlank() } ?: b.tonight.takeIf { it.isNotBlank() }?.let { "Bed by ${it.substringBefore(" →")} tonight" }
+        // Every body line the coach has, one at a time — a tap shows the next (2026-12-01: only the first of up to four,
+        // sleep, gym, steps and meals, ever reached him). The task line is on TASKS.
+        val bodyTips = b.coach.filter { it.isNotBlank() && !it.startsWith("Finish what's carried over") }
+        var tipAt by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+        val tip = bodyTips.getOrNull(tipAt % bodyTips.size.coerceAtLeast(1)) ?: b.tonight.takeIf { it.isNotBlank() }?.let { "Bed by ${it.substringBefore(" →")} tonight" }
         if (tip != null && !gymOpen) {
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             TipPanel(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(start = 14.dp, top = 12.dp, end = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Kicker("SKYE · TONIGHT", t.skyeText)
-                        Text(tip, style = words(15f, t.text, FontWeight.SemiBold, 1.3f), maxLines = 2)
+                        Kicker(if (bodyTips.size > 1) "SKYE · ${tipAt % bodyTips.size + 1} OF ${bodyTips.size} · TAP FOR NEXT" else "SKYE · TONIGHT", t.skyeText)
+                        Text(tip, style = words(15f, t.text, FontWeight.SemiBold, 1.3f), maxLines = 3, modifier = Modifier.clickable { tipAt++ })
                     }
                     if (b.coachAlarm.isNotBlank()) SkyeButton("ALARM ${b.coachAlarm}", onCoachAlarm, height = 40.dp)
                 }
