@@ -219,6 +219,9 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 EventLog.record(container.database, EventType.TASK_SKIPPED, t.id, mapOf("why" to "misread message"), outcome = "deleted", at = nowMs)
             }
         }
+        // Everything below is what Brian said about HIS week (church, Rotaract, his gym plan, his sleep): only on his own
+        // build, never a stranger's phone (2026-12-01, fresh-phone run planned "Gym 15:00 · free after class" on day 1).
+        if (com.jarvis.app.BuildConfig.SERVER_URL.isBlank()) return
         runCatching {
             val prefs = applicationContext.getSharedPreferences("jarvis_seeds", Context.MODE_PRIVATE)
             val routineNow = store.routine.first()

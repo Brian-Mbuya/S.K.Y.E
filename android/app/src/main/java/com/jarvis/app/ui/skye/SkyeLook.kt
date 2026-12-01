@@ -147,7 +147,8 @@ object SkyePrefs {
     fun load(context: Context) {
         if (loaded) return
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        look = runCatching { Look.valueOf(p.getString("look", Look.AUTO.name)!!) }.getOrDefault(Look.AUTO)
+        // A new phone starts light; dark is one tap away in the welcome and Settings (2026-12-01).
+        look = runCatching { Look.valueOf(p.getString("look", Look.LIGHT.name)!!) }.getOrDefault(Look.LIGHT)
         textSize = p.getInt("text", 1).coerceIn(0, 3)
         welcomed = p.getBoolean("welcomed", false)
         loaded = true

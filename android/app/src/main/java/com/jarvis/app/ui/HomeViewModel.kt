@@ -572,8 +572,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     private suspend fun refresh(now: ZonedDateTime) {
         val token = container.settings.token.first()
+        com.jarvis.app.settings.ServerLink.set(container.appContext, token.isNotBlank())
         if (token.isBlank()) {
-            _state.value = _state.value.copy(needsToken = true)
+            // A phone that was never linked runs on its own and is never asked to sign in (2026-12-01).
+            _state.value = _state.value.copy(needsToken = com.jarvis.app.settings.ServerLink.everLinked(container.appContext))
             return
         }
         _state.value = _state.value.copy(needsToken = false)
@@ -873,7 +875,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val pending = runCatching { container.outbox.pendingCount() }.getOrDefault(0)
         val wake = RoutinePlanner.wakeTime(ctx.routine, com.jarvis.app.brain.ClassChanges.apply(ctx.slots, now.toLocalDate().plusDays(1), ctx.changes), now.toLocalDate().plusDays(1), now.zone)
         val candidate = candidates.firstOrNull()
-        val weather = runCatching { com.jarvis.app.ai.WeatherBook.cached(container.appContext) }.getOrNull()
+        val weather = runCatching { com.jarvis.app.ai.WeatherBook.current(container.appContext) }.getOrNull()
         val rumours = runCatching { container.database.scheduleChangeDao().proposed() }.getOrDefault(emptyList())
         // The same day the worker pins and rings (DayTick), so HOME never shows a time the alarm does not.
         val oneDay = runCatching { com.jarvis.app.brain.DayTick.build(container.appContext, ctx) }.getOrDefault(OneDay.EMPTY)

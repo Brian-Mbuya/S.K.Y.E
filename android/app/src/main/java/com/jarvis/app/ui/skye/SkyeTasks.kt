@@ -442,6 +442,7 @@ private fun PlanCard(state: HomeUiState, onAct: (Recommendation, InterventionAct
 @Composable
 private fun OfferCard(state: HomeUiState, onTake: (DayRow) -> Unit, onSkip: (DayRow) -> Unit, onUndo: (DayRow) -> Unit) {
     val t = T
+    if (FirstWeek.day(androidx.compose.ui.platform.LocalContext.current) != null) return
     var taken by rememberSaveable { mutableStateOf<String?>(null) }
     val offer = state.suggestions.firstOrNull { it.at != null && (taken == null || it.id == taken) } ?: return
     val clock = DateTimeFormatter.ofPattern("HH:mm")
@@ -480,6 +481,7 @@ private fun OfferCard(state: HomeUiState, onTake: (DayRow) -> Unit, onSkip: (Day
 @Composable
 private fun PlanSection(state: HomeUiState, now: ZonedDateTime) {
     val t = T
+    if (FirstWeek.day(androidx.compose.ui.platform.LocalContext.current) != null) return
     val clock = DateTimeFormatter.ofPattern("HH:mm")
     // What the schedule above already shows is not listed again (2026-12-01: "Finish codelabs" 18:00 twice).
     val shown = state.today.mapNotNull { r -> r.at?.let { it.toLocalTime().withSecond(0).withNano(0) to r.title.trim().lowercase(Locale.ROOT) } }.toSet()

@@ -84,7 +84,9 @@ fun JarvisRoot(launcher: Boolean = false, homePress: com.jarvis.app.launcher.Hom
         // whitelist, so it is asked for once, on the first open.
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val whitelisted = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true
-        if (!whitelisted && !app.container.sensors.whitelistAsked()) askWhitelist = true
+        // Not over the welcome: the welcome asks for it with the other permissions (2026-12-01).
+        com.jarvis.app.ui.skye.SkyePrefs.load(context)
+        if (!whitelisted && com.jarvis.app.ui.skye.SkyePrefs.welcomed && !app.container.sensors.whitelistAsked()) askWhitelist = true
     }
     val capture: CaptureViewModel =
         viewModel(factory = viewModelFactory { initializer { CaptureViewModel(app.container) } })

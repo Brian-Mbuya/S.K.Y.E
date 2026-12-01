@@ -181,6 +181,14 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
         val grant = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             systems = missingSystems(context)
             homeVm.load()
+            // In the welcome, the battery exemption comes right after the other permissions, as one step, not as a popup
+            // over the first screen (2026-12-01, fresh-phone run).
+            if (!SkyePrefs.welcomed) {
+                val pm = context.getSystemService(android.os.PowerManager::class.java)
+                if (pm?.isIgnoringBatteryOptimizations(context.packageName) == false) {
+                    runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + context.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
+            }
         }
         val health = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { homeVm.load() }
         fun connectHealth() {
@@ -311,7 +319,11 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                         BODY -> SkyeBody(home, insets, onConnect = { connectHealth() }, onGymMark = { i, d -> homeVm.gymMark(i, d) }, onSettings = { overlay = Overlay.SETTINGS }, onMoveGym = { r, t -> homeVm.moveBlock(r, t) }, onTake = { homeVm.takeSuggestion(it) }, onUndoTake = { homeVm.undoTake(it) }, onCoachAlarm = { homeVm.setCoachAlarm() })
                         HOME ->
                             SkyeHome(
-                                home, money, entries, learningDay, now,
+                                home, money,
+                                // The first week watches: no questions about himself, no suggestions (2026-12-01, fresh-phone run:
+                                // day 1 asked "When do you usually game?" and offered a gym "no gym on record yet" under "Watching quietly").
+                                if (learningDay == null) entries else entries.filterNot { it.item.id.startsWith("q:") || it.item.id.startsWith("suggest:") },
+                                learningDay, now,
                                 onSettings = { overlay = Overlay.SETTINGS },
                                 onTell = { overlay = Overlay.TELL },
                                 onBody = { go(BODY) },
@@ -429,7 +441,15 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                     SkyeFrame()
                     SkyeWelcome(
                         insets,
-                        onGrant = {
+                        onGrant = { helps ->
+                            // What he picked is what Skye reads (2026-12-01, fresh-phone run: the choices were dropped and MONEY
+                            // said "Money is off" though he had picked it and allowed notification access).
+                            scope.launch {
+                                val s = app.container.sensors
+                                s.signalsOnByDefault()
+                                s.setEnabled(com.jarvis.app.sensors.Sensor.MPESA, "money" in helps)
+                                s.setEnabled(com.jarvis.app.sensors.Sensor.MESSAGES, "tasks" in helps)
+                            }
                             grant.launch(
                                 buildList {
                                     add(android.Manifest.permission.READ_CALENDAR); add(android.Manifest.permission.WRITE_CALENDAR)
@@ -441,7 +461,13 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                         },
                         onHomeApp = { if (!launcher) HomeSystem.chooseHomeApp(context) },
                         onWidget = { pinWidget(context) },
-                        onDone = { SkyePrefs.setWelcomed(context); go(HOME) },
+                        onDone = {
+                            SkyePrefs.setWelcomed(context); go(HOME)
+                            // Notification access is what reads M-Pesa and the class groups: asked as the welcome ends, not left
+                            // as card 6 of 7 on HOME (2026-12-01, fresh-phone run).
+                            val listening = androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+                            if (!listening) runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        },
                     )
                 }
             }

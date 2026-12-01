@@ -81,10 +81,13 @@ fun SkyeBody(
         if (!on) {
             Panel {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Kicker("BODY IS OFF", t.skyeText)
-                    Text("Let Skye see your steps and sleep", style = words(20f, t.text, FontWeight.SemiBold, 1.25f))
-                    Text("Works with your phone alone, or any watch through Health Connect.", style = words(14f, t.sub, lineHeight = 1.5f))
-                    PrimaryButton("CONNECT HEALTH CONNECT", onConnect, Modifier.fillMaxWidth())
+                    // With activity allowed the phone is already counting: say so, not "off" (2026-12-01, fresh-phone run).
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    val counting = android.os.Build.VERSION.SDK_INT < 29 || androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACTIVITY_RECOGNITION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    Kicker(if (counting) "BODY · STARTING" else "BODY IS OFF", t.skyeText)
+                    Text(if (counting) "Counting your steps from now" else "Let Skye see your steps and sleep", style = words(20f, t.text, FontWeight.SemiBold, 1.25f))
+                    Text(if (counting) "A watch adds sleep and heart." else "Phone alone, or any watch.", style = words(14f, t.sub, lineHeight = 1.5f))
+                    PrimaryButton(if (counting) "ADD A WATCH" else "CONNECT HEALTH CONNECT", onConnect, Modifier.fillMaxWidth())
                 }
             }
             return@PageColumn

@@ -23,6 +23,8 @@ android {
         versionName = providers.environmentVariable("JARVIS_VERSION_NAME").orNull ?: "0.1.0"
         // Which commit this build is, so "is the installed app the one tested" has an answer (2026-10-27).
         buildConfigField("String", "GIT_SHA", "\"" + (providers.environmentVariable("JARVIS_GIT_SHA").orNull ?: "unknown") + "\"")
+        // His home server (the Dell over Tailscale) for his own builds; empty in a public build (2026-12-01).
+        buildConfigField("String", "SERVER_URL", "\"" + (providers.environmentVariable("JARVIS_SERVER_URL").orNull ?: "") + "\"")
         // The device checks (src/androidTest): run on the phone with `connectedDebugAndroidTest`,
         // against the debug app (com.jarvis.app.debug), never his installed Jarvis.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -56,7 +58,9 @@ android {
         release {
             // His phone is arm64; the brain's native library for x86_64 (the emulator) would add 25 MB to every OTA.
             ndk { abiFilters += "arm64-v8a" }
-            isMinifyEnabled = false
+            // Shrunk (2026-12-01, a smaller first download): unused library code and resources go; nothing is renamed.
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.findByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

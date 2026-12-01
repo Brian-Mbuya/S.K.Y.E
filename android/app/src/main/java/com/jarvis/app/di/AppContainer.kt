@@ -15,6 +15,7 @@ import com.jarvis.app.updates.UpdateManager
 import com.jarvis.app.watch.BleWatchProvider
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -93,6 +94,14 @@ class AppContainer(context: Context) {
 
     /** Work that lives as long as the process — the watch's button events. */
     val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+
+    init {
+        // A phone with a saved sign-in is linked to the home server; one without runs on its own (2026-12-01).
+        scope.launch { runCatching { com.jarvis.app.settings.ServerLink.set(appContext, settings.token.first().isNotBlank()) } }
+        // A fresh install reads every signal until he turns one off (2026-10-27); this was written and never called, so a
+        // new phone read nothing (2026-12-01, fresh-phone run).
+        scope.launch { runCatching { sensors.signalsOnByDefault() } }
+    }
 
     /** The wrist as Jarvis's: status line, buttons, the alarm's second voice. */
     val wrist: com.jarvis.app.watch.WatchBridge by lazy { com.jarvis.app.watch.WatchBridge(appContext as com.jarvis.app.JarvisApp) }
@@ -182,7 +191,9 @@ class AppContainer(context: Context) {
 
     /** Build an API bound to the user-configured base URL (runtime configurable). */
     fun api(baseUrl: String): JarvisApi {
-        val normalized = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
+        // No server set (a public build, 2026-12-01): calls fail as "unreachable", never as a crash on a blank address.
+        val url = baseUrl.ifBlank { "http://no-server.invalid/" }
+        val normalized = if (url.endsWith("/")) url else "$url/"
         return Retrofit.Builder()
             .baseUrl(normalized)
             .client(okHttp)

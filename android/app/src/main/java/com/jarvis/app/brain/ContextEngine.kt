@@ -541,7 +541,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
 
     // --- phase 4: money -----------------------------------------------------------------
 
-    private class MoneyRead(val budgets: Budgets, val ledger: List<LedgerRow>?, val money: MoneySummary?, val period: com.jarvis.app.sensors.MoneyPeriod? = null)
+    private class MoneyRead(val budgets: Budgets, val ledger: List<LedgerRow>?, val money: MoneySummary?, val period: com.jarvis.app.sensors.MoneyPeriod? = null, /** The money coach knows his usual day: it speaks for the money, the old budget bands do not. */ val coached: Boolean = false)
 
     private suspend fun money(now: ZonedDateTime, nowMs: Long): MoneyRead {
         val store = container.sensors
@@ -561,7 +561,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val coached = coach?.takeIf { it.usualDaily != null && period != null && period.learned }
         val budgetsUsed = coached?.let { c -> Budgets(dailyKes = c.todayAllowance.toDouble().coerceAtLeast(1.0), weeklyKes = (c.cameIn - c.saveTarget).toDouble().coerceAtLeast(1.0)) } ?: budgets
         val periodUsed = coached?.let { c -> period!!.copy(budget = (c.cameIn - c.saveTarget).coerceAtLeast(1)) } ?: period
-        return MoneyRead(budgetsUsed, ledger, ledger?.takeIf { it.isNotEmpty() }?.let { Money.summary(it, now, budgetsUsed, periodUsed) }, periodUsed)
+        return MoneyRead(budgetsUsed, ledger, ledger?.takeIf { it.isNotEmpty() }?.let { Money.summary(it, now, budgetsUsed, periodUsed) }, periodUsed, coached != null)
     }
 
     // --- phase 5: the class, from the timetable, the trips and his habits ----------------
@@ -662,7 +662,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             routineToday = day.routineToday, workout = day.workout, gymTicks = day.ticks, gymSkips = day.skips, gymSession = inputs.session, money = money.money, budgets = money.budgets,
             changes = com.changes, travelHistory = cls.travel, nextClass = cls.nextClass, interventions = emptyList(), watch = WatchState(), nagsEnabled = true,
             coursework = com.coursework, unreadable = com.unreadable, upNow = upNow(sig, now.toInstant().toEpochMilli()),
-            weather = runCatching { WeatherBook.cached(appContext) }.getOrNull(),
+            weather = runCatching { WeatherBook.current(appContext) }.getOrNull(),
             news = runCatching { NewsBrief.today(appContext, now.toLocalDate())?.lines.orEmpty() }.getOrDefault(emptyList()),
         )
 
@@ -829,14 +829,16 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                     .firstNotNullOfOrNull { InterventionEngine.forTrip(it, sig.resolved?.place, now, leaveFor(it.start)) },
                 // One budget card at a time (2026-12-01: a HIGH "over today's budget" card every day of a week is noise he
                 // learns to ignore). The period's card speaks for the money period; a day's card only when the period is fine.
-                summary?.let { s ->
+                // With the money coach on (2026-12-01), its big-day and broke cards speak; the old bands said "90% used · at this
+                // rate KSh 48,015" on the day the money came in.
+                summary?.takeIf { !money.coached }?.let { s ->
                     val periodStart = money.period?.start ?: Money.weekStart(now).toLocalDate()
                     InterventionEngine.forBudget("week", s.week, "from-$periodStart", InterventionEngine.moneyAdvice(s, now.toLocalDate(), week = true))
                         ?: InterventionEngine.forBudget("day", s.today, now.toLocalDate().toString(), InterventionEngine.moneyAdvice(s, now.toLocalDate(), week = false))
                 },
                 // One large spend, and money about to run out (2026-10-19, Brian's pack, brief 01 E).
-                money.ledger?.let { MoneyAlerts.bigSpend(it, now, money.budgets, summary) },
-                MoneyAlerts.lowRunway(summary, now),
+                money.ledger?.takeIf { !money.coached }?.let { MoneyAlerts.bigSpend(it, now, money.budgets, summary) },
+                MoneyAlerts.lowRunway(summary, now).takeIf { !money.coached },
             )
     }
 

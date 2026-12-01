@@ -276,8 +276,8 @@ private fun LearningCard(day: Int) {
                 Diamond()
                 Kicker("SKYE · LEARNING", T.skyeText)
             }
-            Text("Watching quietly for ${7 - day} more day${if (7 - day == 1) "" else "s"}", style = words(16f, T.text, FontWeight.SemiBold))
-            Text("Clashes, deadlines and money are already on. Suggestions start once Skye knows your usual week.", style = words(14f, T.sub, lineHeight = 1.45f))
+            Text("Learning your week", style = words(16f, T.text, FontWeight.SemiBold))
+            Text("Clashes, deadlines and money already work. Tips in ${7 - day} day${if (7 - day == 1) "" else "s"}.", style = words(14f, T.sub, lineHeight = 1.45f))
         }
     }
 }
@@ -394,7 +394,9 @@ private fun StatusChips(state: HomeUiState, onSettings: () -> Unit) {
     val p4 = remember(state.clock) { com.jarvis.app.ai.P4State.read(context) }
     val p4On = p4 != null && p4.verdict in setOf("idle", "work-waiting") && System.currentTimeMillis() - p4.at < 6 * 3_600_000L
     Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf(Triple(place, state.body.place.isNotBlank(), "Location: ${state.body.place.ifBlank { "not known yet" }}"), Triple(if (p4On) "P4 · ON" else "P4 · OFF", p4On, p4?.let { com.jarvis.app.ai.P4State.line(it) } ?: "P4 deep brain has not reported. Skye still works on the phone.")).forEach { (label, on, aria) ->
+        // The P4 chip only on a phone linked to a home server (2026-12-01): a phone on its own has no P4 to show.
+        val linked = com.jarvis.app.settings.ServerLink.linked(context)
+        listOfNotNull(Triple(place, state.body.place.isNotBlank(), "Location: ${state.body.place.ifBlank { "not known yet" }}"), Triple(if (p4On) "P4 · ON" else "P4 · OFF", p4On, p4?.let { com.jarvis.app.ai.P4State.line(it) } ?: "P4 deep brain has not reported. Skye still works on the phone.").takeIf { linked }).forEach { (label, on, aria) ->
             Row(
                 Modifier.clip(cut(6.dp)).background(t.panel).clickable(role = Role.Button, onClick = onSettings).semantics { contentDescription = aria }.padding(horizontal = 8.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,

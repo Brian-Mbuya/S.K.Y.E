@@ -265,10 +265,10 @@ private fun has(context: Context, permission: String) = ContextCompat.checkSelfP
 fun missingSystems(context: Context): List<SystemItem> {
     val out = mutableListOf<SystemItem>()
     val app = context.applicationContext as? JarvisApp
-    if (Build.VERSION.SDK_INT >= 31 && !has(context, Manifest.permission.BLUETOOTH_CONNECT)) {
+    // A watch is optional (2026-12-01, fresh-phone run: "Watch link" was a setup card on a phone with no watch). Asked only
+    // once one has been picked; linking one lives in Settings.
+    if (app != null && app.container.watch.configured() && Build.VERSION.SDK_INT >= 31 && !has(context, Manifest.permission.BLUETOOTH_CONNECT)) {
         out += SystemItem("watch", "Watch link", "Bluetooth, so Skye reaches your wrist.")
-    } else if (app != null && !app.container.watch.configured()) {
-        out += SystemItem("watch", "Watch link", "Pick the Oraimo once — then it stays linked.")
     }
     if (!has(context, Manifest.permission.ACCESS_FINE_LOCATION) || (Build.VERSION.SDK_INT >= 29 && !has(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION))) {
         out += SystemItem("location", "Location · all the time", "So “leave now” comes from where you actually are.")

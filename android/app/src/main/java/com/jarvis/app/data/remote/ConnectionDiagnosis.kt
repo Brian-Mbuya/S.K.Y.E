@@ -9,7 +9,7 @@ import javax.net.ssl.SSLException
  * What a connection check found, in the owner's words.
  *
  * A raw exception on the settings screen — "failed to connect to
- * old-server.example.ts.net/100.64.0.1 (port 443) from
+ * <server>.ts.net/100.x.x.x (port 443) from
  * /100.96.41.34 (port 56224) after 30000ms" — is evidence, not an answer.
  * The answer is *what to do*: turn Tailscale on, fix the name, mint a token.
  * The evidence stays in [detail] so a wrong diagnosis is still arguable.

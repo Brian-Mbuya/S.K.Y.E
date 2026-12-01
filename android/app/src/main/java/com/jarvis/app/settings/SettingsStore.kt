@@ -44,12 +44,13 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setToken(value: String) {
         context.dataStore.edit { it[tokenKey] = value }
+        ServerLink.set(context, value.isNotBlank())
     }
 
     companion object {
-        // The Dell's Tailscale name. A fresh install talks to the right
-        // machine before anything is typed; the old node is an old node.
-        const val DEFAULT_BASE_URL = "https://skye-server.example.ts.net/"
+        // The home server, given at build time (JARVIS_SERVER_URL; 2026-12-01). A public build has none: Skye runs on the
+        // phone alone until a server is set in Settings.
+        val DEFAULT_BASE_URL: String = com.jarvis.app.BuildConfig.SERVER_URL
         private const val LEGACY_EMULATOR_BASE_URL = "http://10.0.2.2:8000"
         private const val OLD_NODE_BASE_URL = "https://old-server.example.ts.net/"
     }

@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.dp
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SkyeWelcome(insets: PageInsets, onGrant: () -> Unit, onHomeApp: () -> Unit, onWidget: () -> Unit, onDone: () -> Unit) {
+fun SkyeWelcome(insets: PageInsets, onGrant: (Set<String>) -> Unit, onHomeApp: () -> Unit, onWidget: () -> Unit, onDone: () -> Unit) {
     val t = T
     val context = LocalContext.current
     var step by rememberSaveable { mutableIntStateOf(0) }
@@ -165,7 +165,7 @@ fun SkyeWelcome(insets: PageInsets, onGrant: () -> Unit, onHomeApp: () -> Unit, 
                 onDone()
             }, Modifier.fillMaxWidth(), height = 56.dp)
             2 -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                PrimaryButton("Allow", { onGrant(); step = 3 }, Modifier.fillMaxWidth(), height = 56.dp)
+                PrimaryButton("Allow", { onGrant(helps); step = 3 }, Modifier.fillMaxWidth(), height = 56.dp)
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { QuietButton("Not now", { step = 3 }, color = t.sub) }
             }
             else -> PrimaryButton("Next", { step++ }, Modifier.fillMaxWidth(), height = 56.dp, enabled = step != 1 || helps.isNotEmpty())

@@ -450,7 +450,7 @@ The agent appends one entry per completed phase. Keep it short.
 ### Phase 0 — Audit
 Date: 2026-09-07
 Verdicts: KEEP 9, REWRITE 7, DELETE 6, UNKNOWN 1
-MagicDNS hostname: old-server.example.ts.net
+MagicDNS hostname: <your-server>.<tailnet>.ts.net
 Secrets to rotate: none — git history is clean (0 hits for AIza / sk- / private-key headers across all refs)
 Exit gate: PASS
 Full audit: docs/AUDIT.md
@@ -488,7 +488,7 @@ Deferred to Phase 4: worker service and object storage in Compose — no
 Date: 2026-09-07
 CI: green on phase-0-audit (run #43, 594ba7e) — server + the new Android
     assembleDebug job both pass.
-Tailscale: `tailscale serve` proxies https://old-server.example.ts.net
+Tailscale: `tailscale serve` proxies https://<your-server>.<tailnet>.ts.net
     → 127.0.0.1:8000; GET /healthz returns 200 over the tailnet.
 Outstanding: the phone-side check (Wi-Fi off, mobile data on) needs the
     physical device on the tailnet — it has been offline throughout.

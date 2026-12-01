@@ -109,12 +109,25 @@ object WeatherBook {
     private fun save(context: Context, w: Weather) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, json.encodeToString(Weather.serializer(), w)).apply()
 
-    /** The cached forecast, refreshed first when it is stale and the phone is online. */
+    /** How old a forecast may be and still be shown: an old "rain" stayed on screen for two days (2026-12-01). */
+    const val SHOW_MS = 3 * 60 * 60_000L
+
+    /** The cached forecast if it is recent enough to show; null otherwise. */
+    fun current(context: Context, nowMs: Long = System.currentTimeMillis()): Weather? = cached(context)?.takeIf { nowMs - it.at in 0..SHOW_MS }
+
+    /**
+     * The cached forecast, refreshed first when it is stale and the phone is online. With no fix now, the last place a
+     * forecast was fetched for is used (his town, rounded), so a phone indoors all day still refreshes (2026-12-01).
+     */
     suspend fun fresh(context: Context, lat: Double?, lon: Double?, nowMs: Long = System.currentTimeMillis()): Weather? {
         val have = cached(context)
         if (have != null && nowMs - have.at < STALE_MS) return have
-        if (lat == null || lon == null) return have
-        return fetch(lat, lon, nowMs)?.also { save(context, it) } ?: have
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val la = lat ?: prefs.getString("lat", null)?.toDoubleOrNull()
+        val lo = lon ?: prefs.getString("lon", null)?.toDoubleOrNull()
+        if (la == null || lo == null) return have
+        if (lat != null && lon != null) prefs.edit().putString("lat", "%.1f".format(Locale.ROOT, lat)).putString("lon", "%.1f".format(Locale.ROOT, lon)).apply()
+        return fetch(la, lo, nowMs)?.also { save(context, it) } ?: have
     }
 
     suspend fun fetch(lat: Double, lon: Double, nowMs: Long = System.currentTimeMillis()): Weather? =
@@ -124,8 +137,8 @@ object WeatherBook {
                 val lo = "%.1f".format(Locale.ROOT, lon)
                 val body =
                     BrainTools.getText(
-                        "https://api.open-meteo.com/v1/forecast?latitude=$la&longitude=$lo&current=temperature_2m,weather_code" +
-                            "&hourly=precipitation_probability&forecast_hours=24&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=2&timezone=auto",
+                        "https://api.open-meteo.com/v1/forecast?latitude=$la&longitude=$lo&current=temperature_2m,weather_code,precipitation" +
+                            "&hourly=precipitation_probability,precipitation&forecast_hours=24&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum&forecast_days=2&timezone=auto",
                     )
                 parse(body, nowMs)
             }.getOrNull()
@@ -138,7 +151,12 @@ object WeatherBook {
         val hourly = o["hourly"] as? JsonObject
         fun num(e: Any?) = (e as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
         fun d(k: String, i: Int) = num((daily?.get(k) as? JsonArray)?.getOrNull(i))
-        val pcts = (hourly?.get("precipitation_probability") as? JsonArray)?.map { num(it)?.toInt() }.orEmpty()
+        // A chance of rain counts only where rain is actually forecast (2026-12-01, Brian: "weather has been saying rain for two
+        // days now without nothing"). Open-Meteo's probability is the share of model runs with ANY rain, so the Kenyan
+        // highlands in the short rains read 60–90 % most afternoons while the amount forecast is a trace. An hour under
+        // [TRACE_MM] is at most "possible"; a day under [DAY_MM] likewise. With no amounts in the answer, the chance stands.
+        val mm = (hourly?.get("precipitation") as? JsonArray)?.map { num(it) }.orEmpty()
+        val pcts = (hourly?.get("precipitation_probability") as? JsonArray)?.mapIndexed { i, e -> num(e)?.toInt()?.let { p -> weigh(p, mm.getOrNull(i), TRACE_MM) } }.orEmpty()
         val next3 = pcts.take(3).filterNotNull().maxOrNull()
         // Each hour's start, in the forecast's own offset (timezone=auto gives local times and the offset).
         val offset = java.time.ZoneOffset.ofTotalSeconds(num(o["utc_offset_seconds"])?.toInt() ?: 0)
@@ -151,17 +169,24 @@ object WeatherBook {
         return Weather(
             at = nowMs,
             nowC = num(cur?.get("temperature_2m")),
-            now = num(cur?.get("weather_code"))?.toInt()?.let { WMO[it] },
+            // "Rain" now only when rain is falling in the model's current hour; a rain code with no amount is cloud.
+            now = num(cur?.get("weather_code"))?.toInt()?.let { code -> WMO[code]?.let { w -> if (kind(w) in setOf("rain", "storm") && (num(cur?.get("precipitation")) ?: 1.0) < TRACE_MM) "cloudy" else w } },
             todayMinC = d("temperature_2m_min", 0),
             todayMaxC = d("temperature_2m_max", 0),
             rainNext3h = next3,
-            rainToday = d("precipitation_probability_max", 0)?.toInt(),
+            rainToday = d("precipitation_probability_max", 0)?.toInt()?.let { weigh(it, d("precipitation_sum", 0), DAY_MM) },
             tomorrowMinC = d("temperature_2m_min", 1),
             tomorrowMaxC = d("temperature_2m_max", 1),
-            rainTomorrow = d("precipitation_probability_max", 1)?.toInt(),
+            rainTomorrow = d("precipitation_probability_max", 1)?.toInt()?.let { weigh(it, d("precipitation_sum", 1), DAY_MM) },
             rainHours = hours,
         )
     }
+
+    /** A chance of rain, at most "possible" when the amount forecast is under [floor] mm. */
+    internal fun weigh(pct: Int, mm: Double?, floor: Double): Int = if (mm != null && mm < floor) minOf(pct, POSSIBLE - 5) else pct
+
+    private const val TRACE_MM = 0.3
+    private const val DAY_MM = 1.0
 
     /** The word for the icon: sun, partly, cloud, fog, rain, storm; blank with nothing known. */
     fun kind(now: String?): String {
