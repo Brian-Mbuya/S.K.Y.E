@@ -520,6 +520,8 @@ internal val KIND_WORDS =
  * code: the run-out day comes from [com.jarvis.app.ui.skye.MoneyView.of].
  */
 internal fun moneyHeadsUp(money: com.jarvis.app.ui.skye.MoneyView?, now: java.time.ZonedDateTime, context: android.content.Context, onChanged: () -> Unit): List<NeedEntry> {
+    // The coach speaks when it knows his usual day (2026-12-01): broke ahead, or a big day and what it does to the next.
+    money?.coach?.takeIf { it.usualDaily != null }?.let { c -> return listOfNotNull(coachCard(c, now)) }
     // Running out before the period ends is the bigger news; today's share only when it is not.
     val m = money?.takeIf { it.runsOut.isNotBlank() } ?: return listOfNotNull(todaysShare(money, now))
     val plan = com.jarvis.app.sensors.MoneyPlan.load(context)
@@ -563,14 +565,15 @@ internal fun saveAsk(money: com.jarvis.app.ui.skye.MoneyView?, context: android.
     val start = m.periodStart ?: return emptyList()
     if (m.cameIn <= 0 || m.savedChoice != null) return emptyList()
     val fmt = com.jarvis.app.ui.skye.MoneyView.Companion::fmt
-    val twenty = com.jarvis.app.sensors.MoneySavings.suggest(m.cameIn)
+    // Skye's figure from his finances when it has one (what came in less his usual days), else the 50/30/20 rule's 20 %.
+    val twenty = m.coach?.saveTarget?.takeIf { it > 0 } ?: com.jarvis.app.sensors.MoneySavings.suggest(m.cameIn)
     val ten = com.jarvis.app.sensors.MoneySavings.suggest(m.cameIn, com.jarvis.app.sensors.MoneySavings.GENTLE)
     return listOf(
         NeedEntry(
             NeedsYouItem.of(
                 "money:save:$start", NeedsYouItem.Kind.QUESTION,
-                "KSh ${fmt(m.cameIn)} came in. Save some?",
-                "20 % is KSh ${fmt(twenty)} (the 50/30/20 rule)",
+                "KSh ${fmt(m.cameIn)} came in. Save KSh ${fmt(twenty)}?",
+                if (m.coach?.saveTarget?.let { it > 0 } == true) "What's left after your usual days until the next money" else "20 % (the 50/30/20 rule)",
                 actions = listOf(NeedAction("pick", "CHOOSE", primary = true)),
                 priority = 2,
                 source = "SKYE · MONEY",
@@ -584,7 +587,7 @@ internal fun saveAsk(money: com.jarvis.app.ui.skye.MoneyView?, context: android.
                 }
                 if (id != "next") onChanged()
             },
-            choices = listOf(NeedAction("s20", "Save KSh ${fmt(twenty)} (20 %)"), NeedAction("s10", "Save KSh ${fmt(ten)} (10 %)"), NeedAction("none", "Not this time")),
+            choices = listOf(NeedAction("s20", "Save KSh ${fmt(twenty)}"), NeedAction("s10", "Save KSh ${fmt(ten)} (10 %)"), NeedAction("none", "Not this time")),
             doneText = { id -> if (id == "none") "Nothing held back this time." else "KSh ${fmt(if (id == "s20") twenty else ten)} is held back from safe to spend until the next money comes in." },
             doneTitle = { id -> if (id == "none") "Not saving this time" else "Saving KSh ${fmt(if (id == "s20") twenty else ten)}" },
         ),
@@ -618,4 +621,31 @@ internal object ClashDrop {
             }
         }
     }
+}
+
+
+/** HOME's money card from [com.jarvis.app.sensors.MoneyCoach]: broke ahead first, then a big day; nothing on a normal day. */
+internal fun coachCard(c: com.jarvis.app.sensors.MoneyCoach.Read, now: java.time.ZonedDateTime): NeedEntry? {
+    val fmt = com.jarvis.app.ui.skye.MoneyView.Companion::fmt
+    val day = java.time.format.DateTimeFormatter.ofPattern("EEE d", java.util.Locale.ENGLISH)
+    val usual = c.usualDaily ?: return null
+    val item =
+        when {
+            c.status == com.jarvis.app.sensors.MoneyCoach.Status.BROKE ->
+                NeedsYouItem.of(
+                    "money:broke:${now.toLocalDate()}", NeedsYouItem.Kind.ALERT,
+                    "Prepare to be broke" + (c.runsOut?.let { " by ${it.format(day)}" } ?: ""),
+                    "KSh ${fmt(c.balance ?: 0)} left, your usual day is KSh ${fmt(usual)}" + (c.nextMoney?.let { "; next money about ${it.format(day)}" } ?: "") + ".",
+                    priority = 3, source = "SKYE · MONEY",
+                )
+            c.bigDay ->
+                NeedsYouItem.of(
+                    "money:big:${now.toLocalDate()}", NeedsYouItem.Kind.ALERT,
+                    "Big day: KSh ${fmt(c.spentToday)}",
+                    "Your usual day is KSh ${fmt(usual)}. From tomorrow: KSh ${fmt(c.perDayAfter)} a day" + (c.nextMoney?.let { " until ${it.format(day)}" } ?: "") + ".",
+                    priority = 2, source = "SKYE · MONEY",
+                )
+            else -> return null
+        }
+    return NeedEntry(item, onAction = {})
 }

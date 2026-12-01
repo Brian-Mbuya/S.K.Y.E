@@ -101,17 +101,39 @@ fun SkyeMoney(
             if (view == 0) {
                 Panel {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Kicker("SAFE TO SPEND")
-                        Text("KSh " + (money.safeToday?.let { MoneyView.fmt(it) } ?: "—"), style = words(38f, t.text, FontWeight.SemiBold, 1.05f), maxLines = 1)
-                        // Its own line so it is never clipped (30 Nov: "KSh 1,200 LEFT OF" lost its number). When M-Pesa holds less
-                        // than the budget says is left, that is said too: his rule stands, but he can't spend money he doesn't have.
-                        val balanceShort = money.balance?.let { b -> money.safeToday?.takeIf { b < it }?.let { b.coerceAtLeast(0) } }
-                        Text(
-                            "LEFT OF ${MoneyView.fmt(money.monthBudget)}" + (balanceShort?.let { " · M-PESA HAS ${MoneyView.fmt(it)}" } ?: ""),
-                            style = mono(11f, if (balanceShort != null) t.warn else t.sub, 0.06f),
-                        )
-                        // Over the period's budget, said plainly (U4).
-                        if (money.over > 0) Text("Over this ${money.periodNoun} by KSh ${MoneyView.fmt(money.over)}.", style = words(14f, t.warn, FontWeight.SemiBold))
+                        // Today's money, from what he should save and his usual day (2026-12-01, Brian: "rebuild it with the
+                        // amount i should save based on my finances"). No budget to type.
+                        val c = money.coach
+                        val day = DateTimeFormatter.ofPattern("EEE d", Locale.ENGLISH)
+                        if (c?.usualDaily == null) {
+                            Kicker("TODAY")
+                            Text("Learning your usual day", style = words(22f, t.text, FontWeight.SemiBold))
+                            Text("A week of M-Pesa alerts and Skye knows what a normal day costs you.", style = words(13f, t.sub))
+                        } else {
+                            val next = c.nextMoney?.format(day)
+                            val left = money.balance ?: c.balance ?: 0
+                            // Over today's money (a big day): the hero is what is feasible from tomorrow, not a red minus
+                            // (2026-12-01, Brian: "if there's a big spend adjust accordingly that day to something feasible").
+                            if (c.todayLeft < 0 && c.daysLeft > 1) {
+                                Kicker("FROM TOMORROW" + (next?.let { " · TO ${it.uppercase()}" } ?: ""))
+                                Text("KSh ${MoneyView.fmt(c.perDayAfter)} a day", style = words(38f, if (c.perDayAfter < c.usualDaily) t.warn else t.text, FontWeight.SemiBold, 1.05f), maxLines = 1)
+                                Text("TODAY ${MoneyView.fmt(c.spentToday)} · USUAL DAY ${MoneyView.fmt(c.usualDaily)}", style = mono(11f, t.sub, 0.06f))
+                            } else {
+                                Kicker("LEFT TODAY")
+                                Text("KSh " + MoneyView.fmt(c.todayLeft.coerceAtLeast(0)), style = words(38f, t.text, FontWeight.SemiBold, 1.05f), maxLines = 1)
+                                Text("OF ${MoneyView.fmt(c.todayAllowance)} · USUAL DAY ${MoneyView.fmt(c.usualDaily)}", style = mono(11f, t.sub, 0.06f))
+                            }
+                            when (c.status) {
+                                com.jarvis.app.sensors.MoneyCoach.Status.BROKE ->
+                                    Text(
+                                        "Prepare to be broke" + (c.runsOut?.let { " by ${it.format(day)}" } ?: "") + ". KSh ${MoneyView.fmt(left)} left" + (next?.let { ", next money about $it." } ?: "."),
+                                        style = words(14f, t.warn, FontWeight.SemiBold, 1.35f),
+                                    )
+                                com.jarvis.app.sensors.MoneyCoach.Status.TIGHT ->
+                                    Text("Tight: KSh ${MoneyView.fmt(c.perDayAfter)} a day" + (next?.let { " until $it" } ?: "") + ".", style = words(14f, t.warn, FontWeight.SemiBold))
+                                else -> Text("Lasts" + (next?.let { " to the next money, about $it" } ?: " the period") + ".", style = words(14f, t.good, FontWeight.SemiBold))
+                            }
+                        }
                         // A silent source is said, with the fix one tap away (v3 T2): no alert read for over a day.
                         if (money.balanceAsOf.isNotBlank()) {
                             val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -138,21 +160,46 @@ fun SkyeMoney(
                     }
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.fillMaxWidth().clip(cut(4.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onSetup), verticalAlignment = Alignment.CenterVertically) {
-                        Text(money.periodLabel, style = words(14f, t.text), modifier = Modifier.weight(1f))
-                        Text("${MoneyView.fmt(money.monthSpent)} of ${MoneyView.fmt(money.monthBudget)} ✎", style = mono(14f, t.text))
-                    }
-                    Box(Modifier.fillMaxWidth().height(16.dp)) {
-                        Canvas(Modifier.fillMaxSize()) {
-                            val y = 4.dp.toPx()
-                            drawRect(t.off, Offset(0f, y), Size(size.width, 8.dp.toPx()))
-                            drawRect(if (money.over > 0) t.warn else t.c1, Offset(0f, y), Size(size.width * money.monthFraction, 8.dp.toPx()))
-                            drawRect(t.text, Offset(size.width * money.todayFraction - 1f, 0f), Size(2.dp.toPx(), size.height))
+                    // What to save this period: Skye's figure from what came in and his usual days, or his own; a tap changes it.
+                    money.coach?.let { c ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(cut(4.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                                money.periodStart?.let { start -> com.jarvis.app.sensors.MoneySavings.answer(ctx, start, null) }
+                                onMoneyChanged()
+                            },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("SAVE THIS PERIOD", style = mono(11f, t.sub, 0.1f), modifier = Modifier.weight(1f))
+                            Text(if (c.saveTarget <= 0 && c.savedSoFar <= 0) "— ✎" else "${MoneyView.fmt(c.savedSoFar)} / ${MoneyView.fmt(c.saveTarget)} ✎", style = mono(14f, t.text))
+                        }
+                        if (c.saveTarget <= 0 && c.savedSoFar <= 0) {
+                            // Nothing to save is said with why, not drawn as an empty "0 / 0" bar (2026-12-01).
+                            Text(
+                                if (c.cameIn > 0) "Nothing spare: KSh ${MoneyView.fmt(c.cameIn)} came in, about what your usual days to the next money cost." else "Skye sets one when money comes in.",
+                                style = words(12f, t.sub, lineHeight = 1.35f),
+                            )
+                        } else {
+                            Box(Modifier.fillMaxWidth().height(10.dp)) {
+                                Canvas(Modifier.fillMaxSize()) {
+                                    drawRect(t.off, Offset(0f, 1.dp.toPx()), Size(size.width, 8.dp.toPx()))
+                                    val f = if (c.saveTarget <= 0) 1f else (c.savedSoFar.toFloat() / c.saveTarget).coerceIn(0f, 1f)
+                                    drawRect(t.good, Offset(0f, 1.dp.toPx()), Size(size.width * f, 8.dp.toPx()))
+                                }
+                            }
+                            if (c.saveTarget > c.savedSoFar && c.canSave < c.saveTarget - c.savedSoFar) Text(if (c.canSave <= 0) "Nothing to spare this time." else "KSh ${MoneyView.fmt(c.canSave)} can still go aside.", style = words(12f, t.sub))
+                        }
+                        // The days until the next money: lit while his balance covers a usual day, red where it does not.
+                        if (c.usualDaily != null && c.daysLeft in 2..31) {
+                            val covered = ((c.balance ?: 0) / c.usualDaily).coerceAtLeast(0)
+                            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                (0 until c.daysLeft).forEach { d -> Box(Modifier.weight(1f).height(10.dp).background(if (d < covered) t.c1 else t.warn.copy(alpha = 0.7f))) }
+                            }
+                            Text("${c.daysLeft} days to the next money · ${minOf(covered, c.daysLeft)} covered", style = mono(10f, t.sub, 0.06f))
                         }
                     }
-                    Text(pace(money), style = words(13f, t.sub))
                     // The last seven days with the daily-target line (M4).
-                    val max = maxOf(money.daily.maxOrNull() ?: 0, money.target, 1)
+                    val line = money.coach?.usualDaily ?: money.target
+                    val max = maxOf(money.daily.maxOrNull() ?: 0, line, 1)
                     Box(Modifier.fillMaxWidth().height(52.dp).padding(top = 4.dp)) {
                         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
                             money.daily.forEachIndexed { i, v ->
@@ -160,7 +207,7 @@ fun SkyeMoney(
                             }
                         }
                         Canvas(Modifier.fillMaxSize()) {
-                            val y = size.height * (1f - money.target.toFloat() / max)
+                            val y = size.height * (1f - line.toFloat() / max)
                             drawLine(t.text.copy(alpha = 0.6f), Offset(0f, y), Offset(size.width, y), 1.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
                         }
                     }
@@ -208,7 +255,9 @@ fun SkyeMoney(
                     }
                 }
                 val shownRec = state.recs?.tabs?.get(RecScope.MONEY)?.firstOrNull()?.title
-                val moneyTips = state.moneyInsight?.tips.orEmpty().filterNot { tip -> shownRec != null && tip.startsWith(shownRec.removeSuffix(".").take(30)) }.take(3)
+                val moneyTips = state.moneyInsight?.tips.orEmpty().filterNot { tip -> shownRec != null && tip.startsWith(shownRec.removeSuffix(".").take(30)) }
+                    // The coach already says a big day at the top.
+                    .filterNot { tip -> money.coach?.usualDaily != null && tip.startsWith("Today's KSh") }.take(3)
                 moneyTips.forEach { tip ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Diamond(t.skye, 7.dp, Modifier.padding(top = 7.dp))

@@ -56,6 +56,8 @@ data class MoneyView(
     val bills: List<com.jarvis.app.sensors.RecurringBill> = emptyList(),
     /** What is held back from safe-to-spend for bills due before the period ends. */
     val billsHeld: Int = 0,
+    /** Money run from what he should save ([com.jarvis.app.sensors.MoneyCoach], 2026-12-01). */
+    val coach: com.jarvis.app.sensors.MoneyCoach.Read? = null,
     /** What the period is called in a sentence: "week", "2 weeks", or "period" when learned from his pay-ins. */
     val periodNoun: String = "week",
     /** Saved this period (T6). */
@@ -76,6 +78,8 @@ data class MoneyView(
 
         /** HOME's money line: "KSh 16 left today", or "KSh 40 over today". */
         fun todayLine(m: MoneyView): String {
+            // Today's money from the coach when it knows his usual day (2026-12-01).
+            m.coach?.takeIf { it.usualDaily != null }?.let { c -> return if (c.todayLeft >= 0) "KSh ${fmt(c.todayLeft)}" else "−KSh ${fmt(-c.todayLeft)}" }
             val share = todayShare(m) ?: return "—"
             val rest = share - m.todaySpent
             return if (rest >= 0) "KSh ${fmt(rest)}" else "−KSh ${fmt(-rest)}"
@@ -173,6 +177,7 @@ data class MoneyView(
                 target = plan.dailyTarget, todaySpent = daily.lastOrNull() ?: 0, daysLeft = daysLeft,
                 endsLabel = period.end.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH), over = over, runsOut = runsOut, learning = learning,
                 periodLabel = if (period.learned) "Since " + period.start.format(DateTimeFormatter.ofPattern("EEE d", Locale.ENGLISH)) else when (plan.period) { com.jarvis.app.sensors.MoneyPlan.Period.DAY -> "Today"; com.jarvis.app.sensors.MoneyPlan.Period.MONTH -> "This month"; com.jarvis.app.sensors.MoneyPlan.Period.FORTNIGHT -> "These 2 weeks"; else -> "This week" },
+                coach = if (rows.isEmpty()) null else runCatching { com.jarvis.app.sensors.MoneyCoach.read(rows, period, today, zone, savedChoice) }.getOrNull(),
                 periodStart = period.start.takeIf { period.learned }, cameIn = period.cameIn, source = period.source, savedChoice = savedChoice, bills = bills, billsHeld = billsHeld,
                 periodNoun = if (period.learned) "period" else when (plan.period) { com.jarvis.app.sensors.MoneyPlan.Period.DAY -> "day"; com.jarvis.app.sensors.MoneyPlan.Period.MONTH -> "month"; com.jarvis.app.sensors.MoneyPlan.Period.FORTNIGHT -> "2 weeks"; else -> "week" },
                 saved = rows.filter { it.kind == "mshwari" && it.direction == "out" && !dateOf(it).isBefore(period.start) }.sumOf { it.amountKes }.toInt(),

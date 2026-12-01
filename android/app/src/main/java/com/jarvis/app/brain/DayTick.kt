@@ -211,7 +211,7 @@ object DayTick {
         // is offered again at a time he goes, today or another day (2026-11-25: gym landed at 21:00).
         runCatching {
             val latest = GymPatternBook.read(context)?.latestStart() ?: java.time.LocalTime.of(20, 0)
-            val late = DayOptimizer.picks(context, day).filter { it.kind == "gym" && java.time.Instant.ofEpochMilli(it.startMs).atZone(now.zone).toLocalTime().isAfter(latest) && it.startMs > nowMs }
+            val late = DayOptimizer.picks(context, day).filter { !HandMoved.gymToday(context, day) && it.kind == "gym" && java.time.Instant.ofEpochMilli(it.startMs).atZone(now.zone).toLocalTime().isAfter(latest) && it.startMs > nowMs }
             if (late.isNotEmpty()) {
                 val rows = dao.all()
                 for (p in late) {

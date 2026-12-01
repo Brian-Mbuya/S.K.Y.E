@@ -2158,6 +2158,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             // A taken offer moves with its reminder (device audit D1/D2); a routine block keeps the overlay.
             val at = day.atTime(time).atZone(java.time.ZoneId.systemDefault())
+            com.jarvis.app.brain.HandMoved.mark(container.appContext, day, key)
             val taken = key.startsWith("pick:") && com.jarvis.app.brain.TakenMoves.move(container, container.appContext, day, key, at)
             if (!taken) {
                 com.jarvis.app.brain.PlanMoves.move(container.appContext, day, key, time)

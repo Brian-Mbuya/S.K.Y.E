@@ -96,11 +96,15 @@ services:
       # repository, so a literal here is how /self/state ended up reporting
       # 0.1.0 for every build ever deployed.
       APP_VERSION: ${JARVIS_DEPLOY_VERSION:-dev}
+      P4_LOG_DIR: /p4logs
     volumes:
       - ./updates:/updates:ro
       # The P4 guardian's status.json (scripts/p4/p4-guardian.ps1): the reflection backlog reads
       # it before each day and does not start a hot or unwatched card (Brief v2, milestone 1).
       - ${P4_STATUS_DIR:-B:/JarvisAI/p4}:/p4:ro
+      # What the P4 did (app/p4log.py): every model call and background job, a JSONL file a day.
+      # Its own writable folder: /p4 above stays read-only.
+      - ${P4_LOG_HOST_DIR:-B:/JarvisAI/p4/logs}:/p4logs
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

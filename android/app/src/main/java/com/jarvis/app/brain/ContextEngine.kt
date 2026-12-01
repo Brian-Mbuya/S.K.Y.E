@@ -463,7 +463,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val gymDone = setOfNotNull("gym".takeIf { today in inputs.gymDoneDates && !gymOpen })
         val doneKeys = choreDoneKeys + gymDone + setOfNotNull(Recurring.KEY_REVISION.takeIf { revision?.seen != null || studiedEnough })
         // Still up inside the night: the sleep block starts now and says what is left of it (2026-10-09).
-        val routineToday = RoutinePlanner.sleepNow(AdaptivePlan.replan(plannedToday, classesToday, now, doneKeys, dayEnd, occupied, GymPatternBook.read(appContext)?.latestStart() ?: java.time.LocalTime.of(20, 0)).first, now, awake)
+        val routineToday = RoutinePlanner.sleepNow(AdaptivePlan.replan(plannedToday, classesToday, now, doneKeys, dayEnd, occupied, if (HandMoved.gymToday(appContext, today)) java.time.LocalTime.MAX else GymPatternBook.read(appContext)?.latestStart() ?: java.time.LocalTime.of(20, 0)).first, now, awake)
         val workout = RoutinePlanner.workoutOn(routine, today, inputs.gymDoneDates, today)?.first
         val session = inputs.session
         val ticks = session?.let { csv(it.completed) } ?: inputs.storedTicks
@@ -555,7 +555,13 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val ledger = if (store.isEnabled(Sensor.MPESA)) runCatching { container.database.ledgerDao().since(nowMs - 60L * 24 * 60 * 60_000L) }.getOrDefault(emptyList()) else null
         // His money period, learned from when his money comes in (2026-12-01): the same days the Money page counts.
         val period = ledger?.takeIf { it.isNotEmpty() }?.let { rows -> runCatching { com.jarvis.app.sensors.MoneyPeriods.of(plan ?: com.jarvis.app.sensors.MoneyPlan(), rows, now.toLocalDate(), now.zone) }.getOrNull() }
-        return MoneyRead(budgets, ledger, ledger?.takeIf { it.isNotEmpty() }?.let { Money.summary(it, now, budgets, period) }, period)
+        // The coach's figures are the budgets every card goes by (2026-12-01): today's money, and the period's spendable
+        // (what came in less what to save), so a notice never says one number while the Money page says another.
+        val coach = if (ledger != null && period != null) runCatching { com.jarvis.app.sensors.MoneyCoach.read(ledger, period, now.toLocalDate(), now.zone, com.jarvis.app.sensors.MoneySavings.amount(appContext, period.start)) }.getOrNull() else null
+        val coached = coach?.takeIf { it.usualDaily != null && period != null && period.learned }
+        val budgetsUsed = coached?.let { c -> Budgets(dailyKes = c.todayAllowance.toDouble().coerceAtLeast(1.0), weeklyKes = (c.cameIn - c.saveTarget).toDouble().coerceAtLeast(1.0)) } ?: budgets
+        val periodUsed = coached?.let { c -> period!!.copy(budget = (c.cameIn - c.saveTarget).coerceAtLeast(1)) } ?: period
+        return MoneyRead(budgetsUsed, ledger, ledger?.takeIf { it.isNotEmpty() }?.let { Money.summary(it, now, budgetsUsed, periodUsed) }, periodUsed)
     }
 
     // --- phase 5: the class, from the timetable, the trips and his habits ----------------
