@@ -58,3 +58,7 @@ Design history and decisions live in [`docs/`](docs/) and [`docs/adr/`](docs/adr
 ## Contact
 
 Brian Mbuya, open to internships and junior roles in Android, backend or applied ML. Reach me through [GitHub](https://github.com/Brian-Mbuya).
+
+## License
+
+MIT, see [LICENSE](LICENSE). The bundled fonts keep their own SIL Open Font License.
