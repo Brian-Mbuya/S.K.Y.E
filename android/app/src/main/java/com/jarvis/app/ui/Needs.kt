@@ -323,7 +323,7 @@ internal fun recEntries(
     state.recs?.home.orEmpty().filter { r -> state.alerts.none { it.id == r.interventionId } }.map { r ->
         val answers = r.actions.map { com.jarvis.app.ui.NeedAction(it.name, it.label, primary = it == r.actions.last()) } + com.jarvis.app.ui.NeedAction("snooze", "Snooze") + com.jarvis.app.ui.NeedAction("not", "Not useful")
         com.jarvis.app.ui.NeedEntry(
-            com.jarvis.app.ui.NeedsYouItem.of(r.id, com.jarvis.app.ui.NeedsYouItem.Kind.ALERT, r.title, r.why, body = r.evidence.joinToString(" · "), actions = answers, priority = 3, source = "FROM ${r.scope.name} · ${r.certainty.name}"),
+            com.jarvis.app.ui.NeedsYouItem.of(r.id, com.jarvis.app.ui.NeedsYouItem.Kind.ALERT, r.title, r.why, body = r.evidence.joinToString(" · "), actions = answers, priority = 3, source = "SKYE · ${r.scope.name}"),
             onAction = { id ->
                 when (id) {
                     "snooze" -> onRecHide(r, false)
@@ -565,13 +565,12 @@ internal fun saveAsk(money: com.jarvis.app.ui.skye.MoneyView?, context: android.
     val fmt = com.jarvis.app.ui.skye.MoneyView.Companion::fmt
     val twenty = com.jarvis.app.sensors.MoneySavings.suggest(m.cameIn)
     val ten = com.jarvis.app.sensors.MoneySavings.suggest(m.cameIn, com.jarvis.app.sensors.MoneySavings.GENTLE)
-    val when_ = "${start.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)} ${start.dayOfMonth}"
     return listOf(
         NeedEntry(
             NeedsYouItem.of(
                 "money:save:$start", NeedsYouItem.Kind.QUESTION,
-                "KSh ${fmt(m.cameIn)} came in — save some?",
-                "Since $when_" + (m.source?.let { " from $it" } ?: "") + " · the 50/30/20 rule saves 20 %: KSh ${fmt(twenty)}",
+                "KSh ${fmt(m.cameIn)} came in. Save some?",
+                "20 % is KSh ${fmt(twenty)} (the 50/30/20 rule)",
                 actions = listOf(NeedAction("pick", "CHOOSE", primary = true)),
                 priority = 2,
                 source = "SKYE · MONEY",

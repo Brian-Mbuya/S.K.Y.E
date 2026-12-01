@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -200,7 +201,7 @@ private fun ScheduleRow(r: DayRow, isNext: Boolean, now: ZonedDateTime, open: Bo
         else base.rule(t.line)
     Column(shaped.clickable(role = Role.Button, onClick = onTap).padding(horizontal = 10.dp)) {
         Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(r.time, style = mono(13f, if (clashWith != null) t.warn else if (isNext) t.text else t.sub), modifier = Modifier.width(44.dp), maxLines = 1)
+            Text(r.time, style = mono(13f, if (clashWith != null) t.warn else if (isNext) t.text else t.sub), modifier = Modifier.widthIn(min = 44.dp), maxLines = 1, softWrap = false)
             // A class's room too (2026-11-25: Home said "COSC 464 · LAB 5", Tasks only "COSC 464").
             val place = r.where.ifBlank { shortMeta(r.meta, "") }.takeUnless { it.startsWith("from ") }.orEmpty()
             // Fewer words (2026-12-01): no "at 14:00" beside a row that already says 13:50, a clash is a red mark (tap for
@@ -240,7 +241,7 @@ private fun ClashRow(c: com.jarvis.app.brain.Collisions.Collision, e: com.jarvis
     fun short(s: String) = TasksBoard.shortName(s)
     Column(Modifier.fillMaxWidth().rule(t.line).padding(horizontal = 10.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(c.at.format(DateTimeFormatter.ofPattern("HH:mm")), style = mono(13f, t.warn), modifier = Modifier.width(44.dp))
+            Text(c.at.format(DateTimeFormatter.ofPattern("HH:mm")), style = mono(13f, t.warn), modifier = Modifier.widthIn(min = 44.dp), softWrap = false)
             val pick = chosen
             Text(
                 if (pick == null) "Two events clash — pick one" else "${short(if (pick == "a") c.aTitle else c.bTitle)} · other declined",
@@ -396,7 +397,7 @@ private fun Week(state: HomeUiState, now: ZonedDateTime, ticked: Set<String>, on
                 d.items.filter { it != "Nothing fixed" }.forEach { line ->
                     val time = Regex("""^\d{1,2}:\d{2}""").find(line)?.value
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(time.orEmpty(), style = mono(13f, t.sub), modifier = Modifier.width(44.dp))
+                        Text(time.orEmpty(), style = mono(13f, t.sub), modifier = Modifier.widthIn(min = 44.dp), softWrap = false)
                         Text(line.removePrefix(time.orEmpty()).replace(Regex("""\s+at\s+\d{1,2}:\d{2}(?!\d)"""), "").trim(), style = words(15f, t.text), modifier = Modifier.weight(1f))
                     }
                 }
@@ -489,13 +490,13 @@ private fun PlanSection(state: HomeUiState, now: ZonedDateTime) {
     Label(label, top = true)
     if (today.isEmpty() && state.body.tonight.isNotBlank()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).rule(t.line).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(state.body.tonight.substringBefore(" →"), style = mono(13f, t.sub), modifier = Modifier.width(44.dp), maxLines = 1)
+            Text(state.body.tonight.substringBefore(" →"), style = mono(13f, t.sub), modifier = Modifier.widthIn(min = 44.dp), maxLines = 1, softWrap = false)
             Text("Bed tonight" + state.body.tonight.substringAfter(" → ", "").takeIf { it.isNotBlank() }?.let { " · up $it" }.orEmpty(), style = words(15f, t.text), modifier = Modifier.weight(1f), maxLines = 2)
         }
     }
     entries.forEach { e ->
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).rule(t.line).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(e.start.format(clock), style = mono(13f, t.sub), modifier = Modifier.width(44.dp), maxLines = 1)
+            Text(e.start.format(clock), style = mono(13f, t.sub), modifier = Modifier.widthIn(min = 44.dp), maxLines = 1, softWrap = false)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(e.title, style = words(15f, t.text, if (e.placed) FontWeight.Normal else FontWeight.SemiBold), maxLines = 2)
                 val sub = listOfNotNull("until " + e.end.format(clock), e.why.takeIf { it.isNotBlank() && e.placed }).joinToString(" · ")

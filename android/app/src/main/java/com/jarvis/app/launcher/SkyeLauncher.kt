@@ -358,6 +358,7 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                                 onRecAct = { r, a -> homeVm.recAct(r, a) },
                                 onRecHide = { r, n -> homeVm.recHide(r, n) },
                                 onSetup = { overlay = Overlay.MONEY_SETUP },
+                                onMoneyChanged = { moneyEpoch++ },
                             )
                     }
                 }

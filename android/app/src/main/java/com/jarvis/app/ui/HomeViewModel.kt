@@ -1275,6 +1275,17 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val day = Headlines.today(commitments, ctx.now).filterNot { it.kind == Commitment.Kind.DEADLINE && it.start.toLocalTime() == java.time.LocalTime.of(23, 59) }
         val clashes = Headlines.clashes(day)
         val rows = day.map { c -> row(ctx, c, today = true).let { r -> clashes[c]?.let { r.copy(meta = listOf(r.meta, "clashes with $it").filter { m -> m.isNotBlank() }.joinToString(" · "), pill = "clash") } ?: r } }.toMutableList()
+        // A gym session under way stays a gym card with its exercises (2026-12-01: ticking the first exercise of a gym he took
+        // from the offers ended the offer's block, the card went, and the other five could not be ticked).
+        val session = ctx.gymSession?.takeIf { it.date == ctx.now.toLocalDate().toString() && it.startedAt != null && it.endedAt == null }
+        val w = ctx.workout
+        if (session != null && w != null && rows.none { it.exercises.isNotEmpty() }) {
+            val at = java.time.Instant.ofEpochMilli(session.startedAt!!).atZone(ctx.now.zone)
+            rows += Row(
+                id = "gym:session", time = Headlines.clock(at, ctx.now), title = "Gym", meta = w.name, pill = "", fixed = true, at = at, routine = true, live = true,
+                exercises = GymSession.lines(w, ctx.gymTicks, ctx.gymSkips), progress = GymSession.progress(w, ctx.gymTicks),
+            )
+        }
         // An event read off a group and not yet added: "maybe", on the day it is.
         for (m in maybes.filter { it.date == ctx.now.toLocalDate().toString() }) {
             val start = runCatching { ctx.now.toLocalDate().atTime(java.time.LocalTime.parse(m.time)).atZone(ctx.now.zone) }.getOrNull() ?: continue

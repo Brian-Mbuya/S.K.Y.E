@@ -37,7 +37,7 @@ data class RecurringBill(
 object RecurringBills {
     const val LOOKBACK_DAYS = 90L
     const val MIN_TIMES = 4
-    const val MAX_GAP_SPREAD = 0.6
+    const val MAX_GAP_SPREAD = 0.45
     const val MAX_AMOUNT_SPREAD = 0.6
 
     private val BILL_KINDS = setOf("paybill", "buygoods", "airtime", "send", "withdraw")
@@ -61,6 +61,8 @@ object RecurringBills {
                 if (amount <= 0 || spread(amounts, amount) > MAX_AMOUNT_SPREAD) return@mapNotNull null
                 RecurringBill(title(payee), ((amount / 10).roundToInt() * 10).coerceAtLeast(10), gap.roundToInt().coerceAtLeast(1), days.last(), days.size)
             }
+            // A bill a whole round overdue has stopped (he moved, switched, or it was never a bill).
+            .filterNot { it.nextDue.plusDays(it.everyDays.toLong()).isBefore(today) }
             .sortedBy { it.nextDue }
     }
 

@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,7 +41,7 @@ private val SET_ASIDE = listOf("later", "skip", "snooze", "OK", "done", "noted",
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun NeedsCard(e: NeedEntry, index: Int, of: Int, onHide: () -> Unit, modifier: Modifier = Modifier) {
+fun NeedsCard(e: NeedEntry, index: Int, of: Int, onHide: () -> Unit, modifier: Modifier = Modifier, onNext: (() -> Unit)? = null) {
     val t = T
     var why by remember(e.item.id) { mutableStateOf(false) }
     var answering by remember(e.item.id) { mutableStateOf(false) }
@@ -53,27 +56,12 @@ fun NeedsCard(e: NeedEntry, index: Int, of: Int, onHide: () -> Unit, modifier: M
     val kicker = e.item.source.ifBlank { "SKYE" }.let { if (it == "SKYE" || it == "SKYE · NOW") "SKYE · NEEDS YOU" else it }
     TipPanel(modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 14.dp, top = 12.dp, end = 8.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Kicker, count and × on top; the words full width under them; the answer below (2026-12-01: beside a wide
+            // button the words were squeezed into a narrow column and the kicker cut to "SKYE …").
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Kicker(kicker, t.skyeText, Modifier.weight(1f, fill = false))
-                        if (of > 1) Text("$index/$of", style = mono(11f, t.sub))
-                    }
-                    // Every word of it, never cut (2026-12-01: "KSh 2,515 today, share was" ended there).
-                    Text(chosen?.let { e.doneTitle(it) }?.takeIf { it.isNotBlank() } ?: e.item.title, style = words(16f, t.text, FontWeight.SemiBold, 1.25f))
-                    if (e.item.detail.isNotBlank()) Text(e.item.detail, style = words(13f, t.sub, lineHeight = 1.35f))
-                }
-                if (primary != null && !answering && chosen == null) {
-                    SkyeButton(if (choosing) "CLOSE" else primary.label, onClick = {
-                        when {
-                            e.choices.isNotEmpty() -> choosing = !choosing
-                            primary.id == e.opens -> answering = true
-                            // An action with a said-back state (CAP AT 210/DAY): done here, with Undo.
-                            e.doneTitle(primary.id).isNotBlank() -> { e.onAction(primary.id); chosen = primary.id }
-                            else -> e.onAction(primary.id)
-                        }
-                    })
-                }
+                Kicker(kicker, t.skyeText, Modifier.weight(1f))
+                // "2/4 ›": a tap shows the next card without setting this one aside.
+                if (of > 1) Text("$index/$of ›", style = mono(12f, t.skyeText), modifier = Modifier.clip(cut(4.dp)).clickable(role = Role.Button, enabled = onNext != null) { onNext?.invoke() }.semantics { contentDescription = "Next card, $index of $of" }.padding(horizontal = 8.dp, vertical = 10.dp))
                 Box(
                     Modifier.size(40.dp).clip(cut(6.dp)).clickable(role = Role.Button) {
                         when {
@@ -84,6 +72,36 @@ fun NeedsCard(e: NeedEntry, index: Int, of: Int, onHide: () -> Unit, modifier: M
                     }.semantics { contentDescription = if (chosen != null) "Next" else aside?.label ?: "Not now" },
                     contentAlignment = Alignment.Center,
                 ) { Text(if (chosen != null) "›" else "×", style = words(20f, t.skyeText)) }
+            }
+            // Every word of it, a tap away: three lines each on the card, "more" opens the rest in place, so a long card
+            // never pushes the Tell bar and the dock off HOME (2026-12-01).
+            var full by remember(e.item.id) { mutableStateOf(false) }
+            var cut by remember(e.item.id) { mutableStateOf(false) }
+            val lines = if (full) Int.MAX_VALUE else 2
+            // What "more" opens: the rest of the words, and the why that is not already on the card (G6).
+            val more = e.item.body?.takeIf { it.isNotBlank() && it != e.item.detail }.orEmpty()
+            val hasMore = cut || more.isNotBlank() || others.isNotEmpty()
+            // Opened, the words scroll inside the card, so the answer and "less" stay in reach.
+            Column(Modifier.heightIn(max = if (full) 150.dp else 400.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(chosen?.let { e.doneTitle(it) }?.takeIf { it.isNotBlank() } ?: e.item.title, style = words(16f, t.text, FontWeight.SemiBold, 1.25f), maxLines = lines, overflow = TextOverflow.Ellipsis, onTextLayout = { if (it.hasVisualOverflow) cut = true }, modifier = Modifier.padding(end = 6.dp))
+                if (e.item.detail.isNotBlank()) Text(e.item.detail, style = words(13f, t.sub, lineHeight = 1.35f), maxLines = lines, overflow = TextOverflow.Ellipsis, onTextLayout = { if (it.hasVisualOverflow) cut = true }, modifier = Modifier.padding(end = 6.dp))
+                if (full && more.isNotBlank()) Text(more, style = words(13f, t.sub, lineHeight = 1.45f), modifier = Modifier.padding(end = 6.dp))
+            }
+            // "more" and the answer on one row, so the card stays short (2026-12-01: a long news card pushed the dock off HOME).
+            if ((hasMore && chosen == null) || (primary != null && !answering && chosen == null)) {
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (hasMore && chosen == null) LinkText(if (full) "less" else "more", { full = !full; why = full }, color = t.skyeText, size = 14f)
+                    Spacer(Modifier.weight(1f))
+                    if (primary != null && !answering && chosen == null) SkyeButton(if (choosing) "CLOSE" else primary.label, onClick = {
+                        when {
+                            e.choices.isNotEmpty() -> choosing = !choosing
+                            primary.id == e.opens -> answering = true
+                            // An action with a said-back state (CAP AT 210/DAY): done here, with Undo.
+                            e.doneTitle(primary.id).isNotBlank() -> { e.onAction(primary.id); chosen = primary.id }
+                            else -> e.onAction(primary.id)
+                        }
+                    })
+                }
             }
             if (choosing && chosen == null) {
                 Column(Modifier.padding(top = 4.dp, end = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -113,13 +131,7 @@ fun NeedsCard(e: NeedEntry, index: Int, of: Int, onHide: () -> Unit, modifier: M
                 }
                 if (many) SkyeButton(if (picked.isEmpty()) "Pick up to ${q.max}" else "Answer · ${picked.size}", onClick = { if (picked.isNotEmpty()) e.onAnswer?.invoke(picked) }, modifier = Modifier.padding(top = 4.dp))
             }
-            // The detail is the source line under the title (v3 G7); Why holds only what is not already on the card (G6).
-            val more = e.item.body?.takeIf { it.isNotBlank() && it != e.item.detail }.orEmpty()
-            if (chosen == null && (more.isNotBlank() || others.isNotEmpty())) {
-                LinkText(if (why) "Hide why" else "Why am I seeing this?", { why = !why }, color = t.skyeText)
-            }
             if (why) {
-                if (more.isNotBlank()) Text(more, style = words(13f, t.sub, lineHeight = 1.45f), modifier = Modifier.padding(end = 6.dp))
                 if (others.isNotEmpty()) {
                     FlowRow(Modifier.padding(top = 4.dp, end = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         others.forEach { a: NeedAction -> ChoiceButton(a.label, onClick = { e.onAction(a.id) }) }

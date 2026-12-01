@@ -203,8 +203,9 @@ fun SkyeHome(
         }
         if (learningDay != null) LearningCard(learningDay)
         // one thing that needs him
-        val top = entries.firstOrNull()
-        if (top != null) NeedsCard(top, index = 1, of = entries.size, onHide = { onHide(top) })
+        var at by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+        val top = entries.getOrNull(at % entries.size.coerceAtLeast(1))
+        if (top != null) NeedsCard(top, index = at % entries.size + 1, of = entries.size, onHide = { onHide(top) }, onNext = { at = (at + 1) % entries.size })
         else if (learningDay == null) UpNext(state, money, now, onTasks, onBody, onMoney)
         Spacer(Modifier.weight(1f))
         TellBar(onTell)

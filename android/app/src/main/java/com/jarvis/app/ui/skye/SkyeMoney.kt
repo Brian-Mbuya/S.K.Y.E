@@ -3,6 +3,7 @@ package com.jarvis.app.ui.skye
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,15 +57,19 @@ fun SkyeMoney(
     onRecAct: (Recommendation, InterventionAction) -> Unit,
     onRecHide: (Recommendation, Boolean) -> Unit,
     onSetup: () -> Unit = {},
+    onMoneyChanged: () -> Unit = {},
 ) {
     val t = T
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val on = access && money?.known == true
     var view by rememberSaveable { mutableIntStateOf(0) }
     var how by rememberSaveable { mutableStateOf(false) }
     PageColumn(insets, gap = 14.dp) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("MONEY", style = words(28f, t.text, FontWeight.SemiBold).copy(letterSpacing = androidx.compose.ui.unit.TextUnit(0.04f, androidx.compose.ui.unit.TextUnitType.Em)))
+                // One line at any text size (2026-12-01: "MONE / Y" at the largest size): it shrinks to fit beside the tabs.
+                var titleSize by remember { mutableStateOf(28f) }
+                Text("MONEY", style = words(titleSize, t.text, FontWeight.SemiBold).copy(letterSpacing = androidx.compose.ui.unit.TextUnit(0.04f, androidx.compose.ui.unit.TextUnitType.Em)), maxLines = 1, softWrap = false, onTextLayout = { if (it.didOverflowWidth && titleSize > 18f) titleSize -= 2f })
                 // The money period's day, which is what the page counts (2026-12-01), short enough not to be cut by the tabs.
                 Text(money?.let { "DAY ${it.dayOfMonth} OF ${it.daysInMonth}" } ?: now.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)).uppercase(), style = mono(12f, t.sub, 0.06f), maxLines = 1)
             }
@@ -161,7 +167,7 @@ fun SkyeMoney(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         (6 downTo 0).forEach { back ->
                             val d = now.toLocalDate().minusDays(back.toLong())
-                            Text(if (back == 0) "TODAY" else d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH).uppercase(), style = mono(10f, t.sub), modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1)
+                            Text(d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH).uppercase(), style = mono(10f, if (back == 0) t.skyeText else t.sub), modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1)
                         }
                     }
                 }
@@ -169,8 +175,16 @@ fun SkyeMoney(
                     Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
                         Kicker("COMING UP")
                         money.comingUp.forEachIndexed { i, c ->
-                            Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(c.what, style = words(15f, t.text))
+                            // His saving can be changed here: a tap clears it and HOME asks again (2026-12-01).
+                            val saving = c.what == "Saving" && money.periodStart != null
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(enabled = saving, role = Role.Button) {
+                                    money.periodStart?.let { start -> com.jarvis.app.sensors.MoneySavings.answer(ctx, start, null) }
+                                    onMoneyChanged()
+                                },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(c.what + if (saving) " ✎" else "", style = words(15f, t.text))
                                 Text(" " + c.note, style = words(13f, t.sub), modifier = Modifier.weight(1f))
                                 Text(c.amount, style = mono(14f, t.text))
                             }
@@ -180,9 +194,21 @@ fun SkyeMoney(
                 }
                 // Every money habit Skye found, not only the first (2026-12-01: five of six tips were worked out and never
                 // shown), with the bills it learned to pay on a rhythm.
-                val billTip =
-                    money.bills.takeIf { it.isNotEmpty() }?.take(3)?.joinToString("; ", prefix = "Bills you pay on a rhythm: ", postfix = ". Skye holds them back before they're due.") { b -> "${b.payee} every ${b.everyDays} days (about KSh ${MoneyView.fmt(b.usualKes)})" }
-                val moneyTips = (listOfNotNull(billTip) + state.moneyInsight?.tips.orEmpty()).take(4).takeIf { state.recs?.tabs?.get(RecScope.MONEY).isNullOrEmpty() }.orEmpty()
+                // The bills Skye learned, as rows: who, how often, when next, how much (2026-12-01).
+                if (money.bills.isNotEmpty()) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Kicker("BILLS SKYE LEARNED", t.sub)
+                        money.bills.take(5).forEach { b ->
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(b.payee, style = words(14f, t.text), modifier = Modifier.weight(1f))
+                                Text("every ${b.everyDays} d · " + b.nextDue.format(DateTimeFormatter.ofPattern("EEE d", Locale.ENGLISH)), style = mono(11f, t.sub))
+                                Text(MoneyView.fmt(b.usualKes), style = mono(13f, t.text))
+                            }
+                        }
+                    }
+                }
+                val shownRec = state.recs?.tabs?.get(RecScope.MONEY)?.firstOrNull()?.title
+                val moneyTips = state.moneyInsight?.tips.orEmpty().filterNot { tip -> shownRec != null && tip.startsWith(shownRec.removeSuffix(".").take(30)) }.take(3)
                 moneyTips.forEach { tip ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Diamond(t.skye, 7.dp, Modifier.padding(top = 7.dp))
