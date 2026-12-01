@@ -4,6 +4,8 @@
 
 Built by [Brian Mbuya](https://github.com/Brian-Mbuya), Computer Science, Chuka University (Kenya), as a final-year project.
 
+<p align="center"><img src="docs/readme/skye-demo.gif" width="300" alt="Skye: Home, telling Skye a deadline, Tasks, Money and Body, with made-up demo data"></p>
+
 <p>
   <img src="docs/readme/home-light.png" width="220" alt="Home: Skye is learning, day 1">
   <img src="docs/readme/money-light.png" width="220" alt="Money: KSh 629 a day until the next money">

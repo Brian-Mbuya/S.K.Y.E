@@ -27,6 +27,14 @@ class OffersTest {
         val cat = CachedTask("t1", "COSC 464 CAT/test Tuesday", "", "pending", 0)
         return Fixtures.context(now, place = "HOME", routineToday = items, bedtime = LocalTime.of(23, 45))
             .copy(coursework = CourseworkBook.open(listOf(cat), emptyList(), now.toLocalDate()))
+            // He goes to a gym (Saturdays in his routine): the gym is offered only to someone who does (2026-12-01).
+            .let { c -> c.copy(routine = c.routine.copy(gymDays = setOf(java.time.DayOfWeek.SATURDAY))) }
+    }
+
+    @Test
+    fun `no gym anywhere - none is offered`() {
+        val c = Fixtures.context(now, place = "HOME", bedtime = LocalTime.of(23, 45))
+        assertTrue(DayOptimizer.suggest(c, extra = DayOptimizer.Inputs(lastGym = null, rainNext3h = 10)).none { it.kind == "gym" })
     }
 
     @Test
@@ -97,6 +105,7 @@ class OffersTest {
         val night = ZonedDateTime.of(2026, 10, 9, 4, 31, 0, 0, zone)
         val ctx =
             Fixtures.context(night, place = "HOME", wake = LocalTime.of(5, 45), bedtime = LocalTime.of(23, 45), nextPlace = Predictor.PlacePrediction("CAMPUS", 0.47, 9, emptyList()))
+                .let { c -> c.copy(routine = c.routine.copy(gymDays = setOf(java.time.DayOfWeek.SATURDAY))) }
         assertEquals(RoutineState.SLEEP_WINDOW, ctx.state)
         assertTrue(DayOptimizer.suggest(ctx, extra = DayOptimizer.Inputs(lastGym = null)).isEmpty())
         // Up at 05:50: the day's offers start at the wake, never before it, and end before bed.

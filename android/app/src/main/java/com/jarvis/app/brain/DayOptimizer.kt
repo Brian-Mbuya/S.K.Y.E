@@ -186,7 +186,10 @@ object DayOptimizer {
         // A very short night (LifeSignals, 2026-11-15) takes the gym off the day: training on under 4h30 of sleep is the
         // injury and the skipped class tomorrow; a walk is offered in its place below.
         val tooTired = ctx.life.veryShortNight
-        if (!noGymToday && !tooTired && (sinceGym == null || sinceGym >= 2) && ctx.situation?.occupiedBy == null) {
+        // Only for someone who goes to a gym at all: a habit, a visit on record, or gym days in his routine (2026-12-01,
+        // fresh-phone run: a stranger was offered "Gym · no gym on record yet" every afternoon).
+        val hasGym = gym != null || extra.lastGym != null || ctx.routine.gymDays.isNotEmpty() || ctx.routine.gymCycle.isNotEmpty() || ctx.routine.gymOpen.isNotEmpty() || ctx.routine.gymStart != null
+        if (hasGym && !noGymToday && !tooTired && (sinceGym == null || sinceGym >= 2) && ctx.situation?.occupiedBy == null) {
             val rate = gym?.let { it.started.toDouble() / it.decided.coerceAtLeast(1) } ?: 0.0
             val mins = (gym?.durationMinutes?.toLong() ?: 60L).coerceIn(40L, 90L)
             val why =

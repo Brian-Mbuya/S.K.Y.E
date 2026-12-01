@@ -2115,7 +2115,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Take a reminder back: silenced here now, the Dell told when it can be. */
     fun removeReminder(row: Row) {
-        val id = row.reminderId ?: return
+        // A timed task opens the reminder sheet too; its Delete did nothing (2026-12-02, demo run: "networks repor" stayed).
+        val id = row.reminderId ?: return if (row.taskId != null) deleteTask(row) else Unit
         _state.value =
             _state.value.copy(
                 today = _state.value.today.filterNot { it.id == row.id },
