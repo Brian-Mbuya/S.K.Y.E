@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -496,18 +497,74 @@ private fun PlanSection(state: HomeUiState, now: ZonedDateTime) {
             Text("Bed tonight" + state.body.tonight.substringAfter(" → ", "").takeIf { it.isNotBlank() }?.let { " · up $it" }.orEmpty(), style = words(15f, t.text), modifier = Modifier.weight(1f), maxLines = 2)
         }
     }
-    entries.forEach { e ->
-        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).rule(t.line).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(e.start.format(clock), style = mono(13f, t.sub), modifier = Modifier.widthIn(min = 44.dp), maxLines = 1, softWrap = false)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(e.title, style = words(15f, t.text, if (e.placed) FontWeight.Normal else FontWeight.SemiBold), maxLines = 2)
-                val sub = listOfNotNull("until " + e.end.format(clock), e.why.takeIf { it.isNotBlank() && e.placed }).joinToString(" · ")
-                Text(sub, style = words(12f, t.sub), maxLines = 2)
+    PlanTimeline(entries)
+}
+
+/**
+ * The plan as a day, drawn (2026-12-01, Brian: "there are a lot of stuff clashing, like why is something starting from now
+ * till a certain time but there's still stuff inside"): each block at its hour, as tall as it lasts; blocks that overlap
+ * sit side by side in lanes instead of one list where a 16:00–19:00 class hid the 17:00 items under it; two fixed things
+ * that cannot both happen are outlined red; a row seen twice is drawn once; sleep is left out.
+ */
+@Composable
+private fun PlanTimeline(all: List<com.jarvis.app.brain.DayPlan.Entry>) {
+    val t = T
+    val clock = DateTimeFormatter.ofPattern("HH:mm")
+    val items =
+        all.filterNot { it.title.equals("Sleep", ignoreCase = true) }
+            .distinctBy { Triple(it.start.toLocalTime(), it.end.toLocalTime(), it.title.trim().lowercase(Locale.ROOT)) }
+            .map { if (it.end.isAfter(it.start.plusMinutes(20))) it else it.copy(end = it.start.plusMinutes(30)) }
+            .sortedBy { it.start }
+    if (items.isEmpty()) return
+    // Lanes: each block takes the first lane free at its start.
+    val laneEnds = mutableListOf<ZonedDateTime>()
+    val lane = items.associateWith { e ->
+        val free = laneEnds.indexOfFirst { !it.isAfter(e.start) }
+        if (free >= 0) { laneEnds[free] = e.end; free } else { laneEnds += e.end; laneEnds.lastIndex }
+    }
+    val lanes = laneEnds.size.coerceIn(1, 3)
+    val from = items.first().start.withMinute(0)
+    val to = items.maxOf { it.end }
+    val hour = 46.dp
+    fun y(at: ZonedDateTime) = hour * (java.time.Duration.between(from, at).toMinutes() / 60f)
+    fun fixed(e: com.jarvis.app.brain.DayPlan.Entry) = !e.placed && e.kind != com.jarvis.app.brain.DayPlan.Kind.ROUTINE && e.kind != com.jarvis.app.brain.DayPlan.Kind.REMINDER
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(y(to) + 8.dp).padding(top = 4.dp)) {
+        val gutter = 46.dp
+        val laneW = (maxWidth - gutter) / lanes
+        var h = from
+        while (!h.isAfter(to)) {
+            Text(h.format(clock), style = mono(10f, t.sub), modifier = Modifier.offset(0.dp, y(h) - 6.dp))
+            Box(Modifier.offset(gutter, y(h)).fillMaxWidth().height(1.dp).background(t.sub.copy(alpha = 0.18f)))
+            h = h.plusHours(1)
+        }
+        items.forEach { e ->
+            val col =
+                when (e.kind) {
+                    com.jarvis.app.brain.DayPlan.Kind.CLASS -> t.c1
+                    com.jarvis.app.brain.DayPlan.Kind.ROUTINE -> t.good
+                    com.jarvis.app.brain.DayPlan.Kind.REMINDER -> t.sub
+                    else -> t.skye
+                }
+            val clash = fixed(e) && items.any { o -> o !== e && fixed(o) && o.start.isBefore(e.end) && e.start.isBefore(o.end) }
+            val top = y(e.start)
+            val tall = (y(e.end) - top).coerceAtLeast(26.dp)
+            Column(
+                Modifier.offset(gutter + laneW * (lane.getValue(e).coerceAtMost(lanes - 1)), top + 1.dp)
+                    .width(laneW - 3.dp).height(tall - 2.dp)
+                    .background(col.copy(alpha = 0.16f))
+                    .drawBehind {
+                        drawRect(if (clash) t.warn else col, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height))
+                        if (clash) drawRect(t.warn, style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
+                    }
+                    .padding(start = 7.dp, end = 3.dp, top = 2.dp),
+            ) {
+                Text(e.title, style = words(12f, t.text, if (e.placed) FontWeight.Normal else FontWeight.SemiBold), maxLines = if (tall > 44.dp) 2 else 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                if (tall > 44.dp) Text(e.start.format(clock) + "–" + e.end.format(clock), style = mono(10f, t.sub), maxLines = 1)
             }
-            if (e.placed) Text("SKYE", style = mono(10f, t.skyeText, 0.12f))
         }
     }
 }
+
 
 /** The meta word worth keeping beside a title: one short part, never the planner's "PLANNED …" note. */
 internal fun shortMeta(meta: String, kind: String): String =

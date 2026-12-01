@@ -634,7 +634,7 @@ internal fun coachCard(c: com.jarvis.app.sensors.MoneyCoach.Read, now: java.time
             c.status == com.jarvis.app.sensors.MoneyCoach.Status.BROKE ->
                 NeedsYouItem.of(
                     "money:broke:${now.toLocalDate()}", NeedsYouItem.Kind.ALERT,
-                    "Prepare to be broke" + (c.runsOut?.let { " by ${it.format(day)}" } ?: ""),
+                    c.runsOut?.takeIf { it.isAfter(now.toLocalDate()) }?.let { "Prepare to be broke by ${it.format(day)}" } ?: "Less than a day of money left",
                     "KSh ${fmt(c.balance ?: 0)} left, your usual day is KSh ${fmt(usual)}" + (c.nextMoney?.let { "; next money about ${it.format(day)}" } ?: "") + ".",
                     priority = 3, source = "SKYE · MONEY",
                 )

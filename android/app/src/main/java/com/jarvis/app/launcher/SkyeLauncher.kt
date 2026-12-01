@@ -245,13 +245,7 @@ fun SkyeLauncher(capture: CaptureViewModel, onAllSettings: () -> Unit, homePress
                     ).filter { it.item.id !in hidden }.let { all -> if (all.any { it.item.id.startsWith("money:runout") }) all.filterNot { it.item.id.contains("runway") } else all }.sortedByDescending { it.item.priority }
             }
         val learningDay =
-            remember {
-                runCatching {
-                    val first = context.packageManager.getPackageInfo(context.packageName, 0).firstInstallTime
-                    val days = ((System.currentTimeMillis() - first) / 86_400_000L).toInt() + 1
-                    days.takeIf { it in 1..7 }
-                }.getOrNull()
-            }
+            remember { com.jarvis.app.ui.skye.FirstWeek.day(context) }
 
         // --- the apps, for the drawer -----------------------------------------------------------------------
         val iconPx = with(LocalDensity.current) { 44.dp.roundToPx() }

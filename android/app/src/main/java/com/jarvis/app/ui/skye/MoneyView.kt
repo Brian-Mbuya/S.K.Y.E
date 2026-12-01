@@ -79,7 +79,7 @@ data class MoneyView(
         /** HOME's money line: "KSh 16 left today", or "KSh 40 over today". */
         fun todayLine(m: MoneyView): String {
             // Today's money from the coach when it knows his usual day (2026-12-01).
-            m.coach?.takeIf { it.usualDaily != null }?.let { c -> return if (c.todayLeft >= 0) "KSh ${fmt(c.todayLeft)}" else "−KSh ${fmt(-c.todayLeft)}" }
+            m.coach?.takeIf { it.usualDaily != null }?.let { c -> return if (c.todayLeft >= 0 || c.daysLeft <= 1) "KSh ${fmt(c.todayLeft.coerceAtLeast(0))}" else "KSh ${fmt(c.perDayAfter)}/day" }
             val share = todayShare(m) ?: return "—"
             val rest = share - m.todaySpent
             return if (rest >= 0) "KSh ${fmt(rest)}" else "−KSh ${fmt(-rest)}"
