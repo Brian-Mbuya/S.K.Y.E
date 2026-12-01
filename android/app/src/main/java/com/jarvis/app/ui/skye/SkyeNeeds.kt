@@ -49,14 +49,19 @@ fun NeedsCard(e: NeedEntry, index: Int, of: Int, onHide: () -> Unit, modifier: M
     val primary = e.item.actions.firstOrNull { it.primary } ?: e.item.actions.lastOrNull()
     val aside = SET_ASIDE.firstNotNullOfOrNull { id -> e.item.actions.firstOrNull { it.id == id && it != primary } }
     val others = e.item.actions.filter { it != primary && it != aside }
-    val kicker = listOfNotNull(e.item.source.ifBlank { "SKYE" }.let { if (it == "SKYE" || it == "SKYE · NOW") "SKYE · NEEDS YOU" else it }, if (of > 1) "$index OF $of" else null).joinToString(" · ")
+    // The count on its own, so the source is never cut to "SKYE · MONEY · 1 …" (2026-12-01).
+    val kicker = e.item.source.ifBlank { "SKYE" }.let { if (it == "SKYE" || it == "SKYE · NOW") "SKYE · NEEDS YOU" else it }
     TipPanel(modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 14.dp, top = 12.dp, end = 8.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Kicker(kicker, t.skyeText)
-                    Text(chosen?.let { e.doneTitle(it) }?.takeIf { it.isNotBlank() } ?: e.item.title, style = words(16f, t.text, FontWeight.SemiBold, 1.25f), maxLines = 2)
-                    if (e.item.detail.isNotBlank()) Text(e.item.detail, style = words(12f, t.sub, lineHeight = 1.35f), maxLines = 2)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Kicker(kicker, t.skyeText, Modifier.weight(1f, fill = false))
+                        if (of > 1) Text("$index/$of", style = mono(11f, t.sub))
+                    }
+                    // Every word of it, never cut (2026-12-01: "KSh 2,515 today, share was" ended there).
+                    Text(chosen?.let { e.doneTitle(it) }?.takeIf { it.isNotBlank() } ?: e.item.title, style = words(16f, t.text, FontWeight.SemiBold, 1.25f))
+                    if (e.item.detail.isNotBlank()) Text(e.item.detail, style = words(13f, t.sub, lineHeight = 1.35f))
                 }
                 if (primary != null && !answering && chosen == null) {
                     SkyeButton(if (choosing) "CLOSE" else primary.label, onClick = {

@@ -80,7 +80,7 @@ fun homeRing(state: HomeUiState, money: MoneyView?): HomeRing {
     val next = state.nextUp
     val day =
         when {
-            state.leaveAt.isNotBlank() -> RingView("YOUR DAY", "Leave ${state.leaveAt}", listOfNotNull("for ${state.leaveFor}", state.leaveWalk?.let { "$it min walk" }, "rain".takeIf { (state.body.rainToday ?: 0) >= 50 || state.body.skyKind.contains("rain", ignoreCase = true) }).joinToString(" · "), 0)
+            state.leaveAt.isNotBlank() -> RingView("YOUR DAY", "Leave ${state.leaveAt}", listOfNotNull("for ${TasksBoard.shortName(state.leaveFor)}", state.leaveWalk?.let { "$it min walk" }, "rain".takeIf { (state.body.rainToday ?: 0) >= 50 || state.body.skyKind.contains("rain", ignoreCase = true) }).joinToString(" · "), 0)
             // Evening: wind down, then bed (his own routine's times), not "free".
             state.windDownAt.isNotBlank() && state.body.tonight.isNotBlank() && java.time.LocalTime.now().let { n -> n >= java.time.LocalTime.parse(state.windDownAt) || n.hour < 5 } ->
                 state.body.tonight.substringBefore(" →").trim().let { bed ->

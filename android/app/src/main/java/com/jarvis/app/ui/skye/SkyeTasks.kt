@@ -105,21 +105,20 @@ fun SkyeTasks(
             Spacer(Modifier.width(8.dp))
             Segmented(listOf("Today", "Week"), view, { view = it }, Modifier.width(140.dp))
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            if (view == 0) Today(state, now, todos, ticked, tick, onRow, onBody, onNoted, notedClash, onAdd, onNotGoing, onGoing, onTell, onAddDetailed)
-            else Week(state, now, ticked, tick)
-        }
-        // One Skye card on Today (G7): the TASKS plan when there is one, else the next free stretch Skye has filled.
-        if (view == 0 && state.recs?.tabs?.get(RecScope.TASKS)?.firstOrNull() != null) PlanCard(state, onRecAct, onRecHide)
-        else if (view == 0) OfferCard(state, onTake, onSkip, onUndoTake)
-        // One task tip, where the tasks are (2026-12-01, "better task tips"): work due soon matched to a free stretch.
-        if (view == 0) state.taskTip?.let { tip ->
-            TipPanel(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                Column(Modifier.padding(start = 14.dp, top = 10.dp, end = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Kicker("SKYE · TASKS", T.skyeText)
-                    Text(tip, style = words(14f, T.text, lineHeight = 1.35f), maxLines = 3)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (view == 0) {
+                // Skye's card first and in the scroll (2026-12-01: pinned at the bottom it covered the last rows).
+                // The TASKS plan when there is one, else the next free stretch Skye has filled; then one task tip.
+                if (state.recs?.tabs?.get(RecScope.TASKS)?.firstOrNull() != null) PlanCard(state, onRecAct, onRecHide)
+                else OfferCard(state, onTake, onSkip, onUndoTake)
+                state.taskTip?.let { tip ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Diamond(T.skye, 7.dp, Modifier.padding(top = 7.dp))
+                        Text(tip, style = words(14f, T.text, lineHeight = 1.4f))
+                    }
                 }
-            }
+                Today(state, now, todos, ticked, tick, onRow, onBody, onNoted, notedClash, onAdd, onNotGoing, onGoing, onTell, onAddDetailed)
+            } else Week(state, now, ticked, tick)
         }
     }
 }
@@ -129,7 +128,7 @@ private fun Label(text: String, top: Boolean = false) =
     Text(text, style = mono(11f, T.label, 0.14f), modifier = Modifier.padding(start = 2.dp, bottom = 4.dp, top = if (top) 14.dp else 0.dp))
 
 /** A row's bottom rule (the board's 1 px line between rows). */
-private fun Modifier.rule(color: androidx.compose.ui.graphics.Color) = drawBehind { drawLine(color, Offset(0f, size.height - 0.5f), Offset(size.width, size.height - 0.5f), 1f) }
+private fun Modifier.rule(color: androidx.compose.ui.graphics.Color) = drawBehind { drawLine(color.copy(alpha = 0.16f), Offset(0f, size.height - 0.5f), Offset(size.width, size.height - 0.5f), 1f) }
 
 @Composable
 private fun Today(
@@ -180,9 +179,11 @@ private fun Today(
         }
         if (!clashShown && clash != null && clashEntry != null) ClashRow(clash, clashEntry)
 
+        // A to-do already on the schedule is not listed twice (2026-12-01: "Finish codelabs" at 18:00 and again in TO DO).
+        val listed = todos.filterNot { td -> sched.any { r -> r.title.contains(td.title, ignoreCase = true) } }
         Label("TO DO", top = true)
-        if (todos.isEmpty()) Text("Nothing due today.", style = words(15f, t.sub), modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp))
-        todos.sortedBy { it.key in ticked }.forEach { td -> TodoRow(td, td.key in ticked) { onTick(td.key, td.row) } }
+        if (listed.isEmpty()) Text("Nothing due today.", style = words(15f, t.sub), modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp))
+        listed.sortedBy { it.key in ticked }.forEach { td -> TodoRow(td, td.key in ticked) { onTick(td.key, td.row) } }
         AddTask(onAdd, onAddDetailed)
         PlanSection(state, now)
     }
@@ -201,17 +202,19 @@ private fun ScheduleRow(r: DayRow, isNext: Boolean, now: ZonedDateTime, open: Bo
         Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(r.time, style = mono(13f, if (clashWith != null) t.warn else if (isNext) t.text else t.sub), modifier = Modifier.width(44.dp), maxLines = 1)
             // A class's room too (2026-11-25: Home said "COSC 464 · LAB 5", Tasks only "COSC 464").
-            val place = r.where.ifBlank { shortMeta(r.meta, "") }
+            val place = r.where.ifBlank { shortMeta(r.meta, "") }.takeUnless { it.startsWith("from ") }.orEmpty()
+            // Fewer words (2026-12-01): no "at 14:00" beside a row that already says 13:50, a clash is a red mark (tap for
+            // the choices), and the whole title shows, never cut.
+            val title = r.title.replace(Regex("""\s+at\s+\d{1,2}:\d{2}(?!\d)"""), "").replace(Regex("""\s*·\s*from .*$"""), "").trim()
             Text(
                 buildAnnotatedString {
-                    withStyle(SpanStyle(fontWeight = if (isNext) FontWeight.SemiBold else FontWeight.Normal)) { append(r.title) }
+                    withStyle(SpanStyle(fontWeight = if (isNext) FontWeight.SemiBold else FontWeight.Normal)) { append(title) }
                     if (place.isNotBlank() && !gym && clashWith == null) withStyle(SpanStyle(color = t.sub, fontWeight = FontWeight.Normal)) { append(" · $place") }
-                    if (clashWith != null) withStyle(SpanStyle(color = t.warn, fontWeight = FontWeight.Normal)) { append(" · clashes with $clashWith") }
                 },
                 style = words(15f, t.text),
-                maxLines = 2,
                 modifier = Modifier.weight(1f),
             )
+            if (clashWith != null) Box(Modifier.size(10.dp).clip(cut(2.dp)).background(t.warn).semantics { contentDescription = "Clashes with $clashWith" })
             when {
                 gym -> Text("${r.progress.ifBlank { "0/${r.exercises.size}" }} ›", style = mono(12f, t.sub))
                 isNext && r.at != null -> Text(TasksBoard.inWords(r.at, now), style = mono(12f, t.accentText))
@@ -273,10 +276,10 @@ private fun TodoRow(td: TasksBoard.Todo, done: Boolean, onTick: () -> Unit) {
         Text(
             buildAnnotatedString {
                 if (td.unit.isNotBlank()) withStyle(mono(12f, t.sub).toSpanStyle()) { append(td.unit + "  ") }
-                append(td.title)
+                // No symbols the font can't draw (2026-12-01: an arrow emoji showed as an empty box).
+                append(td.title.replace(Regex("""[\p{So}\x{1F000}-\x{1FFFF}]"""), "").trim())
             },
             style = words(15f, if (done) t.sub else t.text).copy(textDecoration = if (done) TextDecoration.LineThrough else null),
-            maxLines = 2,
             modifier = Modifier.weight(1f),
         )
         Text(if (done) "DONE" else td.due, style = mono(11f, if (!done && td.red) t.warn else t.sub, 0.04f), modifier = Modifier.padding(end = 2.dp), maxLines = 1)
@@ -344,43 +347,66 @@ private fun AddTask(onAdd: (String) -> Unit, onAddDetailed: ((String, java.time.
     androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
-/** WEEK (v3 K2): eight days folded, a tap opens one and a second tap closes it; then ANYTIME. */
+/**
+ * WEEK as one picture (2026-12-01, Brian: "weeks we are just wasting space … mostly represent stuff visually"): eight days
+ * side by side, each a column of blocks — a class white, an event grey, something due red — so a busy or free week reads
+ * at a glance. A tap on a day lists what is in it underneath; today is open first. ANYTIME only when it holds something.
+ */
 @Composable
 private fun Week(state: HomeUiState, now: ZonedDateTime, ticked: Set<String>, onTick: (String, DayRow) -> Unit) {
     val t = T
-    var sel by rememberSaveable { mutableIntStateOf(-1) }
-    val nowBg = if (t.dark) t.accent.copy(alpha = 0.08f) else t.panel
-    Column {
-        TasksBoard.week(state, now).forEachIndexed { i, d ->
-            val on = i == sel
-            Column(
-                Modifier.fillMaxWidth().background(if (on) nowBg else androidx.compose.ui.graphics.Color.Transparent).rule(t.line)
-                    .clickable(role = Role.Button) { sel = if (on) -1 else i }.padding(horizontal = 10.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(d.label, style = mono(12f, if (d.today) t.accentText else t.sub), modifier = Modifier.width(56.dp), maxLines = 1)
-                    Row(Modifier.width(44.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        d.dots.forEach { k -> Box(Modifier.size(8.dp).background(when (k) { TasksBoard.Dot.DUE -> t.warn; TasksBoard.Dot.CLASS -> t.c1; TasksBoard.Dot.OTHER -> t.off })) }
+    val days = TasksBoard.week(state, now)
+    var sel by rememberSaveable { mutableIntStateOf(0) }
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            days.forEachIndexed { i, d ->
+                val on = i == sel
+                Column(
+                    Modifier.weight(1f).clip(cut(6.dp)).background(if (on) t.accent.copy(alpha = 0.14f) else androidx.compose.ui.graphics.Color.Transparent)
+                        .clickable(role = Role.Button) { sel = i }
+                        .semantics { contentDescription = d.label + ": " + d.sum }
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(d.date.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, Locale.ENGLISH), style = mono(11f, if (d.today) t.accentText else t.sub))
+                    Text("${d.date.dayOfMonth}", style = mono(15f, if (d.today) t.accentText else t.text, weight = FontWeight.SemiBold))
+                    // The day's load: one block per thing, up to four.
+                    Column(Modifier.height(56.dp), verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom)) {
+                        d.dots.take(4).forEach { k ->
+                            Box(Modifier.size(width = 22.dp, height = 11.dp).clip(cut(2.dp)).background(when (k) { TasksBoard.Dot.DUE -> t.warn; TasksBoard.Dot.CLASS -> t.text; TasksBoard.Dot.OTHER -> t.sub }))
+                        }
                     }
-                    Text(
-                        d.sum,
-                        style = words(14f, if (d.red) t.warn else if (d.sum == "Free") t.sub else t.text, if (d.red) FontWeight.SemiBold else FontWeight.Normal),
-                        modifier = Modifier.weight(1f), maxLines = 2,
-                    )
                 }
-                if (on) {
-                    Column(Modifier.padding(start = 68.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        d.items.forEach { Text(it, style = words(13f, t.sub), maxLines = 2) }
+            }
+        }
+        // A key in three marks, no sentence.
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            listOf("class" to t.text, "event" to t.sub, "due" to t.warn).forEach { (w, c) ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Box(Modifier.size(width = 12.dp, height = 7.dp).background(c))
+                    Text(w, style = mono(10f, t.sub, 0.08f))
+                }
+            }
+        }
+        days.getOrNull(sel)?.let { d ->
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Kicker(d.label, if (d.today) t.accentText else t.sub)
+                if (d.items.isEmpty() || d.sum == "Free") Text("Free", style = words(15f, t.sub))
+                d.items.filter { it != "Nothing fixed" }.forEach { line ->
+                    val time = Regex("""^\d{1,2}:\d{2}""").find(line)?.value
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(time.orEmpty(), style = mono(13f, t.sub), modifier = Modifier.width(44.dp))
+                        Text(line.removePrefix(time.orEmpty()).replace(Regex("""\s+at\s+\d{1,2}:\d{2}(?!\d)"""), "").trim(), style = words(15f, t.text), modifier = Modifier.weight(1f))
                     }
                 }
             }
         }
         val any = TasksBoard.anytime(state)
-        Label("ANYTIME", top = true)
-        if (any.isEmpty()) Text("Nothing without a date.", style = words(15f, t.sub), modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp))
-        any.sortedBy { it.key in ticked }.forEach { td -> TodoRow(td, td.key in ticked) { onTick(td.key, td.row) } }
-        Spacer(Modifier.height(4.dp))
+        if (any.isNotEmpty()) {
+            Label("ANYTIME", top = true)
+            any.sortedBy { it.key in ticked }.forEach { td -> TodoRow(td, td.key in ticked) { onTick(td.key, td.row) } }
+        }
     }
 }
 
@@ -389,16 +415,21 @@ private fun Week(state: HomeUiState, now: ZonedDateTime, ticked: Set<String>, on
 private fun PlanCard(state: HomeUiState, onAct: (Recommendation, InterventionAction) -> Unit, onHide: (Recommendation, Boolean) -> Unit) {
     val t = T
     val rec = state.recs?.tabs?.get(RecScope.TASKS)?.firstOrNull() ?: return
-    TipPanel(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(start = 14.dp, top = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // The title as the line, a short kicker, the reason under it once (2026-11-25: "stop making it so wordy").
-            Kicker("SKYE", t.skyeText)
-            Text(rec.title, style = words(15f, t.text, FontWeight.SemiBold), maxLines = 2)
-            rec.why.substringBefore(" · ").takeIf { it.isNotBlank() }?.let { Text(it, style = words(13f, t.sub), maxLines = 1) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                rec.actions.lastOrNull { it != InterventionAction.DISMISS && it.name != "IGNORE" }?.let { a -> SkyeButton(a.label.uppercase(Locale.ROOT), { onAct(rec, a) }, height = 42.dp) }
-                QuietButton("Not now", { onHide(rec, false) })
-            }
+    // One quiet line, not a big orange card (2026-12-01, "too visually loud"): Skye's mark, what she says, its one
+    // action if it has one, and × to set it aside.
+    val action = rec.actions.lastOrNull { it != InterventionAction.DISMISS && it.name != "IGNORE" }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Diamond(t.skye, 7.dp)
+        Text(
+            buildAnnotatedString {
+                append(rec.title)
+                rec.why.substringBefore(" · ").takeIf { it.isNotBlank() }?.let { withStyle(SpanStyle(color = t.sub)) { append(" · $it") } }
+            },
+            style = words(14f, t.text, lineHeight = 1.35f), modifier = Modifier.weight(1f),
+        )
+        action?.let { a -> LinkText(a.label, { onAct(rec, a) }, size = 14f) }
+        Box(Modifier.size(40.dp).clickable(role = Role.Button) { onHide(rec, false) }.semantics { contentDescription = "Not now" }, contentAlignment = Alignment.Center) {
+            Text("×", style = words(18f, t.sub))
         }
     }
 }
@@ -423,14 +454,20 @@ private fun OfferCard(state: HomeUiState, onTake: (DayRow) -> Unit, onSkip: (Day
         }
         return
     }
-    TipPanel(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(start = 14.dp, top = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Kicker("SKYE · FREE $span", t.skyeText)
-            Text("${offer.title}?" + offer.meta.takeIf { it.isNotBlank() && it.length <= 40 }?.let { " $it." }.orEmpty(), style = words(15f, t.text), maxLines = 2)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SkyeButton("ADD", { taken = offer.id; onTake(offer) }, height = 42.dp)
-                QuietButton("Not now", { onSkip(offer) })
-            }
+    // One line like the plan's (2026-12-01): the time, the offer, ADD, ×.
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Diamond(t.skye, 7.dp)
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = t.skyeText)) { append("$span  ") }
+                append(offer.title)
+                offer.meta.takeIf { it.isNotBlank() }?.let { withStyle(SpanStyle(color = t.sub)) { append(" · $it") } }
+            },
+            style = words(14f, t.text, lineHeight = 1.35f), modifier = Modifier.weight(1f),
+        )
+        LinkText("ADD", { taken = offer.id; onTake(offer) }, size = 14f)
+        Box(Modifier.size(40.dp).clickable(role = Role.Button) { onSkip(offer) }.semantics { contentDescription = "Not now" }, contentAlignment = Alignment.Center) {
+            Text("×", style = words(18f, t.sub))
         }
     }
 }
@@ -443,7 +480,9 @@ private fun OfferCard(state: HomeUiState, onTake: (DayRow) -> Unit, onSkip: (Day
 private fun PlanSection(state: HomeUiState, now: ZonedDateTime) {
     val t = T
     val clock = DateTimeFormatter.ofPattern("HH:mm")
-    val today = state.oneDay.plan.entries.filter { it.placed && it.end.isAfter(now) }
+    // What the schedule above already shows is not listed again (2026-12-01: "Finish codelabs" 18:00 twice).
+    val shown = state.today.mapNotNull { r -> r.at?.let { it.toLocalTime().withSecond(0).withNano(0) to r.title.trim().lowercase(Locale.ROOT) } }.toSet()
+    val today = state.oneDay.plan.entries.filter { it.placed && it.end.isAfter(now) && (it.start.toLocalTime().withSecond(0).withNano(0) to it.title.trim().lowercase(Locale.ROOT)) !in shown }
     val tomorrow = state.tomorrowPlan.plan.entries
     val (label, entries) = if (today.isNotEmpty()) "SKYE'S PLAN · TODAY" to today else "TOMORROW · SKYE'S PLAN" to tomorrow
     if (entries.isEmpty() && state.body.tonight.isBlank()) return

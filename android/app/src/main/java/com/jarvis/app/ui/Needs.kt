@@ -43,8 +43,8 @@ data class NeedsYouItem(
     enum class Kind { ALERT, QUESTION, PERSON, SYSTEM, SUGGESTION, COURSEWORK, CLASS_CHECK }
 
     companion object {
-        const val TITLE_MAX = 60
-        const val DETAIL_MAX = 140
+        const val TITLE_MAX = 200
+        const val DETAIL_MAX = 400
         const val CHIPS_MAX = 3
         const val ACTIONS_MAX = 4
         const val LABEL_MAX = 10
@@ -179,7 +179,8 @@ internal fun todaysShare(m: com.jarvis.app.ui.skye.MoneyView?, now: java.time.Zo
             "money:share:${now.toLocalDate()}", NeedsYouItem.Kind.ALERT,
             if (m.todaySpent >= share) "Today's share is spent" else "KSh ${fmt(m.todaySpent)} of today's ${fmt(share)} spent",
             "From M-Pesa messages · KSh ${fmt(m.todaySpent)} today, share was ${fmt(share)}",
-            body = "KSh ${fmt(left)} left for ${m.daysLeft - 1} more day${if (m.daysLeft == 2) "" else "s"} to ${m.endsLabel}: about ${fmt(perDay)} a day from tomorrow.",
+            // Nothing left is said as nothing left, not "KSh 0 … about 0 a day" (2026-12-01).
+            body = if (left <= 0) "The budget is used up until ${m.endsLabel}." else "KSh ${fmt(left)} left for ${m.daysLeft - 1} more day${if (m.daysLeft == 2) "" else "s"} to ${m.endsLabel}: about ${fmt(perDay)} a day from tomorrow.",
             actions = listOf(NeedAction("ok", "OK", primary = true)),
             priority = 2,
             source = "SKYE · MONEY",

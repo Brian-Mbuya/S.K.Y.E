@@ -112,8 +112,9 @@ fun SkyeBody(
             } else {
                 val lost = watch == BodyBoard.Watch.LOST
                 Tile(
-                    "HEART", b.heartRate?.toString() ?: "—", "bpm",
-                    if (lost) b.heartAge.ifBlank { "not seen" } else b.sitting?.let { "resting $it" } ?: "today",
+                    // No live reading: his resting rate is the number, not a dash (2026-12-01).
+                    "HEART", (b.heartRate ?: b.sitting)?.toString() ?: "—", "bpm",
+                    if (b.heartRate == null && b.sitting != null) "resting" else if (lost) b.heartAge.ifBlank { "not seen" } else b.sitting?.let { "resting $it" } ?: "today",
                     (b.heartRate ?: 0) / 180f, t.heart, tileKey == "heart", live = watch == BodyBoard.Watch.LINKED && b.heartRate != null, Modifier.weight(1f),
                 ) { tile = "heart"; gymOpen = false }
             }
@@ -141,7 +142,7 @@ fun SkyeBody(
             TipPanel(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(start = 14.dp, top = 12.dp, end = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Kicker(if (bodyTips.size > 1) "SKYE · ${tipAt % bodyTips.size + 1} OF ${bodyTips.size} · TAP FOR NEXT" else "SKYE · TONIGHT", t.skyeText)
+                        Kicker(if (bodyTips.size > 1) "SKYE · ${tipAt % bodyTips.size + 1}/${bodyTips.size} ›" else "SKYE · TONIGHT", t.skyeText)
                         Text(tip, style = words(15f, t.text, FontWeight.SemiBold, 1.3f), maxLines = 3, modifier = Modifier.clickable { tipAt++ })
                     }
                     if (b.coachAlarm.isNotBlank()) SkyeButton("ALARM ${b.coachAlarm}", onCoachAlarm, height = 40.dp)

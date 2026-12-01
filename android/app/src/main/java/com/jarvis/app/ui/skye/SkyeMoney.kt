@@ -121,7 +121,7 @@ fun SkyeMoney(
                                 Text(money.balance?.let { MoneyView.fmt(it) } ?: "—", style = mono(16f, t.text))
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Loan · auto-repays", style = words(12f, t.sub))
+                                Text("Loan", style = words(12f, t.sub))
                                 Text(MoneyView.fmt(money.fuliza), style = mono(16f, t.text))
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -171,7 +171,7 @@ fun SkyeMoney(
                         money.comingUp.forEachIndexed { i, c ->
                             Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(c.what, style = words(15f, t.text))
-                                Text(" " + c.note, style = words(13f, t.sub), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(" " + c.note, style = words(13f, t.sub), modifier = Modifier.weight(1f))
                                 Text(c.amount, style = mono(14f, t.text))
                             }
                             if (i < money.comingUp.lastIndex) Hairline()
@@ -217,7 +217,7 @@ fun SkyeMoney(
                 Row(Modifier.padding(start = 14.dp, top = 12.dp, end = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Kicker("SKYE · MONEY", t.skyeText)
-                        Text(rec.title, style = words(15f, t.text, FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(rec.title, style = words(15f, t.text, FontWeight.SemiBold))
                     }
                     rec.actions.lastOrNull()?.let { a -> SkyeButton(a.label, { onRecAct(rec, a) }) }
                     QuietButton("×", { onRecHide(rec, false) })

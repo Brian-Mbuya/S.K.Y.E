@@ -12,13 +12,12 @@ class NeedsYouItemTest {
         val long = "Skye noticed you spent more than usual this week. ".repeat(13).trim()
         assertTrue(long.length >= 600)
         val i = NeedsYouItem.of("money", NeedsYouItem.Kind.ALERT, "You're KSh 834 over this week's budget, which is more than the whole of last week's spending", long)
-        assertTrue(i.title.length <= NeedsYouItem.TITLE_MAX)
-        assertTrue(i.title.endsWith("…"))
+        // The card says it whole (2026-12-01, "every message can be read fully"); only a 600-character detail is cut.
+        assertEquals("You're KSh 834 over this week's budget, which is more than the whole of last week's spending", i.title)
         assertTrue(i.detail.length <= NeedsYouItem.DETAIL_MAX)
         assertTrue(i.detail.endsWith("…"))
         val body = i.body!!
         assertTrue(body.contains(long))
-        assertTrue(body.contains("more than the whole of last week's spending"))
     }
 
     @Test
