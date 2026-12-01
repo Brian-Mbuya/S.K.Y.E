@@ -144,9 +144,14 @@ class DayPlanTest {
     }
 
     @Test
-    fun theDayEndsAtWindDownEvenAfterMidnight() {
+    fun theDayEndsAtWindDownAndNeverPastHalfTen() {
         assertEquals(at(21, 30), DayPlan.dayEnd(at(8), LocalTime.of(21, 30), null))
-        assertEquals(at(0, 30).plusDays(1), DayPlan.dayEnd(at(8), LocalTime.of(0, 30), null))
+        // 2026-11-19: a wind-down after midnight (his stored 02:30 bed) no longer drags work to 00:30.
+        assertEquals(at(22, 30), DayPlan.dayEnd(at(8), LocalTime.of(0, 30), null))
+        assertEquals(at(22, 30), DayPlan.dayEnd(at(8), LocalTime.of(23, 45), LocalTime.of(2, 30)))
+        // At 23:50 or 00:10 the day has no room left: nothing is offered to revise.
+        assertEquals(at(23, 50), DayPlan.dayEnd(at(23, 50), null, LocalTime.of(2, 30)))
+        assertEquals(at(0, 10), DayPlan.dayEnd(at(0, 10), LocalTime.of(21, 30), null))
         assertNotNull(DayPlan.dayEnd(at(8), null, null))
         assertNull(DayPlan.Plan(emptyList(), emptyList()).next(at(8)))
     }

@@ -67,6 +67,11 @@ object MessageIntel {
     private val GROUP_CHAT = Regex("""\b(group|project|team|discussion|study)\b""")
     private val MEETING = Regex("""\b(meeting|meet up|meetup|discussion|group call|call)\b""")
     private val CAT = Regex("""\b(cat\s?\d?|\bc\.a\.t\b|test|quiz|exam|assessment)\b""")
+    /** A clockless invitation is held open this long: read late, it still rings at once while the call is likely on. */
+    const val INVITE_OPEN_MIN = 30L
+
+    /** How a call invitation reads ("To join the meeting on Google Meet, click this link", "Join Zoom Meeting", "enter this code"). */
+    private val INVITE = Regex("""\b(join (?:the |this |our |my )?(?:meeting|call|session|class|lecture)|join zoom meeting|click (?:on )?(?:this|the) link|enter (?:this|the) code|meeting id)\b""")
     private val ASSIGNMENT = Regex("""\b(assignment|hand ?in|submit|submission|due|task|write[- ]?up|report)\b""")
     private val GROUP = Regex("""\b(group(?:s| work| discussion)?|presentation|present(?:ing|ations)?|demo|proposal)\b""")
     private val DEADLINE = Regex("""\b(respond by|reply by|fill (?:in |out )?the form|form (?:will be )?(?:closed|closes)|deadline|submit .* by|by (?:end of|eod)|before (?:the )?end of (?:the )?day|closes? at|closing at)\b""")
@@ -89,6 +94,8 @@ object MessageIntel {
         recentLink: String? = null,
         /** The conversation's lines just before this one, newest first: a message is read in its context. */
         recent: List<String> = emptyList(),
+        /** When the message was sent: an invitation to a call with no clock in it is for now (2026-11-19). */
+        sentAt: LocalDateTime? = null,
     ): List<Notice> {
         val text = MessageText.normalize(raw)
         val low = text.lowercase(Locale.ROOT)
@@ -165,6 +172,17 @@ object MessageIntel {
                 }
             val clock = at?.toLocalTime()?.let { " at " + "%02d:%02d".format(it.hour, it.minute) } ?: ""
             out += Notice(Kind.ONLINE_CLASS, Action.REMINDER, unit, name + clock, trim(text), at, null, source.take(60), if (unit != null) 0.75 else 0.65, link = link, leadMinutes = ONLINE_LEAD_MINUTES)
+        }
+
+        // 2b) An invitation with a link and no clock (2026-11-19: a forwarded Google Meet card in "Saif's group 4th…",
+        //     "To join the meeting on Google Meet, click this link … Or open Meet and enter this code", made nothing). The
+        //     link and the moment it was sent are the exact data: the call is starting, so he is told now, with the link.
+        if (out.none { it.kind == Kind.ONLINE_CLASS } && sentAt != null && parsed?.time == null && INVITE.containsMatchIn(low)) {
+            LINK.find(text)?.value?.let { invite ->
+                val chat = source.substringBefore(':').trim().take(30)
+                val name = unit?.let { "$it meeting" } ?: if (chat.isNotBlank()) "$chat meeting" else "Online meeting"
+                out += Notice(Kind.ONLINE_CLASS, Action.REMINDER, unit, "$name (online) — starting now", trim(text), sentAt.plusMinutes(INVITE_OPEN_MIN), null, source.take(60), 0.7, link = invite, leadMinutes = INVITE_OPEN_MIN)
+            }
         }
 
         // 3) CAT / exam that the timetable detector did not already catch.
@@ -244,8 +262,13 @@ object MessageIntel {
             val hits = units.filter { it.endsWith(" " + m.groupValues[1]) }
             if (hits.size == 1) return hits.single()
         }
+        // No units on the phone at all (the timetable was taken off on 2026-11-03): a code in a course's own shape is the
+        // unit as said ("Cosc 428" -> "COSC 428"), so a class post still names its work.
+        if (units.isEmpty()) COURSE_CODE.find(low)?.let { return "${it.groupValues[1].uppercase(Locale.ROOT)} ${it.groupValues[2]}" }
         return null
     }
+
+    private val COURSE_CODE = Regex("""\b(cosc|comp|math|stat|bbit|bit|ics|sco|ccs|inf|csc)\s?-?\s?(\d{3})\b""")
 
     private fun trim(text: String) = text.replace(Regex("""\s+"""), " ").trim().take(180)
 }

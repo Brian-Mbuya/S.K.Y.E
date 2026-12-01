@@ -335,10 +335,21 @@ object DayPlan {
             weight = if (kind == Kind.CLASS) 0.8 else 0.6,
         )
 
-    /** The usable end of the day: wind-down, else bedtime, else 22:00 — and never before [from]. */
+    /**
+     * Nothing he has to do is placed or moved after this, whatever bedtime is stored (2026-11-19, Brian: "I'm asked to revise
+     * at midnight"). His sleep target is 23:00 (11-03); the routine on the phone still says bed 02:30, which let wind-down
+     * fall after midnight and work follow it there.
+     */
+    val LATEST_END: LocalTime = LocalTime.of(22, 30)
+
+    /** Before this, after midnight, it is still last night: the new day has no room yet. */
+    val NIGHT_UNTIL: LocalTime = LocalTime.of(5, 0)
+
+    /** The usable end of the day: wind-down, else bedtime, else 22:00; never past [LATEST_END], never before [from]. */
     fun dayEnd(from: ZonedDateTime, windDown: LocalTime?, bedtime: LocalTime?): ZonedDateTime {
-        val t = windDown ?: bedtime ?: LocalTime.of(22, 0)
-        val day = if (t < LocalTime.NOON) from.toLocalDate().plusDays(1) else from.toLocalDate()
-        return day.atTime(t).atZone(from.zone)
+        if (from.toLocalTime() < NIGHT_UNTIL) return from
+        val t = (windDown ?: bedtime ?: LocalTime.of(22, 0)).let { if (it < LocalTime.NOON || it > LATEST_END) LATEST_END else it }
+        val end = from.toLocalDate().atTime(t).atZone(from.zone)
+        return if (end.isBefore(from)) from else end
     }
 }

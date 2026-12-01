@@ -137,9 +137,15 @@ object MessageIntake {
 
         val done = mutableListOf<String>()
         val notes = mutableListOf<String>()
+        // Read whether or not a timetable is on the phone (2026-11-19: since the timetable came off on 11-03 this skipped every
+        // class post, so "Cosc 428 GROUP PRACTICAL ASSIGNMENT" in EB1/CS/23 made nothing). Units come from the courses when
+        // there are any, else from the post's own course code ([MessageIntel.unitIn]).
         val notices =
-            if (slots.isEmpty() && courses.isEmpty()) emptyList()
-            else MessageIntel.read(title, text, slots, today, myUnits = courses.map { it.code }.toSet(), recentLink = remembered, recent = history.asReversed().filter { nowMs - it.at <= 12 * 60 * 60_000L }.map { it.text })
+            MessageIntel.read(
+                title, text, slots, today, myUnits = courses.map { it.code }.toSet(), recentLink = remembered,
+                recent = history.asReversed().filter { nowMs - it.at <= 12 * 60 * 60_000L }.map { it.text },
+                sentAt = Instant.ofEpochMilli(line.at).atZone(zone).toLocalDateTime(),
+            )
         var kind = MessageReader.Kind.FYI
         var summary = ""
         var ref: String? = null
@@ -166,7 +172,12 @@ object MessageIntake {
             val agreed = if (confirmed == null && event?.event == null) ChatRead.meeting(line, history, units, now) else null
             val moved = if (confirmed == null && event?.event == null && agreed == null && !pasted) followUpMovedAnEvent(app, line, today, nowMs) else null
             // A time said to him one-to-one: plans he made, offered as a card (2026-10-10: "Its from 4:00pm").
-            val plan = if (confirmed == null && event?.event == null && agreed == null && moved == null && !pasted) ChatRead.plan(line, units, now) else null
+            // …or agreed across the chat, his own lines included: "kesho 5:30am?" then hers "Yeah. If it dont rain we will run"
+            // (2026-11-19, Stacy). The model's reading of the whole chat ([com.jarvis.app.ai.ChatPlans]) still runs; this is
+            // the floor that holds when the Dell is off and Gemma is slow.
+            val plan =
+                if (confirmed == null && event?.event == null && agreed == null && moved == null && !pasted) ChatRead.plan(line, units, now) ?: ChatRead.agreedInChat(line, history, units, now)
+                else null
             val forHim = if (!pasted && agreed == null) ChatRead.requestForHim(line, HIS_NAMES) else null
             val posted = if (agreed == null && forHim == null) ChatRead.posted(line, units) else null
             // "COSC 434 venue TBA": no room to propose, but he should not just walk to the usual one.
@@ -424,13 +435,13 @@ object MessageIntake {
                 time = p.at.toLocalTime(),
                 venue = null,
                 source = listOfNotNull(line.convoTitle.take(40), line.sender).joinToString(" · "),
-                excerpt = line.text.take(160),
-                confidence = 0.5,
+                excerpt = listOfNotNull(p.title, p.condition, line.text.take(120)).joinToString(" · ").take(160),
+                confidence = if (p.agreed) 0.7 else 0.5,
             )
         ClassChangeIntake.propose(app, change, nowMs)
         val date = p.at.toLocalDate()
         val day = when (date) { today -> "today"; today.plusDays(1) -> "tomorrow"; else -> date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH) }
-        return "With ${p.who} · $day %02d:%02d?".format(p.at.hour, p.at.minute)
+        return (p.title ?: "With ${p.who}") + " · $day %02d:%02d".format(p.at.hour, p.at.minute) + (p.condition?.let { " · $it" } ?: "") + if (p.agreed) "" else "?"
     }
 
     private suspend fun addAgreedMeeting(app: JarvisApp, m: ChatRead.Agreed, line: MessageReader.Line, today: LocalDate, nowMs: Long): String {

@@ -119,6 +119,8 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
 
     /** He tapped the bar: load the model before he sends a line, so the first line after an unload does not wait for the load. */
     fun warm() {
+        // The bar's own small model trains in ~0.2 s; done as he taps, so his first line never waits on it.
+        viewModelScope.launch(Dispatchers.Default) { com.jarvis.app.ai.BarHead.warm(container.appContext) }
         if (!container.brainModel.present) return
         viewModelScope.launch(Dispatchers.Default) { runCatching { container.brainModel.use { } } }
     }
@@ -247,6 +249,26 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             _state.value = CaptureUiState(text = typed, saved = said)
             return
         }
+        // What the line IS, read in milliseconds by the phone's own small model ([com.jarvis.app.ai.BarHead], 2026-11-19, Brian:
+        // "the input bar is stupid, why does it even take so long … even for gym … it just creates a task"). He is telling Skye
+        // what he is doing, or asking for a film: done now, never a task. A line with a day or a clock in it is a plan, not
+        // what he is doing: it goes on to Gemma and the exact-time code. Unsure: on as before.
+        val head = withContext(Dispatchers.Default) { runCatching { com.jarvis.app.ai.BarHead.read(container.appContext, text) }.getOrNull() }
+        val timed = capture?.time != null || capture?.date != null
+        if (head != null && !timed && head.sure >= com.jarvis.app.ai.BarHead.SURE) {
+            when (head.intent) {
+                "film" -> {
+                    val said = withContext(Dispatchers.IO) { runCatching { com.jarvis.app.ai.FilmBook.onDemandAnswer(container.appContext, ZonedDateTime.now(zone), text) }.getOrElse { "Couldn't pick a film just now (${it.javaClass.simpleName})." } }
+                    _state.value = CaptureUiState(text = typed, asked = text, answer = said, undo = suspend { com.jarvis.app.ai.BarHead.correct(container.appContext, text, "other"); capture?.let { save(it, context) }; Unit })
+                    return
+                }
+                "doing" -> {
+                    val said = withContext(Dispatchers.IO) { runCatching { doing(text, head.activity, context) }.getOrElse { "Noted (${it.javaClass.simpleName})." } }
+                    _state.value = CaptureUiState(text = typed, asked = text, answer = said, undo = suspend { com.jarvis.app.ai.BarHead.correct(container.appContext, text, "other"); capture?.let { save(it, context) }; Unit })
+                    return
+                }
+            }
+        }
         // A plain question is answered at once (device audit D4: Gemma took 7–11 s on the phone's CPU to say "question").
         if (com.jarvis.app.ai.Ask.isForBrain(text, capture) && com.jarvis.app.ai.Ask.remember(text) == null) {
             ask(text)
@@ -267,8 +289,21 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
         val single = plan?.singleOrNull()?.kind
+        // Gemma read it as what he is doing, or a film he wants (2026-11-19): the same as the bar's own head would do.
+        if (single == "film" && !timed) {
+            val said = withContext(Dispatchers.IO) { runCatching { com.jarvis.app.ai.FilmBook.onDemandAnswer(container.appContext, ZonedDateTime.now(zone), text) }.getOrElse { "Couldn't pick a film just now." } }
+            com.jarvis.app.ai.BarHead.correct(container.appContext, text, "film")
+            _state.value = CaptureUiState(text = typed, asked = text, answer = said)
+            return
+        }
+        if (single == "doing" && !timed) {
+            val activity = head?.activity
+            val said = withContext(Dispatchers.IO) { runCatching { doing(text, activity, context) }.getOrElse { "Noted." } }
+            _state.value = CaptureUiState(text = typed, asked = text, answer = said, undo = suspend { com.jarvis.app.ai.BarHead.correct(container.appContext, text, "other"); capture?.let { save(it, context) }; Unit })
+            return
+        }
         val read = if (single in setOf("skip_classes", "question")) single else null
-        if (plan != null && read == null && plan.none { it.kind in setOf("skip_classes", "question") }) {
+        if (plan != null && read == null && plan.none { it.kind in setOf("skip_classes", "question", "doing", "film") }) {
             val said = withContext(Dispatchers.IO) { runCatching { acts(plan, text, context) }.getOrElse { "Couldn't do that (${it.javaClass.simpleName})." } }
             _state.value = CaptureUiState(text = typed, saved = said)
             return
@@ -334,6 +369,45 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         }
         val n = container.notebook.remember(text)
         return "Noted — ${n.text}. Skye keeps it in mind; no setting changed." to suspend { container.notebook.forget(n.text); Unit }
+    }
+
+    /**
+     * He told Skye what he is doing (2026-11-19): kept in the event log with where he is and the hour; where Skye already learns
+     * from it, it goes there too. The gym starts today's session; gaming, resting, studying, unwell, chores and going out are his
+     * "why are you home" answer, which holds offers back for a while, eases the day off ([com.jarvis.app.brain.Adapt]) and,
+     * said twice at the same part of the same kind of day, becomes his habit ([com.jarvis.app.brain.Learner]). The worker
+     * runs at once so the plan bends now, not at the next tick.
+     */
+    private suspend fun doing(text: String, activity: String?, context: Context): String {
+        val now = ZonedDateTime.now(zone)
+        val nowMs = now.toInstant().toEpochMilli()
+        val ctx = runCatching { container.context.build(now) }.getOrNull()
+        com.jarvis.app.brain.EventLog.record(
+            container.database, com.jarvis.app.brain.EventType.SAID_DOING, activity ?: "other",
+            mapOf("text" to text.take(80), "place" to (ctx?.place ?: ""), "hour" to now.hour.toString()), at = nowMs,
+        )
+        val reason =
+            when (activity) {
+                "gaming" -> com.jarvis.app.brain.HomeWhy.Reason.GAMING
+                "resting" -> com.jarvis.app.brain.HomeWhy.Reason.RESTING
+                "studying" -> com.jarvis.app.brain.HomeWhy.Reason.STUDYING
+                "unwell" -> com.jarvis.app.brain.HomeWhy.Reason.UNWELL
+                "chores", "out" -> com.jarvis.app.brain.HomeWhy.Reason.BUSY
+                else -> null
+            }
+        val said =
+            if (activity == "gym") {
+                runCatching { container.reasoning.turn("start gym").result?.message }.getOrNull() ?: "Gym — I'll log the session."
+            } else {
+                reason?.let {
+                    com.jarvis.app.brain.HomeWhy.record(context, it, now, com.jarvis.app.brain.OfferLearning.dayType(now.toLocalDate(), ctx?.slots.orEmpty()))
+                    com.jarvis.app.brain.Learner.forget()
+                    it.said
+                } ?: "Noted."
+            }
+        com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
+        val what = activity?.takeIf { it != "other" }?.let { "$it" } ?: "noted"
+        return "Got it: $what. $said\n^ Logged for learning: what you do, where, and when. Meant it as a task? Tap Undo: it's saved as one and I learn from it."
     }
 
     /** His alarm clock, his repeats, where he is: done, and said back (Bar). */

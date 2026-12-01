@@ -144,7 +144,83 @@ object ChatRead {
     // --- a plan in a direct chat -------------------------------------------------------------------
 
     /** A plan someone made with him one-to-one: who, and when. */
-    data class Plan(val who: String, val at: LocalDateTime)
+    data class Plan(
+        val who: String,
+        val at: LocalDateTime,
+        /** "Run with Stacy", when the chat names what they will do. */
+        val title: String? = null,
+        /** "if it doesn't rain": what the plan hangs on, as they said it. */
+        val condition: String? = null,
+        /** The other side said yes to it ([agreedInChat]); a bare time said to him is only a question. */
+        val agreed: Boolean = false,
+    )
+
+    /** His own lines in a chat ([MessageIntake.MINE]). */
+    private const val MINE_SENDER = "You"
+
+    /** How far back a direct chat's proposal is looked for: "kesho 5:30am?" at 07:51, "yeah" at 08:14. */
+    const val CHAT_PLAN_WINDOW_MIN = 18 * 60L
+
+    /** "if it doesn't rain", "kama hakutanyesha", "kama haitanyesha", "if no rain". */
+    private val NO_RAIN = Regex("""\bif (?:it )?(?:don'?t|doesn'?t|does not|do not|isn'?t|is not|won'?t|will not) rain(?:ing)?\b|\bif no rain\b|\bkama (?:haita|hakuta|hakuna |hai)nyesh?a?\w*|\bkama mvua (?:haita|haina|hai)\w*""")
+
+    /** What two people agree to do together, as an English word for the title. */
+    private val DOING =
+        linkedMapOf(
+            "run" to Regex("""\b(run|runs|running|jog|jogging|kukimbia|tukimbie|morning runs?)\b"""), "walk" to Regex("""\b(walk|walking|tembea|kutembea)\b"""),
+            "gym" to Regex("""\b(gym|workout|train|training)\b"""), "breakfast" to Regex("""\b(breakfast|chai|tea)\b"""),
+            "lunch" to Regex("""\b(lunch|kula)\b"""), "dinner" to Regex("""\b(dinner|supper)\b"""), "study" to Regex("""\b(study|revise|revision|library|soma|kusoma)\b"""),
+            "church" to Regex("""\b(church|kanisa|service)\b"""), "movie" to Regex("""\b(movie|film|cinema)\b"""), "meet" to Regex("""\b(meet|tuonane|tukutane|link up|hang ?out)\b"""),
+        )
+
+    /**
+     * A plan agreed across a one-to-one chat (2026-11-19, Brian and Stacy): one side names a clock ("…kesho 5:30am?", his
+     * own line, kept by [MessageIntake.heardMine]), the other says yes after it ("Yeah. If it dont rain we will run"), maybe
+     * with a condition. [line] must be that yes or that clock, so the plan is made once, when it becomes true. The clock is
+     * exact code ([clock]); the day is the first day word from the proposal on ("kesho" = tomorrow), else the proposal's day.
+     * Never a time already gone or more than a week off; never a unit's chat.
+     */
+    fun agreedInChat(line: MessageReader.Line, history: List<MessageReader.Line>, units: Set<String>, now: ZonedDateTime): Plan? {
+        if (line.group || MessageText.service(line.convoTitle)) return null
+        val window =
+            (history.filter { it.convo == line.convo && it.at <= line.at && line.at - it.at <= CHAT_PLAN_WINDOW_MIN * 60_000L } + line)
+                .distinctBy { it.at to it.text }
+                .sortedBy { it.at }
+        if (window.any { MessageReader.unitIn(it.text.lowercase(Locale.ROOT), units) != null }) return null
+        fun said(l: MessageReader.Line): Boolean {
+            val low = l.text.lowercase(Locale.ROOT)
+            return AMPM.containsMatchIn(low) || HHMM.containsMatchIn(low) || BARE.containsMatchIn(low) || SwahiliTime.find(low) != null
+        }
+        val proposalAt = window.indexOfLast(::said)
+        if (proposalAt < 0) return null
+        val proposal = window[proposalAt]
+        val t = clock(proposal.text, sentAt(proposal, now)) ?: SwahiliTime.find(proposal.text.lowercase(Locale.ROOT))?.time ?: return null
+        val mine = proposal.sender.equals(MINE_SENDER, true)
+        // A yes from the other side, after the clock: a short line with a yes word, not a question.
+        fun yes(l: MessageReader.Line) =
+            l !== proposal && l.sender.equals(MINE_SENDER, true) != mine && l.text.length <= YES_MAX_CHARS &&
+                AGREE.containsMatchIn(" ${l.text.lowercase(Locale.ROOT)} ") && !MessageReader.isQuestion(l.text)
+        val after = window.drop(proposalAt)
+        val yes = after.lastOrNull(::yes) ?: return null
+        if (line !== yes && line !== proposal && !(line.at == yes.at && line.text == yes.text)) return null
+        val sent = sentAt(proposal, now)
+        val at = dayOf(window.drop((proposalAt - 2).coerceAtLeast(0)).map { it.text }, sent.toLocalDate()).atTime(t)
+        if (!at.isAfter(now.toLocalDateTime()) || at.isAfter(now.toLocalDateTime().plusDays(7))) return null
+        val who = MessageReader.shortName(line.convoTitle).ifBlank { line.convoTitle }.trim()
+        val talk = window.joinToString(" ") { it.text.lowercase(Locale.ROOT) }
+        val what = DOING.entries.firstOrNull { it.value.containsMatchIn(talk) }?.key
+        val title =
+            when (what) {
+                null, "meet" -> "Meet $who"
+                "run", "walk", "study" -> "${what.replaceFirstChar { it.uppercase() }} with $who"
+                "gym" -> "Gym with $who"
+                "church" -> "Church with $who"
+                "movie" -> "Movie with $who"
+                else -> "${what.replaceFirstChar { it.uppercase() }} with $who"
+            }
+        val condition = if (after.any { NO_RAIN.containsMatchIn(it.text.lowercase(Locale.ROOT)) } || window.any { NO_RAIN.containsMatchIn(it.text.lowercase(Locale.ROOT)) }) "if it doesn't rain" else null
+        return Plan(who, at, title, condition, agreed = true)
+    }
 
     /**
      * A time said to him in a direct chat (2026-10-10: Michelle, "Its from 4:00pm" — he had made plans, and the
