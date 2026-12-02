@@ -285,7 +285,9 @@ object DayTick {
             for (p in DayOptimizer.picks(context, day).filter { it.kind == "gym" && it.startMs > nowMs && !HandMoved.gymToday(context, day) }) {
                 val own = rows.filter { DayOptimizer.pickFor(listOf(p), it) != null }.map { it.id }.toSet()
                 val fixed = classes + rows.filter { it.id !in own && it.fireAt in p.startMs - GYM_ROOM_MS..(p.endMs + 6 * 3_600_000L) }.map { it.fireAt to it.fireAt + (if (MEETING.containsMatchIn(it.title)) MEETING_MS else 15 * 60_000L) }
-                fun clear(s: Long, e: Long) = fixed.none { (fs, fe) -> fs < e + GYM_ROOM_MS && fe + GYM_ROOM_MS > s }
+                // The way there and back, from his own trips home to the gym (2026-12-02: "walking there is like 15 min"), not a fixed half hour.
+                val walk = runCatching { TravelTimeEstimator.estimate(container.database.travelDao().recent(), "HOME", "GYM", now).minutes.toLong() * 60_000L }.getOrDefault(GYM_ROOM_MS)
+                fun clear(s: Long, e: Long) = fixed.none { (fs, fe) -> fs < e + walk && fe + walk > s }
                 if (clear(p.startMs, p.endMs)) continue
                 val length = p.endMs - p.startMs
                 val latest = day.atTime(GymPatternBook.read(context)?.latestStart() ?: java.time.LocalTime.of(20, 0)).atZone(now.zone).toInstant().toEpochMilli()
