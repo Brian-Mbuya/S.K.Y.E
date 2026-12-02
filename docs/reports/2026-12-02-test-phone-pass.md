@@ -45,3 +45,9 @@ places to improve.
   for "all the time" once the foreground grant is there. A refused fence (1000) is kept, and HOME asks him to turn on
   Google Location Accuracy (`Geofences.refused`, setup item "accuracy" opens Location settings). Cleared by the next
   fences that take.
+
+## HOME card labels (build 794 on the emulator)
+
+The morning news ("This morning: …") and "Rain coming in the next 3 hours" were labelled SKYE · BODY: every body
+notice took its type's word. `adviceKind` now reads the notice too: news → NEWS, rain → WEATHER, phone time → PHONE
+(`AdviceKindTest`).

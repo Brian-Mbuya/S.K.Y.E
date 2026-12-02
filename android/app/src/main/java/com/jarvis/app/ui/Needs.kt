@@ -215,7 +215,16 @@ internal fun awareEntries(state: HomeUiState): List<NeedEntry> {
 }
 
 /** The card's kicker word for Skye's advice: what it is about. */
-internal fun adviceKind(action: String): String =
+internal fun adviceKind(action: String, id: String = ""): String =
+    when {
+        // A body notice that is not about his body (2026-12-02, test phone: the morning news and "Rain coming" said BODY).
+        id.startsWith("body:news:") -> "NEWS"
+        id.startsWith("body:rain") -> "WEATHER"
+        id.startsWith("body:phone-long:") -> "PHONE"
+        else -> adviceKindOf(action)
+    }
+
+private fun adviceKindOf(action: String): String =
     when (action) {
         com.jarvis.app.brain.Intervention.TYPE_BODY -> "BODY"
         com.jarvis.app.brain.Intervention.TYPE_BUDGET -> "MONEY"
@@ -408,7 +417,7 @@ internal fun needEntries(
         val answers = if (main == null) listOf(com.jarvis.app.ui.NeedAction("OK", "OK", primary = true)) else listOfNotNull(others.firstOrNull(), com.jarvis.app.ui.NeedAction(main.name, main.label, primary = true)) + others.drop(1) + dismiss
         out +=
             com.jarvis.app.ui.NeedEntry(
-                items.of("alert:${a.id}", com.jarvis.app.ui.NeedsYouItem.Kind.ALERT, a.title, a.detail, body = a.why.takeIf { it.isNotEmpty() }?.let { "Why: " + it.joinToString("; ") }, actions = answers, priority = if (a.pressing) 3 else if (a in waiting.hunches) 1 else 2, source = if (a.warn || a.pressing) "SKYE · NOW" else "SKYE · " + adviceKind(a.action)),
+                items.of("alert:${a.id}", com.jarvis.app.ui.NeedsYouItem.Kind.ALERT, a.title, a.detail, body = a.why.takeIf { it.isNotEmpty() }?.let { "Why: " + it.joinToString("; ") }, actions = answers, priority = if (a.pressing) 3 else if (a in waiting.hunches) 1 else 2, source = if (a.warn || a.pressing) "SKYE · NOW" else "SKYE · " + adviceKind(a.action, a.id)),
                 onAction = { id -> if (id == "OK") onDismissAlert(a) else runCatching { InterventionAction.valueOf(id) }.getOrNull()?.let { onAlert(a, it) } },
             )
     }
