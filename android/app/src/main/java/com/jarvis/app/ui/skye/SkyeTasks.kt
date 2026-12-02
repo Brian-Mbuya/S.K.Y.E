@@ -583,5 +583,8 @@ internal fun tidy(rows: List<DayRow>): List<DayRow> {
     val blocks = rows.filter { it.routine && it.at != null }.map(::key).toSet()
     return rows.filterNot { it.at == null && it.taskId == null && it.title.trim().lowercase(Locale.ROOT) in timed }
         .filterNot { it.reminderId != null && key(it) in blocks }
+        // A club session at the gym is the gym block itself (2026-12-02, Brian: "the task chuka university boxing team is the
+        // gym"): shown once, as the gym with its checklist.
+        .filterNot { r -> !r.routine && r.classId != null && com.jarvis.app.brain.DayTick.GYM_EVENT.containsMatchIn(r.title) && rows.any { it.routine && it.exercises.isNotEmpty() } }
         .distinctBy { Triple(it.title.trim().lowercase(Locale.ROOT), it.at?.toLocalTime(), it.taskId) }
 }

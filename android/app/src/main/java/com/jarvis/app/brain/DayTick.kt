@@ -90,7 +90,7 @@ object DayTick {
     private const val MEETING_MS = 60 * 60_000L
 
     /** An event that is a session at the gym: a boxing or fitness club, training. */
-    private val GYM_EVENT = Regex("""(?i)\b(gym|boxing|fitness|workout|training|weightlifting|karate|taekwondo)\b""")
+    val GYM_EVENT = Regex("""(?i)\b(gym|boxing|fitness|workout|training|weightlifting|karate|taekwondo)\b""")
 
     /** A ring that is a meeting holds its hour; any other ring (a task, a reminder) only its moment. */
     private val MEETING = Regex("""(?i)^(see|meet|meeting|appointment|interview)\b""")
@@ -233,6 +233,23 @@ object DayTick {
                 }
             }
         }
+        // 00. At the gym now (2026-12-02, Brian: "if i randomly want to go to the gym, it should change with it"): the day's gym is
+        // now, taken or moved to the time he arrived, so the checklist is there while he trains.
+        runCatching {
+            if (PlaceCapabilities.samePlace(ctx.place, "GYM")) {
+                val picks = DayOptimizer.picks(context, day).filter { it.kind == "gym" }
+                val covering = picks.any { it.startMs <= nowMs + 15 * 60_000L && it.endMs >= nowMs }
+                if (!covering) {
+                    val start = now.withSecond(0).withNano(0).let { it.withMinute(it.minute / 5 * 5) }
+                    val minutes = (ctx.routine.gymMinutes ?: 75).toLong()
+                    val old = picks.firstOrNull()
+                    if (old != null) TakenMoves.move(container, context, day, DayOptimizer.keyOf(old), start)
+                    else DayOptimizer.take(context, DayOptimizer.Suggestion("gym:Here:$day", "gym", "Gym", "GYM", start, start.plusMinutes(minutes), "you're at the gym", 1.0))
+                    HandMoved.mark(context, day, "pick:gym:gym")
+                    EventLog.record(container.database, EventType.RHYTHM_ADJUST, "gym:$day", mapOf("at" to start.toLocalTime().toString(), "why" to "at the gym"), outcome = "moved")
+                }
+            }
+        }
         // 0. A club session at the gym is his gym session (2026-12-02, Brian: "chuka university boxing club is meeting at the
         // gym, that still counts as going to the gym, so give it the checklist and make it move"): taken onto the day at the
         // club's time, so it carries the workout and moves like any gym, unless he already has one or said no to it today.
@@ -254,7 +271,7 @@ object DayTick {
         // ring and all, unless he placed it there himself.
         runCatching {
             val rows = dao.all()
-            val classes = ScheduleEngine.today(ClassChanges.apply(ctx.slots, day, ctx.changes), now).filter { !it.optional }.map { it.start.toInstant().toEpochMilli() to it.end.toInstant().toEpochMilli() }
+            val classes = ScheduleEngine.today(ClassChanges.apply(ctx.slots, day, ctx.changes), now).filter { !it.optional && !GYM_EVENT.containsMatchIn(it.code) }.map { it.start.toInstant().toEpochMilli() to it.end.toInstant().toEpochMilli() }
             for (p in DayOptimizer.picks(context, day).filter { it.kind == "gym" && it.startMs > nowMs && !HandMoved.gymToday(context, day) }) {
                 val own = rows.filter { DayOptimizer.pickFor(listOf(p), it) != null }.map { it.id }.toSet()
                 val fixed = classes + rows.filter { it.id !in own && it.fireAt in p.startMs - GYM_ROOM_MS..(p.endMs + 6 * 3_600_000L) }.map { it.fireAt to it.fireAt + (if (MEETING.containsMatchIn(it.title)) MEETING_MS else 15 * 60_000L) }
