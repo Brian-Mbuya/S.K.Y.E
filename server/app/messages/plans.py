@@ -68,7 +68,8 @@ SYSTEM = (
 )
 
 
-_CLOCK = re.compile(r"\b([01]?\d|2[0-3])(?::([0-5]\d))?\s*(am|pm|a\.m\.|p\.m\.)?\b", re.IGNORECASE)
+# "p.m." at the end of a line is read too: with a closing \b it fell back to no mark at all.
+_CLOCK = re.compile(r"\b([01]?\d|2[0-3])(?::([0-5]\d))?\s*(a\.?m\.?|p\.?m\.?)?(?!\w)", re.IGNORECASE)
 _WORDS = {
     "one": 1,
     "two": 2,
@@ -142,8 +143,22 @@ def vouch(out: PlanOut, body: PlanIn) -> dict[str, Any] | None:
         now = datetime.fromisoformat(body.now)
     except ValueError:
         return None
-    last_at = max((_at(line.at, now) for line in body.lines), default=now)
-    day = _day_from_words(words.lower(), last_at.date()) or _next_day(last_at, clock)
+    # The day and the half of the day come from the line that says the time, not the chat's last
+    # line (2026-12-03): "w'll start at 8:30" sent at 19:54 is that evening's 20:30, and "builders
+    # jam at 8:15 p.m." sent on Wednesday is Wednesday's; read at 23:00 both had moved to Thursday.
+    anchor = next((line for line in reversed(body.lines) if clock.hour in hours_said(line.text)), None)
+    if anchor is None:
+        return None
+    said = _at(anchor.at, now)
+    day_word = _day_from_words(anchor.text.lower(), said.date())
+    if day_word is None and is_bare(anchor.text, clock.hour):
+        clock = nearest_after(said, clock)
+    before = "\n".join(
+        line.text
+        for line in body.lines
+        if said - timedelta(hours=3) <= _at(line.at, now) <= said
+    ).lower()
+    day = day_word or _day_from_words(before, said.date()) or _next_day(said, clock)
     when = datetime.combine(day, clock, tzinfo=now.tzinfo)
     if when <= now or when > now + timedelta(days=7):
         return None
@@ -152,6 +167,37 @@ def vouch(out: PlanOut, body: PlanIn) -> dict[str, Any] | None:
     if evidence and evidence.lower() not in words.lower():
         evidence = ""
     return {"title": title, "at": when.isoformat(), "with": body.chat, "evidence": evidence}
+
+
+def is_bare(text: str, hour: int) -> bool:
+    """The line says this hour only as a bare clock ("8:30", "at nine"): no am/pm, no 24-hour form."""
+    sw = swahili_clock(text)
+    if sw and int(sw[:2]) == hour:
+        return False
+    h12 = 12 if hour % 12 == 0 else hour % 12
+    clocks = list(_CLOCK.finditer(text))
+    for m in clocks:
+        h = int(m.group(1))
+        if (m.group(3) and h % 12 == hour % 12) or (h > 12 and h == hour):
+            return False
+    if any(int(m.group(1)) == h12 and not m.group(3) for m in clocks):
+        return True
+    return any(
+        _WORDS[m.group(1).lower()] == h12 and not (m.group(2) or "").lower().endswith(("am", "pm"))
+        for m in _WORD_CLOCK.finditer(text)
+    )
+
+
+def nearest_after(said: datetime, clock: time) -> time:
+    """A bare clock is the next time it comes round after the line was sent: 8:30 at 19:54 is 20:30."""
+    am = clock.replace(hour=clock.hour % 12)
+    pm = clock.replace(hour=clock.hour % 12 + 12)
+    t = said.time().replace(tzinfo=None)
+    if am > t:
+        return am
+    if pm > t:
+        return pm
+    return am
 
 
 def _at(raw: str, now: datetime) -> datetime:

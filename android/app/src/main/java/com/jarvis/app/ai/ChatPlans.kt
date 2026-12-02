@@ -64,20 +64,35 @@ object ChatPlans {
         val c = app.container
         val thread = c.messages.conversation(line.convo, now.toInstant().toEpochMilli() - THREAD_MS).takeLast(WINDOW)
         if (thread.none { hoursSaid(it.text).isNotEmpty() }) return
+        // A chat where other people speak is a group even when the notification does not say so (2026-12-03: "GDG Core
+        // Team 26/27: 📣 Mentioned you" came in as a direct chat, and a joke there became "Leads Hangout" at 20:15).
+        if (!line.group && manyVoices(line.convoTitle, thread) && !workingGroup(line.convoTitle, line.sender)) return
         // In a group the plan is with the person who set it, the lecturer when one writes ("Mr Saif"), not the group's name
         // (2026-12-02: "See Saif's by 11:30").
         val who =
             if (line.group) (thread.mapNotNull { it.sender }.firstOrNull { LECTURER.containsMatchIn(it.trim()) } ?: thread.lastOrNull { hoursSaid(it.text).isNotEmpty() }?.sender ?: line.sender ?: line.convoTitle).trim()
             else com.jarvis.app.brain.MessageReader.shortName(line.convoTitle).ifBlank { line.sender ?: line.convoTitle }.trim()
-        val read = dell(app, who, thread, now) ?: phone(app, who, thread, now) ?: return
+        // The Dell's answer is final when it gives one (2026-12-03): it had said no to "Leads Hangout" and the 8:30 meeting,
+        // and the phone took the raw reading anyway. Gemma reads only when the Dell is away.
+        val strict = strictness(rejections(app, line.convo))
+        if (strict == "none") return
+        val answer = dell(app, who, thread, now)
+        val read =
+            if (answer != null) answer.takeIf { it.second }?.first ?: return
+            else if (strict == "dell") return
+            else phone(app, who, thread, now) ?: return
+        if (strict == "dell" && read.confidence < 0.8) return
         val plan = vouch(read, who, thread, now) ?: return
         // Once: the same plan read again on the next line is not a second task.
         val pending = runCatching { c.database.taskDao().pending().map { it.title } }.getOrDefault(emptyList()) + runCatching { c.outbox.queuedTaskTitles() }.getOrDefault(emptyList())
         if (pending.any { MessageMind.sameWords(it, plan.title) }) return remember(app, line.convo, plan.title)
+        // One plan a chat at one time: the same meeting read twice under two names was two rings at 20:15.
+        if (madeAt(app, line.convo, plan.at)) return
         // Once ever, not once while pending (2026-11-24, "why are there like 3 of them"): a plan he cancelled, moved or
         // ticked is not made again when the chat is read again (each new build re-reads the last 18 h of chats).
         if (made(app, line.convo, plan.title)) return
         remember(app, line.convo, plan.title)
+        rememberAt(app, line.convo, plan.at)
         val source = thread.lastOrNull { plan.evidence.isNotBlank() && it.text.contains(plan.evidence.take(40), ignoreCase = true) } ?: line
         val dueLabel = "with ${plan.with} · " + plan.at.format(java.time.format.DateTimeFormatter.ofPattern("EEE HH:mm", Locale.ENGLISH))
         // A group's meeting is an appointment, not a to-do (2026-12-02: "See Saif's · BY 11:30"); a one-to-one plan stays a task too.
@@ -107,15 +122,47 @@ object ChatPlans {
         val nowMs = now.toInstant().toEpochMilli()
         if (prefs.getInt("caught_up", -1) == build && nowMs - prefs.getLong("reviewed_at", 0L) < REVIEW_EVERY_MS) return
         prefs.edit().putInt("caught_up", build).putLong("reviewed_at", nowMs).apply()
+        // Once: what the old day rule made still ahead is taken down, and the chats are read again with the new one
+        // (2026-12-03: "Meeting 08:30", "Meeting 08:40", "See Isaac Kahura", "Leads Hangout", "See GDG Core Team 26/27").
+        if (!prefs.getBoolean(RECHECKED, false)) {
+            runCatching { recheck(app, nowMs) }
+            prefs.edit().putBoolean(RECHECKED, true).apply()
+        }
         val recent = runCatching { app.container.messages.since(nowMs - THREAD_MS) }.getOrDefault(emptyList()).filter { !it.group || workingGroup(it.convoTitle, it.sender) }
         for ((_, lines) in recent.groupBy { it.convo }) runCatching { onLine(app, lines.maxBy { it.at }, now) }
+    }
+
+    private const val RECHECKED = "rechecked_2026_12_03"
+
+    /** Every plan made in the last three days that is still ahead comes down (ring and task), and may be made again. */
+    private suspend fun recheck(app: JarvisApp, nowMs: Long) {
+        val c = app.container
+        val made = c.database.eventDao().ofType(com.jarvis.app.brain.EventType.TASK_CREATED, nowMs - 3L * 24 * 60 * 60_000L)
+            .filter { com.jarvis.app.brain.EventFields.string(it, "from") == "chat plan" }
+            .mapNotNull { com.jarvis.app.brain.EventFields.string(it, "title") }
+            .distinct()
+        if (made.isEmpty()) return
+        val rings = c.database.reminderDao().upcoming(nowMs).filter { r -> made.any { t -> r.title == t || r.title.startsWith("$t · ") } }
+        rings.forEach { runCatching { com.jarvis.app.notifications.LocalReminders.remove(c, app, it) } }
+        val tasks = c.database.taskDao().pending().filter { t -> made.any { MessageMind.sameWords(it, t.title) } }
+        tasks.forEach { t ->
+            runCatching { c.database.taskDao().setStatus(t.id, "skipped") }
+            runCatching { c.outbox.queueTaskDelete(t.id, t.title) }
+        }
+        app.getSharedPreferences(MADE, android.content.Context.MODE_PRIVATE).edit().clear().apply()
+        app.getSharedPreferences(MADE_AT, android.content.Context.MODE_PRIVATE).edit().clear().apply()
+        com.jarvis.app.brain.EventLog.record(c.database, com.jarvis.app.brain.EventType.RHYTHM_ADJUST, "chat-plans:recheck", mapOf("rings" to rings.size, "tasks" to tasks.size, "titles" to made.joinToString(" · ").take(300)), outcome = "rechecked")
+        Log.i(TAG, "rechecked: ${rings.size} rings, ${tasks.size} tasks taken down for a fresh read")
     }
 
     /** How often the Dell reads the day's chats again for plans. */
     const val REVIEW_EVERY_MS = 3 * 60 * 60_000L
 
-    /** The Dell's P4, when it answers and may read his messages. */
-    private suspend fun dell(app: JarvisApp, who: String, thread: List<HeardMessage>, now: ZonedDateTime): Read? =
+    /**
+     * The Dell's P4, when it answers and may read his messages: its reading, and whether its own check kept a plan.
+     * Null when the Dell did not answer (off, no token, no model), so the phone reads instead.
+     */
+    private suspend fun dell(app: JarvisApp, who: String, thread: List<HeardMessage>, now: ZonedDateTime): Pair<Read, Boolean>? =
         runCatching {
             if (!com.jarvis.app.reasoning.PrivacySettings.dellReadsMessages(app)) return null
             val c = app.container
@@ -127,8 +174,55 @@ object ChatPlans {
                     lines = thread.map { com.jarvis.app.data.remote.PlanLine(who = it.sender ?: who, text = it.text, at = Instant.ofEpochMilli(it.at).atZone(now.zone).toOffsetDateTime().toString()) },
                 )
             val out = kotlinx.coroutines.withTimeoutOrNull(DELL_WAIT_MS) { c.api(c.settings.baseUrl.first()).planInChat("Bearer $token", body) } ?: return null
-            out.read?.let { json.decodeFromJsonElement(Read.serializer(), it) }
+            val read = out.read?.let { json.decodeFromJsonElement(Read.serializer(), it) } ?: return null
+            read to (out.plan != null)
         }.getOrNull()
+
+    /** Someone other than the chat's own name (and him) speaks in it: a group. */
+    fun manyVoices(convoTitle: String, thread: List<HeardMessage>): Boolean =
+        thread.mapNotNull { it.sender?.trim()?.takeIf(String::isNotEmpty) }
+            .any { !it.equals("You", ignoreCase = true) && !it.equals(convoTitle.trim(), ignoreCase = true) && !convoTitle.trim().equals(com.jarvis.app.brain.MessageReader.shortName(it), ignoreCase = true) }
+
+    // --- what his deletions teach (2026-12-03, Brian: "does the learning in task making still work") --------------
+    // Before, deleting a plan's task or ring taught nothing: no reading was kept for it, so "Not a task" found none, and
+    // only the same title in the same chat was blocked. Now a plan he throws away counts against its chat: after one,
+    // that chat's plans need the Dell's yes and a sure reading; after two in 30 days, that chat makes none until he keeps one.
+
+    private const val REJECTED = "jarvis_chat_plans_rejected"
+    const val REJECT_KEEP_MS = 30L * 24 * 60 * 60_000L
+
+    /** He deleted a task or ring titled [title]; when a chat plan made it, its chat learns. True when it was a chat plan's. */
+    fun rejected(context: android.content.Context, title: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val bare = title.substringBefore(" · ").trim()
+        val made = context.getSharedPreferences(MADE, android.content.Context.MODE_PRIVATE).all.keys
+        val convo = made.firstOrNull { MessageMind.sameWords(it.substringAfter('|'), bare) }?.substringBefore('|') ?: return false
+        val p = context.getSharedPreferences(REJECTED, android.content.Context.MODE_PRIVATE)
+        val times = (p.getString(convo, "").orEmpty().split(',').mapNotNull { it.toLongOrNull() }.filter { nowMs - it < REJECT_KEEP_MS } + nowMs)
+        p.edit().putString(convo, times.joinToString(",")).apply()
+        com.jarvis.app.brain.Learner.forget()
+        return true
+    }
+
+    /** How many plans from [convo] he threw away in the last 30 days. */
+    fun rejections(context: android.content.Context, convo: String, nowMs: Long = System.currentTimeMillis()): Int =
+        context.getSharedPreferences(REJECTED, android.content.Context.MODE_PRIVATE).getString(convo, "").orEmpty()
+            .split(',').mapNotNull { it.toLongOrNull() }.count { nowMs - it < REJECT_KEEP_MS }
+
+    /** What the rejections allow: null = read as usual; "dell" = only the Dell's sure yes; "none" = no plans from this chat. */
+    fun strictness(rejections: Int): String? = when { rejections >= 2 -> "none"; rejections == 1 -> "dell"; else -> null }
+
+    private const val MADE_AT = "jarvis_chat_plans_at"
+
+    fun madeAt(context: android.content.Context, convo: String, at: ZonedDateTime): Boolean =
+        context.getSharedPreferences(MADE_AT, android.content.Context.MODE_PRIVATE).contains(convo + "|" + at.toInstant().toEpochMilli())
+
+    fun rememberAt(context: android.content.Context, convo: String, at: ZonedDateTime) {
+        val p = context.getSharedPreferences(MADE_AT, android.content.Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val e = p.edit().putLong(convo + "|" + at.toInstant().toEpochMilli(), now)
+        p.all.forEach { (k, v) -> if (now - ((v as? Long) ?: 0L) > MADE_KEEP_MS) e.remove(k) }
+        e.apply()
+    }
 
     /** Gemma on the phone: the same question, one JSON answer. */
     private suspend fun phone(app: JarvisApp, who: String, thread: List<HeardMessage>, now: ZonedDateTime): Read? {
@@ -214,7 +308,8 @@ object ChatPlans {
 
     // --- the check, as on the Dell (server/app/messages/plans.py) ---------------------------------------------
 
-    private val CLOCK = Regex("""\b([01]?\d|2[0-3])(?::([0-5]\d))?\s*(am|pm|a\.m\.|p\.m\.)?\b""", RegexOption.IGNORE_CASE)
+    // "p.m." at the end of a line is read too: with a closing \b it fell back to no mark at all.
+    private val CLOCK = Regex("""\b([01]?\d|2[0-3])(?::([0-5]\d))?\s*(a\.?m\.?|p\.?m\.?)?(?!\w)""", RegexOption.IGNORE_CASE)
     private val WORDS = mapOf("one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6, "seven" to 7, "eight" to 8, "nine" to 9, "ten" to 10, "eleven" to 11, "twelve" to 12)
     private val WORD_CLOCK = Regex("""\b(${WORDS.keys.joinToString("|")})\b""", RegexOption.IGNORE_CASE)
     private val STOP = setOf("with", "at", "the", "a", "an", "to", "for", "and", "in", "on", "of", "see", "meet")
@@ -240,15 +335,25 @@ object ChatPlans {
 
     fun vouch(read: Read, who: String, thread: List<HeardMessage>, now: ZonedDateTime): Plan? {
         if (!read.has_plan || read.confidence < MIN_CONFIDENCE || read.clock.isBlank()) return null
-        val clock = runCatching { LocalTime.parse(read.clock.trim().take(5)) }.getOrNull() ?: return null
+        val modelClock = runCatching { LocalTime.parse(read.clock.trim().take(5)) }.getOrNull() ?: return null
         val words = thread.joinToString("\n") { it.text }
-        if (clock.hour !in hoursSaid(words)) return null
-        val last = thread.maxOfOrNull { it.at }?.let { Instant.ofEpochMilli(it).atZone(now.zone) } ?: now
-        val day = dayFromWords(words.lowercase(Locale.ROOT), last.toLocalDate()) ?: nextDay(last, clock)
+        if (modelClock.hour !in hoursSaid(words)) return null
+        // The day and the half of the day come from the line that says the time, not the chat's last line (2026-12-03):
+        // "w'll start at 8:30" sent at 19:54 is that evening's 20:30, and "builders jam at 8:15 p.m." sent on Wednesday is
+        // Wednesday's. Read at 23:00 they were moved to Thursday 08:30 and Thursday 20:15. A time already gone is no plan.
+        val anchor = thread.lastOrNull { modelClock.hour in hoursSaid(it.text) } ?: return null
+        val said = Instant.ofEpochMilli(anchor.at).atZone(now.zone)
+        val dayWord = dayFromWords(anchor.text.lowercase(Locale.ROOT), said.toLocalDate())
+        val clock = if (bare(anchor.text, modelClock.hour) && dayWord == null) nearestAfter(said, modelClock) else modelClock
+        // A day word just before the time ("kesho?" … "at 9") still names its day; one said after it is another plan.
+        val before = thread.filter { it.at in (anchor.at - 3 * 60 * 60_000L)..anchor.at }.joinToString("\n") { it.text }.lowercase(Locale.ROOT)
+        val day = dayWord ?: dayFromWords(before, said.toLocalDate()) ?: nextDay(said, clock)
         val at = day.atTime(clock).atZone(now.zone)
         if (!at.isAfter(now) || at.isAfter(now.plusDays(7))) return null
         val evidence = read.evidence.trim().take(300).takeIf { it.isNotBlank() && words.contains(it, ignoreCase = true) }.orEmpty()
-        return Plan(backedTitle(read.title, words, who), at, who, evidence)
+        // A line said laughing names nothing ("I propose a Leads Hangout on this Note 😂" became the title of a 20:15 ring).
+        val serious = thread.filterNot { JOKE.containsMatchIn(it.text) }.joinToString("\n") { it.text }
+        return Plan(backedTitle(read.title, serious, who), at, who, evidence)
     }
 
     private fun dayFromWords(low: String, base: LocalDate): LocalDate? {
@@ -261,6 +366,35 @@ object ChatPlans {
             }
         }
         return null
+    }
+
+    private val JOKE = Regex("""😂|🤣""")
+
+    /** The line says this hour only as a bare clock ("8:30", "at 9"): no am/pm, no 24-hour form, no Swahili time. */
+    fun bare(text: String, hour: Int): Boolean {
+        if (com.jarvis.app.brain.SwahiliTime.time(text)?.hour == hour) return false
+        val h12 = if (hour % 12 == 0) 12 else hour % 12
+        val clocks = CLOCK.findAll(text).toList()
+        val explicit = clocks.any { m ->
+            val h = m.groupValues[1].toInt()
+            val mark = m.groupValues[3]
+            (mark.isNotEmpty() && h % 12 == hour % 12) || (h > 12 && h == hour)
+        }
+        if (explicit) return false
+        return clocks.any { m -> m.groupValues[1].toInt() == h12 && m.groupValues[3].isEmpty() } ||
+            WORD_CLOCK.findAll(text).any { WORDS.getValue(it.groupValues[1].lowercase(Locale.ROOT)) == h12 }
+    }
+
+    /** A bare clock is the next time it comes round after the line was sent: 8:30 said at 19:54 is 20:30. */
+    fun nearestAfter(said: ZonedDateTime, clock: LocalTime): LocalTime {
+        val am = clock.withHour(clock.hour % 12)
+        val pm = clock.withHour(clock.hour % 12 + 12)
+        val t = said.toLocalTime()
+        return when {
+            am.isAfter(t) -> am
+            pm.isAfter(t) -> pm
+            else -> am
+        }
     }
 
     /** "At nine", said at 21:22, is tomorrow's nine. */

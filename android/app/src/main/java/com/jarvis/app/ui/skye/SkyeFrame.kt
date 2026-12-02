@@ -1,10 +1,5 @@
 package com.jarvis.app.ui.skye
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -48,7 +43,9 @@ fun SkyeFrame(
 ) {
     val t = T
     val measurer = rememberTextMeasurer()
-    val pulse by rememberInfiniteTransition(label = "frame").animateFloat(1f, 0.45f, infiniteRepeatable(tween(1500), RepeatMode.Reverse), label = "bar")
+    // Still, not breathing (2026-12-03): the pulse redrew this whole canvas, grid and all, 90 times a second for as long
+    // as HOME was on screen. 128,057 frames in an evening on his phone, 88% of them late. The bar keeps its colour.
+    val pulse = 0.8f
     val labelStyle = mono(10f, t.label, 0.2f, androidx.compose.ui.text.font.FontWeight.Medium)
     BoxWithConstraints(modifier.fillMaxSize().background(t.bg)) {
         val w = maxWidth

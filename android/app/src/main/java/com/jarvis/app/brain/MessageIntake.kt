@@ -175,7 +175,9 @@ object MessageIntake {
         // is for, or (a group's own deadline) a reminder before it. Read on every line, notices or not.
         if (!pasted) {
             val before = done.size
-            ChatRead.due(line, history, units, slots, now)?.let { d -> runCatching { applyDue(app, d, today, done, notes) } }
+            // A week of the chat, so a lecturer named days ago ties an address to the unit (ChatRead.unitByEmail).
+            val week = runCatching { memory.conversation(line.convo, nowMs - 7L * 24 * 60 * 60_000L).map { MessageReader.Line(it.convoTitle, it.sender, it.text, it.at, it.group) } }.getOrDefault(history)
+            ChatRead.due(line, week, units, slots, now)?.let { d -> runCatching { applyDue(app, d, today, done, notes) } }
             if (done.size > before && (kind == MessageReader.Kind.FYI || kind == MessageReader.Kind.NOISE)) {
                 kind = MessageReader.Kind.TASK
                 summary = done.last()
@@ -321,8 +323,9 @@ object MessageIntake {
                 if (posted.mayBeWork) {
                     // A file that may be work is the one time to open the chat: said as a task, so he knows when.
                     kind = MessageReader.Kind.TASK
-                    val task = "${posted.unit ?: MessageReader.shortName(line.convoTitle).ifBlank { line.convoTitle }} — open the ${posted.what} (posted in ${line.convoTitle.take(30)})"
-                    if (addTaskOnce(app, task, "Posted as a file; I read it as work for you.", "posted_file")) done += summary else notes += summary
+                    // Short on the list; where it was posted goes in the notes (2026-12-03: the title ran to four lines, cut mid-word).
+                    val task = "${posted.unit ?: MessageReader.shortName(line.convoTitle).ifBlank { line.convoTitle }} — read the ${posted.what}"
+                    if (addTaskOnce(app, task, "Posted as a file in ${line.convoTitle.take(40)}; I read it as work for you.", "posted_file")) done += summary else notes += summary
                 } else {
                     notes += summary
                 }

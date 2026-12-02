@@ -2124,6 +2124,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             val entity = runCatching { container.database.reminderDao().byId(id) }.getOrNull()
             if (entity != null) runCatching { LocalReminders.remove(container, container.appContext, entity) }
+            // A ring a chat plan made, thrown away: that chat's plans are trusted less (ChatPlans.rejected).
+            if (runCatching { com.jarvis.app.ai.ChatPlans.rejected(container.appContext, row.title) }.getOrDefault(false)) {
+                EventLog.record(container.database, EventType.TASK_SKIPPED, id, mapOf("reason" to "chat plan removed", "title" to row.title), outcome = "deleted")
+            }
             drainOutbox()
             readAndRender(ZonedDateTime.now())
         }
@@ -2373,6 +2377,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             EventLog.record(container.database, EventType.TASK_SKIPPED, id, mapOf("reason" to "deleted"), outcome = "deleted")
             // Deleting a task a message made says what "Not a task" says, with no extra tap (2026-11-04).
             if (fromMessage(row)) runCatching { container.labels.notATask(row.title) }
+            runCatching { com.jarvis.app.ai.ChatPlans.rejected(container.appContext, row.title) }
             drainOutbox()
             readAndRender(ZonedDateTime.now())
         }

@@ -208,7 +208,7 @@ object DayPlan {
          */
         pins: Map<String, Pair<ZonedDateTime, ZonedDateTime>> = emptyMap(),
     ): Plan {
-        val pinned = fixed.filterNot { it.id in settled }.sortedBy { it.start }
+        val pinned = oneOfEach(fixed.filterNot { it.id in settled }).sortedBy { it.start }
         val unplaced = mutableListOf<Unplaced>()
         if (!until.isAfter(from)) {
             return Plan(pinned, open.filterNot { it.id in settled }.map { Unplaced(it.id, it.title, "the day is over — it moves to tomorrow") })
@@ -304,6 +304,38 @@ object DayPlan {
 
     /** Minutes kept clear before and after something he has to go to. */
     const val TRAVEL_MIN = 15L
+
+    private val BUILDING = Regex("""\b([A-Za-z]{2,4})\s?[A-Za-z]?\d{2,4}\b""")
+
+    /**
+     * One thing told twice is one row (2026-12-03, his Friday: the exhibition from his calendar, "ECCU Engineering Exhibition
+     * 2026" 08:30 at BSL001, and from a group poster, "Free entry" 08:30 at BSL 003). A class or event starting within five
+     * minutes of another in the same building, or with the same words, folds into it: the calendar's or the longer one's
+     * name, and the later end.
+     */
+    fun oneOfEach(entries: List<Entry>): List<Entry> {
+        val out = mutableListOf<Entry>()
+        for (e in entries) {
+            val i = out.indexOfFirst { o -> sameThing(o, e) }
+            if (i < 0) {
+                out += e
+                continue
+            }
+            val o = out[i]
+            val keep = if (o.kind == Kind.EVENT && e.kind != Kind.EVENT) o else if (e.kind == Kind.EVENT && o.kind != Kind.EVENT) e else if (o.title.length >= e.title.length) o else e
+            out[i] = keep.copy(end = maxOf(o.end, e.end))
+        }
+        return out
+    }
+
+    private fun sameThing(a: Entry, b: Entry): Boolean {
+        if (a.kind !in setOf(Kind.CLASS, Kind.EVENT) || b.kind !in setOf(Kind.CLASS, Kind.EVENT)) return false
+        if (java.time.Duration.between(a.start, b.start).abs().toMinutes() > 5) return false
+        val ba = a.place?.let { BUILDING.find(it)?.groupValues?.get(1)?.uppercase() }
+        val bb = b.place?.let { BUILDING.find(it)?.groupValues?.get(1)?.uppercase() }
+        if (ba != null && ba == bb) return true
+        return a.title.equals(b.title, ignoreCase = true)
+    }
 
     /** Somewhere he walks to: a class, an event, or a block with a place that is not home (an online one is not). */
     fun away(e: Entry): Boolean {

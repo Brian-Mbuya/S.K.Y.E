@@ -37,7 +37,8 @@ object TaskTips {
                 "$what is due in $hours h and there's no free hour before it. Start tonight with 25 minutes, or move something."
             }
         }
-        if (openTodos >= PILE) return "$openTodos to-dos open. Do 25 minutes of the one with a deadline now; the rest can wait."
+        // Only while there is day left to do it in (2026-12-03: "Do 25 minutes … now" at 01:14), and only with a deadline to name.
+        if (openTodos >= PILE && now.hour in 7..20 && coursework.any { it.due != null }) return "$openTodos to-dos open. 25 minutes on the one with a deadline; the rest can wait."
         return null
     }
 }

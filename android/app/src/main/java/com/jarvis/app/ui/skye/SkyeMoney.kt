@@ -187,6 +187,9 @@ fun SkyeMoney(
                 if (c != null && usual != null && c.daysLeft in 2..31) {
                     val covered = ((c.balance ?: 0) / usual).coerceAtLeast(0)
                     Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        // Its name above it, as the chart below has (2026-12-03: "NEXT MONEY" sat between the two strips and
+                        // read as the chart's title).
+                        c.nextMoney?.let { Text("UNTIL NEXT MONEY · ${it.format(dayFmt).uppercase()}", style = mono(10f, t.sub, 0.1f)) }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             (0 until c.daysLeft).forEach { d ->
                                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -195,11 +198,11 @@ fun SkyeMoney(
                                 }
                             }
                         }
-                        c.nextMoney?.let { Text("NEXT MONEY ${it.format(dayFmt).uppercase()}", style = mono(10f, t.sub, 0.1f)) }
                     }
                 }
                 // The last seven days against his usual day.
-                Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.fillMaxWidth().padding(top = 6.dp, start = 2.dp, end = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("LAST 7 DAYS · LINE = USUAL DAY", style = mono(10f, t.sub, 0.1f))
                     val line = usual ?: money.target
                     val max = maxOf(money.daily.maxOrNull() ?: 0, line, 1)
                     Box(Modifier.fillMaxWidth().height(56.dp)) {
@@ -237,13 +240,14 @@ fun SkyeMoney(
                 val shownRec = state.recs?.tabs?.get(RecScope.MONEY)?.firstOrNull()?.title
                 val moneyTips = state.moneyInsight?.tips.orEmpty().filterNot { tip -> shownRec != null && tip.startsWith(shownRec.removeSuffix(".").take(30)) }
                     .filterNot { tip -> usual != null && tip.startsWith("Today's KSh") }
-                if (moneyTips.isNotEmpty()) {
+                // One voice at a time: with Skye's card at the foot of the page, no second insight above it.
+                if (moneyTips.isNotEmpty() && shownRec == null) {
                     var allTips by rememberSaveable { mutableStateOf(false) }
                     Column(Modifier.fillMaxWidth().clip(cut(4.dp)).clickable { allTips = !allTips }.padding(horizontal = 2.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         (if (allTips) moneyTips else moneyTips.take(1)).forEach { tip ->
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Diamond(t.skye, 7.dp, Modifier.padding(top = 6.dp))
-                                Text(tip, style = words(13f, t.sub, lineHeight = 1.4f), maxLines = if (allTips) 6 else 1, overflow = TextOverflow.Ellipsis)
+                                Text(tip, style = words(13f, t.sub, lineHeight = 1.4f), maxLines = if (allTips) 6 else 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         if (moneyTips.size > 1 && !allTips) Text("+${moneyTips.size - 1}", style = mono(11f, t.skyeText))

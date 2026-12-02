@@ -42,6 +42,12 @@ class WatchLinkService : Service() {
     /** `adb shell dumpsys activity service com.jarvis.app/.watch.WatchLinkService`: the day as Jarvis sees it ([com.jarvis.app.brain.Dump]), over USB only. */
     override fun dump(fd: java.io.FileDescriptor?, writer: java.io.PrintWriter, args: Array<out String>?) {
         val app = applicationContext as? JarvisApp ?: return
+        // "export": his months as counts by day and week, for his slides (Export), nothing else.
+        if (args?.contains("export") == true) {
+            runCatching { runBlocking { kotlinx.coroutines.withTimeout(60_000L) { com.jarvis.app.brain.Export.write(app.container, writer) } } }
+                .onFailure { writer.println("export failed: $it") }
+            return
+        }
         runCatching { runBlocking { kotlinx.coroutines.withTimeout(30_000L) { com.jarvis.app.brain.Dump.write(app.container, writer) } } }
             .onFailure { writer.println("dump failed: $it") }
     }
