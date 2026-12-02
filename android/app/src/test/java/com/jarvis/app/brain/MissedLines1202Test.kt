@@ -43,4 +43,12 @@ class MissedLines1202Test {
         assertFalse(ChatPlans.workingGroup("COSC 434 GROUP WORK", "Mr Saif"))
         assertTrue(11 in ChatPlans.hoursSaid("Good morning, let's say around 11.30"))
     }
+
+    @Test
+    fun `the room is the last one the thread names`() {
+        fun h(text: String) = com.jarvis.app.data.local.HeardMessage(id = text, convo = "saif", convoTitle = "Saif's group 4th year project", sender = "Mr Saif", text = text, at = 0L, group = true, kind = "FYI", summary = text)
+        assertEquals("SRP L502", ChatPlans.room(listOf(h("My office SRP. R502"), h("My office SRP. L502"))))
+        assertEquals(null, ChatPlans.room(listOf(h("Good morning, let's say around 11.30"))))
+        assertEquals(null, ChatPlans.room(listOf(h("finish cosc 434 notes"))))
+    }
 }

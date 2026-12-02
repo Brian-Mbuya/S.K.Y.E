@@ -64,7 +64,11 @@ object ChatPlans {
         val c = app.container
         val thread = c.messages.conversation(line.convo, now.toInstant().toEpochMilli() - THREAD_MS).takeLast(WINDOW)
         if (thread.none { hoursSaid(it.text).isNotEmpty() }) return
-        val who = com.jarvis.app.brain.MessageReader.shortName(line.convoTitle).ifBlank { line.sender ?: line.convoTitle }.trim()
+        // In a group the plan is with the person who set it, the lecturer when one writes ("Mr Saif"), not the group's name
+        // (2026-12-02: "See Saif's by 11:30").
+        val who =
+            if (line.group) (thread.mapNotNull { it.sender }.firstOrNull { LECTURER.containsMatchIn(it.trim()) } ?: thread.lastOrNull { hoursSaid(it.text).isNotEmpty() }?.sender ?: line.sender ?: line.convoTitle).trim()
+            else com.jarvis.app.brain.MessageReader.shortName(line.convoTitle).ifBlank { line.sender ?: line.convoTitle }.trim()
         val read = dell(app, who, thread, now) ?: phone(app, who, thread, now) ?: return
         val plan = vouch(read, who, thread, now) ?: return
         // Once: the same plan read again on the next line is not a second task.
@@ -76,9 +80,15 @@ object ChatPlans {
         remember(app, line.convo, plan.title)
         val source = thread.lastOrNull { plan.evidence.isNotBlank() && it.text.contains(plan.evidence.take(40), ignoreCase = true) } ?: line
         val dueLabel = "with ${plan.with} · " + plan.at.format(java.time.format.DateTimeFormatter.ofPattern("EEE HH:mm", Locale.ENGLISH))
-        withContext(TaskOrigin(Source(source.convoTitle, source.sender, source.at, source.text.take(400)))) {
-            c.outbox.queueTask(plan.title, dueLabel, plan.at.toOffsetDateTime().toString())
+        // A group's meeting is an appointment, not a to-do (2026-12-02: "See Saif's · BY 11:30"); a one-to-one plan stays a task too.
+        if (!line.group) {
+            withContext(TaskOrigin(Source(source.convoTitle, source.sender, source.at, source.text.take(400)))) {
+                c.outbox.queueTask(plan.title, dueLabel, plan.at.toOffsetDateTime().toString())
+            }
         }
+        // A meeting stands in the day at its time and rings, with where.
+        val place = room(thread)
+        runCatching { com.jarvis.app.notifications.LocalReminders.add(c, app, plan.title + (place?.let { " · $it" } ?: ""), plan.at) }
         com.jarvis.app.brain.CheckIns.setDue(app, plan.title, plan.at.toInstant().toEpochMilli())
         com.jarvis.app.brain.EventLog.record(c.database, com.jarvis.app.brain.EventType.TASK_CREATED, null, mapOf("title" to plan.title, "from" to "chat plan", "with" to plan.with, "at" to plan.at.toString()))
         Log.i(TAG, "plan with ${plan.with}: ${plan.title} at ${plan.at}")
@@ -162,6 +172,13 @@ object ChatPlans {
     fun workingGroup(title: String, sender: String?): Boolean =
         !UNIT_CHAT.containsMatchIn(title) &&
             (WORKING.containsMatchIn(title) || sender?.let { LECTURER.containsMatchIn(it.trim()) } == true)
+
+    /** The last room the thread names ("My office SRP. L502" → "SRP L502"), or null. */
+    fun room(thread: List<HeardMessage>): String? =
+        thread.reversed().firstNotNullOfOrNull { m -> ROOM.findAll(m.text).lastOrNull()?.let { "${it.groupValues[1].uppercase()} ${it.groupValues[2].uppercase()}" } }
+
+    // A building and a room with its wing letter ("SRP. L502", "SRP B01C"); a unit code ("COSC 434") has no letter there.
+    private val ROOM = Regex("""\b([A-Za-z]{2,4})\.?\s+([A-Za-z]\d{2,4}[A-Za-z]?)\b""")
 
     private val WORKING = Regex("""(?i)\b(project|supervis\w*|fyp|research group)\b""")
     private val LECTURER = Regex("""^(?:mr|mrs|ms|dr|prof|madam|sir)\.?\s""", RegexOption.IGNORE_CASE)

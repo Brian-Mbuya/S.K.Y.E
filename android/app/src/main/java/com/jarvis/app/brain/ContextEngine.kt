@@ -464,7 +464,12 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val doneKeys = choreDoneKeys + gymDone + setOfNotNull(Recurring.KEY_REVISION.takeIf { revision?.seen != null || studiedEnough })
         // Still up inside the night: the sleep block starts now and says what is left of it (2026-10-09).
         val routineToday = RoutinePlanner.sleepNow(AdaptivePlan.replan(plannedToday, classesToday, now, doneKeys, dayEnd, occupied, if (HandMoved.gymToday(appContext, today)) java.time.LocalTime.MAX else GymPatternBook.read(appContext)?.latestStart() ?: java.time.LocalTime.of(20, 0)).first, now, awake)
-        val workout = RoutinePlanner.workoutOn(routine, today, inputs.gymDoneDates, today)?.first
+        // A gym on a day off the plan (a gym he took or moved in, 2026-12-02: "gym now is just a task and not something connected
+        // to body … where is the checklist"): the next session the week has for him, so Body and the block carry the workout.
+        val gymInDay = routineToday.any { it.key == "gym" || it.key.startsWith("pick:gym") }
+        val workout =
+            RoutinePlanner.workoutOn(routine, today, inputs.gymDoneDates, today)?.first
+                ?: if (gymInDay) (1L..7L).firstNotNullOfOrNull { RoutinePlanner.workoutOn(routine, today.plusDays(it), inputs.gymDoneDates, today)?.first } else null
         val session = inputs.session
         val ticks = session?.let { csv(it.completed) } ?: inputs.storedTicks
         val skips = session?.let { csv(it.skipped) } ?: emptySet()
