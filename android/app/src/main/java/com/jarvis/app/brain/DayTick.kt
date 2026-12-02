@@ -89,6 +89,9 @@ object DayTick {
     /** How long a meeting or reminder is taken to hold the time, when nothing says. */
     private const val MEETING_MS = 60 * 60_000L
 
+    /** An event that is a session at the gym: a boxing or fitness club, training. */
+    private val GYM_EVENT = Regex("""(?i)\b(gym|boxing|fitness|workout|training|weightlifting|karate|taekwondo)\b""")
+
     /** A ring that is a meeting holds its hour; any other ring (a task, a reminder) only its moment. */
     private val MEETING = Regex("""(?i)^(see|meet|meeting|appointment|interview)\b""")
 
@@ -228,6 +231,22 @@ object DayTick {
                     DayOptimizer.untake(context, day, p.id)
                     DayOptimizer.decline(context, p.id, day)
                 }
+            }
+        }
+        // 0. A club session at the gym is his gym session (2026-12-02, Brian: "chuka university boxing club is meeting at the
+        // gym, that still counts as going to the gym, so give it the checklist and make it move"): taken onto the day at the
+        // club's time, so it carries the workout and moves like any gym, unless he already has one or said no to it today.
+        runCatching {
+            val decided = DayOptimizer.decided(context, day)
+            if (DayOptimizer.picks(context, day).none { it.kind == "gym" } && "gym:Club:$day" !in decided) {
+                ScheduleEngine.today(ClassChanges.apply(ctx.slots, day, ctx.changes), now)
+                    .firstOrNull { GYM_EVENT.containsMatchIn(it.code) && it.start.isAfter(now) }
+                    ?.let { e ->
+                        val end = if (e.end.isAfter(e.start.plusMinutes(30))) e.end else e.start.plusMinutes(90)
+                        DayOptimizer.take(context, DayOptimizer.Suggestion("gym:Club:$day", "gym", "Gym", "GYM", e.start, end, "with ${e.code}", 1.0))
+                        HandMoved.mark(context, day, "pick:gym:gym")
+                        EventLog.record(container.database, EventType.RHYTHM_ADJUST, "gym:$day", mapOf("with" to e.code, "at" to e.start.toLocalTime().toString()), outcome = "taken")
+                    }
             }
         }
         // 0a. A gym he took that something fixed now lands on (2026-12-02, Brian: "how am I supposed to go to the gym for 30 mins
