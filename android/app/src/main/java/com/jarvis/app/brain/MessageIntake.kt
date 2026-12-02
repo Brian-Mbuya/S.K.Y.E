@@ -690,6 +690,14 @@ object MessageIntake {
                 // the next). It is an open task until a date is said; the date, when it comes,
                 // becomes the assessment and the two are read as one ([CourseworkBook]).
                 MessageIntel.Action.ASSESSMENT -> {
+                    // The same line can call the class off too (2026-12-02: "No COSC428, … prepare for a sit-in cat, dates not
+                    // confirmed" became an undated CAT and the 10:00 class stayed on).
+                    if (!scheduleHandled) {
+                        ClassChanges.detect(title, text, slots, today)?.takeIf { it.kind == ScheduleChange.Kind.CANCELLED }?.let { c ->
+                            ClassChangeIntake.propose(app, c, nowMs)?.let { p -> if (p.carded) { done += p.line(today); refs += "change:${p.id}" } else notes += p.line(today) }
+                            scheduleHandled = true
+                        }
+                    }
                     if (n.at == null) {
                         if (pendingTasks.none { CourseworkBook.isCoursework(it) && it.startsWith(n.title.substringBefore(" (")) }) {
                             container.outbox.queueTask(n.title, n.detail)

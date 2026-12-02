@@ -87,7 +87,7 @@ object ClassChanges {
     // "No 1pm class", "no cosc 434 class", "we won't have class" (2026-09-28: "No 1pm class cosc 434" read as group work).
     private val CANCEL =
         Regex(
-            """\b(no (?:\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?\s+)?(?:[a-z]{3,4}\s?-?\d{3}\s+)?(?:class(?:es)?|lecture|lesson|session|lec\b)|cancel+ed|cancel|not (?:be )?(?:coming|there|in|available|happening|holding)|won'?t (?:be|make it|hold)|won'?t have (?:a )?(?:class|lecture)|will not (?:be|hold)|will not have (?:a )?(?:class|lecture)|there(?:'s| is| will be) no (?:class|lecture)|off today|is off|postponed|hakuna (?:class|lecture|darasa|lec)|(?:class|lecture|lec) haiko|haiko|haitakuwa|imeahirishwa)""",
+            """\b(no (?:\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?\s+)?(?:[a-z]{3,4}\s?-?\d{3}\s+)?(?:class(?:es)?|lecture|lesson|session|lec\b)|no [a-z]{3,4}\s?-?\d{3}(?=\s*(?:[,.!;]|$|today|leo|tomorrow|kesho|this week))|cancel+ed|cancel|not (?:be )?(?:coming|there|in|available|happening|holding)|won'?t (?:be|make it|hold)|won'?t have (?:a )?(?:class|lecture)|will not (?:be|hold)|will not have (?:a )?(?:class|lecture)|there(?:'s| is| will be) no (?:class|lecture)|off today|is off|postponed|hakuna (?:class|lecture|darasa|lec)|(?:class|lecture|lec) haiko|haiko|haitakuwa|imeahirishwa)""",
         )
     private val CLASS_WORD = Regex("""\b(class(?:es)?|lecture|lesson|session|lec)\b""")
     /** "S 207 for COSC 435 class!": a room said first, then what it is for. */

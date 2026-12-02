@@ -55,7 +55,9 @@ object ChatPlans {
 
     /** After a line in a one-to-one chat: read the thread for a plan, and make the task once. */
     suspend fun onLine(app: JarvisApp, line: HeardMessage, now: ZonedDateTime = ZonedDateTime.now()) {
-        if (line.group) return
+        // One-to-one chats, and small working groups with a supervisor (2026-12-02: "Saif's group 4th year project", Mr Saif
+        // "let's say around 11.30 … my office SRP L502", never read because it was a group).
+        if (line.group && !workingGroup(line.convoTitle, line.sender)) return
         // A unit's chat is a group even when the notification doesn't say so (2026-11-12: "See COSC 434 GRO" with
         // "COSC 434 GRO" as the person). Plans there are the class's, read by the class readers.
         if (UNIT_CHAT.containsMatchIn(line.convoTitle)) return
@@ -91,7 +93,7 @@ object ChatPlans {
         val build = com.jarvis.app.BuildConfig.VERSION_CODE
         if (prefs.getInt("caught_up", -1) == build) return
         prefs.edit().putInt("caught_up", build).apply()
-        val recent = runCatching { app.container.messages.since(now.toInstant().toEpochMilli() - THREAD_MS) }.getOrDefault(emptyList()).filter { !it.group }
+        val recent = runCatching { app.container.messages.since(now.toInstant().toEpochMilli() - THREAD_MS) }.getOrDefault(emptyList()).filter { !it.group || workingGroup(it.convoTitle, it.sender) }
         for ((_, lines) in recent.groupBy { it.convo }) runCatching { onLine(app, lines.maxBy { it.at }, now) }
     }
 
@@ -146,6 +148,17 @@ object ChatPlans {
         e.apply()
     }
 
+    /**
+     * A small working group whose plans are his: a project or supervision group by its name, or one where a lecturer
+     * writes ("Mr Saif"). Class groups, clubs and teams stay with the class and event readers.
+     */
+    fun workingGroup(title: String, sender: String?): Boolean =
+        !UNIT_CHAT.containsMatchIn(title) &&
+            (WORKING.containsMatchIn(title) || sender?.let { LECTURER.containsMatchIn(it.trim()) } == true)
+
+    private val WORKING = Regex("""(?i)\b(project|supervis\w*|fyp|research group)\b""")
+    private val LECTURER = Regex("""^(?:mr|mrs|ms|dr|prof|madam|sir)\.?\s""", RegexOption.IGNORE_CASE)
+
     /** A unit code in a chat's name ("COSC 434"): a class chat, never a one-to-one. */
     val UNIT_CHAT = Regex("""\b[A-Z]{3,4}\s?\d{3}\b""")
 
@@ -153,7 +166,7 @@ object ChatPlans {
     private const val PHONE_WAIT_MS = 60_000L
 
     val SYSTEM =
-        "You read a WhatsApp chat between Brian (shown as You) and one other person. Lines may be English, Swahili or Sheng; " +
+        "You read a WhatsApp chat between Brian (shown as You) and one other person, or a small project group with its supervisor. Lines may be English, Swahili or Sheng; " +
             "Brian's own lines may be missing. Decide whether the chat shows a plan Brian will do: meeting them, visiting, going " +
             "somewhere at a time. Answer with one JSON object only: {\"has_plan\": true or false, \"clock\": \"HH:MM\" (24-hour, from " +
             "the lines; 'nine' or '9am' in the morning is 09:00; 'saa tatu asubuhi' is 09:00; 'saa kumi na mbili' is 18:00) or \"\", " +
