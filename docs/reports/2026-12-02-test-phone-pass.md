@@ -33,3 +33,15 @@ places to improve.
 ## Tests
 
 `SaidSpotTest` (4), `GymSlotTest` (3) new; the whole suite is run before the commit.
+
+## Fake-GPS walk (build 793 on the emulator)
+
+- "I'm at home", then "I'm at the gym" 700 m away: both points saved by the tick after each ("home · you said",
+  "gym · you said"). Before 793 neither was.
+- Walking back home: still "gym" ten minutes later. The emulator had only foreground location, so no fences and no
+  passive fixes; the tick then went by a fix six minutes old. With "all the time" granted, Play refused the fences with
+  1000 (Google Location Accuracy off on the emulator), silently.
+- Fixed: the HOME card "Location · all the time" asked for the foreground grant again, so it never cleared; it now asks
+  for "all the time" once the foreground grant is there. A refused fence (1000) is kept, and HOME asks him to turn on
+  Google Location Accuracy (`Geofences.refused`, setup item "accuracy" opens Location settings). Cleared by the next
+  fences that take.

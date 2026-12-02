@@ -272,6 +272,9 @@ fun missingSystems(context: Context): List<SystemItem> {
     }
     if (!has(context, Manifest.permission.ACCESS_FINE_LOCATION) || (Build.VERSION.SDK_INT >= 29 && !has(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION))) {
         out += SystemItem("location", "Location · all the time", "So “leave now” comes from where you actually are.")
+    } else if (com.jarvis.app.places.Geofences.refused(context)) {
+        // Found on the test phone (2026-12-02): with Google Location Accuracy off, Play refuses every place's fence.
+        out += SystemItem("accuracy", "Google Location Accuracy", "Turn it on in Location settings, so Skye sees you arrive in a minute, not fifteen.")
     }
     if (!NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)) {
         out += SystemItem("messages", "Read the groups", "Notification access, so class groups are read for you.")
