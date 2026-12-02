@@ -1901,13 +1901,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             // His word with a sharp fix teaches where that place is, so next time the phone knows it untold
             // (2026-10-10: "tried adding gym to places but it remained at campus").
             runCatching {
+                // One rule with the tick's (PlaceResolver.saidSpot): when no sharp fix is in hand now, the next tick saves it.
                 val fix = com.jarvis.app.sensors.Sensors.freshLocation(container.appContext) ?: ctx?.fix
-                val spots = container.sensors.spots.first()
-                if (fix != null && fix.accuracyM in 1..60 && nowMs - fix.atMillis <= 10 * 60_000L &&
-                    spots.none { it.place.equals(place, ignoreCase = true) && com.jarvis.app.sensors.Geo.distanceM(fix.lat, fix.lon, it.lat, it.lon) <= it.radiusM + 50 }
-                ) {
-                    container.sensors.addSpot(NamedSpot(label = "${place.lowercase().replace('_', ' ')} · you said", lat = fix.lat, lon = fix.lon, radiusM = 80, place = place))
-                }
+                com.jarvis.app.brain.PlaceResolver.saidSpot(place to nowMs, fix, moving = false, spots = container.sensors.spots.first(), nowMs = nowMs)
+                    ?.let { container.sensors.addSpot(it) }
             }
             SensorWorker.enqueue(container.appContext)
             readAndRender(ZonedDateTime.now())

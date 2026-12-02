@@ -74,6 +74,11 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :app:assembleRelease
 
+      - name: Hot methods stay compilable
+        run: |
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          bash ../scripts/method_sizes.sh "$apk"
+
       - name: Create verified release manifest
         run: |
           if [ -f app/build/outputs/apk/release/app-release.apk ]; then

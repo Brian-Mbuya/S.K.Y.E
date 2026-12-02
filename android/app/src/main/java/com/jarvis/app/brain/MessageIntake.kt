@@ -165,94 +165,10 @@ object MessageIntake {
                 }
             summary = (done.firstOrNull() ?: notes.firstOrNull() ?: top.title)
         } else {
-            val confirmed = MessageReader.confirmation(line, slots, units, now, history)
-            val event = if (confirmed == null) MessageReader.event(line, units, now) else null
-            // Read across the conversation ([ChatRead], 2026-10-01): a meeting agreed over several lines,
-            // a job someone gave him by name, a file posted for a unit.
-            val agreed = if (confirmed == null && event?.event == null) ChatRead.meeting(line, history, units, now) else null
-            val moved = if (confirmed == null && event?.event == null && agreed == null && !pasted) followUpMovedAnEvent(app, line, today, nowMs) else null
-            // A time said to him one-to-one: plans he made, offered as a card (2026-10-10: "Its from 4:00pm").
-            // …or agreed across the chat, his own lines included: "kesho 5:30am?" then hers "Yeah. If it dont rain we will run"
-            // (2026-11-19, Stacy). The model's reading of the whole chat ([com.jarvis.app.ai.ChatPlans]) still runs; this is
-            // the floor that holds when the Dell is off and Gemma is slow.
-            val plan =
-                if (confirmed == null && event?.event == null && agreed == null && moved == null && !pasted) ChatRead.plan(line, units, now) ?: ChatRead.agreedInChat(line, history, units, now)
-                else null
-            val forHim = if (!pasted && agreed == null) ChatRead.requestForHim(line, HIS_NAMES) else null
-            val posted = if (agreed == null && forHim == null) ChatRead.posted(line, units) else null
-            // "COSC 434 venue TBA": no room to propose, but he should not just walk to the usual one.
-            val unsettledWhat = if (confirmed == null && event?.event == null && moved == null) Consequence.unsettled(line.text) else null
-            val unsettled =
-                unsettledWhat?.let {
-                    val unit = ClassChanges.unitOf(line.text, units) ?: ClassChanges.unitOf(title, units)
-                    unit?.let { u -> Consequence.occurrence(u, slots, now, com.jarvis.app.capture.CaptureParser.parse(text, today, units)?.date) }
-                }
-            when {
-                confirmed != null -> {
-                    kind = MessageReader.Kind.CONFIRM
-                    summary = confirmed.summary
-                    ref = confirmed.ref
-                    EventLog.record(db, EventType.CLASS_CONFIRMED, confirmed.ref, mapOf("by" to (line.sender ?: line.convoTitle), "in" to line.convoTitle, "text" to line.text.take(80)), at = nowMs)
-                    notes += confirmed.summary
-                }
-                event?.event != null -> {
-                    kind = MessageReader.Kind.EVENT
-                    summary = event.summary
-                    ref = event.ref
-                    val p = ClassChangeIntake.propose(app, event.event, nowMs)
-                    if (p.carded) done += event.summary else summary = p.line(today).also { notes += it }
-                    // A post can be an event and a job for him at once (2026-10-08: the GDG tracks schedule named
-                    // him to support two tracks); the job is a task as well as the event a card.
-                    if (forHim != null && offerTask(app, forHim, line.convo, line.text, line.convoTitle, line.group, line.sender, line.at)) done += "For you: $forHim"
-                }
-                agreed != null -> {
-                    kind = MessageReader.Kind.EVENT
-                    summary = addAgreedMeeting(app, agreed, line, today, nowMs)
-                    ref = "event:${line.convo}:${agreed.at.toLocalDate()}"
-                    done += summary
-                }
-                plan != null -> {
-                    kind = MessageReader.Kind.EVENT
-                    summary = proposePlan(app, plan, line, today, nowMs)
-                    ref = "event:${line.convo}:${plan.at.toLocalDate()}"
-                    done += summary
-                }
-                unsettled != null && unsettledWhat != null -> {
-                    kind = MessageReader.Kind.CHANGE
-                    val day = if (unsettled.start.toLocalDate() == today) "" else " " + unsettled.start.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH)
-                    summary = "${unsettled.code}$day ${"%02d:%02d".format(unsettled.start.hour, unsettled.start.minute)}: $unsettledWhat not settled yet"
-                    ref = "class:${unsettled.code}:${unsettled.start.toLocalDate()}"
-                    EventLog.record(db, EventType.CLASS_UNSETTLED, ref, mapOf("by" to (line.sender ?: line.convoTitle), "in" to line.convoTitle, "what" to unsettledWhat, "text" to line.text.take(80)), at = nowMs)
-                    notes += summary
-                }
-                moved != null -> {
-                    val (day, name) = moved
-                    kind = MessageReader.Kind.EVENT
-                    summary = "${line.sender ?: line.convoTitle}: $name is ${if (day == today) "today" else if (day == today.plusDays(1)) "tomorrow" else day.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }}"
-                }
-                forHim != null -> {
-                    kind = MessageReader.Kind.TASK
-                    summary = "For you: $forHim"
-                    if (offerTask(app, forHim, line.convo, line.text, line.convoTitle, line.group, line.sender, line.at)) done += summary else notes += summary
-                }
-                posted != null -> {
-                    summary = posted.line(line.convoTitle)
-                    if (posted.mayBeWork) {
-                        // A file that may be work is the one time to open the chat: said as a task, so he knows when.
-                        kind = MessageReader.Kind.TASK
-                        val task = "${posted.unit ?: MessageReader.shortName(line.convoTitle).ifBlank { line.convoTitle }} — open the ${posted.what} (posted in ${line.convoTitle.take(30)})"
-                        if (addTaskOnce(app, task, "Posted as a file; I read it as work for you.", "posted_file")) done += summary else notes += summary
-                    } else {
-                        notes += summary
-                    }
-                }
-                MessageReader.isQuestion(line.text) -> {
-                    // His own line, echoed back by the notification ("You"), asks nothing of him.
-                    val forHim = (!line.group || MessageReader.addressesHim(line.text, HIS_NAMES)) && !line.convoTitle.equals("You", true) && !line.sender.equals("You", true)
-                    kind = if (forHim) MessageReader.Kind.ASK else MessageReader.Kind.FYI
-                    summary = if (forHim) "${line.sender ?: line.convoTitle} asked: ${line.text.trim().take(80)}" else ""
-                }
-            }
+            val read = readByRules(app, line, title, text, today, nowMs, now, slots, units, history, pasted, done, notes)
+            kind = read.first
+            summary = read.second
+            ref = read.third
         }
 
         // When coursework is due — said in this line, or settled by it ([ChatRead.due]): onto the work it
@@ -304,6 +220,121 @@ object MessageIntake {
         }
         if (notes.isNotEmpty()) Log.i(TAG, "read: ${notes.joinToString(" · ")}")
         return Result(done, notes)
+    }
+
+    /**
+     * A line no notice rule placed, read by the conversation rules: a confirmation, an event, a meeting agreed over the chat,
+     * a plan, a room not settled, a job for him, a file posted, a question. Its own function (2026-12-02): handleLine was
+     * 13,180 code units, past what ART compiles, so every message was read by the interpreter.
+     */
+    private suspend fun readByRules(
+        app: JarvisApp,
+        line: MessageReader.Line,
+        title: String,
+        text: String,
+        today: LocalDate,
+        nowMs: Long,
+        now: ZonedDateTime,
+        slots: List<com.jarvis.app.data.local.CachedSlot>,
+        units: Set<String>,
+        history: List<MessageReader.Line>,
+        pasted: Boolean,
+        done: MutableList<String>,
+        notes: MutableList<String>,
+    ): Triple<MessageReader.Kind, String, String?> {
+        val db = app.container.database
+        var kind = MessageReader.Kind.FYI
+        var summary = ""
+        var ref: String? = null
+        val confirmed = MessageReader.confirmation(line, slots, units, now, history)
+        val event = if (confirmed == null) MessageReader.event(line, units, now) else null
+        // Read across the conversation ([ChatRead], 2026-10-01): a meeting agreed over several lines,
+        // a job someone gave him by name, a file posted for a unit.
+        val agreed = if (confirmed == null && event?.event == null) ChatRead.meeting(line, history, units, now) else null
+        val moved = if (confirmed == null && event?.event == null && agreed == null && !pasted) followUpMovedAnEvent(app, line, today, nowMs) else null
+        // A time said to him one-to-one: plans he made, offered as a card (2026-10-10: "Its from 4:00pm").
+        // …or agreed across the chat, his own lines included: "kesho 5:30am?" then hers "Yeah. If it dont rain we will run"
+        // (2026-11-19, Stacy). The model's reading of the whole chat ([com.jarvis.app.ai.ChatPlans]) still runs; this is
+        // the floor that holds when the Dell is off and Gemma is slow.
+        val plan =
+            if (confirmed == null && event?.event == null && agreed == null && moved == null && !pasted) ChatRead.plan(line, units, now) ?: ChatRead.agreedInChat(line, history, units, now)
+            else null
+        val forHim = if (!pasted && agreed == null) ChatRead.requestForHim(line, HIS_NAMES) else null
+        val posted = if (agreed == null && forHim == null) ChatRead.posted(line, units) else null
+        // "COSC 434 venue TBA": no room to propose, but he should not just walk to the usual one.
+        val unsettledWhat = if (confirmed == null && event?.event == null && moved == null) Consequence.unsettled(line.text) else null
+        val unsettled =
+            unsettledWhat?.let {
+                val unit = ClassChanges.unitOf(line.text, units) ?: ClassChanges.unitOf(title, units)
+                unit?.let { u -> Consequence.occurrence(u, slots, now, com.jarvis.app.capture.CaptureParser.parse(text, today, units)?.date) }
+            }
+        when {
+            confirmed != null -> {
+                kind = MessageReader.Kind.CONFIRM
+                summary = confirmed.summary
+                ref = confirmed.ref
+                EventLog.record(db, EventType.CLASS_CONFIRMED, confirmed.ref, mapOf("by" to (line.sender ?: line.convoTitle), "in" to line.convoTitle, "text" to line.text.take(80)), at = nowMs)
+                notes += confirmed.summary
+            }
+            event?.event != null -> {
+                kind = MessageReader.Kind.EVENT
+                summary = event.summary
+                ref = event.ref
+                val p = ClassChangeIntake.propose(app, event.event, nowMs)
+                if (p.carded) done += event.summary else summary = p.line(today).also { notes += it }
+                // A post can be an event and a job for him at once (2026-10-08: the GDG tracks schedule named
+                // him to support two tracks); the job is a task as well as the event a card.
+                if (forHim != null && offerTask(app, forHim, line.convo, line.text, line.convoTitle, line.group, line.sender, line.at)) done += "For you: $forHim"
+            }
+            agreed != null -> {
+                kind = MessageReader.Kind.EVENT
+                summary = addAgreedMeeting(app, agreed, line, today, nowMs)
+                ref = "event:${line.convo}:${agreed.at.toLocalDate()}"
+                done += summary
+            }
+            plan != null -> {
+                kind = MessageReader.Kind.EVENT
+                summary = proposePlan(app, plan, line, today, nowMs)
+                ref = "event:${line.convo}:${plan.at.toLocalDate()}"
+                done += summary
+            }
+            unsettled != null && unsettledWhat != null -> {
+                kind = MessageReader.Kind.CHANGE
+                val day = if (unsettled.start.toLocalDate() == today) "" else " " + unsettled.start.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH)
+                summary = "${unsettled.code}$day ${"%02d:%02d".format(unsettled.start.hour, unsettled.start.minute)}: $unsettledWhat not settled yet"
+                ref = "class:${unsettled.code}:${unsettled.start.toLocalDate()}"
+                EventLog.record(db, EventType.CLASS_UNSETTLED, ref, mapOf("by" to (line.sender ?: line.convoTitle), "in" to line.convoTitle, "what" to unsettledWhat, "text" to line.text.take(80)), at = nowMs)
+                notes += summary
+            }
+            moved != null -> {
+                val (day, name) = moved
+                kind = MessageReader.Kind.EVENT
+                summary = "${line.sender ?: line.convoTitle}: $name is ${if (day == today) "today" else if (day == today.plusDays(1)) "tomorrow" else day.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }}"
+            }
+            forHim != null -> {
+                kind = MessageReader.Kind.TASK
+                summary = "For you: $forHim"
+                if (offerTask(app, forHim, line.convo, line.text, line.convoTitle, line.group, line.sender, line.at)) done += summary else notes += summary
+            }
+            posted != null -> {
+                summary = posted.line(line.convoTitle)
+                if (posted.mayBeWork) {
+                    // A file that may be work is the one time to open the chat: said as a task, so he knows when.
+                    kind = MessageReader.Kind.TASK
+                    val task = "${posted.unit ?: MessageReader.shortName(line.convoTitle).ifBlank { line.convoTitle }} — open the ${posted.what} (posted in ${line.convoTitle.take(30)})"
+                    if (addTaskOnce(app, task, "Posted as a file; I read it as work for you.", "posted_file")) done += summary else notes += summary
+                } else {
+                    notes += summary
+                }
+            }
+            MessageReader.isQuestion(line.text) -> {
+                // His own line, echoed back by the notification ("You"), asks nothing of him.
+                val forHim = (!line.group || MessageReader.addressesHim(line.text, HIS_NAMES)) && !line.convoTitle.equals("You", true) && !line.sender.equals("You", true)
+                kind = if (forHim) MessageReader.Kind.ASK else MessageReader.Kind.FYI
+                summary = if (forHim) "${line.sender ?: line.convoTitle} asked: ${line.text.trim().take(80)}" else ""
+            }
+        }
+        return Triple(kind, summary, ref)
     }
 
     /** A line whose reading threw: kept with the reason, shown in the dump, read again on the next tick (at most [TRIES]). */

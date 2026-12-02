@@ -255,6 +255,25 @@ object PlaceResolver {
     fun withLearned(spots: List<NamedSpot>, learned: List<NamedSpot>): List<NamedSpot> =
         spots + learned.filter { l -> spots.none { it.place.equals(l.place, ignoreCase = true) } }
 
+    /**
+     * His word, placed (2026-12-02, found on the test phone): "I'm at the gym" saves where the gym is only when a sharp fix
+     * is in hand that second, and often none is (the GPS was asleep), so the gym stayed a word. A tick within half an hour of
+     * his word, standing still, with a fix taken after it and sharp to [SAID_FIX_M], saves the spot then. Not where one of
+     * his spots for that place already covers the point.
+     */
+    fun saidSpot(said: Pair<String, Long>?, fix: Sensors.Fix?, moving: Boolean, spots: List<NamedSpot>, nowMs: Long): NamedSpot? {
+        val (place, saidAt) = said ?: return null
+        if (fix == null || moving || nowMs - saidAt !in 0..SAID_TEACH_MS) return null
+        if (fix.accuracyM !in 1..SAID_FIX_M || fix.atMillis < saidAt - 2 * 60_000L || nowMs - fix.atMillis > 10 * 60_000L) return null
+        if (spots.any { it.place.equals(place, ignoreCase = true) && Geo.distanceM(fix.lat, fix.lon, it.lat, it.lon) <= it.radiusM + 50 }) return null
+        // Inside another of his places (home, say), the word and the point disagree: keep the word, save no point.
+        if (spots.any { !it.place.equals(place, ignoreCase = true) && Geo.distanceM(fix.lat, fix.lon, it.lat, it.lon) <= it.radiusM }) return null
+        return NamedSpot(label = "${place.lowercase().replace('_', ' ')} · you said", lat = fix.lat, lon = fix.lon, radiusM = 80, place = place)
+    }
+
+    const val SAID_TEACH_MS = 30 * 60_000L
+    const val SAID_FIX_M = 40
+
     /** How long a Wi-Fi has to be around before it is worth asking about. */
     const val DWELL_MINUTES = 30L
 

@@ -59,9 +59,27 @@ class WatchLinkService : Service() {
             }
         }
 
+    /**
+     * A Wi-Fi joined or lost is a place changing (2026-12-02, found on the test phone): the hostel and the campus are named by
+     * their networks and have no fence, so walking in waited for the quarter-hour tick. Now it asks for a batched run.
+     */
+    private val wifi =
+        object : android.net.ConnectivityManager.NetworkCallback() {
+            private fun soon() {
+                val app = applicationContext
+                com.jarvis.app.sensors.SensorWorker.enqueueSoon(app, (app as? JarvisApp)?.container?.ticks?.value ?: 0L)
+            }
+            override fun onAvailable(network: android.net.Network) = soon()
+            override fun onLost(network: android.net.Network) = soon()
+        }
+
     override fun onCreate() {
         super.onCreate()
         runCatching { ContextCompat.registerReceiver(this, unlocked, android.content.IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED) }
+        runCatching {
+            val request = android.net.NetworkRequest.Builder().addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI).build()
+            getSystemService(android.net.ConnectivityManager::class.java)?.registerNetworkCallback(request, wifi)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -90,6 +108,7 @@ class WatchLinkService : Service() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(unlocked) }
+        runCatching { getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(wifi) }
         running = false
         super.onDestroy()
     }
