@@ -89,13 +89,20 @@ object ChatPlans {
      * existed (Peggy's breakfast, 2026-10-27) still becomes its task. Each chat once, its newest line.
      */
     suspend fun catchUp(app: JarvisApp, now: ZonedDateTime = ZonedDateTime.now()) {
+        // The P4's review of the chats (2026-12-02, Brian: "it should be able to look at the tasks … review the messages"):
+        // once per build, and again whenever the Dell has not reviewed for [REVIEW_EVERY_MS], so the morning after the phone
+        // was off the tailnet (Tailscale off from 02:40, Mr Saif's 11:30 never read) the Dell reads what it missed.
         val prefs = app.getSharedPreferences("jarvis_chat_plans", android.content.Context.MODE_PRIVATE)
         val build = com.jarvis.app.BuildConfig.VERSION_CODE
-        if (prefs.getInt("caught_up", -1) == build) return
-        prefs.edit().putInt("caught_up", build).apply()
-        val recent = runCatching { app.container.messages.since(now.toInstant().toEpochMilli() - THREAD_MS) }.getOrDefault(emptyList()).filter { !it.group || workingGroup(it.convoTitle, it.sender) }
+        val nowMs = now.toInstant().toEpochMilli()
+        if (prefs.getInt("caught_up", -1) == build && nowMs - prefs.getLong("reviewed_at", 0L) < REVIEW_EVERY_MS) return
+        prefs.edit().putInt("caught_up", build).putLong("reviewed_at", nowMs).apply()
+        val recent = runCatching { app.container.messages.since(nowMs - THREAD_MS) }.getOrDefault(emptyList()).filter { !it.group || workingGroup(it.convoTitle, it.sender) }
         for ((_, lines) in recent.groupBy { it.convo }) runCatching { onLine(app, lines.maxBy { it.at }, now) }
     }
+
+    /** How often the Dell reads the day's chats again for plans. */
+    const val REVIEW_EVERY_MS = 3 * 60 * 60_000L
 
     /** The Dell's P4, when it answers and may read his messages. */
     private suspend fun dell(app: JarvisApp, who: String, thread: List<HeardMessage>, now: ZonedDateTime): Read? =

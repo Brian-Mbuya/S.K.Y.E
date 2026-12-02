@@ -100,7 +100,9 @@ object Outings {
      */
     fun offer(context: Context, ctx: JarvisContext): Row? {
         val now = ctx.now
-        if (ctx.life.lowMoney) return null
+        // Money low: only places that cost nothing to be at, a park, a garden, a viewpoint (2026-12-02, Brian: no recreation
+        // offered in two days; low money had stopped every outing).
+        val freeOnly = ctx.life.lowMoney
         if ((ctx.weather?.rainNext3h ?: 0) >= 50) return null
         val window =
             com.jarvis.app.ai.Advisor.freeWindows(ctx).firstOrNull { w ->
@@ -111,7 +113,7 @@ object Outings {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val nowMs = now.toInstant().toEpochMilli()
         val resting = { v: Venue -> nowMs - p.getLong("no:" + v.name, 0L) < REST_DAYS * 86_400_000L }
-        val v = all.filterNot(resting).minByOrNull { Geo.distanceM(home.first, home.second, it.lat, it.lon) } ?: return null
+        val v = all.filterNot(resting).filter { !freeOnly || it.kind in FREE_KINDS }.minByOrNull { Geo.distanceM(home.first, home.second, it.lat, it.lon) } ?: return null
         val km = Geo.distanceM(home.first, home.second, v.lat, v.lon) / 1000.0
         val start = maxOf(window.start, now.plusMinutes(15)).let { it.withMinute(it.minute / 15 * 15).withSecond(0).withNano(0) }
         return Row(
@@ -125,6 +127,9 @@ object Outings {
             tentative = true,
         )
     }
+
+    /** Kinds of place that cost nothing to visit. */
+    val FREE_KINDS = setOf("park", "sight")
 
     fun answer(context: Context, rowId: String, taken: Boolean) {
         val name = rowId.removePrefix("outing:")
