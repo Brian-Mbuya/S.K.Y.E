@@ -213,7 +213,10 @@ object DayPlan {
         if (!until.isAfter(from)) {
             return Plan(pinned, open.filterNot { it.id in settled }.map { Unplaced(it.id, it.title, "the day is over — it moves to tomorrow") })
         }
-        val taken = pinned.map { it.start to it.end }.toMutableList()
+        // The way there and back is taken too (2026-12-02, Brian: "there's time for going there … walking to there is like
+        // 15 min, so how is that going to work"): a class, an event or a block somewhere keeps [TRAVEL_MIN] clear on each
+        // side, so a task is never squeezed up against something he has to walk to.
+        val taken = pinned.map { e -> if (away(e)) e.start.minusMinutes(TRAVEL_MIN) to e.end.plusMinutes(TRAVEL_MIN) else e.start to e.end }.toMutableList()
         val placed = mutableListOf<Entry>()
         val pinnedOpen = mutableSetOf<String>()
         for (t in open.filterNot { it.id in settled }) {
@@ -297,6 +300,16 @@ object DayPlan {
             return cursor to end
         }
         return null
+    }
+
+    /** Minutes kept clear before and after something he has to go to. */
+    const val TRAVEL_MIN = 15L
+
+    /** Somewhere he walks to: a class, an event, or a block with a place that is not home (an online one is not). */
+    fun away(e: Entry): Boolean {
+        val where = e.place?.uppercase()
+        if (where != null && (where == "HOME" || where.contains("ONLINE") || where.contains("ZOOM") || where.contains("MEET"))) return false
+        return e.kind == Kind.CLASS || e.kind == Kind.EVENT || (where != null && e.kind == Kind.ROUTINE)
     }
 
     /** 14:07 reads worse than 14:15. */
