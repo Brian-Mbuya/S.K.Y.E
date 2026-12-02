@@ -118,16 +118,19 @@ object ChatPlans {
         // once per build, and again whenever the Dell has not reviewed for [REVIEW_EVERY_MS], so the morning after the phone
         // was off the tailnet (Tailscale off from 02:40, Mr Saif's 11:30 never read) the Dell reads what it missed.
         val prefs = app.getSharedPreferences("jarvis_chat_plans", android.content.Context.MODE_PRIVATE)
-        val build = com.jarvis.app.BuildConfig.VERSION_CODE
+        // The installed version, not BuildConfig's: a local build's BuildConfig says 1 every time, so "once per build" ran
+        // once ever (found 2026-12-03, when the recheck below never ran on his phone).
+        val build = com.jarvis.app.AppVersion.code(app)
         val nowMs = now.toInstant().toEpochMilli()
-        if (prefs.getInt("caught_up", -1) == build && nowMs - prefs.getLong("reviewed_at", 0L) < REVIEW_EVERY_MS) return
-        prefs.edit().putInt("caught_up", build).putLong("reviewed_at", nowMs).apply()
         // Once: what the old day rule made still ahead is taken down, and the chats are read again with the new one
         // (2026-12-03: "Meeting 08:30", "Meeting 08:40", "See Isaac Kahura", "Leads Hangout", "See GDG Core Team 26/27").
-        if (!prefs.getBoolean(RECHECKED, false)) {
-            runCatching { recheck(app, nowMs) }
+        val fresh = !prefs.getBoolean(RECHECKED, false)
+        if (fresh) {
+            runCatching { recheck(app, nowMs) }.onFailure { Log.w(TAG, "recheck failed", it) }
             prefs.edit().putBoolean(RECHECKED, true).apply()
         }
+        if (!fresh && prefs.getInt("caught_up", -1) == build && nowMs - prefs.getLong("reviewed_at", 0L) < REVIEW_EVERY_MS) return
+        prefs.edit().putInt("caught_up", build).putLong("reviewed_at", nowMs).apply()
         val recent = runCatching { app.container.messages.since(nowMs - THREAD_MS) }.getOrDefault(emptyList()).filter { !it.group || workingGroup(it.convoTitle, it.sender) }
         for ((_, lines) in recent.groupBy { it.convo }) runCatching { onLine(app, lines.maxBy { it.at }, now) }
     }

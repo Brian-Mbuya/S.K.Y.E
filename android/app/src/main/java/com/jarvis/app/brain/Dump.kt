@@ -25,7 +25,7 @@ object Dump {
         fun t(z: ZonedDateTime?) = z?.withZoneSameInstant(zone)?.format(CLOCK) ?: "—"
         fun section(name: String) = out.println("\n== $name")
 
-        out.println("SKYE ${com.jarvis.app.BuildConfig.VERSION_NAME} (${com.jarvis.app.BuildConfig.GIT_SHA.take(12)}) at ${t(now)}")
+        out.println("SKYE ${com.jarvis.app.AppVersion.name(c.appContext)} (${com.jarvis.app.BuildConfig.GIT_SHA.take(12)}) at ${t(now)}")
         // The watchdog's own record, read before the context so it prints even when the context build fails.
         com.jarvis.app.sensors.HealthRecord.read(c.appContext).let { r -> out.println("  health ${r?.let { "${t(it.at)} ${it.trigger} ok=${it.ok} failedRuns=${it.failedRuns} err=${it.error} findings=${it.findings} unknown=${it.unknownStreak} tried=${it.attempts}" } ?: "no record"}") }
         val ctx = runCatching { c.context.build(now) }.getOrElse { out.println("context failed: $it"); return }

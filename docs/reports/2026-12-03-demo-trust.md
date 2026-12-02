@@ -42,3 +42,11 @@ redrawn 90 times a second whenever HOME was up. The bar is still now.
 ## Tests
 
 `ChatPlansDayTest` (5), `SubmitTodayTest` (2), `OneOfEachTest` (3), Dell `test_message_plans.py` (+2). Full suite before commit.
+
+## Found on 796: Skye did not know its own version
+
+The dump said "SKYE 0.1.0 (unknown)" on 0.2.local.796; the Dell logged `update/check?version_code=1` 49 times in two days and
+answered "update available: 0.2.local.693". BuildConfig's constants are inlined where they are used, and incremental local
+builds kept the first copies. So every "once per build" step (the chat re-read, the class catch-up, and this build's
+cleanup of the junk) ran once ever, Settings showed 0.1.0, and the update check believed the phone was version 1 (Android
+refuses the downgrade, so nothing was installed). `AppVersion` now reads the installed package; 797 is a clean build.

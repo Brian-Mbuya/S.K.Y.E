@@ -74,7 +74,7 @@ object ClassChangeIntake {
      */
     suspend fun catchUp(app: JarvisApp, nowMs: Long = System.currentTimeMillis()) {
         val prefs = app.getSharedPreferences("jarvis_class_catchup", android.content.Context.MODE_PRIVATE)
-        val build = com.jarvis.app.BuildConfig.VERSION_CODE
+        val build = com.jarvis.app.AppVersion.code(app)
         if (prefs.getInt("caught_up", -1) == build) return
         prefs.edit().putInt("caught_up", build).apply()
         val lines = runCatching { app.container.messages.since(nowMs - 24 * 3_600_000L) }.getOrDefault(emptyList()).filter { it.group }

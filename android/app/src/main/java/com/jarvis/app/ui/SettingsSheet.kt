@@ -610,10 +610,10 @@ fun SettingsSheet(onDismiss: () -> Unit) {
             }
 
             // --- the app ---------------------------------------------------------------
-            Group("APP", "${BuildConfig.VERSION_NAME}", open = open["APP"] == true, onToggle = { open["APP"] = open["APP"] != true }) {
+            Group("APP", com.jarvis.app.AppVersion.name(context), open = open["APP"] == true, onToggle = { open["APP"] = open["APP"] != true }) {
                 val updateState by app.container.updates.state.collectAsState()
                 val scope = rememberCoroutineScope()
-                Text("Installed ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", fontSize = 13.sp, color = JarvisColors.TextMuted)
+                Text("Installed ${com.jarvis.app.AppVersion.name(context)} (${com.jarvis.app.AppVersion.code(context)})", fontSize = 13.sp, color = JarvisColors.TextMuted)
                 // Jarvis as the phone's home screen (2026-09-23) — chosen, and undone, in Android's own settings.
                 Text(
                     "Home screen: Skye can be your launcher — this screen over your wallpaper, a dock of the apps you use, a drawer that folds away the rest. Pick Skye under Home app; pick the old launcher there to go back.",
@@ -670,7 +670,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 TileGroup("PHONE & WATCH", view, listOf("SIGNALS", "WATCH", "LOCK SCREEN", "PRIVACY"))
                 TileGroup("SKYE", view, listOf("WEEK", "LEARNED", "WHY", "MISSED"))
                 Text(
-                    "SKYE ${BuildConfig.VERSION_NAME.uppercase()} · TAP FOR UPDATES",
+                    "SKYE ${com.jarvis.app.AppVersion.name(context).uppercase()} · TAP FOR UPDATES",
                     fontSize = 11.sp,
                     fontFamily = com.jarvis.app.ui.theme.JarvisType.Data,
                     color = JarvisColors.TextFaint,

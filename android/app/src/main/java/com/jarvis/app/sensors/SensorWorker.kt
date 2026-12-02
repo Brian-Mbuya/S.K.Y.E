@@ -339,7 +339,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val wifiPlaces: Map<String, String>,
         val sensed: com.jarvis.app.brain.ResolvedPlace?,
         val seen: Sensors.WifiSeen?,
-        val prints: com.jarvis.app.brain.WifiBook,
+        val prints: Map<String, Map<String, Int>>,
     )
 
     /**
@@ -1093,7 +1093,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val debug =
             JsonObject(
                 mapOf(
-                    "app" to JsonPrimitive(com.jarvis.app.BuildConfig.VERSION_NAME),
+                    "app" to JsonPrimitive(com.jarvis.app.AppVersion.name(applicationContext)),
                     "outboxPending" to JsonPrimitive(runCatching { container.outbox.pendingCount() }.getOrDefault(-1)),
                     "outboxRejections" to kotlinx.serialization.json.JsonArray(container.outbox.lastRejections.map { JsonPrimitive(it) }),
                     "watchLinked" to JsonPrimitive(container.watch.linked),
