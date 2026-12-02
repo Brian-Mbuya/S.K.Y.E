@@ -247,6 +247,14 @@ object VenueBook {
  * Pure Kotlin except for the one call that reads the OS.
  */
 object PlaceResolver {
+    /**
+     * His named spots, and where the phone learned a place from its Wi-Fi (2026-12-02, Brian: "combine both, gps and wifi, gps
+     * is obviously more accurate but the internet has the name of the place"): a place a network names (the hostel, the gym)
+     * gets its GPS point from the sharp fixes taken there, and from then on GPS can say it too. A spot he named wins.
+     */
+    fun withLearned(spots: List<NamedSpot>, learned: List<NamedSpot>): List<NamedSpot> =
+        spots + learned.filter { l -> spots.none { it.place.equals(l.place, ignoreCase = true) } }
+
     /** How long a Wi-Fi has to be around before it is worth asking about. */
     const val DWELL_MINUTES = 30L
 

@@ -148,7 +148,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val store = container.sensors
         val seen = runCatching { Sensors.wifiSeen(appContext) }.getOrNull()
         val printed = seen?.let { WifiPrints.match(WifiPrints.read(appContext), it.connected, it.around) }
-        val resolved = WifiPrints.over(PlaceResolver.resolve(nowMs, wifi, store.places.first(), fix, store.spots.first(), lastPlace, said), printed, nowMs)
+        val resolved = WifiPrints.over(PlaceResolver.resolve(nowMs, wifi, store.places.first(), fix, PlaceResolver.withLearned(store.spots.first(), store.learnedPlaces()), lastPlace, said), printed, nowMs)
         val motion = runCatching { store.motion.first() }.getOrNull()
         return PlaceDwell.shown(resolved, lastPlace, pending, nowMs, PlaceDwell.dwellFor(resolved?.basis, motion))
     }

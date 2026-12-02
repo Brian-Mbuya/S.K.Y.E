@@ -373,7 +373,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // The name is looked up and forgotten; the category is what is published.
         val wifi = Sensors.currentSsid(applicationContext)
         val wifiPlaces = store.places.first()
-        var sensed = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, store.spots.first(), previousPlace)
+        var sensed = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, PlaceResolver.withLearned(store.spots.first(), store.learnedPlaces()), previousPlace)
         // The access points around him know the room where a fix sits at ±100 m (WifiPrints).
         val seen = runCatching { Sensors.wifiSeen(applicationContext, ask = moving || looking) }.getOrNull()
         val prints = com.jarvis.app.brain.WifiPrints.read(applicationContext)
@@ -388,7 +388,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }.getOrNull()?.takeIf { poi -> sensed == null || poi.kind != sensed!!.place }?.let { poi ->
                 store.addSpot(NamedSpot(label = poi.name, lat = poi.lat, lon = poi.lon, radiusM = if (poi.kind == "CAMPUS") 150 else minOf(60, (com.jarvis.app.brain.World.kind(poi.kind)?.reachM ?: 60) + 10), place = poi.kind))
                 EventLog.record(db, EventType.PLACE_NAMED, poi.kind, mapOf("label" to poi.name, "via" to "openstreetmap"), at = nowMs)
-                sensed = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, store.spots.first(), previousPlace)
+                sensed = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, PlaceResolver.withLearned(store.spots.first(), store.learnedPlaces()), previousPlace)
             }
         }
         // The leisure places around home, for free-time outings (2026-12-01), fetched at most once a week.
@@ -415,7 +415,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // Arrived when first seen there, not when it became sure.
         val arrivedAt = dwell.since
         // On a Wi-Fi he named, with a sharp fix: learn where that place is.
-        if (place != null && resolved.basis == "wifi" && fix != null && fix.accuracyM in 1..50 && nowMs - fix.atMillis <= 10 * 60_000L) {
+        // Also when the access points named it (a place with no Wi-Fi of his, the hostel, the gym), with a sharper fix and standing still.
+        if (place != null && fix != null && nowMs - fix.atMillis <= 10 * 60_000L && ((resolved.basis == "wifi" && fix.accuracyM in 1..50) || (resolved.basis == "print" && fix.accuracyM in 1..30 && !moving))) {
             runCatching { store.learnPlaceFix(place, fix.lat, fix.lon) }
         }
         if (fix != null) learnVenue(container, fix, place, nowMs)
