@@ -183,7 +183,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         var day = parsed.date ?: today
         if (parsed.date == null && !day.atTime(time).atZone(zone).isAfter(now)) day = day.plusDays(1)
         val start = day.atTime(time).atZone(zone)
-        val minutes = (routine.gymMinutes ?: 75).toLong()
+        val minutes = com.jarvis.app.brain.DayTick.gymMinutes(container, now.toInstant().toEpochMilli(), routine.gymMinutes)
         val slots = runCatching { container.database.academicDao().slots() }.getOrDefault(emptyList())
         val planned = runCatching { com.jarvis.app.sensors.RoutinePlanner.day(routine, slots, day, zone, today = today) }.getOrDefault(emptyList()).any { it.key == "gym" }
         if (planned) {

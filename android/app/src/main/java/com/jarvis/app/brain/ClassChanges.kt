@@ -481,7 +481,7 @@ object ClassChanges {
             val group = c.source.substringBefore(" · ").trim()
             if (events.any { !it.cancelled && it.slot.startTime == start.toString() && it.slot.courseTitle.substringBefore(" · ").trim().equals(group, ignoreCase = true) }) continue
             val tz = slots.firstOrNull()?.tz ?: java.time.ZoneId.systemDefault().id
-            val slot = CachedSlot(id = "event:${c.id}", courseId = "", courseCode = name, courseTitle = c.source, weekday = weekday, startTime = start.toString(), endTime = start.plusHours(2).let { if (it < start) LocalTime.of(23, 59) else it }.toString(), venue = venue, tz = tz)
+            val slot = CachedSlot(id = "event:${c.id}", courseId = "", courseCode = name, courseTitle = c.source, weekday = weekday, startTime = start.toString(), endTime = start.plusHours(1).let { if (it < start) LocalTime.of(23, 59) else it }.toString(), venue = venue, tz = tz)
             events +=
                 when {
                     off != null -> ResolvedSlot(slot, ResolvedSlot.Status.CANCELLED, off.id, off.source)

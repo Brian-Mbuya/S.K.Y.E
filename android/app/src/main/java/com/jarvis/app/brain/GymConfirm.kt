@@ -126,6 +126,15 @@ object GymConfirm {
             at.takeIf { session(arrived, left ?: nowMs, zone, pulseOf(at.toLocalDate()), usualResting) }
         }
 
+    /**
+     * How long he usually stays at the gym, the middle of his finished stays; null under three (2026-12-02, Brian: "i usually
+     * go there for like an hour"). A block he is given is this long, never a guess of 75 minutes or the club's two hours.
+     */
+    fun usualStayMinutes(placeChanges: List<com.jarvis.app.data.local.EventRow>, nowMs: Long): Int? {
+        val done = stays(placeChanges, nowMs).mapNotNull { (a, l) -> l?.let { ((it - a) / 60_000L).toInt() } }.filter { it in 20..240 }.sorted()
+        return if (done.size < 3) null else done[done.size / 2]
+    }
+
     /** Every stay at GYM of [VISIT_MINUTES] or more, as (arrived, left — null while still there). */
     private fun stays(placeChanges: List<com.jarvis.app.data.local.EventRow>, nowMs: Long): List<Pair<Long, Long?>> {
         val changes = placeChanges.filter { it.type == EventType.PLACE_CHANGED && it.refId != null }.sortedBy { it.at }

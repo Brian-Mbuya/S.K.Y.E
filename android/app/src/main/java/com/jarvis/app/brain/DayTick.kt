@@ -89,6 +89,16 @@ object DayTick {
     /** How long a meeting or reminder is taken to hold the time, when nothing says. */
     private const val MEETING_MS = 60 * 60_000L
 
+    /**
+     * How long a gym session of his is: what his stays at the gym say, else what he said ("like an hour"), never the routine's
+     * stored 75 minutes or a club's two hours (2026-12-02).
+     */
+    suspend fun gymMinutes(container: AppContainer, nowMs: Long, @Suppress("UNUSED_PARAMETER") stored: Int?): Long =
+        (runCatching { GymConfirm.usualStayMinutes(container.database.eventDao().ofType(EventType.PLACE_CHANGED, nowMs - 56L * 86_400_000L), nowMs) }.getOrNull() ?: 60).toLong()
+
+    /** Walking to the gym, from his trips; a quarter of an hour until they say otherwise. */
+    const val GYM_WALK_MIN = 15L
+
     /** An event that is a session at the gym: a boxing or fitness club, training. */
     val GYM_EVENT = Regex("""(?i)\b(gym|boxing|fitness|workout|training|weightlifting|karate|taekwondo)\b""")
 
@@ -241,7 +251,7 @@ object DayTick {
                 val covering = picks.any { it.startMs <= nowMs + 15 * 60_000L && it.endMs >= nowMs }
                 if (!covering) {
                     val start = now.withSecond(0).withNano(0).let { it.withMinute(it.minute / 5 * 5) }
-                    val minutes = (ctx.routine.gymMinutes ?: 75).toLong()
+                    val minutes = gymMinutes(container, nowMs, ctx.routine.gymMinutes)
                     val old = picks.firstOrNull()
                     if (old != null) TakenMoves.move(container, context, day, DayOptimizer.keyOf(old), start)
                     else DayOptimizer.take(context, DayOptimizer.Suggestion("gym:Here:$day", "gym", "Gym", "GYM", start, start.plusMinutes(minutes), "you're at the gym", 1.0))
@@ -259,7 +269,7 @@ object DayTick {
                 ScheduleEngine.today(ClassChanges.apply(ctx.slots, day, ctx.changes), now)
                     .firstOrNull { GYM_EVENT.containsMatchIn(it.code) && it.start.isAfter(now) }
                     ?.let { e ->
-                        val end = if (e.end.isAfter(e.start.plusMinutes(30))) e.end else e.start.plusMinutes(90)
+                        val end = e.start.plusMinutes(gymMinutes(container, nowMs, ctx.routine.gymMinutes))
                         DayOptimizer.take(context, DayOptimizer.Suggestion("gym:Club:$day", "gym", "Gym", "GYM", e.start, end, "with ${e.code}", 1.0))
                         HandMoved.mark(context, day, "pick:gym:gym")
                         EventLog.record(container.database, EventType.RHYTHM_ADJUST, "gym:$day", mapOf("with" to e.code, "at" to e.start.toLocalTime().toString()), outcome = "taken")
