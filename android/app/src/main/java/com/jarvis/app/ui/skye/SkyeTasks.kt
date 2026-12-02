@@ -576,6 +576,12 @@ internal fun shortMeta(meta: String, kind: String): String =
  */
 internal fun tidy(rows: List<DayRow>): List<DayRow> {
     val timed = rows.filter { it.at != null }.map { it.title.trim().lowercase(Locale.ROOT) }.toSet()
+    // A taken offer is a block with its own ring: the block is the row, so it reads as the gym (not "a reminder") and its
+    // sheet moves the block and the ring together (2026-12-02, Brian: "why is gym still counted as a reminder … why can't
+    // i move it").
+    fun key(r: DayRow) = r.title.substringBefore(" · ").trim().lowercase(Locale.ROOT) to r.at?.toLocalTime()?.withSecond(0)?.withNano(0)
+    val blocks = rows.filter { it.routine && it.at != null }.map(::key).toSet()
     return rows.filterNot { it.at == null && it.taskId == null && it.title.trim().lowercase(Locale.ROOT) in timed }
+        .filterNot { it.reminderId != null && key(it) in blocks }
         .distinctBy { Triple(it.title.trim().lowercase(Locale.ROOT), it.at?.toLocalTime(), it.taskId) }
 }

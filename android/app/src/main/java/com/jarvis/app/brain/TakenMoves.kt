@@ -39,6 +39,8 @@ object TakenMoves {
         val pick = DayOptimizer.picks(context, day).firstOrNull { kotlin.math.abs(it.startMs - fromMs) < 60_000L && it.title.equals(words, ignoreCase = true) } ?: return
         val key = DayOptimizer.keyOf(pick)
         DayOptimizer.movePick(context, day, key, at.toInstant().toEpochMilli())
+        // Moved by his hand: the late-gym rule leaves it where he put it (as moveBlock does).
+        HandMoved.mark(context, day, key)
         PlanMoves.forget(context, day, key)
     }
 }
