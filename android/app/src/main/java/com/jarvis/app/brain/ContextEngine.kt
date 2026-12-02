@@ -399,7 +399,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 val picks =
                     runCatching {
                         // A gym he took is done once he has been today, whatever time he took it for (2026-10-10).
-                        val live = DayOptimizer.live(DayOptimizer.picks(appContext, today), nowMs, sig.resolved?.place).filterNot { it.kind == "gym" && today in inputs.gymDoneDates }
+                        // A gym still ahead stays (2026-12-02: two ticks this morning read as "done", and his 17:00 gym vanished).
+                        val live = DayOptimizer.live(DayOptimizer.picks(appContext, today), nowMs, sig.resolved?.place).filterNot { it.kind == "gym" && today in inputs.gymDoneDates && it.startMs <= nowMs }
                         DayOptimizer.asItems(live, now.zone)
                     }.getOrDefault(emptyList())
                 // A sitting he took at the library is that day's revision, not a second one.
@@ -428,7 +429,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         // fixed classes, and the move explains itself. Gym keeps its own cycle.
         // Fixed for the replan: the classes, and today's calendar events that show him busy.
         val classesToday =
-            runCatching { ScheduleEngine.today(com.todaySlots, now).map { it.start to it.end } }.getOrDefault(emptyList()) +
+            // A club session at the gym is the gym, never a class that pushes the gym off (2026-12-02).
+            runCatching { ScheduleEngine.today(com.todaySlots, now).filterNot { DayTick.GYM_EVENT.containsMatchIn(it.code) }.map { it.start to it.end } }.getOrDefault(emptyList()) +
                 inputs.calendar.filter { it.busy && !it.allDay && it.start.toLocalDate() == today }.map { it.start to it.end }
         // A habit answered "done" is filed under its own key ("habit:watch_a_movie"), a chore under "chore:".
         val choreDoneKeys = inputs.choreDoneOn.filterValues { it == today }.keys.map { if (it.startsWith("habit:")) it else "chore:$it" }.toSet()

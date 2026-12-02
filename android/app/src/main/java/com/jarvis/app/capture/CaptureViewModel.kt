@@ -200,7 +200,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
                 rows.filter { com.jarvis.app.brain.DayOptimizer.pickFor(listOf(p), it) != null }.forEach { LocalReminders.remove(container, app, it) }
                 com.jarvis.app.brain.DayOptimizer.untake(app, day, p.id)
             }
-            com.jarvis.app.brain.DayOptimizer.take(app, com.jarvis.app.brain.DayOptimizer.Suggestion("gym:Gym:$day", "gym", "Gym", "GYM", start, start.plusMinutes(minutes), "you asked for it", 1.0))
+            com.jarvis.app.brain.DayOptimizer.take(app, com.jarvis.app.brain.DayOptimizer.Suggestion("gym:You:$day", "gym", "Gym", "GYM", start, start.plusMinutes(minutes), "you asked for it", 1.0))
             if (start.isAfter(now.plusMinutes(5))) LocalReminders.add(container, app, "Gym · gym", start)
             com.jarvis.app.brain.HandMoved.mark(app, day, "pick:gym:gym")
         }

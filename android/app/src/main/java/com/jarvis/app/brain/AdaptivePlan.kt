@@ -91,7 +91,9 @@ object AdaptivePlan {
             val onClass =
                 // A taken offer keeps its time except over a class: then it moves too, and the worker carries the new time
                 // to the pick and its reminder ([TakenMoves.move]), so it is one time everywhere.
-                if (pastAndUndone || displaced != null || end == null || item.key in doneKeys || !(isFlexible(item.key) || item.key.startsWith("pick:"))) null
+                // A gym he placed himself today stays where he put it (2026-12-02: "gym at 5" vanished under a class).
+                if (pastAndUndone || displaced != null || end == null || item.key in doneKeys || !(isFlexible(item.key) || item.key.startsWith("pick:")) ||
+                    ((item.key == "gym" || item.key.startsWith("pick:gym")) && gymLatest == java.time.LocalTime.MAX)) null
                 else classes.firstOrNull { (cs, ce) -> item.start.isBefore(ce) && end.isAfter(cs) }
             if (onClass != null) {
                 overrunBy[item.key] = Occupied(onClass.first, onClass.second, "class at ${clock(onClass.first)}")
