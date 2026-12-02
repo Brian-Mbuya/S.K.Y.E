@@ -83,6 +83,15 @@ object DayPins {
  * the alarm when the slot moves, and asks once — with its cost — about a slot he let pass ([FollowThrough]).
  */
 object DayTick {
+    /** Room around a gym session for the way there and back. */
+    private const val GYM_ROOM_MS = 30 * 60_000L
+
+    /** How long a meeting or reminder is taken to hold the time, when nothing says. */
+    private const val MEETING_MS = 60 * 60_000L
+
+    /** A ring that is a meeting holds its hour; any other ring (a task, a reminder) only its moment. */
+    private val MEETING = Regex("""(?i)^(see|meet|meeting|appointment|interview)\b""")
+
     private const val ASKED = "skye_followthrough"
 
     fun asked(context: Context): Set<String> = context.getSharedPreferences(ASKED, Context.MODE_PRIVATE).all.keys
@@ -218,6 +227,30 @@ object DayTick {
                     rows.filter { DayOptimizer.pickFor(listOf(p), it) != null }.forEach { LocalReminders.remove(container, context, it) }
                     DayOptimizer.untake(context, day, p.id)
                     DayOptimizer.decline(context, p.id, day)
+                }
+            }
+        }
+        // 0a. A gym he took that something fixed now lands on (2026-12-02, Brian: "how am I supposed to go to the gym for 30 mins
+        // then go and see my supervisor"): moved to the first stretch after it that fits the whole session and the way back,
+        // ring and all, unless he placed it there himself.
+        runCatching {
+            val rows = dao.all()
+            val classes = ScheduleEngine.today(ClassChanges.apply(ctx.slots, day, ctx.changes), now).filter { !it.optional }.map { it.start.toInstant().toEpochMilli() to it.end.toInstant().toEpochMilli() }
+            for (p in DayOptimizer.picks(context, day).filter { it.kind == "gym" && it.startMs > nowMs && !HandMoved.gymToday(context, day) }) {
+                val own = rows.filter { DayOptimizer.pickFor(listOf(p), it) != null }.map { it.id }.toSet()
+                val fixed = classes + rows.filter { it.id !in own && it.fireAt in p.startMs - GYM_ROOM_MS..(p.endMs + 6 * 3_600_000L) }.map { it.fireAt to it.fireAt + (if (MEETING.containsMatchIn(it.title)) MEETING_MS else 15 * 60_000L) }
+                fun clear(s: Long, e: Long) = fixed.none { (fs, fe) -> fs < e + GYM_ROOM_MS && fe + GYM_ROOM_MS > s }
+                if (clear(p.startMs, p.endMs)) continue
+                val length = p.endMs - p.startMs
+                val latest = day.atTime(GymPatternBook.read(context)?.latestStart() ?: java.time.LocalTime.of(20, 0)).atZone(now.zone).toInstant().toEpochMilli()
+                val start =
+                    fixed.map { it.second + GYM_ROOM_MS }.filter { it > nowMs }.sorted()
+                        .map { (it + 15 * 60_000L - 1) / (15 * 60_000L) * (15 * 60_000L) }
+                        .firstOrNull { s -> s <= latest && clear(s, s + length) }
+                if (start == null) continue
+                val at = java.time.Instant.ofEpochMilli(start).atZone(now.zone)
+                if (TakenMoves.move(container, context, day, DayOptimizer.keyOf(p), at)) {
+                    EventLog.record(container.database, EventType.RHYTHM_ADJUST, "move:${DayOptimizer.keyOf(p)}", mapOf("to" to at.toLocalTime().toString(), "why" to "clashed with something fixed"), outcome = "moved")
                 }
             }
         }
