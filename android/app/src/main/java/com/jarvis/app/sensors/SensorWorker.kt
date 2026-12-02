@@ -354,6 +354,20 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         if (store.isEnabled(Sensor.LOCATION) && fix != null) {
             queue(container, "location", "location", fix.features(nowMs), now)
         }
+        // A building learned from being there while a class or meeting named it (VenueLearner, 2026-12-02).
+        if (fix != null) runCatching {
+            val today = ZonedDateTime.now().toLocalDate()
+            val classes = com.jarvis.app.brain.ScheduleEngine.today(
+                com.jarvis.app.brain.ClassChanges.apply(db.academicDao().slots(), today, db.scheduleChangeDao().accepted(today.toString())), ZonedDateTime.now(),
+            ).mapNotNull { s -> s.venue?.let { com.jarvis.app.brain.VenueLearner.OnNow(it, s.start.toInstant().toEpochMilli(), s.end.toInstant().toEpochMilli()) } }
+            val meetings = db.reminderDao().upcoming(nowMs - 60 * 60_000L).mapNotNull { r -> com.jarvis.app.brain.VenueLearner.venueOf(r.title)?.let { com.jarvis.app.brain.VenueLearner.OnNow(it, r.fireAt, r.fireAt + 60 * 60_000L) } }
+            com.jarvis.app.brain.VenueLearner.sampleFor(classes + meetings, fix.lat, fix.lon, fix.accuracyM, nowMs)?.let { b ->
+                com.jarvis.app.brain.VenueLearner.learn(applicationContext, b, fix.lat, fix.lon, store.spots.first())?.let { spot ->
+                    store.addSpot(spot)
+                    EventLog.record(db, EventType.PLACE_NAMED, spot.label, mapOf("from" to "a class or meeting there", "lat" to spot.lat, "lon" to spot.lon), at = nowMs)
+                }
+            }
+        }
         if (!store.isEnabled(Sensor.PLACE)) return Sensed(previousPlace, null)
         // The Wi-Fi name he named, then a spot he named, then recent history.
         // The name is looked up and forgotten; the category is what is published.
